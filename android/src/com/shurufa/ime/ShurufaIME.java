@@ -424,19 +424,23 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     /** emoji 面板点选：先把正在组合的内容按首选上屏，再上屏 emoji（不进词库学习） */
     private void emojiKey(InputConnection ic, final String emo) {
-        if (secureField) { ic.commitText(emo, 1); return; }
+        insertPlain(ic, emo);
+        noteEmoji(emo);
+    }
+
+    /** 上屏一段现成文字（表情、快速输入）：先把正在组合的内容按首选上屏，不进词库学习 */
+    private void insertPlain(InputConnection ic, final String text) {
+        if (secureField) { ic.commitText(text, 1); return; }
         if (!chinese) {
             if (!enWord.isEmpty()) enCommit(ic, simple.isEmpty() ? enWord : simple.get(0), false);
-            ic.commitText(emo, 1);
-            noteEmoji(emo);
+            ic.commitText(text, 1);
             return;
         }
         if ((candKind == KIND_WUBI || candKind == KIND_HAND) && !simple.isEmpty() && (!input.isEmpty() || isHand())) commitSimple(ic, 0, false);
         else if (isWubi() && !input.isEmpty()) input = "";
         if (!input.isEmpty()) {
-            freezeCommit(new Runnable() { public void run() { emit(emo); refresh(""); } }, false);
-        } else emit(emo);
-        noteEmoji(emo);
+            freezeCommit(new Runnable() { public void run() { emit(text); refresh(""); } }, false);
+        } else emit(text);
         refresh("");
     }
 
@@ -1405,6 +1409,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onTool(String tool) {
+        if (tool.startsWith("quick:")) {
+            List<String> q = QuickText.list(this);
+            int qi = Integer.parseInt(tool.substring(6));
+            InputConnection qic = getCurrentInputConnection();
+            if (qic != null && qi >= 0 && qi < q.size()) { insertPlain(qic, q.get(qi)); view.hidePanel(); }
+            return;
+        }
         if (tool.startsWith("mode:")) {
             if (secureField) { refresh("密码框只用原样输入"); return; }
             main.removeCallbacks(hwTimeout);
@@ -1464,6 +1475,18 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             case "symbols":
                 if (view.isSymbols()) view.hidePanel(); else view.showSymbols();
                 break;
+            case "quick":
+                if (view.isQuick()) view.hidePanel(); else view.showQuick(QuickText.list(this));
+                break;
+            case "quick_manage": {
+                Intent qi = new Intent(this, SettingsActivity.class);
+                qi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                qi.putExtra("tab", 0);
+                qi.putExtra("focus", "quick");
+                view.hidePanel();
+                startActivity(qi);
+                break;
+            }
             case "emoji":
                 if (view.isEmoji()) view.hidePanel();
                 else { view.setRecentEmoji(new ArrayList<>(recentEmoji())); view.showEmoji(); }

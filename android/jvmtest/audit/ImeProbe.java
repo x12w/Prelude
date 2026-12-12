@@ -96,6 +96,11 @@ public final class ImeProbe {
         System.out.println("emoji picked text=["+ime.editor.fixed+"] composing=["+view.composing+"]");
         ime.onKey("EMO:\uD83D\uDC4D");flush();
         System.out.println("emoji panel text=["+ime.editor.fixed+"]");
+        // 快速输入：组合中点选，先上屏首选再接上常用文本
+        ime.editor=new InputConnection();start(TYPE_CLASS_TEXT,0);flush();
+        QuickText.save(ime, java.util.Arrays.asList("me@example.com","13800000000"));
+        type("nihao");flush();ime.onTool("quick:0");flush();
+        System.out.println("quick text=["+ime.editor.fixed+"] composing=["+view.composing+"]");
         // 提示文字像密码：自动隐私但仍出候选
         EditorInfo pin=new EditorInfo();pin.inputType=TYPE_CLASS_TEXT;pin.hintText="请输入支付密码";ime.editor=new InputConnection();
         ime.onStartInputView(pin,false);Handler.expire();flush();type("nihao");flush();

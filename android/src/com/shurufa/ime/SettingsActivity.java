@@ -40,8 +40,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private PreludeUi ui;
     private SharedPreferences prefs;
     private InputMethodManager imm;
-    private static final String[] TABS = {"设置", "输入法", "输入记录", "关于"};
-    private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_about};
+    private static final String[] TABS = {"设置", "输入法", "输入记录", "外观", "关于"};
+    private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_palette, R.drawable.ic_about};
     private String subMode;
     private int tab;
     private LinearLayout top, tabBar;
@@ -60,6 +60,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         getWindow().setNavigationBarColor(ui.bg);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
+        if (b == null && getIntent() != null && getIntent().hasExtra("tab")) tab = getIntent().getIntExtra("tab", 0);
         if (b != null) {
             tab = b.getInt("tab", 0);
             subMode = b.getString("sub");
@@ -96,6 +97,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         showTab(tab);
     }
 
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (i != null && i.hasExtra("tab")) { subMode = null; showTab(i.getIntExtra("tab", 0)); }
+    }
+
     @Override protected void onDestroy() {
         prefs.unregisterOnSharedPreferenceChangeListener(this);
         super.onDestroy();
@@ -124,9 +130,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private boolean autoBioTried = false;
     private static final int REQ_UNLOCK = 41, REQ_RESET = 42;
 
-    @Override protected void onStop() {
-        super.onStop();
-        if (!authPending) { recordsUnlocked = false; autoBioTried = false; }
+    /** 像认证类应用一样：只要页面失去前台（切到别的应用、下拉通知栏打开别的页面、锁屏），就重新上锁 */
+    @Override protected void onPause() {
+        super.onPause();
+        if (authPending) return;
+        autoBioTried = false;
+        if (recordsUnlocked) { recordsUnlocked = false; if (tab == 2) showTab(2); }
     }
 
     private boolean deviceSecure() {
@@ -146,6 +155,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req >= REQ_IMG && req < REQ_IMG + Skin.SLOTS.length) {
+            if (res == RESULT_OK && data != null && data.getData() != null) importSkin(data.getData(), Skin.SLOTS[req - REQ_IMG]);
+            return;
+        }
         authPending = false;
         if (res != RESULT_OK) return;
         if (req == REQ_UNLOCK) { recordsUnlocked = true; showTab(2); }
@@ -194,6 +207,146 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         else { toast("密码不对"); unlockDialog(); }
                     }
                 })).show();
+    }
+
+    // —— 快速输入 ——
+    private void buildQuick(LinearLayout page) {
+        page.addView(header("快速输入"));
+        LinearLayout c = card();
+        final List<String> items = QuickText.list(this);
+        for (int i = 0; i < items.size(); i++) {
+            final int idx = i;
+            row(c, R.drawable.ic_text, items.get(i).replace('\n', ' '), null, new View.OnClickListener() {
+                public void onClick(View v) { quickDialog(idx); }
+            });
+        }
+        row(c, R.drawable.ic_edit, "添加常用文本", items.isEmpty() ? "邮箱、手机号、地址等，在键盘顶栏一键输入" : null, new View.OnClickListener() {
+            public void onClick(View v) { quickDialog(-1); }
+        });
+        page.addView(c);
+    }
+
+    /** 新增（idx < 0）或编辑一条快速输入 */
+    private void quickDialog(final int idx) {
+        final List<String> items = QuickText.list(this);
+        final EditText f = ui.field("例如 name@example.com", idx >= 0 ? items.get(idx) : "");
+        f.setMinLines(1);
+        f.setMaxLines(4);
+        PreludeUi.Btn ok = new PreludeUi.Btn("保存", 1, new Runnable() {
+            public void run() {
+                String t = f.getText().toString().trim();
+                if (t.isEmpty()) return;
+                if (idx >= 0) items.set(idx, t); else items.add(t);
+                QuickText.save(SettingsActivity.this, items);
+                showTab(0);
+            }
+        });
+        if (idx < 0) ui.dialog("添加快速输入", null, f, new PreludeUi.Btn("取消", 0, null), ok).show();
+        else ui.dialog("编辑快速输入", null, f, new PreludeUi.Btn("删除", 0, new Runnable() {
+            public void run() { items.remove(idx); QuickText.save(SettingsActivity.this, items); showTab(0); }
+        }), new PreludeUi.Btn("取消", 0, null), ok).show();
+    }
+
+    // —— 外观 ——
+    private static final int REQ_IMG = 60;
+    private KeyboardView preview;
+
+    private void buildLook(LinearLayout page) {
+        page.addView(header("预览"));
+        page.addView(previewCard());
+
+        page.addView(header("主题"));
+        LinearLayout t = card();
+        TextView pal = row(t, R.drawable.ic_palette, "主题配色", null, new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice("主题配色", PreludeUi.COLORS, ui.palette, new PreludeUi.OnPick() {
+                    public void pick(int i) {
+                        if (i == ui.palette) return;
+                        prefs.edit().putInt("palette", i).apply();
+                        recreate();
+                    }
+                }).show();
+            }
+        });
+        pal.setText(PreludeUi.COLORS[ui.palette]);
+        row(t, R.drawable.ic_about, "深色模式", "跟随系统设置", null);
+        page.addView(t);
+
+        page.addView(header("自定义皮肤"));
+        LinearLayout k = card();
+        switchRow(k, R.drawable.ic_palette, "启用自定义皮肤", null, "skin_on", false);
+        for (int i = 0; i < Skin.SLOTS.length; i++) {
+            final int slot = i;
+            TextView v = row(k, R.drawable.ic_edit, Skin.SLOT_NAMES[i] + "图片", null, new View.OnClickListener() {
+                public void onClick(View x) { skinSlotMenu(slot); }
+            });
+            v.setText(Skin.has(this, Skin.SLOTS[i]) ? "已设置" : "未设置");
+        }
+        valueRow(k, R.drawable.ic_tune, "按键透明度", "有背景图、按键没有单独图片时生效",
+                new String[]{"不透明", "80%", "60%", "40%", "全透明"}, new int[]{100, 80, 60, 40, 0}, "skin_key_alpha", 1);
+        valueRow(k, R.drawable.ic_text, "按键文字颜色", null, new String[]{"跟随主题", "白色", "黑色"}, null, "skin_text", 0);
+        page.addView(k);
+    }
+
+    /** 真实键盘视图做预览（不可点），显示一段示例候选 */
+    private View previewCard() {
+        android.widget.FrameLayout box = new android.widget.FrameLayout(this);
+        box.setBackground(ui.round(ui.card, 24));
+        box.setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6));
+        preview = new KeyboardView(this, new KeyboardView.Listener() {
+            public void onKey(String code) { }
+            public void onCandidate(int index) { }
+            public void onTool(String tool) { }
+            public void onClip(int index) { }
+            public void onStrokes(List<float[]> strokes, float side) { }
+            public float[] keyPrior() { return null; }
+            public void onComposeTap(int index) { }
+        });
+        preview.setChinese(true);
+        preview.setMode("qwerty");
+        java.util.ArrayList<String> demo = new java.util.ArrayList<>();
+        for (String w : "你好 您好 拟好 你 呢".split(" ")) demo.add(w);
+        preview.setState("ni'hao", demo);
+        box.addView(preview, new android.widget.FrameLayout.LayoutParams(-1, -2));
+        View shield = new View(this);   // 挡住触摸，预览只看不点
+        shield.setOnTouchListener(new View.OnTouchListener() { public boolean onTouch(View v, android.view.MotionEvent e) { return true; } });
+        box.addView(shield, new android.widget.FrameLayout.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = ui.px(4);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private void skinSlotMenu(final int slot) {
+        final String id = Skin.SLOTS[slot];
+        String[] opts = Skin.has(this, id) ? new String[]{"选择图片", "移除图片"} : new String[]{"选择图片"};
+        ui.choice(Skin.SLOT_NAMES[slot], opts, -1, new PreludeUi.OnPick() {
+            public void pick(int i) {
+                if (i == 0) {
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("image/*");
+                    try { startActivityForResult(pick, REQ_IMG + slot); } catch (Exception e) { toast("没有可用的图片选择器"); }
+                } else { Skin.remove(SettingsActivity.this, id); showTab(3); }
+            }
+        }).show();
+    }
+
+    private void importSkin(final android.net.Uri uri, final String slot) {
+        new Thread(new Runnable() {
+            public void run() {
+                String err = null;
+                try { Skin.importImage(SettingsActivity.this, uri, slot); } catch (Exception e) { err = e.getMessage(); }
+                final String msg = err;
+                runOnUiThread(new Runnable() {
+                    public void run() {
+                        if (msg != null) toast("导入失败：" + msg);
+                        else if (!prefs.getBoolean("skin_on", false)) prefs.edit().putBoolean("skin_on", true).apply();
+                        if (tab == 3) showTab(3);
+                    }
+                });
+            }
+        }).start();
     }
 
     private void buildLocked(LinearLayout page) {
@@ -277,16 +430,25 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 modeTitle.setText(modeName());
                 art.setMode(prefs.getString("mode", "qwerty"));
             } else if (tab == 1) showTab(1);
+        } else if ("skin_on".equals(key) || "skin_key_alpha".equals(key) || "skin_text".equals(key)) {
+            Skin.bump(this);
+        } else if ("skin_ver".equals(key)) {
+            if (preview != null) preview.reloadSkin();
         } else if ("privacy".equals(key) && privacySwitch != null) {
             privacySwitch.setChecked(p.getBoolean("privacy", false));
         }
     }
 
     private void showTab(int t) {
+        if (t != 2) recordsUnlocked = false;   // 离开输入记录页即上锁
+        // 输入记录页禁止截屏、录屏，最近任务里也不显示内容
+        if (t == 2) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         tab = t;
         modeTitle = null;
         privacySwitch = null;
         recList = null;
+        preview = null;
         top.removeAllViews();
         tabBar.removeAllViews();
         content.removeAllViews();
@@ -323,6 +485,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             case 0: buildSettings(page); break;
             case 1: if (subMode == null) buildMethods(page); else buildMethod(page, subMode); break;
             case 2: if (recordsUnlocked) buildRecords(page); else buildLocked(page); break;
+            case 3: buildLook(page); break;
             default: buildAbout(page); break;
         }
         content.addView(page);
@@ -375,16 +538,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout actions = new LinearLayout(this);
         actions.setBackground(ui.round(ui.card, 30));
-        actions.addView(action(R.drawable.ic_palette, "主题配色", new View.OnClickListener() {
-            public void onClick(View v) {
-                ui.choice("主题配色", PreludeUi.COLORS, ui.palette, new PreludeUi.OnPick() {
-                    public void pick(int i) {
-                        if (i == ui.palette) return;
-                        prefs.edit().putInt("palette", i).apply();
-                        recreate();
-                    }
-                }).show();
-            }
+        actions.addView(action(R.drawable.ic_palette, "外观", new View.OnClickListener() {
+            public void onClick(View v) { showTab(3); }
         }));
         actions.addView(action(R.drawable.ic_switch_ime, "管理系统输入法", new View.OnClickListener() {
             public void onClick(View v) {
@@ -510,6 +665,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         });
         switchRow(f, R.drawable.ic_audio, "按键音", null, "key_sound", false);
         page.addView(f);
+
+        buildQuick(page);
 
         page.addView(header("隐私与数据"));
         LinearLayout d = card();

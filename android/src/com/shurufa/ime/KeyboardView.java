@@ -1,6 +1,7 @@
 package com.shurufa.ime;
 
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -39,10 +40,34 @@ public final class KeyboardView extends View {
         void onComposeTap(int index);
     }
 
+    // —— 自定义皮肤 ——
+    private Skin skin;
+    private final Path keyClip = new Path();
+    private final Paint iconPaintPlain = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Rect coverSrc = new Rect();
+    private final RectF coverDst = new RectF();
+
+    /** 重新读皮肤（设置页预览调用；键盘每次显示时按版本号检查） */
+    private int barFg() { return skin != null && skin.on && skin.textColor != 0 ? (skin.textColor == 1 ? 0xFFFFFFFF : 0xFF1A1A1A) : theme.text; }
+    private int barDim() { return skin != null && skin.on && skin.textColor != 0 ? (barFg() & 0x00FFFFFF) | 0xA0000000 : theme.dim; }
+
+    public void reloadSkin() { skin = Skin.load(getContext()); invalidate(); }
+
+    /** 背景图按"居中裁剪"铺满整个键盘 */
+    private void drawCover(Canvas c, Bitmap b) {
+        float vw = getWidth(), vh = getHeight(), bw = b.getWidth(), bh = b.getHeight();
+        float k = Math.max(vw / bw, vh / bh);
+        float sw = vw / k, sh = vh / k;
+        coverSrc.set(Math.round((bw - sw) / 2), Math.round((bh - sh) / 2), Math.round((bw + sw) / 2), Math.round((bh + sh) / 2));
+        coverDst.set(0, 0, vw, vh);
+        c.drawBitmap(b, coverSrc, coverDst, iconPaintPlain);
+    }
+
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (visibility != VISIBLE) return;
         Context ctx = getContext();
+        if (skin == null || skin.version != Skin.version(ctx)) reloadSkin();
         if (theme == null || PreludeUi.paletteOf(ctx) != theme.palette || PreludeUi.isDark(ctx) != theme.dark) {
             theme = new PreludeUi(ctx);
             invalidate();
@@ -91,6 +116,24 @@ public final class KeyboardView extends View {
     }
 
     /** 功能键对应的图标名，没有则显示文字 */
+    /** 快速输入图标：与品牌线性图标同粗细的闪电（套在圆角框里） */
+    private void drawQuickIcon(Canvas c, float cx, float cy, int color, float scale) {
+        float u = dp * scale;
+        stroke.setColor(color);
+        stroke.setStrokeWidth(1.8f * u);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        c.drawRoundRect(cx - 9.5f * u, cy - 9.5f * u, cx + 9.5f * u, cy + 9.5f * u, 4.5f * u, 4.5f * u, stroke);
+        Path b = new Path();
+        b.moveTo(cx + 1.5f * u, cy - 6.5f * u);
+        b.lineTo(cx - 3.5f * u, cy + 1f * u);
+        b.lineTo(cx + 0.5f * u, cy + 1f * u);
+        b.lineTo(cx - 1.5f * u, cy + 6.5f * u);
+        b.lineTo(cx + 3.5f * u, cy - 1f * u);
+        b.lineTo(cx - 0.5f * u, cy - 1f * u);
+        b.close();
+        c.drawPath(b, stroke);
+    }
+
     private String keyIcon(Key k) {
         switch (k.code) {
             case "DEL": return "backspace";
@@ -111,7 +154,8 @@ public final class KeyboardView extends View {
         Key at(float x, float y, float w, float h) { gx = x; gy = y; gw = w; gh = h; return this; }
     }
 
-    private static final String[] TOOLS = {"mode", "clipboard", "symbols", "emoji", "privacy", "settings", "hide"};
+    // 符号走键盘上的"符"键，顶栏这格给快速输入
+    private static final String[] TOOLS = {"mode", "clipboard", "quick", "emoji", "privacy", "settings", "hide"};
     /** 输入方式：id、名称、卡片上的字 */
     static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}, {"fullhand", "全屏手写", "全"}};
     // 五笔 86 键名字根（a..z，z 为学习键）
@@ -167,7 +211,7 @@ public final class KeyboardView extends View {
     private float candScroll = 0, candContentWidth = 0;
     private boolean chinese = true, shift = false, capsLock = false, privacyOn = false;
 
-    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3, PANEL_EMOJI = 4;
+    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3, PANEL_EMOJI = 4, PANEL_QUICK = 5;
     private int panel = PANEL_KEYS;
     private List<String> clips = new ArrayList<>();
     private final ArrayList<RectF> clipRects = new ArrayList<>();
@@ -446,6 +490,11 @@ public final class KeyboardView extends View {
     public void showSymbols() { panel = PANEL_SYM; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
     public void hidePanel() { boolean was = panel != PANEL_KEYS; panel = PANEL_KEYS; invalidate(); if (was && isFullHand()) shapeChanged(); }
     public boolean isClipboard() { return panel == PANEL_CLIP; }
+    // —— 快速输入面板（与剪贴板面板同样式）——
+    private List<String> quick = new ArrayList<>();
+    public void showQuick(List<String> items) { quick = items; panel = PANEL_QUICK; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
+    public boolean isQuick() { return panel == PANEL_QUICK; }
+    private boolean listPanel() { return panel == PANEL_CLIP || panel == PANEL_QUICK; }
     public boolean isSymbols() { return panel == PANEL_SYM; }
 
     private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty(); }
@@ -506,9 +555,10 @@ public final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(theme.keyboard);
+        if (skin != null && skin.on && skin.img[0] != null) drawCover(c, skin.img[0]);
+        else c.drawColor(theme.keyboard);
         if (showingCandidates()) drawCandidates(c); else drawToolbar(c);
-        if (panel == PANEL_CLIP) drawClipboard(c);
+        if (listPanel()) drawClipboard(c);
         else if (gridPanel()) drawSymbols(c);
         else if (panel == PANEL_MODE) drawModes(c);
         else drawKeys(c);
@@ -538,20 +588,20 @@ public final class KeyboardView extends View {
             textPaint.setColor(theme.onTonal);
             c.drawText("密码输入 · 不显示候选，不记录", pill.left + 36 * dp, centerY(pill), textPaint);
             boolean p = pressedTool == TOOLS.length - 1;
-            drawBrandIcon(c, "collapse", last.centerX(), last.centerY() + dp, 23, p ? theme.text : theme.dim);
+            drawBrandIcon(c, "collapse", last.centerX(), last.centerY() + dp, 23, p ? barFg() : barDim());
             return;
         }
         for (int i = 0; i < TOOLS.length; i++) {
             RectF r = toolRects[i];
             float x = r.centerX(), y = r.centerY() + dp;
-            boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP)
+            boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP) || (TOOLS[i].equals("quick") && panel == PANEL_QUICK)
                     || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("emoji") && panel == PANEL_EMOJI) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
             if (i == 0 || i == pressedTool || active) {
                 float half = i == 0 ? r.width() * .5f - 3 * dp : 19 * dp;
                 paint.setColor(i == pressedTool ? theme.keyPressed : active ? theme.accent : theme.tonal);
                 c.drawRoundRect(x - half, y - 17 * dp, x + half, y + 17 * dp, 20 * dp, 20 * dp, paint);
             }
-            int tint = i == pressedTool ? theme.text : active ? theme.onAccent : i == 0 ? theme.onTonal : theme.dim;
+            int tint = i == pressedTool ? barFg() : active ? theme.onAccent : i == 0 ? theme.onTonal : barDim();
             if (i == 0) {
                 textPaint.setTypeface(PreludeUi.MEDIUM);
                 textPaint.setTextSize(14 * dp);
@@ -568,7 +618,8 @@ public final class KeyboardView extends View {
                 continue;
             }
             String name = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on" : TOOLS[i];
-            drawBrandIcon(c, name, x, y, 23, tint);
+            if (TOOLS[i].equals("quick")) drawQuickIcon(c, x, y, tint, 1f);
+            else drawBrandIcon(c, name, x, y, 23, tint);
         }
     }
 
@@ -634,7 +685,7 @@ public final class KeyboardView extends View {
             composeBottom = 18 * dp;
             c.save();
             c.clipRect(10 * dp, 0, getWidth() - hideW(), composeBottom);
-            textPaint.setColor(editing ? theme.accent : theme.dim);
+            textPaint.setColor(editing ? theme.accent : barDim());
             c.drawText(composing, composeOrigin, 14.5f * dp, textPaint);
             if (editing) {
                 float cx = composeOrigin + caret;
@@ -671,12 +722,12 @@ public final class KeyboardView extends View {
                 }
                 float start = x + (w - labelW - hintW) / 2;
                 float base = centerY(target) + dp;
-                textPaint.setColor(first ? theme.onAccent : theme.text);
+                textPaint.setColor(first ? theme.onAccent : barFg());
                 c.drawText(s, start, base, textPaint);
                 if (!hint.isEmpty()) {
                     textPaint.setTextSize(11 * dp);
                     textPaint.setTypeface(Typeface.DEFAULT);
-                    textPaint.setColor(first ? theme.onAccent : theme.dim);
+                    textPaint.setColor(first ? theme.onAccent : barDim());
                     c.drawText(hint, start + labelW + 4 * dp, base, textPaint);
                     textPaint.setTextSize(18 * dp);
                 }
@@ -699,10 +750,33 @@ public final class KeyboardView extends View {
         float rad = (enter || space ? 22 : k.func ? 16 : 11) * dp;
         int surface = highlighted ? theme.accent : k.func ? theme.keyFunc : theme.key;
         if (isPressed) surface = highlighted ? theme.accentPressed : theme.keyPressed;
-        paint.setColor(surface);
-        c.drawRoundRect(k.rect, rad, rad, paint);
-        String ic = keyIcon(k);
+        int fg = theme.text, fgDim = theme.dim;
         int iconColor = highlighted ? theme.onAccent : theme.onTonal;
+        Bitmap kimg = null;
+        if (skin != null && skin.on) {
+            kimg = skin.img[enter ? 4 : space ? 3 : k.func ? 2 : 1];
+            if (skin.textColor != 0) {
+                fg = skin.textColor == 1 ? 0xFFFFFFFF : 0xFF1A1A1A;
+                fgDim = (fg & 0x00FFFFFF) | 0xA0000000;
+                if (!highlighted || kimg != null) iconColor = fg;
+            }
+            if (skin.img[0] != null && kimg == null)   // 有背景图时按键半透明，透出背景
+                surface = (surface & 0x00FFFFFF) | ((Math.round(skin.keyAlpha * 2.55f) & 0xFF) << 24);
+        }
+        if (kimg != null) {
+            // 按键图片：铺满按键并裁成圆角，按下时盖一层按下色
+            c.save();
+            keyClip.reset();
+            keyClip.addRoundRect(k.rect, rad, rad, Path.Direction.CW);
+            c.clipPath(keyClip);
+            c.drawBitmap(kimg, null, k.rect, iconPaintPlain);
+            if (isPressed) { paint.setColor((theme.keyPressed & 0x00FFFFFF) | 0x80000000); c.drawRect(k.rect, paint); }
+            c.restore();
+        } else {
+            paint.setColor(surface);
+            c.drawRoundRect(k.rect, rad, rad, paint);
+        }
+        String ic = keyIcon(k);
         if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), enter ? 26 : 23, iconColor)) return;
         if (k.code.equals("BACK")) {
             // 返回键：与其他功能键一致用线性图标（左箭头），不用文字
@@ -714,14 +788,14 @@ public final class KeyboardView extends View {
             c.drawLine(cx - a, cy, cx - a + 6 * dp, cy + 6 * dp, stroke);
             return;
         }
-        textPaint.setColor(k.func ? iconColor : theme.text);
+        textPaint.setColor(k.func ? iconColor : fg);
         if (k.sub != null && k.code.startsWith("T")) {
             textPaint.setTypeface(PreludeUi.MEDIUM);
             textPaint.setTextSize(12 * dp);
-            textPaint.setColor(theme.dim);
+            textPaint.setColor(fgDim);
             c.drawText(k.sub, k.rect.centerX() - textPaint.measureText(k.sub) / 2, k.rect.top + 15 * dp, textPaint);
             textPaint.setTextSize(17 * dp);
-            textPaint.setColor(theme.text);
+            textPaint.setColor(fg);
             c.drawText(k.label, k.rect.centerX() - textPaint.measureText(k.label) / 2, k.rect.bottom - 10 * dp, textPaint);
             return;
         }
@@ -732,7 +806,7 @@ public final class KeyboardView extends View {
             c.drawText(k.label, k.rect.centerX() - textPaint.measureText(k.label) / 2, k.rect.centerY() + 1 * dp, textPaint);
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setTextSize(11 * dp);
-            textPaint.setColor(theme.dim);
+            textPaint.setColor(fgDim);
             c.drawText(k.sub, k.rect.centerX() - textPaint.measureText(k.sub) / 2, k.rect.bottom - 5 * dp, textPaint);
             if (k.alt != null) {
                 textPaint.setTextSize(9 * dp);
@@ -748,12 +822,12 @@ public final class KeyboardView extends View {
             return;
         }
         float tw = textPaint.measureText(k.label);
-        if (space) textPaint.setColor(theme.dim);
+        if (space) textPaint.setColor(fgDim);
         c.drawText(k.label, k.rect.centerX() - tw / 2f, centerY(k.rect) + (k.alt != null ? 4 * dp : 0), textPaint);
         if (k.alt != null) {
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setTextSize(10.5f * dp);
-            textPaint.setColor(theme.dim);
+            textPaint.setColor(fgDim);
             if (k.alt.charAt(0) > 255) {
                 drawSymbol(c, k.alt, k.rect.centerX(), k.rect.top + 8.5f * dp);
             } else {
@@ -954,30 +1028,36 @@ public final class KeyboardView extends View {
     private void drawClipboard(Canvas c) {
         float top = barH, w = getWidth(), bottom = getHeight();
         float headH = 40 * dp;
-        drawPanelHeader(c, clipBack, "剪贴板", headH);
+        boolean q = panel == PANEL_QUICK;
+        List<String> items = q ? quick : clips;
+        drawPanelHeader(c, clipBack, q ? "快速输入" : "剪贴板", headH);
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(14 * dp);
-        float tw = textPaint.measureText("清空");
+        String act = q ? "管理" : "清空";
+        boolean showAct = q || !clips.isEmpty();
+        float tw = textPaint.measureText(act);
         clipClear.set(w - tw - 36 * dp, top + 6 * dp, w - 10 * dp, top + headH - 4 * dp);
-        if (!clips.isEmpty()) {
+        if (showAct) {
             paint.setColor(theme.tonal);
             c.drawRoundRect(clipClear, clipClear.height() / 2, clipClear.height() / 2, paint);
         }
         textPaint.setColor(theme.accent);
-        if (!clips.isEmpty()) c.drawText("清空", clipClear.centerX() - tw / 2, centerY(clipClear), textPaint);
+        if (showAct) c.drawText(act, clipClear.centerX() - tw / 2, centerY(clipClear), textPaint);
 
         c.save();
         c.clipRect(0, top + headH, w, bottom);
         clipRects.clear();
         float y = top + headH - panelScroll;
-        if (clips.isEmpty()) {
+        if (items.isEmpty()) {
             textPaint.setColor(theme.dim);
-            String s = secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板" : "暂无剪贴板记录";
-            drawBrandIcon(c, "clipboard", w / 2, top + headH + 55 * dp, 30, theme.accent);
+            String s = q ? "点右上角\u201c管理\u201d添加邮箱、手机号等常用文本"
+                    : secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板" : "暂无剪贴板记录";
+            if (q) drawQuickIcon(c, w / 2, top + headH + 55 * dp, theme.accent, 1.3f);
+            else drawBrandIcon(c, "clipboard", w / 2, top + headH + 55 * dp, 30, theme.accent);
             c.drawText(s, (w - textPaint.measureText(s)) / 2f, top + headH + 95 * dp, textPaint);
         }
         textPaint.setTextSize(15 * dp);
-        for (String s : clips) {
+        for (String s : items) {
             RectF r = new RectF(10 * dp, y + 4 * dp, w - 10 * dp, y + 52 * dp);
             clipRects.add(r);
             paint.setColor(theme.key);
@@ -1234,6 +1314,12 @@ public final class KeyboardView extends View {
                             feedback(null);
                             listener.onTool(TOOLS[t]);
                         }
+                    }
+                } else if (touchArea == 3 && panel == PANEL_QUICK && !dragging) {
+                    if (clipBack.contains(x, y)) hidePanel();
+                    else if (clipClear.contains(x, y)) listener.onTool("quick_manage");
+                    else for (int i = 0; i < clipRects.size(); i++) {
+                        if (clipRects.get(i).contains(x, y) && y > barH + 40 * dp) { feedback(null); listener.onTool("quick:" + i); break; }
                     }
                 } else if (touchArea == 3 && panel == PANEL_CLIP && !dragging) {
                     if (clipBack.contains(x, y)) listener.onTool("clipboard");
