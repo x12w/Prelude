@@ -262,10 +262,10 @@ public final class KeyboardView extends View {
     /** 九键：左侧拼音栏 1.2，中间 3 列数字键，右侧 1.2 功能列；共 5.4 个单位宽 */
     private void buildT9() {
         ArrayList<Key> all = new ArrayList<>();
-        all.add(new Key("分词", "T1", null, 1, true).at(1.2f, 0, 1, 1));
-        for (int d = 2; d <= 9; d++) {
+        // 1 键是分词，和其他数字键同样式；所有数字键长按/上划输入对应数字
+        for (int d = 1; d <= 9; d++) {
             int idx = d - 1;
-            Key k = new Key(T9_LETTERS[d], "T" + d, null, 1, false).at(1.2f + idx % 3, idx / 3, 1, 1);
+            Key k = new Key(d == 1 ? "分词" : T9_LETTERS[d], "T" + d, String.valueOf(d), 1, false).at(1.2f + idx % 3, idx / 3, 1, 1);
             k.sub = String.valueOf(d);
             all.add(k);
         }
