@@ -57,6 +57,37 @@ public final class Engine {
         for (String s : "b p m f d t n l g k h j q x zh ch sh r z c s y w".split(" ")) INITIALS.add(s);
     }
 
+    /** 输入行显示用的自动分词：只在用户按下的字母之间插入分隔，不改字母。
+     *  动态规划取代价最小的切分：完整音节 1，单独声母（简拼）1.5，其他单个字母 3；用户自己打的分隔保留。 */
+    public String segmentRaw(String raw) {
+        StringBuilder out = new StringBuilder();
+        String[] parts = raw.split("'", -1);
+        for (int pi = 0; pi < parts.length; pi++) {
+            if (pi > 0) out.append('\'');
+            String s = parts[pi];
+            int n = s.length();
+            if (n == 0) continue;
+            double[] best = new double[n + 1];
+            int[] from = new int[n + 1];
+            java.util.Arrays.fill(best, Double.MAX_VALUE);
+            best[0] = 0;
+            for (int i = 0; i < n; i++) {
+                if (best[i] == Double.MAX_VALUE) continue;
+                for (int j = i + 1; j <= Math.min(n, i + maxSylLen); j++) {
+                    String t = s.substring(i, j);
+                    double c = sylId.containsKey(t) ? 1 : INITIALS.contains(t) ? 1.5 : j == i + 1 ? 3 : -1;
+                    if (c < 0) continue;
+                    // 同代价时偏向前一个音节更长（xian 不拆成 xi'an，fangan → fang'an）
+                    if (best[i] + c <= best[j] + 1e-9) { best[j] = best[i] + c; from[j] = i; }
+                }
+            }
+            ArrayList<String> segs = new ArrayList<>();
+            for (int j = n; j > 0; j = from[j]) segs.add(0, s.substring(from[j], j));
+            for (int k = 0; k < segs.size(); k++) { if (k > 0) out.append('\''); out.append(segs.get(k)); }
+        }
+        return out.toString();
+    }
+
     // —— 词典 ——
     private final ArrayList<String> words = new ArrayList<>();
     private final ArrayList<short[]> syls = new ArrayList<>();

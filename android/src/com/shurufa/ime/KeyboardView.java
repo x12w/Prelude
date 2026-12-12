@@ -111,16 +111,17 @@ public final class KeyboardView extends View {
         Key at(float x, float y, float w, float h) { gx = x; gy = y; gw = w; gh = h; return this; }
     }
 
-    private static final String[] TOOLS = {"mode", "clipboard", "symbols", "privacy", "settings", "hide"};
+    private static final String[] TOOLS = {"mode", "clipboard", "symbols", "emoji", "privacy", "settings", "hide"};
     /** 输入方式：id、名称、卡片上的字 */
     static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}, {"fullhand", "全屏手写", "全"}};
     // 五笔 86 键名字根（a..z，z 为学习键）
     private static final String[] WUBI_ROOT = "工 子 又 大 月 土 王 目 水 日 口 田 山 已 火 之 金 白 木 禾 立 女 人 纟 言 ？".split(" ");
     private static final String[] T9_LETTERS = {"", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
     private static final String[] T9_PUNCT = "， 。 ？ ！ … ： ； 、 ～ @".split(" ");
-    private static final String[] SYM_TABS = {"常用", "中文", "英文", "数学", "序号", "箭头"};
+    private static final String[] SYM_TABS = {"常用", "数字", "中文", "英文", "数学", "序号", "箭头"};
     private static final String[][] SYMS = {
             "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 《 》 … — ～ · @ # % & * + - = / \\ ¥".split(" "),
+            "1 2 3 4 5 6 7 8 9 0 . , : / + - × ÷ = % ( ) ° ¥ $ € # @ * ~".split(" "),
             "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 【 】 《 》 〈 〉 「 」 『 』 … — ～ · ￥ 〔 〕 ﹏".split(" "),
             ", . ? ! : ; ' \" ( ) [ ] { } < > @ # $ % ^ & * _ - + = / \\ | ` ~".split(" "),
             "+ − × ÷ = ≠ ≈ ± < > ≤ ≥ ∞ √ ∑ ∏ ∫ π ° ‰ % ∈ ∪ ∩ ∵ ∴ ∠ ⊥ ∥ ≡".split(" "),
@@ -166,7 +167,7 @@ public final class KeyboardView extends View {
     private float candScroll = 0, candContentWidth = 0;
     private boolean chinese = true, shift = false, capsLock = false, privacyOn = false;
 
-    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3;
+    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3, PANEL_EMOJI = 4;
     private int panel = PANEL_KEYS;
     private List<String> clips = new ArrayList<>();
     private final ArrayList<RectF> clipRects = new ArrayList<>();
@@ -362,6 +363,19 @@ public final class KeyboardView extends View {
     }
 
     public void showModes() { panel = PANEL_MODE; invalidate(); }
+    // —— emoji 面板 ——
+    private int emojiTab = 1;
+    private List<String> recentEmoji = new ArrayList<>();
+    public void setRecentEmoji(List<String> r) { recentEmoji = r == null ? new ArrayList<String>() : r; if (panel == PANEL_EMOJI) invalidate(); }
+    public void showEmoji() { panel = PANEL_EMOJI; panelScroll = 0; emojiTab = recentEmoji.isEmpty() ? 1 : 0; invalidate(); }
+    public boolean isEmoji() { return panel == PANEL_EMOJI; }
+    private boolean gridPanel() { return panel == PANEL_SYM || panel == PANEL_EMOJI; }
+    private String[] gridTabs() { return panel == PANEL_EMOJI ? Emoji.TABS : SYM_TABS; }
+    private int gridTab() { return panel == PANEL_EMOJI ? emojiTab : symTab; }
+    private String[] gridItems() {
+        if (panel != PANEL_EMOJI) return SYMS[symTab];
+        return emojiTab == 0 ? recentEmoji.toArray(new String[0]) : Emoji.CATS[emojiTab];
+    }
     public boolean isModes() { return panel == PANEL_MODE; }
 
     public void setChinese(boolean c) { chinese = c; shift = false; capsLock = false; buildRows(); requestLayout(); invalidate(); if (shapeListener != null) shapeListener.run(); }
@@ -466,7 +480,7 @@ public final class KeyboardView extends View {
         c.drawColor(theme.keyboard);
         if (showingCandidates()) drawCandidates(c); else drawToolbar(c);
         if (panel == PANEL_CLIP) drawClipboard(c);
-        else if (panel == PANEL_SYM) drawSymbols(c);
+        else if (gridPanel()) drawSymbols(c);
         else if (panel == PANEL_MODE) drawModes(c);
         else drawKeys(c);
     }
@@ -483,11 +497,26 @@ public final class KeyboardView extends View {
     }
 
     private void drawToolbar(Canvas c) {
+        if (secure) {
+            // 密码框：顶栏明确提示已自动进入隐私保护，只保留收起按钮
+            RectF last = toolRects[TOOLS.length - 1];
+            RectF pill = new RectF(10 * dp, barH / 2 - 16 * dp, last.left - 6 * dp, barH / 2 + 16 * dp);
+            paint.setColor(theme.tonal);
+            c.drawRoundRect(pill, 16 * dp, 16 * dp, paint);
+            drawBrandIcon(c, "privacy_on", pill.left + 20 * dp, pill.centerY(), 20, theme.accent);
+            textPaint.setTypeface(PreludeUi.MEDIUM);
+            textPaint.setTextSize(13.5f * dp);
+            textPaint.setColor(theme.onTonal);
+            c.drawText("密码输入 · 不显示候选，不记录", pill.left + 36 * dp, centerY(pill), textPaint);
+            boolean p = pressedTool == TOOLS.length - 1;
+            drawBrandIcon(c, "collapse", last.centerX(), last.centerY() + dp, 23, p ? theme.text : theme.dim);
+            return;
+        }
         for (int i = 0; i < TOOLS.length; i++) {
             RectF r = toolRects[i];
             float x = r.centerX(), y = r.centerY() + dp;
             boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP)
-                    || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
+                    || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("emoji") && panel == PANEL_EMOJI) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
             if (i == 0 || i == pressedTool || active) {
                 float half = i == 0 ? r.width() * .5f - 3 * dp : 19 * dp;
                 paint.setColor(i == pressedTool ? theme.keyPressed : active ? theme.accent : theme.tonal);
@@ -635,6 +664,16 @@ public final class KeyboardView extends View {
         String ic = keyIcon(k);
         int iconColor = highlighted ? theme.onAccent : theme.onTonal;
         if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), enter ? 26 : 23, iconColor)) return;
+        if (k.code.equals("BACK")) {
+            // 返回键：与其他功能键一致用线性图标（左箭头），不用文字
+            float cx = k.rect.centerX(), cy = k.rect.centerY(), a = 8 * dp;
+            stroke.setColor(iconColor);
+            stroke.setStrokeWidth(2 * dp);
+            c.drawLine(cx - a, cy, cx + a, cy, stroke);
+            c.drawLine(cx - a, cy, cx - a + 6 * dp, cy - 6 * dp, stroke);
+            c.drawLine(cx - a, cy, cx - a + 6 * dp, cy + 6 * dp, stroke);
+            return;
+        }
         textPaint.setColor(k.func ? iconColor : theme.text);
         if (k.sub != null && k.code.startsWith("T")) {
             textPaint.setTypeface(PreludeUi.MEDIUM);
@@ -823,35 +862,47 @@ public final class KeyboardView extends View {
         // 分类标签（胶囊）
         symTabRects.clear();
         textPaint.setTextSize(13.5f * dp);
-        float tabW = (w - 16 * dp) / SYM_TABS.length;
-        for (int i = 0; i < SYM_TABS.length; i++) {
+        String[] tabs = gridTabs();
+        int curTab = gridTab();
+        boolean emo = panel == PANEL_EMOJI;
+        float tabW = (w - 16 * dp) / tabs.length;
+        for (int i = 0; i < tabs.length; i++) {
             RectF r = new RectF(8 * dp + i * tabW + 2 * dp, top + 6 * dp, 8 * dp + (i + 1) * tabW - 2 * dp, top + tabH - 4 * dp);
             symTabRects.add(r);
-            if (i == symTab) {
+            if (i == curTab) {
                 paint.setColor(theme.tonal);
                 c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
             }
-            textPaint.setColor(i == symTab ? theme.accent : theme.dim);
-            textPaint.setTypeface(i == symTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            float tw = textPaint.measureText(SYM_TABS[i]);
-            c.drawText(SYM_TABS[i], r.centerX() - tw / 2, centerY(r), textPaint);
+            textPaint.setColor(i == curTab ? theme.accent : theme.dim);
+            textPaint.setTypeface(i == curTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            textPaint.setTextSize((emo && i > 0 ? 17 : 13.5f) * dp);
+            float tw = textPaint.measureText(tabs[i]);
+            c.drawText(tabs[i], r.centerX() - tw / 2, centerY(r), textPaint);
         }
         // 符号网格
         float gridTop = top + tabH, gridBottom = barH + pad + rowH * (keyRows() - 1);
         c.save();
         c.clipRect(0, gridTop, w, gridBottom);
         symRects.clear();
-        String[] syms = SYMS[symTab];
-        int cols = 8;
+        String[] syms = gridItems();
+        int cols = emo ? 8 : symTab == 1 ? 10 : 8;
         float cw = (w - 12 * dp) / cols, ch = (gridBottom - gridTop) / 3;
         textPaint.setTypeface(Typeface.DEFAULT);
-        textPaint.setTextSize(19 * dp);
+        textPaint.setTextSize((emo ? 24 : 19) * dp);
+        if (emo && syms.length == 0) {
+            textPaint.setTextSize(14 * dp);
+            textPaint.setColor(theme.dim);
+            String tip = "还没有最近使用的表情";
+            c.drawText(tip, (w - textPaint.measureText(tip)) / 2, (gridTop + gridBottom) / 2, textPaint);
+        }
         for (int i = 0; i < syms.length; i++) {
             float x = 6 * dp + (i % cols) * cw, y = gridTop + (i / cols) * ch - panelScroll;
             RectF r = new RectF(x + 3 * dp, y + 3 * dp, x + cw - 3 * dp, y + ch - 3 * dp);
             symRects.add(r);
-            paint.setColor(i == pressedSym ? theme.keyPressed : theme.key);
-            c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
+            if (!emo || i == pressedSym) {   // 表情不画底块，按下时才显示
+                paint.setColor(i == pressedSym ? theme.keyPressed : theme.key);
+                c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
+            }
             textPaint.setColor(theme.text);
             drawSymbol(c, syms[i], r.centerX(), r.centerY());
         }
@@ -937,7 +988,7 @@ public final class KeyboardView extends View {
     }
 
     private int toolAt(float x, float y) {
-        for (int i = 0; i < toolRects.length; i++) if (toolRects[i].contains(x, y)) return i;
+        for (int i = 0; i < toolRects.length; i++) if (toolRects[i].contains(x, y)) return secure && i != toolRects.length - 1 ? -1 : i;
         return -1;
     }
 
@@ -1057,7 +1108,7 @@ public final class KeyboardView extends View {
                     pressedTool = toolAt(x, y);
                 } else if (touchArea == 2) {
                     pressKey(x, y);
-                } else if (touchArea == 3 && panel == PANEL_SYM) {
+                } else if (touchArea == 3 && gridPanel()) {
                     pressed = symBottomAt(x, y);
                     if (pressed != null) feedback(pressed.code);
                     if (pressed != null && pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
@@ -1087,7 +1138,7 @@ public final class KeyboardView extends View {
                     candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + hideW() + 16 * dp)));
                 } else if (touchArea == 3 && dragging && pressed == null) {
                     pressedSym = -1;
-                    float view = panel == PANEL_SYM ? pad + rowH * (keyRows() - 1) - 40 * dp : getHeight() - barH - 40 * dp;
+                    float view = gridPanel() ? pad + rowH * (keyRows() - 1) - 40 * dp : getHeight() - barH - 40 * dp;
                     panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - view)));
                 } else if (touchArea == 2 && pressed != null && pressed.alt != null && downY - y > 24 * dp) {
                     // 上划：显示并输入符号
@@ -1148,16 +1199,20 @@ public final class KeyboardView extends View {
                     else for (int i = 0; i < clipRects.size(); i++) {
                         if (clipRects.get(i).contains(x, y) && y > barH + 40 * dp) { listener.onClip(i); break; }
                     }
-                } else if (touchArea == 3 && panel == PANEL_SYM) {
+                } else if (touchArea == 3 && gridPanel()) {
                     if (pressed != null) {
                         Key k = pressed;
                         if (k.code.equals("BACK")) hidePanel();
                         else if (!k.code.equals("DEL")) listener.onKey(k.code);
                     } else if (!dragging) {
-                        for (int i = 0; i < symTabRects.size(); i++) if (symTabRects.get(i).contains(x, y)) { symTab = i; panelScroll = 0; }
-                        if (pressedSym >= 0 && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
+                        for (int i = 0; i < symTabRects.size(); i++) if (symTabRects.get(i).contains(x, y)) {
+                            if (panel == PANEL_EMOJI) emojiTab = i; else symTab = i;
+                            panelScroll = 0;
+                        }
+                        String[] items = gridItems();
+                        if (pressedSym >= 0 && pressedSym < items.length && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
                             feedback(null);
-                            listener.onKey(SYMS[symTab][pressedSym]);
+                            listener.onKey(panel == PANEL_EMOJI ? "EMO:" + items[pressedSym] : items[pressedSym]);
                         }
                     }
                 } else if (touchArea == 2 && pressed != null) {

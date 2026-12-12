@@ -21,6 +21,9 @@ public class KeyboardView extends android.view.View {
     public void setComposeCursor(int c){composeCursor=c;}
     public void setMode(String s){}
     public void setShapeListener(Runnable r){}
+    public void setRecentEmoji(List<String> r){}
+    public void showEmoji(){}
+    public boolean isEmoji(){return false;}
     public boolean isFullHand(){return false;}
     public void setChinese(boolean b){}
     public void setHighlightFirst(boolean b){}

@@ -57,7 +57,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         optEnAuto = p.getBoolean("en_autocorrect", true);
         optEnCap = p.getBoolean("en_autocap", true);
         optEnPredict = p.getBoolean("en_predict", true);
+        optEmojiCand = p.getBoolean("emoji_cand", true);
     }
+    private boolean optEmojiCand = true;
     private String pendingLocal = "";   // 已选但未上屏的部分（主线程副本，不读引擎）
     private String candsFor = "";       // 当前候选对应的输入串
     private Runnable afterQuery = null; // 结果到达后要做的事（如空格上屏首选）
@@ -203,8 +205,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean password = (cls == InputType.TYPE_CLASS_TEXT && (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
                 || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
                 || (cls == InputType.TYPE_CLASS_NUMBER && var == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        // 有些应用的密码框没有声明密码类型：提示文字像密码/验证码时也按隐私处理（不学习、不记录），但仍显示候选
+        CharSequence hint = info.hintText;
+        String hs = hint == null ? "" : hint.toString().toLowerCase();
+        boolean hintSecret = hs.contains("密码") || hs.contains("口令") || hs.contains("验证码") || hs.contains("password")
+                || hs.contains("passcode") || hs.matches(".*\\bpin\\b.*") || hs.contains("cvv") || hs.contains("安全码");
         // 隐私：密码框、应用要求不学习（如无痕模式）时自动开启
-        fieldPrivacy = password || (info.imeOptions & 0x1000000 /* IME_FLAG_NO_PERSONALIZED_LEARNING (API 26) */) != 0;
+        fieldPrivacy = password || hintSecret || (info.imeOptions & 0x1000000 /* IME_FLAG_NO_PERSONALIZED_LEARNING (API 26) */) != 0;
         secureField = password;
         session++;
         outQ.clear();
@@ -276,6 +283,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         Engine e = shared;
+        if (code.startsWith("EMO:")) { emojiKey(ic, code.substring(4)); return; }
         if (secureField) { secureKey(ic, code); return; }
         if (!chinese && englishKey(ic, code)) return;
         if (code.equals("'") && chinese && !input.isEmpty() && !isWubi()) code = "SEP";
@@ -408,6 +416,66 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         simple = new ArrayList<>();
         if (view != null) view.clearInk();
         refresh("");
+    }
+
+    // ================= emoji =================
+
+    /** emoji 面板点选：先把正在组合的内容按首选上屏，再上屏 emoji（不进词库学习） */
+    private void emojiKey(InputConnection ic, final String emo) {
+        if (secureField) { ic.commitText(emo, 1); return; }
+        if (!chinese) {
+            if (!enWord.isEmpty()) enCommit(ic, simple.isEmpty() ? enWord : simple.get(0), false);
+            ic.commitText(emo, 1);
+            noteEmoji(emo);
+            return;
+        }
+        if ((candKind == KIND_WUBI || candKind == KIND_HAND) && !simple.isEmpty() && (!input.isEmpty() || isHand())) commitSimple(ic, 0, false);
+        else if (isWubi() && !input.isEmpty()) input = "";
+        if (!input.isEmpty()) {
+            freezeCommit(new Runnable() { public void run() { emit(emo); refresh(""); } }, false);
+        } else emit(emo);
+        noteEmoji(emo);
+        refresh("");
+    }
+
+    private ArrayList<String> recentEmoji;
+
+    private ArrayList<String> recentEmoji() {
+        if (recentEmoji == null) {
+            recentEmoji = new ArrayList<>();
+            String r = getSharedPreferences("settings", MODE_PRIVATE).getString("emoji_recent", "");
+            for (String e : r.split(" ")) if (!e.isEmpty()) recentEmoji.add(e);
+        }
+        return recentEmoji;
+    }
+
+    /** 记录最近使用的表情（最多 32 个）；隐私模式和密码框不记录 */
+    private void noteEmoji(String emo) {
+        if (privacyActive() || secureField) return;
+        ArrayList<String> r = recentEmoji();
+        r.remove(emo);
+        r.add(0, emo);
+        while (r.size() > 32) r.remove(r.size() - 1);
+        StringBuilder b = new StringBuilder();
+        for (String e : r) { if (b.length() > 0) b.append(' '); b.append(e); }
+        getSharedPreferences("settings", MODE_PRIVATE).edit().putString("emoji_recent", b.toString()).apply();
+        if (view != null) view.setRecentEmoji(new ArrayList<>(r));
+    }
+
+    // 候选里的 emoji：首选是能对应表情的词（如"哈哈"→😂）时，插在第 3 位；联想时按刚上屏的词给出
+    private String emojiCand = null;
+    private int emojiAt = -1;
+
+    private void pickEmojiCandidate(InputConnection ic) {
+        String emo = emojiCand;
+        if (!input.isEmpty()) {   // 用表情替换整段输入
+            cur = -1; input = ""; pendingLocal = ""; candsFor = "";
+        }
+        emit(emo);
+        noteEmoji(emo);
+        lastCommit = null;   // 不再按上一个词给表情联想
+        dirty = true;
+        showPredictions();
     }
 
     // ================= 密码框 =================
@@ -850,7 +918,17 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         String disp = e.pinyinOf(top);
         if (top.consumed < in.length()) disp += "'" + in.substring(top.consumed).replaceAll("^'+", "");
         if (t9) return disp;
-        return disp.replace("'", "").equals(in.replace("'", "")) ? disp : in;
+        if (disp.replace("'", "").equals(in.replace("'", ""))) return disp;
+        return e.segmentRaw(in);   // 首选是纠错/简拼结果时，按用户实际字母自行分词显示
+    }
+
+    /** 输入行显示位置 → 输入串位置（跳过自动插入的分隔符） */
+    private static int rawIndex(String shown, String raw, int idx) {
+        int j = 0;
+        for (int k = 0; k < Math.min(idx, shown.length()) && j < raw.length(); k++) {
+            if (shown.charAt(k) == raw.charAt(j)) j++;
+        }
+        return j;
     }
 
     private void showResult(List<Engine.Candidate> r, String in, String display, List<String> syl, boolean t9) {
@@ -871,6 +949,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (ic != null && candKind == KIND_EN && index < simple.size()) { enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind == KIND_EN_PRED && index < simple.size()) { enAutoSpace = true; enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind != KIND_ENGINE) { commitSimple(ic, index, true); return; }
+        if (ic != null && emojiCand != null && emojiAt >= 0) {
+            if (index == emojiAt) { pickEmojiCandidate(ic); return; }
+            if (index > emojiAt) index--;
+        }
         final Engine e = shared;
         if (ic == null || e == null || index >= cands.size()) return;
         final Engine.Candidate c = cands.get(index);
@@ -991,6 +1073,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         if (input.isEmpty() || isT9() || isWubi() || isHand()) return;   // 九键显示的是拼音不是按键，五笔/手写不需要
         int i = index - pendingLocal.length();
+        if (cur < 0 && !t9Display.isEmpty()) i = rawIndex(t9Display, input, Math.max(0, i));   // 显示的是带自动分隔的串
         cur = Math.max(0, Math.min(i, input.length()));
         refresh("");
     }
@@ -1135,6 +1218,19 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         ArrayList<String> labels = new ArrayList<>();
         for (Engine.Candidate c : cands) labels.add(c.text);
+        emojiCand = null; emojiAt = -1;
+        if (optEmojiCand && !secureField && !cands.isEmpty()) {
+            Engine.Candidate top = cands.get(0);
+            if (top.prediction) {
+                emojiCand = Emoji.forWord(lastCommit);
+                emojiAt = 0;
+            } else if (pendingLocal.isEmpty() && input.equals(candsFor)
+                    && input.substring(Math.min(top.consumed, input.length())).replace("'", "").isEmpty()) {
+                emojiCand = Emoji.forWord(top.text);
+                emojiAt = Math.min(2, labels.size());
+            }
+            if (emojiCand != null) labels.add(emojiAt, emojiCand); else emojiAt = -1;
+        }
         String shown = cur >= 0 ? input : !t9Display.isEmpty() ? t9Display : input;   // 编辑时显示原串，光标位置一一对应
         String comp = input.isEmpty() ? "" : pendingLocal + shown;
         if (shared == null && !input.isEmpty()) comp = input + "   正在加载词库…";
@@ -1201,6 +1297,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 break;
             case "symbols":
                 if (view.isSymbols()) view.hidePanel(); else view.showSymbols();
+                break;
+            case "emoji":
+                if (view.isEmoji()) view.hidePanel();
+                else { view.setRecentEmoji(new ArrayList<>(recentEmoji())); view.showEmoji(); }
                 break;
             case "mode":
                 if (view.isModes()) view.hidePanel(); else view.showModes();

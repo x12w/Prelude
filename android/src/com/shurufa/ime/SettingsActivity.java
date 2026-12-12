@@ -115,7 +115,155 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onResume() {
         super.onResume();
         if (tab == 0) refreshSetup();
-        if (tab == 2 && recList != null) fillRecords();
+        if (tab == 2) { if (!recordsUnlocked) showTab(2); else if (recList != null) fillRecords(); }
+    }
+
+    // —— 输入记录锁 ——
+    private boolean recordsUnlocked = false;   // 只在本次打开期间有效，离开设置页即重新上锁
+    private boolean authPending = false;
+    private boolean autoBioTried = false;
+    private static final int REQ_UNLOCK = 41, REQ_RESET = 42;
+
+    @Override protected void onStop() {
+        super.onStop();
+        if (!authPending) { recordsUnlocked = false; autoBioTried = false; }
+    }
+
+    private boolean deviceSecure() {
+        android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        return km != null && km.isDeviceSecure();
+    }
+
+    /** 系统验证界面：已录入指纹/人脸时优先用生物识别，也可改用锁屏密码 */
+    @SuppressWarnings("deprecation")
+    private void systemAuth(int req) {
+        android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        Intent i = km == null ? null : km.createConfirmDeviceCredentialIntent("验证身份", "用指纹、人脸或锁屏密码查看输入记录");
+        if (i == null) { android.widget.Toast.makeText(this, "手机未设置锁屏，无法使用指纹/人脸", android.widget.Toast.LENGTH_SHORT).show(); return; }
+        authPending = true;
+        startActivityForResult(i, req);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        authPending = false;
+        if (res != RESULT_OK) return;
+        if (req == REQ_UNLOCK) { recordsUnlocked = true; showTab(2); }
+        else if (req == REQ_RESET) passwordDialog(true);
+    }
+
+    private void toast(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); }
+
+    private EditText pwField(String hint) {
+        EditText e = ui.field(hint, "");
+        e.setSingleLine(true);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        return e;
+    }
+
+    /** 设置（或重设）记录密码：输两次，至少 4 位 */
+    private void passwordDialog(final boolean reset) {
+        LinearLayout body = column();
+        final EditText a = pwField("新密码（至少 4 位）"), b = pwField("再输一次");
+        body.addView(a);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = ui.px(10);
+        body.addView(b, lp);
+        ui.dialog(reset ? "重设记录密码" : "设置记录密码", null, body,
+                new PreludeUi.Btn("取消", 0, null),
+                new PreludeUi.Btn("确定", 1, new Runnable() {
+                    public void run() {
+                        String x = a.getText().toString(), y = b.getText().toString();
+                        if (x.length() < 4) { toast("密码至少 4 位"); passwordDialog(reset); return; }
+                        if (!x.equals(y)) { toast("两次输入不一致"); passwordDialog(reset); return; }
+                        RecordLock.setPassword(SettingsActivity.this, x);
+                        recordsUnlocked = true;
+                        toast("已设置记录密码");
+                        showTab(2);
+                    }
+                })).show();
+    }
+
+    private void unlockDialog() {
+        final EditText a = pwField("记录密码");
+        ui.dialog("输入记录密码", null, a,
+                new PreludeUi.Btn("取消", 0, null),
+                new PreludeUi.Btn("解锁", 1, new Runnable() {
+                    public void run() {
+                        if (RecordLock.check(SettingsActivity.this, a.getText().toString())) { recordsUnlocked = true; showTab(2); }
+                        else { toast("密码不对"); unlockDialog(); }
+                    }
+                })).show();
+    }
+
+    private void buildLocked(LinearLayout page) {
+        final boolean has = RecordLock.hasPassword(this);
+        final boolean bio = has && prefs.getBoolean("lock_bio", true) && deviceSecure();
+        LinearLayout c = card();
+        c.setGravity(Gravity.CENTER_HORIZONTAL);
+        c.setPadding(ui.px(20), ui.px(28), ui.px(20), ui.px(22));
+        ImageView icon = ui.icon(R.drawable.ic_shield, ui.accent, 40);
+        c.addView(icon, new LinearLayout.LayoutParams(ui.px(56), ui.px(56)));
+        TextView t = ui.label(has ? "输入记录已加锁" : "先设置记录密码", 19, ui.text, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(0, ui.px(12), 0, ui.px(6));
+        c.addView(t);
+        TextView sub = ui.label(has ? "验证后才能查看输入历史和词库" : "查看输入历史和词库前需要验证", 14, ui.dim, false);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, 0, 0, ui.px(18));
+        c.addView(sub);
+        if (bio) {
+            c.addView(ui.pillButton("指纹 / 人脸解锁", 1, new View.OnClickListener() {
+                public void onClick(View v) { systemAuth(REQ_UNLOCK); }
+            }), new LinearLayout.LayoutParams(-1, -2));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = ui.px(8);
+        c.addView(ui.pillButton(has ? "输入密码" : "设置密码", bio ? 0 : 1, new View.OnClickListener() {
+            public void onClick(View v) { if (has) unlockDialog(); else passwordDialog(false); }
+        }), lp);
+        if (has) {
+            TextView forgot = ui.label("忘记密码", 14, ui.accent, false);
+            forgot.setGravity(Gravity.CENTER);
+            forgot.setPadding(0, ui.px(14), 0, 0);
+            forgot.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { forgotPassword(); }
+            });
+            c.addView(forgot);
+        }
+        page.addView(c);
+        if (bio && !autoBioTried) { autoBioTried = true; systemAuth(REQ_UNLOCK); }
+    }
+
+    /** 忘记密码：手机有锁屏就用锁屏验证后重设；否则只能清空记录后重设 */
+    private void forgotPassword() {
+        if (deviceSecure()) { systemAuth(REQ_RESET); return; }
+        ui.dialog("忘记记录密码", "手机没有设置锁屏，无法验证身份。可以清空全部输入记录后重新设置密码。", null,
+                new PreludeUi.Btn("取消", 0, null),
+                new PreludeUi.Btn("清空并重设", 1, new Runnable() {
+                    public void run() {
+                        userModel().clear();
+                        enModel().clearUser();
+                        ShurufaIME.userFile(SettingsActivity.this).delete();
+                        ShurufaIME.enUserFile(SettingsActivity.this).delete();
+                        new File(getFilesDir(), "clips.txt").delete();
+                        passwordDialog(true);
+                    }
+                })).show();
+    }
+
+    /** 已解锁的记录页底部：锁的设置 */
+    private void buildLockOptions(LinearLayout page) {
+        page.addView(header("记录锁"));
+        LinearLayout c = card();
+        if (deviceSecure()) switchRow(c, R.drawable.ic_shield, "指纹 / 人脸解锁", "也可用锁屏密码验证", "lock_bio", true);
+        row(c, R.drawable.ic_edit, "更改记录密码", null, new View.OnClickListener() {
+            public void onClick(View v) { passwordDialog(true); }
+        });
+        row(c, R.drawable.ic_shield, "立即锁定", null, new View.OnClickListener() {
+            public void onClick(View v) { recordsUnlocked = false; showTab(2); }
+        });
+        page.addView(c);
     }
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
@@ -174,7 +322,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switch (t) {
             case 0: buildSettings(page); break;
             case 1: if (subMode == null) buildMethods(page); else buildMethod(page, subMode); break;
-            case 2: buildRecords(page); break;
+            case 2: if (recordsUnlocked) buildRecords(page); else buildLocked(page); break;
             default: buildAbout(page); break;
         }
         content.addView(page);
@@ -349,6 +497,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         String nnStatus = ShurufaIME.neuralStatus();
         if (nnStatus != null) row(p, R.drawable.ic_about, "模型状态", nnStatus, null);
         switchRow(p, R.drawable.ic_correct, "自动纠错", "按错或漏打时推荐相近的词", "correction", true);
+        switchRow(p, R.drawable.ic_spark, "表情候选", "如输入\u201c哈哈\u201d时候选里出现 😂", "emoji_cand", true);
         page.addView(p);
 
         page.addView(header("按键反馈"));
@@ -549,6 +698,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         recList.setOrientation(LinearLayout.VERTICAL);
         page.addView(recList);
         fillRecords();
+        buildLockOptions(page);
     }
 
     private void fillRecords() {

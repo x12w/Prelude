@@ -74,8 +74,8 @@ public final class ImeProbe {
         ime.onKey("CLEAR");flush();type("nihao");flush();
         System.out.println("clean composing=["+view.composing+"] first="+view.candidates.get(0));
         ime.onKey("CLEAR");flush();
-        // 点输入行编辑：wpmen → 光标放在 wp 后，删 p，补 o → women
-        type("wpmen");flush();ime.onComposeTap(2);ime.onKey("DEL");type("o");flush();
+        // 点输入行编辑：wpmen 显示为 w'p'men → 点在 p 后（显示位置 3），删 p，补 o → women
+        type("wpmen");flush();System.out.println("wpmen display=["+view.composing+"]");ime.onComposeTap(3);ime.onKey("DEL");type("o");flush();
         System.out.println("edit composing=["+view.composing+"] cursor="+view.composeCursor+" first="+view.candidates.get(0));
         ime.onKey("SPACE");flush();System.out.println("edit committed="+ime.editor.fixed+" cursor="+view.composeCursor);
         start(EMAIL,0);flush();type("helo");flush();
@@ -88,6 +88,19 @@ public final class ImeProbe {
         EditorInfo pre=new EditorInfo();pre.inputType=TYPE_CLASS_TEXT;ime.editor=new InputConnection();ime.editor.fixed="今天我们";
         ime.onStartInputView(pre,false);Handler.expire();flush();
         System.out.println("existing text predictions="+view.candidates.subList(0,Math.min(5,view.candidates.size())));
+        // emoji 候选：哈哈 → 😂 在第 3 位，点选后替换整段输入
+        start(TYPE_CLASS_TEXT,0);flush();type("haha");flush();
+        System.out.println("emoji cands="+view.candidates.subList(0,Math.min(4,view.candidates.size())));
+        int ei=view.candidates.indexOf("\uD83D\uDE02");
+        if(ei>=0){ime.onCandidate(ei);flush();}
+        System.out.println("emoji picked text=["+ime.editor.fixed+"] composing=["+view.composing+"]");
+        ime.onKey("EMO:\uD83D\uDC4D");flush();
+        System.out.println("emoji panel text=["+ime.editor.fixed+"]");
+        // 提示文字像密码：自动隐私但仍出候选
+        EditorInfo pin=new EditorInfo();pin.inputType=TYPE_CLASS_TEXT;pin.hintText="请输入支付密码";ime.editor=new InputConnection();
+        ime.onStartInputView(pin,false);Handler.expire();flush();type("nihao");flush();
+        System.out.println("hint password: privacy="+view.privacy+" candidates="+(view.candidates.isEmpty()?"[]":view.candidates.get(0)));
+        ime.onKey("CLEAR");flush();
         // 刚上屏就删：撤回学习
         start(TYPE_CLASS_TEXT,0);flush();type("women");flush();ime.onKey("SPACE");flush();
         System.out.println("committed="+ime.editor.fixed+" learned 我们="+ShurufaIME.engine().user.wordsByCount().stream().filter(w->"我们".equals(w[0])).map(w->String.format("%.2f",(Double)w[1])).findFirst().orElse("0"));
