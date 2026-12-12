@@ -1,0 +1,21 @@
+[package]
+name = "shurufa-engine"
+version = "0.1.0"
+edition = "2021"
+description = "跨平台输入法候选词预测引擎原型：拼音切分 + n-gram + 用户模型 + 小型 Transformer 重排"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[features]
+default = ["neural"]
+# 端侧神经重排（纯 Rust 的 ONNX 推理，便于交叉编译到 Android/iOS）
+neural = ["dep:tract-onnx"]
+
+[dependencies]
+tract-onnx = { version = "0.23", optional = true }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
