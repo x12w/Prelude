@@ -45,11 +45,14 @@ public final class PreludeUi {
                 == Configuration.UI_MODE_NIGHT_YES;
     }
 
-    public PreludeUi(Context c) {
+    public PreludeUi(Context c) { this(c, paletteOf(c)); }
+
+    /** 指定配色（外观方案预览用） */
+    public PreludeUi(Context c, int pal) {
         ctx = c;
         dp = c.getResources().getDisplayMetrics().density;
         dark = isDark(c);
-        palette = paletteOf(c);
+        palette = pal >= 0 && pal < COLORS.length ? pal : 0;
         accent = swatch(palette);
         onAccent = dark ? blend(Color.BLACK, DAY[palette], .46f) : Color.WHITE;
         tonal = dark ? blend(0xFF0E141B, DAY[palette], .61f) : blend(Color.WHITE, NIGHT[palette], .46f);

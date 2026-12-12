@@ -48,10 +48,31 @@ public final class KeyboardView extends View {
     private final RectF coverDst = new RectF();
 
     /** 重新读皮肤（设置页预览调用；键盘每次显示时按版本号检查） */
-    private int barFg() { return skin != null && skin.on && skin.textColor != 0 ? (skin.textColor == 1 ? 0xFFFFFFFF : 0xFF1A1A1A) : theme.text; }
-    private int barDim() { return skin != null && skin.on && skin.textColor != 0 ? (barFg() & 0x00FFFFFF) | 0xA0000000 : theme.dim; }
+    private static final int LIGHT_TEXT = 0xFFFFFFFF, DARK_TEXT = 0xFF1A1A1A;
+    /** 按背景亮度选深/浅文字：亮背景用深字 */
+    private static int onLum(float l) { return l > 0.55f ? DARK_TEXT : LIGHT_TEXT; }
+    /** 候选栏/工具栏这类没有按键底的文字：手动指定优先，否则有背景图时按顶部亮度自动选 */
+    private int barFg() {
+        if (skin == null || !skin.on) return theme.text;
+        if (skin.textColor != 0) return skin.textColor == 1 ? LIGHT_TEXT : DARK_TEXT;
+        if (skin.barLum >= 0) return onLum(skin.barLum);
+        return theme.text;
+    }
+    private int barDim() { return barFg() == theme.text ? theme.dim : (barFg() & 0x00FFFFFF) | 0xB0000000; }
 
-    public void reloadSkin() { skin = Skin.load(getContext()); invalidate(); }
+    public void reloadSkin() {
+        if (previewProfile != null) { setPreview(previewProfile); return; }
+        skin = Skin.load(getContext()); invalidate();
+    }
+
+    /** 设置页预览：固定显示某套方案（配色 + 图片），不跟随当前方案 */
+    private Skin.Profile previewProfile;
+    public void setPreview(Skin.Profile p) {
+        previewProfile = p;
+        theme = new PreludeUi(getContext(), p.palette);
+        skin = Skin.load(getContext(), p);
+        invalidate();
+    }
 
     /** 背景图按"居中裁剪"铺满整个键盘 */
     private void drawCover(Canvas c, Bitmap b) {
@@ -67,6 +88,7 @@ public final class KeyboardView extends View {
         super.onWindowVisibilityChanged(visibility);
         if (visibility != VISIBLE) return;
         Context ctx = getContext();
+        if (previewProfile != null) return;
         if (skin == null || skin.version != Skin.version(ctx)) reloadSkin();
         if (theme == null || PreludeUi.paletteOf(ctx) != theme.palette || PreludeUi.isDark(ctx) != theme.dark) {
             theme = new PreludeUi(ctx);
@@ -755,10 +777,21 @@ public final class KeyboardView extends View {
         Bitmap kimg = null;
         if (skin != null && skin.on) {
             kimg = skin.img[enter ? 4 : space ? 3 : k.func ? 2 : 1];
-            if (skin.textColor != 0) {
-                fg = skin.textColor == 1 ? 0xFFFFFFFF : 0xFF1A1A1A;
-                fgDim = (fg & 0x00FFFFFF) | 0xA0000000;
-                if (!highlighted || kimg != null) iconColor = fg;
+            boolean auto = false;
+            if (skin.textColor != 0) fg = skin.textColor == 1 ? LIGHT_TEXT : DARK_TEXT;
+            else if (kimg != null && skin.lum[enter ? 4 : space ? 3 : k.func ? 2 : 1] >= 0) {
+                fg = onLum(skin.lum[enter ? 4 : space ? 3 : k.func ? 2 : 1]); auto = true;   // 按键图片：按图片亮度
+            } else if (skin.img[0] != null && kimg == null && skin.keyAlpha < 100 && skin.lum[0] >= 0) {
+                // 半透明按键：按"按键底色 × 透明度 + 背景"混合后的亮度选字色
+                float a = skin.keyAlpha / 100f;
+                int sc = highlighted ? theme.accent : k.func ? theme.keyFunc : theme.key;
+                float keyL = (0.2126f * ((sc >> 16) & 255) + 0.7152f * ((sc >> 8) & 255) + 0.0722f * (sc & 255)) / 255f;
+                float mix = a * keyL + (1 - a) * skin.lum[0];
+                if (!highlighted || a < 0.5f) { fg = onLum(mix); auto = true; }
+            }
+            if (skin.textColor != 0 || auto) {
+                fgDim = (fg & 0x00FFFFFF) | 0xB0000000;
+                if (!highlighted || kimg != null || skin.textColor != 0) iconColor = fg;
             }
             if (skin.img[0] != null && kimg == null)   // 有背景图时按键半透明，透出背景
                 surface = (surface & 0x00FFFFFF) | ((Math.round(skin.keyAlpha * 2.55f) & 0xFF) << 24);
@@ -917,9 +950,9 @@ public final class KeyboardView extends View {
     private void drawPanelHeader(Canvas c, RectF back, String title, float headH) {
         textPaint.setTypeface(PreludeUi.MEDIUM);
         textPaint.setTextSize(16 * dp);
-        textPaint.setColor(theme.text);
+        textPaint.setColor(barFg());
         back.set(4 * dp, barH, 46 * dp + textPaint.measureText(title), barH + headH);
-        stroke.setColor(theme.text);
+        stroke.setColor(barFg());
         stroke.setStrokeWidth(1.8f * dp);
         float cy = back.centerY();
         c.drawLine(15 * dp, cy, 29 * dp, cy, stroke);
@@ -987,7 +1020,7 @@ public final class KeyboardView extends View {
                 paint.setColor(theme.tonal);
                 c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
             }
-            textPaint.setColor(i == curTab ? theme.accent : theme.dim);
+            textPaint.setColor(i == curTab ? theme.accent : barDim());
             textPaint.setTypeface(i == curTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             textPaint.setTextSize((emo && i > 0 ? 17 : 13.5f) * dp);
             float tw = textPaint.measureText(tabs[i]);
@@ -1005,7 +1038,7 @@ public final class KeyboardView extends View {
         textPaint.setTextSize((emo ? 24 : 19) * dp);
         if (emo && syms.length == 0) {
             textPaint.setTextSize(14 * dp);
-            textPaint.setColor(theme.dim);
+            textPaint.setColor(barDim());
             String tip = "还没有最近使用的表情";
             c.drawText(tip, (w - textPaint.measureText(tip)) / 2, (gridTop + gridBottom) / 2, textPaint);
         }
@@ -1049,7 +1082,7 @@ public final class KeyboardView extends View {
         clipRects.clear();
         float y = top + headH - panelScroll;
         if (items.isEmpty()) {
-            textPaint.setColor(theme.dim);
+            textPaint.setColor(barDim());
             String s = q ? "点右上角\u201c管理\u201d添加邮箱、手机号等常用文本"
                     : secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板" : "暂无剪贴板记录";
             if (q) drawQuickIcon(c, w / 2, top + headH + 55 * dp, theme.accent, 1.3f);

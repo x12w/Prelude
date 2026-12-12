@@ -7,56 +7,217 @@ import android.graphics.BitmapFactory;
 import android.net.Uri;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Properties;
 
 /**
- * 自定义皮肤：图片复制到 files/skin/ 下（选图时缩小，避免占内存），设置存在 settings 偏好里。
- * slot：bg 键盘背景、key 字母键、func 功能键、space 空格、enter 回车。
+ * 外观方案：每套方案一个目录 files/skins/&lt;id&gt;/，里面是 meta.properties（名称、配色、透明度、文字颜色）和图片。
+ * 内置"默认"方案（id = default）没有图片、不能删除。当前方案 id 存在 settings 偏好 skin_active；
+ * 任何改动都把 skin_ver 加一，键盘下次显示时按版本号重新读取。
+ * 图片 slot：bg 键盘背景、key 字母键、func 功能键、space 空格、enter 回车。
  */
 final class Skin {
     static final String[] SLOTS = {"bg", "key", "func", "space", "enter"};
     static final String[] SLOT_NAMES = {"键盘背景", "字母键", "功能键", "空格键", "回车键"};
+    static final String DEFAULT = "default";
+
+    /** 一套方案的设置 */
+    static final class Profile {
+        String id, name;
+        int palette, keyAlpha = 80, textColor;   // keyAlpha 0–100；textColor 0 跟随主题 1 白 2 黑
+        long created;
+        boolean builtin() { return DEFAULT.equals(id); }
+    }
 
     final boolean on;
-    final int version, keyAlpha, textColor;   // keyAlpha 0–100；textColor 0 跟随主题 1 白 2 黑
+    final int version, keyAlpha, textColor, palette;
     final Bitmap[] img = new Bitmap[SLOTS.length];
+    /** 图片亮度 0–1（-1 表示没有图）：lum[0] 背景整体，barLum 背景顶部候选栏那一条 */
+    final float[] lum = {-1, -1, -1, -1, -1};
+    float barLum = -1;
 
-    private Skin(boolean on, int version, int keyAlpha, int textColor) {
-        this.on = on; this.version = version; this.keyAlpha = keyAlpha; this.textColor = textColor;
+    /** 平均相对亮度：缩到 12×12 取均值（只看不透明像素） */
+    static float luminance(Bitmap b, float top, float bottom) {
+        if (b == null) return -1;
+        int y0 = Math.round(b.getHeight() * top), y1 = Math.max(y0 + 1, Math.round(b.getHeight() * bottom));
+        Bitmap part = Bitmap.createBitmap(b, 0, y0, b.getWidth(), Math.min(b.getHeight(), y1) - y0);
+        Bitmap small = Bitmap.createScaledBitmap(part, 12, 12, true);
+        double sum = 0, n = 0;
+        for (int y = 0; y < 12; y++) for (int x = 0; x < 12; x++) {
+            int c = small.getPixel(x, y);
+            int a = c >>> 24;
+            if (a < 40) continue;
+            double r = ((c >> 16) & 255) / 255.0, g = ((c >> 8) & 255) / 255.0, bl = (c & 255) / 255.0;
+            sum += 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+            n++;
+        }
+        return n == 0 ? -1 : (float) (sum / n);
     }
 
-    static int version(Context c) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt("skin_ver", 0); }
-
-    static void bump(Context c) {
-        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
-        p.edit().putInt("skin_ver", p.getInt("skin_ver", 0) + 1).apply();
+    private Skin(boolean on, int version, Profile p) {
+        this.on = on; this.version = version;
+        keyAlpha = p.keyAlpha; textColor = p.textColor; palette = p.palette;
     }
 
-    static File file(Context c, String slot) {
-        File d = new File(c.getFilesDir(), "skin");
-        if (!d.exists()) d.mkdirs();
-        return new File(d, slot + ".png");
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE); }
+    static int version(Context c) { return prefs(c).getInt("skin_ver", 0); }
+    static void bump(Context c) { prefs(c).edit().putInt("skin_ver", version(c) + 1).apply(); }
+
+    private static File root(Context c) { File d = new File(c.getFilesDir(), "skins"); if (!d.exists()) d.mkdirs(); return d; }
+    private static File dir(Context c, String id) { File d = new File(root(c), id); if (!d.exists()) d.mkdirs(); return d; }
+    static File file(Context c, String id, String slot) { return new File(dir(c, id), slot + ".png"); }
+    static boolean has(Context c, String id, String slot) { return !DEFAULT.equals(id) && file(c, id, slot).exists(); }
+
+    // —— 方案读写 ——
+    static Profile get(Context c, String id) {
+        Profile p = new Profile();
+        p.id = id;
+        if (DEFAULT.equals(id)) { p.name = "默认"; p.palette = prefs(c).getInt("default_palette", PreludeUi.paletteOf(c)); return p; }
+        File f = new File(dir(c, id), "meta.properties");
+        if (!f.exists()) return null;
+        Properties m = new Properties();
+        try (InputStream in = new FileInputStream(f)) { m.load(new java.io.InputStreamReader(in, "UTF-8")); } catch (Exception e) { return null; }
+        p.name = m.getProperty("name", "未命名");
+        p.palette = parse(m.getProperty("palette"), 0);
+        p.keyAlpha = parse(m.getProperty("keyAlpha"), 80);
+        p.textColor = parse(m.getProperty("textColor"), 0);
+        p.created = parse(m.getProperty("created"), 0);
+        return p;
     }
 
-    static boolean has(Context c, String slot) { return file(c, slot).exists(); }
+    private static int parse(String s, int d) { try { return s == null ? d : Integer.parseInt(s); } catch (Exception e) { return d; } }
 
-    /** 读当前皮肤；关闭时不读图片 */
-    static Skin load(Context c) {
-        SharedPreferences p = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
-        Skin s = new Skin(p.getBoolean("skin_on", false), p.getInt("skin_ver", 0), p.getInt("skin_key_alpha", 80), p.getInt("skin_text", 0));
+    static void save(Context c, Profile p) {
+        if (p.builtin()) { prefs(c).edit().putInt("default_palette", p.palette).apply(); }
+        else {
+            Properties m = new Properties();
+            m.setProperty("name", p.name);
+            m.setProperty("palette", String.valueOf(p.palette));
+            m.setProperty("keyAlpha", String.valueOf(p.keyAlpha));
+            m.setProperty("textColor", String.valueOf(p.textColor));
+            m.setProperty("created", String.valueOf(p.created));
+            try (FileOutputStream out = new FileOutputStream(new File(dir(c, p.id), "meta.properties"))) {
+                m.store(new java.io.OutputStreamWriter(out, "UTF-8"), null);
+            } catch (Exception ignored) { }
+        }
+        if (p.id.equals(activeId(c))) prefs(c).edit().putInt("palette", p.palette).apply();
+        bump(c);
+    }
+
+    /** 所有方案：默认在前，其余按创建时间 */
+    static List<Profile> all(Context c) {
+        migrate(c);
+        ArrayList<Profile> out = new ArrayList<>();
+        File[] ds = root(c).listFiles();
+        if (ds != null) for (File d : ds) {
+            if (!d.isDirectory() || DEFAULT.equals(d.getName())) continue;
+            Profile p = get(c, d.getName());
+            if (p != null) out.add(p);
+        }
+        Collections.sort(out, new java.util.Comparator<Profile>() {
+            public int compare(Profile a, Profile b) { return Long.compare(a.created, b.created); }
+        });
+        out.add(0, get(c, DEFAULT));
+        return out;
+    }
+
+    static String activeId(Context c) {
+        String id = prefs(c).getString("skin_active", DEFAULT);
+        return DEFAULT.equals(id) || new File(new File(root(c), id), "meta.properties").exists() ? id : DEFAULT;
+    }
+
+    /** 使用某套方案：配色同步到全局（设置页也跟着变） */
+    static void activate(Context c, String id) {
+        Profile p = get(c, id);
+        if (p == null) return;
+        prefs(c).edit().putString("skin_active", id).putInt("palette", p.palette).apply();
+        bump(c);
+    }
+
+    /** 新建：从 from 复制设置和图片（from 为 null 时用默认配色、无图片） */
+    static Profile create(Context c, String name, Profile from) {
+        Profile p = new Profile();
+        p.id = "s" + System.currentTimeMillis();
+        p.name = name;
+        p.created = System.currentTimeMillis();
+        if (from != null) {
+            p.palette = from.palette; p.keyAlpha = from.keyAlpha; p.textColor = from.textColor;
+            if (!from.builtin()) for (String s : SLOTS) {
+                File src = file(c, from.id, s);
+                if (src.exists()) copyFile(src, file(c, p.id, s));
+            }
+        } else p.palette = PreludeUi.paletteOf(c);
+        save(c, p);
+        return p;
+    }
+
+    static void delete(Context c, String id) {
+        if (DEFAULT.equals(id)) return;
+        boolean wasActive = id.equals(activeId(c));
+        File d = new File(root(c), id);
+        File[] fs = d.listFiles();
+        if (fs != null) for (File f : fs) f.delete();
+        d.delete();
+        if (wasActive) activate(c, DEFAULT); else bump(c);
+    }
+
+    private static void copyFile(File a, File b) {
+        try (InputStream in = new FileInputStream(a); FileOutputStream out = new FileOutputStream(b)) {
+            byte[] buf = new byte[16384];
+            for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
+        } catch (Exception ignored) { }
+    }
+
+    /** 0.1.18 的单套皮肤（files/skin/ + skin_on 等偏好）迁移成方案"我的皮肤" */
+    private static void migrate(Context c) {
+        SharedPreferences p = prefs(c);
+        if (p.getBoolean("skin_migrated", false)) return;
+        File old = new File(c.getFilesDir(), "skin");
+        File[] fs = old.listFiles();
+        if (fs != null && fs.length > 0) {
+            Profile n = new Profile();
+            n.id = "s" + System.currentTimeMillis();
+            n.name = "我的皮肤";
+            n.created = System.currentTimeMillis();
+            n.palette = PreludeUi.paletteOf(c);
+            n.keyAlpha = p.getInt("skin_key_alpha", 80);
+            n.textColor = p.getInt("skin_text", 0);
+            for (File f : fs) copyFile(f, new File(dir(c, n.id), f.getName()));
+            save(c, n);
+            if (p.getBoolean("skin_on", false)) p.edit().putString("skin_active", n.id).apply();
+        }
+        p.edit().putBoolean("skin_migrated", true).apply();
+    }
+
+    // —— 键盘读取 ——
+    static Skin load(Context c) { migrate(c); return load(c, get(c, activeId(c))); }
+
+    static Skin load(Context c, Profile p) {
+        if (p == null) p = get(c, DEFAULT);
+        Skin s = new Skin(!p.builtin(), version(c), p);
         if (!s.on) return s;
         for (int i = 0; i < SLOTS.length; i++) {
-            File f = file(c, SLOTS[i]);
+            File f = file(c, p.id, SLOTS[i]);
             if (f.exists()) {
-                try { s.img[i] = BitmapFactory.decodeFile(f.getPath()); } catch (Throwable ignored) { }
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inSampleSize = 1;
+                try { s.img[i] = BitmapFactory.decodeFile(f.getPath(), o); } catch (Throwable ignored) { }
+                try { s.lum[i] = luminance(s.img[i], 0, 1); } catch (Throwable ignored) { }
             }
         }
+        // 背景图按"居中裁剪"铺满，顶部约 18% 是候选栏/工具栏
+        try { if (s.img[0] != null) s.barLum = luminance(s.img[0], 0.05f, 0.25f); } catch (Throwable ignored) { }
         return s;
     }
 
-    /** 从相册/文件选的图片导入到 slot：背景长边最多 1600px，按键 400px；按键图保留透明度 */
-    static void importImage(Context c, Uri uri, String slot) throws Exception {
+    /** 选的图片导入到方案的 slot：背景长边最多 1600px，按键 400px；PNG 保留透明度 */
+    static void importImage(Context c, Uri uri, String id, String slot) throws Exception {
+        if (DEFAULT.equals(id)) throw new Exception("默认方案不能设置图片");
         int max = slot.equals("bg") ? 1600 : 400;
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
@@ -70,9 +231,9 @@ final class Skin {
         if (b == null) throw new Exception("无法读取图片");
         float k = Math.min(1f, max / (float) Math.max(b.getWidth(), b.getHeight()));
         if (k < 1f) b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true);
-        try (FileOutputStream out = new FileOutputStream(file(c, slot))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
+        try (FileOutputStream out = new FileOutputStream(file(c, id, slot))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }
         bump(c);
     }
 
-    static void remove(Context c, String slot) { file(c, slot).delete(); bump(c); }
+    static void remove(Context c, String id, String slot) { file(c, id, slot).delete(); bump(c); }
 }
