@@ -208,6 +208,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final String pkg = info.packageName;
         if (e != null) onEngine(new Runnable() { public void run() { e.setScene(pkg); } });
         if (view != null) view.setFeedback(getSharedPreferences("settings", MODE_PRIVATE).getInt("vib", 2),
+                getSharedPreferences("settings", MODE_PRIVATE).getInt("vib_mode", 0),
                 getSharedPreferences("settings", MODE_PRIVATE).getBoolean("key_sound", false));
         refresh(secureField ? "密码输入：原样上屏，不显示候选" : fieldPrivacy ? "隐私模式：本次输入不学习" : "");
         lastCommit = null; enLastWord = null;

@@ -24,7 +24,7 @@ public class KeyboardView extends android.view.View {
     public void setHighlightFirst(boolean b){}
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
-    public void setFeedback(int n,boolean b){}
+    public void setFeedback(int n,int m,boolean b){}
     public void hidePanel(){}
     public void showSymbols(){}
     public void showModes(){}

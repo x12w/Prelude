@@ -355,6 +355,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
         LinearLayout f = card();
         final String[] vibs = {"关闭", "轻", "中", "强"};
         valueRow(f, R.drawable.ic_vibrate, "振动强度", null, vibs, null, "vib", 2);
+        valueRow(f, R.drawable.ic_vibrate, "振动方式", "没有振动时换一种试试", new String[]{"自动", "系统触感", "马达直驱"}, null, "vib_mode", 0);
+        row(f, R.drawable.ic_vibrate, "测试振动", null, new View.OnClickListener() {
+            public void onClick(View v) { vibTest(); }
+        });
         switchRow(f, R.drawable.ic_audio, "按键音", null, "key_sound", false);
         page.addView(f);
 
@@ -803,6 +807,49 @@ public final class SettingsActivity extends Activity implements SharedPreference
             }
         });
         group.addView(line);
+    }
+
+    /** 测试振动：分别试两条通道，并显示设备信息，方便判断是哪一环没生效。 */
+    private void vibTest() {
+        final Haptics h = new Haptics(this);
+        final int level = Math.max(1, prefs.getInt("vib", 2));
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final TextView info = ui.label("", 14, ui.dim, false);
+        info.setLineSpacing(0, 1.22f);
+        final Runnable show = new Runnable() {
+            public void run() {
+                String err = Haptics.lastError;
+                info.setText("振动马达：" + (h.hasVibrator() ? "有" : "未检测到")
+                        + "\n强度可调：" + (h.hasAmplitude() ? "是" : "否（用系统预设效果）")
+                        + "\n系统版本：Android " + android.os.Build.VERSION.RELEASE + "（API " + android.os.Build.VERSION.SDK_INT + "）"
+                        + "\n机型：" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
+                        + (err != null ? "\n最近错误：" + err : ""));
+            }
+        };
+        show.run();
+        body.addView(info);
+        LinearLayout btns = new LinearLayout(this);
+        btns.setPadding(0, ui.px(14), 0, 0);
+        TextView sys = ui.pillButton("系统触感", 0, new View.OnClickListener() {
+            public void onClick(View v) {
+                boolean ok = h.system(v, level);
+                if (!ok) Haptics.lastError = "系统触感被拒绝（可能关闭了系统触摸反馈）";
+                show.run();
+            }
+        });
+        TextView mot = ui.pillButton("马达直驱", 1, new View.OnClickListener() {
+            public void onClick(View v) { h.motor(level); show.run(); }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+        lp.rightMargin = ui.px(8);
+        btns.addView(sys, lp);
+        btns.addView(mot, new LinearLayout.LayoutParams(0, -2, 1));
+        body.addView(btns);
+        TextView tip = ui.label("哪个按钮有振动，就在\u201c振动方式\u201d里选它。都没有：打开系统设置里的触摸反馈/键盘振动，关闭省电和勿扰后再试。", 13, ui.dim, false);
+        tip.setPadding(0, ui.px(14), 0, 0);
+        body.addView(tip);
+        ui.dialog("测试振动", null, body, new PreludeUi.Btn("完成", 1, null)).show();
     }
 
     private Switch privacySwitch;

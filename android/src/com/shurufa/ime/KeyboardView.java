@@ -196,7 +196,7 @@ public final class KeyboardView extends View {
         public void run() {
             if (pressed != null && pressed.alt != null) {
                 altShown = true;
-                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                if (vibLevel > 0) { if (haptics == null) haptics = new Haptics(getContext()); haptics.tap(KeyboardView.this, Math.min(3, vibLevel + 1), vibMode); }
                 invalidate();
             }
         }
@@ -898,25 +898,18 @@ public final class KeyboardView extends View {
     // ================= 按键反馈 =================
 
     private int vibLevel = 2;          // 0 关 1 轻 2 中 3 强
+    private int vibMode = Haptics.AUTO;
     private boolean keySound = false;
-    private android.os.Vibrator vibrator;
+    private Haptics haptics;
     private android.media.AudioManager audio;
 
-    public void setFeedback(int vib, boolean sound) { vibLevel = vib; keySound = sound; }
+    public void setFeedback(int vib, int mode, boolean sound) { vibLevel = vib; vibMode = mode; keySound = sound; }
 
-    /** 按下即反馈：振动（API 26+ 用可控强度的 VibrationEffect）+ 可选按键音 */
+    /** 按下即反馈：振动（系统触感优先，见 Haptics）+ 可选按键音 */
     private void feedback(String code) {
         if (vibLevel > 0) {
-            if (vibrator == null) vibrator = (android.os.Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
-            long ms = vibLevel == 1 ? 12 : vibLevel == 2 ? 22 : 35;
-            int amp = vibLevel == 1 ? 90 : vibLevel == 2 ? 190 : 255;
-            try {
-                Class<?> ve = Class.forName("android.os.VibrationEffect");
-                Object eff = ve.getMethod("createOneShot", long.class, int.class).invoke(null, ms, amp);
-                vibrator.getClass().getMethod("vibrate", ve).invoke(vibrator, eff);
-            } catch (Throwable t) {
-                try { vibrator.vibrate(ms); } catch (Throwable ignored) { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, 2); }
-            }
+            if (haptics == null) haptics = new Haptics(getContext());
+            haptics.tap(this, vibLevel, vibMode);
         }
         if (keySound) {
             if (audio == null) audio = (android.media.AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
