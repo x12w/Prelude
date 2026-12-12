@@ -19,7 +19,7 @@ public final class Engine {
     // —— 配置（与 Rust Config 默认值一致）——
     public double alpha = 0.3;
     double wUserUni = 0.15, wUserBi = 0.35, wScene = 0.1, evidenceHalf = 20;
-    double abbrevPenalty = 4, tailPenalty = 1, partialPenalty = 0.5, lmK = 100;
+    public double abbrevPenalty = 2; double tailPenalty = 1, partialPenalty = 0.5, lmK = 100;
     int beam = 6, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
     public volatile boolean privacy = false;
     /** 九键模式：输入为数字串（2-9），1 或 ' 为分隔，字母段为已选定的拼音 */
@@ -333,11 +333,14 @@ public final class Engine {
                         lat[i].add(new Seg(j, piece, false, true));
                     continue;
                 }
-                if (sylId.containsKey(piece)) lat[i].add(prep(new Seg(j, piece, true)));
-                else {
+                if (sylId.containsKey(piece)) {
+                    lat[i].add(prep(new Seg(j, piece, true)));
+                    // n、m 这类既是声母又是叹词音节：也按声母简拼解读（nh → 你好，而不只是 嗯…）
+                    if (isVowelless(piece) && INITIALS.contains(piece)) lat[i].add(prep(new Seg(j, piece, false)));
+                } else {
                     if (INITIALS.contains(piece) || (atEnd && prefixes.contains(piece))) lat[i].add(prep(new Seg(j, piece, false)));
                     // 音节级容错：每个音节允许一处错误，整串可以有多处
-                    if (correction && fuzzyLattice && piece.length() >= 2)
+                    if (correction && fuzzyLattice && !curPure && piece.length() >= 2)
                         for (Object[] fz : fuzzy(piece)) lat[i].add(prep(new Seg(j, (String) fz[0], true, false, (Double) fz[1])));
                 }
             }
@@ -429,7 +432,7 @@ public final class Engine {
     private ArrayList<Edge> edgesFrom(String in, int s, ArrayList<Seg>[] lat, ArrayList<Seg> segs) {
         int n = in.length();
         int e = Math.min(n, s + EDGE_WINDOW);
-        String key = (t9 ? "9" : "a") + (privacy ? "p" : "") + (correction && fuzzyLattice ? "f" : "-") + (e == n ? "$" : "") + in.substring(s, e);
+        String key = (t9 ? "9" : "a") + (privacy ? "p" : "") + (curPure ? "j" : "") + (correction && fuzzyLattice ? "f" : "-") + (e == n ? "$" : "") + in.substring(s, e);
         ArrayList<Edge> rel = edgeCache.get(key);
         if (rel == null) {
             ArrayList<Edge> abs = pruneEdges(dfsEdges(lat, s, n, segs));
@@ -473,7 +476,7 @@ public final class Engine {
     }
 
     private double prior(Edge e) {
-        return uniCache[e.entry] + readCache[e.entry] - abbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
+        return uniCache[e.entry] + readCache[e.entry] - curAbbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
     }
 
     /** 返回 {score, lm} */
@@ -489,6 +492,7 @@ public final class Engine {
             uniCache[i] = unigram(w);
             Long wf = wordFreq.get(w);
             readCache[i] = Math.log(freq[i] / (double) (wf == null ? 1 : wf));
+            for (short sy : syls.get(i)) if (isVowelless(sylNames.get(sy))) { readCache[i] -= interjPenalty; break; }
         }
     }
 
@@ -533,8 +537,9 @@ public final class Engine {
         String w = words.get(e.entry);
         double lm = logpId(prev, e.entry);
         double reading = readCache[e.entry];
-        double s = lm + reading - abbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
+        double s = lm + reading - curAbbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
         if (e.tail) s -= tailPenalty;
+        if (curPure) s -= pureWordPenalty;   // 简拼：每多切一个词扣分，偏向完整的多字词
         s += userGain(prev, w, lm, now);
         return new double[]{s, lm};
     }
@@ -634,6 +639,9 @@ public final class Engine {
     private ArrayList<Candidate> queryCore(String in) {
         int n = in.length();
         curFuzzyPenalty = fullParse(in, true) ? fuzzyPenaltyParsable : fuzzyPenaltyBroken;
+        // 整串只有声母（nh、bzd）：明显是有意简拼，降低简拼罚分，也不按"打错"去改
+        curPure = !t9 && isPureInitials(in);
+        curAbbrevPenalty = curPure ? abbrevPenaltyPure : abbrevPenalty;
         gainMemo.clear();
         ArrayList<Candidate> result = new ArrayList<>();
         if (n == 0) return result;
@@ -765,6 +773,27 @@ public final class Engine {
 
     /** true：在音节格里容错（可多处）；false：旧的整串单次编辑变体 */
     public boolean fuzzyLattice = true;
+    /** 简拼：整串都是声母时的每音节罚分；只有辅音的叹词音节（n 嗯、m 呣、hm 噷）整音节匹配时的罚分 */
+    public double abbrevPenaltyPure = 1.5, interjPenalty = 4.0, pureWordPenalty = 0;
+    private double curAbbrevPenalty = 2;
+    private boolean curPure = false;
+
+    static boolean isVowelless(String syl) {
+        for (int i = 0; i < syl.length(); i++) if ("aeiouv".indexOf(syl.charAt(i)) >= 0) return false;
+        return true;
+    }
+
+    /** 全是字母且没有元音（可含分隔符） */
+    static boolean isPureInitials(String in) {
+        boolean any = false;
+        for (int i = 0; i < in.length(); i++) {
+            char c = in.charAt(i);
+            if (c == '\'') continue;
+            if (c < 'a' || c > 'z' || "aeiouv".indexOf(c) >= 0) return false;
+            any = true;
+        }
+        return any;
+    }
     /** 容错罚分：输入本身能切成合法拼音时用高罚分（多半没打错），切不通时用低罚分 */
     public double fuzzyPenaltyParsable = 8.0, fuzzyPenaltyBroken = 5.0;
     private double curFuzzyPenalty = 3.5;
@@ -775,6 +804,7 @@ public final class Engine {
         List<Object[]> hit = fuzzyCache.get(piece);
         if (hit != null) return hit;
         HashMap<String, Double> best = new HashMap<>();
+        fzPiece = piece;
         int L = piece.length();
         for (int k = 0; k < L; k++) {
             char c = piece.charAt(k);
@@ -800,8 +830,19 @@ public final class Engine {
         return hit;
     }
 
+    /** 纠错代价按声母/韵母区分：声母是推断的主要依据，改动声母代价高，改动韵母代价低 */
+    public double initialEditFactor = 1.0, finalEditFactor = 1.0;
+
+    static String initialOf(String syl) {
+        if (syl.length() >= 2 && (syl.startsWith("zh") || syl.startsWith("ch") || syl.startsWith("sh"))) return syl.substring(0, 2);
+        return syl.isEmpty() || "aeiouv".indexOf(syl.charAt(0)) >= 0 ? "" : syl.substring(0, 1);
+    }
+
+    private String fzPiece;   // 当前正在生成变体的原片段
+
     private void fz(HashMap<String, Double> best, String v, double cost) {
         if (v.length() < 2 || !sylId.containsKey(v)) return;
+        if (fzPiece != null) cost *= initialOf(v).equals(initialOf(fzPiece)) ? finalEditFactor : initialEditFactor;
         Double o = best.get(v);
         if (o == null || cost < o) best.put(v, cost);
     }

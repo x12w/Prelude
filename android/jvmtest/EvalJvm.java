@@ -23,6 +23,7 @@ public class EvalJvm {
         String dir = a[0];
         int per = Integer.parseInt(a[1]);
         Engine e = new Engine();
+        Tune.apply(e);
         long t0 = System.currentTimeMillis();
         e.load(new FileInputStream(dir + "/lexicon.tsv"), new FileInputStream(dir + "/bigram.tsv"));
         System.out.println("加载 " + (System.currentTimeMillis() - t0) + "ms，词条 " + e.entryCount());

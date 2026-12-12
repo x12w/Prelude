@@ -32,6 +32,7 @@ public class CorrEval {
 
     public static void main(String[] a) throws Exception {
         Engine e = new Engine();
+        Tune.apply(e);
         e.load(new FileInputStream("../data/lexicon.tsv"), new FileInputStream("../data/bigram.tsv"));
         if (a.length > 1) e.neural = new Neural(Files.readAllBytes(Paths.get("../data/lm/model.onnx")), new String(Files.readAllBytes(Paths.get("../data/lm/vocab.txt")), "UTF-8"));
         e.alpha = a.length > 1 ? 0.3 : 0;

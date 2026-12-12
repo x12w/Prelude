@@ -60,7 +60,7 @@ impl Default for Config {
             w_user_bi: 0.35,
             w_scene: 0.1,
             user_evidence_half: 20.0,
-            abbrev_penalty: 4.0,
+            abbrev_penalty: 2.0, // 简拼罚分（与安卓 Java 版一致；声母权重更高）
             tail_penalty: 1.0,
             partial_penalty: 0.5,
             beam: 6,
