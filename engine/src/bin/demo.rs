@@ -1,4 +1,4 @@
-//! 交互演示：cargo run --release --bin demo -- ../data
+//! 交互演示：cargo run --release --bin demo -- ../data [用户状态文件，默认在系统临时目录]
 //!
 //! 输入拼音回车查看候选；输入数字选择；空行查看联想。
 //! 命令：:ctx 文本  设置上文 | :scene 名称 | :privacy on/off | :alpha 0.5 | :save 路径 | :q
@@ -18,7 +18,11 @@ fn main() {
         eng.lex.entries.len(),
         if eng.has_neural() { "开" } else { "关" }
     );
-    let user_path = dir.join("user.tsv");
+    // 用户学习状态不写进数据目录（数据目录会被打包分发）；可用第二个参数指定
+    let user_path = std::env::args()
+        .nth(2)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("shurufa-demo-user.tsv"));
     let _ = eng.load_user(&user_path);
 
     let stdin = io::stdin();

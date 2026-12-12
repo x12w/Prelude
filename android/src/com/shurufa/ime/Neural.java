@@ -13,6 +13,8 @@ public final class Neural {
     private static final long PAD = 0, UNK = 1, BOS = 2;
     private static final float UNK_PENALTY = 8f;
     private final OrtEnvironment env;
+    /** 最近一次推理失败的原因（null 表示正常） */
+    public volatile String lastError = null;
     private final OrtSession session;
     private final HashMap<Character, Long> stoi = new HashMap<>();
     private final int ctx = 32;
@@ -83,6 +85,7 @@ public final class Neural {
             }
             return out;
         } catch (Exception e) {
+            lastError = e.toString();   // 推理失败时退回 n-gram 结果，原因留给界面显示
             return null;
         }
     }

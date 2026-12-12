@@ -1,0 +1,14 @@
+#!/bin/bash
+# 审计回归（改自 2026-12-12 审计证据包的 ImeProbe / EngineProbe）：
+# 在合成编辑器里驱动真实 ShurufaIME，检查密码框、学习权限、上屏顺序、手写撤销、剪贴板；再测造词隔离与衰减。
+# 用法：android/jvmtest/audit/run.sh <data 目录> <onnxruntime-1.20.0.jar（桌面版，Maven Central）>
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd); S=$HERE/../../src/com/shurufa/ime
+DATA=$(cd "${1:-$HERE/../../../data}" && pwd); J=${2:-$HERE/../onnxruntime-1.20.0.jar}
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p $W/cls $W/private $W/jvm
+javac --release 8 -Xlint:-options -nowarn -encoding UTF-8 -cp "$J" -d $W/cls \
+  $S/{ShurufaIME,Engine,EnglishEngine,Neural,UserModel,Handwriting,TouchModel,WubiTable}.java \
+  $(find $HERE/stubs -name '*.java' | sort) $HERE/ImeProbe.java $HERE/EngineProbe.java
+cd $W/jvm
+echo "=== IME ==="; java -Dstdout.encoding=UTF-8 -Xmx2g -cp $W/cls:"$J" -Ddata="$DATA" -Dsandbox=$W/private com.shurufa.ime.ImeProbe
+echo "=== 引擎 ==="; java -Dstdout.encoding=UTF-8 -Xmx2g -cp $W/cls:"$J" com.shurufa.ime.EngineProbe "$DATA" $W

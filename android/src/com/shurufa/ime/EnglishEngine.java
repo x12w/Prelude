@@ -32,7 +32,7 @@ public final class EnglishEngine {
     // 用户习惯（本机）：词次数、二元次数
     private final HashMap<String, Double> userUni = new HashMap<>();
     private final HashMap<String, Double> userBi = new HashMap<>();
-    public boolean privacy = false;
+    public volatile boolean privacy = false;
     public boolean correction = true;
 
     public static final class Suggestion {

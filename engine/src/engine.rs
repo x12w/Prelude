@@ -260,6 +260,11 @@ impl Engine {
         (rest * p_sys + mix).ln() - lm
     }
 
+    /// 用户造词：隐私模式下不可见；用户模型里已没有这个词（忘词/清空）时也不可见
+    fn hidden(&self, ent: &crate::lexicon::Entry) -> bool {
+        ent.user && (self.config.privacy || !self.user.phrases.contains_key(&ent.word))
+    }
+
     fn word_score(&self, prev: Option<&str>, e: &Edge, now: u64) -> (f64, f64) {
         let ent = &self.lex.entries[e.entry as usize];
         let w = &ent.word;
@@ -314,7 +319,10 @@ impl Engine {
                 .iter()
                 .filter(|(end, s)| matches!(s, Seg::Prefix(_)) && !(*end == n))
                 .count() as u8;
-            for (id, _) in self.lex.lookup(&only) {
+            for (id, ent) in self.lex.lookup(&only) {
+                if self.hidden(ent) {
+                    continue;
+                }
                 out.push(Edge {
                     end: *j,
                     entry: id,

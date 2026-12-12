@@ -48,11 +48,18 @@ impl Lexicon {
         Ok(lex)
     }
 
-    /// 新增或累加词条（用户造词也走这里）
+    /// 新增或累加词条。user=true 为用户造词：系统已有的词条不改动（个人偏好由用户模型加权），
+    /// 新词条标记为用户层，不计入系统总词频，忘词/清空/隐私模式时由引擎隐藏。
     pub fn add(&mut self, word: &str, syllables: Vec<String>, freq: u64, user: bool) {
         let key = (word.to_string(), syllables.join(" "));
         if let Some(&id) = self.index.get(&key) {
-            self.entries[id as usize].freq += freq;
+            if user {
+                return;
+            }
+            let e = &mut self.entries[id as usize];
+            e.freq += freq;
+            let f = e.freq;
+            self.bump_word(word, f);
         } else {
             let id = self.entries.len() as u32;
             self.by_initials
@@ -66,11 +73,20 @@ impl Lexicon {
                 user,
             });
             self.index.insert(key, id);
+            if user {
+                self.word_freq.entry(word.to_string()).or_insert(freq);
+            } else {
+                self.bump_word(word, freq);
+            }
         }
+    }
+
+    /// 用累加后的词条频次更新该词的最大频次，按差额更新总量（读音先验 freq/word_freq 不会超过 1）
+    fn bump_word(&mut self, word: &str, f: u64) {
         let wf = self.word_freq.entry(word.to_string()).or_insert(0);
-        if freq > *wf {
-            self.total_freq += freq - *wf;
-            *wf = freq;
+        if f > *wf {
+            self.total_freq += f - *wf;
+            *wf = f;
         }
     }
 
@@ -98,5 +114,35 @@ impl Lexicon {
             }
         }
         set.into_iter()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_add_keeps_word_freq_in_sync() {
+        // 审计 A09：同一词条累加后，词频与总频同步，读音先验不超过 1
+        let mut l = Lexicon::default();
+        l.add("蓝", vec!["lan".into()], 1, false);
+        l.add("蓝", vec!["lan".into()], 1, false);
+        assert_eq!((l.entries[0].freq, l.word_freq["蓝"], l.total_freq), (2, 2, 2));
+        l.add("蓝", vec!["la".into()], 1, false); // 异音
+        assert_eq!((l.word_freq["蓝"], l.total_freq), (2, 2));
+        for e in &l.entries {
+            assert!(e.freq <= l.word_freq[&e.word]);
+        }
+    }
+
+    #[test]
+    fn user_entries_do_not_touch_system_counts() {
+        let mut l = Lexicon::default();
+        l.add("你好", vec!["ni".into(), "hao".into()], 10, false);
+        l.add("你好", vec!["ni".into(), "hao".into()], 1, true); // 系统已有：不改动
+        assert_eq!((l.entries[0].freq, l.total_freq), (10, 10));
+        l.add("小猫星球", vec!["xiao".into(), "mao".into(), "xing".into(), "qiu".into()], 1, true);
+        assert_eq!(l.total_freq, 10);
+        assert!(l.entries[1].user);
     }
 }

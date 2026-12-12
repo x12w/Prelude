@@ -107,7 +107,7 @@ class TinyLM(nn.Module):
         return self.ln(x) @ self.tok.weight.T  # 输出层与词嵌入共享权重
 
 
-def make_batches(lines, vocab, ctx, bs):
+def make_segments(lines, vocab, ctx):
     """把句子拼成 [BOS] + 句子 的片段，截断/填充到 ctx。"""
     seqs = []
     for ln in lines:
@@ -116,8 +116,15 @@ def make_batches(lines, vocab, ctx, bs):
             chunk = ids[i : i + ctx]
             if len(chunk) >= 2:
                 seqs.append(chunk + [PAD] * (ctx - len(chunk)))
-    random.shuffle(seqs)
-    for i in range(0, len(seqs) - bs + 1, bs):
+    return seqs
+
+
+def make_batches(lines, vocab, ctx, bs, shuffle=True):
+    """按 bs 分批；不足一批的尾批也保留（小样本微调和评估不会因此一个批次都没有）。"""
+    seqs = make_segments(lines, vocab, ctx)
+    if shuffle:
+        random.shuffle(seqs)
+    for i in range(0, len(seqs), bs):
         yield torch.tensor(seqs[i : i + bs])
 
 
@@ -125,9 +132,15 @@ def run_epochs(model, lines, vocab, steps, lr, bs=64, log_every=200):
     ctx = model.cfg["ctx"]
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=steps, pct_start=0.1)
+    n_seg = len(make_segments(lines, vocab, ctx))
+    if n_seg == 0:
+        raise ValueError("没有可训练的片段（样本不足或全是空行），已停止")
+    if n_seg < bs:
+        print(f"注意：只有 {n_seg} 个片段，少于批大小 {bs}，每步使用全部片段", flush=True)
     model.train()
     step, t0, run = 0, time.time(), 0.0
     while step < steps:
+        before = step
         for x in make_batches(lines, vocab, ctx, bs):
             logits = model(x[:, :-1])
             loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), x[:, 1:].reshape(-1), ignore_index=PAD)
@@ -142,20 +155,29 @@ def run_epochs(model, lines, vocab, steps, lr, bs=64, log_every=200):
                 print(f"step {step}/{steps} loss {run:.3f} ({time.time() - t0:.0f}s)", flush=True)
             if step >= steps:
                 break
+        if step == before:   # 防御：一个 epoch 没取到任何批次时不再空转
+            raise RuntimeError("一个 epoch 内没有产生批次，已停止")
     return run
 
 
 @torch.no_grad()
 def eval_ppl(model, lines, vocab):
+    """返回困惑度；没有任何可评估的 token 时返回 None（不可评估），不再返回 1.0"""
     model.eval()
     tot, n = 0.0, 0
-    for x in make_batches(lines, vocab, model.cfg["ctx"], 64):
+    for x in make_batches(lines, vocab, model.cfg["ctx"], 64, shuffle=False):
         logits = model(x[:, :-1])
         y = x[:, 1:]
         loss = F.cross_entropy(logits.reshape(-1, logits.shape[-1]), y.reshape(-1), ignore_index=PAD, reduction="sum")
         tot += loss.item()
         n += (y != PAD).sum().item()
-    return math.exp(tot / max(n, 1))
+    if n == 0:
+        return None
+    return math.exp(tot / n)
+
+
+def fmt_ppl(v):
+    return "不可评估（没有样本）" if v is None else f"{v:.1f}"
 
 
 def save(model, vocab, out):
@@ -226,13 +248,20 @@ def main():
         model = TinyLM(len(vocab.itos))
         print(f"词表 {len(vocab.itos)}，参数量 {sum(p.numel() for p in model.parameters()) / 1e6:.2f}M")
         run_epochs(model, tr, vocab, a.steps, a.lr)
-        print(f"验证集困惑度 {eval_ppl(model, val, vocab):.1f}")
+        print(f"验证集困惑度 {fmt_ppl(eval_ppl(model, val, vocab))}")
         save(model, vocab, a.out)
         export(a.out)
     elif a.cmd == "finetune":
         model, vocab = load(a.base)
         user = [l for l in open(a.user_text, encoding="utf-8").read().split("\n") if l]
-        print(f"微调前 用户数据困惑度 {eval_ppl(model, user * 4, vocab):.1f}")
+        if not user:
+            raise SystemExit("用户文本为空，不微调")
+        # 独立留出：最后 20% 不参与训练，用来判断是否替换模型（不再把训练句复制后当验证集）
+        random.shuffle(user)
+        n_hold = len(user) // 5
+        held, user = user[:n_hold], user[n_hold:]
+        before = eval_ppl(model, held, vocab)
+        print(f"微调前 留出集困惑度 {fmt_ppl(before)}（{len(held)} 句）")
         mix = list(user) * 8
         if a.replay:
             rep = [l for l in open(a.replay, encoding="utf-8").read().split("\n") if l]
@@ -241,7 +270,12 @@ def main():
         for name, p in model.named_parameters():
             p.requires_grad = name.startswith(("blocks.2", "blocks.3", "ln."))
         run_epochs(model, mix, vocab, a.steps, a.lr, bs=32, log_every=50)
-        print(f"微调后 用户数据困惑度 {eval_ppl(model, user * 4, vocab):.1f}")
+        after = eval_ppl(model, held, vocab)
+        print(f"微调后 留出集困惑度 {fmt_ppl(after)}")
+        if before is None or after is None:
+            print("留出集为空，无法判断效果：仍保存模型，但不应据此替换线上模型")
+        elif after >= before:
+            print("留出集困惑度没有下降：不建议替换模型")
         save(model, vocab, a.out)
         export(a.out)
     else:

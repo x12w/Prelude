@@ -68,7 +68,8 @@ pub unsafe extern "C" fn shurufa_query(h: *mut Handle, input: *const c_char) -> 
     out(fmt(&h.last))
 }
 
-/// 选中上次查询结果中的第 index 个候选。返回剩余输入码；整段完成时 *committed 指向上屏文本（需释放）。
+/// 选中上次查询结果中的第 index 个候选。返回剩余输入码；整段完成时 *committed 指向上屏文本（需释放），否则为 NULL。
+/// 约定：一次选择后上次的候选列表即失效（重复选择、越界返回原输入且 *committed 为 NULL）；部分上屏后请对返回的剩余输入码重新 query。
 /// # Safety
 /// 指针合法
 #[no_mangle]
@@ -78,11 +79,21 @@ pub unsafe extern "C" fn shurufa_select(
     committed: *mut *mut c_char,
 ) -> *mut c_char {
     let h = &mut *h;
+    // 先初始化输出：无效选择时调用方不会读到上一次的结果
+    if !committed.is_null() {
+        *committed = std::ptr::null_mut();
+    }
+    if index < 0 {
+        return out(h.last_input.clone());
+    }
+    // 一次选择后候选列表失效：重复选择或越界都不提交、不学习；部分上屏后需对剩余输入码重新 query
     let Some(c) = h.last.get(index as usize).cloned() else {
         return out(h.last_input.clone());
     };
+    h.last.clear();
     let input = h.last_input.clone();
     let r = h.engine.select(&input, &c);
+    h.last_input = r.remaining.clone();
     if !committed.is_null() {
         *committed = r.commit.map(out).unwrap_or(std::ptr::null_mut());
     }

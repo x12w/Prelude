@@ -29,6 +29,9 @@ public final class UserModel {
     private final HashMap<String, Stat> leftTotal = new HashMap<>();
     private final HashMap<String, Stat> sceneTotal = new HashMap<>();
     final HashMap<String, String> phrases = new HashMap<>();
+    /** 忘词/清空时通知词典删除对应的自造词条（由 Engine 设置） */
+    interface Listener { void forgot(String w); void cleared(); }
+    Listener listener;
     final ArrayList<String> history = new ArrayList<>();
     int maxHistory = 20000;
 
@@ -90,6 +93,7 @@ public final class UserModel {
     synchronized void clear() {
         uni.clear(); bi.clear(); sceneMap.clear(); leftTotal.clear(); sceneTotal.clear();
         phrases.clear(); history.clear(); total = new Stat();
+        if (listener != null) listener.cleared();
     }
 
     synchronized int wordCount() { return uni.size(); }
@@ -157,6 +161,7 @@ public final class UserModel {
             }
         }
         phrases.remove(w);
+        if (listener != null) listener.forgot(w);
     }
 
     synchronized void save(File f) throws IOException {
@@ -174,8 +179,11 @@ public final class UserModel {
         if (!tmp.renameTo(f)) throw new IOException("rename failed");
     }
 
+    /** 载入快照：替换当前内容（不是增量合并），重复载入同一文件结果不变 */
     synchronized void load(File f) throws IOException {
         if (!f.exists()) return;
+        uni.clear(); bi.clear(); sceneMap.clear(); leftTotal.clear(); sceneTotal.clear();
+        phrases.clear(); history.clear(); total = new Stat();
         BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
         try {
             String line;
@@ -205,5 +213,10 @@ public final class UserModel {
         Stat s = new Stat(); s.count = Double.parseDouble(c); s.last = Long.parseLong(l); return s;
     }
 
-    private static void merge(Stat t, Stat s) { t.count += s.count; t.last = Math.max(t.last, s.last); }
+    /** 合并两个衰减计数：先衰减到较新的时刻再相加，较早的观察不会被当成新观察 */
+    private void merge(Stat t, Stat s) {
+        long at = Math.max(t.last, s.last);
+        t.count = t.eff(at, halfLife) + s.eff(at, halfLife);
+        t.last = at;
+    }
 }

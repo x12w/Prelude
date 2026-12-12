@@ -51,9 +51,11 @@ impl Stats {
             .copied()
             .unwrap_or(0.0);
         println!(
-            "{name:<34} n={:<5} top1={:>5.1}%  top3={:>5.1}%  延迟 avg={avg:.1}ms p95={p95:.1}ms",
+            "{name:<34} n={:<5} top1={} ({:>5.1}%)  top3={} ({:>5.1}%)  延迟 avg={avg:.1}ms p95={p95:.1}ms",
             self.n,
+            self.top1,
             100.0 * self.top1 as f64 / self.n.max(1) as f64,
+            self.top3,
             100.0 * self.top3 as f64 / self.n.max(1) as f64
         );
     }
@@ -123,6 +125,27 @@ fn main() {
     eng.config.alpha = 0.0;
     evaluate(&mut eng, &general, &mut a);
     a.report("A 纯 n-gram");
+
+    // 按"目标整句是否出现在随附语料里"分组：见过的句子几乎都能命中，合在一起会高估效果
+    let corpus: std::collections::HashSet<String> = std::fs::read_to_string(dir.join("corpus.txt"))
+        .map(|t| t.lines().map(str::to_string).collect())
+        .unwrap_or_default();
+    if !corpus.is_empty() {
+        let (seen, unseen): (Vec<&Item>, Vec<&Item>) =
+            general.iter().copied().partition(|i| corpus.contains(&i.target));
+        for (name, group) in [("语料里见过", &seen), ("语料里没见过", &unseen)] {
+            for alpha in [0.0, 0.3] {
+                if alpha > 0.0 && !eng.has_neural() {
+                    continue;
+                }
+                let mut g = Stats::default();
+                eng.config.alpha = alpha;
+                evaluate(&mut eng, group, &mut g);
+                g.report(&format!("  {name}（{} 句，α={alpha}）", group.len()));
+            }
+        }
+        eng.config.alpha = 0.0;
+    }
 
     if eng.has_neural() {
         for alpha in [0.3, 0.5, 0.7] {

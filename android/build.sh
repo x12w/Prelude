@@ -1,31 +1,70 @@
 #!/usr/bin/env bash
-# 不依赖 Gradle/NDK 的手工打包脚本（测试版）。需要：Ubuntu 包 android-sdk android-sdk-platform-23
-# aapt zipalign apksigner dalvik-exchange；JDK 17+；ONNX Runtime Android 1.20.0 AAR。
-# 用法：./build.sh <data 目录> <onnxruntime-android-1.20.0.aar>
+# 不依赖 Gradle/NDK 的手工打包脚本（测试版）。
+# 需要：Ubuntu 包 android-sdk android-sdk-platform-23（aapt zipalign apksigner dx，build-tools 29.0.3）、JDK 17+、readelf。
+# 用法：./build.sh [data 目录] [onnxruntime-android-1.22.0.aar] [onnxruntime-android-1.22.0-sources.jar]
+#
+# ONNX Runtime 用 1.22.0：两份原生库都满足 16 KB 页面对齐（1.20 的 JNI 库只有 4 KB）。
+# 1.22 官方 classes.jar 是 Java 17 字节码，build-tools 29 的 dx 处理不了，所以用同版本的 sources.jar
+# 以 Java 8 字节码重新编译（同一版本的 Java 层与 JNI 库，接口一致）。
+# 签名：测试包用 android/debug.jks（不在仓库里，丢失时脚本报错而不是悄悄换新密钥，否则无法覆盖安装）。
 set -euo pipefail
 cd "$(dirname "$0")"
 DATA=${1:-../data}
-AAR=${2:-/tmp/dl/ort/o1.20.0.aar}
+AAR=${2:-/tmp/dl/ort/o1.22.0.aar}
+SRCJAR=${3:-/tmp/dl/ort/onnxruntime-android-1.22.0-sources.jar}
 SDK=/usr/lib/android-sdk
 BT=$SDK/build-tools/29.0.3
 JAR=$SDK/platforms/android-23/android.jar
-rm -rf build && mkdir -p build/{gen,obj,ort,apk/lib/arm64-v8a} assets
 
-cp "$DATA/lexicon.tsv" "$DATA/bigram.tsv" "$DATA/lm/model.onnx" "$DATA/lm/vocab.txt" "$DATA/wubi.tsv" "$DATA/hw.bin" "$DATA/en_words.tsv" "$DATA/en_bigram.tsv" assets/
+# 固定输入：版本和散列不对就停（换版本时同时改这里）
+AAR_SHA=04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2
+SRC_SHA=e1159010e3082fcb776de4c2c006dc4c6ebdbf19b09a03993fa01c568c3d43a6
+check_sha() { echo "$2  $1" | sha256sum -c --quiet - || { echo "错误：$1 的 SHA-256 与预期不符" >&2; exit 1; }; }
+check_sha "$AAR" "$AAR_SHA"
+check_sha "$SRCJAR" "$SRC_SHA"
+[ -f debug.jks ] || { echo "错误：缺少 android/debug.jks（测试签名）。不会自动生成新密钥，否则新包无法覆盖安装旧包。" >&2; exit 1; }
+
+# 每次从干净目录开始：assets 只放下面列出的文件（白名单），不会混进旧文件或用户数据
+rm -rf build assets && mkdir -p build/{gen,obj,ort,ortjava,apk/lib/arm64-v8a} assets
+for f in lexicon.tsv bigram.tsv lm/model.onnx lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
+  cp "$DATA/$f" assets/
+done
+
 unzip -oq "$AAR" -d build/ort
 cp build/ort/jni/arm64-v8a/*.so build/apk/lib/arm64-v8a/
+# 16 KB 页面：每个 LOAD 段对齐至少 0x4000
+for so in build/apk/lib/arm64-v8a/*.so; do
+  for al in $(readelf -lW "$so" | awk '/LOAD/ { print $NF }'); do
+    [ $((al)) -ge 16384 ] || { echo "错误：$so 的 LOAD 段对齐 $al 小于 0x4000" >&2; exit 1; }
+  done
+done
+
+# ORT Java 层：同版本源码编译成 Java 8 字节码
+mkdir -p build/ortsrc && (cd build/ortsrc && unzip -oq "$SRCJAR")
+javac -nowarn --release 8 -cp "$JAR" -d build/ortjava $(find build/ortsrc -name '*.java')
+(cd build/ortjava && jar cf ../ort-java8.jar .)
 
 $BT/aapt package -f -m -J build/gen -M AndroidManifest.xml -S res -A assets -I "$JAR" \
   -0 onnx -F build/res.apk
-javac -nowarn -source 8 -target 8 -bootclasspath "$JAR" -cp build/ort/classes.jar \
-  -d build/obj $(find build/gen src -name '*.java') 2>&1 | grep -v 'warning' || true
-$BT/dx --dex --min-sdk-version=26 --output=build/apk/classes.dex build/obj build/ort/classes.jar
+# 编译失败立即退出（不再用 "|| true" 吞掉错误）
+javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 -bootclasspath "$JAR" -cp build/ort-java8.jar \
+  -d build/obj $(find build/gen src -name '*.java')
+$BT/dx --dex --min-sdk-version=26 --output=build/apk/classes.dex build/obj build/ort-java8.jar
 
 cp build/res.apk build/unsigned.apk
 (cd build/apk && zip -qr ../unsigned.apk classes.dex lib)
 $BT/zipalign -p -f 4 build/unsigned.apk build/aligned.apk
-[ -f debug.jks ] || keytool -genkeypair -keystore debug.jks -storepass android -keypass android \
-  -alias test -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=shurufa test" >/dev/null 2>&1
 $BT/apksigner sign --ks debug.jks --ks-pass pass:android --key-pass pass:android \
   --out build/shurufa-test.apk build/aligned.apk
-$BT/apksigner verify build/shurufa-test.apk && ls -lh build/shurufa-test.apk
+$BT/apksigner verify build/shurufa-test.apk
+$BT/zipalign -c -p 4 build/shurufa-test.apk
+# 构建记录：源码提交、输入散列、证书指纹
+{
+  echo "commit: $(git rev-parse HEAD 2>/dev/null || echo unknown)$(git diff --quiet 2>/dev/null || echo ' (有未提交改动)')"
+  echo "apk: $(sha256sum build/shurufa-test.apk | cut -d' ' -f1)"
+  echo "ort aar: $AAR_SHA"
+  echo "ort sources: $SRC_SHA"
+  for f in assets/*; do echo "asset $(basename "$f"): $(sha256sum "$f" | cut -d' ' -f1)"; done
+  $BT/apksigner verify --print-certs build/shurufa-test.apk | grep -i 'SHA-256'
+} > build/build-info.txt
+ls -lh build/shurufa-test.apk

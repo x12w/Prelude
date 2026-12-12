@@ -335,10 +335,14 @@ public final class KeyboardView extends View {
     public boolean isCapsLock() { return capsLock; }
     public boolean isShift() { return shift; }
     public void setPrivacy(boolean on) { privacyOn = on; invalidate(); }
+    private boolean secure = false;
+    /** 密码框：不显示按键气泡、输入行和候选 */
+    public void setSecure(boolean on) { secure = on; if (on) { composing = ""; candidates = new ArrayList<String>(); hints = new ArrayList<String>(); } invalidate(); }
 
     public void setState(String composing, List<String> cands) { setState(composing, cands, null); }
 
     public void setState(String composing, List<String> cands, List<String> hints) {
+        if (secure) { composing = null; cands = null; hints = null; }
         this.composing = composing == null ? "" : composing;
         this.candidates = cands == null ? new ArrayList<String>() : cands;
         this.hints = hints == null ? new ArrayList<String>() : hints;
@@ -581,7 +585,7 @@ public final class KeyboardView extends View {
         if (ln.equals("t9")) drawT9Column(c);
         if (ln.equals("hand")) drawPad(c);
         for (List<Key> row : rows) for (Key k : row) drawKey(c, k, k == pressed);
-        if (pressed != null && !pressed.func && pressed.label.length() == 1) {
+        if (pressed != null && !pressed.func && pressed.label.length() == 1 && !secure) {
             String show = altShown ? pressed.alt : pressed.label;
             RectF b = new RectF(pressed.rect.left - 4 * dp, pressed.rect.top - 54 * dp, pressed.rect.right + 4 * dp, pressed.rect.top - 4 * dp);
             paint.setColor(theme.shadow);
@@ -768,7 +772,7 @@ public final class KeyboardView extends View {
         float y = top + headH - panelScroll;
         if (clips.isEmpty()) {
             textPaint.setColor(theme.textDim);
-            String s = privacyOn ? "隐私模式下不记录剪贴板" : "复制的内容会出现在这里";
+            String s = secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板" : "复制的内容会出现在这里";
             c.drawText(s, (w - textPaint.measureText(s)) / 2f, top + headH + 60 * dp, textPaint);
         }
         textPaint.setTextSize(15 * dp);

@@ -21,7 +21,7 @@ public final class Engine {
     double wUserUni = 0.15, wUserBi = 0.35, wScene = 0.1, evidenceHalf = 20;
     double abbrevPenalty = 4, tailPenalty = 1, partialPenalty = 0.5, lmK = 100;
     int beam = 6, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
-    public boolean privacy = false;
+    public volatile boolean privacy = false;
     /** 九键模式：输入为数字串（2-9），1 或 ' 为分隔，字母段为已选定的拼音 */
     public boolean t9 = false;
 
@@ -73,6 +73,12 @@ public final class Engine {
     private final HashMap<String, ArrayList<String>> followers = new HashMap<>();
 
     public final UserModel user = new UserModel();
+    {
+        user.listener = new UserModel.Listener() {
+            public void forgot(String w) { forgetUserEntry(w); }
+            public void cleared() { clearUserEntries(); }
+        };
+    }
     public Neural neural;
 
     private String context = "";
@@ -135,6 +141,62 @@ public final class Engine {
 
     // 加载期先收集，结束时转成 int[] 索引
     private final HashMap<String, ArrayList<Integer>> initTmp = new HashMap<>();
+
+    // —— 用户层：自造词单独标记，不改动系统词频；隐私模式下不可见，忘词/清空后失效 ——
+    private final java.util.BitSet userOnly = new java.util.BitSet();   // 只存在于用户层的词条
+    private final java.util.BitSet dead = new java.util.BitSet();       // 已被忘掉的用户词条
+    private final HashSet<String> userWords = new HashSet<>();          // 系统词表里没有、由用户造出的词
+
+    /** 隐私模式或已删除时不参与候选 */
+    private boolean hidden(int id) { return dead.get(id) || (privacy && userOnly.get(id)); }
+
+    /** 系统词表或（非隐私模式下）用户层里的词 */
+    private boolean known(String w) {
+        if (!wordFreq.containsKey(w)) return false;
+        return !userWords.contains(w) || !privacy;
+    }
+
+    /** 加入用户造词：已有的系统词条不改动（个人偏好由用户模型加权），新词条进用户层 */
+    private void addUserEntry(String word, String[] py) {
+        Integer old = entryIndex.get(word + "|" + join(py));
+        if (old != null) {
+            if (dead.get(old)) { dead.clear(old); edgeCache.clear(); if (userOnly.get(old)) { userWords.add(word); wordFreq.put(word, Math.max(1L, freq[old])); } }
+            return;
+        }
+        boolean newWord = !wordFreq.containsKey(word);
+        long tf = totalFreq;
+        int id = addEntry(word, py, 1);
+        totalFreq = tf;          // 用户词不改变系统总词频，清除后与全新引擎一致
+        userOnly.set(id);
+        if (newWord) userWords.add(word);
+    }
+
+    // 设置页等其他线程的修改先入队，由引擎线程在下次查询前执行，避免与查询并发改索引
+    private final java.util.concurrent.ConcurrentLinkedQueue<Runnable> ops = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private void drainOps() { Runnable r; while ((r = ops.poll()) != null) r.run(); }
+
+    /** 忘掉用户造词（忘词/清空学习数据时调用，可在任意线程） */
+    public void forgetUserEntry(final String word) { ops.add(new Runnable() { public void run() { forgetUserEntryNow(word); } }); }
+    public void clearUserEntries() { ops.add(new Runnable() { public void run() { clearUserEntriesNow(); } }); }
+
+    private void forgetUserEntryNow(String word) {
+        boolean any = false;
+        for (int id = userOnly.nextSetBit(0); id >= 0; id = userOnly.nextSetBit(id + 1)) {
+            if (words.get(id).equals(word) && !dead.get(id)) { dead.set(id); any = true; }
+        }
+        if (userWords.remove(word)) wordFreq.remove(word);
+        if (any) { edgeCache.clear(); uniCache = new double[0]; }
+    }
+
+    private void clearUserEntriesNow() {
+        for (int id = userOnly.nextSetBit(0); id >= 0; id = userOnly.nextSetBit(id + 1)) dead.set(id);
+        for (String w : userWords) wordFreq.remove(w);
+        userWords.clear();
+        edgeCache.clear(); uniCache = new double[0];
+    }
+
+    /** 用户层里仍有效的词条数（测试用） */
+    public int userEntryCount() { drainOps(); int c = 0; for (int id = userOnly.nextSetBit(0); id >= 0; id = userOnly.nextSetBit(id + 1)) if (!dead.get(id)) c++; return c; }
 
     private int addEntry(String word, String[] py, long f) {
         edgeCache.clear();
@@ -351,7 +413,7 @@ public final class Engine {
                     if (sy.length != segs.size()) continue;
                     boolean ok = true;
                     for (int k = 0; k < sy.length && ok; k++) ok = segMatches(segs.get(k), sy[k]);
-                    if (ok) out.add(new Edge(seg.end, id, nAbbrev, tail, cost));
+                    if (ok && !hidden(id)) out.add(new Edge(seg.end, id, nAbbrev, tail, cost));
                 }
             }
             if (seg.end < n) dfs(lat, seg.end, n, segs, out);
@@ -367,7 +429,7 @@ public final class Engine {
     private ArrayList<Edge> edgesFrom(String in, int s, ArrayList<Seg>[] lat, ArrayList<Seg> segs) {
         int n = in.length();
         int e = Math.min(n, s + EDGE_WINDOW);
-        String key = (t9 ? "9" : "a") + (correction && fuzzyLattice ? "f" : "-") + (e == n ? "$" : "") + in.substring(s, e);
+        String key = (t9 ? "9" : "a") + (privacy ? "p" : "") + (correction && fuzzyLattice ? "f" : "-") + (e == n ? "$" : "") + in.substring(s, e);
         ArrayList<Edge> rel = edgeCache.get(key);
         if (rel == null) {
             ArrayList<Edge> abs = pruneEdges(dfsEdges(lat, s, n, segs));
@@ -541,6 +603,7 @@ public final class Engine {
     }
 
     public List<Candidate> query(String raw, boolean doRerank) {
+        drainOps();
         String in = norm(raw);
         ArrayList<Candidate> result = queryCore(in);
         if (in.isEmpty()) return result;
@@ -984,7 +1047,11 @@ public final class Engine {
 
     // ================= 上屏 =================
 
-    public SelectResult select(String raw, Candidate c) {
+    public SelectResult select(String raw, Candidate c) { return select(raw, c, true); }
+
+    /** learn=false：只更新已选状态和上文，不写入任何学习数据 */
+    public SelectResult select(String raw, Candidate c, boolean learn) {
+        drainOps();
         String in = norm(raw);
         for (int id : c.entries) pending.add(id);
         pendingSelections++;
@@ -998,7 +1065,7 @@ public final class Engine {
         StringBuilder t = new StringBuilder();
         for (int id : ent) t.append(words.get(id));
         String text = t.toString();
-        if (!privacy) {
+        if (learn && !privacy) {
             long now = System.currentTimeMillis() / 1000;
             String prev = lastWord;
             for (int id : ent) {
@@ -1010,7 +1077,7 @@ public final class Engine {
                 ArrayList<String> py = new ArrayList<>();
                 for (int id : ent) for (short s : syls.get(id)) py.add(sylNames.get(s));
                 String[] arr = py.toArray(new String[0]);
-                addEntry(text, arr, 1);
+                addUserEntry(text, arr);
                 user.phrases.put(text, join(arr));
                 user.learnWord(lastWord, text, scene, now);
             }
@@ -1023,7 +1090,13 @@ public final class Engine {
     public void cancelPending() { pending.clear(); pendingSelections = 0; }
 
     public void commitText(String text) {
-        if (!privacy && wordFreq.containsKey(text)) {
+        commitText(text, !privacy);
+    }
+
+    /** learn 由调用方在入队时决定（切换输入框后，旧任务不会按新权限学习） */
+    public void commitText(String text, boolean learn) {
+        drainOps();
+        if (learn && !privacy && known(text)) {
             user.learnWord(lastWord, text, scene, System.currentTimeMillis() / 1000);
         }
         setContext(context + text);
@@ -1044,7 +1117,7 @@ public final class Engine {
         lastWord = null;
         for (int k = Math.min(4, context.length()); k >= 1; k--) {
             String w = context.substring(context.length() - k);
-            if (wordFreq.containsKey(w)) { lastWord = w; break; }
+            if (known(w)) { lastWord = w; break; }
         }
         pending.clear();
         pendingSelections = 0;
@@ -1052,6 +1125,7 @@ public final class Engine {
 
     /** 联想 */
     public List<Candidate> predictNext(int k) {
+        drainOps();
         ArrayList<Candidate> out = new ArrayList<>();
         String prev = prevWord();
         if (prev == null) return out;
@@ -1074,7 +1148,7 @@ public final class Engine {
     /** 恢复用户造词 */
     public void restorePhrases() {
         for (java.util.Map.Entry<String, String> e : user.phrases.entrySet()) {
-            addEntry(e.getKey(), e.getValue().split(" "), 1);
+            addUserEntry(e.getKey(), e.getValue().split(" "));
         }
     }
 }

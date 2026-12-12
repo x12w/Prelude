@@ -59,11 +59,12 @@ impl Default for UserModel {
     }
 }
 
-/// 合并两个衰减计数（近似：按较新的时间戳对齐）
-fn merge(a: Stat, b: Stat) -> Stat {
+/// 合并两个衰减计数：先各自衰减到较新的时刻再相加，较早的观察不会被当成新观察
+fn merge(a: Stat, b: Stat, half_life: f64) -> Stat {
+    let at = a.last.max(b.last);
     Stat {
-        count: a.count + b.count,
-        last: a.last.max(b.last),
+        count: a.effective(at, half_life) + b.effective(at, half_life),
+        last: at,
     }
 }
 
@@ -173,7 +174,13 @@ impl UserModel {
         Ok(())
     }
 
+    /// 载入快照：替换当前内容（不是增量合并），重复载入同一文件结果不变
     pub fn load(&mut self, path: &Path) -> std::io::Result<()> {
+        let hl = self.half_life_secs;
+        let max_history = self.max_history;
+        *self = UserModel::default();
+        self.half_life_secs = hl;
+        self.max_history = max_history;
         for line in BufReader::new(File::open(path)?).lines() {
             let line = line?;
             let p: Vec<&str> = line.split('\t').collect();
@@ -184,19 +191,19 @@ impl UserModel {
             match p.as_slice() {
                 ["U", w, c, l] => {
                     let s = st(c, l);
-                    self.total = merge(self.total, s);
+                    self.total = merge(self.total, s, hl);
                     self.uni.insert(w.to_string(), s);
                 }
                 ["B", a, b, c, l] => {
                     let s = st(c, l);
                     let t = self.left_total.entry(a.to_string()).or_default();
-                    *t = merge(*t, s);
+                    *t = merge(*t, s, hl);
                     self.bi.insert((a.to_string(), b.to_string()), s);
                 }
                 ["S", sc, w, c, l] => {
                     let s = st(c, l);
                     let t = self.scene_total.entry(sc.to_string()).or_default();
-                    *t = merge(*t, s);
+                    *t = merge(*t, s, hl);
                     self.scene.insert((sc.to_string(), w.to_string()), s);
                 }
                 ["P", w, sy] => {
@@ -223,6 +230,29 @@ mod tests {
         let [(p, n), _, _] = m.probs(None, "雾凇", "", hl);
         assert!((p - 1.0).abs() < 1e-9);
         assert!((n - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn reload_keeps_decayed_weights() {
+        // 审计 A08：先学甲、30 天后学乙；保存/载入后概率不变，重复载入不翻倍
+        let mut m = UserModel::default();
+        let hl = m.half_life_secs as u64;
+        m.learn_word(Some("前"), "甲", "场景", 1000);
+        m.learn_word(Some("前"), "乙", "场景", 1000 + hl);
+        m.learn_sentence("合成样例");
+        let before = m.probs(Some("前"), "乙", "场景", 1000 + hl);
+        let path = std::env::temp_dir().join(format!("shurufa-a08-{}.tsv", std::process::id()));
+        m.save(&path).unwrap();
+        let mut c = UserModel::default();
+        for _ in 0..2 {
+            c.load(&path).unwrap();
+            let after = c.probs(Some("前"), "乙", "场景", 1000 + hl);
+            for k in 0..3 {
+                assert!((before[k].0 - after[k].0).abs() < 1e-9 && (before[k].1 - after[k].1).abs() < 1e-9);
+            }
+            assert_eq!(c.history.len(), 1);
+        }
+        let _ = std::fs::remove_file(path);
     }
 
     #[test]

@@ -1,0 +1,40 @@
+package com.shurufa.ime;
+import java.util.*;
+public class KeyboardView extends android.view.View {
+    public interface Listener {
+        void onKey(String code);
+        void onCandidate(int index);
+        void onTool(String tool);
+        void onClip(int index);
+        void onStrokes(List<float[]> strokes,float side);
+        float[] keyPrior();
+    }
+    public List<String> candidates=new ArrayList<>(),clips=new ArrayList<>();
+    public String composing="";
+    public boolean privacy;
+    public KeyboardView(android.content.Context c,Listener l){}
+    public void setState(String s,List<String> list){composing=s;candidates=new ArrayList<>(list);}
+    public void setState(String s,List<String> list,List<String> hints){setState(s,list);}
+    public void setPrivacy(boolean active){privacy=active;}
+    public void setMode(String s){}
+    public void setChinese(boolean b){}
+    public void setHighlightFirst(boolean b){}
+    public void setT9Syllables(List<String> l){}
+    public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
+    public void setFeedback(int n,boolean b){}
+    public void hidePanel(){}
+    public void showSymbols(){}
+    public void showModes(){}
+    public void clearInk(){}
+    public void toggleShift(){}
+    public boolean undoStroke(){return false;}
+    public boolean isClipboard(){return false;}
+    public boolean isModes(){return false;}
+    public boolean isSymbols(){return false;}
+    public boolean isShift(){return false;}
+    public void consumeShift(){}
+    public void setShift(boolean b){}
+    public boolean isCapsLock(){return false;}
+    public void setSecure(boolean b){secure=b;}
+    public boolean secure;
+}

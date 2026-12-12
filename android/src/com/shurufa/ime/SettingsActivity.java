@@ -155,6 +155,8 @@ public final class SettingsActivity extends Activity {
         page.addView(header("预测"));
         LinearLayout p = card();
         switchRow(p, "智能预测", "结合上下文重新排序候选词，手写也会参考上文；略增耗电", "neural", true);
+        String nnStatus = ShurufaIME.neuralStatus();
+        if (nnStatus != null) { divider(p); row(p, "模型状态", nnStatus, null); }
         divider(p);
         switchRow(p, "自动纠错", "按错、漏打、多打时仍给出想要的候选", "correction", true);
         page.addView(p);
@@ -180,7 +182,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout d = card();
         switchRow(d, "隐私模式", "开启后不学习输入习惯、不记录剪贴板。密码框会自动开启", "privacy", false);
         divider(d);
-        switchRow(d, "记录剪贴板", "最近 30 条，只保存在本机", "clip_record", true);
+        switchRow(d, "记录剪贴板", "最多 30 条，1 小时后自动删除；密码框和敏感内容不记录", "clip_record", false);
         divider(d);
         final TextView learned = row(d, "清空学习数据", "学习数据只保存在本机", null);
         learned.setText(userModel().wordCount() + enModel().userWords().size() + " 个词");
@@ -303,6 +305,11 @@ public final class SettingsActivity extends Activity {
     private UserModel fileUser;          // 输入法还没启动时直接读写文件
     private EnglishEngine fileEn;
 
+    /** 忘掉中文词：用户模型计数与引擎里的自造词条一起删除 */
+    private void forgetCn(String w) {
+        userModel().forgetWord(w);   // 引擎通过 UserModel.Listener 同步删除自造词条
+    }
+
     private UserModel userModel() {
         Engine e = ShurufaIME.engine();
         if (e != null) return e.user;
@@ -400,7 +407,10 @@ public final class SettingsActivity extends Activity {
                             new PreludeUi.Btn("清空", 1, new Runnable() {
                                 public void run() {
                                     if (recTab == 0) userModel().clearHistory();
-                                    else if (recTab == 1) { for (Object[] w : userModel().wordsByCount()) userModel().forgetWord((String) w[0]); }
+                                    else if (recTab == 1) {
+                                        for (Object[] w : userModel().wordsByCount()) forgetCn((String) w[0]);
+                                        for (String w : new java.util.ArrayList<>(userModel().phrases.keySet())) forgetCn(w);
+                                    }
                                     else enModel().clearUser();
                                     saveRecords();
                                     fillRecords();
@@ -460,7 +470,7 @@ public final class SettingsActivity extends Activity {
                     new PreludeUi.Btn("取消", 0, null),
                     new PreludeUi.Btn("忘掉", 1, new Runnable() {
                         public void run() {
-                            if (recTab == 1) userModel().forgetWord(text); else enModel().forget(text);
+                            if (recTab == 1) forgetCn(text); else enModel().forget(text);
                             saveRecords();
                             fillRecords();
                         }
@@ -477,8 +487,9 @@ public final class SettingsActivity extends Activity {
             public void onClick(View v) {
                 ui.textDialog("开源组件与数据",
                         "Prelude 引擎与安卓应用：Apache-2.0\n\n"
-                        + "ONNX Runtime：MIT\n"
-                        + "jieba 词典：MIT\n"
+                        + "ONNX Runtime 1.22：MIT\n"
+                        + "jieba 词典、pypinyin 注音：MIT\n"
+                        + "中文评论语料（训练用）：SophonPlus/ChineseNlpCorpus，授权待核实\n"
                         + "五笔 86 码表 rime-wubi：LGPL-3.0\n"
                         + "Zinnia 手写识别算法：BSD\n"
                         + "Tegaki 手写模型 handwriting-zh_CN：LGPL-2.1+\n"

@@ -1,0 +1,12 @@
+package android.content;
+public class ClipData {
+    public final String text;
+    public final boolean sensitive;
+    public ClipData(String text,boolean sensitive){this.text=text;this.sensitive=sensitive;}
+    public int getItemCount(){return 1;}
+    public ClipData getItemAt(int i){return this;}
+    public CharSequence coerceToText(Context c){return text;}
+    public Desc getDescription(){return new Desc();}
+    public class Desc { public Extras getExtras(){return new Extras();} }
+    public class Extras { public boolean getBoolean(String k,boolean d){return k.equals("android.content.extra.IS_SENSITIVE")?sensitive:d;} }
+}

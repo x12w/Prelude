@@ -1,14 +1,16 @@
 # 安卓测试版
 
 临时方案：引擎是 `engine/`（Rust）的 Java 移植（算法一致，JVM 上复测 600 句结果与 Rust 版完全相同），
-神经重排用 ONNX Runtime Android 1.20（Java 8 字节码版本，便于 dx 处理）。
+神经重排用 ONNX Runtime Android 1.22.0（原生库满足 16 KB 页面对齐；Java 层用同版本源码编成 Java 8 字节码，便于 dx 处理）。
 正式版将用 NDK 编译 Rust 引擎并通过 JNI 调用，届时删除 Java 移植。
 
 构建（不需要 Gradle/NDK）：
 ```bash
 sudo apt install android-sdk android-sdk-platform-23 aapt zipalign apksigner dalvik-exchange
-curl -LO https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.0/onnxruntime-android-1.20.0.aar
-./build.sh ../data onnxruntime-android-1.20.0.aar   # 产物 build/shurufa-test.apk
+M=https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0
+curl -LO $M/onnxruntime-android-1.22.0.aar -LO $M/onnxruntime-android-1.22.0-sources.jar
+./build.sh ../data onnxruntime-android-1.22.0.aar onnxruntime-android-1.22.0-sources.jar   # 产物 build/shurufa-test.apk
+# 需要 android/debug.jks（测试签名，不在仓库里）；缺失时脚本报错，不会自动换新密钥
 ```
 
 JVM 校验：见 `jvmtest/EvalJvm.java`。
@@ -63,3 +65,12 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 - 按键气泡改蓝色系（浅蓝底 + 蓝边 + 蓝字），按下态也带蓝；振动档位加强（12/22/35ms）。
 - 切换中英时不再把拼音字母写进文本框，改为上屏首选汉字。
 - 拼音全键、五笔左下角改为大写键：单击后下一个字母大写并直接上屏（有未上屏内容先上屏首选），双击锁定大写，再点解除；拼音下长按/上划大写键仍插入分隔符。九键保留"分词""重输"（与国内主流九键一致），手写保留"重写"。
+
+## 0.1.9（审计修复）
+按 2026-12-12 审计报告修复 16 项问题，逐项说明与复测结果见 `docs/audit-fixes-2026-12-12.md`。要点：
+- 密码框原样输入（不出候选、不纠错、不学习、不显示气泡）；切换输入框时学习权限立即生效。
+- 自造词分层：隐私模式不可见，忘词/清空即失效。剪贴板记录默认关闭、跳过敏感内容、1 小时过期。
+- 空格/标点/切换语言按顺序上屏，快打不再丢字或吞标点；手写撤销后不会再自动上屏旧结果。
+- ONNX Runtime 换 1.22.0（16 KB 页面对齐）；构建脚本编译失败即停、缺签名报错、固定依赖散列。
+- 构建：`./build.sh ../data <onnxruntime-android-1.22.0.aar> <onnxruntime-android-1.22.0-sources.jar>`（均来自 Maven Central）。
+- 审计回归：`jvmtest/audit/run.sh ../data <onnxruntime-1.20.0.jar 桌面版>`。
