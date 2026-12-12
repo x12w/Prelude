@@ -253,7 +253,9 @@ public final class SettingsActivity extends Activity {
             case "qwerty":
                 switchRow(o, "触摸纠错", "按键落在两个键之间时，按拼音规律判断更可能按的键", "touch_prior", true);
                 divider(o);
-                row(o, "分隔符", "长按或上划左下角\u201c重输\u201d插入，平时会自动分词", null);
+                row(o, "大写", "单击大写键下一个字母大写直接上屏，双击锁定", null);
+                divider(o);
+                row(o, "分隔符", "长按或上划大写键插入，平时会自动分词", null);
                 break;
             case "t9":
                 row(o, "选定拼音", "左侧拼音栏点一下，把对应的数字定为这个拼音", null);

@@ -82,7 +82,7 @@ public final class KeyboardView extends View {
         switch (k.code) {
             case "DEL": return "backspace";
             case "ENTER": return "enter";
-            case "SHIFT": return shift ? "shift_on" : "shift";
+            case "SHIFT": return capsLock ? "capslock" : shift ? "shift_on" : "shift";
             case "LANG": return chinese ? "lang_zh" : "lang_en";
             case "SYM": return "symbols";
             default: return null;
@@ -149,7 +149,7 @@ public final class KeyboardView extends View {
     private final ArrayList<RectF> candRects = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS.length];
     private float candScroll = 0, candContentWidth = 0;
-    private boolean chinese = true, shift = false, privacyOn = false;
+    private boolean chinese = true, shift = false, capsLock = false, privacyOn = false;
 
     private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3;
     private int panel = PANEL_KEYS;
@@ -227,13 +227,12 @@ public final class KeyboardView extends View {
         for (int i = 0; i < 3; i++) {
             ArrayList<Key> row = new ArrayList<>();
             if (i == 2) {
-                if (wubi) row.add(new Key("重输", "CLEAR", null, 1.5f, true));
-                // 中文自动分词：这个位置改为"重输"，长按/上划仍可手动插入分隔符
-                else row.add(chinese ? new Key("重输", "CLEAR", "'", 1.5f, true) : new Key(shift ? "⇧" : "⇪", "SHIFT", null, 1.5f, true));
+                // 全键（拼音/五笔/英文）统一用大写键：单击下一个字母大写，双击锁定；拼音下长按/上划仍可插入分隔符
+                row.add(new Key(shift ? "⇧" : "⇪", "SHIFT", (chinese && !wubi) ? "'" : null, 1.5f, true));
             }
             for (int k = 0; k < r[i].length(); k++) {
                 String s = String.valueOf(r[i].charAt(k));
-                String label = (!chinese && shift) ? s.toUpperCase() : s;
+                String label = shift ? s.toUpperCase() : s;
                 String alt = i == 0 ? String.valueOf(ROW1_ALT.charAt(k)) : i == 1 ? (chinese ? ROW2_ALT_CN : ROW2_ALT_EN)[k] : (chinese ? ROW3_ALT_CN : ROW3_ALT_EN)[k];
                 Key key = new Key(label, label, alt, 1f, false);
                 if (wubi) key.sub = WUBI_ROOT[r[i].charAt(k) - 'a'];
@@ -318,8 +317,22 @@ public final class KeyboardView extends View {
     public void showModes() { panel = PANEL_MODE; invalidate(); }
     public boolean isModes() { return panel == PANEL_MODE; }
 
-    public void setChinese(boolean c) { chinese = c; shift = false; buildRows(); invalidate(); }
-    public void toggleShift() { shift = !shift; buildRows(); invalidate(); }
+    public void setChinese(boolean c) { chinese = c; shift = false; capsLock = false; buildRows(); invalidate(); }
+    private long lastShiftTap;
+    /** 用户点大写键：单击切换；在已大写状态下 350ms 内再点一次 → 大写锁定；锁定时再点解除 */
+    public void toggleShift() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (capsLock) { capsLock = false; shift = false; }
+        else if (shift && now - lastShiftTap < 350) capsLock = true;
+        else shift = !shift;
+        lastShiftTap = now;
+        buildRows(); invalidate();
+    }
+    /** 程序设置大写状态（句首自动大写），不影响锁定 */
+    public void setShift(boolean on) { if (capsLock || shift == on) return; shift = on; buildRows(); invalidate(); }
+    /** 输入一个字母后调用：未锁定时恢复小写 */
+    public void consumeShift() { if (shift && !capsLock) { shift = false; buildRows(); invalidate(); } }
+    public boolean isCapsLock() { return capsLock; }
     public boolean isShift() { return shift; }
     public void setPrivacy(boolean on) { privacyOn = on; invalidate(); }
 

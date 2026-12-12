@@ -292,7 +292,20 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (code.length() == 1 && Character.isLetter(code.charAt(0)) && code.charAt(0) < 128) {
             if (!chinese) {
                 ic.commitText(code, 1);
-                if (view.isShift()) view.toggleShift();
+                view.consumeShift();
+                return;
+            }
+            if (Character.isUpperCase(code.charAt(0))) {
+                // 中文键盘按了大写键：大写字母直接上屏（先把正在输入的内容上屏首选）
+                view.consumeShift();
+                final String up = code;
+                if (isWubi()) {
+                    if (!input.isEmpty()) { if (!simple.isEmpty()) commitSimple(ic, 0, false); else resetComposing(); }
+                } else if (!input.isEmpty()) {
+                    commitTopThen(new Runnable() { public void run() { commitPunct(up); } });
+                    return;
+                }
+                commitPunct(up);
                 return;
             }
             if (isWubi()) { wubiKey(ic, code.toLowerCase()); return; }
@@ -341,7 +354,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         EnglishEngine g = en;
         boolean letter = code.length() == 1 && (Character.isLetter(code.charAt(0)) || (code.equals("'") && !enWord.isEmpty())) && code.charAt(0) < 128;
         if (letter) {
-            if (view.isShift()) view.toggleShift();
+            view.consumeShift();
             if (g == null) { ic.commitText(code, 1); return true; }
             enAutoSpace = false;
             enWord += code;
@@ -446,7 +459,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         CharSequence b = ic.getTextBeforeCursor(3, 0);
         String t = b == null ? "" : b.toString();
         boolean start = t.trim().isEmpty() || t.matches(".*[.!?]\\s+$");
-        if (start != view.isShift()) view.toggleShift();
+        view.setShift(start);
     }
 
     private boolean isT9() { return chinese && mode.equals("t9"); }
