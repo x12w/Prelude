@@ -30,6 +30,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private KeyboardView view;
     private String input = "";
+    private int cur = -1;   // 编辑输入串时的光标（在 input 里的位置）；-1 表示在末尾、不在编辑
     private List<Engine.Candidate> cands = new ArrayList<>();
     private boolean chinese = true;
     private boolean fieldPrivacy = false;
@@ -62,6 +63,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private static final int KIND_ENGINE = 0, KIND_WUBI = 1, KIND_HAND = 2, KIND_HAND_DONE = 3, KIND_EN = 4, KIND_EN_PRED = 5;
     private static volatile EnglishEngine en;
     private String enWord = "";       // 正在输入的英文单词
+    private int enCur = -1;           // 编辑英文单词时的光标（-1 表示在末尾）
     private boolean enAutoSpace = false;
     private String lastHw = "";   // 手写自动上屏的字（用户改选时替换它）
     private final Runnable hwTimeout = new Runnable() {
@@ -190,7 +192,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
         t9Display = "";
-        enWord = "";
+        enWord = ""; enCur = -1;
         enAutoSpace = false;
         if (!clipFile().exists()) { clips.clear(); clipTimes.clear(); } // 设置页清空过
         expireClips();
@@ -284,7 +286,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     update(ic);
                     return;
                 }
-                if (!input.isEmpty()) {
+                if (!input.isEmpty() && cur >= 0) {
+                    // 编辑中：删光标前的一个字母
+                    if (cur > 0) { input = input.substring(0, cur - 1) + input.substring(cur); cur--; }
+                    if (input.isEmpty()) resetComposing();
+                    update(ic);
+                } else if (!input.isEmpty()) {
                     input = input.substring(0, input.length() - 1);
                     if (isWubi()) { wubiRequery(ic); return; }
                     if (input.isEmpty()) resetComposing();
@@ -305,6 +312,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 emitAction(new Runnable() { public void run() { editorEnter(); } });
                 return;
             case "SEP":
+                if (cur >= 0 && !input.isEmpty()) { insertAtCursor("'"); update(ic); return; }
                 if (!input.isEmpty() && !input.endsWith("'")) { input += "'"; update(ic); }
                 return;
         }
@@ -337,7 +345,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 final Engine ef = e;
                 onEngine(new Runnable() { public void run() { ef.setContext(ctx); } });
             }
-            input += code;
+            if (cur >= 0) insertAtCursor(code); else input += code;
             update(ic);
             return;
         }
@@ -398,7 +406,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (g == null) { emit(code); return true; }
             enAutoSpace = false;
             if (enWord.isEmpty()) enPrev = enPrevWord(ic);   // 开始组合前读前一个词，避免把当前词当作前词
-            enWord += code;
+            if (enCur >= 0) { int c = Math.min(enCur, enWord.length()); enWord = enWord.substring(0, c) + code + enWord.substring(c); enCur = c + 1; }
+            else enWord += code;
             ic.setComposingText(enWord, 1);
             enSuggest();
             return true;
@@ -410,9 +419,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     if (candKind == KIND_EN_PRED) { simple = new ArrayList<>(); candKind = KIND_ENGINE; refresh(""); }
                     return false;
                 }
-                enWord = enWord.substring(0, enWord.length() - 1);
+                if (enCur >= 0) { if (enCur > 0) { enWord = enWord.substring(0, enCur - 1) + enWord.substring(enCur); enCur--; } }
+                else enWord = enWord.substring(0, enWord.length() - 1);
                 ic.setComposingText(enWord, 1);
-                if (enWord.isEmpty()) { ic.finishComposingText(); simple = new ArrayList<>(); candKind = KIND_ENGINE; refresh(""); }
+                if (enWord.isEmpty()) {
+                    enCur = -1; ic.finishComposingText(); simple = new ArrayList<>(); candKind = KIND_ENGINE; refresh(""); }
                 else enSuggest();
                 return true;
             case "SPACE":
@@ -475,6 +486,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         EnglishEngine g = en;
         String prev = enWord.isEmpty() ? enPrevWord(ic) : enPrev;   // 联想词直接上屏时没有组合
         ic.commitText(w, 1);
+        enCur = -1;
         if (g != null && learnOk && !g.privacy) { synchronized (g) { g.learn(prev, w); } dirty = true; }
         enWord = "";
         enPrev = w.toLowerCase();
@@ -708,6 +720,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     /** 清空输入串（引擎侧的已选部分在后台线程清掉，主线程不等待） */
     private void resetComposing() {
         main.removeCallbacks(hwTimeout);
+        cur = -1;
         input = "";
         pendingLocal = "";
         candsFor = "";
@@ -761,7 +774,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 // 第一阶段：n-gram 结果，马上显示
                 final List<Engine.Candidate> r = e.query(in, false);
                 final List<String> syl = t9 ? e.t9Syllables(in, new int[1]) : null;
-                final String display = displayOf(e, r, in);
+                final String display = displayOf(e, r, in, t9);
                 final long ms = (System.nanoTime() - t) / 1000000;
                 main.post(new Runnable() {
                     public void run() {
@@ -773,7 +786,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 if (e.alpha > 0 && seq == querySeq) {
                     final List<Engine.Candidate> r2 = e.rerankCopy(r);
                     if (r2 == null) return;
-                    final String display2 = displayOf(e, r2, in);
+                    final String display2 = displayOf(e, r2, in, t9);
                     main.post(new Runnable() {
                         public void run() {
                             if (seq != querySeq) return;
@@ -785,12 +798,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         });
     }
 
-    private static String displayOf(Engine e, List<Engine.Candidate> r, String in) {
+    /** 输入行显示的内容。全键：始终是用户实际按下的字母，只在首选的切分与原字母一致时加上分隔（纠错不改写输入行）；
+     *  九键：按键是数字，显示首选对应的拼音 */
+    private static String displayOf(Engine e, List<Engine.Candidate> r, String in, boolean t9) {
         if (r.isEmpty()) return in;
         Engine.Candidate top = r.get(0);
         String disp = e.pinyinOf(top);
         if (top.consumed < in.length()) disp += "'" + in.substring(top.consumed).replaceAll("^'+", "");
-        return disp;
+        if (t9) return disp;
+        return disp.replace("'", "").equals(in.replace("'", "")) ? disp : in;
     }
 
     private void showResult(List<Engine.Candidate> r, String in, String display, List<String> syl, boolean t9) {
@@ -830,6 +846,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         onEngine(new Runnable() { public void run() { e.select(in, c, learn); } });   // 学习与已选状态在后台更新
         if (remaining.isEmpty()) {
             emit(pendingLocal + c.text);
+            cur = -1;
             input = "";
             pendingLocal = "";
             candsFor = "";
@@ -838,8 +855,34 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         } else {
             pendingLocal += c.text;
             input = remaining;
+            cur = -1;
             update(ic);
         }
+    }
+
+    // ================= 编辑输入串 =================
+
+    private void insertAtCursor(String t) {
+        int c = Math.max(0, Math.min(cur, input.length()));
+        input = input.substring(0, c) + t + input.substring(c);
+        cur = c + t.length();
+    }
+
+    /** 点了输入行：在点到的位置放光标，之后的按键在光标处增删，候选按整串重新生成 */
+    @Override
+    public void onComposeTap(int index) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || secureField) return;
+        if (!chinese) {
+            if (enWord.isEmpty()) return;
+            enCur = Math.max(0, Math.min(index, enWord.length()));
+            refresh("");
+            return;
+        }
+        if (input.isEmpty() || isT9() || isWubi() || isHand()) return;   // 九键显示的是拼音不是按键，五笔/手写不需要
+        int i = index - pendingLocal.length();
+        cur = Math.max(0, Math.min(i, input.length()));
+        refresh("");
     }
 
     // ================= 有序上屏 =================
@@ -910,7 +953,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final Out o = new Out();
         outQ.add(o);
         // 这段到此为止：主线程立即清空，后面的按键属于下一段
-        input = ""; pendingLocal = ""; candsFor = ""; afterQuery = null; t9Display = "";
+        input = ""; pendingLocal = ""; candsFor = ""; afterQuery = null; t9Display = ""; cur = -1;
         cands = new ArrayList<>();
         ++querySeq;
         if (view != null) view.setT9Syllables(null);
@@ -971,17 +1014,20 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void refresh(String status) {
         if (view == null) return;
         if (candKind != KIND_ENGINE) {
-            view.setState(isWubi() ? input : "", simple, simpleHints);
+            boolean enComp = candKind == KIND_EN && !enWord.isEmpty();
+            view.setState(isWubi() ? input : enComp ? enWord : "", simple, simpleHints);
+            view.setComposeCursor(enComp ? enCur : -1);
             view.setHighlightFirst(candKind != KIND_EN_PRED);
             view.setPrivacy(privacyActive());
             return;
         }
         ArrayList<String> labels = new ArrayList<>();
         for (Engine.Candidate c : cands) labels.add(c.text);
-        String shown = !t9Display.isEmpty() ? t9Display : input;
+        String shown = cur >= 0 ? input : !t9Display.isEmpty() ? t9Display : input;   // 编辑时显示原串，光标位置一一对应
         String comp = input.isEmpty() ? "" : pendingLocal + shown;
         if (shared == null && !input.isEmpty()) comp = input + "   正在加载词库…";
         view.setState(comp, labels);
+        view.setComposeCursor(cur >= 0 && !input.isEmpty() ? pendingLocal.length() + cur : -1);
         view.setHighlightFirst(true);
         view.setPrivacy(privacyActive());
     }

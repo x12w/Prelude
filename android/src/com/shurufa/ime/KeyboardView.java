@@ -34,6 +34,8 @@ public final class KeyboardView extends View {
         void onStrokes(List<float[]> strokes, float side);
         /** 下一个字母的概率（26 维），没有时返回 null */
         float[] keyPrior();
+        /** 点了输入行：index 为点到的字符边界（0..输入行长度） */
+        void onComposeTap(int index);
     }
 
     /** 主题：对应 docs/architecture.md 第 6 节的 palette 字段 */
@@ -130,6 +132,8 @@ public final class KeyboardView extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private String composing = "";
+    private int composeCursor = -1;          // 编辑输入串时的光标位置（-1 表示不在编辑）
+    private float composeBottom = 0;         // 输入行的下边界（点击区域）
     private List<String> candidates = new ArrayList<>();
     private List<String> hints = new ArrayList<>();
     private String mode = "qwerty";
@@ -341,6 +345,9 @@ public final class KeyboardView extends View {
 
     public void setState(String composing, List<String> cands) { setState(composing, cands, null); }
 
+    /** 输入行光标：-1 表示不在编辑状态 */
+    public void setComposeCursor(int c) { composeCursor = c; invalidate(); }
+
     public void setState(String composing, List<String> cands, List<String> hints) {
         if (secure) { composing = null; cands = null; hints = null; }
         this.composing = composing == null ? "" : composing;
@@ -481,15 +488,39 @@ public final class KeyboardView extends View {
         }
     }
 
+    /** 输入行上离 x 最近的字符边界 */
+    private int composeIndexAt(float x) {
+        textPaint.setTextSize(14 * dp);
+        textPaint.setTypeface(Typeface.DEFAULT);
+        float rel = x - 14 * dp;
+        int best = 0; float bd = Float.MAX_VALUE;
+        for (int i = 0; i <= composing.length(); i++) {
+            float d = Math.abs(textPaint.measureText(composing, 0, i) - rel);
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    }
+
     private void drawCandidates(Canvas c) {
         candRects.clear();
         float top = 0;
+        composeBottom = 0;
         if (!composing.isEmpty()) {
-            textPaint.setTextSize(12 * dp);
+            // 输入行：始终是用户实际按下的字母（纠错只体现在候选里），点一下可以移动光标编辑
+            textPaint.setTextSize(14 * dp);
             textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setColor(theme.textDim);
-            c.drawText(composing, 14 * dp, 14 * dp, textPaint);
-            top = 12 * dp;
+            boolean editing = composeCursor >= 0;
+            textPaint.setColor(editing ? theme.accentText : theme.textDim);
+            float base = 15 * dp;
+            c.drawText(composing, 14 * dp, base, textPaint);
+            if (editing) {
+                int cc = Math.min(composeCursor, composing.length());
+                float cx = 14 * dp + textPaint.measureText(composing, 0, cc);
+                paint.setColor(theme.accent);
+                c.drawRect(cx - 0.75f * dp, base - 13 * dp, cx + 0.75f * dp, base + 3 * dp, paint);
+            }
+            top = 16 * dp;
+            composeBottom = top + 2 * dp;
         }
         textPaint.setTextSize(18 * dp);
         float x = 6 * dp - candScroll;
@@ -1020,7 +1051,9 @@ public final class KeyboardView extends View {
                         break;
                     }
                 } else if (touchArea == 1) {
-                    if (showingCandidates()) {
+                    if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom) {
+                        listener.onComposeTap(composeIndexAt(x));
+                    } else if (showingCandidates()) {
                         if (!dragging) for (int i = 0; i < candRects.size(); i++) {
                             if (candRects.get(i).contains(x, y)) { listener.onCandidate(i); break; }
                         }

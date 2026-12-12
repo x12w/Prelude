@@ -68,6 +68,22 @@ public final class ImeProbe {
         System.out.println("English context: "+ime.editor.fixed+" bigrams="+
                 Arrays.toString(savedEnglish().stream().filter(x->x.startsWith("B\t")).toArray()));
 
+        // 输入行始终是实际按键；纠错只体现在候选
+        start(TYPE_CLASS_TEXT,0);flush();type("nihap");flush();
+        System.out.println("typo composing=["+view.composing+"] first="+view.candidates.get(0));
+        ime.onKey("CLEAR");flush();type("nihao");flush();
+        System.out.println("clean composing=["+view.composing+"] first="+view.candidates.get(0));
+        ime.onKey("CLEAR");flush();
+        // 点输入行编辑：wpmen → 光标放在 wp 后，删 p，补 o → women
+        type("wpmen");flush();ime.onComposeTap(2);ime.onKey("DEL");type("o");flush();
+        System.out.println("edit composing=["+view.composing+"] cursor="+view.composeCursor+" first="+view.candidates.get(0));
+        ime.onKey("SPACE");flush();System.out.println("edit committed="+ime.editor.fixed+" cursor="+view.composeCursor);
+        start(EMAIL,0);flush();type("helo");flush();
+        System.out.println("en composing view=["+view.composing+"] editor=["+ime.editor.composing+"]");
+        ime.onComposeTap(3);type("l");flush();
+        System.out.println("en edited view=["+view.composing+"] editor=["+ime.editor.composing+"] cursor="+view.composeCursor+" cands="+view.candidates.subList(0,Math.min(3,view.candidates.size())));
+        ime.onKey("SPACE");flush();System.out.println("en committed=["+ime.editor.fixed+"]");
+
         start(TYPE_CLASS_TEXT,0);flush();
         type("nihao");flush();ime.onKey("，");flush();type("ma");flush();ime.onKey("SPACE");flush();
         System.out.println("slow sequence: "+ime.editor.fixed);

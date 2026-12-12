@@ -8,6 +8,7 @@ public class KeyboardView extends android.view.View {
         void onClip(int index);
         void onStrokes(List<float[]> strokes,float side);
         float[] keyPrior();
+        void onComposeTap(int index);
     }
     public List<String> candidates=new ArrayList<>(),clips=new ArrayList<>();
     public String composing="";
@@ -16,6 +17,8 @@ public class KeyboardView extends android.view.View {
     public void setState(String s,List<String> list){composing=s;candidates=new ArrayList<>(list);}
     public void setState(String s,List<String> list,List<String> hints){setState(s,list);}
     public void setPrivacy(boolean active){privacy=active;}
+    public int composeCursor=-1;
+    public void setComposeCursor(int c){composeCursor=c;}
     public void setMode(String s){}
     public void setChinese(boolean b){}
     public void setHighlightFirst(boolean b){}
