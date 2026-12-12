@@ -4,9 +4,13 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
@@ -15,12 +19,13 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
+import android.view.WindowManager;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.CompoundButton;
 import android.widget.EditText;
-import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.Switch;
@@ -30,166 +35,336 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 设置：顶部分页（常用 / 输入 / 记录 / 隐私 / 关于），卡片分组；说明只写在具体设置项下。弹窗统一用 PreludeUi。 */
-public final class SettingsActivity extends Activity {
+/** 主导航、输入方式子页和本地记录。 */
+public final class SettingsActivity extends Activity implements SharedPreferences.OnSharedPreferenceChangeListener {
     private PreludeUi ui;
     private SharedPreferences prefs;
+    private InputMethodManager imm;
     private static final String[] TABS = {"设置", "输入法", "输入记录", "关于"};
-    private String subMode = null;   // 输入法页里打开的某个输入法
-    private int tab = 0;
-    private LinearLayout tabBar;
-    private FrameLayout content;
+    private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_about};
+    private String subMode;
+    private int tab;
+    private LinearLayout top, tabBar;
+    private ScrollView content;
+    private int setupState = -1;
+    private TextView modeTitle;
+    private KeyboardArt art;
 
-    @Override
-    protected void onCreate(Bundle b) {
+    @Override protected void onCreate(Bundle b) {
         ui = new PreludeUi(this);
         setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         getWindow().setStatusBarColor(ui.bg);
         getWindow().setNavigationBarColor(ui.bg);
-        if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10 /* LIGHT_NAVIGATION_BAR, API 26 */);
-        if (b != null) { tab = b.getInt("tab", 0); subMode = b.getString("sub"); }
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
+        if (b != null) {
+            tab = b.getInt("tab", 0);
+            subMode = b.getString("sub");
+            recTab = b.getInt("records", 0);
+        }
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        final LinearLayout root = column();
         root.setBackgroundColor(ui.bg);
-        LinearLayout tl = new LinearLayout(this);
-        tl.setGravity(Gravity.BOTTOM);
-        tl.setPadding(ui.px(20), ui.px(28), 0, ui.px(12));
-        tl.addView(ui.label("Prelude", 34, ui.text, true));
-        TextView ver = ui.label(versionText(), 13, ui.dim, false);
-        ver.setPadding(ui.px(10), 0, 0, ui.px(8));
-        tl.addView(ver);
-        root.addView(tl);
-
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
+        top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(top);
+        content = new ScrollView(this);
+        content.setVerticalScrollBarEnabled(false);
+        content.setVerticalFadingEdgeEnabled(true);
+        content.setFadingEdgeLength(ui.px(14));
+        root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         tabBar = new LinearLayout(this);
-        tabBar.setPadding(ui.px(14), 0, ui.px(14), ui.px(8));
-        hs.addView(tabBar);
-        root.addView(hs);
-
-        content = new FrameLayout(this);
-        root.addView(content, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        tabBar.setGravity(Gravity.CENTER_VERTICAL);
+        tabBar.setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(10));
+        root.addView(tabBar);
+        // 试打和搜索时让出底栏，收起键盘后恢复四个入口。
+        root.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+            final Rect visible = new Rect();
+            public void onGlobalLayout() {
+                root.getWindowVisibleDisplayFrame(visible);
+                boolean editing = root.getRootView().getHeight() - visible.bottom > ui.px(140);
+                tabBar.setVisibility(editing ? View.GONE : View.VISIBLE);
+            }
+        });
         setContentView(root);
+        prefs.registerOnSharedPreferenceChangeListener(this);
         showTab(tab);
     }
 
-    @Override
-    protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); out.putString("sub", subMode); }
+    @Override protected void onDestroy() {
+        prefs.unregisterOnSharedPreferenceChangeListener(this);
+        super.onDestroy();
+    }
 
-    @Override
-    public void onBackPressed() {
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putInt("tab", tab);
+        out.putString("sub", subMode);
+        out.putInt("records", recTab);
+    }
+
+    @Override public void onBackPressed() {
         if (subMode != null) { subMode = null; showTab(1); } else super.onBackPressed();
     }
 
-    @Override
-    protected void onResume() { super.onResume(); showTab(tab); }
+    @Override protected void onResume() {
+        super.onResume();
+        if (tab == 0) refreshSetup();
+        if (tab == 2 && recList != null) fillRecords();
+    }
 
-    @Override
-    public void onWindowFocusChanged(boolean hasFocus) {
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && tab == 0) showTab(0); // 输入法选择框关闭后刷新权限状态
+        if (hasFocus && tab == 0) refreshSetup();
+    }
+
+    @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if ("mode".equals(key)) {
+            if (tab == 0 && modeTitle != null) {
+                modeTitle.setText(modeName());
+                art.setMode(prefs.getString("mode", "qwerty"));
+            } else if (tab == 1) showTab(1);
+        } else if ("privacy".equals(key) && privacySwitch != null) {
+            privacySwitch.setChecked(p.getBoolean("privacy", false));
+        }
     }
 
     private void showTab(int t) {
         tab = t;
+        modeTitle = null;
+        privacySwitch = null;
+        recList = null;
+        top.removeAllViews();
         tabBar.removeAllViews();
+        content.removeAllViews();
+        buildTopBar();
         for (int i = 0; i < TABS.length; i++) {
             final int idx = i;
-            boolean sel = i == t;
-            TextView v = ui.label(TABS[i], 15, sel ? ui.accent : ui.dim, sel);
-            v.setGravity(Gravity.CENTER);
-            v.setPadding(ui.px(18), ui.px(9), ui.px(18), ui.px(9));
-            v.setBackground(ui.ripple(sel ? ui.round(ui.tonal, 100) : ui.round(Color.TRANSPARENT, 100)));
-            v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { if (idx != tab || subMode != null) { subMode = null; showTab(idx); } } });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = ui.px(6);
-            tabBar.addView(v, lp);
+            boolean selected = i == t;
+            LinearLayout item = column();
+            item.setGravity(Gravity.CENTER);
+            item.setContentDescription(TABS[i]);
+            item.setSelected(selected);
+            item.setBackground(ui.ripple(null));
+            ImageView icon = ui.icon(TAB_ICONS[i], selected ? ui.onTonal : ui.dim, 23);
+            icon.setPadding(0, ui.px(5), 0, ui.px(5));
+            if (selected) icon.setBackground(ui.round(ui.tonal, 20));
+            item.addView(icon, new LinearLayout.LayoutParams(ui.px(60), ui.px(33)));
+            TextView title = ui.label(TABS[i], 12, selected ? ui.text : ui.dim, selected);
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(0, ui.px(4), 0, 0);
+            title.setMaxLines(1);
+            item.addView(title);
+            item.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View x) {
+                    if (idx == tab && subMode == null) content.smoothScrollTo(0, 0);
+                    else { subMode = null; showTab(idx); }
+                }
+            });
+            tabBar.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
         }
-        content.removeAllViews();
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(ui.px(16), ui.px(4), ui.px(16), ui.px(32));
+        LinearLayout page = column();
+        int inset = Math.max(ui.px(16), (getResources().getDisplayMetrics().widthPixels - ui.px(640)) / 2);
+        page.setPadding(inset, 0, inset, ui.px(24));
         switch (t) {
             case 0: buildSettings(page); break;
             case 1: if (subMode == null) buildMethods(page); else buildMethod(page, subMode); break;
             case 2: buildRecords(page); break;
             default: buildAbout(page); break;
         }
-        ScrollView sv = new ScrollView(this);
-        sv.addView(page);
-        content.addView(sv);
+        content.addView(page);
+        content.scrollTo(0, 0);
     }
 
-    // ================= 页面 =================
+    private ImageView action(int res, String name, View.OnClickListener l) {
+        ImageView icon = ui.icon(res, ui.text, 48);
+        icon.setContentDescription(name);
+        icon.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
+        icon.setBackground(ui.ripple(ui.round(Color.TRANSPARENT, 26)));
+        icon.setOnClickListener(l);
+        return icon;
+    }
 
-    /** 设置：权限 + 全局功能（预测、隐私、按键反馈、数据） */
-    private void buildSettings(LinearLayout page) {
-        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        boolean enabled = false;
-        for (InputMethodInfo i : imm.getEnabledInputMethodList()) if (i.getPackageName().equals(getPackageName())) enabled = true;
+    private void buildTopBar() {
+        top.setPadding(ui.px(subMode == null ? 21 : 6), ui.px(10), ui.px(16), ui.px(12));
+        String title = tab == 0 ? "Prelude" : TABS[tab];
+        if (subMode != null) {
+            for (String[] m : METHODS) if (m[0].equals(subMode)) title = m[1];
+            top.addView(action(R.drawable.ic_back, "返回输入法列表", new View.OnClickListener() {
+                public void onClick(View v) { onBackPressed(); }
+            }));
+        }
+        TextView name = ui.label(title, subMode == null ? 29 : 22, ui.text, true);
+        name.setMinHeight(ui.px(48));
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        if (tab == 0) {
+            name.setTypeface(Typeface.DEFAULT_BOLD);
+            name.setLetterSpacing(-.025f);
+        }
+        if (tab != 0) {
+            top.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+            return;
+        }
+        boolean compact = getResources().getConfiguration().screenWidthDp < 360
+                || getResources().getConfiguration().fontScale > 1.1f;
+        LinearLayout brand = new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        TextView version = ui.label(versionText(), 12, ui.dim, false);
+        if (compact) {
+            brand.setOrientation(LinearLayout.VERTICAL);
+            name.setMinHeight(0);
+            name.setTextSize(25);
+        } else {
+            version.setPadding(ui.px(10), ui.px(9), 0, 0);
+        }
+        brand.addView(name, new LinearLayout.LayoutParams(-2, -2));
+        brand.addView(version);
+        top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout actions = new LinearLayout(this);
+        actions.setBackground(ui.round(ui.card, 30));
+        actions.addView(action(R.drawable.ic_palette, "主题配色", new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice("主题配色", PreludeUi.COLORS, ui.palette, new PreludeUi.OnPick() {
+                    public void pick(int i) {
+                        if (i == ui.palette) return;
+                        prefs.edit().putInt("palette", i).apply();
+                        recreate();
+                    }
+                }).show();
+            }
+        }));
+        actions.addView(action(R.drawable.ic_switch_ime, "管理系统输入法", new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice("管理输入法", new String[]{"系统输入法设置", "切换当前输入法"}, -1, new PreludeUi.OnPick() {
+                    public void pick(int i) { openSetup(i == 0); }
+                }).show();
+            }
+        }));
+        top.addView(actions);
+    }
+
+    private void openSetup(boolean enable) {
+        if (enable) startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));
+        else imm.showInputMethodPicker();
+    }
+
+    /** 只在系统输入法状态变化时重建，避免关闭弹窗就丢失试打文本和滚动位置。 */
+    private int keyboardStatus() {
         String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
-        boolean current = cur != null && cur.startsWith(getPackageName() + "/");
-        page.addView(header("权限"));
-        LinearLayout c = card();
-        pill(row(c, "启用输入法", null, new View.OnClickListener() {
-            public void onClick(View v) { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
-        }), enabled ? "已启用" : "去设置", !enabled);
-        divider(c);
-        pill(row(c, "设为当前输入法", null, new View.OnClickListener() {
-            public void onClick(View v) { ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showInputMethodPicker(); }
-        }), current ? "已是当前" : "去切换", !current);
-        divider(c);
-        EditText edit = new EditText(this);
-        edit.setHint("在这里试一试");
-        edit.setHintTextColor(ui.dim);
-        edit.setTextColor(ui.text);
-        edit.setTextSize(16);
-        edit.setBackground(null);
-        edit.setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14));
-        c.addView(edit);
-        page.addView(c);
+        if (cur != null && cur.startsWith(getPackageName() + "/")) return 2;
+        for (InputMethodInfo i : imm.getEnabledInputMethodList())
+            if (i.getPackageName().equals(getPackageName())) return 1;
+        return 0;
+    }
 
-        page.addView(header("预测"));
+    private void refreshSetup() {
+        if (setupState != keyboardStatus()) showTab(0);
+    }
+
+    private void setupPanel(LinearLayout page) {
+        setupState = keyboardStatus();
+        final boolean ready = setupState == 2, enable = setupState == 0;
+        LinearLayout panel = column();
+        panel.setBackground(ui.round(ui.tonal, 28));
+        panel.setPadding(ui.px(14), ui.px(10), ui.px(14), ui.px(14));
+        LinearLayout intro = new LinearLayout(this);
+        intro.setGravity(Gravity.CENTER_VERTICAL);
+        intro.setPadding(ui.px(6), 0, 0, ui.px(4));
+        LinearLayout copy = column();
+        TextView name = ui.label(ready ? modeName() : enable ? "启用输入法" : "切换输入法", 23, ui.onTonal, true);
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        if (ready) {
+            modeTitle = name;
+            name.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.onTonal, 18), null);
+            name.setCompoundDrawablePadding(ui.px(4));
+        }
+        copy.addView(name, new LinearLayout.LayoutParams(-2, -2));
+        TextView state = ui.label(ready ? "当前正在使用" : enable ? "在系统中开启 Prelude" : "选择 Prelude 开始试打", 13, ui.onTonal, false);
+        state.setPadding(0, ui.px(5), 0, 0);
+        if (ready) {
+            state.setCompoundDrawables(ui.glyph(R.drawable.ic_active, ui.accent, 16), null, null, null);
+            state.setCompoundDrawablePadding(ui.px(5));
+        }
+        copy.addView(state);
+        intro.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        art = new KeyboardArt(ui, prefs.getString("mode", "qwerty"), true);
+        int width = getResources().getConfiguration().screenWidthDp;
+        float font = getResources().getConfiguration().fontScale;
+        int artWidth = Math.min(136, Math.round(width - 73 - 119 * font));
+        if (artWidth >= 76) intro.addView(art, new LinearLayout.LayoutParams(ui.px(artWidth), ui.px(90)));
+        else intro.setMinimumHeight(ui.px(90));
+        intro.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                if (ready) { imm.hideSoftInputFromWindow(v.getWindowToken(), 0); showTab(1); }
+                else openSetup(enable);
+            }
+        });
+        intro.setBackground(ui.ripple(null));
+        panel.addView(intro);
+        if (ready) {
+            EditText edit = ui.field("点此试打", "");
+            edit.setCompoundDrawables(ui.glyph(R.drawable.ic_edit, ui.accent, 21), null, null, null);
+            edit.setCompoundDrawablePadding(ui.px(12));
+            edit.setMaxLines(3);
+            panel.addView(clearable(edit, "清空试打文字", ui.surface, 18));
+        } else {
+            panel.addView(ui.pillButton(enable ? "前往系统设置" : "选择输入法", 1, new View.OnClickListener() {
+                public void onClick(View v) { openSetup(enable); }
+            }));
+        }
+        page.addView(panel);
+    }
+
+    private View clearable(final EditText field, String description, int background, int radius) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setGravity(Gravity.CENTER_VERTICAL);
+        wrap.setBackground(ui.round(background, radius));
+        field.setBackground(null);
+        wrap.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
+        final ImageView clear = action(R.drawable.ic_close, description, new View.OnClickListener() {
+            public void onClick(View v) { field.setText(""); field.requestFocus(); }
+        });
+        clear.setVisibility(field.length() == 0 ? View.GONE : View.VISIBLE);
+        field.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            public void afterTextChanged(Editable text) {
+                clear.setVisibility(text.length() == 0 ? View.GONE : View.VISIBLE);
+            }
+        });
+        wrap.addView(clear);
+        return wrap;
+    }
+
+    private void buildSettings(LinearLayout page) {
+        setupPanel(page);
+        page.addView(header("智能输入"));
         LinearLayout p = card();
-        switchRow(p, "智能预测", "结合上下文重新排序候选词，手写也会参考上文；略增耗电", "neural", true);
+        switchRow(p, R.drawable.ic_spark, "智能预测", "结合上下文调整候选词顺序", "neural", true);
         String nnStatus = ShurufaIME.neuralStatus();
-        if (nnStatus != null) { divider(p); row(p, "模型状态", nnStatus, null); }
-        divider(p);
-        switchRow(p, "自动纠错", "按错、漏打、多打时仍给出想要的候选", "correction", true);
+        if (nnStatus != null) row(p, R.drawable.ic_about, "模型状态", nnStatus, null);
+        switchRow(p, R.drawable.ic_correct, "自动纠错", "按错或漏打时推荐相近的词", "correction", true);
         page.addView(p);
 
         page.addView(header("按键反馈"));
         LinearLayout f = card();
         final String[] vibs = {"关闭", "轻", "中", "强"};
-        final TextView vibV = row(f, "振动", null, null);
-        vibV.setText(vibs[prefs.getInt("vib", 2)]);
-        ((View) vibV.getParent()).setBackground(ui.ripple(null));
-        ((View) vibV.getParent()).setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                ui.choice("振动", vibs, prefs.getInt("vib", 2), new PreludeUi.OnPick() {
-                    public void pick(int i) { prefs.edit().putInt("vib", i).apply(); vibV.setText(vibs[i]); }
-                }).show();
-            }
-        });
-        divider(f);
-        switchRow(f, "按键音", null, "key_sound", false);
+        valueRow(f, R.drawable.ic_vibrate, "振动强度", null, vibs, null, "vib", 2);
+        switchRow(f, R.drawable.ic_audio, "按键音", null, "key_sound", false);
         page.addView(f);
 
-        page.addView(header("隐私"));
+        page.addView(header("隐私与数据"));
         LinearLayout d = card();
-        switchRow(d, "隐私模式", "开启后不学习输入习惯、不记录剪贴板。密码框会自动开启", "privacy", false);
-        divider(d);
-        switchRow(d, "记录剪贴板", "最多 30 条，1 小时后自动删除；密码框和敏感内容不记录", "clip_record", false);
-        divider(d);
-        final TextView learned = row(d, "清空学习数据", "学习数据只保存在本机", null);
-        learned.setText(userModel().wordCount() + enModel().userWords().size() + " 个词");
-        ((View) learned.getParent()).setBackground(ui.ripple(null));
-        ((View) learned.getParent()).setOnClickListener(new View.OnClickListener() {
+        switchRow(d, R.drawable.ic_shield, "隐私模式", "暂停学习和剪贴板记录，密码框自动开启", "privacy", false);
+        switchRow(d, R.drawable.ic_clip, "记录剪贴板", "最多保留 30 条，1 小时后删除。跳过密码框和敏感内容", "clip_record", false);
+        TextView learned = row(d, R.drawable.ic_delete, "清空学习数据", null, new View.OnClickListener() {
             public void onClick(View v) {
-                ui.dialog("清空学习数据？", "输入法会忘记你常用的中英文词、自造词和输入历史，剪贴板记录也会清除。", null,
+                ui.dialog("清空学习数据？", "将删除常用词、自造词、输入历史和剪贴板记录。此操作无法撤销。", null,
                         new PreludeUi.Btn("取消", 0, null),
                         new PreludeUi.Btn("清空", 1, new Runnable() {
                             public void run() {
@@ -203,98 +378,87 @@ public final class SettingsActivity extends Activity {
                         })).show();
             }
         });
+        learned.setText((userModel().wordCount() + enModel().userWords().size()) + " 个词");
         page.addView(d);
     }
 
-    /** 输入法列表：每种输入方式一个条目，点进去是它自己的设置 */
-    static final String[][] METHODS = {
-            {"qwerty", "全键拼音", "26 键"}, {"t9", "九键拼音", "3×4 数字键"}, {"wubi", "五笔", "86 版"},
-            {"hand", "手写", "单字识别"}, {"en", "英文", "中英切换键进入"}};
+    private static final String[][] METHODS = {
+            {"qwerty", "全键拼音", "26 键"}, {"t9", "九键拼音", "3 × 4 数字键"}, {"wubi", "五笔", "86 版"},
+            {"hand", "手写", "单字识别"}, {"en", "英文", "轻点键盘左下角切换中英文"}};
 
     private void buildMethods(LinearLayout page) {
-        page.addView(header("输入法"));
+        page.addView(header("中文输入方式"));
         LinearLayout c = card();
+        page.addView(c);
         String cur = prefs.getString("mode", "qwerty");
-        for (int i = 0; i < METHODS.length; i++) {
-            if (i > 0) divider(c);
-            final String id = METHODS[i][0];
-            TextView v = row(c, METHODS[i][1], METHODS[i][2], new View.OnClickListener() {
+        for (String[] method : METHODS) {
+            final String id = method[0];
+            if ("en".equals(id)) {
+                page.addView(header("英文输入"));
+                c = card();
+                page.addView(c);
+            }
+            LinearLayout line = rowContainer(new View.OnClickListener() {
                 public void onClick(View x) { subMode = id; showTab(1); }
             });
-            if (id.equals(cur)) pill(v, "当前", true); else v.setText("›");
+            LinearLayout.LayoutParams artSize = new LinearLayout.LayoutParams(ui.px(56), ui.px(38));
+            artSize.rightMargin = ui.px(16);
+            line.addView(new KeyboardArt(ui, id, false), artSize);
+            line.addView(textBlock(method[1], method[2]), new LinearLayout.LayoutParams(0, -2, 1));
+            if (id.equals(cur)) {
+                TextView current = ui.label("当前", 13, ui.onTonal, true);
+                current.setBackground(ui.round(ui.tonal, 16));
+                current.setPadding(ui.px(11), ui.px(5), ui.px(11), ui.px(5));
+                line.addView(current);
+            }
+            line.addView(ui.icon(R.drawable.ic_next, ui.dim, 19));
+            c.addView(line);
         }
-        page.addView(c);
-    }
-
-    private String delayName(String[] names, int[] ms) {
-        int cur = prefs.getInt("hw_delay", 800);
-        for (int i = 0; i < ms.length; i++) if (ms[i] == cur) return names[i];
-        return names[1];
     }
 
     private void buildMethod(LinearLayout page, final String id) {
-        String name = id;
-        for (String[] m : METHODS) if (m[0].equals(id)) name = m[1];
-        TextView back = ui.label("‹  " + name, 20, ui.text, true);
-        back.setPadding(ui.px(8), ui.px(14), 0, ui.px(6));
-        back.setBackground(ui.ripple(null));
-        back.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { subMode = null; showTab(1); } });
-        page.addView(back);
         if (!id.equals("en")) {
-            page.addView(header("使用"));
             LinearLayout c = card();
-            final boolean isCur = prefs.getString("mode", "qwerty").equals(id);
-            TextView v = row(c, "设为中文输入方式", null, isCur ? null : new View.OnClickListener() {
-                public void onClick(View x) { prefs.edit().putString("mode", id).apply(); showTab(1); }
-            });
-            pill(v, isCur ? "当前" : "使用", !isCur);
+            final boolean current = prefs.getString("mode", "qwerty").equals(id);
+            TextView v = row(c, R.drawable.ic_keyboard, current ? "当前中文输入方式" : "设为中文输入方式",
+                    null, current ? null : new View.OnClickListener() {
+                        public void onClick(View x) { prefs.edit().putString("mode", id).apply(); }
+                    });
+            if (current) v.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_active, ui.accent, 22), null);
+            else {
+                v.setText("使用");
+                v.setTextColor(ui.onAccent);
+                v.setPadding(ui.px(14), ui.px(7), ui.px(14), ui.px(7));
+                v.setBackground(ui.round(ui.accent, 20));
+            }
             page.addView(c);
         }
         LinearLayout o = card();
         switch (id) {
             case "qwerty":
-                switchRow(o, "触摸纠错", "按键落在两个键之间时，按拼音规律判断更可能按的键", "touch_prior", true);
-                divider(o);
-                row(o, "大写", "单击大写键下一个字母大写直接上屏，双击锁定", null);
-                divider(o);
-                row(o, "分隔符", "长按或上划大写键插入，平时会自动分词", null);
+                switchRow(o, R.drawable.ic_correct, "触摸纠错", "点在两个键之间时，根据拼音推测按键", "touch_prior", true);
+                row(o, R.drawable.ic_keyboard, "大写", "轻点大写键输入一个大写字母，双击锁定", null);
+                row(o, R.drawable.ic_text, "分隔符", "默认自动分词。长按或上划大写键可插入分隔符", null);
                 break;
             case "t9":
-                row(o, "选定拼音", "左侧拼音栏点一下，把对应的数字定为这个拼音", null);
-                divider(o);
-                row(o, "分隔", "数字 1 键插入分隔符", null);
+                row(o, R.drawable.ic_keyboard, "选定拼音", "轻点左侧拼音栏，指定数字对应的拼音", null);
+                row(o, R.drawable.ic_text, "分隔符", "按 1 键插入分隔符", null);
                 break;
             case "wubi":
-                switchRow(o, "四码唯一自动上屏", null, "wubi_auto4", true);
-                divider(o);
-                switchRow(o, "显示编码提示", "候选后面显示还要打的编码", "wubi_hint", true);
+                switchRow(o, R.drawable.ic_keyboard, "四码唯一自动上屏", null, "wubi_auto4", true);
+                switchRow(o, R.drawable.ic_text, "显示编码提示", "在候选字后提示剩余编码", "wubi_hint", true);
                 break;
-            case "hand": {
-                final String[] delays = {"0.5 秒", "0.8 秒", "1.2 秒", "1.6 秒"};
-                final int[] ms = {500, 800, 1200, 1600};
-                final TextView hwV = row(o, "判定延时", "停笔后等待多久把首选上屏", null);
-                hwV.setText(delayName(delays, ms));
-                ((View) hwV.getParent()).setBackground(ui.ripple(null));
-                ((View) hwV.getParent()).setOnClickListener(new View.OnClickListener() {
-                    public void onClick(View v) {
-                        int cur = prefs.getInt("hw_delay", 800), sel = 1;
-                        for (int i = 0; i < ms.length; i++) if (ms[i] == cur) sel = i;
-                        ui.choice("判定延时", delays, sel, new PreludeUi.OnPick() {
-                            public void pick(int i) { prefs.edit().putInt("hw_delay", ms[i]).apply(); hwV.setText(delays[i]); }
-                        }).show();
-                    }
-                });
+            case "hand":
+                valueRow(o, R.drawable.ic_delay, "判定延时", "停笔多久后自动上屏首选字",
+                        new String[]{"0.5 秒", "0.8 秒", "1.2 秒", "1.6 秒"}, new int[]{500, 800, 1200, 1600}, "hw_delay", 1);
                 break;
-            }
             case "en":
-                switchRow(o, "空格自动改正", "只改明显的拼写错误，你用过的词不改", "en_autocorrect", true);
-                divider(o);
-                switchRow(o, "句首自动大写", null, "en_autocap", true);
-                divider(o);
-                switchRow(o, "下一词联想", null, "en_predict", true);
+                switchRow(o, R.drawable.ic_correct, "空格自动改正", "仅纠正明显的拼写错误，保留用过的词", "en_autocorrect", true);
+                switchRow(o, R.drawable.ic_text, "句首自动大写", null, "en_autocap", true);
+                switchRow(o, R.drawable.ic_spark, "下一词联想", null, "en_predict", true);
                 break;
         }
-        page.addView(header("选项"));
+        page.addView(header("输入选项"));
         page.addView(o);
     }
 
@@ -342,33 +506,40 @@ public final class SettingsActivity extends Activity {
 
     private void buildRecords(LinearLayout page) {
         LinearLayout seg = new LinearLayout(this);
-        seg.setPadding(0, ui.px(8), 0, ui.px(10));
+        seg.setBackground(ui.round(ui.card, 28));
+        seg.setPadding(ui.px(4), ui.px(4), ui.px(4), ui.px(4));
         String[] names = {"输入历史", "中文词", "英文词"};
         for (int i = 0; i < names.length; i++) {
             final int idx = i;
             boolean sel = i == recTab;
-            TextView v = ui.label(names[i], 14, sel ? ui.onAccent : ui.text, sel);
+            TextView v = ui.label(names[i], 14, sel ? ui.onAccent : ui.dim, sel);
             v.setGravity(Gravity.CENTER);
-            v.setPadding(0, ui.px(9), 0, ui.px(9));
+            v.setPadding(0, ui.px(10), 0, ui.px(10));
+            v.setSelected(sel);
+            v.setMinHeight(ui.px(42));
             v.setBackground(ui.ripple(ui.round(sel ? ui.accent : ui.card, 100)));
             v.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View x) { recTab = idx; recLimit = 100; showTab(2); }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            lp.rightMargin = i < names.length - 1 ? ui.px(8) : 0;
+            lp.rightMargin = i < names.length - 1 ? ui.px(2) : 0;
             seg.addView(v, lp);
         }
         page.addView(seg);
-        EditText search = ui.field("搜索", recQuery);
+        EditText search = ui.field("搜索" + names[recTab], recQuery);
         search.setSingleLine(true);
-        search.setBackground(ui.round(ui.card, 100));
         search.setPadding(ui.px(18), ui.px(11), ui.px(18), ui.px(11));
         search.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             public void onTextChanged(CharSequence s, int a, int b, int c) { }
             public void afterTextChanged(Editable s) { recQuery = s.toString().trim(); recLimit = 100; fillRecords(); }
         });
-        page.addView(search);
+        search.setCompoundDrawables(ui.glyph(R.drawable.ic_search, ui.dim, 22), null, null, null);
+        search.setCompoundDrawablePadding(ui.px(11));
+        search.setSelection(search.length());
+        LinearLayout.LayoutParams searchSize = new LinearLayout.LayoutParams(-1, -2);
+        searchSize.topMargin = ui.px(14);
+        page.addView(clearable(search, "清空搜索", ui.card, 28), searchSize);
         recList = new LinearLayout(this);
         recList.setOrientation(LinearLayout.VERTICAL);
         page.addView(recList);
@@ -419,20 +590,25 @@ public final class SettingsActivity extends Activity {
                 }
             }));
         }
-        recList.addView(head);
+        if (!labels.isEmpty()) recList.addView(head);
         if (labels.isEmpty()) {
-            TextView e = ui.label(recQuery.isEmpty() ? (recTab == 0 ? "还没有输入历史" : "还没有学到的词") : "没有匹配的记录", 14, ui.dim, false);
+            TextView e = ui.label(recQuery.isEmpty() ? (recTab == 0 ? "还没有输入历史" : "还没有学到的词") : "没有匹配的记录", 17, ui.text, true);
+            e.setCompoundDrawables(null, ui.glyph(recQuery.isEmpty() ? R.drawable.ic_history : R.drawable.ic_search, ui.accent, 46), null, null);
+            e.setCompoundDrawablePadding(ui.px(18));
             e.setGravity(Gravity.CENTER);
-            e.setPadding(0, ui.px(48), 0, 0);
+            e.setPadding(0, ui.px(80), 0, 0);
             recList.addView(e);
+            TextView hint = ui.label(recQuery.isEmpty() ? "可在设置页试打，或检查隐私模式是否开启" : "试试其他关键词", 13, ui.dim, false);
+            hint.setGravity(Gravity.CENTER);
+            hint.setPadding(0, ui.px(8), 0, 0);
+            recList.addView(hint);
             return;
         }
         LinearLayout c = card();
         int shown = Math.min(recLimit, labels.size());
         for (int i = 0; i < shown; i++) {
-            if (i > 0) divider(c);
             final int pos = i;
-            TextView v = row(c, PreludeUi.ellipsize(labels.get(i), 60), subs.get(i), new View.OnClickListener() {
+            TextView v = row(c, 0, PreludeUi.ellipsize(labels.get(i), 60), subs.get(i), new View.OnClickListener() {
                 public void onClick(View x) { editRecord(labels.get(pos), ids.get(pos)); }
             });
             v.setText(recTab == 0 ? "编辑" : "忘掉");
@@ -478,12 +654,24 @@ public final class SettingsActivity extends Activity {
         }
     }
 
+
     private void buildAbout(LinearLayout page) {
-        page.addView(header("关于"));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(ui.px(84), ui.px(84));
+        size.gravity = Gravity.CENTER_HORIZONTAL;
+        size.topMargin = ui.px(32);
+        page.addView(logo, size);
+        TextView brand = ui.label("Prelude", 27, ui.text, true);
+        brand.setGravity(Gravity.CENTER);
+        brand.setPadding(0, ui.px(16), 0, ui.px(5));
+        page.addView(brand);
+        TextView build = ui.label(versionText(), 14, ui.dim, false);
+        build.setGravity(Gravity.CENTER);
+        build.setPadding(0, 0, 0, ui.px(32));
+        page.addView(build);
         LinearLayout c = card();
-        row(c, "版本", null, null).setText(versionText());
-        divider(c);
-        row(c, "开源组件与数据", null, new View.OnClickListener() {
+        row(c, R.drawable.ic_book, "开源组件与数据", null, new View.OnClickListener() {
             public void onClick(View v) {
                 ui.textDialog("开源组件与数据",
                         "Prelude 引擎与安卓应用：Apache-2.0\n\n"
@@ -497,13 +685,10 @@ public final class SettingsActivity extends Activity {
                         + "英文二元组：Project Gutenberg 公有领域文本（经 NLTK）\n\n"
                         + "所有输入数据只保存在本机，不上传。").show();
             }
-        }).setText("›");
+        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         page.addView(c);
     }
 
-    // ================= 组件 =================
-
-    /** 从安装包读取版本号，便于核对装上的是不是最新包 */
     private String versionText() {
         try {
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
@@ -517,39 +702,51 @@ public final class SettingsActivity extends Activity {
         return KeyboardView.MODES[0][1];
     }
 
+    private LinearLayout column() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        return box;
+    }
+
     private TextView header(String s) {
-        TextView t = ui.label(s, 13, ui.dim, true);
-        t.setLetterSpacing(0.04f);
-        t.setPadding(ui.px(18), ui.px(20), 0, ui.px(8));
+        TextView t = ui.label(s, 14, ui.accent, true);
+        t.setPadding(ui.px(12), ui.px(20), 0, ui.px(9));
         return t;
     }
 
+    /** 相邻设置项之间留 2dp，只有整组的外侧使用大圆角。 */
     private LinearLayout card() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(ui.round(ui.card, 24));
-        l.setClipToOutline(true);
-        return l;
-    }
-
-    private void divider(LinearLayout parent) {
-        View v = new View(this);
-        v.setBackgroundColor(ui.divider);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, ui.px(0.6f)));
-        lp.leftMargin = ui.px(16);
-        parent.addView(v, lp);
+        LinearLayout group = new LinearLayout(this) {
+            @Override public void onViewAdded(View child) {
+                super.onViewAdded(child);
+                int n = getChildCount();
+                if (n > 1) {
+                    style(getChildAt(n - 2), n == 2, false);
+                    ((LayoutParams) child.getLayoutParams()).topMargin = ui.px(2);
+                }
+                style(child, n == 1, true);
+            }
+            private void style(View v, boolean first, boolean last) {
+                GradientDrawable shape = ui.corners(ui.card, first ? 23 : 5, last ? 23 : 5);
+                if (v.isClickable()) v.setBackground(ui.ripple(shape));
+                else v.setBackground(shape);
+            }
+        };
+        group.setOrientation(LinearLayout.VERTICAL);
+        return group;
     }
 
     private LinearLayout textBlock(String title, String summary) {
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
-        TextView t = ui.label(title, 16, ui.text, false);
+        LinearLayout col = column();
+        col.setPadding(0, 0, ui.px(8), 0);
+        TextView t = ui.label(title, 16, ui.text, true);
         t.setMaxLines(2);
         t.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(t);
         if (summary != null) {
-            TextView s = ui.label(summary, 12.5f, ui.dim, false);
-            s.setPadding(0, ui.px(3), ui.px(8), 0);
+            TextView s = ui.label(summary, 13, ui.dim, false);
+            s.setPadding(0, ui.px(4), 0, 0);
+            s.setLineSpacing(0, 1.1f);
             col.addView(s);
         }
         return col;
@@ -557,50 +754,110 @@ public final class SettingsActivity extends Activity {
 
     private LinearLayout rowContainer(View.OnClickListener l) {
         LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(ui.px(56));
-        row.setPadding(ui.px(16), ui.px(12), ui.px(16), ui.px(12));
-        if (l != null) {
-            row.setOnClickListener(l);
-            row.setBackground(ui.ripple(null));
-        }
+        row.setMinimumHeight(ui.px(60));
+        row.setPadding(ui.px(17), ui.px(14), ui.px(16), ui.px(14));
+        if (l != null) row.setOnClickListener(l);
         return row;
     }
 
-    /** 标题 + 右侧值文本，返回值文本以便更新 */
-    private TextView row(LinearLayout parent, String title, String summary, View.OnClickListener l) {
-        LinearLayout row = rowContainer(l);
-        row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        TextView v = ui.label("", 15, ui.dim, false);
-        row.addView(v);
-        parent.addView(row);
-        return v;
-    }
-
-    /** 胶囊状态标签：待办用色调容器 + 强调色，已完成为普通灰字 */
-    private void pill(TextView v, String s, boolean todo) {
-        v.setText(s);
-        v.setTextColor(todo ? ui.accent : ui.dim);
-        if (todo) {
-            v.setBackground(ui.round(ui.tonal, 100));
-            v.setPadding(ui.px(14), ui.px(6), ui.px(14), ui.px(6));
+    private void startRow(LinearLayout row, int icon, String title, String summary) {
+        if (icon != 0) {
+            LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(ui.px(23), ui.px(23));
+            size.rightMargin = ui.px(15);
+            row.addView(ui.icon(icon, icon == R.drawable.ic_delete ? ui.danger : ui.accent, 23), size);
         }
+        row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, -2, 1));
     }
 
-    private void switchRow(LinearLayout parent, String title, String summary, final String key, boolean def) {
-        final Switch sw = new Switch(this);
+    private TextView row(LinearLayout parent, int icon, String title, String summary, View.OnClickListener l) {
+        LinearLayout row = rowContainer(l);
+        startRow(row, icon, title, summary);
+        TextView value = ui.label("", 14, ui.dim, false);
+        row.addView(value);
+        parent.addView(row);
+        return value;
+    }
+
+    /** 简单枚举存下标，自定义数值（如手写延时）保留原设置单位。 */
+    private void valueRow(LinearLayout group, int icon, final String title, String summary, final String[] labels,
+                          final int[] values, final String key, final int fallback) {
+        LinearLayout line = rowContainer(null);
+        startRow(line, icon, title, summary);
+        int saved = prefs.getInt(key, values == null ? fallback : values[fallback]);
+        int index = fallback;
+        for (int i = 0; i < labels.length; i++) if ((values == null ? i : values[i]) == saved) index = i;
+        final TextView value = ui.label(labels[index], 15, ui.dim, false);
+        value.setTag(index);
+        line.addView(value);
+        line.addView(ui.icon(R.drawable.ic_next, ui.dim, 19));
+        line.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice(title, labels, (Integer) value.getTag(), new PreludeUi.OnPick() {
+                    public void pick(int i) {
+                        prefs.edit().putInt(key, values == null ? i : values[i]).apply();
+                        value.setTag(i);
+                        value.setText(labels[i]);
+                    }
+                }).show();
+            }
+        });
+        group.addView(line);
+    }
+
+    private Switch privacySwitch;
+
+    // 固定滑块占位宽度，避免系统根据圆点的大小改变开关轨道。
+    private ShapeDrawable switchThumb(int color, final int radius) {
+        ShapeDrawable thumb = new ShapeDrawable() {
+            @Override public void draw(Canvas c) {
+                Rect bounds = getBounds();
+                float offset = (radius == 10 ? -2 : 2) * ui.dp;
+                c.drawCircle(bounds.exactCenterX() + offset, bounds.exactCenterY(), ui.px(radius), getPaint());
+            }
+        };
+        thumb.setIntrinsicWidth(ui.px(25));
+        thumb.setIntrinsicHeight(ui.px(30));
+        thumb.getPaint().setColor(color);
+        return thumb;
+    }
+
+    private Switch makeSwitch() {
+        Switch control = new Switch(this);
+        int[] checked = {android.R.attr.state_checked};
+        GradientDrawable off = ui.round(ui.field, 20);
+        off.setStroke(ui.px(1.6f), ui.dim);
+        off.setSize(ui.px(50), ui.px(30));
+        GradientDrawable on = ui.round(ui.accent, 20);
+        on.setSize(ui.px(50), ui.px(30));
+        StateListDrawable track = new StateListDrawable();
+        track.addState(checked, on);
+        track.addState(new int[0], off);
+        StateListDrawable thumb = new StateListDrawable();
+        thumb.addState(checked, switchThumb(ui.onAccent, 10));
+        thumb.addState(new int[0], switchThumb(ui.dim, 8));
+        control.setShowText(false);
+        control.setSwitchMinWidth(ui.px(50));
+        control.setThumbDrawable(thumb);
+        control.setTrackDrawable(track);
+        control.setSplitTrack(false);
+        control.setBackground(null);
+        control.setMinHeight(ui.px(32));
+        return control;
+    }
+
+    private void switchRow(LinearLayout parent, int icon, String title, String summary, final String key, boolean def) {
+        final Switch sw = makeSwitch();
+        if ("privacy".equals(key)) privacySwitch = sw;
         LinearLayout row = rowContainer(new View.OnClickListener() {
             public void onClick(View v) { sw.toggle(); }
         });
-        row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        startRow(row, icon, title, summary);
+        sw.setContentDescription(title);
         sw.setChecked(prefs.getBoolean(key, def));
-        int[][] st = {{android.R.attr.state_checked}, {}};
-        sw.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, ui.dark ? 0xFF8A96AA : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(st, new int[]{0xFF2F6BFF, ui.dark ? 0xFF3A3A3C : 0xFFCBD5E3}));
-        sw.setTrackTintMode(android.graphics.PorterDuff.Mode.SRC);
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {
+                if (prefs.getBoolean(key, !on) == on) return;
                 prefs.edit().putBoolean(key, on).apply();
                 Engine e = ShurufaIME.engine();
                 EnglishEngine g = ShurufaIME.english();
@@ -612,5 +869,4 @@ public final class SettingsActivity extends Activity {
         row.addView(sw);
         parent.addView(row);
     }
-
 }

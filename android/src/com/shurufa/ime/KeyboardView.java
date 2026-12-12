@@ -1,12 +1,13 @@
 package com.shurufa.ime;
 
 import android.content.Context;
-import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextPaint;
@@ -14,6 +15,7 @@ import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.Window;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,8 +23,7 @@ import java.util.List;
 /**
  * 键盘整体自绘。上方 48dp 顶栏：没在打字时是功能按钮，打字时换成拼音 + 候选词。
  * 下方是按键区 / 剪贴板面板 / 符号面板（同样高度，互相切换）。
- * 字母键右上角带符号：长按或上划输入。字母判定使用 TouchModel（位置 + 拼音先验）。
- * 视觉：Prelude 品牌（branding/final）；留白与排版参考 Claude 前端，色调容器、胶囊按钮参考 Monica Pass（Material 3 Expressive）。
+ * 辅助符号可长按或上划输入。键盘与设置页共用配色，触摸判定仍按原始键位。
  */
 public final class KeyboardView extends View {
     public interface Listener {
@@ -38,29 +39,33 @@ public final class KeyboardView extends View {
         void onComposeTap(int index);
     }
 
-    /** 主题：对应 docs/architecture.md 第 6 节的 palette 字段 */
-    /** 主题：取自 branding/final/tokens/tokens.json（Prelude） */
-    static final class Theme {
-        int bg, key, keyFunc, keyPressed, text, textDim, accent, accentText, onAccent, tonal, candHighlight, shadow, iconFunc, toolbarIcon;
-        static Theme of(boolean dark) {
-            Theme t = new Theme();
-            if (dark) {
-                // 深色：中性深灰为主，蓝色只用于回车与开启态；功能键图标浅蓝
-                t.bg = 0xFF1C1C1E; t.key = 0xFF2C2C2E; t.keyFunc = 0xFF3A3A3C; t.keyPressed = 0xFF2B3A5C;
-                t.text = 0xFFF2F2F2; t.textDim = 0xFF9A9AA0; t.accent = 0xFF2F6BFF; t.accentText = 0xFF7FB2FF; t.onAccent = 0xFFFFFFFF;
-                t.tonal = 0xFF1E2A47; t.candHighlight = 0x402F6BFF; t.shadow = 0x66000000; t.iconFunc = 0xFF7FB2FF; t.toolbarIcon = 0xFF9A9AA0;
-            } else {
-                t.bg = 0xFFE6ECF5; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFD3DCEA; t.keyPressed = 0xFFBFD0F2;
-                t.text = 0xFF13213F; t.textDim = 0xFF5E6B82; t.accent = 0xFF2F6BFF; t.accentText = 0xFF2F6BFF; t.onAccent = 0xFFFFFFFF;
-                t.tonal = 0xFFDCE6FF; t.candHighlight = 0x262F6BFF; t.shadow = 0x14000000; t.iconFunc = 0xFF13213F; t.toolbarIcon = 0xFF5E6B82;
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE) return;
+        Context ctx = getContext();
+        if (theme == null || PreludeUi.paletteOf(ctx) != theme.palette || PreludeUi.isDark(ctx) != theme.dark) {
+            theme = new PreludeUi(ctx);
+            invalidate();
+        }
+        if (ctx instanceof InputMethodService) {
+            Window window = ((InputMethodService) ctx).getWindow().getWindow();
+            if (window != null) {
+                window.setNavigationBarColor(theme.keyboard);
+                View decor = window.getDecorView();
+                int flags = decor.getSystemUiVisibility();
+                // SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 从 API 26 开始可用。
+                decor.setSystemUiVisibility(theme.dark ? flags & ~0x10 : flags | 0x10);
             }
-            return t;
         }
     }
 
     // —— 品牌图标（白色 PNG 作为蒙版，按主题着色）——
     private final java.util.HashMap<String, android.graphics.Bitmap> icons = new java.util.HashMap<>();
     private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+    private final android.util.SparseArray<android.graphics.ColorFilter> tints = new android.util.SparseArray<>();
+    private final RectF iconTarget = new RectF();
+    private final Rect symbolBounds = new Rect();
 
     private android.graphics.Bitmap icon(String name) {
         if (!icons.containsKey(name)) {
@@ -74,8 +79,14 @@ public final class KeyboardView extends View {
         android.graphics.Bitmap b = icon(name);
         if (b == null) return false;
         float h = sizeDp * dp / 2;
-        iconPaint.setColorFilter(new android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN));
-        c.drawBitmap(b, null, new RectF(cx - h, cy - h, cx + h, cy + h), iconPaint);
+        android.graphics.ColorFilter filter = tints.get(color);
+        if (filter == null) {
+            filter = new android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN);
+            tints.put(color, filter);
+        }
+        iconPaint.setColorFilter(filter);
+        iconTarget.set(cx - h, cy - h, cx + h, cy + h);
+        c.drawBitmap(b, null, iconTarget, iconPaint);
         return true;
     }
 
@@ -125,11 +136,11 @@ public final class KeyboardView extends View {
 
     private final Listener listener;
     private final float dp;
-    private final Theme theme;
+    private PreludeUi theme;
     private final List<List<Key>> rows = new ArrayList<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
     private String composing = "";
     private int composeCursor = -1;          // 编辑输入串时的光标位置（-1 表示不在编辑）
@@ -198,8 +209,7 @@ public final class KeyboardView extends View {
         listener = l;
         dp = ctx.getResources().getDisplayMetrics().density;
         barH = 48 * dp; rowH = 54 * dp; pad = 3 * dp;
-        boolean dark = (ctx.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        theme = Theme.of(dark);
+        theme = new PreludeUi(ctx);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
@@ -395,10 +405,14 @@ public final class KeyboardView extends View {
             }
             y += rowH;
         }
-        float s = 40 * dp;
-        int nt = TOOLS.length - 1;
-        for (int i = 0; i < nt; i++) toolRects[i].set(10 * dp + i * (s + 8 * dp), (barH - s) / 2, 10 * dp + i * (s + 8 * dp) + s, (barH + s) / 2);
-        toolRects[nt].set(w - 10 * dp - s, (barH - s) / 2, w - 10 * dp, (barH + s) / 2);
+        // 模式键显示当前布局，其余按钮均匀分配剩余宽度，整列都能响应点击。
+        float first = Math.min(90 * dp, w * .255f);
+        float step = (w - first - 12 * dp) / (toolRects.length - 1);
+        toolRects[0].set(6 * dp, 0, 6 * dp + first, barH);
+        for (int i = 1; i < toolRects.length; i++) {
+            float left = 6 * dp + first + (i - 1) * step;
+            toolRects[i].set(left, 0, left + step, barH);
+        }
         // 符号面板底栏
         symBottom.clear();
         float by = barH + pad + rowH * 3;
@@ -416,7 +430,7 @@ public final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawColor(theme.bg);
+        c.drawColor(theme.keyboard);
         if (showingCandidates()) drawCandidates(c); else drawToolbar(c);
         if (panel == PANEL_CLIP) drawClipboard(c);
         else if (panel == PANEL_SYM) drawSymbols(c);
@@ -424,129 +438,126 @@ public final class KeyboardView extends View {
         else drawKeys(c);
     }
 
+    private String modeLabel() {
+        if (!chinese) return "英文";
+        switch (mode) {
+            case "t9": return "九键";
+            case "hand": return "手写";
+            case "wubi": return "五笔";
+            default: return "全拼";
+        }
+    }
+
     private void drawToolbar(Canvas c) {
         for (int i = 0; i < TOOLS.length; i++) {
             RectF r = toolRects[i];
+            float x = r.centerX(), y = r.centerY() + dp;
             boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP)
                     || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
-            if (i == pressedTool || active) {
-                paint.setColor(active ? theme.tonal : theme.keyPressed);
-                c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint); // 胶囊
+            if (i == 0 || i == pressedTool || active) {
+                float half = i == 0 ? r.width() * .5f - 3 * dp : 19 * dp;
+                paint.setColor(i == pressedTool ? theme.keyPressed : active ? theme.accent : theme.tonal);
+                c.drawRoundRect(x - half, y - 17 * dp, x + half, y + 17 * dp, 20 * dp, 20 * dp, paint);
             }
-            String n = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on"
-                    : TOOLS[i].equals("mode") ? (mode.equals("hand") ? "handwrite" : "layout_9key") : TOOLS[i];
-            int col = active ? theme.accentText : theme.toolbarIcon;
-            if (!drawBrandIcon(c, n, r.centerX(), r.centerY(), 24, col)) drawIcon(c, TOOLS[i], r.centerX(), r.centerY(), col);
+            int tint = i == pressedTool ? theme.text : active ? theme.onAccent : i == 0 ? theme.onTonal : theme.dim;
+            if (i == 0) {
+                textPaint.setTypeface(PreludeUi.MEDIUM);
+                textPaint.setTextSize(14 * dp);
+                textPaint.setColor(tint);
+                String label = modeLabel();
+                float start = x - (textPaint.measureText(label) + 17 * dp) / 2;
+                c.drawText(label, start, centerY(r) + dp, textPaint);
+                float arrow = start + textPaint.measureText(label) + 11 * dp;
+                stroke.setColor(tint);
+                stroke.setStrokeWidth(1.8f * dp);
+                float direction = (active ? -1 : 1) * dp;
+                c.drawLine(arrow - 4 * dp, y - 2 * direction, arrow, y + 2 * direction, stroke);
+                c.drawLine(arrow, y + 2 * direction, arrow + 4 * dp, y - 2 * direction, stroke);
+                continue;
+            }
+            String name = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on" : TOOLS[i];
+            drawBrandIcon(c, name, x, y, 23, tint);
         }
     }
 
-    /** 线性图标，统一 1.8dp 线宽、圆头 */
-    private void drawIcon(Canvas c, String name, float cx, float cy, int color) {
-        stroke.setColor(color);
-        stroke.setStrokeWidth(1.8f * dp);
-        float u = dp;
-        Path p = new Path();
-        switch (name) {
-            case "clipboard":
-                c.drawRoundRect(new RectF(cx - 7 * u, cy - 8 * u, cx + 7 * u, cy + 9 * u), 3 * u, 3 * u, stroke);
-                c.drawRoundRect(new RectF(cx - 3.5f * u, cy - 10 * u, cx + 3.5f * u, cy - 6 * u), 1.5f * u, 1.5f * u, stroke);
-                c.drawLine(cx - 3.5f * u, cy - 1 * u, cx + 3.5f * u, cy - 1 * u, stroke);
-                c.drawLine(cx - 3.5f * u, cy + 3.5f * u, cx + 1.5f * u, cy + 3.5f * u, stroke);
-                break;
-            case "symbols":
-                textPaint.setColor(color);
-                textPaint.setTextSize(17 * dp);
-                textPaint.setTypeface(Typeface.DEFAULT_BOLD);
-                float tw = textPaint.measureText("#");
-                c.drawText("#", cx - tw / 2, cy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint);
-                textPaint.setTypeface(Typeface.DEFAULT);
-                break;
-            case "privacy":
-                c.drawRoundRect(new RectF(cx - 7 * u, cy - 2 * u, cx + 7 * u, cy + 9 * u), 3 * u, 3 * u, stroke);
-                p.moveTo(cx - 4 * u, cy - 2 * u);
-                p.lineTo(cx - 4 * u, cy - 5 * u);
-                p.arcTo(new RectF(cx - 4 * u, cy - 9 * u, cx + 4 * u, cy - 1 * u), 180, 180);
-                p.lineTo(cx + 4 * u, cy - 2 * u);
-                c.drawPath(p, stroke);
-                c.drawLine(cx, cy + 2.5f * u, cx, cy + 4.5f * u, stroke);
-                break;
-            case "settings":
-                c.drawCircle(cx, cy, 3 * u, stroke);
-                for (int k = 0; k < 8; k++) {
-                    double a = Math.PI * k / 4;
-                    c.drawLine(cx + (float) Math.cos(a) * 6.5f * u, cy + (float) Math.sin(a) * 6.5f * u,
-                            cx + (float) Math.cos(a) * 9 * u, cy + (float) Math.sin(a) * 9 * u, stroke);
-                }
-                c.drawCircle(cx, cy, 6.5f * u, stroke);
-                break;
-            case "hide":
-                p.moveTo(cx - 7 * u, cy - 3 * u);
-                p.lineTo(cx, cy + 4 * u);
-                p.lineTo(cx + 7 * u, cy - 3 * u);
-                c.drawPath(p, stroke);
-                break;
-        }
-    }
+    // 绘制与触控共用原点、字号和字重。长串输入时优先让编辑光标留在可见范围内。
+    private float composeOrigin;
 
-    /** 输入行上离 x 最近的字符边界 */
-    private int composeIndexAt(float x) {
+    private void composeFont() {
         textPaint.setTextSize(14 * dp);
-        textPaint.setTypeface(Typeface.DEFAULT);
-        float rel = x - 14 * dp;
-        int best = 0; float bd = Float.MAX_VALUE;
-        for (int i = 0; i <= composing.length(); i++) {
-            float d = Math.abs(textPaint.measureText(composing, 0, i) - rel);
-            if (d < bd) { bd = d; best = i; }
+        textPaint.setTypeface(PreludeUi.MEDIUM);
+    }
+
+    private int composeIndexAt(float x) {
+        composeFont();
+        float rel = x - composeOrigin;
+        float previous = 0;
+        for (int i = 1; i <= composing.length(); i++) {
+            float right = textPaint.measureText(composing, 0, i);
+            if (rel < (previous + right) * .5f) return i - 1;
+            previous = right;
         }
-        return best;
+        return composing.length();
     }
 
     private void drawCandidates(Canvas c) {
         candRects.clear();
-        float top = 0;
         composeBottom = 0;
         if (!composing.isEmpty()) {
-            // 输入行：始终是用户实际按下的字母（纠错只体现在候选里），点一下可以移动光标编辑
-            textPaint.setTextSize(14 * dp);
-            textPaint.setTypeface(Typeface.DEFAULT);
+            composeFont();
             boolean editing = composeCursor >= 0;
-            textPaint.setColor(editing ? theme.accentText : theme.textDim);
-            float base = 15 * dp;
-            c.drawText(composing, 14 * dp, base, textPaint);
+            float caret = editing ? textPaint.measureText(composing, 0, Math.min(composeCursor, composing.length())) : 0;
+            float width = getWidth() - 30 * dp;
+            float overflow = Math.max(0, textPaint.measureText(composing) - width);
+            float scroll = editing ? Math.min(overflow, Math.max(0, caret - width * .55f)) : overflow;
+            composeOrigin = 15 * dp - scroll;
+            composeBottom = 18 * dp;
+            c.save();
+            c.clipRect(10 * dp, 0, getWidth() - 10 * dp, composeBottom);
+            textPaint.setColor(editing ? theme.accent : theme.dim);
+            c.drawText(composing, composeOrigin, 14.5f * dp, textPaint);
             if (editing) {
-                int cc = Math.min(composeCursor, composing.length());
-                float cx = 14 * dp + textPaint.measureText(composing, 0, cc);
+                float cx = composeOrigin + caret;
                 paint.setColor(theme.accent);
-                c.drawRect(cx - 0.75f * dp, base - 13 * dp, cx + 0.75f * dp, base + 3 * dp, paint);
+                c.drawRoundRect(cx - dp, 2 * dp, cx + dp, 17 * dp, dp, dp, paint);
             }
-            top = 16 * dp;
-            composeBottom = top + 2 * dp;
+            c.restore();
         }
+        float top = composeBottom;
         textPaint.setTextSize(18 * dp);
-        float x = 6 * dp - candScroll;
+        float x = 7 * dp - candScroll;
+        float cy = (top + barH) / 2 + dp;
+        float halfH = (composing.isEmpty() ? 18 : 15) * dp;
         for (int i = 0; i < candidates.size(); i++) {
+            boolean first = i == 0 && highlightFirst;
             String s = candidates.get(i);
-            textPaint.setTypeface(i == 0 && highlightFirst ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            textPaint.setTypeface(first ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             String hint = i < hints.size() ? hints.get(i) : "";
-            float tw0 = textPaint.measureText(s);
-            float hw = 0;
-            if (!hint.isEmpty()) { textPaint.setTextSize(11 * dp); hw = textPaint.measureText(hint) + 3 * dp; textPaint.setTextSize(18 * dp); }
-            float w = tw0 + hw + 24 * dp;
-            RectF r = new RectF(x, top + 3 * dp, x + w, barH - 3 * dp);
-            candRects.add(r);
-            if (r.right > 0 && r.left < getWidth()) {
-                if (i == 0 && highlightFirst) {
-                    paint.setColor(theme.candHighlight);
-                    c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
+            float labelW = textPaint.measureText(s);
+            float hintW = 0;
+            if (!hint.isEmpty()) {
+                textPaint.setTextSize(11 * dp);
+                hintW = textPaint.measureText(hint) + 4 * dp;
+                textPaint.setTextSize(18 * dp);
+            }
+            float w = Math.max(43 * dp, labelW + hintW + 24 * dp);
+            RectF target = new RectF(x, top, x + w, barH);
+            candRects.add(target);
+            if (target.right > 0 && target.left < getWidth()) {
+                boolean touching = activePointer >= 0 && touchArea == 1 && !dragging && target.contains(downX, downY);
+                if (first || touching) {
+                    paint.setColor(first ? touching ? theme.accentPressed : theme.accent : theme.keyPressed);
+                    c.drawRoundRect(x, cy - halfH, x + w, cy + halfH, halfH, halfH, paint);
                 }
-                textPaint.setColor(i == 0 && highlightFirst ? theme.accentText : theme.text);
-                c.drawText(s, x + 12 * dp, centerY(r), textPaint);
+                float start = x + (w - labelW - hintW) / 2;
+                float base = centerY(target) + dp;
+                textPaint.setColor(first ? theme.onAccent : theme.text);
+                c.drawText(s, start, base, textPaint);
                 if (!hint.isEmpty()) {
-                    float base = centerY(r);
                     textPaint.setTextSize(11 * dp);
                     textPaint.setTypeface(Typeface.DEFAULT);
-                    textPaint.setColor(theme.textDim);
-                    c.drawText(hint, x + 12 * dp + tw0 + 3 * dp, base, textPaint);
+                    textPaint.setColor(first ? theme.onAccent : theme.dim);
+                    c.drawText(hint, start + labelW + 4 * dp, base, textPaint);
                     textPaint.setTextSize(18 * dp);
                 }
             }
@@ -555,59 +566,70 @@ public final class KeyboardView extends View {
         candContentWidth = x + candScroll;
     }
 
+    /** 中文标点自带排版留白，按实际字形居中，保留原始上屏字符。 */
+    private void drawSymbol(Canvas c, String s, float x, float y) {
+        textPaint.getTextBounds(s, 0, s.length(), symbolBounds);
+        c.drawText(s, x - symbolBounds.exactCenterX(), y - symbolBounds.exactCenterY(), textPaint);
+    }
+
     private void drawKey(Canvas c, Key k, boolean isPressed) {
-        float rad = 7 * dp;
-        paint.setColor(theme.shadow);
-        c.drawRoundRect(new RectF(k.rect.left, k.rect.top + 1 * dp, k.rect.right, k.rect.bottom + 1 * dp), rad, rad, paint);
         boolean enter = k.code.equals("ENTER");
-        int bgc = enter ? theme.accent : (k.func ? theme.keyFunc : theme.key);
-        if (isPressed) bgc = enter ? 0xFF1A3FB8 : theme.keyPressed;
-        paint.setColor(bgc);
+        boolean space = k.code.equals("SPACE");
+        boolean highlighted = enter || (k.code.equals("SHIFT") && shift);
+        float rad = (enter || space ? 22 : k.func ? 16 : 11) * dp;
+        int surface = highlighted ? theme.accent : k.func ? theme.keyFunc : theme.key;
+        if (isPressed) surface = highlighted ? theme.accentPressed : theme.keyPressed;
+        paint.setColor(surface);
         c.drawRoundRect(k.rect, rad, rad, paint);
         String ic = keyIcon(k);
-        int iconColor = enter ? theme.onAccent : (k.code.equals("SHIFT") && shift ? theme.accent : theme.iconFunc);
-        if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), 24, iconColor)) return;
-        textPaint.setColor(enter ? theme.onAccent : theme.text);
+        int iconColor = highlighted ? theme.onAccent : theme.onTonal;
+        if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), enter ? 26 : 23, iconColor)) return;
+        textPaint.setColor(k.func ? iconColor : theme.text);
         if (k.sub != null && k.code.startsWith("T")) {
-            // 九键：字母为主，数字在上方
-            textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(11 * dp);
-            textPaint.setColor(theme.textDim);
-            float dw = textPaint.measureText(k.sub);
-            c.drawText(k.sub, k.rect.centerX() - dw / 2f, k.rect.centerY() - 7 * dp, textPaint);
+            textPaint.setTypeface(PreludeUi.MEDIUM);
+            textPaint.setTextSize(12 * dp);
+            textPaint.setColor(theme.dim);
+            c.drawText(k.sub, k.rect.centerX() - textPaint.measureText(k.sub) / 2, k.rect.top + 15 * dp, textPaint);
             textPaint.setTextSize(17 * dp);
             textPaint.setColor(theme.text);
-            float lw = textPaint.measureText(k.label);
-            c.drawText(k.label, k.rect.centerX() - lw / 2f, k.rect.centerY() + 13 * dp, textPaint);
+            c.drawText(k.label, k.rect.centerX() - textPaint.measureText(k.label) / 2, k.rect.bottom - 10 * dp, textPaint);
             return;
         }
         if (k.sub != null) {
-            // 五笔：字母在上，键名字根在下
+            // 五笔字根留在下方，数字和上划符号错开到右上角。
+            textPaint.setTypeface(PreludeUi.MEDIUM);
+            textPaint.setTextSize(18 * dp);
+            c.drawText(k.label, k.rect.centerX() - textPaint.measureText(k.label) / 2, k.rect.centerY() + 1 * dp, textPaint);
             textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(17 * dp);
-            float lw = textPaint.measureText(k.label);
-            c.drawText(k.label, k.rect.centerX() - lw / 2f, k.rect.centerY() + 1 * dp, textPaint);
-            textPaint.setTextSize(10.5f * dp);
-            textPaint.setColor(theme.textDim);
-            float sw = textPaint.measureText(k.sub);
-            c.drawText(k.sub, k.rect.centerX() - sw / 2f, k.rect.bottom - 5 * dp, textPaint);
+            textPaint.setTextSize(11 * dp);
+            textPaint.setColor(theme.dim);
+            c.drawText(k.sub, k.rect.centerX() - textPaint.measureText(k.sub) / 2, k.rect.bottom - 5 * dp, textPaint);
             if (k.alt != null) {
-                textPaint.setTextSize(9.5f * dp);
-                float aw = textPaint.measureText(k.alt);
-                c.drawText(k.alt, k.rect.right - aw - 4 * dp, k.rect.top + 11 * dp, textPaint);
+                textPaint.setTextSize(9 * dp);
+                c.drawText(k.alt, k.rect.right - textPaint.measureText(k.alt) - 4 * dp, k.rect.top + 11 * dp, textPaint);
             }
             return;
         }
-        boolean small = k.label.length() > 1 && !k.label.equals("⌫") && !k.label.equals("⏎");
-        textPaint.setTextSize((small ? 14 : 20) * dp);
-        textPaint.setTypeface(Typeface.DEFAULT);
+        boolean small = k.func || space;
+        textPaint.setTextSize((small ? 14 : 22) * dp);
+        textPaint.setTypeface(small ? PreludeUi.MEDIUM : Typeface.DEFAULT);
+        if (!small && k.alt == null) {
+            drawSymbol(c, k.label, k.rect.centerX(), k.rect.centerY());
+            return;
+        }
         float tw = textPaint.measureText(k.label);
-        c.drawText(k.label, k.rect.centerX() - tw / 2f, centerY(k.rect) + (k.alt != null ? 1.5f * dp : 0), textPaint);
+        if (space) textPaint.setColor(theme.dim);
+        c.drawText(k.label, k.rect.centerX() - tw / 2f, centerY(k.rect) + (k.alt != null ? 4 * dp : 0), textPaint);
         if (k.alt != null) {
-            textPaint.setTextSize(9.5f * dp);
-            textPaint.setColor(theme.textDim);
-            float aw = textPaint.measureText(k.alt);
-            c.drawText(k.alt, k.rect.right - aw - 4 * dp, k.rect.top + 11 * dp, textPaint);
+            textPaint.setTypeface(Typeface.DEFAULT);
+            textPaint.setTextSize(10.5f * dp);
+            textPaint.setColor(theme.dim);
+            if (k.alt.charAt(0) > 255) {
+                drawSymbol(c, k.alt, k.rect.centerX(), k.rect.top + 8.5f * dp);
+            } else {
+                float aw = textPaint.measureText(k.alt);
+                c.drawText(k.alt, k.rect.centerX() - aw / 2, k.rect.top + 12 * dp, textPaint);
+            }
         }
     }
 
@@ -619,9 +641,9 @@ public final class KeyboardView extends View {
         if (pressed != null && !pressed.func && pressed.label.length() == 1 && !secure) {
             String show = altShown ? pressed.alt : pressed.label;
             RectF b = new RectF(pressed.rect.left - 4 * dp, pressed.rect.top - 54 * dp, pressed.rect.right + 4 * dp, pressed.rect.top - 4 * dp);
-            paint.setColor(theme.shadow);
+            paint.setColor(0x25000000);
             c.drawRoundRect(new RectF(b.left, b.top + 2 * dp, b.right, b.bottom + 2 * dp), 14 * dp, 14 * dp, paint);
-            // 气泡用蓝色系：色调底 + 蓝色描边与字；上划/长按出符号时整块变为实心蓝
+            // 上划或长按时，按键气泡变为实心主题色
             paint.setColor(altShown ? theme.accent : theme.tonal);
             c.drawRoundRect(b, 14 * dp, 14 * dp, paint);
             if (!altShown) {
@@ -630,7 +652,7 @@ public final class KeyboardView extends View {
                 c.drawRoundRect(new RectF(b.left + 0.75f * dp, b.top + 0.75f * dp, b.right - 0.75f * dp, b.bottom - 0.75f * dp), 14 * dp, 14 * dp, stroke);
             }
             textPaint.setTextSize(26 * dp);
-            textPaint.setColor(altShown ? theme.onAccent : theme.accentText);
+            textPaint.setColor(altShown ? theme.onAccent : theme.accent);
             float tw = textPaint.measureText(show);
             c.drawText(show, b.centerX() - tw / 2f, centerY(b), textPaint);
         }
@@ -638,7 +660,7 @@ public final class KeyboardView extends View {
 
     /** 九键左侧：有数字串时列出可选拼音，否则是常用标点 */
     private void drawT9Column(Canvas c) {
-        float rad = 7 * dp;
+        float rad = 17 * dp;
         paint.setColor(theme.keyFunc);
         c.drawRoundRect(t9Col, rad, rad, paint);
         List<String> items = t9Syl.isEmpty() ? java.util.Arrays.asList(T9_PUNCT) : t9Syl;
@@ -659,26 +681,26 @@ public final class KeyboardView extends View {
             }
             textPaint.setColor(theme.text);
             String s = items.get(i);
-            float tw = textPaint.measureText(s);
-            c.drawText(s, r.centerX() - tw / 2, centerY(r), textPaint);
+            if (t9Syl.isEmpty()) drawSymbol(c, s, r.centerX(), r.centerY());
+            else c.drawText(s, r.centerX() - textPaint.measureText(s) / 2, centerY(r), textPaint);
         }
         t9ContentH = items.size() * ih;
         c.restore();
     }
 
     private void drawPad(Canvas c) {
-        float rad = 14 * dp;
+        float rad = 20 * dp;
         paint.setColor(theme.key);
         c.drawRoundRect(padRect, rad, rad, paint);
         // 淡淡的田字格，帮助控制字的大小和位置（以板高为边长的正方形）
         float side = padRect.height(), cx = padRect.centerX();
-        stroke.setColor(theme.keyFunc);
+        stroke.setColor(PreludeUi.blend(theme.key, theme.dim, .27f));
         stroke.setStrokeWidth(1 * dp);
         RectF sq = new RectF(cx - side / 2 + 8 * dp, padRect.top + 8 * dp, cx + side / 2 - 8 * dp, padRect.bottom - 8 * dp);
         c.drawRoundRect(sq, 10 * dp, 10 * dp, stroke);
         c.drawLine(sq.centerX(), sq.top + 10 * dp, sq.centerX(), sq.bottom - 10 * dp, stroke);
         c.drawLine(sq.left + 10 * dp, sq.centerY(), sq.right - 10 * dp, sq.centerY(), stroke);
-        stroke.setColor(theme.accentText);
+        stroke.setColor(theme.accent);
         stroke.setStrokeWidth(4.5f * dp);
         for (float[] st : ink) drawInk(c, st);
         if (curStroke.size() >= 2) {
@@ -696,41 +718,51 @@ public final class KeyboardView extends View {
         c.drawPath(p, stroke);
     }
 
-    private void drawModes(Canvas c) {
-        float top = barH, w = getWidth(), headH = 40 * dp;
-        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        textPaint.setTextSize(15 * dp);
+    private void drawPanelHeader(Canvas c, RectF back, String title, float headH) {
+        textPaint.setTypeface(PreludeUi.MEDIUM);
+        textPaint.setTextSize(16 * dp);
         textPaint.setColor(theme.text);
-        modeBack.set(4 * dp, top, 140 * dp, top + headH);
-        c.drawText("‹  输入方式", 14 * dp, centerY(modeBack), textPaint);
+        back.set(4 * dp, barH, 46 * dp + textPaint.measureText(title), barH + headH);
+        stroke.setColor(theme.text);
+        stroke.setStrokeWidth(1.8f * dp);
+        float cy = back.centerY();
+        c.drawLine(15 * dp, cy, 29 * dp, cy, stroke);
+        c.drawLine(15 * dp, cy, 21 * dp, cy - 6 * dp, stroke);
+        c.drawLine(15 * dp, cy, 21 * dp, cy + 6 * dp, stroke);
+        c.drawText(title, 40 * dp, centerY(back), textPaint);
+    }
+
+    private void drawModes(Canvas c) {
+        float headH = 40 * dp;
+        drawPanelHeader(c, modeBack, "输入方式", headH);
         modeRects.clear();
-        float gx = 10 * dp, gy = top + headH + 4 * dp, gap = 10 * dp;
-        float cw = (w - gx * 2 - gap) / 2, chh = (getHeight() - gy - 12 * dp - gap) / 2;
+        float gx = 9 * dp, gy = barH + headH + 4 * dp, gap = 7 * dp;
+        float width = (getWidth() - gx * 2 - gap) / 2;
+        float height = (getHeight() - gy - 10 * dp - gap) / 2;
         for (int i = 0; i < MODES.length; i++) {
-            float x = gx + (i % 2) * (cw + gap), y = gy + (i / 2) * (chh + gap);
-            RectF r = new RectF(x, y, x + cw, y + chh);
+            float x = gx + (i % 2) * (width + gap), y = gy + (i / 2) * (height + gap);
+            RectF r = new RectF(x, y, x + width, y + height);
             modeRects.add(r);
-            boolean sel = MODES[i][0].equals(mode);
-            paint.setColor(sel ? theme.tonal : theme.key);
-            c.drawRoundRect(r, 20 * dp, 20 * dp, paint);
-            if (sel) {
-                stroke.setColor(theme.accent);
-                stroke.setStrokeWidth(1.5f * dp);
-                c.drawRoundRect(new RectF(r.left + 0.75f * dp, r.top + 0.75f * dp, r.right - 0.75f * dp, r.bottom - 0.75f * dp), 20 * dp, 20 * dp, stroke);
+            boolean selected = chinese && MODES[i][0].equals(mode);
+            paint.setColor(selected ? theme.tonal : theme.key);
+            c.drawRoundRect(r, 18 * dp, 18 * dp, paint);
+            float iconW = Math.min(width * .31f, 56 * dp);
+            textPaint.setTypeface(PreludeUi.MEDIUM);
+            textPaint.setTextSize(15 * dp);
+            textPaint.setColor(selected ? theme.onTonal : theme.text);
+            String title = MODES[i][1];
+            float tx = r.centerX() - (iconW + 12 * dp + textPaint.measureText(title)) / 2;
+            KeyboardArt.draw(c, paint, theme, MODES[i][0], tx + iconW / 2, r.centerY(), iconW, false);
+            c.drawText(title, tx + iconW + 12 * dp, centerY(r), textPaint);
+            if (selected) {
+                float cx = r.right - 14 * dp, cy = r.top + 14 * dp;
+                paint.setColor(theme.accent);
+                c.drawCircle(cx, cy, 8 * dp, paint);
+                stroke.setColor(theme.onAccent);
+                stroke.setStrokeWidth(1.6f * dp);
+                c.drawLine(cx - 3.5f * dp, cy, cx - dp, cy + 2.5f * dp, stroke);
+                c.drawLine(cx - dp, cy + 2.5f * dp, cx + 4 * dp, cy - 2.5f * dp, stroke);
             }
-            float cr = Math.min(22 * dp, chh / 2 - 10 * dp);
-            float ccx = r.left + 16 * dp + cr, ccy = r.centerY();
-            paint.setColor(sel ? theme.accent : theme.keyFunc);
-            c.drawCircle(ccx, ccy, cr, paint);
-            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
-            textPaint.setTextSize(cr * 0.9f);
-            textPaint.setColor(sel ? theme.onAccent : theme.text);
-            float gw = textPaint.measureText(MODES[i][2]);
-            c.drawText(MODES[i][2], ccx - gw / 2, ccy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint);
-            textPaint.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            textPaint.setTextSize(16 * dp);
-            textPaint.setColor(sel ? theme.accentText : theme.text);
-            c.drawText(MODES[i][1], ccx + cr + 12 * dp, centerY(r), textPaint);
         }
         textPaint.setTypeface(Typeface.DEFAULT);
     }
@@ -748,7 +780,7 @@ public final class KeyboardView extends View {
                 paint.setColor(theme.tonal);
                 c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
             }
-            textPaint.setColor(i == symTab ? theme.accentText : theme.textDim);
+            textPaint.setColor(i == symTab ? theme.accent : theme.dim);
             textPaint.setTypeface(i == symTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             float tw = textPaint.measureText(SYM_TABS[i]);
             c.drawText(SYM_TABS[i], r.centerX() - tw / 2, centerY(r), textPaint);
@@ -760,7 +792,7 @@ public final class KeyboardView extends View {
         symRects.clear();
         String[] syms = SYMS[symTab];
         int cols = 8;
-        float cw = (w - 12 * dp) / cols, ch = 46 * dp;
+        float cw = (w - 12 * dp) / cols, ch = (gridBottom - gridTop) / 3;
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(19 * dp);
         for (int i = 0; i < syms.length; i++) {
@@ -770,8 +802,7 @@ public final class KeyboardView extends View {
             paint.setColor(i == pressedSym ? theme.keyPressed : theme.key);
             c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
             textPaint.setColor(theme.text);
-            float tw = textPaint.measureText(syms[i]);
-            c.drawText(syms[i], r.centerX() - tw / 2, centerY(r), textPaint);
+            drawSymbol(c, syms[i], r.centerX(), r.centerY());
         }
         panelContentH = ((syms.length + cols - 1) / cols) * ch;
         c.restore();
@@ -781,11 +812,7 @@ public final class KeyboardView extends View {
     private void drawClipboard(Canvas c) {
         float top = barH, w = getWidth(), bottom = getHeight();
         float headH = 40 * dp;
-        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        textPaint.setTextSize(15 * dp);
-        textPaint.setColor(theme.text);
-        clipBack.set(4 * dp, top, 120 * dp, top + headH);
-        c.drawText("‹  剪贴板", 14 * dp, centerY(clipBack), textPaint);
+        drawPanelHeader(c, clipBack, "剪贴板", headH);
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(14 * dp);
         float tw = textPaint.measureText("清空");
@@ -794,17 +821,18 @@ public final class KeyboardView extends View {
             paint.setColor(theme.tonal);
             c.drawRoundRect(clipClear, clipClear.height() / 2, clipClear.height() / 2, paint);
         }
-        textPaint.setColor(clips.isEmpty() ? theme.textDim : theme.accentText);
-        c.drawText("清空", clipClear.centerX() - tw / 2, centerY(clipClear), textPaint);
+        textPaint.setColor(theme.accent);
+        if (!clips.isEmpty()) c.drawText("清空", clipClear.centerX() - tw / 2, centerY(clipClear), textPaint);
 
         c.save();
         c.clipRect(0, top + headH, w, bottom);
         clipRects.clear();
         float y = top + headH - panelScroll;
         if (clips.isEmpty()) {
-            textPaint.setColor(theme.textDim);
-            String s = secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板" : "复制的内容会出现在这里";
-            c.drawText(s, (w - textPaint.measureText(s)) / 2f, top + headH + 60 * dp, textPaint);
+            textPaint.setColor(theme.dim);
+            String s = secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板" : "暂无剪贴板记录";
+            drawBrandIcon(c, "clipboard", w / 2, top + headH + 55 * dp, 30, theme.accent);
+            c.drawText(s, (w - textPaint.measureText(s)) / 2f, top + headH + 95 * dp, textPaint);
         }
         textPaint.setTextSize(15 * dp);
         for (String s : clips) {
@@ -1012,7 +1040,7 @@ public final class KeyboardView extends View {
                     candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + 16 * dp)));
                 } else if (touchArea == 3 && dragging && pressed == null) {
                     pressedSym = -1;
-                    float view = panel == PANEL_SYM ? rowH * 3 - 40 * dp : getHeight() - barH - 40 * dp;
+                    float view = panel == PANEL_SYM ? pad + rowH * 3 - 40 * dp : getHeight() - barH - 40 * dp;
                     panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - view)));
                 } else if (touchArea == 2 && pressed != null && pressed.alt != null && downY - y > 24 * dp) {
                     // 上划：显示并输入符号
@@ -1066,7 +1094,7 @@ public final class KeyboardView extends View {
                     }
                 } else if (touchArea == 3 && panel == PANEL_CLIP && !dragging) {
                     if (clipBack.contains(x, y)) listener.onTool("clipboard");
-                    else if (clipClear.contains(x, y)) listener.onTool("clip_clear");
+                    else if (!clips.isEmpty() && clipClear.contains(x, y)) listener.onTool("clip_clear");
                     else for (int i = 0; i < clipRects.size(); i++) {
                         if (clipRects.get(i).contains(x, y) && y > barH + 40 * dp) { listener.onClip(i); break; }
                     }
