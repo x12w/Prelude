@@ -237,6 +237,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         enAutoSpace = false;
         if (!clipFile().exists()) { clips.clear(); clipTimes.clear(); } // 设置页清空过
         expireClips();
+        // Android 10+ 只有获得焦点的输入法能读剪贴板，键盘收起时的复制收不到通知：每次弹出键盘时补录当前内容
+        captureClip();
         resetComposing();
         readOptions();
         final Engine e = shared;
@@ -1470,7 +1472,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             case "clipboard":
                 if (view.isClipboard()) view.hidePanel();
                 else if (secureField) view.showClipboard(new ArrayList<String>());   // 密码框不显示历史
-                else { captureClip(); expireClips(); view.showClipboard(clips); }
+                else { captureClip(); expireClips(); view.setClipOff(!clipEnabled()); view.showClipboard(clips); }
                 break;
             case "symbols":
                 if (view.isSymbols()) view.hidePanel(); else view.showSymbols();
@@ -1493,6 +1495,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 break;
             case "mode":
                 if (view.isModes()) view.hidePanel(); else view.showModes();
+                break;
+            case "clip_enable":
+                getSharedPreferences("settings", MODE_PRIVATE).edit().putBoolean("clip_record", true).apply();
+                view.setClipOff(false);
+                captureClip();   // 把当前剪贴板内容补录进来
+                view.showClipboard(clips);
                 break;
             case "clip_clear":
                 clips.clear();
@@ -1543,6 +1551,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     /** 记录当前剪贴板：需用户开启；隐私模式、密码框、敏感内容都不记录；最多 30 条，1 小时过期 */
+    @Override
+    public void onWindowShown() {
+        super.onWindowShown();
+        captureClip();
+    }
+
     private void captureClip() {
         if (clipboard == null || privacyActive() || secureField || !clipEnabled()) return;
         try {

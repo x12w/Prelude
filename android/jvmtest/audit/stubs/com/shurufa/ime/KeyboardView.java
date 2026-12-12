@@ -39,6 +39,7 @@ public class KeyboardView extends android.view.View {
     public void toggleShift(){}
     public boolean undoStroke(){return false;}
     public boolean isClipboard(){return false;}
+    public void setClipOff(boolean b){}
     public boolean isModes(){return false;}
     public boolean isSymbols(){return false;}
     public boolean isShift(){return false;}

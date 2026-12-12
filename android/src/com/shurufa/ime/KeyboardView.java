@@ -512,6 +512,8 @@ public final class KeyboardView extends View {
     public void showSymbols() { panel = PANEL_SYM; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
     public void hidePanel() { boolean was = panel != PANEL_KEYS; panel = PANEL_KEYS; invalidate(); if (was && isFullHand()) shapeChanged(); }
     public boolean isClipboard() { return panel == PANEL_CLIP; }
+    private boolean clipOff = false;   // 剪贴板记录未开启：面板给出"开启"入口
+    public void setClipOff(boolean off) { clipOff = off; if (panel == PANEL_CLIP) invalidate(); }
     // —— 快速输入面板（与剪贴板面板同样式）——
     private List<String> quick = new ArrayList<>();
     public void showQuick(List<String> items) { quick = items; panel = PANEL_QUICK; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
@@ -1066,8 +1068,9 @@ public final class KeyboardView extends View {
         drawPanelHeader(c, clipBack, q ? "快速输入" : "剪贴板", headH);
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(14 * dp);
-        String act = q ? "管理" : "清空";
-        boolean showAct = q || !clips.isEmpty();
+        boolean offTip = !q && clipOff && !secure && !privacyOn;
+        String act = q ? "管理" : offTip ? "开启" : "清空";
+        boolean showAct = q || offTip || !clips.isEmpty();
         float tw = textPaint.measureText(act);
         clipClear.set(w - tw - 36 * dp, top + 6 * dp, w - 10 * dp, top + headH - 4 * dp);
         if (showAct) {
@@ -1084,7 +1087,8 @@ public final class KeyboardView extends View {
         if (items.isEmpty()) {
             textPaint.setColor(barDim());
             String s = q ? "点右上角\u201c管理\u201d添加邮箱、手机号等常用文本"
-                    : secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板" : "暂无剪贴板记录";
+                    : secure ? "密码框中不显示剪贴板" : privacyOn ? "隐私模式下不记录剪贴板"
+                    : clipOff ? "剪贴板记录未开启，点右上角\u201c开启\u201d" : "暂无记录，复制的文字会出现在这里";
             if (q) drawQuickIcon(c, w / 2, top + headH + 55 * dp, theme.accent, 1.3f);
             else drawBrandIcon(c, "clipboard", w / 2, top + headH + 55 * dp, 30, theme.accent);
             c.drawText(s, (w - textPaint.measureText(s)) / 2f, top + headH + 95 * dp, textPaint);
@@ -1356,6 +1360,7 @@ public final class KeyboardView extends View {
                     }
                 } else if (touchArea == 3 && panel == PANEL_CLIP && !dragging) {
                     if (clipBack.contains(x, y)) listener.onTool("clipboard");
+                    else if (clipOff && !secure && !privacyOn && clipClear.contains(x, y)) listener.onTool("clip_enable");
                     else if (!clips.isEmpty() && clipClear.contains(x, y)) listener.onTool("clip_clear");
                     else for (int i = 0; i < clipRects.size(); i++) {
                         if (clipRects.get(i).contains(x, y) && y > barH + 40 * dp) { listener.onClip(i); break; }
