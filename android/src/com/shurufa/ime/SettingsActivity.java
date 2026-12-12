@@ -1,16 +1,23 @@
 package com.shurufa.ime;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
 import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -18,59 +25,92 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 
-/** 设置页：分"开始使用 / 常用 / 学习与隐私"三层，界面全部代码构建。 */
+/** 设置页：卡片分组。说明文字只出现在对应设置项下面，不在页面顶部堆信息。 */
 public final class SettingsActivity extends Activity {
-    private TextView status, learned;
     private float dp;
+    private boolean dark;
+    private int bg, card, text, dim, accent, divider;
+    private LinearLayout setupCard;
+    private TextView step1, step2, learnedValue;
 
     @Override
     protected void onCreate(Bundle b) {
+        dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        setTheme(dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
         dp = getResources().getDisplayMetrics().density;
-        final SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        bg = dark ? 0xFF000000 : 0xFFF2F3F5;
+        card = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
+        text = dark ? 0xFFF2F2F7 : 0xFF1C1C1E;
+        dim = dark ? 0xFF8E8E93 : 0xFF8A8A8E;
+        accent = dark ? 0xFF5E9EFF : 0xFF2F6FED;
+        divider = dark ? 0xFF2C2C2E : 0xFFECEDF0;
+        getWindow().setStatusBarColor(bg);
+        getWindow().setNavigationBarColor(bg);
+        if (!dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10 /* LIGHT_NAVIGATION_BAR, API 26 */);
 
+        final SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int p = (int) (20 * dp);
-        root.setPadding(p, p, p, p);
+        root.setPadding(px(16), px(28), px(16), px(32));
 
-        TextView title = text("智能拼音 · 测试版", 24);
+        TextView title = new TextView(this);
+        title.setText("智能拼音");
+        title.setTextSize(30);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(text);
+        title.setPadding(px(4), px(8), 0, px(16));
         root.addView(title);
-        root.addView(text("离线预测：n-gram + 用户习惯学习 + 小型 Transformer 重排", 13));
 
-        root.addView(section("开始使用"));
-        status = text("", 14);
-        root.addView(status);
-        root.addView(button("1. 在系统设置中启用输入法", new View.OnClickListener() {
+        // 开始使用：全部完成后自动隐藏
+        setupCard = card();
+        step1 = row(setupCard, "启用输入法", null, new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
-        }));
-        root.addView(button("2. 切换到本输入法", new View.OnClickListener() {
+        });
+        divider(setupCard);
+        step2 = row(setupCard, "切换为当前输入法", null, new View.OnClickListener() {
             public void onClick(View v) {
                 ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showInputMethodPicker();
             }
-        }));
-        EditText test = new EditText(this);
-        test.setHint("在这里试打字，例如 fuwutaidufeichanghao");
-        root.addView(test);
+        });
+        root.addView(header("开始使用"));
+        root.addView(setupCard);
 
-        root.addView(section("常用"));
-        root.addView(toggle("神经网络重排（更准，稍慢）", prefs, "neural", true));
+        // 试一试
+        LinearLayout tryCard = card();
+        EditText edit = new EditText(this);
+        edit.setHint("试试输入 nihao");
+        edit.setHintTextColor(dim);
+        edit.setTextColor(text);
+        edit.setTextSize(17);
+        edit.setBackground(null);
+        edit.setPadding(px(16), px(14), px(16), px(14));
+        tryCard.addView(edit);
+        root.addView(header("试一试"));
+        root.addView(tryCard);
 
-        root.addView(section("学习与隐私"));
-        root.addView(toggle("隐私模式（不学习、不记录）", prefs, "privacy", false));
-        root.addView(text("密码框和要求不学习的应用（如无痕浏览）会自动进入隐私模式。学习数据只保存在本机。", 12));
-        learned = text("", 13);
-        root.addView(learned);
-        root.addView(button("清空学习数据", new View.OnClickListener() {
-            public void onClick(View v) {
-                Engine e = ShurufaIME.engine();
-                if (e != null) e.user.clear();
-                ShurufaIME.userFile(SettingsActivity.this).delete();
-                refresh();
-            }
-        }));
+        LinearLayout input = card();
+        switchRow(input, "智能预测", "结合上下文重新排序候选词，更准确，略增耗电", prefs, "neural", true);
+        root.addView(header("输入"));
+        root.addView(input);
+
+        LinearLayout privacy = card();
+        switchRow(privacy, "隐私模式", "开启后不学习输入习惯、不记录剪贴板。密码框会自动开启", prefs, "privacy", false);
+        divider(privacy);
+        learnedValue = row(privacy, "清空学习数据", "学习数据只保存在本机", new View.OnClickListener() {
+            public void onClick(View v) { confirmClear(); }
+        });
+        root.addView(header("隐私"));
+        root.addView(privacy);
+
+        LinearLayout about = card();
+        TextView ver = row(about, "版本", null, null);
+        ver.setText("0.1.1 测试版");
+        root.addView(header("关于"));
+        root.addView(about);
 
         ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(bg);
         sv.addView(root);
         setContentView(sv);
     }
@@ -81,46 +121,133 @@ public final class SettingsActivity extends Activity {
         refresh();
     }
 
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) refresh(); // 输入法选择框关闭后刷新
+    }
+
     private void refresh() {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         boolean enabled = false;
-        for (InputMethodInfo i : imm.getEnabledInputMethodList()) {
-            if (i.getPackageName().equals(getPackageName())) enabled = true;
-        }
-        status.setText(enabled ? "✓ 已启用" : "尚未启用：请先完成第 1 步");
+        for (InputMethodInfo i : imm.getEnabledInputMethodList()) if (i.getPackageName().equals(getPackageName())) enabled = true;
+        String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        boolean current = cur != null && cur.startsWith(getPackageName() + "/");
+        step1.setText(enabled ? "已完成" : "去设置");
+        step1.setTextColor(enabled ? dim : accent);
+        step2.setText(current ? "已完成" : "去切换");
+        step2.setTextColor(current ? dim : accent);
+        View h = (View) setupCard.getTag();
+        int vis = enabled && current ? View.GONE : View.VISIBLE;
+        setupCard.setVisibility(vis);
+        if (h != null) h.setVisibility(vis);
         Engine e = ShurufaIME.engine();
-        learned.setText(e == null ? "学习数据：输入法尚未加载" : "已学习词语：" + e.user.wordCount() + "，造词：" + e.user.phrases.size());
+        learnedValue.setText(e == null ? "" : e.user.wordCount() + " 个词");
     }
 
-    private TextView text(String s, int sp) {
+    private void confirmClear() {
+        new AlertDialog.Builder(this)
+                .setTitle("清空学习数据？")
+                .setMessage("输入法会忘记你常用的词和自造词，剪贴板记录也会被清除。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("清空", new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        Engine e = ShurufaIME.engine();
+                        if (e != null) e.user.clear();
+                        ShurufaIME.userFile(SettingsActivity.this).delete();
+                        new java.io.File(getFilesDir(), "clips.txt").delete();
+                        refresh();
+                    }
+                })
+                .show();
+    }
+
+    // ================= 组件 =================
+
+    private int px(float v) { return (int) (v * dp); }
+
+    private TextView lastHeader;
+
+    private TextView header(String s) {
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextSize(sp);
-        t.setPadding(0, (int) (4 * dp), 0, (int) (4 * dp));
+        t.setTextSize(13);
+        t.setTextColor(dim);
+        t.setPadding(px(16), px(20), 0, px(8));
+        if (s.equals("开始使用")) setupCard.setTag(t);
+        lastHeader = t;
         return t;
     }
 
-    private TextView section(String s) {
-        TextView t = text(s, 15);
-        t.setPadding(0, (int) (20 * dp), 0, (int) (6 * dp));
-        t.setTextColor(0xFF2F6FED);
-        return t;
+    private LinearLayout card() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(card);
+        g.setCornerRadius(16 * dp);
+        l.setBackground(g);
+        l.setClipToOutline(true);
+        return l;
     }
 
-    private Button button(String s, View.OnClickListener l) {
-        Button btn = new Button(this);
-        btn.setText(s);
-        btn.setAllCaps(false);
-        btn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
-        btn.setOnClickListener(l);
-        return btn;
+    private void divider(LinearLayout parent) {
+        View v = new View(this);
+        v.setBackgroundColor(divider);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, px(0.6f)));
+        lp.leftMargin = px(16);
+        parent.addView(v, lp);
     }
 
-    private Switch toggle(String s, final SharedPreferences prefs, final String key, boolean def) {
-        Switch sw = new Switch(this);
-        sw.setText(s);
-        sw.setTextSize(15);
-        sw.setPadding(0, (int) (8 * dp), 0, (int) (8 * dp));
+    private LinearLayout textBlock(String title, String summary) {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(16);
+        t.setTextColor(text);
+        col.addView(t);
+        if (summary != null) {
+            TextView s = new TextView(this);
+            s.setText(summary);
+            s.setTextSize(12.5f);
+            s.setTextColor(dim);
+            s.setPadding(0, px(3), px(8), 0);
+            col.addView(s);
+        }
+        return col;
+    }
+
+    private LinearLayout rowContainer(View.OnClickListener l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(px(56));
+        row.setPadding(px(16), px(12), px(16), px(12));
+        if (l != null) {
+            row.setOnClickListener(l);
+            row.setBackground(new RippleDrawable(ColorStateList.valueOf(dark ? 0x22FFFFFF : 0x14000000), null, null));
+        }
+        return row;
+    }
+
+    /** 标题 + 右侧值文本，返回值文本以便更新 */
+    private TextView row(LinearLayout parent, String title, String summary, View.OnClickListener l) {
+        LinearLayout row = rowContainer(l);
+        row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView v = new TextView(this);
+        v.setTextSize(15);
+        v.setTextColor(dim);
+        row.addView(v);
+        parent.addView(row);
+        return v;
+    }
+
+    private void switchRow(LinearLayout parent, String title, String summary, final SharedPreferences prefs, final String key, boolean def) {
+        final Switch sw = new Switch(this);
+        LinearLayout row = rowContainer(new View.OnClickListener() {
+            public void onClick(View v) { sw.toggle(); }
+        });
+        row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         sw.setChecked(prefs.getBoolean(key, def));
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {
@@ -132,6 +259,7 @@ public final class SettingsActivity extends Activity {
                 }
             }
         });
-        return sw;
+        row.addView(sw);
+        parent.addView(row);
     }
 }

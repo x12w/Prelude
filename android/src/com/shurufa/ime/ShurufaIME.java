@@ -1,5 +1,8 @@
 package com.shurufa.ime;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
@@ -40,6 +43,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public void onCreate() {
         super.onCreate();
+        loadClips();
+        clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard != null) clipboard.addPrimaryClipChangedListener(clipListener);
         if (shared == null) {
             worker.execute(new Runnable() {
                 public void run() { load(); }
@@ -111,7 +117,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean wantChinese = !(password || cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
                 || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || var == InputType.TYPE_TEXT_VARIATION_URI);
         chinese = wantChinese;
-        if (view != null) view.setChinese(chinese);
+        if (view != null) { view.setChinese(chinese); view.hideClipboard(); }
+        if (!clipFile().exists()) clips.clear(); // 设置页清空过
         input = "";
         Engine e = shared;
         if (e != null) {
@@ -305,11 +312,117 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         ArrayList<String> labels = new ArrayList<>();
         for (Engine.Candidate c : cands) labels.add(c.text);
         String comp = input.isEmpty() ? "" : (shared == null ? "" : shared.pendingText()) + input;
-        view.setState(comp, labels, status);
+        if (shared == null && !input.isEmpty()) comp = input + "   正在加载词库…";
+        view.setState(comp, labels);
+        view.setPrivacy(privacyActive());
+    }
+
+    private boolean privacyActive() {
+        return fieldPrivacy || getSharedPreferences("settings", MODE_PRIVATE).getBoolean("privacy", false);
+    }
+
+    // ================= 顶栏工具 / 剪贴板 =================
+
+    @Override
+    public void onTool(String tool) {
+        switch (tool) {
+            case "hide":
+                requestHideSelf(0);
+                break;
+            case "settings":
+                Intent it = new Intent(this, SettingsActivity.class);
+                it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(it);
+                break;
+            case "privacy": {
+                SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+                boolean on = !p.getBoolean("privacy", false);
+                p.edit().putBoolean("privacy", on).apply();
+                if (shared != null) applyPrefs(shared);
+                refresh("");
+                break;
+            }
+            case "clipboard":
+                if (view.isClipboard()) view.hideClipboard();
+                else { captureClip(); view.showClipboard(clips); }
+                break;
+            case "clip_clear":
+                clips.clear();
+                saveClips();
+                view.showClipboard(clips);
+                break;
+        }
+    }
+
+    @Override
+    public void onClip(int index) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null || index >= clips.size()) return;
+        String s = clips.get(index);
+        ic.commitText(s, 1);
+        view.hideClipboard();
+    }
+
+    private final ArrayList<String> clips = new ArrayList<>();
+    private ClipboardManager clipboard;
+    private final ClipboardManager.OnPrimaryClipChangedListener clipListener = new ClipboardManager.OnPrimaryClipChangedListener() {
+        public void onPrimaryClipChanged() { captureClip(); }
+    };
+
+    private File clipFile() { return new File(getFilesDir(), "clips.txt"); }
+
+    /** 记录当前剪贴板（隐私模式下不记录；最多 30 条，重复的移到最前） */
+    private void captureClip() {
+        if (clipboard == null || privacyActive()) return;
+        try {
+            ClipData d = clipboard.getPrimaryClip();
+            if (d == null || d.getItemCount() == 0) return;
+            CharSequence t = d.getItemAt(0).coerceToText(this);
+            if (t == null) return;
+            String s = t.toString().trim();
+            if (s.isEmpty() || s.length() > 5000) return;
+            clips.remove(s);
+            clips.add(0, s);
+            while (clips.size() > 30) clips.remove(clips.size() - 1);
+            saveClips();
+        } catch (SecurityException ignored) {
+            // 非当前输入法时系统不允许读剪贴板
+        }
+    }
+
+    private void saveClips() {
+        final ArrayList<String> copy = new ArrayList<>(clips);
+        worker.execute(new Runnable() {
+            public void run() {
+                try {
+                    java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(clipFile()), "UTF-8");
+                    for (String c : copy) w.write(c.replace("\\", "\\\\").replace("\n", "\\n") + "\n");
+                    w.close();
+                } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    private void loadClips() {
+        try {
+            java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(clipFile()), "UTF-8"));
+            String l;
+            while ((l = r.readLine()) != null) {
+                StringBuilder b = new StringBuilder();
+                for (int i = 0; i < l.length(); i++) {
+                    char c = l.charAt(i);
+                    if (c == '\\' && i + 1 < l.length()) { char n = l.charAt(++i); b.append(n == 'n' ? '\n' : n); }
+                    else b.append(c);
+                }
+                if (b.length() > 0) clips.add(b.toString());
+            }
+            r.close();
+        } catch (Exception ignored) { }
     }
 
     @Override
     public void onDestroy() {
+        if (clipboard != null) clipboard.removePrimaryClipChangedListener(clipListener);
         saveIfDirty();
         worker.shutdown();
         super.onDestroy();
