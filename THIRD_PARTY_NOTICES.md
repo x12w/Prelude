@@ -37,3 +37,7 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 1. 评论语料的授权：未确认，正式发布前要替换或取得许可。
 2. 各上游的具体提交号 / 版本号与散列：目前只有 ONNX Runtime 固定了散列。
 3. APK 内的许可原文：关于页列出了组件和许可名称，正式版要附上全文。
+
+## Unicode CLDR（表情注释）
+- 用途：`android/emoji/emoji.tsv` 表情触发词表，由 `android/tools/build_emoji.py` 从 cldr-json `cldr-annotations-full/annotations/zh/annotations.json` 生成。
+- 许可：Unicode License V3，见 `licenses/Unicode-License-V3.txt`。

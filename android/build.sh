@@ -29,6 +29,7 @@ rm -rf build assets && mkdir -p build/{gen,obj,ort,ortjava,apk/lib/arm64-v8a} as
 for f in lexicon.tsv bigram.tsv lm/model.onnx lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
   cp "$DATA/$f" assets/
 done
+cp emoji/emoji.tsv assets/   # 表情触发词表（CLDR，随仓库）
 
 unzip -oq "$AAR" -d build/ort
 cp build/ort/jni/arm64-v8a/*.so build/apk/lib/arm64-v8a/

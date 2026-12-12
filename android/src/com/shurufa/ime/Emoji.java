@@ -19,8 +19,16 @@ final class Emoji {
 
     private static String[] split(String s) { return s.split(" "); }
 
-    private static final HashMap<String, String> WORD = new HashMap<>();
-    private static void put(String emoji, String words) { for (String w : words.split(" ")) WORD.put(w, emoji); }
+    // 自编常用口语表优先（一个词可对应多个表情）；不在表里的词再查 CLDR 词表（assets/emoji.tsv）
+    private static final HashMap<String, java.util.ArrayList<String>> WORD = new HashMap<>();
+    private static final HashMap<String, String[]> CLDR = new HashMap<>();
+    private static void put(String emoji, String words) {
+        for (String w : words.split(" ")) {
+            java.util.ArrayList<String> l = WORD.get(w);
+            if (l == null) WORD.put(w, l = new java.util.ArrayList<>());
+            if (!l.contains(emoji)) l.add(emoji);
+        }
+    }
     static {
         put("😂", "哈哈 哈哈哈 笑死 笑哭 哈哈哈哈 太好笑 笑死我了");
         put("😄", "开心 高兴 快乐 嘻嘻 愉快");
@@ -179,8 +187,110 @@ final class Emoji {
         put("🔒", "锁 密码");
         put("🔔", "提醒 铃");
         put("🎈", "气球");
+        // —— 常用口语补充（参考主流输入法常见的表情联想） ——
+        put("🤣", "哈哈 哈哈哈 哈哈哈哈 笑死 笑死我了 笑疯了 绷不住了 笑不活了 乐死");
+        put("😆", "哈哈 哈哈哈 嘻嘻 好开心 乐");
+        put("😁", "嘿嘿 嘻嘻 露齿笑 得意");
+        put("😅", "汗 尴尬 苦笑 捂汗 囧");
+        put("🙃", "呵呵 无奈 倒脸");
+        put("😑", "无语 呵呵 服了 醉了 无言以对");
+        put("😶", "沉默 无话可说 闭嘴");
+        put("😓", "汗颜 冷汗 流汗");
+        put("🥲", "苦涩 含泪微笑");
+        put("😭", "哭哭 呜呜 呜呜呜 好难过 破防了 泪奔 心酸");
+        put("😢", "哭 心疼");
+        put("🤗", "抱抱 拥抱 抱一下 么么");
+        put("🥰", "爱你 好爱 宝贝 甜蜜");
+        put("😚", "亲亲 么么哒");
+        put("💕", "爱你 么么哒 喜欢 甜蜜 爱心");
+        put("💗", "心动 爱心");
+        put("❤️", "喜欢 爱 比心 宝贝");
+        put("💖", "比心 爱你哦");
+        put("👍", "点赞 赞 厉害 牛 牛逼 牛啊 666 好棒 真棒 优秀 绝了 太强了 可以的 稳 好评 nice");
+        put("💪", "加油 冲 冲鸭 奥利给 努力 坚持住 打气 fighting");
+        put("✊", "加油 奋斗 冲");
+        put("🔥", "冲 火 666 绝了 太强了 燃起来");
+        put("🎉", "庆祝 恭喜 好耶 撒花 完结撒花 太好了 成功");
+        put("🎊", "恭喜 庆祝 新年快乐");
+        put("👌", "好的 好滴 好哒 行 OK 没问题 收到 了解 明白 可以");
+        put("🙆", "好的 可以 没问题");
+        put("🫡", "收到 遵命 敬礼");
+        put("🙏", "谢谢 感谢 谢谢你 多谢 谢啦 拜托 求求 拜托了 辛苦了");
+        put("😡", "生气 气死 气死我了 愤怒 烦死了 火大 怒");
+        put("😠", "生气 哼 不爽");
+        put("😤", "哼 生气 气鼓鼓");
+        put("😴", "晚安 睡觉 好困 困了 睡了 想睡觉 碎觉");
+        put("🌙", "晚安 好梦");
+        put("🌞", "早安 早上好 早");
+        put("🙋", "我 举手 有 在吗 到");
+        put("👋", "你好 嗨 哈喽 拜拜 再见 回头见");
+        put("🤔", "思考 想想 嗯 为什么 怎么回事 不确定 疑惑");
+        put("😏", "嘿嘿 坏笑 懂了");
+        put("🤭", "偷笑 捂嘴笑 嘻嘻");
+        put("😳", "啊这 害羞 脸红 尴尬");
+        put("😱", "天哪 我的天 卧槽 吓死 救命 惊呆了");
+        put("😲", "震惊 惊呆 惊了 不会吧");
+        put("🥺", "委屈 可怜巴巴 求你了 拜托嘛 嘤嘤嘤");
+        put("🍉", "吃瓜 瓜");
+        put("🫠", "融化 摆烂 躺平");
+        put("🤡", "小丑 小丑竟是我自己");
+        put("🧧", "红包 发红包 恭喜发财 新年快乐 拜年");
+        put("🧨", "鞭炮 新年快乐 过年");
+        put("🎂", "生日快乐 生日 蛋糕");
+        put("🍻", "干杯 喝酒 聚会 喝一杯");
+        put("☕", "咖啡 下午茶");
+        put("🍚", "吃饭 干饭 饭 吃了吗");
+        put("🏃", "跑步 跑了 溜了 先走了");
+        put("✌️", "耶 胜利 比耶");
+        put("👏", "鼓掌 厉害 太棒了 优秀");
+        put("🙈", "害羞 不敢看 捂眼");
+        put("💯", "满分 完美 一百分 对");
+        put("⭐", "星星 好评");
+        put("✨", "闪亮 好看 漂亮");
+        put("💔", "心碎 伤心 难受");
+        put("🤝", "合作 握手 成交 谈妥");
+        put("👀", "看看 围观 盯 偷看");
+        put("💤", "睡觉 困 好困");
     }
 
-    /** 词对应的 emoji，没有返回 null */
-    static String forWord(String w) { return w == null ? null : WORD.get(w); }
+    /** 系统字体能否显示（由键盘视图用 Paint.hasGlyph 提供；未设置时都当作能显示） */
+    interface Glyph { boolean has(String s); }
+    static volatile Glyph glyph;
+    private static final HashMap<String, Boolean> shown = new HashMap<>();
+    static boolean canShow(String e) {
+        Glyph g = glyph;
+        if (g == null) return true;
+        synchronized (shown) {
+            Boolean b = shown.get(e);
+            if (b == null) { b = g.has(e); shown.put(e, b); }
+            return b;
+        }
+    }
+
+    /** 读入 CLDR 词表（词\t表情 表情 …），在后台线程调用一次 */
+    static void loadCldr(java.io.InputStream in) {
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, "UTF-8"))) {
+            HashMap<String, String[]> m = new HashMap<>();
+            for (String line; (line = r.readLine()) != null; ) {
+                if (line.startsWith("#")) continue;
+                int t = line.indexOf('\t');
+                if (t > 0) m.put(line.substring(0, t), line.substring(t + 1).split(" "));
+            }
+            synchronized (CLDR) { CLDR.putAll(m); }
+        } catch (Exception ignored) { }
+    }
+
+    /** 词对应的表情（自编表优先，没有再查 CLDR），没有返回空表 */
+    static java.util.List<String> forWord(String w) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        if (w == null || w.isEmpty()) return out;
+        java.util.ArrayList<String> mine = WORD.get(w);
+        if (mine != null) out.addAll(mine);
+        else {
+            String[] c;
+            synchronized (CLDR) { c = CLDR.get(w); }
+            if (c != null) java.util.Collections.addAll(out, c);
+        }
+        return out;
+    }
 }

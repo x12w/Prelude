@@ -132,6 +132,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 en = g;
                 applyPrefs(e);
             } catch (Throwable enErr) { loadError = "英文词库未加载：" + enErr.getMessage(); }
+            try { Emoji.loadCldr(getAssets().open("emoji.tsv")); } catch (Throwable ignored) { }
             final long ms = System.currentTimeMillis() - t0;
             main.post(new Runnable() {
                 public void run() { refresh(loadError != null ? loadError + "（已退回基础候选）" : "词库已加载（" + ms + "ms）"); }
@@ -463,13 +464,62 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     // 候选里的 emoji：首选是能对应表情的词（如"哈哈"→😂）时，插在第 3 位；联想时按刚上屏的词给出
-    private String emojiCand = null;
+    private List<String> emojiCands = new ArrayList<>();
     private int emojiAt = -1;
+    private static final int EMOJI_MAX = 2;
 
-    private void pickEmojiCandidate(InputConnection ic) {
-        String emo = emojiCand;
-        if (!input.isEmpty()) {   // 用表情替换整段输入
+    /** 词对应、且系统字体能显示的表情，最多 2 个 */
+    private List<String> emojiFor(String... words) {
+        ArrayList<String> out = new ArrayList<>();
+        if (!optEmojiCand || secureField) return out;
+        for (String w : words) {
+            for (String e : Emoji.forWord(w)) {
+                if (out.size() >= EMOJI_MAX) return out;
+                if (!out.contains(e) && Emoji.canShow(e)) out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** 光标前的文字里最长的、有表情的结尾（手写逐字上屏后用，如"哈哈"） */
+    private List<String> emojiForContext() {
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence b = ic == null ? null : ic.getTextBeforeCursor(6, 0);
+        String t = b == null ? "" : b.toString();
+        for (int n = Math.min(6, t.length()); n >= 2; n--) {   // 至少两个字，单字（如"我""好"）太泛
+            List<String> r = emojiFor(t.substring(t.length() - n));
+            if (!r.isEmpty()) return r;
+        }
+        return new ArrayList<>();
+    }
+
+    /** 候选列表插入表情；返回插入后的列表 */
+    private List<String> withEmoji(List<String> labels, List<String> emo, int at) {
+        emojiCands = emo; emojiAt = emo.isEmpty() ? -1 : Math.min(at, labels.size());
+        if (emo.isEmpty()) return labels;
+        ArrayList<String> l = new ArrayList<>(labels);
+        l.addAll(emojiAt, emo);
+        return l;
+    }
+
+    /** 点了候选：是表情就处理并返回 -1；否则返回去掉表情后的原下标 */
+    private int mapEmojiIndex(InputConnection ic, int index) {
+        if (emojiAt < 0 || emojiCands.isEmpty()) return index;
+        if (index >= emojiAt && index < emojiAt + emojiCands.size()) { pickEmojiCandidate(ic, emojiCands.get(index - emojiAt)); return -1; }
+        return index >= emojiAt + emojiCands.size() ? index - emojiCands.size() : index;
+    }
+
+    private void pickEmojiCandidate(InputConnection ic, String emo) {
+        main.removeCallbacks(hwTimeout);
+        if (candKind == KIND_HAND_DONE || candKind == KIND_HAND) {   // 手写：字已上屏，表情接在后面
+            if (candKind == KIND_HAND && !simple.isEmpty()) commitSimple(ic, 0, false);
+            if (view != null) view.clearInk();
+            simple = new ArrayList<>();
+            candKind = KIND_ENGINE;
+        } else if (!input.isEmpty()) {   // 用表情替换整段输入
             cur = -1; input = ""; pendingLocal = ""; candsFor = "";
+            simple = new ArrayList<>();
+            candKind = KIND_ENGINE;
         }
         emit(emo);
         noteEmoji(emo);
@@ -945,14 +995,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public void onCandidate(int index) {
         final InputConnection ic = getCurrentInputConnection();
+        if (ic != null) { index = mapEmojiIndex(ic, index); if (index < 0) return; }
         if (ic != null && candKind == KIND_HAND_DONE) { replaceHw(ic, index); return; }
         if (ic != null && candKind == KIND_EN && index < simple.size()) { enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind == KIND_EN_PRED && index < simple.size()) { enAutoSpace = true; enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind != KIND_ENGINE) { commitSimple(ic, index, true); return; }
-        if (ic != null && emojiCand != null && emojiAt >= 0) {
-            if (index == emojiAt) { pickEmojiCandidate(ic); return; }
-            if (index > emojiAt) index--;
-        }
         final Engine e = shared;
         if (ic == null || e == null || index >= cands.size()) return;
         final Engine.Candidate c = cands.get(index);
@@ -1210,7 +1257,18 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (view == null) return;
         if (candKind != KIND_ENGINE) {
             boolean enComp = candKind == KIND_EN && !enWord.isEmpty();
-            view.setState(isWubi() ? input : enComp ? enWord : "", simple, simpleHints);
+            List<String> emo = new ArrayList<>();
+            if (candKind == KIND_WUBI && !input.isEmpty() && !simple.isEmpty()) emo = emojiFor(simple.get(0));
+            else if (candKind == KIND_HAND_DONE) emo = emojiForContext();
+            int at = candKind == KIND_HAND_DONE ? 1 : 2;
+            List<String> shownList = withEmoji(simple, emo, at);
+            List<String> hintsList = simpleHints;
+            if (!emo.isEmpty() && simpleHints != null && simpleHints.size() > emojiAt) {
+                ArrayList<String> h = new ArrayList<>(simpleHints);
+                for (int k = 0; k < emo.size(); k++) h.add(emojiAt, "");
+                hintsList = h;
+            }
+            view.setState(isWubi() ? input : enComp ? enWord : "", shownList, hintsList);
             view.setComposeCursor(enComp ? enCur : -1);
             view.setHighlightFirst(candKind != KIND_EN_PRED);
             view.setPrivacy(privacyActive());
@@ -1218,19 +1276,23 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         ArrayList<String> labels = new ArrayList<>();
         for (Engine.Candidate c : cands) labels.add(c.text);
-        emojiCand = null; emojiAt = -1;
-        if (optEmojiCand && !secureField && !cands.isEmpty()) {
+        List<String> emo = new ArrayList<>();
+        int at = 2;
+        if (!cands.isEmpty()) {
             Engine.Candidate top = cands.get(0);
-            if (top.prediction) {
-                emojiCand = Emoji.forWord(lastCommit);
-                emojiAt = 0;
-            } else if (pendingLocal.isEmpty() && input.equals(candsFor)
-                    && input.substring(Math.min(top.consumed, input.length())).replace("'", "").isEmpty()) {
-                emojiCand = Emoji.forWord(top.text);
-                emojiAt = Math.min(2, labels.size());
+            if (top.prediction) { emo = emojiForContext(); at = 0; }   // 联想：按光标前刚上屏的词
+            else if (pendingLocal.isEmpty() && input.equals(candsFor)) {
+                // 首选（或第二个候选）覆盖整串时给表情，如 haha / hh → 哈哈 → 😂
+                ArrayList<String> words = new ArrayList<>();
+                for (int k = 0; k < Math.min(2, cands.size()); k++) {
+                    Engine.Candidate c = cands.get(k);
+                    if (input.substring(Math.min(c.consumed, input.length())).replace("'", "").isEmpty()) words.add(c.text);
+                }
+                emo = emojiFor(words.toArray(new String[0]));
             }
-            if (emojiCand != null) labels.add(emojiAt, emojiCand); else emojiAt = -1;
         }
+        List<String> shown0 = withEmoji(labels, emo, at);
+        labels = new ArrayList<>(shown0);
         String shown = cur >= 0 ? input : !t9Display.isEmpty() ? t9Display : input;   // 编辑时显示原串，光标位置一一对应
         String comp = input.isEmpty() ? "" : pendingLocal + shown;
         if (shared == null && !input.isEmpty()) comp = input + "   正在加载词库…";
@@ -1272,6 +1334,22 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             return;
         }
         switch (tool) {
+            case "tools": {
+                // 候选栏左侧"更多"：收起联想/改选候选，露出工具栏（表情、剪贴板、符号等）
+                InputConnection tic = getCurrentInputConnection();
+                if (tic != null && candKind == KIND_HAND && !simple.isEmpty()) commitSimple(tic, 0, false);
+                if (!input.isEmpty() || (!chinese && !enWord.isEmpty())) break;
+                ++querySeq;
+                main.removeCallbacks(predFromEditor);
+                main.removeCallbacks(hwTimeout);
+                cands = new ArrayList<>();
+                simple = new ArrayList<>();
+                simpleHints = new ArrayList<>();
+                candKind = KIND_ENGINE;
+                if (view != null) view.clearInk();
+                refresh("");
+                break;
+            }
             case "hide":
                 requestHideSelf(0);
                 break;
