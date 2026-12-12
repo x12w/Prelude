@@ -228,7 +228,8 @@ public final class KeyboardView extends View {
             ArrayList<Key> row = new ArrayList<>();
             if (i == 2) {
                 if (wubi) row.add(new Key("重输", "CLEAR", null, 1.5f, true));
-                else row.add(new Key(chinese ? "分词" : (shift ? "⇧" : "⇪"), chinese ? "SEP" : "SHIFT", null, 1.5f, true));
+                // 中文自动分词：这个位置改为"重输"，长按/上划仍可手动插入分隔符
+                else row.add(chinese ? new Key("重输", "CLEAR", "'", 1.5f, true) : new Key(shift ? "⇧" : "⇪", "SHIFT", null, 1.5f, true));
             }
             for (int k = 0; k < r[i].length(); k++) {
                 String s = String.valueOf(r[i].charAt(k));
@@ -285,6 +286,10 @@ public final class KeyboardView extends View {
     }
 
     public String getMode() { return mode; }
+
+    private boolean highlightFirst = true;
+    /** 第一个候选是否高亮（空格会上屏它）；联想词不高亮 */
+    public void setHighlightFirst(boolean h) { if (h != highlightFirst) { highlightFirst = h; invalidate(); } }
 
     public void setT9Syllables(List<String> s) { t9Syl = s == null ? new ArrayList<String>() : s; t9Scroll = 0; invalidate(); }
 
@@ -473,7 +478,7 @@ public final class KeyboardView extends View {
         float x = 6 * dp - candScroll;
         for (int i = 0; i < candidates.size(); i++) {
             String s = candidates.get(i);
-            textPaint.setTypeface(i == 0 ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            textPaint.setTypeface(i == 0 && highlightFirst ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             String hint = i < hints.size() ? hints.get(i) : "";
             float tw0 = textPaint.measureText(s);
             float hw = 0;
@@ -482,11 +487,11 @@ public final class KeyboardView extends View {
             RectF r = new RectF(x, top + 3 * dp, x + w, barH - 3 * dp);
             candRects.add(r);
             if (r.right > 0 && r.left < getWidth()) {
-                if (i == 0) {
+                if (i == 0 && highlightFirst) {
                     paint.setColor(theme.candHighlight);
                     c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
                 }
-                textPaint.setColor(i == 0 ? theme.accentText : theme.text);
+                textPaint.setColor(i == 0 && highlightFirst ? theme.accentText : theme.text);
                 c.drawText(s, x + 12 * dp, centerY(r), textPaint);
                 if (!hint.isEmpty()) {
                     float base = centerY(r);
@@ -781,7 +786,7 @@ public final class KeyboardView extends View {
         float kx = (x - r0.get(0).rect.centerX()) / unit;
         float ky = (y - r0.get(0).rect.centerY()) / rowH;
         if (ky < -0.7f || ky > 2.7f) return nearest(x, y);
-        char ch = TouchModel.decode(kx, ky, chinese && ln.equals("qwerty") ? listener.keyPrior() : null);
+        char ch = TouchModel.decode(kx, ky, ln.equals("qwerty") ? listener.keyPrior() : null);
         if (ch == 0) return nearest(x, y);
         for (List<Key> row : rows) for (Key k : row) if (!k.func && k.label.equalsIgnoreCase(String.valueOf(ch))) return k;
         return nearest(x, y);
@@ -821,12 +826,7 @@ public final class KeyboardView extends View {
                     pressedT9 = -1;
                     for (int i = 0; i < t9Rects.size(); i++) if (t9Rects.get(i).contains(x, y)) pressedT9 = i;
                 } else if (touchArea == 5) {
-                    long now = System.currentTimeMillis();
-                    // 停笔超过 1 秒后再落笔：先把上一个字的首选上屏
-                    if (!ink.isEmpty() && lastStrokeEnd > 0 && now - lastStrokeEnd > 1000) {
-                        listener.onKey("HW_COMMIT");
-                        ink.clear();
-                    }
+                    listener.onKey("HW_DOWN"); // 落笔：取消自动上屏计时
                     curStroke.clear();
                     curStroke.add(x); curStroke.add(y);
                 } else if (touchArea == 1 && !showingCandidates()) {

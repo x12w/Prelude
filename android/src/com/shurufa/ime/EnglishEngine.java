@@ -1,0 +1,328 @@
+package com.shurufa.ime;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 英文候选：前缀补全 + 键盘距离加权的纠错 + 下一词联想，并按用户习惯调整。
+ * 词频来自 wordfreq（CC BY-SA 4.0 数据），二元组来自 Gutenberg 公有领域语料。
+ */
+public final class EnglishEngine {
+    private String[] words;          // 按字母序
+    private double[] logf;           // 与 words 对齐
+    private final HashMap<String, Integer> index = new HashMap<>();
+    private final HashMap<String, String[]> followers = new HashMap<>();
+    private final HashMap<String, int[]> followCounts = new HashMap<>();
+    private double logTotal;
+    // 用户习惯（本机）：词次数、二元次数
+    private final HashMap<String, Double> userUni = new HashMap<>();
+    private final HashMap<String, Double> userBi = new HashMap<>();
+    public boolean privacy = false;
+    public boolean correction = true;
+
+    public static final class Suggestion {
+        public final String word; public final double score; public final boolean corrected;
+        Suggestion(String w, double s, boolean c) { word = w; score = s; corrected = c; }
+    }
+
+    public void load(InputStream wordsIn, InputStream bigramIn) throws IOException {
+        BufferedReader r = new BufferedReader(new InputStreamReader(wordsIn, "UTF-8"), 1 << 16);
+        final ArrayList<String> ws = new ArrayList<>();
+        final ArrayList<Long> fs = new ArrayList<>();
+        String line;
+        long total = 0;
+        while ((line = r.readLine()) != null) {
+            int t = line.indexOf('\t');
+            if (t < 0) continue;
+            ws.add(line.substring(0, t));
+            long f = Long.parseLong(line.substring(t + 1).trim());
+            fs.add(f);
+            total += f;
+        }
+        Integer[] ord = new Integer[ws.size()];
+        for (int i = 0; i < ord.length; i++) ord[i] = i;
+        Arrays.sort(ord, new Comparator<Integer>() {
+            public int compare(Integer a, Integer b) { return ws.get(a).compareTo(ws.get(b)); }
+        });
+        words = new String[ord.length];
+        logf = new double[ord.length];
+        logTotal = Math.log(total);
+        for (int i = 0; i < ord.length; i++) {
+            words[i] = ws.get(ord[i]);
+            logf[i] = Math.log(fs.get(ord[i])) - logTotal;
+            index.put(words[i], i);
+        }
+        r = new BufferedReader(new InputStreamReader(bigramIn, "UTF-8"), 1 << 16);
+        HashMap<String, ArrayList<String>> fl = new HashMap<>();
+        HashMap<String, ArrayList<Integer>> fc = new HashMap<>();
+        while ((line = r.readLine()) != null) {
+            String[] p = line.split("\t");
+            if (p.length < 3) continue;
+            ArrayList<String> l = fl.get(p[0]);
+            if (l == null) { l = new ArrayList<>(); fl.put(p[0], l); fc.put(p[0], new ArrayList<Integer>()); }
+            if (l.size() < 24) { l.add(p[1]); fc.get(p[0]).add(Integer.parseInt(p[2])); } // 文件按次数降序
+        }
+        for (Map.Entry<String, ArrayList<String>> e : fl.entrySet()) {
+            followers.put(e.getKey(), e.getValue().toArray(new String[0]));
+            ArrayList<Integer> c = fc.get(e.getKey());
+            int[] a = new int[c.size()];
+            for (int i = 0; i < a.length; i++) a[i] = c.get(i);
+            followCounts.put(e.getKey(), a);
+        }
+    }
+
+    public boolean ready() { return words != null; }
+
+    private int lowerBound(String key) {
+        int lo = 0, hi = words.length;
+        while (lo < hi) {
+            int m = (lo + hi) >>> 1;
+            if (words[m].compareTo(key) < 0) lo = m + 1; else hi = m;
+        }
+        return lo;
+    }
+
+    public boolean known(String w) {
+        String l = w.toLowerCase();
+        return index.containsKey(l) || userUni.containsKey(l);
+    }
+
+    private double base(String w) {
+        Integer i = index.get(w);
+        double s = i == null ? Math.log(1e-9) : logf[i];
+        if (!privacy) {
+            Double u = userUni.get(w);
+            if (u != null) s += Math.log(1 + u); // 用过的词往前排
+        }
+        return s;
+    }
+
+    private double bigram(String prev, String w) {
+        if (prev == null) return 0;
+        double b = 0;
+        String[] f = followers.get(prev);
+        if (f != null) {
+            int[] c = followCounts.get(prev);
+            int sum = 0;
+            for (int x : c) sum += x;
+            for (int i = 0; i < f.length; i++) if (f[i].equals(w)) { b = Math.log(1 + 20.0 * c[i] / sum); break; }
+        }
+        if (!privacy) {
+            Double u = userBi.get(prev + " " + w);
+            if (u != null) b += Math.log(1 + u);
+        }
+        return b;
+    }
+
+    /** 候选：补全 + 纠错（输入为小写字母串，prev 为前一个词，可为 null） */
+    public List<Suggestion> suggest(String typed, String prev, int k) {
+        ArrayList<Suggestion> out = new ArrayList<>();
+        if (!ready() || typed.isEmpty()) return out;
+        String in = typed.toLowerCase();
+        HashMap<String, Suggestion> best = new HashMap<>();
+        // 补全：前缀区间里取分数最高的若干个
+        int lo = lowerBound(in);
+        ArrayList<Integer> range = new ArrayList<>();
+        for (int i = lo; i < words.length && words[i].startsWith(in) && range.size() < 6000; i++) range.add(i);
+        for (int i : range) {
+            String w = words[i];
+            double s = base(w) + bigram(prev, w) - 0.25 * (w.length() - in.length()) * (w.equals(in) ? 0 : 1);
+            if (w.equals(in)) s += 2; // 原样就是一个词时优先
+            put(best, new Suggestion(w, s, false));
+        }
+        if (!privacy) for (Map.Entry<String, Double> e : userUni.entrySet()) {
+            String w = e.getKey();
+            if (w.startsWith(in) && !index.containsKey(w)) put(best, new Suggestion(w, Math.log(1e-7) + Math.log(1 + e.getValue()) + (w.equals(in) ? 2 : 0), false));
+        }
+        // 纠错：一次编辑（相邻键替换代价低）
+        if (correction && in.length() >= 2) {
+            for (Object[] v : edits(in)) {
+                String w = (String) v[0];
+                if (!index.containsKey(w) && (privacy || !userUni.containsKey(w))) continue;
+                double s = base(w) + bigram(prev, w) - (Double) v[1];
+                put(best, new Suggestion(w, s, true));
+            }
+        }
+        out.addAll(best.values());
+        Collections.sort(out, new Comparator<Suggestion>() {
+            public int compare(Suggestion a, Suggestion b) { return Double.compare(b.score, a.score); }
+        });
+        while (out.size() > k) out.remove(out.size() - 1);
+        return out;
+    }
+
+    private static void put(HashMap<String, Suggestion> m, Suggestion s) {
+        Suggestion o = m.get(s.word);
+        if (o == null || o.score < s.score) m.put(s.word, s);
+    }
+
+    /** 单步编辑变体与代价：替换（按键盘距离）、删除、插入、相邻颠倒 */
+    private List<Object[]> edits(String w) {
+        ArrayList<Object[]> out = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        int n = w.length();
+        for (int i = 0; i < n; i++) {
+            char c = w.charAt(i);
+            for (char d = 'a'; d <= 'z'; d++) {
+                if (d == c) continue;
+                double dist = Engine.keyDistance(c, d);
+                String v = w.substring(0, i) + d + w.substring(i + 1);
+                if (seen.add(v)) out.add(new Object[]{v, dist <= 1.2 ? 2.5 + dist : 6.0});
+            }
+            String del = w.substring(0, i) + w.substring(i + 1);
+            if (seen.add(del)) out.add(new Object[]{del, (i > 0 && w.charAt(i - 1) == c) ? 2.5 : 4.0});
+            if (i + 1 < n) {
+                String tr = w.substring(0, i) + w.charAt(i + 1) + c + w.substring(i + 2);
+                if (seen.add(tr)) out.add(new Object[]{tr, 2.0}); // 颠倒很常见（recieve）
+            }
+        }
+        for (int i = 0; i <= n; i++) for (char d = 'a'; d <= 'z'; d++) {
+            String ins = w.substring(0, i) + d + w.substring(i);
+            if (seen.add(ins)) out.add(new Object[]{ins, 4.0});
+        }
+        out.add(new Object[]{w.replace("'", ""), 9.0});
+        // 常见缩写不打撇号：dont → don't
+        for (int i = 1; i < n; i++) {
+            String ap = w.substring(0, i) + "'" + w.substring(i);
+            if (seen.add(ap)) out.add(new Object[]{ap, 1.0});
+        }
+        return out;
+    }
+
+    /**
+     * 空格时是否自动改正：原词不认识，或虽在词表里但远比纠错结果罕见（如 teh、recieve）。
+     * 用户自己用过的词不改。
+     */
+    public String autoCorrect(String typed, String prev) {
+        String in = typed.toLowerCase();
+        if (!correction || in.length() < 2 || (!privacy && userUni.containsKey(in))) return null;
+        double typedScore = Double.NEGATIVE_INFINITY;
+        Suggestion bestC = null;
+        for (Suggestion s : suggest(in, prev, 8)) {
+            if (s.word.equals(in)) typedScore = s.score;
+            else if (s.corrected && bestC == null && !(in.length() <= 3 && s.word.length() < in.length())) bestC = s;
+        }
+        if (bestC == null) return null;
+        // 漏打撇号（dont → don't）：撇号形式更常见就改
+        if (bestC.word.indexOf('\'') >= 0 && in.indexOf('\'') < 0 && bestC.word.replace("'", "").equals(in) && base(bestC.word) > base(in)) return bestC.word;
+        typedScore -= 2; // 去掉"原样是词"的展示加分，只比较语言模型分
+        if (Double.isInfinite(typedScore) || bestC.score - typedScore > AUTO_MARGIN) return bestC.word;
+        return null;
+    }
+
+    static final double AUTO_MARGIN = 5.0;
+
+    /** 下一词联想 */
+    public List<String> predict(String prev, int k) {
+        ArrayList<String> out = new ArrayList<>();
+        if (prev == null || !ready()) return out;
+        prev = prev.toLowerCase();
+        final HashMap<String, Double> sc = new HashMap<>();
+        String[] f = followers.get(prev);
+        if (f != null) for (String w : f) sc.put(w, bigram(prev, w) + 0.3 * base(w));
+        if (!privacy) {
+            String p = prev + " ";
+            for (Map.Entry<String, Double> e : userBi.entrySet())
+                if (e.getKey().startsWith(p)) { String w = e.getKey().substring(p.length()); sc.put(w, bigram(prev, w) + 0.3 * base(w)); }
+        }
+        out.addAll(sc.keySet());
+        Collections.sort(out, new Comparator<String>() {
+            public int compare(String a, String b) { return Double.compare(sc.get(b), sc.get(a)); }
+        });
+        while (out.size() > k) out.remove(out.size() - 1);
+        return out;
+    }
+
+    /** P(下一个字母 | 已输入前缀)，供触摸纠错 */
+    public float[] nextLetterPrior(String prefix) {
+        float[] out = new float[26];
+        if (!ready()) return null;
+        String in = prefix.toLowerCase();
+        double[] w = new double[26];
+        int lo = lowerBound(in), cnt = 0;
+        for (int i = lo; i < words.length && words[i].startsWith(in) && cnt < 8000; i++, cnt++) {
+            if (words[i].length() <= in.length()) continue;
+            char c = words[i].charAt(in.length());
+            if (c >= 'a' && c <= 'z') w[c - 'a'] += Math.exp(logf[i]);
+        }
+        double tot = 0;
+        for (double x : w) tot += x;
+        if (tot <= 0) return null;
+        for (int c = 0; c < 26; c++) out[c] = (float) (0.85 * w[c] / tot + 0.15 / 26);
+        return out;
+    }
+
+    public void learn(String prev, String w) {
+        if (privacy || w.isEmpty()) return;
+        w = w.toLowerCase();
+        Double u = userUni.get(w);
+        userUni.put(w, (u == null ? 0 : u) + 1);
+        if (prev != null) {
+            String k = prev.toLowerCase() + " " + w;
+            Double b = userBi.get(k);
+            userBi.put(k, (b == null ? 0 : b) + 1);
+        }
+    }
+
+    public synchronized List<Object[]> userWords() {
+        ArrayList<Object[]> v = new ArrayList<>();
+        for (Map.Entry<String, Double> e : userUni.entrySet()) v.add(new Object[]{e.getKey(), e.getValue()});
+        Collections.sort(v, new Comparator<Object[]>() {
+            public int compare(Object[] a, Object[] b) { return Double.compare((Double) b[1], (Double) a[1]); }
+        });
+        return v;
+    }
+
+    public synchronized void forget(String w) {
+        userUni.remove(w);
+        java.util.Iterator<String> it = userBi.keySet().iterator();
+        while (it.hasNext()) { String k = it.next(); if (k.startsWith(w + " ") || k.endsWith(" " + w)) it.remove(); }
+    }
+
+    public synchronized void clearUser() { userUni.clear(); userBi.clear(); }
+
+    public synchronized void save(File f) throws IOException {
+        Writer w = new OutputStreamWriter(new FileOutputStream(f), "UTF-8");
+        try {
+            for (Map.Entry<String, Double> e : userUni.entrySet()) w.write("U\t" + e.getKey() + "\t" + e.getValue() + "\n");
+            for (Map.Entry<String, Double> e : userBi.entrySet()) w.write("B\t" + e.getKey() + "\t" + e.getValue() + "\n");
+        } finally { w.close(); }
+    }
+
+    public synchronized void loadUser(File f) {
+        if (!f.exists()) return;
+        try {
+            BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+            String l;
+            while ((l = r.readLine()) != null) {
+                String[] p = l.split("\t");
+                if (p.length != 3) continue;
+                try { (p[0].equals("U") ? userUni : userBi).put(p[1], Double.parseDouble(p[2])); } catch (NumberFormatException ignored) { }
+            }
+            r.close();
+        } catch (IOException ignored) { }
+    }
+
+    /** 按输入的大小写样式输出：首字母大写 / 全大写；单独的 i 总是 I */
+    public static String matchCase(String typed, String w) {
+        if (w.equals("i") || w.startsWith("i'")) return "I" + w.substring(1);
+        if (typed.length() > 1 && typed.equals(typed.toUpperCase()) && !typed.equals(typed.toLowerCase())) return w.toUpperCase();
+        if (!typed.isEmpty() && Character.isUpperCase(typed.charAt(0))) return Character.toUpperCase(w.charAt(0)) + w.substring(1);
+        return w;
+    }
+}

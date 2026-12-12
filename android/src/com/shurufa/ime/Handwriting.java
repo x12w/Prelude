@@ -81,11 +81,8 @@ public final class Handwriting {
         Result(String c, float s) { ch = c; score = s; }
     }
 
-    /** strokes：每笔为 [x0,y0,x1,y1,...]，坐标范围 [0,width]×[0,height]，y 向下 */
-    public List<Result> classify(List<float[]> strokes, float width, float height, int nbest) {
-        ArrayList<Result> out = new ArrayList<>();
-        if (!ready() || strokes.isEmpty() || width <= 0 || height <= 0) return out;
-        // 稀疏特征 -> 稠密向量（只保留模型里出现过的下标）
+    /** 每个字的 SVM 分数 */
+    float[] scoreAll(List<float[]> strokes, float width, float height) {
         Feat f = new Feat();
         f.extract(strokes, width, height);
         float[] x = new float[featIndex.length];
@@ -100,15 +97,42 @@ public final class Handwriting {
             for (int p = start[c], e = start[c + 1]; p < e; p++) s += vals[p] * x[ids[p]];
             score[c] = s;
         }
-        // 取 nbest
-        Integer[] order = new Integer[n];
-        for (int i = 0; i < n; i++) order[i] = i;
-        final float[] sc = score;
-        Arrays.sort(order, new java.util.Comparator<Integer>() {
-            public int compare(Integer a, Integer b) { return Float.compare(sc[b], sc[a]); }
-        });
-        for (int i = 0; i < Math.min(nbest, n); i++) out.add(new Result(chars[order[i]], score[order[i]]));
+        return score;
+    }
+
+    private List<Result> top(float[] score, int nbest) {
+        ArrayList<Result> out = new ArrayList<>();
+        int n = score.length;
+        // 部分选择：维护前 nbest
+        int[] best = new int[Math.min(nbest, n)];
+        int m = 0;
+        for (int c = 0; c < n; c++) {
+            if (m < best.length) { best[m++] = c; }
+            else if (score[c] > score[best[m - 1]]) best[m - 1] = c;
+            else continue;
+            for (int k = m - 1; k > 0 && score[best[k]] > score[best[k - 1]]; k--) { int t = best[k]; best[k] = best[k - 1]; best[k - 1] = t; }
+        }
+        for (int k = 0; k < m; k++) out.add(new Result(chars[best[k]], score[best[k]]));
         return out;
+    }
+
+    /** strokes：每笔为 [x0,y0,x1,y1,...]，坐标范围 [0,width]×[0,height]，y 向下 */
+    public List<Result> classify(List<float[]> strokes, float width, float height, int nbest) {
+        if (!ready() || strokes.isEmpty() || width <= 0 || height <= 0) return new ArrayList<>();
+        return top(scoreAll(strokes, width, height), nbest);
+    }
+
+    /**
+     * 多视角融合：同一笔迹按"保持原大小水平居中""外接框缩放""整体居中"三种方式归一化，
+     * 分数取平均，对书写位置、大小的偏差更稳。side 为书写区（正方形）边长。
+     */
+    public List<Result> classifyRobust(List<float[]> strokes, float side, int nbest) {
+        if (!ready() || strokes.isEmpty() || side <= 0) return new ArrayList<>();
+        float[] acc = scoreAll(centerX(strokes, side), side, side);
+        float[] b = scoreAll(boxFit(strokes, side, 0.85f), side, side);
+        float[] c = scoreAll(centerBoth(strokes, side), side, side);
+        for (int i = 0; i < acc.length; i++) acc[i] = (acc[i] + b[i] + c[i]) / 3f;
+        return top(acc, nbest);
     }
 
     /** 与 zinnia::Features 一致的特征提取 */
@@ -182,6 +206,38 @@ public final class Handwriting {
             add(off + 11, 5 * (lx - fx));
             add(off + 12, 5 * (ly - fy));
         }
+    }
+
+    private static float[] bbox(List<float[]> strokes) {
+        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (float[] s : strokes) for (int i = 0; i + 1 < s.length; i += 2) {
+            minX = Math.min(minX, s[i]); maxX = Math.max(maxX, s[i]);
+            minY = Math.min(minY, s[i + 1]); maxY = Math.max(maxY, s[i + 1]);
+        }
+        return new float[]{minX, minY, maxX, maxY};
+    }
+
+    private static List<float[]> affine(List<float[]> strokes, float k, float dx, float dy) {
+        ArrayList<float[]> out = new ArrayList<>();
+        for (float[] s : strokes) {
+            float[] t = new float[s.length];
+            for (int i = 0; i + 1 < s.length; i += 2) { t[i] = s[i] * k + dx; t[i + 1] = s[i + 1] * k + dy; }
+            out.add(t);
+        }
+        return out;
+    }
+
+    /** 按外接框等比缩放到正方形中央，fill 为长边占比 */
+    public static List<float[]> boxFit(List<float[]> strokes, float side, float fill) {
+        float[] b = bbox(strokes);
+        float w = b[2] - b[0], h = b[3] - b[1], k = side * fill / Math.max(Math.max(w, h), side * 0.05f);
+        return affine(strokes, k, side / 2 - (b[0] + w / 2) * k, side / 2 - (b[1] + h / 2) * k);
+    }
+
+    /** 保持大小，整体平移到正方形中心 */
+    public static List<float[]> centerBoth(List<float[]> strokes, float side) {
+        float[] b = bbox(strokes);
+        return affine(strokes, 1, side / 2 - (b[0] + b[2]) / 2, side / 2 - (b[1] + b[3]) / 2);
     }
 
     /**

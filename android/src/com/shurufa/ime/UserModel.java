@@ -94,6 +94,71 @@ public final class UserModel {
 
     synchronized int wordCount() { return uni.size(); }
 
+    // ================= 记录管理（设置页"记录"） =================
+
+    /** 输入历史，最新的在前 */
+    public synchronized List<String> historyNewestFirst() {
+        ArrayList<String> out = new ArrayList<>(history);
+        java.util.Collections.reverse(out);
+        return out;
+    }
+
+    /** idx 为 historyNewestFirst 中的位置 */
+    public synchronized void removeHistory(int idx) {
+        int i = history.size() - 1 - idx;
+        if (i >= 0 && i < history.size()) history.remove(i);
+    }
+
+    public synchronized void editHistory(int idx, String text) {
+        int i = history.size() - 1 - idx;
+        if (i < 0 || i >= history.size()) return;
+        if (text == null || text.trim().isEmpty()) history.remove(i); else history.set(i, text.trim());
+    }
+
+    public synchronized void clearHistory() { history.clear(); }
+
+    /** 学到的词，按当前（衰减后）次数降序：[词, 次数] */
+    public synchronized List<Object[]> wordsByCount() {
+        long now = System.currentTimeMillis() / 1000;
+        ArrayList<Object[]> v = new ArrayList<>();
+        for (Map.Entry<String, Stat> e : uni.entrySet()) v.add(new Object[]{e.getKey(), e.getValue().eff(now, halfLife)});
+        java.util.Collections.sort(v, new java.util.Comparator<Object[]>() {
+            public int compare(Object[] a, Object[] b) { return Double.compare((Double) b[1], (Double) a[1]); }
+        });
+        return v;
+    }
+
+    public synchronized boolean isPhrase(String w) { return phrases.containsKey(w); }
+
+    /** 忘掉一个词：删除它的计数、相关的二元/场景记录和自造词 */
+    public synchronized void forgetWord(String w) {
+        Stat s = uni.remove(w);
+        if (s != null) total.count = Math.max(0, total.count - s.count);
+        String tail = "\u0001" + w;
+        java.util.Iterator<Map.Entry<String, Stat>> it = bi.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Stat> e = it.next();
+            String k = e.getKey();
+            if (k.endsWith(tail)) {
+                Stat lt = leftTotal.get(k.substring(0, k.length() - tail.length()));
+                if (lt != null) lt.count = Math.max(0, lt.count - e.getValue().count);
+                it.remove();
+            } else if (k.startsWith(w + "\u0001")) it.remove();
+        }
+        leftTotal.remove(w);
+        it = sceneMap.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<String, Stat> e = it.next();
+            String k = e.getKey();
+            if (k.endsWith(tail)) {
+                Stat st = sceneTotal.get(k.substring(0, k.length() - tail.length()));
+                if (st != null) st.count = Math.max(0, st.count - e.getValue().count);
+                it.remove();
+            }
+        }
+        phrases.remove(w);
+    }
+
     synchronized void save(File f) throws IOException {
         File tmp = new File(f.getPath() + ".tmp");
         Writer w = new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8");

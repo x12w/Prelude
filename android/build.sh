@@ -11,7 +11,7 @@ BT=$SDK/build-tools/29.0.3
 JAR=$SDK/platforms/android-23/android.jar
 rm -rf build && mkdir -p build/{gen,obj,ort,apk/lib/arm64-v8a} assets
 
-cp "$DATA/lexicon.tsv" "$DATA/bigram.tsv" "$DATA/lm/model.onnx" "$DATA/lm/vocab.txt" "$DATA/wubi.tsv" "$DATA/hw.bin" assets/
+cp "$DATA/lexicon.tsv" "$DATA/bigram.tsv" "$DATA/lm/model.onnx" "$DATA/lm/vocab.txt" "$DATA/wubi.tsv" "$DATA/hw.bin" "$DATA/en_words.tsv" "$DATA/en_bigram.tsv" assets/
 unzip -oq "$AAR" -d build/ort
 cp build/ort/jni/arm64-v8a/*.so build/apk/lib/arm64-v8a/
 

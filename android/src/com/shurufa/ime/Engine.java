@@ -231,13 +231,15 @@ public final class Engine {
     private static final class Seg {
         final int end; final String text; final boolean full;
         final boolean digits;
-        Seg(int e, String t, boolean f) { this(e, t, f, false); }
-        Seg(int e, String t, boolean f, boolean d) { end = e; text = t; full = f; digits = d; }
+        final double cost;          // 容错代价（0 表示原样匹配）
+        Seg(int e, String t, boolean f) { this(e, t, f, false, 0); }
+        Seg(int e, String t, boolean f, boolean d) { this(e, t, f, d, 0); }
+        Seg(int e, String t, boolean f, boolean d, double c) { end = e; text = t; full = f; digits = d; cost = c; }
     }
 
     private static final class Edge {
-        final int end, entry, nAbbrev; final boolean tail;
-        Edge(int e, int en, int a, boolean t) { end = e; entry = en; nAbbrev = a; tail = t; }
+        final int end, entry, nAbbrev; final boolean tail; final double cost;
+        Edge(int e, int en, int a, boolean t, double c) { end = e; entry = en; nAbbrev = a; tail = t; cost = c; }
     }
 
     private ArrayList<Seg>[] lattice(String in) {
@@ -260,7 +262,12 @@ public final class Engine {
                     continue;
                 }
                 if (sylId.containsKey(piece)) lat[i].add(new Seg(j, piece, true));
-                else if (INITIALS.contains(piece) || (atEnd && prefixes.contains(piece))) lat[i].add(new Seg(j, piece, false));
+                else {
+                    if (INITIALS.contains(piece) || (atEnd && prefixes.contains(piece))) lat[i].add(new Seg(j, piece, false));
+                    // 音节级容错：每个音节允许一处错误，整串可以有多处
+                    if (correction && fuzzyLattice && piece.length() >= 2)
+                        for (Object[] fz : fuzzy(piece)) lat[i].add(new Seg(j, (String) fz[0], true, false, (Double) fz[1]));
+                }
             }
         }
         return lat;
@@ -286,6 +293,9 @@ public final class Engine {
                 if (!s.full && s.end != n) nAbbrev++;
             }
             boolean tail = seg.end == n && !seg.full;
+            double cost = 0;
+            for (Seg s : segs) cost += s.cost;
+            if (cost > 2.5) { segs.remove(segs.size() - 1); continue; } // 一个词里最多约两处错误
             int[] ids;
             if (t9) {
                 boolean allFull = true;
@@ -303,7 +313,7 @@ public final class Engine {
                     if (sy.length != segs.size()) continue;
                     boolean ok = true;
                     for (int k = 0; k < sy.length && ok; k++) ok = segMatches(segs.get(k), sy[k]);
-                    if (ok) out.add(new Edge(seg.end, id, nAbbrev, tail));
+                    if (ok) out.add(new Edge(seg.end, id, nAbbrev, tail, cost));
                 }
             }
             if (seg.end < n) dfs(lat, seg.end, n, segs, out);
@@ -317,7 +327,7 @@ public final class Engine {
         double lm = logp(prev, w);
         Long wf = wordFreq.get(w);
         double reading = Math.log(freq[e.entry] / (double) (wf == null ? 1 : wf));
-        double s = lm + reading - abbrevPenalty * e.nAbbrev;
+        double s = lm + reading - abbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
         if (e.tail) s -= tailPenalty;
         s += userGain(prev, w, lm, now);
         return new double[]{s, lm};
@@ -375,7 +385,7 @@ public final class Engine {
         String in = norm(raw);
         ArrayList<Candidate> result = queryCore(in);
         if (in.isEmpty()) return result;
-        if (correction && !t9) {
+        if (correction && !t9 && !fuzzyLattice) {
             HashMap<String, Candidate> best = new HashMap<>();
             for (Candidate c : result) best.put(c.text, c);
             for (String[] v : correctionVariants(in)) {
@@ -401,6 +411,7 @@ public final class Engine {
 
     private ArrayList<Candidate> queryCore(String in) {
         int n = in.length();
+        curFuzzyPenalty = fullParse(in, true) ? fuzzyPenaltyParsable : fuzzyPenaltyBroken;
         ArrayList<Candidate> result = new ArrayList<>();
         if (n == 0) return result;
         long now = System.currentTimeMillis() / 1000;
@@ -527,6 +538,49 @@ public final class Engine {
             if (i >= 0) return new float[]{i + KB_OFFSET[r], r};
         }
         return null;
+    }
+
+    /** true：在音节格里容错（可多处）；false：旧的整串单次编辑变体 */
+    public boolean fuzzyLattice = true;
+    /** 容错罚分：输入本身能切成合法拼音时用高罚分（多半没打错），切不通时用低罚分 */
+    public double fuzzyPenaltyParsable = 8.0, fuzzyPenaltyBroken = 5.0;
+    private double curFuzzyPenalty = 3.5;
+    private final HashMap<String, List<Object[]>> fuzzyCache = new HashMap<>();
+
+    /** 与 piece 相差一次编辑的音节及代价：相邻键替换、漏打、多打（连按更便宜）、相邻颠倒 */
+    private List<Object[]> fuzzy(String piece) {
+        List<Object[]> hit = fuzzyCache.get(piece);
+        if (hit != null) return hit;
+        HashMap<String, Double> best = new HashMap<>();
+        int L = piece.length();
+        for (int k = 0; k < L; k++) {
+            char c = piece.charAt(k);
+            for (char d = 'a'; d <= 'z'; d++) {
+                if (d == c) continue;
+                double dist = keyDistance(c, d);
+                if (dist > 1.2) continue;
+                fz(best, piece.substring(0, k) + d + piece.substring(k + 1), 0.6 + 0.4 * dist);
+            }
+            String del = piece.substring(0, k) + piece.substring(k + 1);
+            if (del.length() >= 2) fz(best, del, (k > 0 && piece.charAt(k - 1) == c) ? 0.6 : 1.0);
+            if (k + 1 < L) fz(best, piece.substring(0, k) + piece.charAt(k + 1) + c + piece.substring(k + 2), 0.9);
+        }
+        for (int k = 0; k <= L; k++) {
+            // 漏打；句中漏掉声母只在韵母开头时考虑（zhonguo → zhong guo），避免切分爆炸
+            if (k == 0 && "aeiouv".indexOf(piece.charAt(0)) < 0) continue;
+            for (char d = 'a'; d <= 'z'; d++) fz(best, piece.substring(0, k) + d + piece.substring(k), k == 0 ? 1.2 : 1.0);
+        }
+        hit = new ArrayList<>();
+        for (java.util.Map.Entry<String, Double> e : best.entrySet()) hit.add(new Object[]{e.getKey(), e.getValue()});
+        if (fuzzyCache.size() > 20000) fuzzyCache.clear();
+        fuzzyCache.put(piece, hit);
+        return hit;
+    }
+
+    private void fz(HashMap<String, Double> best, String v, double cost) {
+        if (v.length() < 2 || !sylId.containsKey(v)) return;
+        Double o = best.get(v);
+        if (o == null || cost < o) best.put(v, cost);
     }
 
     /** 能否只用完整音节切完（allowTail：末尾允许未打完的音节） */
