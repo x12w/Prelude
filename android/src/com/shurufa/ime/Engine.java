@@ -137,6 +137,9 @@ public final class Engine {
     private final HashMap<String, ArrayList<Integer>> initTmp = new HashMap<>();
 
     private int addEntry(String word, String[] py, long f) {
+        edgeCache.clear();
+        uniCache = new double[0];
+        byFullIdx = null;
         String key = word + "|" + join(py);
         Integer old = entryIndex.get(key);
         int id;
@@ -213,9 +216,14 @@ public final class Engine {
         return Math.log(lam * (cab == null ? 0 : cab) / ca + (1 - lam) * pu);
     }
 
+    private final HashMap<String, double[][]> gainMemo = new HashMap<>();
+
     private double userGain(String prev, String w, double lm, long now) {
         if (privacy) return 0;
-        double[][] p = user.probs(prev, w, scene, now);
+        // 同一次查询里 (前词, 词) 会被反复打分：缓存用户模型概率，避免每条边都加锁查表
+        String mk = prev == null ? w : prev + "\u0001" + w;
+        double[][] p = gainMemo.get(mk);
+        if (p == null) { p = user.probs(prev, w, scene, now); gainMemo.put(mk, p); }
         double[] ws = {wUserUni, wUserBi, wScene};
         double mix = 0, rest = 1;
         for (int i = 0; i < 3; i++) {
@@ -234,6 +242,8 @@ public final class Engine {
         final double cost;          // 容错代价（0 表示原样匹配）
         Seg(int e, String t, boolean f) { this(e, t, f, false, 0); }
         Seg(int e, String t, boolean f, boolean d) { this(e, t, f, d, 0); }
+        short sid = -1;             // 完整音节的 id（字母段）
+        boolean[] match;            // 未打完/简拼：哪些音节以它开头
         Seg(int e, String t, boolean f, boolean d, double c) { end = e; text = t; full = f; digits = d; cost = c; }
     }
 
@@ -261,20 +271,39 @@ public final class Engine {
                         lat[i].add(new Seg(j, piece, false, true));
                     continue;
                 }
-                if (sylId.containsKey(piece)) lat[i].add(new Seg(j, piece, true));
+                if (sylId.containsKey(piece)) lat[i].add(prep(new Seg(j, piece, true)));
                 else {
-                    if (INITIALS.contains(piece) || (atEnd && prefixes.contains(piece))) lat[i].add(new Seg(j, piece, false));
+                    if (INITIALS.contains(piece) || (atEnd && prefixes.contains(piece))) lat[i].add(prep(new Seg(j, piece, false)));
                     // 音节级容错：每个音节允许一处错误，整串可以有多处
                     if (correction && fuzzyLattice && piece.length() >= 2)
-                        for (Object[] fz : fuzzy(piece)) lat[i].add(new Seg(j, (String) fz[0], true, false, (Double) fz[1]));
+                        for (Object[] fz : fuzzy(piece)) lat[i].add(prep(new Seg(j, (String) fz[0], true, false, (Double) fz[1])));
                 }
             }
         }
         return lat;
     }
 
+    private final HashMap<String, boolean[]> prefixMatch = new HashMap<>();
+
+    /** 给字母段预先算好匹配表，dfs 里只做数组查询（原来逐个字符串比较是长串卡顿的主要来源） */
+    private Seg prep(Seg g) {
+        if (g.digits || g.text.isEmpty()) return g;
+        if (g.full) { Short id = sylId.get(g.text); g.sid = id == null ? -1 : id; }
+        else {
+            boolean[] m = prefixMatch.get(g.text);
+            if (m == null) {
+                m = new boolean[sylNames.size()];
+                for (int i = 0; i < m.length; i++) m[i] = sylNames.get(i).startsWith(g.text);
+                prefixMatch.put(g.text, m);
+            }
+            g.match = m;
+        }
+        return g;
+    }
+
     private boolean segMatches(Seg s, short sid) {
-        String name = s.digits ? sylDigits.get(sid) : sylNames.get(sid);
+        if (!s.digits) return s.full ? s.sid == sid : (sid < s.match.length && s.match[sid]);
+        String name = sylDigits.get(sid);
         return s.full ? name.equals(s.text) : name.startsWith(s.text);
     }
 
@@ -306,7 +335,16 @@ public final class Engine {
                     ck.append(s.digits ? s.text : toT9(s.text));
                 }
                 ids = allFull ? byCodeT9.get(ck.toString()) : byInitT9.get(key.toString());
-            } else ids = byInit.get(key.toString());
+            } else {
+                // 全是完整音节时按音节序列直接查（最常见），否则按首字母索引过滤
+                boolean allFull = true;
+                for (Seg s : segs) if (!s.full || s.sid < 0) { allFull = false; break; }
+                if (allFull) {
+                    char[] ck = new char[segs.size()];
+                    for (int q = 0; q < ck.length; q++) ck[q] = (char) segs.get(q).sid;
+                    ids = byFull().get(new String(ck));
+                } else ids = byInit.get(key.toString());
+            }
             if (ids != null) {
                 for (int id : ids) {
                     short[] sy = syls.get(id);
@@ -321,12 +359,118 @@ public final class Engine {
         }
     }
 
+    // —— 词边缓存：从位置 s 出发的词只取决于 in[s, s+窗口)，以及窗口是否到达串尾。
+    // 长串每多打一个字母，前面绝大部分起点都能直接复用，解码近似增量。
+    private final HashMap<String, ArrayList<Edge>> edgeCache = new HashMap<>();
+    private static final int EDGE_WINDOW = 40;
+
+    private ArrayList<Edge> edgesFrom(String in, int s, ArrayList<Seg>[] lat, ArrayList<Seg> segs) {
+        int n = in.length();
+        int e = Math.min(n, s + EDGE_WINDOW);
+        String key = (t9 ? "9" : "a") + (correction && fuzzyLattice ? "f" : "-") + (e == n ? "$" : "") + in.substring(s, e);
+        ArrayList<Edge> rel = edgeCache.get(key);
+        if (rel == null) {
+            ArrayList<Edge> abs = pruneEdges(dfsEdges(lat, s, n, segs));
+            rel = new ArrayList<>(abs.size());
+            for (Edge x : abs) rel.add(new Edge(x.end - s, x.entry, x.nAbbrev, x.tail, x.cost));
+            if (edgeCache.size() > 4000) edgeCache.clear();
+            edgeCache.put(key, rel);
+        }
+        ArrayList<Edge> out = new ArrayList<>(rel.size());
+        for (Edge x : rel) out.add(new Edge(x.end + s, x.entry, x.nAbbrev, x.tail, x.cost));
+        return out;
+    }
+
+    private ArrayList<Edge> dfsEdges(ArrayList<Seg>[] lat, int s, int n, ArrayList<Seg> segs) {
+        ArrayList<Edge> abs = new ArrayList<>();
+        dfs(lat, s, n, segs, abs);
+        return abs;
+    }
+
+    /** 每个终点上，简拼/容错得到的词只保留先验最高的若干个（长串里它们占词边的九成，几乎从不胜出） */
+    static int keepApprox = 10;
+    private ArrayList<Edge> pruneEdges(ArrayList<Edge> all) {
+        ensureCaches();
+        HashMap<Integer, ArrayList<Edge>> approx = new HashMap<>();
+        ArrayList<Edge> out = new ArrayList<>();
+        for (Edge e : all) {
+            if (e.nAbbrev == 0 && e.cost == 0) { out.add(e); continue; }
+            ArrayList<Edge> l = approx.get(e.end);
+            if (l == null) { l = new ArrayList<>(); approx.put(e.end, l); }
+            l.add(e);
+        }
+        for (ArrayList<Edge> l : approx.values()) {
+            if (l.size() > keepApprox) {
+                Collections.sort(l, new Comparator<Edge>() {
+                    public int compare(Edge a, Edge b) { return Double.compare(prior(b), prior(a)); }
+                });
+                out.addAll(l.subList(0, keepApprox));
+            } else out.addAll(l);
+        }
+        return out;
+    }
+
+    private double prior(Edge e) {
+        return uniCache[e.entry] + readCache[e.entry] - abbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
+    }
+
     /** 返回 {score, lm} */
+    // 每个词条的一元分与读音先验缓存（加词时失效）
+    private double[] uniCache = new double[0], readCache = new double[0];
+
+    private void ensureCaches() {
+        if (uniCache.length == words.size()) return;
+        int n = words.size();
+        uniCache = new double[n]; readCache = new double[n];
+        for (int i = 0; i < n; i++) {
+            String w = words.get(i);
+            uniCache[i] = unigram(w);
+            Long wf = wordFreq.get(w);
+            readCache[i] = Math.log(freq[i] / (double) (wf == null ? 1 : wf));
+        }
+    }
+
+    private HashMap<String, int[]> byFullIdx = null;
+
+    private HashMap<String, int[]> byFull() {
+        if (byFullIdx != null) return byFullIdx;
+        HashMap<String, ArrayList<Integer>> tmp = new HashMap<>();
+        for (int id = 0; id < words.size(); id++) {
+            short[] sy = syls.get(id);
+            char[] k = new char[sy.length];
+            for (int q = 0; q < k.length; q++) k[q] = (char) sy[q];
+            String key = new String(k);
+            ArrayList<Integer> l = tmp.get(key);
+            if (l == null) { l = new ArrayList<>(2); tmp.put(key, l); }
+            l.add(id);
+        }
+        HashMap<String, int[]> m = new HashMap<>(tmp.size() * 2);
+        for (java.util.Map.Entry<String, ArrayList<Integer>> e : tmp.entrySet()) {
+            int[] a = new int[e.getValue().size()];
+            for (int i = 0; i < a.length; i++) a[i] = e.getValue().get(i);
+            m.put(e.getKey(), a);
+        }
+        byFullIdx = m;
+        return m;
+    }
+
+    private double logpId(String prev, int id) {
+        double lu = uniCache[id];
+        if (prev == null) return lu;
+        Integer ca = leftTotal.get(prev);
+        if (ca == null || ca == 0) return lu;
+        HashMap<String, Integer> m = bigram.get(prev);
+        Integer cab = m == null ? null : m.get(words.get(id));
+        if (cab == null) return Math.log(1 - ca / (ca + lmK)) + lu;
+        double lam = ca / (ca + lmK);
+        return Math.log(lam * cab / ca + (1 - lam) * Math.exp(lu));
+    }
+
     private double[] wordScore(String prev, Edge e, long now) {
+        ensureCaches();
         String w = words.get(e.entry);
-        double lm = logp(prev, w);
-        Long wf = wordFreq.get(w);
-        double reading = Math.log(freq[e.entry] / (double) (wf == null ? 1 : wf));
+        double lm = logpId(prev, e.entry);
+        double reading = readCache[e.entry];
         double s = lm + reading - abbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
         if (e.tail) s -= tailPenalty;
         s += userGain(prev, w, lm, now);
@@ -381,7 +525,22 @@ public final class Engine {
     // ================= 主查询 =================
 
     /** 主查询：原输入 + 纠错变体，合并后神经重排 */
-    public List<Candidate> query(String raw) {
+    public List<Candidate> query(String raw) { return query(raw, true); }
+
+    /** 神经重排的副本（不改动传入的列表，便于界面先显示 n-gram 结果） */
+    public List<Candidate> rerankCopy(List<Candidate> src) {
+        if (neural == null || alpha <= 0 || src.isEmpty()) return null;
+        ArrayList<Candidate> out = new ArrayList<>();
+        for (Candidate c : src) {
+            Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
+            d.corrected = c.corrected;
+            out.add(d);
+        }
+        rerank(out);
+        return out;
+    }
+
+    public List<Candidate> query(String raw, boolean doRerank) {
         String in = norm(raw);
         ArrayList<Candidate> result = queryCore(in);
         if (in.isEmpty()) return result;
@@ -404,7 +563,7 @@ public final class Engine {
             result = new ArrayList<>(best.values());
             Collections.sort(result, BY_CAND);
         }
-        rerank(result);
+        if (doRerank) rerank(result);
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
         return result;
     }
@@ -412,6 +571,7 @@ public final class Engine {
     private ArrayList<Candidate> queryCore(String in) {
         int n = in.length();
         curFuzzyPenalty = fullParse(in, true) ? fuzzyPenaltyParsable : fuzzyPenaltyBroken;
+        gainMemo.clear();
         ArrayList<Candidate> result = new ArrayList<>();
         if (n == 0) return result;
         long now = System.currentTimeMillis() / 1000;
@@ -419,7 +579,7 @@ public final class Engine {
         @SuppressWarnings("unchecked") ArrayList<Edge>[] edges = new ArrayList[n + 1];
         for (int i = 0; i <= n; i++) edges[i] = new ArrayList<>();
         ArrayList<Seg> segs = new ArrayList<>();
-        for (int s = 0; s < n; s++) if (in.charAt(s) != '\'') dfs(lat, s, n, segs, edges[s]);
+        for (int s = 0; s < n; s++) if (in.charAt(s) != '\'') edges[s] = edgesFrom(in, s, lat, segs);
 
         double[] suf = new double[n + 1];
         java.util.Arrays.fill(suf, Double.NEGATIVE_INFINITY);

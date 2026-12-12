@@ -44,11 +44,11 @@ public final class KeyboardView extends View {
             Theme t = new Theme();
             if (dark) {
                 // 深色：中性深灰为主，蓝色只用于回车与开启态；功能键图标浅蓝
-                t.bg = 0xFF1C1C1E; t.key = 0xFF2C2C2E; t.keyFunc = 0xFF3A3A3C; t.keyPressed = 0xFF48484A;
+                t.bg = 0xFF1C1C1E; t.key = 0xFF2C2C2E; t.keyFunc = 0xFF3A3A3C; t.keyPressed = 0xFF56565A;
                 t.text = 0xFFF2F2F2; t.textDim = 0xFF9A9AA0; t.accent = 0xFF2F6BFF; t.accentText = 0xFF7FB2FF; t.onAccent = 0xFFFFFFFF;
                 t.tonal = 0xFF1E2A47; t.candHighlight = 0x402F6BFF; t.shadow = 0x66000000; t.iconFunc = 0xFF7FB2FF; t.toolbarIcon = 0xFF9A9AA0;
             } else {
-                t.bg = 0xFFE6ECF5; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFD3DCEA; t.keyPressed = 0xFFC3CFE2;
+                t.bg = 0xFFE6ECF5; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFD3DCEA; t.keyPressed = 0xFFB3C3DE;
                 t.text = 0xFF13213F; t.textDim = 0xFF5E6B82; t.accent = 0xFF2F6BFF; t.accentText = 0xFF2F6BFF; t.onAccent = 0xFFFFFFFF;
                 t.tonal = 0xFFDCE6FF; t.candHighlight = 0x262F6BFF; t.shadow = 0x14000000; t.iconFunc = 0xFF13213F; t.toolbarIcon = 0xFF5E6B82;
             }
@@ -813,10 +813,108 @@ public final class KeyboardView extends View {
         return null;
     }
 
+    // ================= 按键反馈 =================
+
+    private int vibLevel = 2;          // 0 关 1 轻 2 中 3 强
+    private boolean keySound = false;
+    private android.os.Vibrator vibrator;
+    private android.media.AudioManager audio;
+
+    public void setFeedback(int vib, boolean sound) { vibLevel = vib; keySound = sound; }
+
+    /** 按下即反馈：振动（API 26+ 用可控强度的 VibrationEffect）+ 可选按键音 */
+    private void feedback(String code) {
+        if (vibLevel > 0) {
+            if (vibrator == null) vibrator = (android.os.Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            long ms = vibLevel == 1 ? 8 : vibLevel == 2 ? 14 : 22;
+            int amp = vibLevel == 1 ? 60 : vibLevel == 2 ? 140 : 255;
+            try {
+                Class<?> ve = Class.forName("android.os.VibrationEffect");
+                Object eff = ve.getMethod("createOneShot", long.class, int.class).invoke(null, ms, amp);
+                vibrator.getClass().getMethod("vibrate", ve).invoke(vibrator, eff);
+            } catch (Throwable t) {
+                try { vibrator.vibrate(ms); } catch (Throwable ignored) { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP, 2); }
+            }
+        }
+        if (keySound) {
+            if (audio == null) audio = (android.media.AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            int fx = code == null ? android.media.AudioManager.FX_KEYPRESS_STANDARD
+                    : code.equals("DEL") ? android.media.AudioManager.FX_KEYPRESS_DELETE
+                    : code.equals("SPACE") ? android.media.AudioManager.FX_KEYPRESS_SPACEBAR
+                    : code.equals("ENTER") ? android.media.AudioManager.FX_KEYPRESS_RETURN : android.media.AudioManager.FX_KEYPRESS_STANDARD;
+            audio.playSoundEffect(fx, 0.6f);
+        }
+    }
+
+    // ================= 多指连按 =================
+    // 快速输入时第二根手指常在第一根抬起前落下：此时先结算第一根手指的键，再开始新的按键，避免漏键。
+    private int activePointer = -1;
+
+    private void pressKey(float x, float y) {
+        downX = lastX = x; downY = lastY = y; dragging = false; altShown = false;
+        pressed = keyAt(x, y);
+        if (pressed != null) {
+            feedback(pressed.code);
+            if (pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
+            else if (pressed.alt != null) handler.postDelayed(longPress, 350);
+        }
+    }
+
+    private void releaseKey() {
+        handler.removeCallbacks(repeat);
+        handler.removeCallbacks(longPress);
+        Key k = pressed;
+        pressed = null;
+        if (k != null) {
+            if (altShown && k.alt != null) listener.onKey(k.alt);
+            else if (!k.code.equals("DEL")) listener.onKey(k.code);
+        }
+        altShown = false;
+    }
+
+    private boolean inKeyArea(float x, float y) {
+        if (y < barH || panel != PANEL_KEYS) return false;
+        String ln = layoutName();
+        if (ln.equals("t9") && t9Col.contains(x, y)) return false;
+        if (ln.equals("hand") && padRect.contains(x, y)) return false;
+        return true;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
-        float x = e.getX(), y = e.getY();
-        switch (e.getActionMasked()) {
+        int am = e.getActionMasked();
+        if (am == MotionEvent.ACTION_POINTER_DOWN) {
+            int pi = e.getActionIndex();
+            float nx = e.getX(pi), ny = e.getY(pi);
+            if (inKeyArea(nx, ny)) {
+                if (touchArea == 2) releaseKey();
+                touchArea = 2;
+                activePointer = e.getPointerId(pi);
+                pressKey(nx, ny);
+                invalidate();
+            }
+            return true;
+        }
+        if (am == MotionEvent.ACTION_POINTER_UP) {
+            if (e.getPointerId(e.getActionIndex()) == activePointer && touchArea == 2) {
+                releaseKey();
+                touchArea = 0;
+                activePointer = -1;
+                invalidate();
+            }
+            return true;
+        }
+        if (am == MotionEvent.ACTION_DOWN) activePointer = e.getPointerId(0);
+        int idx = activePointer < 0 ? -1 : e.findPointerIndex(activePointer);
+        if (am == MotionEvent.ACTION_UP && (idx < 0 || e.getPointerId(e.getActionIndex()) != activePointer)) {
+            // 抬起的是已结算过的手指
+            pressed = null; altShown = false; touchArea = 0; activePointer = -1;
+            invalidate();
+            return true;
+        }
+        if (idx < 0) idx = 0;
+        float x = e.getX(idx), y = e.getY(idx);
+        switch (am) {
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x; downY = lastY = y; dragging = false; altShown = false;
                 touchArea = y < barH ? 1 : (panel == PANEL_KEYS ? 2 : 3);
@@ -832,14 +930,10 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 1 && !showingCandidates()) {
                     pressedTool = toolAt(x, y);
                 } else if (touchArea == 2) {
-                    pressed = keyAt(x, y);
-                    if (pressed != null) {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                        if (pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
-                        else if (pressed.alt != null) handler.postDelayed(longPress, 350);
-                    }
+                    pressKey(x, y);
                 } else if (touchArea == 3 && panel == PANEL_SYM) {
                     pressed = symBottomAt(x, y);
+                    if (pressed != null) feedback(pressed.code);
                     if (pressed != null && pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
                     if (pressed == null) {
                         pressedSym = -1;
@@ -890,7 +984,7 @@ public final class KeyboardView extends View {
                     }
                 } else if (touchArea == 4) {
                     if (!dragging && pressedT9 >= 0 && pressedT9 < t9Rects.size()) {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        feedback(null);
                         if (t9Syl.isEmpty()) listener.onKey(T9_PUNCT[pressedT9]);
                         else listener.onKey("PY:" + t9Syl.get(pressedT9));
                     }
@@ -898,7 +992,7 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 3 && panel == PANEL_MODE && !dragging) {
                     if (modeBack.contains(x, y)) hidePanel();
                     else for (int i = 0; i < modeRects.size(); i++) if (modeRects.get(i).contains(x, y)) {
-                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        feedback(null);
                         listener.onTool("mode:" + MODES[i][0]);
                         break;
                     }
@@ -910,7 +1004,7 @@ public final class KeyboardView extends View {
                     } else {
                         int t = toolAt(x, y);
                         if (t >= 0 && t == pressedTool) {
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            feedback(null);
                             listener.onTool(TOOLS[t]);
                         }
                     }
@@ -928,16 +1022,14 @@ public final class KeyboardView extends View {
                     } else if (!dragging) {
                         for (int i = 0; i < symTabRects.size(); i++) if (symTabRects.get(i).contains(x, y)) { symTab = i; panelScroll = 0; }
                         if (pressedSym >= 0 && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
-                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            feedback(null);
                             listener.onKey(SYMS[symTab][pressedSym]);
                         }
                     }
                 } else if (touchArea == 2 && pressed != null) {
-                    Key k = pressed;
-                    pressed = null;
-                    if (altShown && k.alt != null) listener.onKey(k.alt);
-                    else if (!k.code.equals("DEL")) listener.onKey(k.code);
+                    releaseKey();
                 }
+                activePointer = -1;
                 pressed = null;
                 pressedTool = -1;
                 pressedSym = -1;

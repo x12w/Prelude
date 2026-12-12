@@ -34,7 +34,8 @@ import java.util.List;
 public final class SettingsActivity extends Activity {
     private PreludeUi ui;
     private SharedPreferences prefs;
-    private static final String[] TABS = {"常用", "输入", "记录", "隐私", "关于"};
+    private static final String[] TABS = {"设置", "输入法", "输入记录", "关于"};
+    private String subMode = null;   // 输入法页里打开的某个输入法
     private int tab = 0;
     private LinearLayout tabBar;
     private FrameLayout content;
@@ -48,7 +49,7 @@ public final class SettingsActivity extends Activity {
         getWindow().setStatusBarColor(ui.bg);
         getWindow().setNavigationBarColor(ui.bg);
         if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10 /* LIGHT_NAVIGATION_BAR, API 26 */);
-        if (b != null) tab = b.getInt("tab", 0);
+        if (b != null) { tab = b.getInt("tab", 0); subMode = b.getString("sub"); }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -71,7 +72,12 @@ public final class SettingsActivity extends Activity {
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); }
+    protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); out.putInt("tab", tab); out.putString("sub", subMode); }
+
+    @Override
+    public void onBackPressed() {
+        if (subMode != null) { subMode = null; showTab(1); } else super.onBackPressed();
+    }
 
     @Override
     protected void onResume() { super.onResume(); showTab(tab); }
@@ -79,7 +85,7 @@ public final class SettingsActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && tab == 0) showTab(0); // 输入法选择框关闭后刷新"开始使用"
+        if (hasFocus && tab == 0) showTab(0); // 输入法选择框关闭后刷新权限状态
     }
 
     private void showTab(int t) {
@@ -92,7 +98,7 @@ public final class SettingsActivity extends Activity {
             v.setGravity(Gravity.CENTER);
             v.setPadding(ui.px(18), ui.px(9), ui.px(18), ui.px(9));
             v.setBackground(ui.ripple(sel ? ui.round(ui.tonal, 100) : ui.round(Color.TRANSPARENT, 100)));
-            v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { if (idx != tab) showTab(idx); } });
+            v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { if (idx != tab || subMode != null) { subMode = null; showTab(idx); } } });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = ui.px(6);
             tabBar.addView(v, lp);
@@ -102,10 +108,9 @@ public final class SettingsActivity extends Activity {
         page.setOrientation(LinearLayout.VERTICAL);
         page.setPadding(ui.px(16), ui.px(4), ui.px(16), ui.px(32));
         switch (t) {
-            case 0: buildHome(page); break;
-            case 1: buildInput(page); break;
+            case 0: buildSettings(page); break;
+            case 1: if (subMode == null) buildMethods(page); else buildMethod(page, subMode); break;
             case 2: buildRecords(page); break;
-            case 3: buildPrivacy(page); break;
             default: buildAbout(page); break;
         }
         ScrollView sv = new ScrollView(this);
@@ -115,87 +120,173 @@ public final class SettingsActivity extends Activity {
 
     // ================= 页面 =================
 
-    private void buildHome(LinearLayout page) {
+    /** 设置：权限 + 全局功能（预测、隐私、按键反馈、数据） */
+    private void buildSettings(LinearLayout page) {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         boolean enabled = false;
         for (InputMethodInfo i : imm.getEnabledInputMethodList()) if (i.getPackageName().equals(getPackageName())) enabled = true;
         String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         boolean current = cur != null && cur.startsWith(getPackageName() + "/");
-        if (!enabled || !current) {
-            page.addView(header("开始使用"));
-            LinearLayout c = card();
-            pill(row(c, "启用输入法", null, new View.OnClickListener() {
-                public void onClick(View v) { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
-            }), enabled ? "已完成" : "去设置", !enabled);
-            divider(c);
-            pill(row(c, "切换为当前输入法", null, new View.OnClickListener() {
-                public void onClick(View v) { ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showInputMethodPicker(); }
-            }), current ? "已完成" : "去切换", !current);
-            page.addView(c);
-        }
-        page.addView(header("试一试"));
-        LinearLayout tryCard = card();
+        page.addView(header("权限"));
+        LinearLayout c = card();
+        pill(row(c, "启用输入法", null, new View.OnClickListener() {
+            public void onClick(View v) { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
+        }), enabled ? "已启用" : "去设置", !enabled);
+        divider(c);
+        pill(row(c, "设为当前输入法", null, new View.OnClickListener() {
+            public void onClick(View v) { ((InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE)).showInputMethodPicker(); }
+        }), current ? "已是当前" : "去切换", !current);
+        divider(c);
         EditText edit = new EditText(this);
-        edit.setHint("试试输入 nihao");
+        edit.setHint("在这里试一试");
         edit.setHintTextColor(ui.dim);
         edit.setTextColor(ui.text);
-        edit.setTextSize(17);
+        edit.setTextSize(16);
         edit.setBackground(null);
         edit.setPadding(ui.px(16), ui.px(14), ui.px(16), ui.px(14));
-        tryCard.addView(edit);
-        page.addView(tryCard);
-        page.addView(header("当前"));
-        LinearLayout c = card();
-        row(c, "输入方式", null, new View.OnClickListener() { public void onClick(View v) { showTab(1); } }).setText(modeName());
-        page.addView(c);
-    }
-
-    private void buildInput(LinearLayout page) {
-        page.addView(header("键盘"));
-        LinearLayout c = card();
-        final TextView modeV = row(c, "输入方式", null, null);
-        modeV.setText(modeName());
-        ((View) modeV.getParent()).setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                String cur = prefs.getString("mode", "qwerty");
-                String[] names = new String[KeyboardView.MODES.length];
-                int sel = 0;
-                for (int i = 0; i < names.length; i++) { names[i] = KeyboardView.MODES[i][1]; if (KeyboardView.MODES[i][0].equals(cur)) sel = i; }
-                ui.choice("输入方式", names, sel, new PreludeUi.OnPick() {
-                    public void pick(int i) { prefs.edit().putString("mode", KeyboardView.MODES[i][0]).apply(); modeV.setText(modeName()); }
-                }).show();
-            }
-        });
-        ((View) modeV.getParent()).setBackground(ui.ripple(null));
-        divider(c);
-        final String[] delays = {"0.5 秒", "0.8 秒", "1.2 秒", "1.6 秒"};
-        final int[] ms = {500, 800, 1200, 1600};
-        final TextView hwV = row(c, "手写自动上屏", "停笔后等待多久把首选上屏", null);
-        hwV.setText(delayName(delays, ms));
-        ((View) hwV.getParent()).setBackground(ui.ripple(null));
-        ((View) hwV.getParent()).setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                int cur = prefs.getInt("hw_delay", 800), sel = 1;
-                for (int i = 0; i < ms.length; i++) if (ms[i] == cur) sel = i;
-                ui.choice("手写自动上屏", delays, sel, new PreludeUi.OnPick() {
-                    public void pick(int i) { prefs.edit().putInt("hw_delay", ms[i]).apply(); hwV.setText(delays[i]); }
-                }).show();
-            }
-        });
+        c.addView(edit);
         page.addView(c);
 
         page.addView(header("预测"));
         LinearLayout p = card();
         switchRow(p, "智能预测", "结合上下文重新排序候选词，手写也会参考上文；略增耗电", "neural", true);
         divider(p);
-        switchRow(p, "自动纠错", "拼音按错相邻键时给出更正；英文按空格时自动改正明显的拼写错误", "correction", true);
+        switchRow(p, "自动纠错", "按错、漏打、多打时仍给出想要的候选", "correction", true);
         page.addView(p);
+
+        page.addView(header("按键反馈"));
+        LinearLayout f = card();
+        final String[] vibs = {"关闭", "轻", "中", "强"};
+        final TextView vibV = row(f, "振动", null, null);
+        vibV.setText(vibs[prefs.getInt("vib", 2)]);
+        ((View) vibV.getParent()).setBackground(ui.ripple(null));
+        ((View) vibV.getParent()).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice("振动", vibs, prefs.getInt("vib", 2), new PreludeUi.OnPick() {
+                    public void pick(int i) { prefs.edit().putInt("vib", i).apply(); vibV.setText(vibs[i]); }
+                }).show();
+            }
+        });
+        divider(f);
+        switchRow(f, "按键音", null, "key_sound", false);
+        page.addView(f);
+
+        page.addView(header("隐私"));
+        LinearLayout d = card();
+        switchRow(d, "隐私模式", "开启后不学习输入习惯、不记录剪贴板。密码框会自动开启", "privacy", false);
+        divider(d);
+        switchRow(d, "记录剪贴板", "最近 30 条，只保存在本机", "clip_record", true);
+        divider(d);
+        final TextView learned = row(d, "清空学习数据", "学习数据只保存在本机", null);
+        learned.setText(userModel().wordCount() + enModel().userWords().size() + " 个词");
+        ((View) learned.getParent()).setBackground(ui.ripple(null));
+        ((View) learned.getParent()).setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.dialog("清空学习数据？", "输入法会忘记你常用的中英文词、自造词和输入历史，剪贴板记录也会清除。", null,
+                        new PreludeUi.Btn("取消", 0, null),
+                        new PreludeUi.Btn("清空", 1, new Runnable() {
+                            public void run() {
+                                userModel().clear();
+                                enModel().clearUser();
+                                ShurufaIME.userFile(SettingsActivity.this).delete();
+                                ShurufaIME.enUserFile(SettingsActivity.this).delete();
+                                new File(getFilesDir(), "clips.txt").delete();
+                                showTab(0);
+                            }
+                        })).show();
+            }
+        });
+        page.addView(d);
+    }
+
+    /** 输入法列表：每种输入方式一个条目，点进去是它自己的设置 */
+    static final String[][] METHODS = {
+            {"qwerty", "全键拼音", "26 键"}, {"t9", "九键拼音", "3×4 数字键"}, {"wubi", "五笔", "86 版"},
+            {"hand", "手写", "单字识别"}, {"en", "英文", "中英切换键进入"}};
+
+    private void buildMethods(LinearLayout page) {
+        page.addView(header("输入法"));
+        LinearLayout c = card();
+        String cur = prefs.getString("mode", "qwerty");
+        for (int i = 0; i < METHODS.length; i++) {
+            if (i > 0) divider(c);
+            final String id = METHODS[i][0];
+            TextView v = row(c, METHODS[i][1], METHODS[i][2], new View.OnClickListener() {
+                public void onClick(View x) { subMode = id; showTab(1); }
+            });
+            if (id.equals(cur)) pill(v, "当前", true); else v.setText("›");
+        }
+        page.addView(c);
     }
 
     private String delayName(String[] names, int[] ms) {
         int cur = prefs.getInt("hw_delay", 800);
         for (int i = 0; i < ms.length; i++) if (ms[i] == cur) return names[i];
         return names[1];
+    }
+
+    private void buildMethod(LinearLayout page, final String id) {
+        String name = id;
+        for (String[] m : METHODS) if (m[0].equals(id)) name = m[1];
+        TextView back = ui.label("‹  " + name, 20, ui.text, true);
+        back.setPadding(ui.px(8), ui.px(14), 0, ui.px(6));
+        back.setBackground(ui.ripple(null));
+        back.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { subMode = null; showTab(1); } });
+        page.addView(back);
+        if (!id.equals("en")) {
+            page.addView(header("使用"));
+            LinearLayout c = card();
+            final boolean isCur = prefs.getString("mode", "qwerty").equals(id);
+            TextView v = row(c, "设为中文输入方式", null, isCur ? null : new View.OnClickListener() {
+                public void onClick(View x) { prefs.edit().putString("mode", id).apply(); showTab(1); }
+            });
+            pill(v, isCur ? "当前" : "使用", !isCur);
+            page.addView(c);
+        }
+        LinearLayout o = card();
+        switch (id) {
+            case "qwerty":
+                switchRow(o, "触摸纠错", "按键落在两个键之间时，按拼音规律判断更可能按的键", "touch_prior", true);
+                divider(o);
+                row(o, "分隔符", "长按或上划左下角\u201c重输\u201d插入，平时会自动分词", null);
+                break;
+            case "t9":
+                row(o, "选定拼音", "左侧拼音栏点一下，把对应的数字定为这个拼音", null);
+                divider(o);
+                row(o, "分隔", "数字 1 键插入分隔符", null);
+                break;
+            case "wubi":
+                switchRow(o, "四码唯一自动上屏", null, "wubi_auto4", true);
+                divider(o);
+                switchRow(o, "显示编码提示", "候选后面显示还要打的编码", "wubi_hint", true);
+                break;
+            case "hand": {
+                final String[] delays = {"0.5 秒", "0.8 秒", "1.2 秒", "1.6 秒"};
+                final int[] ms = {500, 800, 1200, 1600};
+                final TextView hwV = row(o, "判定延时", "停笔后等待多久把首选上屏", null);
+                hwV.setText(delayName(delays, ms));
+                ((View) hwV.getParent()).setBackground(ui.ripple(null));
+                ((View) hwV.getParent()).setOnClickListener(new View.OnClickListener() {
+                    public void onClick(View v) {
+                        int cur = prefs.getInt("hw_delay", 800), sel = 1;
+                        for (int i = 0; i < ms.length; i++) if (ms[i] == cur) sel = i;
+                        ui.choice("判定延时", delays, sel, new PreludeUi.OnPick() {
+                            public void pick(int i) { prefs.edit().putInt("hw_delay", ms[i]).apply(); hwV.setText(delays[i]); }
+                        }).show();
+                    }
+                });
+                break;
+            }
+            case "en":
+                switchRow(o, "空格自动改正", "只改明显的拼写错误，你用过的词不改", "en_autocorrect", true);
+                divider(o);
+                switchRow(o, "句首自动大写", null, "en_autocap", true);
+                divider(o);
+                switchRow(o, "下一词联想", null, "en_predict", true);
+                break;
+        }
+        page.addView(header("选项"));
+        page.addView(o);
     }
 
     // —— 记录 ——
@@ -370,41 +461,10 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private void buildPrivacy(LinearLayout page) {
-        page.addView(header("隐私"));
-        LinearLayout c = card();
-        switchRow(c, "隐私模式", "开启后不学习输入习惯、不记录剪贴板。密码框会自动开启", "privacy", false);
-        divider(c);
-        switchRow(c, "记录剪贴板", "最近 30 条，只保存在本机", "clip_record", true);
-        page.addView(c);
-        page.addView(header("数据"));
-        LinearLayout d = card();
-        final TextView learned = row(d, "清空学习数据", "学习数据只保存在本机", null);
-        learned.setText(userModel().wordCount() + enModel().userWords().size() + " 个词");
-        ((View) learned.getParent()).setBackground(ui.ripple(null));
-        ((View) learned.getParent()).setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) {
-                ui.dialog("清空学习数据？", "输入法会忘记你常用的中英文词、自造词和输入历史，剪贴板记录也会清除。", null,
-                        new PreludeUi.Btn("取消", 0, null),
-                        new PreludeUi.Btn("清空", 1, new Runnable() {
-                            public void run() {
-                                userModel().clear();
-                                enModel().clearUser();
-                                ShurufaIME.userFile(SettingsActivity.this).delete();
-                                ShurufaIME.enUserFile(SettingsActivity.this).delete();
-                                new File(getFilesDir(), "clips.txt").delete();
-                                showTab(3);
-                            }
-                        })).show();
-            }
-        });
-        page.addView(d);
-    }
-
     private void buildAbout(LinearLayout page) {
         page.addView(header("关于"));
         LinearLayout c = card();
-        row(c, "版本", null, null).setText("0.1.5 测试版");
+        row(c, "版本", null, null).setText("0.1.6 测试版");
         divider(c);
         row(c, "开源组件与数据", null, new View.OnClickListener() {
             public void onClick(View v) {
