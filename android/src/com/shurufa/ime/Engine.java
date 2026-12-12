@@ -22,6 +22,8 @@ public final class Engine {
     double abbrevPenalty = 4, tailPenalty = 1, partialPenalty = 0.5, lmK = 100;
     int beam = 6, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
     public boolean privacy = false;
+    /** 九键模式：输入为数字串（2-9），1 或 ' 为分隔，字母段为已选定的拼音 */
+    public boolean t9 = false;
 
     public static final class Candidate {
         public final String text;
@@ -104,6 +106,7 @@ public final class Engine {
             maxSylLen = Math.max(maxSylLen, s.length());
         }
         buildSylPrefixFreq();
+        buildT9();
         r = new BufferedReader(new InputStreamReader(bigramIn, "UTF-8"), 1 << 16);
         while ((line = r.readLine()) != null) {
             String[] p = line.split("\t");
@@ -160,6 +163,18 @@ public final class Engine {
                 int[] na = arr == null ? new int[1] : java.util.Arrays.copyOf(arr, arr.length + 1);
                 na[na.length - 1] = id;
                 byInit.put(k, na);
+                if (!byInitT9.isEmpty()) {
+                    String ck = codeKey(s);
+                    int[] ca = byCodeT9.get(ck);
+                    int[] cn = ca == null ? new int[1] : java.util.Arrays.copyOf(ca, ca.length + 1);
+                    cn[cn.length - 1] = id;
+                    byCodeT9.put(ck, cn);
+                    String tk = toT9(k);
+                    int[] ta = byInitT9.get(tk);
+                    int[] tn = ta == null ? new int[1] : java.util.Arrays.copyOf(ta, ta.length + 1);
+                    tn[tn.length - 1] = id;
+                    byInitT9.put(tk, tn);
+                }
             }
         }
         Long wf = wordFreq.get(word);
@@ -215,7 +230,9 @@ public final class Engine {
 
     private static final class Seg {
         final int end; final String text; final boolean full;
-        Seg(int e, String t, boolean f) { end = e; text = t; full = f; }
+        final boolean digits;
+        Seg(int e, String t, boolean f) { this(e, t, f, false); }
+        Seg(int e, String t, boolean f, boolean d) { end = e; text = t; full = f; digits = d; }
     }
 
     private static final class Edge {
@@ -229,10 +246,19 @@ public final class Engine {
         for (int i = 0; i <= n; i++) lat[i] = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             if (in.charAt(i) == '\'') { lat[i].add(new Seg(i + 1, "", false)); continue; }
+            boolean dg = isDigit(in.charAt(i));
             for (int j = i + 1; j <= Math.min(n, i + maxSylLen); j++) {
                 String piece = in.substring(i, j);
-                if (piece.indexOf('\'') >= 0) break;
-                boolean atEnd = j == n || in.charAt(j) == '\'';
+                char lastc = piece.charAt(piece.length() - 1);
+                if (lastc == '\'' || isDigit(lastc) != dg) break;
+                boolean atEnd = j == n || in.charAt(j) == '\'' || isDigit(in.charAt(j)) != dg;
+                if (dg) {
+                    if (t9Codes.contains(piece)) lat[i].add(new Seg(j, piece, true, true));
+                    // 九键只在末尾允许未打完的音节（中间的简拼会让切分组合爆炸）
+                    if (j == n && t9Prefixes.contains(piece) && !t9Codes.contains(piece))
+                        lat[i].add(new Seg(j, piece, false, true));
+                    continue;
+                }
                 if (sylId.containsKey(piece)) lat[i].add(new Seg(j, piece, true));
                 else if (INITIALS.contains(piece) || (atEnd && prefixes.contains(piece))) lat[i].add(new Seg(j, piece, false));
             }
@@ -241,7 +267,7 @@ public final class Engine {
     }
 
     private boolean segMatches(Seg s, short sid) {
-        String name = sylNames.get(sid);
+        String name = s.digits ? sylDigits.get(sid) : sylNames.get(sid);
         return s.full ? name.equals(s.text) : name.startsWith(s.text);
     }
 
@@ -256,11 +282,21 @@ public final class Engine {
             StringBuilder key = new StringBuilder();
             int nAbbrev = 0;
             for (Seg s : segs) {
-                key.append(s.text.charAt(0));
+                key.append(t9 ? t9Digit(s.text.charAt(0)) : s.text.charAt(0));
                 if (!s.full && s.end != n) nAbbrev++;
             }
             boolean tail = seg.end == n && !seg.full;
-            int[] ids = byInit.get(key.toString());
+            int[] ids;
+            if (t9) {
+                boolean allFull = true;
+                StringBuilder ck = new StringBuilder();
+                for (Seg s : segs) {
+                    if (!s.full) { allFull = false; break; }
+                    if (ck.length() > 0) ck.append('\'');
+                    ck.append(s.digits ? s.text : toT9(s.text));
+                }
+                ids = allFull ? byCodeT9.get(ck.toString()) : byInitT9.get(key.toString());
+            } else ids = byInit.get(key.toString());
             if (ids != null) {
                 for (int id : ids) {
                     short[] sy = syls.get(id);
@@ -336,10 +372,10 @@ public final class Engine {
 
     /** 主查询：原输入 + 纠错变体，合并后神经重排 */
     public List<Candidate> query(String raw) {
-        String in = normalize(raw);
+        String in = norm(raw);
         ArrayList<Candidate> result = queryCore(in);
         if (in.isEmpty()) return result;
-        if (correction) {
+        if (correction && !t9) {
             HashMap<String, Candidate> best = new HashMap<>();
             for (Candidate c : result) best.put(c.text, c);
             for (String[] v : correctionVariants(in)) {
@@ -551,9 +587,11 @@ public final class Engine {
     // ================= 下一个键的概率（供键盘做触摸纠错） =================
 
     private final HashMap<String, Double> sylPrefixFreq = new HashMap<>();
+    private double[] sylFreq = new double[0];
 
     private void buildSylPrefixFreq() {
         double[] sf = new double[sylNames.size()];
+        sylFreq = sf;
         for (int id = 0; id < words.size(); id++) {
             short[] sy = syls.get(id);
             if (sy.length == 1) sf[sy[0]] += freq[id];
@@ -594,6 +632,126 @@ public final class Engine {
         return out;
     }
 
+    // ================= 九键 =================
+
+    private static final String T9_KEYS = "22233344455566677778889999"; // a..z
+    private static final HashSet<String> T9_INIT = new HashSet<>();
+    static { for (String s : "2 3 4 5 6 7 8 9 94 24 74".split(" ")) T9_INIT.add(s); }
+    private final ArrayList<String> sylDigits = new ArrayList<>();
+    private final HashSet<String> t9Codes = new HashSet<>();
+    private final HashSet<String> t9Prefixes = new HashSet<>();
+    private final HashMap<String, int[]> byInitT9 = new HashMap<>();
+    private final HashMap<String, ArrayList<String>> t9SylByCode = new HashMap<>();
+    private final HashMap<String, int[]> byCodeT9 = new HashMap<>();
+
+    private String codeKey(short[] sy) {
+        StringBuilder b = new StringBuilder();
+        for (short x : sy) { if (b.length() > 0) b.append('\''); b.append(sylDigits.get(x)); }
+        return b.toString();
+    }
+
+    static boolean isDigit(char c) { return c >= '0' && c <= '9'; }
+    static char t9Digit(char c) { return c >= 'a' && c <= 'z' ? T9_KEYS.charAt(c - 'a') : c; }
+    public static String toT9(String s) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) b.append(t9Digit(s.charAt(i)));
+        return b.toString();
+    }
+
+    private void buildT9() {
+        sylDigits.clear();
+        for (String sy : sylNames) {
+            String d = toT9(sy);
+            sylDigits.add(d);
+            t9Codes.add(d);
+            for (int k = 1; k < d.length(); k++) t9Prefixes.add(d.substring(0, k));
+            ArrayList<String> l = t9SylByCode.get(d);
+            if (l == null) { l = new ArrayList<>(); t9SylByCode.put(d, l); }
+            l.add(sy);
+        }
+        // 同码音节按单字频率排序
+        for (ArrayList<String> l : t9SylByCode.values()) {
+            Collections.sort(l, new Comparator<String>() {
+                public int compare(String a, String b) {
+                    return Double.compare(sylFreq[sylId.get(b)], sylFreq[sylId.get(a)]);
+                }
+            });
+        }
+        HashMap<String, ArrayList<Integer>> ctmp = new HashMap<>();
+        for (int id = 0; id < words.size(); id++) {
+            String k = codeKey(syls.get(id));
+            ArrayList<Integer> l = ctmp.get(k);
+            if (l == null) { l = new ArrayList<>(); ctmp.put(k, l); }
+            l.add(id);
+        }
+        for (java.util.Map.Entry<String, ArrayList<Integer>> e : ctmp.entrySet()) {
+            int[] a = new int[e.getValue().size()];
+            for (int i = 0; i < a.length; i++) a[i] = e.getValue().get(i);
+            byCodeT9.put(e.getKey(), a);
+        }
+        HashMap<String, ArrayList<Integer>> tmp = new HashMap<>();
+        for (java.util.Map.Entry<String, int[]> e : byInit.entrySet()) {
+            String k = toT9(e.getKey());
+            ArrayList<Integer> l = tmp.get(k);
+            if (l == null) { l = new ArrayList<>(); tmp.put(k, l); }
+            for (int id : e.getValue()) l.add(id);
+        }
+        for (java.util.Map.Entry<String, ArrayList<Integer>> e : tmp.entrySet()) {
+            int[] a = new int[e.getValue().size()];
+            for (int i = 0; i < a.length; i++) a[i] = e.getValue().get(i);
+            byInitT9.put(e.getKey(), a);
+        }
+    }
+
+    private String norm(String raw) {
+        if (!t9) return normalize(raw);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if ((c >= 'a' && c <= 'z') || (c >= '2' && c <= '9')) b.append(c);
+            else if (c == '1' || c == '\'') b.append('\'');
+            else if (c >= 'A' && c <= 'Z') b.append(Character.toLowerCase(c));
+        }
+        return b.toString();
+    }
+
+    /** 候选对应的拼音（九键时显示在输入行） */
+    public String pinyinOf(Candidate c) {
+        StringBuilder b = new StringBuilder();
+        for (int id : c.entries) for (short sy : syls.get(id)) { if (b.length() > 0) b.append('\''); b.append(sylNames.get(sy)); }
+        return b.toString();
+    }
+
+    /**
+     * 九键左侧拼音栏：对输入中第一段未选定的数字串，列出可能的首音节（长的在前），
+     * 返回 [起始位置, 数字长度, 音节...] 由调用方替换。没有数字段时返回空。
+     */
+    public List<String> t9Syllables(String raw, int[] spanOut) {
+        String in = norm(raw);
+        ArrayList<String> out = new ArrayList<>();
+        int st = 0;
+        while (st < in.length() && !isDigit(in.charAt(st))) st++;
+        if (st >= in.length()) return out;
+        int en = st;
+        while (en < in.length() && isDigit(in.charAt(en))) en++;
+        String d = in.substring(st, en);
+        spanOut[0] = st;
+        HashSet<String> seen = new HashSet<>();
+        for (int len = Math.min(d.length(), 6); len >= 1; len--) {
+            ArrayList<String> l = t9SylByCode.get(d.substring(0, len));
+            if (l == null) continue;
+            for (String sy : l) if (seen.add(sy)) out.add(sy);
+        }
+        // 首字母
+        String letters = "abcdefghijklmnopqrstuvwxyz";
+        for (int i = 0; i < 26; i++) {
+            char c = letters.charAt(i);
+            if (c == 'i' || c == 'u' || c == 'v') continue; // 不能作声母
+            if (T9_KEYS.charAt(i) == d.charAt(0) && seen.add(String.valueOf(c))) out.add(String.valueOf(c));
+        }
+        return out;
+    }
+
     private void rerank(List<Candidate> cands) {
         if (neural == null || alpha <= 0 || cands.isEmpty()) return;
         String full = fullContext();
@@ -613,7 +771,7 @@ public final class Engine {
     // ================= 上屏 =================
 
     public SelectResult select(String raw, Candidate c) {
-        String in = normalize(raw);
+        String in = norm(raw);
         for (int id : c.entries) pending.add(id);
         pendingSelections++;
         String remaining = in.substring(Math.min(c.consumed, in.length()));

@@ -30,6 +30,8 @@ public final class KeyboardView extends View {
         void onCandidate(int index);
         void onTool(String tool);
         void onClip(int index);
+        /** 手写：一笔写完后回调，坐标相对书写板左上角，side 为书写板高度 */
+        void onStrokes(List<float[]> strokes, float side);
         /** 下一个字母的概率（26 维），没有时返回 null */
         float[] keyPrior();
     }
@@ -90,10 +92,19 @@ public final class KeyboardView extends View {
     private static final class Key {
         final String label, code, alt; final float weight; final boolean func;
         final RectF rect = new RectF();
+        String sub;                 // 副标签：五笔字根 / 九键数字
+        float gx, gy, gw, gh;       // 网格布局（九键、手写）；gw=0 表示按行权重排布
         Key(String l, String c, String alt, float w, boolean f) { label = l; code = c; this.alt = alt; weight = w; func = f; }
+        Key at(float x, float y, float w, float h) { gx = x; gy = y; gw = w; gh = h; return this; }
     }
 
-    private static final String[] TOOLS = {"clipboard", "symbols", "privacy", "settings", "hide"};
+    private static final String[] TOOLS = {"mode", "clipboard", "symbols", "privacy", "settings", "hide"};
+    /** 输入方式：id、名称、卡片上的字 */
+    static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}};
+    // 五笔 86 键名字根（a..z，z 为学习键）
+    private static final String[] WUBI_ROOT = "工 子 又 大 月 土 王 目 水 日 口 田 山 已 火 之 金 白 木 禾 立 女 人 纟 言 ？".split(" ");
+    private static final String[] T9_LETTERS = {"", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
+    private static final String[] T9_PUNCT = "， 。 ？ ！ … ： ； 、 ～ @".split(" ");
     private static final String[] SYM_TABS = {"常用", "中文", "英文", "数学", "序号", "箭头"};
     private static final String[][] SYMS = {
             "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 《 》 … — ～ · @ # % & * + - = / \\ ¥".split(" "),
@@ -120,12 +131,27 @@ public final class KeyboardView extends View {
 
     private String composing = "";
     private List<String> candidates = new ArrayList<>();
+    private List<String> hints = new ArrayList<>();
+    private String mode = "qwerty";
+    // 九键左侧拼音栏
+    private List<String> t9Syl = new ArrayList<>();
+    private final RectF t9Col = new RectF();
+    private final ArrayList<RectF> t9Rects = new ArrayList<>();
+    private float t9Scroll = 0, t9ContentH = 0;
+    private int pressedT9 = -1;
+    // 手写板
+    private final RectF padRect = new RectF();
+    private final ArrayList<float[]> ink = new ArrayList<>();
+    private final ArrayList<Float> curStroke = new ArrayList<>();
+    private long lastStrokeEnd = 0;
+    private final ArrayList<RectF> modeRects = new ArrayList<>();
+    private final RectF modeBack = new RectF();
     private final ArrayList<RectF> candRects = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS.length];
     private float candScroll = 0, candContentWidth = 0;
     private boolean chinese = true, shift = false, privacyOn = false;
 
-    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2;
+    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3;
     private int panel = PANEL_KEYS;
     private List<String> clips = new ArrayList<>();
     private final ArrayList<RectF> clipRects = new ArrayList<>();
@@ -140,7 +166,7 @@ public final class KeyboardView extends View {
     private int pressedTool = -1, pressedSym = -1;
     private boolean altShown = false, altCommitted = false;
     private float downX, downY, lastX, lastY;
-    private int touchArea = 0; // 1 顶栏 2 按键 3 面板
+    private int touchArea = 0; // 1 顶栏 2 按键 3 面板 4 九键拼音栏 5 手写板
     private boolean dragging = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable repeat = new Runnable() {
@@ -177,21 +203,10 @@ public final class KeyboardView extends View {
         buildRows();
     }
 
-    private void buildRows() {
-        rows.clear();
-        String[] r = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-        for (int i = 0; i < 3; i++) {
-            ArrayList<Key> row = new ArrayList<>();
-            if (i == 2) row.add(new Key(chinese ? "分词" : (shift ? "⇧" : "⇪"), chinese ? "SEP" : "SHIFT", null, 1.5f, true));
-            for (int k = 0; k < r[i].length(); k++) {
-                String s = String.valueOf(r[i].charAt(k));
-                String label = (!chinese && shift) ? s.toUpperCase() : s;
-                String alt = i == 0 ? String.valueOf(ROW1_ALT.charAt(k)) : i == 1 ? (chinese ? ROW2_ALT_CN : ROW2_ALT_EN)[k] : (chinese ? ROW3_ALT_CN : ROW3_ALT_EN)[k];
-                row.add(new Key(label, label, alt, 1f, false));
-            }
-            if (i == 2) row.add(new Key("⌫", "DEL", null, 1.5f, true));
-            rows.add(row);
-        }
+    /** 实际使用的布局：英文时总是全键 */
+    private String layoutName() { return chinese ? mode : "qwerty"; }
+
+    private ArrayList<Key> bottomRow() {
         ArrayList<Key> last = new ArrayList<>();
         last.add(new Key(chinese ? "中" : "En", "LANG", null, 1.3f, true));
         last.add(new Key("符", "SYM", null, 1.2f, true));
@@ -199,18 +214,116 @@ public final class KeyboardView extends View {
         last.add(new Key(chinese ? "空格" : "space", "SPACE", null, 4f, false));
         last.add(new Key(chinese ? "。" : ".", chinese ? "。" : ".", null, 1f, false));
         last.add(new Key("⏎", "ENTER", null, 1.5f, true));
-        rows.add(last);
+        return last;
+    }
+
+    private void buildRows() {
+        rows.clear();
+        String ln = layoutName();
+        if (ln.equals("t9")) { buildT9(); layout(getWidth()); return; }
+        if (ln.equals("hand")) { buildHand(); layout(getWidth()); return; }
+        boolean wubi = ln.equals("wubi");
+        String[] r = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        for (int i = 0; i < 3; i++) {
+            ArrayList<Key> row = new ArrayList<>();
+            if (i == 2) {
+                if (wubi) row.add(new Key("重输", "CLEAR", null, 1.5f, true));
+                else row.add(new Key(chinese ? "分词" : (shift ? "⇧" : "⇪"), chinese ? "SEP" : "SHIFT", null, 1.5f, true));
+            }
+            for (int k = 0; k < r[i].length(); k++) {
+                String s = String.valueOf(r[i].charAt(k));
+                String label = (!chinese && shift) ? s.toUpperCase() : s;
+                String alt = i == 0 ? String.valueOf(ROW1_ALT.charAt(k)) : i == 1 ? (chinese ? ROW2_ALT_CN : ROW2_ALT_EN)[k] : (chinese ? ROW3_ALT_CN : ROW3_ALT_EN)[k];
+                Key key = new Key(label, label, alt, 1f, false);
+                if (wubi) key.sub = WUBI_ROOT[r[i].charAt(k) - 'a'];
+                row.add(key);
+            }
+            if (i == 2) row.add(new Key("⌫", "DEL", null, 1.5f, true));
+            rows.add(row);
+        }
+        rows.add(bottomRow());
         layout(getWidth());
     }
+
+    /** 九键：左侧拼音栏 1.2，中间 3 列数字键，右侧 1.2 功能列；共 5.4 个单位宽 */
+    private void buildT9() {
+        ArrayList<Key> all = new ArrayList<>();
+        all.add(new Key("分词", "T1", null, 1, true).at(1.2f, 0, 1, 1));
+        for (int d = 2; d <= 9; d++) {
+            int idx = d - 1;
+            Key k = new Key(T9_LETTERS[d], "T" + d, null, 1, false).at(1.2f + idx % 3, idx / 3, 1, 1);
+            k.sub = String.valueOf(d);
+            all.add(k);
+        }
+        all.add(new Key("⌫", "DEL", null, 1, true).at(4.2f, 0, 1.2f, 1));
+        all.add(new Key("重输", "CLEAR", null, 1, true).at(4.2f, 1, 1.2f, 1));
+        all.add(new Key("⏎", "ENTER", null, 1, true).at(4.2f, 2, 1.2f, 2));
+        all.add(new Key("符", "SYM", null, 1, true).at(0, 3, 1.2f, 1));
+        all.add(new Key("中", "LANG", null, 1, true).at(1.2f, 3, 1, 1));
+        all.add(new Key("空格", "SPACE", null, 1, false).at(2.2f, 3, 2, 1));
+        rows.add(all);
+    }
+
+    /** 手写：左侧书写板，右侧删除 / 重写，底行与全键一致 */
+    private void buildHand() {
+        ArrayList<Key> all = new ArrayList<>();
+        all.add(new Key("⌫", "DEL", null, 1, true).at(8.4f, 0, 1.6f, 1.5f));
+        all.add(new Key("重写", "CLEAR", null, 1, true).at(8.4f, 1.5f, 1.6f, 1.5f));
+        float x = 0;
+        for (Key k : bottomRow()) { all.add(k.at(x, 3, k.weight, 1)); x += k.weight; }
+        rows.add(all);
+    }
+
+    public void setMode(String m) {
+        if (m == null) m = "qwerty";
+        if (m.equals(mode)) return;
+        mode = m;
+        clearInk();
+        t9Syl = new ArrayList<>();
+        buildRows();
+        invalidate();
+    }
+
+    public String getMode() { return mode; }
+
+    public void setT9Syllables(List<String> s) { t9Syl = s == null ? new ArrayList<String>() : s; t9Scroll = 0; invalidate(); }
+
+    private ArrayList<float[]> relStrokes() {
+        ArrayList<float[]> rel = new ArrayList<>();
+        for (float[] st : ink) {
+            float[] r = new float[st.length];
+            for (int i = 0; i + 1 < st.length; i += 2) { r[i] = st[i] - padRect.left; r[i + 1] = st[i + 1] - padRect.top; }
+            rel.add(r);
+        }
+        return rel;
+    }
+
+    /** 删除最后一笔并重新识别；没有笔迹时返回 false */
+    public boolean undoStroke() {
+        if (ink.isEmpty()) return false;
+        ink.remove(ink.size() - 1);
+        lastStrokeEnd = System.currentTimeMillis();
+        listener.onStrokes(relStrokes(), padRect.height());
+        invalidate();
+        return true;
+    }
+
+    public void clearInk() { ink.clear(); curStroke.clear(); lastStrokeEnd = 0; invalidate(); }
+
+    public void showModes() { panel = PANEL_MODE; invalidate(); }
+    public boolean isModes() { return panel == PANEL_MODE; }
 
     public void setChinese(boolean c) { chinese = c; shift = false; buildRows(); invalidate(); }
     public void toggleShift() { shift = !shift; buildRows(); invalidate(); }
     public boolean isShift() { return shift; }
     public void setPrivacy(boolean on) { privacyOn = on; invalidate(); }
 
-    public void setState(String composing, List<String> cands) {
+    public void setState(String composing, List<String> cands) { setState(composing, cands, null); }
+
+    public void setState(String composing, List<String> cands, List<String> hints) {
         this.composing = composing == null ? "" : composing;
         this.candidates = cands == null ? new ArrayList<String>() : cands;
+        this.hints = hints == null ? new ArrayList<String>() : hints;
         candScroll = 0;
         invalidate();
     }
@@ -235,6 +348,14 @@ public final class KeyboardView extends View {
         if (w == 0) return;
         float unit = (w - pad * 2) / 10f;
         float y = barH + pad;
+        String ln = layoutName();
+        if (ln.equals("t9") || ln.equals("hand")) {
+            float gu = (w - pad * 2) / (ln.equals("t9") ? 5.4f : 10f);
+            for (List<Key> row : rows) for (Key k : row)
+                k.rect.set(pad + k.gx * gu + pad, y + k.gy * rowH + pad, pad + (k.gx + k.gw) * gu - pad, y + (k.gy + k.gh) * rowH - pad);
+            t9Col.set(pad + pad, y + pad, pad + 1.2f * gu - pad, y + 3 * rowH - pad);
+            padRect.set(pad + pad, y + pad, pad + 8.4f * gu - pad, y + 3 * rowH - pad);
+        } else
         for (List<Key> row : rows) {
             float total = 0;
             for (Key k : row) total += k.weight;
@@ -246,8 +367,9 @@ public final class KeyboardView extends View {
             y += rowH;
         }
         float s = 40 * dp;
-        for (int i = 0; i < 4; i++) toolRects[i].set(10 * dp + i * (s + 8 * dp), (barH - s) / 2, 10 * dp + i * (s + 8 * dp) + s, (barH + s) / 2);
-        toolRects[4].set(w - 10 * dp - s, (barH - s) / 2, w - 10 * dp, (barH + s) / 2);
+        int nt = TOOLS.length - 1;
+        for (int i = 0; i < nt; i++) toolRects[i].set(10 * dp + i * (s + 8 * dp), (barH - s) / 2, 10 * dp + i * (s + 8 * dp) + s, (barH + s) / 2);
+        toolRects[nt].set(w - 10 * dp - s, (barH - s) / 2, w - 10 * dp, (barH + s) / 2);
         // 符号面板底栏
         symBottom.clear();
         float by = barH + pad + rowH * 3;
@@ -269,6 +391,7 @@ public final class KeyboardView extends View {
         if (showingCandidates()) drawCandidates(c); else drawToolbar(c);
         if (panel == PANEL_CLIP) drawClipboard(c);
         else if (panel == PANEL_SYM) drawSymbols(c);
+        else if (panel == PANEL_MODE) drawModes(c);
         else drawKeys(c);
     }
 
@@ -276,12 +399,13 @@ public final class KeyboardView extends View {
         for (int i = 0; i < TOOLS.length; i++) {
             RectF r = toolRects[i];
             boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP)
-                    || (TOOLS[i].equals("symbols") && panel == PANEL_SYM);
+                    || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
             if (i == pressedTool || active) {
                 paint.setColor(active ? theme.tonal : theme.keyPressed);
                 c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint); // 胶囊
             }
-            String n = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on" : TOOLS[i];
+            String n = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on"
+                    : TOOLS[i].equals("mode") ? (mode.equals("hand") ? "handwrite" : "layout_9key") : TOOLS[i];
             int col = active ? theme.accentText : theme.toolbarIcon;
             if (!drawBrandIcon(c, n, r.centerX(), r.centerY(), 24, col)) drawIcon(c, TOOLS[i], r.centerX(), r.centerY(), col);
         }
@@ -350,7 +474,11 @@ public final class KeyboardView extends View {
         for (int i = 0; i < candidates.size(); i++) {
             String s = candidates.get(i);
             textPaint.setTypeface(i == 0 ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            float w = textPaint.measureText(s) + 24 * dp;
+            String hint = i < hints.size() ? hints.get(i) : "";
+            float tw0 = textPaint.measureText(s);
+            float hw = 0;
+            if (!hint.isEmpty()) { textPaint.setTextSize(11 * dp); hw = textPaint.measureText(hint) + 3 * dp; textPaint.setTextSize(18 * dp); }
+            float w = tw0 + hw + 24 * dp;
             RectF r = new RectF(x, top + 3 * dp, x + w, barH - 3 * dp);
             candRects.add(r);
             if (r.right > 0 && r.left < getWidth()) {
@@ -360,6 +488,14 @@ public final class KeyboardView extends View {
                 }
                 textPaint.setColor(i == 0 ? theme.accentText : theme.text);
                 c.drawText(s, x + 12 * dp, centerY(r), textPaint);
+                if (!hint.isEmpty()) {
+                    float base = centerY(r);
+                    textPaint.setTextSize(11 * dp);
+                    textPaint.setTypeface(Typeface.DEFAULT);
+                    textPaint.setColor(theme.textDim);
+                    c.drawText(hint, x + 12 * dp + tw0 + 3 * dp, base, textPaint);
+                    textPaint.setTextSize(18 * dp);
+                }
             }
             x += w;
         }
@@ -379,6 +515,36 @@ public final class KeyboardView extends View {
         int iconColor = enter ? theme.onAccent : (k.code.equals("SHIFT") && shift ? theme.accent : theme.iconFunc);
         if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), 24, iconColor)) return;
         textPaint.setColor(enter ? theme.onAccent : theme.text);
+        if (k.sub != null && k.code.startsWith("T")) {
+            // 九键：字母为主，数字在上方
+            textPaint.setTypeface(Typeface.DEFAULT);
+            textPaint.setTextSize(11 * dp);
+            textPaint.setColor(theme.textDim);
+            float dw = textPaint.measureText(k.sub);
+            c.drawText(k.sub, k.rect.centerX() - dw / 2f, k.rect.centerY() - 7 * dp, textPaint);
+            textPaint.setTextSize(17 * dp);
+            textPaint.setColor(theme.text);
+            float lw = textPaint.measureText(k.label);
+            c.drawText(k.label, k.rect.centerX() - lw / 2f, k.rect.centerY() + 13 * dp, textPaint);
+            return;
+        }
+        if (k.sub != null) {
+            // 五笔：字母在上，键名字根在下
+            textPaint.setTypeface(Typeface.DEFAULT);
+            textPaint.setTextSize(17 * dp);
+            float lw = textPaint.measureText(k.label);
+            c.drawText(k.label, k.rect.centerX() - lw / 2f, k.rect.centerY() + 1 * dp, textPaint);
+            textPaint.setTextSize(10.5f * dp);
+            textPaint.setColor(theme.textDim);
+            float sw = textPaint.measureText(k.sub);
+            c.drawText(k.sub, k.rect.centerX() - sw / 2f, k.rect.bottom - 5 * dp, textPaint);
+            if (k.alt != null) {
+                textPaint.setTextSize(9.5f * dp);
+                float aw = textPaint.measureText(k.alt);
+                c.drawText(k.alt, k.rect.right - aw - 4 * dp, k.rect.top + 11 * dp, textPaint);
+            }
+            return;
+        }
         boolean small = k.label.length() > 1 && !k.label.equals("⌫") && !k.label.equals("⏎");
         textPaint.setTextSize((small ? 14 : 20) * dp);
         textPaint.setTypeface(Typeface.DEFAULT);
@@ -393,6 +559,9 @@ public final class KeyboardView extends View {
     }
 
     private void drawKeys(Canvas c) {
+        String ln = layoutName();
+        if (ln.equals("t9")) drawT9Column(c);
+        if (ln.equals("hand")) drawPad(c);
         for (List<Key> row : rows) for (Key k : row) drawKey(c, k, k == pressed);
         if (pressed != null && !pressed.func && pressed.label.length() == 1) {
             String show = altShown ? pressed.alt : pressed.label;
@@ -406,6 +575,105 @@ public final class KeyboardView extends View {
             float tw = textPaint.measureText(show);
             c.drawText(show, b.centerX() - tw / 2f, centerY(b), textPaint);
         }
+    }
+
+    /** 九键左侧：有数字串时列出可选拼音，否则是常用标点 */
+    private void drawT9Column(Canvas c) {
+        float rad = 7 * dp;
+        paint.setColor(theme.keyFunc);
+        c.drawRoundRect(t9Col, rad, rad, paint);
+        List<String> items = t9Syl.isEmpty() ? java.util.Arrays.asList(T9_PUNCT) : t9Syl;
+        float ih = 40 * dp;
+        c.save();
+        c.clipRect(t9Col);
+        t9Rects.clear();
+        textPaint.setTypeface(Typeface.DEFAULT);
+        textPaint.setTextSize((t9Syl.isEmpty() ? 18 : 16) * dp);
+        for (int i = 0; i < items.size(); i++) {
+            float y = t9Col.top + i * ih - t9Scroll;
+            RectF r = new RectF(t9Col.left, y, t9Col.right, y + ih);
+            t9Rects.add(r);
+            if (r.bottom < t9Col.top || r.top > t9Col.bottom) continue;
+            if (i == pressedT9) {
+                paint.setColor(theme.keyPressed);
+                c.drawRoundRect(new RectF(r.left + 3 * dp, r.top + 2 * dp, r.right - 3 * dp, r.bottom - 2 * dp), rad, rad, paint);
+            }
+            textPaint.setColor(theme.text);
+            String s = items.get(i);
+            float tw = textPaint.measureText(s);
+            c.drawText(s, r.centerX() - tw / 2, centerY(r), textPaint);
+        }
+        t9ContentH = items.size() * ih;
+        c.restore();
+    }
+
+    private void drawPad(Canvas c) {
+        float rad = 14 * dp;
+        paint.setColor(theme.key);
+        c.drawRoundRect(padRect, rad, rad, paint);
+        // 淡淡的田字格，帮助控制字的大小和位置（以板高为边长的正方形）
+        float side = padRect.height(), cx = padRect.centerX();
+        stroke.setColor(theme.keyFunc);
+        stroke.setStrokeWidth(1 * dp);
+        RectF sq = new RectF(cx - side / 2 + 8 * dp, padRect.top + 8 * dp, cx + side / 2 - 8 * dp, padRect.bottom - 8 * dp);
+        c.drawRoundRect(sq, 10 * dp, 10 * dp, stroke);
+        c.drawLine(sq.centerX(), sq.top + 10 * dp, sq.centerX(), sq.bottom - 10 * dp, stroke);
+        c.drawLine(sq.left + 10 * dp, sq.centerY(), sq.right - 10 * dp, sq.centerY(), stroke);
+        stroke.setColor(theme.accentText);
+        stroke.setStrokeWidth(4.5f * dp);
+        for (float[] st : ink) drawInk(c, st);
+        if (curStroke.size() >= 2) {
+            float[] a = new float[curStroke.size()];
+            for (int i = 0; i < a.length; i++) a[i] = curStroke.get(i);
+            drawInk(c, a);
+        }
+    }
+
+    private void drawInk(Canvas c, float[] st) {
+        Path p = new Path();
+        p.moveTo(st[0], st[1]);
+        for (int i = 2; i + 1 < st.length; i += 2) p.lineTo(st[i], st[i + 1]);
+        if (st.length == 2) p.lineTo(st[0] + 0.5f, st[1]);
+        c.drawPath(p, stroke);
+    }
+
+    private void drawModes(Canvas c) {
+        float top = barH, w = getWidth(), headH = 40 * dp;
+        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        textPaint.setTextSize(15 * dp);
+        textPaint.setColor(theme.text);
+        modeBack.set(4 * dp, top, 140 * dp, top + headH);
+        c.drawText("‹  输入方式", 14 * dp, centerY(modeBack), textPaint);
+        modeRects.clear();
+        float gx = 10 * dp, gy = top + headH + 4 * dp, gap = 10 * dp;
+        float cw = (w - gx * 2 - gap) / 2, chh = (getHeight() - gy - 12 * dp - gap) / 2;
+        for (int i = 0; i < MODES.length; i++) {
+            float x = gx + (i % 2) * (cw + gap), y = gy + (i / 2) * (chh + gap);
+            RectF r = new RectF(x, y, x + cw, y + chh);
+            modeRects.add(r);
+            boolean sel = MODES[i][0].equals(mode);
+            paint.setColor(sel ? theme.tonal : theme.key);
+            c.drawRoundRect(r, 20 * dp, 20 * dp, paint);
+            if (sel) {
+                stroke.setColor(theme.accent);
+                stroke.setStrokeWidth(1.5f * dp);
+                c.drawRoundRect(new RectF(r.left + 0.75f * dp, r.top + 0.75f * dp, r.right - 0.75f * dp, r.bottom - 0.75f * dp), 20 * dp, 20 * dp, stroke);
+            }
+            float cr = Math.min(22 * dp, chh / 2 - 10 * dp);
+            float ccx = r.left + 16 * dp + cr, ccy = r.centerY();
+            paint.setColor(sel ? theme.accent : theme.keyFunc);
+            c.drawCircle(ccx, ccy, cr, paint);
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextSize(cr * 0.9f);
+            textPaint.setColor(sel ? theme.onAccent : theme.text);
+            float gw = textPaint.measureText(MODES[i][2]);
+            c.drawText(MODES[i][2], ccx - gw / 2, ccy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint);
+            textPaint.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            textPaint.setTextSize(16 * dp);
+            textPaint.setColor(sel ? theme.accentText : theme.text);
+            c.drawText(MODES[i][1], ccx + cr + 12 * dp, centerY(r), textPaint);
+        }
+        textPaint.setTypeface(Typeface.DEFAULT);
     }
 
     private void drawSymbols(Canvas c) {
@@ -498,6 +766,11 @@ public final class KeyboardView extends View {
 
     /** 字母键用触摸模型判定（位置 + 拼音先验），功能键按矩形判定 */
     private Key keyAt(float x, float y) {
+        String ln = layoutName();
+        if (ln.equals("t9") || ln.equals("hand")) {
+            for (List<Key> row : rows) for (Key k : row) if (k.rect.contains(x, y)) return k;
+            return nearest(x, y);
+        }
         for (List<Key> row : rows) for (Key k : row) {
             if (k.func || k.label.length() != 1 || !Character.isLetter(k.label.charAt(0))) {
                 if (k.rect.contains(x, y)) return k;
@@ -508,7 +781,7 @@ public final class KeyboardView extends View {
         float kx = (x - r0.get(0).rect.centerX()) / unit;
         float ky = (y - r0.get(0).rect.centerY()) / rowH;
         if (ky < -0.7f || ky > 2.7f) return nearest(x, y);
-        char ch = TouchModel.decode(kx, ky, chinese ? listener.keyPrior() : null);
+        char ch = TouchModel.decode(kx, ky, chinese && ln.equals("qwerty") ? listener.keyPrior() : null);
         if (ch == 0) return nearest(x, y);
         for (List<Key> row : rows) for (Key k : row) if (!k.func && k.label.equalsIgnoreCase(String.valueOf(ch))) return k;
         return nearest(x, y);
@@ -542,7 +815,21 @@ public final class KeyboardView extends View {
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x; downY = lastY = y; dragging = false; altShown = false;
                 touchArea = y < barH ? 1 : (panel == PANEL_KEYS ? 2 : 3);
-                if (touchArea == 1 && !showingCandidates()) {
+                if (touchArea == 2 && layoutName().equals("t9") && t9Col.contains(x, y)) touchArea = 4;
+                if (touchArea == 2 && layoutName().equals("hand") && padRect.contains(x, y)) touchArea = 5;
+                if (touchArea == 4) {
+                    pressedT9 = -1;
+                    for (int i = 0; i < t9Rects.size(); i++) if (t9Rects.get(i).contains(x, y)) pressedT9 = i;
+                } else if (touchArea == 5) {
+                    long now = System.currentTimeMillis();
+                    // 停笔超过 1 秒后再落笔：先把上一个字的首选上屏
+                    if (!ink.isEmpty() && lastStrokeEnd > 0 && now - lastStrokeEnd > 1000) {
+                        listener.onKey("HW_COMMIT");
+                        ink.clear();
+                    }
+                    curStroke.clear();
+                    curStroke.add(x); curStroke.add(y);
+                } else if (touchArea == 1 && !showingCandidates()) {
                     pressedTool = toolAt(x, y);
                 } else if (touchArea == 2) {
                     pressed = keyAt(x, y);
@@ -563,7 +850,17 @@ public final class KeyboardView extends View {
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (Math.abs(x - downX) > 8 * dp || Math.abs(y - downY) > 8 * dp) dragging = true;
-                if (touchArea == 1 && showingCandidates() && dragging) {
+                if (touchArea == 5) {
+                    int m = curStroke.size();
+                    float px = curStroke.get(m - 2), py = curStroke.get(m - 1);
+                    if (Math.hypot(x - px, y - py) > 2 * dp) {
+                        curStroke.add(Math.max(padRect.left, Math.min(padRect.right, x)));
+                        curStroke.add(Math.max(padRect.top, Math.min(padRect.bottom, y)));
+                    }
+                } else if (touchArea == 4 && dragging) {
+                    pressedT9 = -1;
+                    t9Scroll = Math.max(0, Math.min(t9Scroll - (y - lastY), Math.max(0, t9ContentH - t9Col.height())));
+                } else if (touchArea == 1 && showingCandidates() && dragging) {
                     candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + 16 * dp)));
                 } else if (touchArea == 3 && dragging && pressed == null) {
                     pressedSym = -1;
@@ -582,7 +879,30 @@ public final class KeyboardView extends View {
             case MotionEvent.ACTION_UP:
                 handler.removeCallbacks(repeat);
                 handler.removeCallbacks(longPress);
-                if (touchArea == 1) {
+                if (touchArea == 5) {
+                    if (!curStroke.isEmpty()) {
+                        float[] a = new float[curStroke.size()];
+                        for (int i = 0; i < a.length; i++) a[i] = curStroke.get(i);
+                        ink.add(a);
+                        curStroke.clear();
+                        lastStrokeEnd = System.currentTimeMillis();
+                        listener.onStrokes(relStrokes(), padRect.height());
+                    }
+                } else if (touchArea == 4) {
+                    if (!dragging && pressedT9 >= 0 && pressedT9 < t9Rects.size()) {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        if (t9Syl.isEmpty()) listener.onKey(T9_PUNCT[pressedT9]);
+                        else listener.onKey("PY:" + t9Syl.get(pressedT9));
+                    }
+                    pressedT9 = -1;
+                } else if (touchArea == 3 && panel == PANEL_MODE && !dragging) {
+                    if (modeBack.contains(x, y)) hidePanel();
+                    else for (int i = 0; i < modeRects.size(); i++) if (modeRects.get(i).contains(x, y)) {
+                        performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                        listener.onTool("mode:" + MODES[i][0]);
+                        break;
+                    }
+                } else if (touchArea == 1) {
                     if (showingCandidates()) {
                         if (!dragging) for (int i = 0; i < candRects.size(); i++) {
                             if (candRects.get(i).contains(x, y)) { listener.onCandidate(i); break; }
@@ -625,6 +945,8 @@ public final class KeyboardView extends View {
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                curStroke.clear();
+                pressedT9 = -1;
                 handler.removeCallbacks(repeat);
                 handler.removeCallbacks(longPress);
                 pressed = null;

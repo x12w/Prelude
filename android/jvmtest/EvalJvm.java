@@ -19,6 +19,7 @@ public class EvalJvm {
             if (p.length == 4 && p[2].codePointCount(0, p[2].length()) >= 4 && p[2].codePointCount(0, p[2].length()) <= 12) items.add(p);
         }
         int step = Math.max(1, items.size() / per);
+        if (System.getenv("T9ONLY") == null) {
         for (double alpha : new double[]{0.0, 0.3}) {
             e.alpha = alpha;
             int n = 0, top1 = 0, top3 = 0; long tot = 0;
@@ -62,10 +63,30 @@ public class EvalJvm {
             }
             System.out.printf("纠错=%s 打错一键: top1=%.1f%% top3=%.1f%% avg=%.1fms | 无错输入 top1=%.1f%%%n", corr, 100.0 * top1 / n, 100.0 * top3 / n, tot / 1e6 / n, 100.0 * clean1 / n);
         }
+        }
+        // —— 九键：拼音转数字串 ——
+        e.correction = true;
+        e.t9 = true;
+        for (double alpha : new double[]{0.0, 0.3}) {
+            e.alpha = alpha;
+            int n = 0, top1 = 0, top3 = 0; long tot = 0, worst = 0;
+            for (int i = 0; i < items.size() && n < per; i += step) {
+                String[] it = items.get(i);
+                String d = Engine.toT9(it[3]);
+                e.setContext(it[1]);
+                long t = System.nanoTime();
+                List<Engine.Candidate> c = e.query(d);
+                long dt = System.nanoTime() - t; tot += dt; worst = Math.max(worst, dt);
+                n++;
+                for (int k = 0; k < Math.min(3, c.size()); k++) if (c.get(k).text.equals(it[2])) { if (k == 0) top1++; top3++; break; }
+            }
+            System.out.printf("九键 alpha=%.1f n=%d top1=%.1f%% top3=%.1f%% avg=%.1fms max=%.0fms%n", alpha, n, 100.0 * top1 / n, 100.0 * top3 / n, tot / 1e6 / n, worst / 1e6);
+        }
+        e.t9 = false; e.alpha = 0.3;
         // —— 触摸纠错：模拟手指落点偏差（高斯，σ=0.4 键宽） ——
         for (double sigma : new double[]{0.3, 0.4}) {
             int keys = 0, errSpatial = 0, errPrior = 0;
-            rnd = new Random(7);
+            Random rnd = new Random(7);
             for (int i = 0; i < items.size() && i < per * step; i += step) {
                 String py = items.get(i)[3];
                 for (int k = 0; k < py.length(); k++) {

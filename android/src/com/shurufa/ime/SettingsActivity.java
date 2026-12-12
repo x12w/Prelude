@@ -92,6 +92,10 @@ public final class SettingsActivity extends Activity {
         root.addView(tryCard);
 
         LinearLayout input = card();
+        modeValue = row(input, "输入方式", null, new View.OnClickListener() {
+            public void onClick(View v) { pickMode(); }
+        });
+        divider(input);
         switchRow(input, "智能预测", "结合上下文重新排序候选词，更准确，略增耗电", prefs, "neural", true);
         root.addView(header("输入"));
         root.addView(input);
@@ -107,7 +111,7 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout about = card();
         TextView ver = row(about, "版本", null, null);
-        ver.setText("0.1.3 测试版");
+        ver.setText("0.1.4 测试版");
         root.addView(header("关于"));
         root.addView(about);
 
@@ -143,6 +147,7 @@ public final class SettingsActivity extends Activity {
         if (h != null) h.setVisibility(vis);
         Engine e = ShurufaIME.engine();
         learnedValue.setText(e == null ? "" : e.user.wordCount() + " 个词");
+        modeValue.setText(modeName(getSharedPreferences("settings", MODE_PRIVATE).getString("mode", "qwerty")));
     }
 
     /** 胶囊状态标签：待办用色调容器 + 强调色，已完成为普通灰字 */
@@ -159,6 +164,31 @@ public final class SettingsActivity extends Activity {
             v.setBackground(null);
             v.setPadding(0, 0, 0, 0);
         }
+    }
+
+    private TextView modeValue;
+
+    private String modeName(String id) {
+        for (String[] m : KeyboardView.MODES) if (m[0].equals(id)) return m[1];
+        return KeyboardView.MODES[0][1];
+    }
+
+    private void pickMode() {
+        final SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        String cur = p.getString("mode", "qwerty");
+        String[] names = new String[KeyboardView.MODES.length];
+        int sel = 0;
+        for (int i = 0; i < names.length; i++) { names[i] = KeyboardView.MODES[i][1]; if (KeyboardView.MODES[i][0].equals(cur)) sel = i; }
+        new AlertDialog.Builder(this)
+                .setTitle("输入方式")
+                .setSingleChoiceItems(names, sel, new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int w) {
+                        p.edit().putString("mode", KeyboardView.MODES[w][0]).apply();
+                        refresh();
+                        d.dismiss();
+                    }
+                })
+                .show();
     }
 
     private void confirmClear() {
