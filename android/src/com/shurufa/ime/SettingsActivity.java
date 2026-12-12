@@ -39,14 +39,14 @@ public final class SettingsActivity extends Activity {
         setTheme(dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
         dp = getResources().getDisplayMetrics().density;
-        // 蓝色系（与键盘主题一致）
-        bg = dark ? 0xFF0F141D : 0xFFF2F5FA;
-        card = dark ? 0xFF1B2230 : 0xFFFFFFFF;
-        text = dark ? 0xFFE8EDF6 : 0xFF1A2333;
-        dim = dark ? 0xFF8A96AA : 0xFF6F7A8C;
-        accent = dark ? 0xFF6EA2FF : 0xFF2563EB;
-        tonal = dark ? 0xFF1F3358 : 0xFFDCE7FB;
-        divider = dark ? 0xFF273042 : 0xFFE6EBF2;
+        // Prelude 品牌色（与键盘主题一致：浅色蓝调、深色中性灰 + 蓝色点缀）
+        bg = dark ? 0xFF000000 : 0xFFEEF2F8;
+        card = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
+        text = dark ? 0xFFF2F2F2 : 0xFF13213F;
+        dim = dark ? 0xFF9A9AA0 : 0xFF5E6B82;
+        accent = dark ? 0xFF7FB2FF : 0xFF2F6BFF;
+        tonal = dark ? 0xFF1E2A47 : 0xFFDCE6FF;
+        divider = dark ? 0xFF2C2C2E : 0xFFE3E9F2;
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
         if (!dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10 /* LIGHT_NAVIGATION_BAR, API 26 */);
@@ -57,7 +57,7 @@ public final class SettingsActivity extends Activity {
         root.setPadding(px(16), px(28), px(16), px(32));
 
         TextView title = new TextView(this);
-        title.setText("智能拼音");
+        title.setText("Prelude");
         title.setTextSize(34);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setTextColor(text);
@@ -107,7 +107,7 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout about = card();
         TextView ver = row(about, "版本", null, null);
-        ver.setText("0.1.2 测试版");
+        ver.setText("0.1.3 测试版");
         root.addView(header("关于"));
         root.addView(about);
 
@@ -269,7 +269,7 @@ public final class SettingsActivity extends Activity {
         sw.setChecked(prefs.getBoolean(key, def));
         int[][] st = {{android.R.attr.state_checked}, {}};
         sw.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, dark ? 0xFF8A96AA : 0xFFFFFFFF}));
-        sw.setTrackTintList(new ColorStateList(st, new int[]{accent, dark ? 0xFF33405A : 0xFFCBD5E3}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{0xFF2F6BFF, dark ? 0xFF3A3A3C : 0xFFCBD5E3}));
         sw.setTrackTintMode(android.graphics.PorterDuff.Mode.SRC);
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {

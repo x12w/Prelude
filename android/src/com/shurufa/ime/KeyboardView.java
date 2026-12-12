@@ -22,7 +22,7 @@ import java.util.List;
  * 键盘整体自绘。上方 48dp 顶栏：没在打字时是功能按钮，打字时换成拼音 + 候选词。
  * 下方是按键区 / 剪贴板面板 / 符号面板（同样高度，互相切换）。
  * 字母键右上角带符号：长按或上划输入。字母判定使用 TouchModel（位置 + 拼音先验）。
- * 视觉：蓝色系；留白与克制的排版参考 Claude 前端，大圆角、色调容器、胶囊按钮参考 Monica Pass（Material 3 Expressive）。
+ * 视觉：Prelude 品牌（branding/final）；留白与排版参考 Claude 前端，色调容器、胶囊按钮参考 Monica Pass（Material 3 Expressive）。
  */
 public final class KeyboardView extends View {
     public interface Listener {
@@ -35,20 +35,55 @@ public final class KeyboardView extends View {
     }
 
     /** 主题：对应 docs/architecture.md 第 6 节的 palette 字段 */
+    /** 主题：取自 branding/final/tokens/tokens.json（Prelude） */
     static final class Theme {
-        int bg, key, keyFunc, keyPressed, text, textDim, accent, onAccent, tonal, candHighlight, shadow;
+        int bg, key, keyFunc, keyPressed, text, textDim, accent, accentText, onAccent, tonal, candHighlight, shadow, iconFunc, toolbarIcon;
         static Theme of(boolean dark) {
             Theme t = new Theme();
             if (dark) {
-                t.bg = 0xFF121722; t.key = 0xFF232B3A; t.keyFunc = 0xFF1A2130; t.keyPressed = 0xFF33405A;
-                t.text = 0xFFE8EDF6; t.textDim = 0xFF8A96AA; t.accent = 0xFF6EA2FF; t.onAccent = 0xFF0D1420;
-                t.tonal = 0xFF1F3358; t.candHighlight = 0x336EA2FF; t.shadow = 0x66000000;
+                // 深色：中性深灰为主，蓝色只用于回车与开启态；功能键图标浅蓝
+                t.bg = 0xFF1C1C1E; t.key = 0xFF2C2C2E; t.keyFunc = 0xFF3A3A3C; t.keyPressed = 0xFF48484A;
+                t.text = 0xFFF2F2F2; t.textDim = 0xFF9A9AA0; t.accent = 0xFF2F6BFF; t.accentText = 0xFF7FB2FF; t.onAccent = 0xFFFFFFFF;
+                t.tonal = 0xFF1E2A47; t.candHighlight = 0x402F6BFF; t.shadow = 0x66000000; t.iconFunc = 0xFF7FB2FF; t.toolbarIcon = 0xFF9A9AA0;
             } else {
-                t.bg = 0xFFEEF2F8; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFDCE3EE; t.keyPressed = 0xFFCBD5E3;
-                t.text = 0xFF1A2333; t.textDim = 0xFF6F7A8C; t.accent = 0xFF2563EB; t.onAccent = 0xFFFFFFFF;
-                t.tonal = 0xFFDCE7FB; t.candHighlight = 0x262563EB; t.shadow = 0x14000000;
+                t.bg = 0xFFE6ECF5; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFD3DCEA; t.keyPressed = 0xFFC3CFE2;
+                t.text = 0xFF13213F; t.textDim = 0xFF5E6B82; t.accent = 0xFF2F6BFF; t.accentText = 0xFF2F6BFF; t.onAccent = 0xFFFFFFFF;
+                t.tonal = 0xFFDCE6FF; t.candHighlight = 0x262F6BFF; t.shadow = 0x14000000; t.iconFunc = 0xFF13213F; t.toolbarIcon = 0xFF5E6B82;
             }
             return t;
+        }
+    }
+
+    // —— 品牌图标（白色 PNG 作为蒙版，按主题着色）——
+    private final java.util.HashMap<String, android.graphics.Bitmap> icons = new java.util.HashMap<>();
+    private final Paint iconPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+
+    private android.graphics.Bitmap icon(String name) {
+        if (!icons.containsKey(name)) {
+            int id = getResources().getIdentifier("ic_kb_" + name, "drawable", getContext().getPackageName());
+            icons.put(name, id == 0 ? null : android.graphics.BitmapFactory.decodeResource(getResources(), id));
+        }
+        return icons.get(name);
+    }
+
+    private boolean drawBrandIcon(Canvas c, String name, float cx, float cy, float sizeDp, int color) {
+        android.graphics.Bitmap b = icon(name);
+        if (b == null) return false;
+        float h = sizeDp * dp / 2;
+        iconPaint.setColorFilter(new android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN));
+        c.drawBitmap(b, null, new RectF(cx - h, cy - h, cx + h, cy + h), iconPaint);
+        return true;
+    }
+
+    /** 功能键对应的图标名，没有则显示文字 */
+    private String keyIcon(Key k) {
+        switch (k.code) {
+            case "DEL": return "backspace";
+            case "ENTER": return "enter";
+            case "SHIFT": return shift ? "shift_on" : "shift";
+            case "LANG": return chinese ? "lang_zh" : "lang_en";
+            case "SYM": return "symbols";
+            default: return null;
         }
     }
 
@@ -246,7 +281,9 @@ public final class KeyboardView extends View {
                 paint.setColor(active ? theme.tonal : theme.keyPressed);
                 c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint); // 胶囊
             }
-            drawIcon(c, TOOLS[i], r.centerX(), r.centerY(), active ? theme.accent : theme.textDim);
+            String n = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on" : TOOLS[i];
+            int col = active ? theme.accentText : theme.toolbarIcon;
+            if (!drawBrandIcon(c, n, r.centerX(), r.centerY(), 24, col)) drawIcon(c, TOOLS[i], r.centerX(), r.centerY(), col);
         }
     }
 
@@ -321,7 +358,7 @@ public final class KeyboardView extends View {
                     paint.setColor(theme.candHighlight);
                     c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
                 }
-                textPaint.setColor(i == 0 ? theme.accent : theme.text);
+                textPaint.setColor(i == 0 ? theme.accentText : theme.text);
                 c.drawText(s, x + 12 * dp, centerY(r), textPaint);
             }
             x += w;
@@ -330,13 +367,18 @@ public final class KeyboardView extends View {
     }
 
     private void drawKey(Canvas c, Key k, boolean isPressed) {
-        float rad = 12 * dp;
+        float rad = 7 * dp;
         paint.setColor(theme.shadow);
         c.drawRoundRect(new RectF(k.rect.left, k.rect.top + 1 * dp, k.rect.right, k.rect.bottom + 1 * dp), rad, rad, paint);
-        boolean accentKey = k.code.equals("ENTER");
-        paint.setColor(isPressed ? theme.keyPressed : accentKey ? theme.tonal : (k.func ? theme.keyFunc : theme.key));
+        boolean enter = k.code.equals("ENTER");
+        int bgc = enter ? theme.accent : (k.func ? theme.keyFunc : theme.key);
+        if (isPressed) bgc = enter ? 0xFF1A3FB8 : theme.keyPressed;
+        paint.setColor(bgc);
         c.drawRoundRect(k.rect, rad, rad, paint);
-        textPaint.setColor(accentKey ? theme.accent : theme.text);
+        String ic = keyIcon(k);
+        int iconColor = enter ? theme.onAccent : (k.code.equals("SHIFT") && shift ? theme.accent : theme.iconFunc);
+        if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), 24, iconColor)) return;
+        textPaint.setColor(enter ? theme.onAccent : theme.text);
         boolean small = k.label.length() > 1 && !k.label.equals("⌫") && !k.label.equals("⏎");
         textPaint.setTextSize((small ? 14 : 20) * dp);
         textPaint.setTypeface(Typeface.DEFAULT);
@@ -379,7 +421,7 @@ public final class KeyboardView extends View {
                 paint.setColor(theme.tonal);
                 c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
             }
-            textPaint.setColor(i == symTab ? theme.accent : theme.textDim);
+            textPaint.setColor(i == symTab ? theme.accentText : theme.textDim);
             textPaint.setTypeface(i == symTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             float tw = textPaint.measureText(SYM_TABS[i]);
             c.drawText(SYM_TABS[i], r.centerX() - tw / 2, centerY(r), textPaint);
@@ -425,7 +467,7 @@ public final class KeyboardView extends View {
             paint.setColor(theme.tonal);
             c.drawRoundRect(clipClear, clipClear.height() / 2, clipClear.height() / 2, paint);
         }
-        textPaint.setColor(clips.isEmpty() ? theme.textDim : theme.accent);
+        textPaint.setColor(clips.isEmpty() ? theme.textDim : theme.accentText);
         c.drawText("清空", clipClear.centerX() - tw / 2, centerY(clipClear), textPaint);
 
         c.save();
