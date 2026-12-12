@@ -1,0 +1,556 @@
+package com.shurufa.ime;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+
+/**
+ * 预测引擎的 Java 移植版（安卓测试版临时使用，算法与 engine/src/engine.rs 一致）。
+ * 正式版会通过 NDK 直接调用 Rust 引擎，这里只是为了在没有 NDK 的环境下先出可测的 APK。
+ */
+public final class Engine {
+    // —— 配置（与 Rust Config 默认值一致）——
+    public double alpha = 0.3;
+    double wUserUni = 0.15, wUserBi = 0.35, wScene = 0.1, evidenceHalf = 20;
+    double abbrevPenalty = 4, tailPenalty = 1, partialPenalty = 0.5, lmK = 100;
+    int beam = 6, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
+    public boolean privacy = false;
+
+    public static final class Candidate {
+        public final String text;
+        public final int consumed;
+        double score;
+        final String evalText;
+        final int[] entries;
+        final double lmPart;
+        public final boolean prediction;
+
+        Candidate(String text, String evalText, int consumed, double score, int[] entries, double lmPart, boolean prediction) {
+            this.text = text; this.evalText = evalText; this.consumed = consumed; this.score = score;
+            this.entries = entries; this.lmPart = lmPart; this.prediction = prediction;
+        }
+    }
+
+    public static final class SelectResult {
+        public final String commit;
+        public final String remaining;
+        SelectResult(String c, String r) { commit = c; remaining = r; }
+    }
+
+    // —— 音节 ——
+    private final HashMap<String, Short> sylId = new HashMap<>();
+    private final ArrayList<String> sylNames = new ArrayList<>();
+    private final HashSet<String> prefixes = new HashSet<>();
+    private int maxSylLen = 6;
+    private static final HashSet<String> INITIALS = new HashSet<>();
+    static {
+        for (String s : "b p m f d t n l g k h j q x zh ch sh r z c s y w".split(" ")) INITIALS.add(s);
+    }
+
+    // —— 词典 ——
+    private final ArrayList<String> words = new ArrayList<>();
+    private final ArrayList<short[]> syls = new ArrayList<>();
+    private long[] freq = new long[1 << 18];
+    private final HashMap<String, int[]> byInit = new HashMap<>();
+    private final HashMap<String, Integer> byInitCount = new HashMap<>();
+    private final HashMap<String, Long> wordFreq = new HashMap<>();
+    private final HashMap<String, Integer> entryIndex = new HashMap<>();
+    private long totalFreq = 0;
+
+    // —— n-gram ——
+    private final HashMap<String, HashMap<String, Integer>> bigram = new HashMap<>();
+    private final HashMap<String, Integer> leftTotal = new HashMap<>();
+    private final HashMap<String, ArrayList<String>> followers = new HashMap<>();
+
+    public final UserModel user = new UserModel();
+    public Neural neural;
+
+    private String context = "";
+    private String lastWord = null;
+    private String scene = "";
+    private final ArrayList<Integer> pending = new ArrayList<>();
+    private int pendingSelections = 0;
+
+    // ================= 加载 =================
+
+    public void load(InputStream lexicon, InputStream bigramIn) throws IOException {
+        BufferedReader r = new BufferedReader(new InputStreamReader(lexicon, "UTF-8"), 1 << 16);
+        String line;
+        while ((line = r.readLine()) != null) {
+            int a = line.indexOf('\t'), b = line.indexOf('\t', a + 1);
+            if (a < 0 || b < 0) continue;
+            String py = line.substring(a + 1, b);
+            boolean ok = true;
+            for (int i = 0; i < py.length(); i++) {
+                char c = py.charAt(i);
+                if (!((c >= 'a' && c <= 'z') || c == ' ')) { ok = false; break; }
+            }
+            if (!ok) continue;
+            long f;
+            try { f = Long.parseLong(line.substring(b + 1).trim()); } catch (NumberFormatException e) { f = 1; }
+            addEntry(line.substring(0, a), py.split(" "), f);
+        }
+        finishIndex();
+        for (String s : sylNames) {
+            for (int k = 1; k < s.length(); k++) prefixes.add(s.substring(0, k));
+            maxSylLen = Math.max(maxSylLen, s.length());
+        }
+        r = new BufferedReader(new InputStreamReader(bigramIn, "UTF-8"), 1 << 16);
+        while ((line = r.readLine()) != null) {
+            String[] p = line.split("\t");
+            if (p.length < 3) continue;
+            int c = Integer.parseInt(p[2].trim());
+            HashMap<String, Integer> m = bigram.get(p[0]);
+            if (m == null) { m = new HashMap<>(); bigram.put(p[0], m); }
+            m.put(p[1], c);
+            Integer t = leftTotal.get(p[0]);
+            leftTotal.put(p[0], (t == null ? 0 : t) + c);
+            ArrayList<String> fl = followers.get(p[0]);
+            if (fl == null) { fl = new ArrayList<>(); followers.put(p[0], fl); }
+            if (fl.size() < 64) fl.add(p[1]); // 文件已按次数降序
+        }
+    }
+
+    private short syl(String s) {
+        Short id = sylId.get(s);
+        if (id == null) {
+            id = (short) sylNames.size();
+            sylNames.add(s);
+            sylId.put(s, id);
+        }
+        return id;
+    }
+
+    // 加载期先收集，结束时转成 int[] 索引
+    private final HashMap<String, ArrayList<Integer>> initTmp = new HashMap<>();
+
+    private int addEntry(String word, String[] py, long f) {
+        String key = word + "|" + join(py);
+        Integer old = entryIndex.get(key);
+        int id;
+        if (old != null) {
+            id = old;
+            freq[id] += f;
+        } else {
+            id = words.size();
+            short[] s = new short[py.length];
+            StringBuilder ik = new StringBuilder();
+            for (int i = 0; i < py.length; i++) { s[i] = syl(py[i]); ik.append(py[i].charAt(0)); }
+            words.add(word);
+            syls.add(s);
+            if (id >= freq.length) freq = java.util.Arrays.copyOf(freq, freq.length * 2);
+            freq[id] = f;
+            entryIndex.put(key, id);
+            String k = ik.toString();
+            if (initTmp != null && byInit.isEmpty()) {
+                ArrayList<Integer> l = initTmp.get(k);
+                if (l == null) { l = new ArrayList<>(); initTmp.put(k, l); }
+                l.add(id);
+            } else {
+                int[] arr = byInit.get(k);
+                int[] na = arr == null ? new int[1] : java.util.Arrays.copyOf(arr, arr.length + 1);
+                na[na.length - 1] = id;
+                byInit.put(k, na);
+            }
+        }
+        Long wf = wordFreq.get(word);
+        long cur = wf == null ? 0 : wf;
+        if (freq[id] > cur) { totalFreq += freq[id] - cur; wordFreq.put(word, freq[id]); }
+        return id;
+    }
+
+    private void finishIndex() {
+        for (java.util.Map.Entry<String, ArrayList<Integer>> e : initTmp.entrySet()) {
+            ArrayList<Integer> l = e.getValue();
+            int[] a = new int[l.size()];
+            for (int i = 0; i < a.length; i++) a[i] = l.get(i);
+            byInit.put(e.getKey(), a);
+        }
+        initTmp.clear();
+    }
+
+    public int entryCount() { return words.size(); }
+
+    // ================= 语言模型 =================
+
+    private double unigram(String w) {
+        Long f = wordFreq.get(w);
+        return Math.log((f == null ? 1 : f) / (double) Math.max(1, totalFreq));
+    }
+
+    private double logp(String prev, String w) {
+        double pu = Math.exp(unigram(w));
+        if (prev == null) return Math.log(pu);
+        Integer ca = leftTotal.get(prev);
+        if (ca == null || ca == 0) return Math.log(pu);
+        HashMap<String, Integer> m = bigram.get(prev);
+        Integer cab = m == null ? null : m.get(w);
+        double lam = ca / (ca + lmK);
+        return Math.log(lam * (cab == null ? 0 : cab) / ca + (1 - lam) * pu);
+    }
+
+    private double userGain(String prev, String w, double lm, long now) {
+        if (privacy) return 0;
+        double[][] p = user.probs(prev, w, scene, now);
+        double[] ws = {wUserUni, wUserBi, wScene};
+        double mix = 0, rest = 1;
+        for (int i = 0; i < 3; i++) {
+            double lam = ws[i] * p[i][1] / (p[i][1] + evidenceHalf);
+            mix += lam * p[i][0];
+            rest -= lam;
+        }
+        return Math.log(rest * Math.exp(lm) + mix) - lm;
+    }
+
+    // ================= 切分与词边 =================
+
+    private static final class Seg {
+        final int end; final String text; final boolean full;
+        Seg(int e, String t, boolean f) { end = e; text = t; full = f; }
+    }
+
+    private static final class Edge {
+        final int end, entry, nAbbrev; final boolean tail;
+        Edge(int e, int en, int a, boolean t) { end = e; entry = en; nAbbrev = a; tail = t; }
+    }
+
+    private ArrayList<Seg>[] lattice(String in) {
+        int n = in.length();
+        @SuppressWarnings("unchecked") ArrayList<Seg>[] lat = new ArrayList[n + 1];
+        for (int i = 0; i <= n; i++) lat[i] = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            if (in.charAt(i) == '\'') { lat[i].add(new Seg(i + 1, "", false)); continue; }
+            for (int j = i + 1; j <= Math.min(n, i + maxSylLen); j++) {
+                String piece = in.substring(i, j);
+                if (piece.indexOf('\'') >= 0) break;
+                boolean atEnd = j == n || in.charAt(j) == '\'';
+                if (sylId.containsKey(piece)) lat[i].add(new Seg(j, piece, true));
+                else if (INITIALS.contains(piece) || (atEnd && prefixes.contains(piece))) lat[i].add(new Seg(j, piece, false));
+            }
+        }
+        return lat;
+    }
+
+    private boolean segMatches(Seg s, short sid) {
+        String name = sylNames.get(sid);
+        return s.full ? name.equals(s.text) : name.startsWith(s.text);
+    }
+
+    private void dfs(ArrayList<Seg>[] lat, int pos, int n, ArrayList<Seg> segs, ArrayList<Edge> out) {
+        if (segs.size() >= maxWordSyl) return;
+        for (Seg seg : lat[pos]) {
+            if (seg.text.isEmpty()) {
+                if (seg.end < n && !segs.isEmpty()) dfs(lat, seg.end, n, segs, out);
+                continue;
+            }
+            segs.add(seg);
+            StringBuilder key = new StringBuilder();
+            int nAbbrev = 0;
+            for (Seg s : segs) {
+                key.append(s.text.charAt(0));
+                if (!s.full && s.end != n) nAbbrev++;
+            }
+            boolean tail = seg.end == n && !seg.full;
+            int[] ids = byInit.get(key.toString());
+            if (ids != null) {
+                for (int id : ids) {
+                    short[] sy = syls.get(id);
+                    if (sy.length != segs.size()) continue;
+                    boolean ok = true;
+                    for (int k = 0; k < sy.length && ok; k++) ok = segMatches(segs.get(k), sy[k]);
+                    if (ok) out.add(new Edge(seg.end, id, nAbbrev, tail));
+                }
+            }
+            if (seg.end < n) dfs(lat, seg.end, n, segs, out);
+            segs.remove(segs.size() - 1);
+        }
+    }
+
+    /** 返回 {score, lm} */
+    private double[] wordScore(String prev, Edge e, long now) {
+        String w = words.get(e.entry);
+        double lm = logp(prev, w);
+        Long wf = wordFreq.get(w);
+        double reading = Math.log(freq[e.entry] / (double) (wf == null ? 1 : wf));
+        double s = lm + reading - abbrevPenalty * e.nAbbrev;
+        if (e.tail) s -= tailPenalty;
+        s += userGain(prev, w, lm, now);
+        return new double[]{s, lm};
+    }
+
+    static String join(String[] a) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < a.length; i++) { if (i > 0) b.append(' '); b.append(a[i]); }
+        return b.toString();
+    }
+
+    public static String normalize(String raw) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if ((c >= 'a' && c <= 'z') || c == '\'') b.append(c);
+            else if (c >= 'A' && c <= 'Z') b.append(Character.toLowerCase(c));
+        }
+        return b.toString();
+    }
+
+    private String prevWord() {
+        if (!pending.isEmpty()) return words.get(pending.get(pending.size() - 1));
+        return lastWord;
+    }
+
+    private String fullContext() {
+        StringBuilder b = new StringBuilder(context);
+        for (int id : pending) b.append(words.get(id));
+        return b.toString();
+    }
+
+    public String pendingText() {
+        StringBuilder b = new StringBuilder();
+        for (int id : pending) b.append(words.get(id));
+        return b.toString();
+    }
+
+    private static final class St {
+        final double score, lm; final int bi, bk, entry;
+        St(double s, double l, int bi, int bk, int e) { score = s; lm = l; this.bi = bi; this.bk = bk; entry = e; }
+    }
+
+    private static final Comparator<St> BY_ST = new Comparator<St>() {
+        public int compare(St a, St b) { return Double.compare(b.score, a.score); }
+    };
+    private static final Comparator<Candidate> BY_CAND = new Comparator<Candidate>() {
+        public int compare(Candidate a, Candidate b) { return Double.compare(b.score, a.score); }
+    };
+
+    // ================= 主查询 =================
+
+    public List<Candidate> query(String raw) {
+        String in = normalize(raw);
+        int n = in.length();
+        ArrayList<Candidate> result = new ArrayList<>();
+        if (n == 0) return result;
+        long now = System.currentTimeMillis() / 1000;
+        ArrayList<Seg>[] lat = lattice(in);
+        @SuppressWarnings("unchecked") ArrayList<Edge>[] edges = new ArrayList[n + 1];
+        for (int i = 0; i <= n; i++) edges[i] = new ArrayList<>();
+        ArrayList<Seg> segs = new ArrayList<>();
+        for (int s = 0; s < n; s++) if (in.charAt(s) != '\'') dfs(lat, s, n, segs, edges[s]);
+
+        double[] suf = new double[n + 1];
+        java.util.Arrays.fill(suf, Double.NEGATIVE_INFINITY);
+        suf[n] = 0;
+        for (int i = n - 1; i >= 0; i--) {
+            if (in.charAt(i) == '\'') { suf[i] = suf[i + 1]; continue; }
+            for (Edge e : edges[i]) {
+                if (Double.isInfinite(suf[e.end])) continue;
+                suf[i] = Math.max(suf[i], wordScore(null, e, now)[0] + suf[e.end]);
+            }
+        }
+
+        String prev0 = prevWord();
+        @SuppressWarnings("unchecked") ArrayList<St>[] dp = new ArrayList[n + 1];
+        for (int i = 0; i <= n; i++) dp[i] = new ArrayList<>();
+        dp[0].add(new St(0, 0, -1, -1, -1));
+        for (int i = 0; i < n; i++) {
+            if (dp[i].isEmpty()) continue;
+            Collections.sort(dp[i], BY_ST);
+            while (dp[i].size() > beam) dp[i].remove(dp[i].size() - 1);
+            if (in.charAt(i) == '\'') {
+                for (int k = 0; k < dp[i].size(); k++) {
+                    St st = dp[i].get(k);
+                    dp[i + 1].add(new St(st.score, st.lm, i, k, -1));
+                }
+                continue;
+            }
+            for (Edge e : edges[i]) {
+                if (Double.isInfinite(suf[e.end])) continue;
+                for (int k = 0; k < dp[i].size(); k++) {
+                    St st = dp[i].get(k);
+                    int pi = i, pk = k, prevId = -1;
+                    while (true) {
+                        St s = dp[pi].get(pk);
+                        if (s.entry >= 0) { prevId = s.entry; break; }
+                        if (s.bi < 0) break;
+                        int a = s.bi, b = s.bk; pi = a; pk = b;
+                    }
+                    String prev = prevId >= 0 ? words.get(prevId) : prev0;
+                    double[] ws = wordScore(prev, e, now);
+                    dp[e.end].add(new St(st.score + ws[0], st.lm + ws[1], i, k, e.entry));
+                }
+            }
+        }
+        Collections.sort(dp[n], BY_ST);
+
+        ArrayList<Candidate> cands = new ArrayList<>();
+        HashMap<Integer, Object[]> bestByFirst = new HashMap<>();
+        HashSet<String> seenSent = new HashSet<>();
+        for (St st : dp[n]) {
+            ArrayList<Integer> ent = new ArrayList<>();
+            St cur = st;
+            while (true) {
+                if (cur.entry >= 0) ent.add(cur.entry);
+                if (cur.bi < 0) break;
+                cur = dp[cur.bi].get(cur.bk);
+            }
+            if (ent.isEmpty()) continue;
+            Collections.reverse(ent);
+            StringBuilder t = new StringBuilder();
+            for (int id : ent) t.append(words.get(id));
+            String text = t.toString();
+            int first = ent.get(0);
+            if (!bestByFirst.containsKey(first)) bestByFirst.put(first, new Object[]{st.score, text, st.lm});
+            if (ent.size() > 1 && seenSent.size() < nbest && seenSent.add(text)) {
+                int[] arr = new int[ent.size()];
+                for (int q = 0; q < arr.length; q++) arr[q] = ent.get(q);
+                cands.add(new Candidate(text, text, n, st.score, arr, st.lm, false));
+            }
+        }
+
+        double gap = 0;
+        if (!dp[n].isEmpty() && !Double.isInfinite(suf[0])) gap = Math.max(0, suf[0] - dp[n].get(0).score);
+        int first = 0;
+        while (first < n && in.charAt(first) == '\'') first++;
+        for (Edge e : edges[first]) {
+            if (Double.isInfinite(suf[e.end])) continue;
+            double[] ws = wordScore(prev0, e, now);
+            double partial = e.end < n ? partialPenalty : 0;
+            String w = words.get(e.entry);
+            Object[] p = bestByFirst.get(e.entry);
+            double est; String evalText; double lmPart;
+            if (p != null) { est = (Double) p[0]; evalText = (String) p[1]; lmPart = (Double) p[2]; }
+            else { est = ws[0] + suf[e.end] - gap; evalText = w; lmPart = ws[1]; }
+            cands.add(new Candidate(w, evalText, e.end, est - partial, new int[]{e.entry}, lmPart, false));
+        }
+
+        HashMap<String, Candidate> best = new HashMap<>();
+        for (Candidate c : cands) {
+            Candidate o = best.get(c.text);
+            if (o == null || o.score < c.score) best.put(c.text, c);
+        }
+        result.addAll(best.values());
+        Collections.sort(result, BY_CAND);
+        rerank(result);
+        while (result.size() > maxCandidates) result.remove(result.size() - 1);
+        return result;
+    }
+
+    private void rerank(List<Candidate> cands) {
+        if (neural == null || alpha <= 0 || cands.isEmpty()) return;
+        String full = fullContext();
+        String ctx = full.length() > nnContextChars ? full.substring(full.length() - nnContextChars) : full;
+        int k = Math.min(rerankTop, cands.size());
+        String[] texts = new String[k];
+        for (int i = 0; i < k; i++) texts[i] = cands.get(i).evalText;
+        float[] s = neural.scoreBatch(ctx, texts);
+        if (s == null) return;
+        for (int i = 0; i < k; i++) {
+            Candidate c = cands.get(i);
+            c.score += alpha * (s[i] - c.lmPart);
+        }
+        Collections.sort(cands.subList(0, k), BY_CAND);
+    }
+
+    // ================= 上屏 =================
+
+    public SelectResult select(String raw, Candidate c) {
+        String in = normalize(raw);
+        for (int id : c.entries) pending.add(id);
+        pendingSelections++;
+        String remaining = in.substring(Math.min(c.consumed, in.length()));
+        while (remaining.startsWith("'")) remaining = remaining.substring(1);
+        if (!remaining.isEmpty()) return new SelectResult(null, remaining);
+        ArrayList<Integer> ent = new ArrayList<>(pending);
+        int sel = pendingSelections;
+        pending.clear();
+        pendingSelections = 0;
+        StringBuilder t = new StringBuilder();
+        for (int id : ent) t.append(words.get(id));
+        String text = t.toString();
+        if (!privacy) {
+            long now = System.currentTimeMillis() / 1000;
+            String prev = lastWord;
+            for (int id : ent) {
+                String w = words.get(id);
+                user.learnWord(prev, w, scene, now);
+                prev = w;
+            }
+            if (sel > 1 && ent.size() > 1 && text.length() <= 8) {
+                ArrayList<String> py = new ArrayList<>();
+                for (int id : ent) for (short s : syls.get(id)) py.add(sylNames.get(s));
+                String[] arr = py.toArray(new String[0]);
+                addEntry(text, arr, 1);
+                user.phrases.put(text, join(arr));
+                user.learnWord(lastWord, text, scene, now);
+            }
+            user.learnSentence(text);
+        }
+        pushContext(text, ent.isEmpty() ? null : words.get(ent.get(ent.size() - 1)));
+        return new SelectResult(text, "");
+    }
+
+    public void cancelPending() { pending.clear(); pendingSelections = 0; }
+
+    public void commitText(String text) {
+        if (!privacy && wordFreq.containsKey(text)) {
+            user.learnWord(lastWord, text, scene, System.currentTimeMillis() / 1000);
+        }
+        setContext(context + text);
+    }
+
+    private void pushContext(String text, String last) {
+        String c = context + text;
+        context = c.length() > 64 ? c.substring(c.length() - 64) : c;
+        lastWord = last;
+    }
+
+    public void setScene(String s) { scene = s == null ? "" : s; }
+
+    /** 光标前文本（前缀文本），最长词典词匹配末尾作为 bigram 前词 */
+    public void setContext(String text) {
+        if (text == null) text = "";
+        context = text.length() > 64 ? text.substring(text.length() - 64) : text;
+        lastWord = null;
+        for (int k = Math.min(4, context.length()); k >= 1; k--) {
+            String w = context.substring(context.length() - k);
+            if (wordFreq.containsKey(w)) { lastWord = w; break; }
+        }
+        pending.clear();
+        pendingSelections = 0;
+    }
+
+    /** 联想 */
+    public List<Candidate> predictNext(int k) {
+        ArrayList<Candidate> out = new ArrayList<>();
+        String prev = prevWord();
+        if (prev == null) return out;
+        long now = System.currentTimeMillis() / 1000;
+        HashSet<String> ws = new HashSet<>();
+        ArrayList<String> f = followers.get(prev);
+        if (f != null) ws.addAll(f);
+        if (!privacy) ws.addAll(user.followers(prev, now));
+        for (String w : ws) {
+            double lm = logp(prev, w);
+            out.add(new Candidate(w, w, 0, lm + userGain(prev, w, lm, now), new int[0], lm, true));
+        }
+        Collections.sort(out, BY_CAND);
+        while (out.size() > Math.max(rerankTop, k)) out.remove(out.size() - 1);
+        rerank(out);
+        while (out.size() > k) out.remove(out.size() - 1);
+        return out;
+    }
+
+    /** 恢复用户造词 */
+    public void restorePhrases() {
+        for (java.util.Map.Entry<String, String> e : user.phrases.entrySet()) {
+            addEntry(e.getKey(), e.getValue().split(" "), 1);
+        }
+    }
+}

@@ -1,3 +1,8 @@
 /data/
 target/
 __pycache__/
+/android/build/
+/android/assets/
+/android/debug.jks
+/android/jvmtest/out/
+/android/jvmtest/*.jar
