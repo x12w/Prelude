@@ -166,7 +166,33 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         view.setChinese(chinese);
         view.setMode(mode);
         refresh(shared == null ? "正在加载词库…" : "");
-        return view;
+        // 根布局：全屏手写时在键盘上方加一层透明书写区（见 FullHand）
+        fullHand = new FullHand(this, view);
+        view.setShapeListener(new Runnable() { public void run() { updateOverlay(); } });
+        updateOverlay();
+        return fullHand.root();
+    }
+
+    private FullHand fullHand;
+
+    private void updateOverlay() { if (fullHand != null) fullHand.update(secureField); }
+
+    @Override
+    public void onComputeInsets(Insets out) {
+        super.onComputeInsets(out);
+        if (fullHand != null) fullHand.insets(out);
+    }
+
+    @Override
+    public boolean onEvaluateFullscreenMode() {
+        if (view != null && view.isFullHand()) return false;   // 横屏也不进系统全屏编辑框，书写层自己覆盖
+        return super.onEvaluateFullscreenMode();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        updateOverlay();
     }
 
     @Override
@@ -533,7 +559,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private boolean isT9() { return chinese && mode.equals("t9"); }
     private boolean isWubi() { return chinese && mode.equals("wubi"); }
-    private boolean isHand() { return chinese && mode.equals("hand"); }
+    private boolean isHand() { return chinese && (mode.equals("hand") || mode.equals("fullhand")); }
 
     private void ensureModeData() {
         if (mode.equals("wubi") && wubi == null && !wubiLoading) {
@@ -546,7 +572,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 }
             });
         }
-        if (mode.equals("hand") && hw == null && !hwLoading) {
+        if ((mode.equals("hand") || mode.equals("fullhand")) && hw == null && !hwLoading) {
             hwLoading = true;
             worker.execute(new Runnable() {
                 public void run() {
@@ -654,7 +680,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final Engine e = shared;
         worker.execute(new Runnable() {
             public void run() {
-                final List<Handwriting.Result> r = h.classify(Handwriting.centerX(strokes, side), side, side, 30);
+                // 全屏手写（side < 0）：字的大小位置不定，按笔迹外框缩放到标准书写区
+                final float sd = side > 0 ? side : 300f;
+                final List<Handwriting.Result> r = h.classify(side > 0 ? Handwriting.centerX(strokes, sd)
+                        : Handwriting.boxFit(strokes, sd, 0.85f), sd, sd, 30);
                 // 用上文 + 小 Transformer 重排（合成手写测试：首选 74% → 89%）
                 final List<String> out = new ArrayList<>();
                 float[] lm = null;

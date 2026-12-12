@@ -20,6 +20,8 @@ public class KeyboardView extends android.view.View {
     public int composeCursor=-1;
     public void setComposeCursor(int c){composeCursor=c;}
     public void setMode(String s){}
+    public void setShapeListener(Runnable r){}
+    public boolean isFullHand(){return false;}
     public void setChinese(boolean b){}
     public void setHighlightFirst(boolean b){}
     public void setT9Syllables(List<String> l){}

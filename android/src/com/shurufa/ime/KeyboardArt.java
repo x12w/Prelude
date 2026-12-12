@@ -66,6 +66,12 @@ final class KeyboardArt extends View {
             p.setColor(cap);
             for (int j = 0; j < 3; j++) for (int i = 0; i < 3; i++)
                 c.drawRoundRect(27 + 16 * i, 7 + 16 * j, 41 + 16 * i, 21 + 16 * j, 3, 3, p);
+        } else if ("fullhand".equals(mode)) {
+            // 整块都是书写区，笔迹跨出键盘上沿
+            p.setColor(cap);
+            c.drawRoundRect(7, 7, 93, 53, 7, 7, p);
+            p.setColor(ui.accent);
+            wave(c, p, 18, 28, 64, 18);
         } else if ("hand".equals(mode)) {
             p.setColor(cap);
             c.drawRoundRect(7, 7, 72, 53, 7, 7, p);

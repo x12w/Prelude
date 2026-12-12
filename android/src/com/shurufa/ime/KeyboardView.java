@@ -113,7 +113,7 @@ public final class KeyboardView extends View {
 
     private static final String[] TOOLS = {"mode", "clipboard", "symbols", "privacy", "settings", "hide"};
     /** 输入方式：id、名称、卡片上的字 */
-    static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}};
+    static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}, {"fullhand", "全屏手写", "全"}};
     // 五笔 86 键名字根（a..z，z 为学习键）
     private static final String[] WUBI_ROOT = "工 子 又 大 月 土 王 目 水 日 口 田 山 已 火 之 金 白 木 禾 立 女 人 纟 言 ？".split(" ");
     private static final String[] T9_LETTERS = {"", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
@@ -218,7 +218,13 @@ public final class KeyboardView extends View {
     }
 
     /** 实际使用的布局：英文时总是全键 */
-    private String layoutName() { return chinese ? mode : "qwerty"; }
+    private String layoutName() { return !chinese ? "qwerty" : isFullHand() ? "hand" : mode; }
+    /** 全屏手写：键盘部分与手写相同，另外由输入法在键盘上方叠一层透明书写区（HandOverlay） */
+    public boolean isFullHand() { return chinese && "fullhand".equals(mode); }
+    private boolean handLayout() { return layoutName().equals("hand"); }
+    /** 键盘区行数：手写书写板加高到 4 行 */
+    private float keyRows() { return handLayout() ? 5 : 4; }
+    public int desiredHeight() { return (int) (barH + rowH * keyRows() + pad * 2); }
 
     private ArrayList<Key> bottomRow() {
         ArrayList<Key> last = new ArrayList<>();
@@ -281,10 +287,10 @@ public final class KeyboardView extends View {
     /** 手写：左侧书写板，右侧删除 / 重写，底行与全键一致 */
     private void buildHand() {
         ArrayList<Key> all = new ArrayList<>();
-        all.add(new Key("⌫", "DEL", null, 1, true).at(8.4f, 0, 1.6f, 1.5f));
-        all.add(new Key("重写", "CLEAR", null, 1, true).at(8.4f, 1.5f, 1.6f, 1.5f));
+        all.add(new Key("⌫", "DEL", null, 1, true).at(8.4f, 0, 1.6f, 2));
+        all.add(new Key("重写", "CLEAR", null, 1, true).at(8.4f, 2, 1.6f, 2));
         float x = 0;
-        for (Key k : bottomRow()) { all.add(k.at(x, 3, k.weight, 1)); x += k.weight; }
+        for (Key k : bottomRow()) { all.add(k.at(x, 4, k.weight, 1)); x += k.weight; }
         rows.add(all);
     }
 
@@ -295,8 +301,14 @@ public final class KeyboardView extends View {
         clearInk();
         t9Syl = new ArrayList<>();
         buildRows();
+        requestLayout();
         invalidate();
+        if (shapeListener != null) shapeListener.run();
     }
+
+    /** 键盘高度或是否全屏手写变化时通知输入法（调整叠加书写层） */
+    private Runnable shapeListener;
+    public void setShapeListener(Runnable r) { shapeListener = r; }
 
     public String getMode() { return mode; }
 
@@ -320,18 +332,39 @@ public final class KeyboardView extends View {
     public boolean undoStroke() {
         if (ink.isEmpty()) return false;
         ink.remove(ink.size() - 1);
+        inkChanged();
         lastStrokeEnd = System.currentTimeMillis();
-        listener.onStrokes(relStrokes(), padRect.height());
+        listener.onStrokes(relStrokes(), strokeSide());
         invalidate();
         return true;
     }
 
-    public void clearInk() { ink.clear(); curStroke.clear(); lastStrokeEnd = 0; invalidate(); }
+    public void clearInk() { ink.clear(); curStroke.clear(); lastStrokeEnd = 0; invalidate(); inkChanged(); }
+
+    /** 全屏手写时字的大小不固定，side 传 -1 让识别前按笔迹外框归一化 */
+    private float strokeSide() { return isFullHand() ? -1 : padRect.height(); }
+
+    // —— 全屏手写：叠加层的笔画用本视图坐标（键盘上方为负 y）——
+    private Runnable inkListener;
+    public void setInkListener(Runnable r) { inkListener = r; }
+    private void inkChanged() { if (inkListener != null) inkListener.run(); }
+    public List<float[]> inkStrokes() { return ink; }
+    public int inkColor() { return theme.accent; }
+    public int hintColor() { return theme.dim; }
+    public void overlayDown() { listener.onKey("HW_DOWN"); }
+    public void overlayStroke(float[] pts) {
+        if (pts.length < 2) return;
+        ink.add(pts);
+        lastStrokeEnd = System.currentTimeMillis();
+        listener.onStrokes(relStrokes(), strokeSide());
+        invalidate();
+        inkChanged();
+    }
 
     public void showModes() { panel = PANEL_MODE; invalidate(); }
     public boolean isModes() { return panel == PANEL_MODE; }
 
-    public void setChinese(boolean c) { chinese = c; shift = false; capsLock = false; buildRows(); invalidate(); }
+    public void setChinese(boolean c) { chinese = c; shift = false; capsLock = false; buildRows(); requestLayout(); invalidate(); if (shapeListener != null) shapeListener.run(); }
     private long lastShiftTap;
     /** 用户点大写键：单击切换；在已大写状态下 350ms 内再点一次 → 大写锁定；锁定时再点解除 */
     public void toggleShift() {
@@ -377,7 +410,7 @@ public final class KeyboardView extends View {
 
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
-        setMeasuredDimension(MeasureSpec.getSize(wSpec), (int) (barH + rowH * 4 + pad * 2));
+        setMeasuredDimension(MeasureSpec.getSize(wSpec), desiredHeight());
     }
 
     @Override
@@ -393,7 +426,7 @@ public final class KeyboardView extends View {
             for (List<Key> row : rows) for (Key k : row)
                 k.rect.set(pad + k.gx * gu + pad, y + k.gy * rowH + pad, pad + (k.gx + k.gw) * gu - pad, y + (k.gy + k.gh) * rowH - pad);
             t9Col.set(pad + pad, y + pad, pad + 1.2f * gu - pad, y + 3 * rowH - pad);
-            padRect.set(pad + pad, y + pad, pad + 8.4f * gu - pad, y + 3 * rowH - pad);
+            padRect.set(pad + pad, y + pad, pad + 8.4f * gu - pad, y + 4 * rowH - pad);
         } else
         for (List<Key> row : rows) {
             float total = 0;
@@ -415,7 +448,7 @@ public final class KeyboardView extends View {
         }
         // 符号面板底栏
         symBottom.clear();
-        float by = barH + pad + rowH * 3;
+        float by = barH + pad + rowH * (keyRows() - 1);
         String[][] b = {{"返回", "BACK", "1.6"}, {"空格", "SPACE", "4.8"}, {"⌫", "DEL", "1.8"}, {"⏎", "ENTER", "1.8"}};
         float x = pad;
         for (String[] k : b) {
@@ -443,6 +476,7 @@ public final class KeyboardView extends View {
         switch (mode) {
             case "t9": return "九键";
             case "hand": return "手写";
+            case "fullhand": return "全屏手写";
             case "wubi": return "五笔";
             default: return "全拼";
         }
@@ -500,20 +534,37 @@ public final class KeyboardView extends View {
         return composing.length();
     }
 
+    /** 候选栏最右侧固定的收起按钮（打字时也在） */
+    private final RectF hideRect = new RectF();
+    private float hideW() { return 46 * dp; }
+
     private void drawCandidates(Canvas c) {
+        hideRect.set(getWidth() - hideW(), 0, getWidth(), barH);
+        c.save();
+        c.clipRect(0, 0, hideRect.left, barH);
+        drawCandidateList(c);
+        c.restore();
+        // 收起按钮：左侧细分隔线 + 图标
+        paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
+        c.drawRect(hideRect.left, barH * .3f, hideRect.left + dp, barH * .7f, paint);
+        boolean touching = activePointer >= 0 && touchArea == 1 && hideRect.contains(downX, downY);
+        drawBrandIcon(c, "collapse", hideRect.centerX() + dp, hideRect.centerY(), 23, touching ? theme.text : theme.dim);
+    }
+
+    private void drawCandidateList(Canvas c) {
         candRects.clear();
         composeBottom = 0;
         if (!composing.isEmpty()) {
             composeFont();
             boolean editing = composeCursor >= 0;
             float caret = editing ? textPaint.measureText(composing, 0, Math.min(composeCursor, composing.length())) : 0;
-            float width = getWidth() - 30 * dp;
+            float width = getWidth() - hideW() - 20 * dp;
             float overflow = Math.max(0, textPaint.measureText(composing) - width);
             float scroll = editing ? Math.min(overflow, Math.max(0, caret - width * .55f)) : overflow;
             composeOrigin = 15 * dp - scroll;
             composeBottom = 18 * dp;
             c.save();
-            c.clipRect(10 * dp, 0, getWidth() - 10 * dp, composeBottom);
+            c.clipRect(10 * dp, 0, getWidth() - hideW(), composeBottom);
             textPaint.setColor(editing ? theme.accent : theme.dim);
             c.drawText(composing, composeOrigin, 14.5f * dp, textPaint);
             if (editing) {
@@ -692,14 +743,6 @@ public final class KeyboardView extends View {
         float rad = 20 * dp;
         paint.setColor(theme.key);
         c.drawRoundRect(padRect, rad, rad, paint);
-        // 淡淡的田字格，帮助控制字的大小和位置（以板高为边长的正方形）
-        float side = padRect.height(), cx = padRect.centerX();
-        stroke.setColor(PreludeUi.blend(theme.key, theme.dim, .27f));
-        stroke.setStrokeWidth(1 * dp);
-        RectF sq = new RectF(cx - side / 2 + 8 * dp, padRect.top + 8 * dp, cx + side / 2 - 8 * dp, padRect.bottom - 8 * dp);
-        c.drawRoundRect(sq, 10 * dp, 10 * dp, stroke);
-        c.drawLine(sq.centerX(), sq.top + 10 * dp, sq.centerX(), sq.bottom - 10 * dp, stroke);
-        c.drawLine(sq.left + 10 * dp, sq.centerY(), sq.right - 10 * dp, sq.centerY(), stroke);
         stroke.setColor(theme.accent);
         stroke.setStrokeWidth(4.5f * dp);
         for (float[] st : ink) drawInk(c, st);
@@ -737,10 +780,11 @@ public final class KeyboardView extends View {
         drawPanelHeader(c, modeBack, "输入方式", headH);
         modeRects.clear();
         float gx = 9 * dp, gy = barH + headH + 4 * dp, gap = 7 * dp;
-        float width = (getWidth() - gx * 2 - gap) / 2;
-        float height = (getHeight() - gy - 10 * dp - gap) / 2;
+        int cols = MODES.length > 4 ? 3 : 2, rowsN = (MODES.length + cols - 1) / cols;
+        float width = (getWidth() - gx * 2 - gap * (cols - 1)) / cols;
+        float height = (getHeight() - gy - 10 * dp - gap * (rowsN - 1)) / rowsN;
         for (int i = 0; i < MODES.length; i++) {
-            float x = gx + (i % 2) * (width + gap), y = gy + (i / 2) * (height + gap);
+            float x = gx + (i % cols) * (width + gap), y = gy + (i / cols) * (height + gap);
             RectF r = new RectF(x, y, x + width, y + height);
             modeRects.add(r);
             boolean selected = chinese && MODES[i][0].equals(mode);
@@ -751,9 +795,16 @@ public final class KeyboardView extends View {
             textPaint.setTextSize(15 * dp);
             textPaint.setColor(selected ? theme.onTonal : theme.text);
             String title = MODES[i][1];
-            float tx = r.centerX() - (iconW + 12 * dp + textPaint.measureText(title)) / 2;
-            KeyboardArt.draw(c, paint, theme, MODES[i][0], tx + iconW / 2, r.centerY(), iconW, false);
-            c.drawText(title, tx + iconW + 12 * dp, centerY(r), textPaint);
+            if (cols == 3) {
+                // 三列时图标在上、文字在下
+                iconW = Math.min(width * .42f, 50 * dp);
+                KeyboardArt.draw(c, paint, theme, MODES[i][0], r.centerX(), r.centerY() - 10 * dp, iconW, false);
+                c.drawText(title, r.centerX() - textPaint.measureText(title) / 2, r.centerY() + iconW * .3f + 14 * dp, textPaint);
+            } else {
+                float tx = r.centerX() - (iconW + 12 * dp + textPaint.measureText(title)) / 2;
+                KeyboardArt.draw(c, paint, theme, MODES[i][0], tx + iconW / 2, r.centerY(), iconW, false);
+                c.drawText(title, tx + iconW + 12 * dp, centerY(r), textPaint);
+            }
             if (selected) {
                 float cx = r.right - 14 * dp, cy = r.top + 14 * dp;
                 paint.setColor(theme.accent);
@@ -786,7 +837,7 @@ public final class KeyboardView extends View {
             c.drawText(SYM_TABS[i], r.centerX() - tw / 2, centerY(r), textPaint);
         }
         // 符号网格
-        float gridTop = top + tabH, gridBottom = barH + pad + rowH * 3;
+        float gridTop = top + tabH, gridBottom = barH + pad + rowH * (keyRows() - 1);
         c.save();
         c.clipRect(0, gridTop, w, gridBottom);
         symRects.clear();
@@ -1023,17 +1074,20 @@ public final class KeyboardView extends View {
                     int m = curStroke.size();
                     float px = curStroke.get(m - 2), py = curStroke.get(m - 1);
                     if (Math.hypot(x - px, y - py) > 2 * dp) {
-                        curStroke.add(Math.max(padRect.left, Math.min(padRect.right, x)));
-                        curStroke.add(Math.max(padRect.top, Math.min(padRect.bottom, y)));
+                        if (isFullHand()) { curStroke.add(x); curStroke.add(y); }   // 全屏手写可写出书写板
+                        else {
+                            curStroke.add(Math.max(padRect.left, Math.min(padRect.right, x)));
+                            curStroke.add(Math.max(padRect.top, Math.min(padRect.bottom, y)));
+                        }
                     }
                 } else if (touchArea == 4 && dragging) {
                     pressedT9 = -1;
                     t9Scroll = Math.max(0, Math.min(t9Scroll - (y - lastY), Math.max(0, t9ContentH - t9Col.height())));
                 } else if (touchArea == 1 && showingCandidates() && dragging) {
-                    candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + 16 * dp)));
+                    candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + hideW() + 16 * dp)));
                 } else if (touchArea == 3 && dragging && pressed == null) {
                     pressedSym = -1;
-                    float view = panel == PANEL_SYM ? pad + rowH * 3 - 40 * dp : getHeight() - barH - 40 * dp;
+                    float view = panel == PANEL_SYM ? pad + rowH * (keyRows() - 1) - 40 * dp : getHeight() - barH - 40 * dp;
                     panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - view)));
                 } else if (touchArea == 2 && pressed != null && pressed.alt != null && downY - y > 24 * dp) {
                     // 上划：显示并输入符号
@@ -1054,8 +1108,9 @@ public final class KeyboardView extends View {
                         for (int i = 0; i < a.length; i++) a[i] = curStroke.get(i);
                         ink.add(a);
                         curStroke.clear();
+                        inkChanged();
                         lastStrokeEnd = System.currentTimeMillis();
-                        listener.onStrokes(relStrokes(), padRect.height());
+                        listener.onStrokes(relStrokes(), strokeSide());
                     }
                 } else if (touchArea == 4) {
                     if (!dragging && pressedT9 >= 0 && pressedT9 < t9Rects.size()) {
@@ -1072,7 +1127,9 @@ public final class KeyboardView extends View {
                         break;
                     }
                 } else if (touchArea == 1) {
-                    if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom) {
+                    if (showingCandidates() && hideRect.contains(downX, downY)) {
+                        if (hideRect.contains(x, y)) { feedback(null); listener.onTool("hide"); }
+                    } else if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom) {
                         listener.onComposeTap(composeIndexAt(x));
                     } else if (showingCandidates()) {
                         if (!dragging) for (int i = 0; i < candRects.size(); i++) {

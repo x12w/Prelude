@@ -388,7 +388,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private static final String[][] METHODS = {
             {"qwerty", "全键拼音", "26 键"}, {"t9", "九键拼音", "3 × 4 数字键"}, {"wubi", "五笔", "86 版"},
-            {"hand", "手写", "单字识别"}, {"en", "英文", "轻点键盘左下角切换中英文"}};
+            {"hand", "手写", "单字识别"}, {"fullhand", "全屏手写", "在整个屏幕上书写"}, {"en", "英文", "轻点键盘左下角切换中英文"}};
 
     private void buildMethods(LinearLayout page) {
         page.addView(header("中文输入方式"));
@@ -453,6 +453,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 switchRow(o, R.drawable.ic_text, "显示编码提示", "在候选字后提示剩余编码", "wubi_hint", true);
                 break;
             case "hand":
+            case "fullhand":
                 valueRow(o, R.drawable.ic_delay, "判定延时", "停笔多久后自动上屏首选字",
                         new String[]{"0.5 秒", "0.8 秒", "1.2 秒", "1.6 秒"}, new int[]{500, 800, 1200, 1600}, "hw_delay", 1);
                 break;
