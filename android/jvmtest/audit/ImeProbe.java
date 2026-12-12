@@ -84,6 +84,19 @@ public final class ImeProbe {
         System.out.println("en edited view=["+view.composing+"] editor=["+ime.editor.composing+"] cursor="+view.composeCursor+" cands="+view.candidates.subList(0,Math.min(3,view.candidates.size())));
         ime.onKey("SPACE");flush();System.out.println("en committed=["+ime.editor.fixed+"]");
 
+        // 输入框已有文字：一进来就按光标前文字出联想
+        EditorInfo pre=new EditorInfo();pre.inputType=TYPE_CLASS_TEXT;ime.editor=new InputConnection();ime.editor.fixed="今天我们";
+        ime.onStartInputView(pre,false);Handler.expire();flush();
+        System.out.println("existing text predictions="+view.candidates.subList(0,Math.min(5,view.candidates.size())));
+        // 刚上屏就删：撤回学习
+        start(TYPE_CLASS_TEXT,0);flush();type("women");flush();ime.onKey("SPACE");flush();
+        System.out.println("committed="+ime.editor.fixed+" learned 我们="+ShurufaIME.engine().user.wordsByCount().stream().filter(w->"我们".equals(w[0])).map(w->String.format("%.2f",(Double)w[1])).findFirst().orElse("0"));
+        ime.onKey("DEL");flush();
+        System.out.println("after quick delete 我们 learned="+ShurufaIME.engine().user.wordsByCount().stream().filter(w->"我们".equals(w[0])).map(w->String.format("%.2f",(Double)w[1])).findFirst().orElse("0"));
+        start(EMAIL,0);flush();type("koala");ime.onKey("SPACE");ime.onFinishInput();flush();
+        System.out.println("en control koala stored="+savedEnglish().stream().anyMatch(x->x.startsWith("U\tkoala\t")));
+        start(EMAIL,0);flush();type("zebra");ime.onKey("SPACE");flush();ime.onKey("DEL");ime.onFinishInput();flush();
+        System.out.println("en quick delete zebra stored="+savedEnglish().stream().anyMatch(x->x.startsWith("U\tzebra\t")));
         start(TYPE_CLASS_TEXT,0);flush();
         type("nihao");flush();ime.onKey("，");flush();type("ma");flush();ime.onKey("SPACE");flush();
         System.out.println("slow sequence: "+ime.editor.fixed);

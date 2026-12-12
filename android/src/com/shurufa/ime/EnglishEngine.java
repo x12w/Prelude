@@ -279,6 +279,19 @@ public final class EnglishEngine {
         }
     }
 
+    /** 撤回一次 learn */
+    public synchronized void unlearn(String prev, String w) {
+        if (w == null || w.isEmpty()) return;
+        w = w.toLowerCase();
+        Double u = userUni.get(w);
+        if (u != null) { if (u <= 1) userUni.remove(w); else userUni.put(w, u - 1); }
+        if (prev != null) {
+            String k = prev.toLowerCase() + " " + w;
+            Double b = userBi.get(k);
+            if (b != null) { if (b <= 1) userBi.remove(k); else userBi.put(k, b - 1); }
+        }
+    }
+
     public synchronized List<Object[]> userWords() {
         ArrayList<Object[]> v = new ArrayList<>();
         for (Map.Entry<String, Double> e : userUni.entrySet()) v.add(new Object[]{e.getKey(), e.getValue()});

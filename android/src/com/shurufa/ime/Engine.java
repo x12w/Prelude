@@ -774,6 +774,10 @@ public final class Engine {
     /** true：在音节格里容错（可多处）；false：旧的整串单次编辑变体 */
     public boolean fuzzyLattice = true;
     /** 简拼：整串都是声母时的每音节罚分；只有辅音的叹词音节（n 嗯、m 呣、hm 噷）整音节匹配时的罚分 */
+    /** 联想候选池大小（送去重排的个数） */
+    public int predictPool = 16;
+    /** 含用户自造词的候选使用的神经分比例 */
+    public double userWordNeuralFactor = 0.3;
     public double abbrevPenaltyPure = 1.5, interjPenalty = 4.0, pureWordPenalty = 0;
     private double curAbbrevPenalty = 2;
     private boolean curPure = false;
@@ -1034,6 +1038,13 @@ public final class Engine {
     }
 
     /** 候选对应的拼音（九键时显示在输入行） */
+    /** 候选由哪些词组成（评测用） */
+    public List<String> wordsOf(Candidate c) {
+        ArrayList<String> out = new ArrayList<>();
+        for (int id : c.entries) out.add(words.get(id));
+        return out;
+    }
+
     public String pinyinOf(Candidate c) {
         StringBuilder b = new StringBuilder();
         for (int id : c.entries) for (short sy : syls.get(id)) { if (b.length() > 0) b.append('\''); b.append(sylNames.get(sy)); }
@@ -1081,7 +1092,10 @@ public final class Engine {
         if (s == null) return;
         for (int i = 0; i < k; i++) {
             Candidate c = cands.get(i);
-            c.score += alpha * (s[i] - c.lmPart);
+            // 含用户自造词的候选：小模型没见过这些词，会系统性压低它们，所以只用一部分神经分
+            double a = alpha;
+            for (int id : c.entries) if (userOnly.get(id) && !dead.get(id)) { a = alpha * userWordNeuralFactor; break; }
+            c.score += a * (s[i] - c.lmPart);
         }
         Collections.sort(cands.subList(0, k), BY_CAND);
     }
@@ -1109,23 +1123,49 @@ public final class Engine {
         if (learn && !privacy) {
             long now = System.currentTimeMillis() / 1000;
             String prev = lastWord;
+            Learned rec = new Learned();
+            rec.text = text; rec.scene = scene;
             for (int id : ent) {
                 String w = words.get(id);
                 user.learnWord(prev, w, scene, now);
+                rec.pairs.add(new String[]{prev, w});
                 prev = w;
             }
+            lastLearn = rec;
             if (sel > 1 && ent.size() > 1 && text.length() <= 8) {
                 ArrayList<String> py = new ArrayList<>();
                 for (int id : ent) for (short s : syls.get(id)) py.add(sylNames.get(s));
                 String[] arr = py.toArray(new String[0]);
+                boolean isNew = !user.phrases.containsKey(text);
                 addUserEntry(text, arr);
                 user.phrases.put(text, join(arr));
                 user.learnWord(lastWord, text, scene, now);
+                if (isNew) rec.phrase = text; else rec.pairs.add(new String[]{lastWord, text});
             }
+            rec.sentence = text.length() >= 2;
             user.learnSentence(text);
         }
         pushContext(text, ent.isEmpty() ? null : words.get(ent.get(ent.size() - 1)));
         return new SelectResult(text, "");
+    }
+
+    // —— 最近一次学习（上屏后很快被删掉时撤回） ——
+    private static final class Learned {
+        String text, scene, phrase; final ArrayList<String[]> pairs = new ArrayList<>(); boolean sentence;
+    }
+    private Learned lastLearn;
+
+    /** 撤回最近一次学习：text 必须与那次上屏的文本一致。返回是否撤回了 */
+    public boolean unlearnLast(String text) {
+        drainOps();
+        Learned l = lastLearn;
+        if (l == null || text == null || !text.equals(l.text)) return false;
+        lastLearn = null;
+        long now = System.currentTimeMillis() / 1000;
+        for (String[] pw : l.pairs) user.unlearnWord(pw[0], pw[1], l.scene, now);
+        if (l.phrase != null) user.forgetWord(l.phrase);   // 这次造出的词一并忘掉（经回调删词条）
+        if (l.sentence) user.removeLastHistory(l.text);
+        return true;
     }
 
     public void cancelPending() { pending.clear(); pendingSelections = 0; }
@@ -1139,6 +1179,9 @@ public final class Engine {
         drainOps();
         if (learn && !privacy && known(text)) {
             user.learnWord(lastWord, text, scene, System.currentTimeMillis() / 1000);
+            Learned rec = new Learned();
+            rec.text = text; rec.scene = scene; rec.pairs.add(new String[]{lastWord, text});
+            lastLearn = rec;
         }
         setContext(context + text);
     }
@@ -1180,8 +1223,10 @@ public final class Engine {
             out.add(new Candidate(w, w, 0, lm + userGain(prev, w, lm, now), new int[0], lm, true));
         }
         Collections.sort(out, BY_CAND);
-        while (out.size() > Math.max(rerankTop, k)) out.remove(out.size() - 1);
-        rerank(out);
+        while (out.size() > Math.max(predictPool, k)) out.remove(out.size() - 1);
+        int saved = rerankTop;
+        rerankTop = Math.max(rerankTop, predictPool);   // 联想用更大的候选池交给小模型按上文重排
+        try { rerank(out); } finally { rerankTop = saved; }
         while (out.size() > k) out.remove(out.size() - 1);
         return out;
     }

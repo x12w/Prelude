@@ -54,6 +54,26 @@ public final class UserModel {
         }
     }
 
+    /** 撤回一次 learnWord（上屏后马上删掉，多半是选错了） */
+    synchronized void unlearnWord(String prev, String w, String scene, long now) {
+        dec(uni, w, now); decStat(total, now);
+        if (prev != null) { dec(bi, prev + "\u0001" + w, now); dec(leftTotal, prev, now); }
+        if (scene != null && !scene.isEmpty()) { dec(sceneMap, scene + "\u0001" + w, now); dec(sceneTotal, scene, now); }
+    }
+
+    private void dec(HashMap<String, Stat> m, String k, long now) {
+        Stat s = m.get(k);
+        if (s == null) return;
+        decStat(s, now);
+        if (s.count < 1e-3) m.remove(k);
+    }
+
+    private void decStat(Stat s, long now) { s.count = Math.max(0, s.eff(now, halfLife) - 1); s.last = now; }
+
+    synchronized void removeLastHistory(String text) {
+        if (!history.isEmpty() && history.get(history.size() - 1).equals(text)) history.remove(history.size() - 1);
+    }
+
     synchronized void learnSentence(String s) {
         if (s.length() < 2) return;
         history.add(s);
