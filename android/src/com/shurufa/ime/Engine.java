@@ -31,6 +31,7 @@ public final class Engine {
         final int[] entries;
         final double lmPart;
         public final boolean prediction;
+        public boolean corrected = false;
 
         Candidate(String text, String evalText, int consumed, double score, int[] entries, double lmPart, boolean prediction) {
             this.text = text; this.evalText = evalText; this.consumed = consumed; this.score = score;
@@ -102,6 +103,7 @@ public final class Engine {
             for (int k = 1; k < s.length(); k++) prefixes.add(s.substring(0, k));
             maxSylLen = Math.max(maxSylLen, s.length());
         }
+        buildSylPrefixFreq();
         r = new BufferedReader(new InputStreamReader(bigramIn, "UTF-8"), 1 << 16);
         while ((line = r.readLine()) != null) {
             String[] p = line.split("\t");
@@ -332,8 +334,36 @@ public final class Engine {
 
     // ================= 主查询 =================
 
+    /** 主查询：原输入 + 纠错变体，合并后神经重排 */
     public List<Candidate> query(String raw) {
         String in = normalize(raw);
+        ArrayList<Candidate> result = queryCore(in);
+        if (in.isEmpty()) return result;
+        if (correction) {
+            HashMap<String, Candidate> best = new HashMap<>();
+            for (Candidate c : result) best.put(c.text, c);
+            for (String[] v : correctionVariants(in)) {
+                String var = v[0];
+                double cost = Double.parseDouble(v[1]);
+                int taken = 0;
+                for (Candidate c : queryCore(var)) {
+                    if (c.consumed != var.length()) continue; // 只要覆盖整段输入的候选
+                    Candidate cc = new Candidate(c.text, c.evalText, in.length(), c.score - editPenalty * cost, c.entries, c.lmPart, false);
+                    cc.corrected = true;
+                    Candidate o = best.get(cc.text);
+                    if (o == null || o.score < cc.score) best.put(cc.text, cc);
+                    if (++taken >= 4) break;
+                }
+            }
+            result = new ArrayList<>(best.values());
+            Collections.sort(result, BY_CAND);
+        }
+        rerank(result);
+        while (result.size() > maxCandidates) result.remove(result.size() - 1);
+        return result;
+    }
+
+    private ArrayList<Candidate> queryCore(String in) {
         int n = in.length();
         ArrayList<Candidate> result = new ArrayList<>();
         if (n == 0) return result;
@@ -437,9 +467,131 @@ public final class Engine {
         }
         result.addAll(best.values());
         Collections.sort(result, BY_CAND);
-        rerank(result);
-        while (result.size() > maxCandidates) result.remove(result.size() - 1);
         return result;
+    }
+
+    // ================= 纠错 =================
+
+    public boolean correction = true;
+    double editPenalty = 3.5;
+    private static final String[] KB_ROWS = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+    private static final float[] KB_OFFSET = {0f, 0.5f, 1.5f};
+
+    /** 两个字母在 QWERTY 键盘上的距离（以键宽为单位） */
+    public static double keyDistance(char a, char b) {
+        float[] pa = keyPos(a), pb = keyPos(b);
+        if (pa == null || pb == null) return 9;
+        double dx = pa[0] - pb[0], dy = pa[1] - pb[1];
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    public static float[] keyPos(char c) {
+        for (int r = 0; r < 3; r++) {
+            int i = KB_ROWS[r].indexOf(c);
+            if (i >= 0) return new float[]{i + KB_OFFSET[r], r};
+        }
+        return null;
+    }
+
+    /** 能否只用完整音节切完（allowTail：末尾允许未打完的音节） */
+    boolean fullParse(String in, boolean allowTail) {
+        int n = in.length();
+        boolean[] reach = new boolean[n + 1];
+        reach[0] = true;
+        for (int i = 0; i < n; i++) {
+            if (!reach[i]) continue;
+            if (in.charAt(i) == '\'') { reach[i + 1] = true; continue; }
+            for (int j = i + 1; j <= Math.min(n, i + maxSylLen); j++) {
+                String piece = in.substring(i, j);
+                if (sylId.containsKey(piece)) reach[j] = true;
+                else if (allowTail && j == n && prefixes.contains(piece)) reach[j] = true;
+            }
+        }
+        return reach[n];
+    }
+
+    /** 单步编辑的纠错变体：相邻键替换、多按一个键、相邻颠倒。返回 [变体, 代价]，最多 3 个 */
+    List<String[]> correctionVariants(String in) {
+        ArrayList<Object[]> vs = new ArrayList<>();
+        int n = in.length();
+        boolean ok = fullParse(in, true);
+        // 输入本身能切分时只检查最后一个键（最常见的误触），否则检查所有位置
+        int from = ok ? n - 1 : 0;
+        HashSet<String> seen = new HashSet<>();
+        for (int i = from; i < n; i++) {
+            char c = in.charAt(i);
+            if (c == '\'') continue;
+            for (char d = 'a'; d <= 'z'; d++) {
+                if (d == c) continue;
+                double dist = keyDistance(c, d);
+                if (dist > 1.2) continue;
+                String v = in.substring(0, i) + d + in.substring(i + 1);
+                double cost = 0.6 + 0.4 * dist + 0.1 * (n - 1 - i) / Math.max(1, n);
+                if (seen.add(v) && fullParse(v, false)) vs.add(new Object[]{v, cost});
+            }
+            if (!ok) {
+                String del = in.substring(0, i) + in.substring(i + 1);
+                // 连按同一个键（jj）最常见，代价更低
+                double dc = (i > 0 && in.charAt(i - 1) == c) ? 0.7 : 1.2;
+                if (!del.isEmpty() && seen.add(del) && fullParse(del, false)) vs.add(new Object[]{del, dc});
+                if (i + 1 < n) {
+                    String tr = in.substring(0, i) + in.charAt(i + 1) + c + in.substring(i + 2);
+                    if (seen.add(tr) && fullParse(tr, false)) vs.add(new Object[]{tr, 1.0});
+                }
+            }
+        }
+        Collections.sort(vs, new Comparator<Object[]>() {
+            public int compare(Object[] a, Object[] b) { return Double.compare((Double) a[1], (Double) b[1]); }
+        });
+        ArrayList<String[]> out = new ArrayList<>();
+        for (int i = 0; i < Math.min(4, vs.size()); i++) out.add(new String[]{(String) vs.get(i)[0], String.valueOf(vs.get(i)[1])});
+        return out;
+    }
+
+    // ================= 下一个键的概率（供键盘做触摸纠错） =================
+
+    private final HashMap<String, Double> sylPrefixFreq = new HashMap<>();
+
+    private void buildSylPrefixFreq() {
+        double[] sf = new double[sylNames.size()];
+        for (int id = 0; id < words.size(); id++) {
+            short[] sy = syls.get(id);
+            if (sy.length == 1) sf[sy[0]] += freq[id];
+        }
+        for (int i = 0; i < sf.length; i++) {
+            String s = sylNames.get(i);
+            for (int k = 1; k <= s.length(); k++) {
+                String p = s.substring(0, k);
+                Double o = sylPrefixFreq.get(p);
+                sylPrefixFreq.put(p, (o == null ? 0 : o) + sf[i] + 1);
+            }
+        }
+    }
+
+    /** P(下一个字母 | 当前拼音串)，26 维，已与均匀分布平滑 */
+    public float[] nextLetterPrior(String raw) {
+        String in = normalize(raw).replace("'", "");
+        int n = in.length();
+        boolean[] reach = new boolean[n + 1];
+        reach[0] = true;
+        for (int i = 0; i < n; i++) {
+            if (!reach[i]) continue;
+            for (int j = i + 1; j <= Math.min(n, i + maxSylLen); j++) if (sylId.containsKey(in.substring(i, j))) reach[j] = true;
+        }
+        double[] w = new double[26];
+        HashSet<String> tails = new HashSet<>();
+        for (int p = 0; p <= n; p++) if (reach[p]) tails.add(in.substring(p));
+        for (String t : tails) {
+            for (int c = 0; c < 26; c++) {
+                Double f = sylPrefixFreq.get(t + (char) ('a' + c));
+                if (f != null) w[c] += f;
+            }
+        }
+        double tot = 0;
+        for (double x : w) tot += x;
+        float[] out = new float[26];
+        for (int c = 0; c < 26; c++) out[c] = (float) (tot > 0 ? 0.85 * w[c] / tot + 0.15 / 26 : 1.0 / 26);
+        return out;
     }
 
     private void rerank(List<Candidate> cands) {

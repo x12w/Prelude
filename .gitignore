@@ -6,3 +6,4 @@ __pycache__/
 /android/debug.jks
 /android/jvmtest/out/
 /android/jvmtest/*.jar
+/android/icon_preview.png

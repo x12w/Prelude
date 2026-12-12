@@ -117,7 +117,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean wantChinese = !(password || cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE
                 || var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS || var == InputType.TYPE_TEXT_VARIATION_URI);
         chinese = wantChinese;
-        if (view != null) { view.setChinese(chinese); view.hideClipboard(); }
+        if (view != null) { view.setChinese(chinese); view.hidePanel(); }
         if (!clipFile().exists()) clips.clear(); // 设置页清空过
         input = "";
         Engine e = shared;
@@ -164,6 +164,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 return;
             case "SHIFT":
                 view.toggleShift();
+                return;
+            case "SYM":
+                view.showSymbols();
                 return;
             case "DEL":
                 if (!input.isEmpty()) {
@@ -321,6 +324,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         return fieldPrivacy || getSharedPreferences("settings", MODE_PRIVATE).getBoolean("privacy", false);
     }
 
+    @Override
+    public float[] keyPrior() {
+        Engine e = shared;
+        return e == null ? null : e.nextLetterPrior(input);
+    }
+
     // ================= 顶栏工具 / 剪贴板 =================
 
     @Override
@@ -343,8 +352,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 break;
             }
             case "clipboard":
-                if (view.isClipboard()) view.hideClipboard();
+                if (view.isClipboard()) view.hidePanel();
                 else { captureClip(); view.showClipboard(clips); }
+                break;
+            case "symbols":
+                if (view.isSymbols()) view.hidePanel(); else view.showSymbols();
                 break;
             case "clip_clear":
                 clips.clear();
@@ -360,7 +372,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (ic == null || index >= clips.size()) return;
         String s = clips.get(index);
         ic.commitText(s, 1);
-        view.hideClipboard();
+        view.hidePanel();
     }
 
     private final ArrayList<String> clips = new ArrayList<>();

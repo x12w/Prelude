@@ -9,6 +9,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -19,8 +20,9 @@ import java.util.List;
 
 /**
  * 键盘整体自绘。上方 48dp 顶栏：没在打字时是功能按钮，打字时换成拼音 + 候选词。
- * 下方是按键区，或剪贴板面板（同样高度，互相切换）。
- * 颜色集中在 Theme 里，后续皮肤接口直接替换这组值（对应架构文档中的主题规范）。
+ * 下方是按键区 / 剪贴板面板 / 符号面板（同样高度，互相切换）。
+ * 字母键右上角带符号：长按或上划输入。字母判定使用 TouchModel（位置 + 拼音先验）。
+ * 视觉：蓝色系；留白与克制的排版参考 Claude 前端，大圆角、色调容器、胶囊按钮参考 Monica Pass（Material 3 Expressive）。
  */
 public final class KeyboardView extends View {
     public interface Listener {
@@ -28,32 +30,50 @@ public final class KeyboardView extends View {
         void onCandidate(int index);
         void onTool(String tool);
         void onClip(int index);
+        /** 下一个字母的概率（26 维），没有时返回 null */
+        float[] keyPrior();
     }
 
+    /** 主题：对应 docs/architecture.md 第 6 节的 palette 字段 */
     static final class Theme {
-        int bg, key, keyFunc, keyPressed, text, textDim, accent, candHighlight, shadow, divider;
+        int bg, key, keyFunc, keyPressed, text, textDim, accent, onAccent, tonal, candHighlight, shadow;
         static Theme of(boolean dark) {
             Theme t = new Theme();
             if (dark) {
-                t.bg = 0xFF1C1C1E; t.key = 0xFF3A3A3C; t.keyFunc = 0xFF2C2C2E; t.keyPressed = 0xFF545458;
-                t.text = 0xFFF2F2F7; t.textDim = 0xFF8E8E93; t.accent = 0xFF5E9EFF; t.candHighlight = 0x335E9EFF;
-                t.shadow = 0xFF000000; t.divider = 0xFF2C2C2E;
+                t.bg = 0xFF121722; t.key = 0xFF232B3A; t.keyFunc = 0xFF1A2130; t.keyPressed = 0xFF33405A;
+                t.text = 0xFFE8EDF6; t.textDim = 0xFF8A96AA; t.accent = 0xFF6EA2FF; t.onAccent = 0xFF0D1420;
+                t.tonal = 0xFF1F3358; t.candHighlight = 0x336EA2FF; t.shadow = 0x66000000;
             } else {
-                t.bg = 0xFFF0F1F4; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFD8DBE0; t.keyPressed = 0xFFC7CBD1;
-                t.text = 0xFF1C1C1E; t.textDim = 0xFF8A8A8E; t.accent = 0xFF2F6FED; t.candHighlight = 0x1A2F6FED;
-                t.shadow = 0x1F000000; t.divider = 0xFFE2E4E8;
+                t.bg = 0xFFEEF2F8; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFDCE3EE; t.keyPressed = 0xFFCBD5E3;
+                t.text = 0xFF1A2333; t.textDim = 0xFF6F7A8C; t.accent = 0xFF2563EB; t.onAccent = 0xFFFFFFFF;
+                t.tonal = 0xFFDCE7FB; t.candHighlight = 0x262563EB; t.shadow = 0x14000000;
             }
             return t;
         }
     }
 
     private static final class Key {
-        final String label, code; final float weight; final boolean func;
+        final String label, code, alt; final float weight; final boolean func;
         final RectF rect = new RectF();
-        Key(String l, String c, float w, boolean f) { label = l; code = c; weight = w; func = f; }
+        Key(String l, String c, String alt, float w, boolean f) { label = l; code = c; this.alt = alt; weight = w; func = f; }
     }
 
-    private static final String[] TOOLS = {"clipboard", "privacy", "settings", "hide"};
+    private static final String[] TOOLS = {"clipboard", "symbols", "privacy", "settings", "hide"};
+    private static final String[] SYM_TABS = {"常用", "中文", "英文", "数学", "序号", "箭头"};
+    private static final String[][] SYMS = {
+            "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 《 》 … — ～ · @ # % & * + - = / \\ ¥".split(" "),
+            "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 【 】 《 》 〈 〉 「 」 『 』 … — ～ · ￥ 〔 〕 ﹏".split(" "),
+            ", . ? ! : ; ' \" ( ) [ ] { } < > @ # $ % ^ & * _ - + = / \\ | ` ~".split(" "),
+            "+ − × ÷ = ≠ ≈ ± < > ≤ ≥ ∞ √ ∑ ∏ ∫ π ° ‰ % ∈ ∪ ∩ ∵ ∴ ∠ ⊥ ∥ ≡".split(" "),
+            "① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ Ⅵ Ⅶ Ⅷ Ⅸ Ⅹ ⑴ ⑵ ⑶ ⑷ ⑸ ⅰ ⅱ ⅲ ⅳ ⅴ".split(" "),
+            "← → ↑ ↓ ↖ ↗ ↘ ↙ ⇐ ⇒ ★ ☆ ● ○ ■ □ ▲ △ ◆ ◇ ✓ ✗ ♥ ♡ ♪ ※ § № ℃ ™".split(" "),
+    };
+    // 字母键上的符号：中文 / 英文
+    private static final String ROW1_ALT = "1234567890";
+    private static final String[] ROW2_ALT_CN = "@ # ¥ % & * （ ） “".split(" ");
+    private static final String[] ROW2_ALT_EN = "@ # $ % & * ( ) \"".split(" ");
+    private static final String[] ROW3_ALT_CN = "、 … ： ； ？ ！ ～".split(" ");
+    private static final String[] ROW3_ALT_EN = "- _ : ; ? ! ~".split(" ");
 
     private final Listener listener;
     private final float dp;
@@ -70,16 +90,22 @@ public final class KeyboardView extends View {
     private float candScroll = 0, candContentWidth = 0;
     private boolean chinese = true, shift = false, privacyOn = false;
 
-    private boolean clipMode = false;
+    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2;
+    private int panel = PANEL_KEYS;
     private List<String> clips = new ArrayList<>();
     private final ArrayList<RectF> clipRects = new ArrayList<>();
     private final RectF clipBack = new RectF(), clipClear = new RectF();
-    private float clipScroll = 0, clipContentH = 0;
+    private float panelScroll = 0, panelContentH = 0;
+    private int symTab = 0;
+    private final ArrayList<RectF> symTabRects = new ArrayList<>();
+    private final ArrayList<RectF> symRects = new ArrayList<>();
+    private final ArrayList<Key> symBottom = new ArrayList<>();
 
     private Key pressed = null;
-    private int pressedTool = -1;
+    private int pressedTool = -1, pressedSym = -1;
+    private boolean altShown = false, altCommitted = false;
     private float downX, downY, lastX, lastY;
-    private int touchArea = 0; // 1 顶栏 2 按键 3 剪贴板
+    private int touchArea = 0; // 1 顶栏 2 按键 3 面板
     private boolean dragging = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable repeat = new Runnable() {
@@ -87,6 +113,15 @@ public final class KeyboardView extends View {
             if (pressed != null && pressed.code.equals("DEL")) {
                 listener.onKey("DEL");
                 handler.postDelayed(this, 60);
+            }
+        }
+    };
+    private final Runnable longPress = new Runnable() {
+        public void run() {
+            if (pressed != null && pressed.alt != null) {
+                altShown = true;
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                invalidate();
             }
         }
     };
@@ -112,21 +147,23 @@ public final class KeyboardView extends View {
         String[] r = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
         for (int i = 0; i < 3; i++) {
             ArrayList<Key> row = new ArrayList<>();
-            if (i == 2) row.add(new Key(chinese ? "分词" : (shift ? "⇧" : "⇪"), chinese ? "SEP" : "SHIFT", 1.5f, true));
-            for (char c : r[i].toCharArray()) {
-                String s = String.valueOf(c);
+            if (i == 2) row.add(new Key(chinese ? "分词" : (shift ? "⇧" : "⇪"), chinese ? "SEP" : "SHIFT", null, 1.5f, true));
+            for (int k = 0; k < r[i].length(); k++) {
+                String s = String.valueOf(r[i].charAt(k));
                 String label = (!chinese && shift) ? s.toUpperCase() : s;
-                row.add(new Key(label, label, 1f, false));
+                String alt = i == 0 ? String.valueOf(ROW1_ALT.charAt(k)) : i == 1 ? (chinese ? ROW2_ALT_CN : ROW2_ALT_EN)[k] : (chinese ? ROW3_ALT_CN : ROW3_ALT_EN)[k];
+                row.add(new Key(label, label, alt, 1f, false));
             }
-            if (i == 2) row.add(new Key("⌫", "DEL", 1.5f, true));
+            if (i == 2) row.add(new Key("⌫", "DEL", null, 1.5f, true));
             rows.add(row);
         }
         ArrayList<Key> last = new ArrayList<>();
-        last.add(new Key(chinese ? "中" : "En", "LANG", 1.5f, true));
-        last.add(new Key(chinese ? "，" : ",", chinese ? "，" : ",", 1f, false));
-        last.add(new Key(chinese ? "空格" : "space", "SPACE", 4.5f, false));
-        last.add(new Key(chinese ? "。" : ".", chinese ? "。" : ".", 1f, false));
-        last.add(new Key("⏎", "ENTER", 2f, true));
+        last.add(new Key(chinese ? "中" : "En", "LANG", null, 1.3f, true));
+        last.add(new Key("符", "SYM", null, 1.2f, true));
+        last.add(new Key(chinese ? "，" : ",", chinese ? "，" : ",", null, 1f, false));
+        last.add(new Key(chinese ? "空格" : "space", "SPACE", null, 4f, false));
+        last.add(new Key(chinese ? "。" : ".", chinese ? "。" : ".", null, 1f, false));
+        last.add(new Key("⏎", "ENTER", null, 1.5f, true));
         rows.add(last);
         layout(getWidth());
     }
@@ -143,15 +180,11 @@ public final class KeyboardView extends View {
         invalidate();
     }
 
-    public void showClipboard(List<String> items) {
-        clips = items;
-        clipMode = true;
-        clipScroll = 0;
-        invalidate();
-    }
-
-    public void hideClipboard() { clipMode = false; invalidate(); }
-    public boolean isClipboard() { return clipMode; }
+    public void showClipboard(List<String> items) { clips = items; panel = PANEL_CLIP; panelScroll = 0; invalidate(); }
+    public void showSymbols() { panel = PANEL_SYM; panelScroll = 0; invalidate(); }
+    public void hidePanel() { panel = PANEL_KEYS; invalidate(); }
+    public boolean isClipboard() { return panel == PANEL_CLIP; }
+    public boolean isSymbols() { return panel == PANEL_SYM; }
 
     private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty(); }
 
@@ -177,10 +210,20 @@ public final class KeyboardView extends View {
             }
             y += rowH;
         }
-        // 顶栏工具：左侧三个，收起键盘靠右
-        float s = 44 * dp;
-        for (int i = 0; i < 3; i++) toolRects[i].set(8 * dp + i * (s + 6 * dp), 2 * dp, 8 * dp + i * (s + 6 * dp) + s, barH - 2 * dp);
-        toolRects[3].set(w - 8 * dp - s, 2 * dp, w - 8 * dp, barH - 2 * dp);
+        float s = 40 * dp;
+        for (int i = 0; i < 4; i++) toolRects[i].set(10 * dp + i * (s + 8 * dp), (barH - s) / 2, 10 * dp + i * (s + 8 * dp) + s, (barH + s) / 2);
+        toolRects[4].set(w - 10 * dp - s, (barH - s) / 2, w - 10 * dp, (barH + s) / 2);
+        // 符号面板底栏
+        symBottom.clear();
+        float by = barH + pad + rowH * 3;
+        String[][] b = {{"返回", "BACK", "1.6"}, {"空格", "SPACE", "4.8"}, {"⌫", "DEL", "1.8"}, {"⏎", "ENTER", "1.8"}};
+        float x = pad;
+        for (String[] k : b) {
+            Key key = new Key(k[0], k[1], null, Float.parseFloat(k[2]), !k[1].equals("SPACE"));
+            key.rect.set(x + pad, by + pad, x + key.weight * unit - pad, by + rowH - pad);
+            x += key.weight * unit;
+            symBottom.add(key);
+        }
     }
 
     private float centerY(RectF r) { return r.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f; }
@@ -189,22 +232,25 @@ public final class KeyboardView extends View {
     protected void onDraw(Canvas c) {
         c.drawColor(theme.bg);
         if (showingCandidates()) drawCandidates(c); else drawToolbar(c);
-        if (clipMode) drawClipboard(c); else drawKeys(c);
+        if (panel == PANEL_CLIP) drawClipboard(c);
+        else if (panel == PANEL_SYM) drawSymbols(c);
+        else drawKeys(c);
     }
 
     private void drawToolbar(Canvas c) {
         for (int i = 0; i < TOOLS.length; i++) {
             RectF r = toolRects[i];
-            boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && clipMode);
+            boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP)
+                    || (TOOLS[i].equals("symbols") && panel == PANEL_SYM);
             if (i == pressedTool || active) {
-                paint.setColor(active ? theme.candHighlight : theme.keyPressed);
-                c.drawRoundRect(r, 10 * dp, 10 * dp, paint);
+                paint.setColor(active ? theme.tonal : theme.keyPressed);
+                c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint); // 胶囊
             }
             drawIcon(c, TOOLS[i], r.centerX(), r.centerY(), active ? theme.accent : theme.textDim);
         }
     }
 
-    /** 线性图标，统一 1.8dp 线宽 */
+    /** 线性图标，统一 1.8dp 线宽、圆头 */
     private void drawIcon(Canvas c, String name, float cx, float cy, int color) {
         stroke.setColor(color);
         stroke.setStrokeWidth(1.8f * dp);
@@ -212,13 +258,21 @@ public final class KeyboardView extends View {
         Path p = new Path();
         switch (name) {
             case "clipboard":
-                c.drawRoundRect(new RectF(cx - 7 * u, cy - 8 * u, cx + 7 * u, cy + 9 * u), 2.5f * u, 2.5f * u, stroke);
+                c.drawRoundRect(new RectF(cx - 7 * u, cy - 8 * u, cx + 7 * u, cy + 9 * u), 3 * u, 3 * u, stroke);
                 c.drawRoundRect(new RectF(cx - 3.5f * u, cy - 10 * u, cx + 3.5f * u, cy - 6 * u), 1.5f * u, 1.5f * u, stroke);
                 c.drawLine(cx - 3.5f * u, cy - 1 * u, cx + 3.5f * u, cy - 1 * u, stroke);
                 c.drawLine(cx - 3.5f * u, cy + 3.5f * u, cx + 1.5f * u, cy + 3.5f * u, stroke);
                 break;
+            case "symbols":
+                textPaint.setColor(color);
+                textPaint.setTextSize(17 * dp);
+                textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+                float tw = textPaint.measureText("#");
+                c.drawText("#", cx - tw / 2, cy - (textPaint.descent() + textPaint.ascent()) / 2f, textPaint);
+                textPaint.setTypeface(Typeface.DEFAULT);
+                break;
             case "privacy":
-                c.drawRoundRect(new RectF(cx - 7 * u, cy - 2 * u, cx + 7 * u, cy + 9 * u), 2.5f * u, 2.5f * u, stroke);
+                c.drawRoundRect(new RectF(cx - 7 * u, cy - 2 * u, cx + 7 * u, cy + 9 * u), 3 * u, 3 * u, stroke);
                 p.moveTo(cx - 4 * u, cy - 2 * u);
                 p.lineTo(cx - 4 * u, cy - 5 * u);
                 p.arcTo(new RectF(cx - 4 * u, cy - 9 * u, cx + 4 * u, cy - 1 * u), 180, 180);
@@ -256,52 +310,103 @@ public final class KeyboardView extends View {
         }
         textPaint.setTextSize(18 * dp);
         float x = 6 * dp - candScroll;
-        RectF row = new RectF(0, top + 2 * dp, 0, barH - 2 * dp);
         for (int i = 0; i < candidates.size(); i++) {
             String s = candidates.get(i);
             textPaint.setTypeface(i == 0 ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            float w = textPaint.measureText(s) + 22 * dp;
-            RectF r = new RectF(x, row.top, x + w, row.bottom);
+            float w = textPaint.measureText(s) + 24 * dp;
+            RectF r = new RectF(x, top + 3 * dp, x + w, barH - 3 * dp);
             candRects.add(r);
             if (r.right > 0 && r.left < getWidth()) {
                 if (i == 0) {
                     paint.setColor(theme.candHighlight);
-                    c.drawRoundRect(r, 8 * dp, 8 * dp, paint);
+                    c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
                 }
                 textPaint.setColor(i == 0 ? theme.accent : theme.text);
-                c.drawText(s, x + 11 * dp, centerY(r), textPaint);
+                c.drawText(s, x + 12 * dp, centerY(r), textPaint);
             }
             x += w;
         }
         candContentWidth = x + candScroll;
     }
 
-    private void drawKeys(Canvas c) {
+    private void drawKey(Canvas c, Key k, boolean isPressed) {
+        float rad = 12 * dp;
+        paint.setColor(theme.shadow);
+        c.drawRoundRect(new RectF(k.rect.left, k.rect.top + 1 * dp, k.rect.right, k.rect.bottom + 1 * dp), rad, rad, paint);
+        boolean accentKey = k.code.equals("ENTER");
+        paint.setColor(isPressed ? theme.keyPressed : accentKey ? theme.tonal : (k.func ? theme.keyFunc : theme.key));
+        c.drawRoundRect(k.rect, rad, rad, paint);
+        textPaint.setColor(accentKey ? theme.accent : theme.text);
+        boolean small = k.label.length() > 1 && !k.label.equals("⌫") && !k.label.equals("⏎");
+        textPaint.setTextSize((small ? 14 : 20) * dp);
         textPaint.setTypeface(Typeface.DEFAULT);
-        for (List<Key> row : rows) {
-            for (Key k : row) {
-                paint.setColor(theme.shadow);
-                c.drawRoundRect(new RectF(k.rect.left, k.rect.top + 1.2f * dp, k.rect.right, k.rect.bottom + 1.2f * dp), 7 * dp, 7 * dp, paint);
-                paint.setColor(k == pressed ? theme.keyPressed : (k.func ? theme.keyFunc : theme.key));
-                c.drawRoundRect(k.rect, 7 * dp, 7 * dp, paint);
-                textPaint.setColor(theme.text);
-                boolean small = k.label.length() > 1 && !k.label.equals("⌫") && !k.label.equals("⏎");
-                textPaint.setTextSize((small ? 14 : 20) * dp);
-                float tw = textPaint.measureText(k.label);
-                c.drawText(k.label, k.rect.centerX() - tw / 2f, centerY(k.rect), textPaint);
-            }
+        float tw = textPaint.measureText(k.label);
+        c.drawText(k.label, k.rect.centerX() - tw / 2f, centerY(k.rect) + (k.alt != null ? 1.5f * dp : 0), textPaint);
+        if (k.alt != null) {
+            textPaint.setTextSize(9.5f * dp);
+            textPaint.setColor(theme.textDim);
+            float aw = textPaint.measureText(k.alt);
+            c.drawText(k.alt, k.rect.right - aw - 4 * dp, k.rect.top + 11 * dp, textPaint);
         }
+    }
+
+    private void drawKeys(Canvas c) {
+        for (List<Key> row : rows) for (Key k : row) drawKey(c, k, k == pressed);
         if (pressed != null && !pressed.func && pressed.label.length() == 1) {
-            RectF b = new RectF(pressed.rect.left - 4 * dp, pressed.rect.top - 52 * dp, pressed.rect.right + 4 * dp, pressed.rect.top - 4 * dp);
+            String show = altShown ? pressed.alt : pressed.label;
+            RectF b = new RectF(pressed.rect.left - 4 * dp, pressed.rect.top - 54 * dp, pressed.rect.right + 4 * dp, pressed.rect.top - 4 * dp);
             paint.setColor(theme.shadow);
-            c.drawRoundRect(new RectF(b.left, b.top + 2 * dp, b.right, b.bottom + 2 * dp), 9 * dp, 9 * dp, paint);
-            paint.setColor(theme.key);
-            c.drawRoundRect(b, 9 * dp, 9 * dp, paint);
+            c.drawRoundRect(new RectF(b.left, b.top + 2 * dp, b.right, b.bottom + 2 * dp), 14 * dp, 14 * dp, paint);
+            paint.setColor(altShown ? theme.accent : theme.key);
+            c.drawRoundRect(b, 14 * dp, 14 * dp, paint);
             textPaint.setTextSize(26 * dp);
-            textPaint.setColor(theme.text);
-            float tw = textPaint.measureText(pressed.label);
-            c.drawText(pressed.label, b.centerX() - tw / 2f, centerY(b), textPaint);
+            textPaint.setColor(altShown ? theme.onAccent : theme.text);
+            float tw = textPaint.measureText(show);
+            c.drawText(show, b.centerX() - tw / 2f, centerY(b), textPaint);
         }
+    }
+
+    private void drawSymbols(Canvas c) {
+        float w = getWidth(), top = barH, tabH = 40 * dp;
+        // 分类标签（胶囊）
+        symTabRects.clear();
+        textPaint.setTextSize(13.5f * dp);
+        float tabW = (w - 16 * dp) / SYM_TABS.length;
+        for (int i = 0; i < SYM_TABS.length; i++) {
+            RectF r = new RectF(8 * dp + i * tabW + 2 * dp, top + 6 * dp, 8 * dp + (i + 1) * tabW - 2 * dp, top + tabH - 4 * dp);
+            symTabRects.add(r);
+            if (i == symTab) {
+                paint.setColor(theme.tonal);
+                c.drawRoundRect(r, r.height() / 2, r.height() / 2, paint);
+            }
+            textPaint.setColor(i == symTab ? theme.accent : theme.textDim);
+            textPaint.setTypeface(i == symTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            float tw = textPaint.measureText(SYM_TABS[i]);
+            c.drawText(SYM_TABS[i], r.centerX() - tw / 2, centerY(r), textPaint);
+        }
+        // 符号网格
+        float gridTop = top + tabH, gridBottom = barH + pad + rowH * 3;
+        c.save();
+        c.clipRect(0, gridTop, w, gridBottom);
+        symRects.clear();
+        String[] syms = SYMS[symTab];
+        int cols = 8;
+        float cw = (w - 12 * dp) / cols, ch = 46 * dp;
+        textPaint.setTypeface(Typeface.DEFAULT);
+        textPaint.setTextSize(19 * dp);
+        for (int i = 0; i < syms.length; i++) {
+            float x = 6 * dp + (i % cols) * cw, y = gridTop + (i / cols) * ch - panelScroll;
+            RectF r = new RectF(x + 3 * dp, y + 3 * dp, x + cw - 3 * dp, y + ch - 3 * dp);
+            symRects.add(r);
+            paint.setColor(i == pressedSym ? theme.keyPressed : theme.key);
+            c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
+            textPaint.setColor(theme.text);
+            float tw = textPaint.measureText(syms[i]);
+            c.drawText(syms[i], r.centerX() - tw / 2, centerY(r), textPaint);
+        }
+        panelContentH = ((syms.length + cols - 1) / cols) * ch;
+        c.restore();
+        for (Key k : symBottom) drawKey(c, k, k == pressed);
     }
 
     private void drawClipboard(Canvas c) {
@@ -314,15 +419,19 @@ public final class KeyboardView extends View {
         c.drawText("‹  剪贴板", 14 * dp, centerY(clipBack), textPaint);
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(14 * dp);
-        textPaint.setColor(clips.isEmpty() ? theme.textDim : theme.accent);
         float tw = textPaint.measureText("清空");
-        clipClear.set(w - tw - 28 * dp, top, w - 4 * dp, top + headH);
-        c.drawText("清空", w - tw - 16 * dp, centerY(clipClear), textPaint);
+        clipClear.set(w - tw - 36 * dp, top + 6 * dp, w - 10 * dp, top + headH - 4 * dp);
+        if (!clips.isEmpty()) {
+            paint.setColor(theme.tonal);
+            c.drawRoundRect(clipClear, clipClear.height() / 2, clipClear.height() / 2, paint);
+        }
+        textPaint.setColor(clips.isEmpty() ? theme.textDim : theme.accent);
+        c.drawText("清空", clipClear.centerX() - tw / 2, centerY(clipClear), textPaint);
 
         c.save();
         c.clipRect(0, top + headH, w, bottom);
         clipRects.clear();
-        float y = top + headH - clipScroll;
+        float y = top + headH - panelScroll;
         if (clips.isEmpty()) {
             textPaint.setColor(theme.textDim);
             String s = privacyOn ? "隐私模式下不记录剪贴板" : "复制的内容会出现在这里";
@@ -333,24 +442,42 @@ public final class KeyboardView extends View {
             RectF r = new RectF(10 * dp, y + 4 * dp, w - 10 * dp, y + 52 * dp);
             clipRects.add(r);
             paint.setColor(theme.key);
-            c.drawRoundRect(r, 10 * dp, 10 * dp, paint);
+            c.drawRoundRect(r, 16 * dp, 16 * dp, paint);
             textPaint.setColor(theme.text);
-            String one = s.replace('\n', ' ');
-            CharSequence el = TextUtils.ellipsize(one, new android.text.TextPaint(textPaint), r.width() - 28 * dp, TextUtils.TruncateAt.END);
-            c.drawText(el.toString(), r.left + 14 * dp, centerY(r), textPaint);
+            CharSequence el = TextUtils.ellipsize(s.replace('\n', ' '), new TextPaint(textPaint), r.width() - 32 * dp, TextUtils.TruncateAt.END);
+            c.drawText(el.toString(), r.left + 16 * dp, centerY(r), textPaint);
             y += 56 * dp;
         }
-        clipContentH = y + clipScroll - (top + headH) + 8 * dp;
+        panelContentH = y + panelScroll - (top + headH) + 8 * dp;
         c.restore();
     }
 
+    // ================= 触摸 =================
+
+    /** 字母键用触摸模型判定（位置 + 拼音先验），功能键按矩形判定 */
     private Key keyAt(float x, float y) {
+        for (List<Key> row : rows) for (Key k : row) {
+            if (k.func || k.label.length() != 1 || !Character.isLetter(k.label.charAt(0))) {
+                if (k.rect.contains(x, y)) return k;
+            }
+        }
+        List<Key> r0 = rows.get(0);
+        float unit = r0.get(1).rect.centerX() - r0.get(0).rect.centerX();
+        float kx = (x - r0.get(0).rect.centerX()) / unit;
+        float ky = (y - r0.get(0).rect.centerY()) / rowH;
+        if (ky < -0.7f || ky > 2.7f) return nearest(x, y);
+        char ch = TouchModel.decode(kx, ky, chinese ? listener.keyPrior() : null);
+        if (ch == 0) return nearest(x, y);
+        for (List<Key> row : rows) for (Key k : row) if (!k.func && k.label.equalsIgnoreCase(String.valueOf(ch))) return k;
+        return nearest(x, y);
+    }
+
+    private Key nearest(float x, float y) {
         Key best = null;
         float bd = Float.MAX_VALUE;
         for (List<Key> row : rows) for (Key k : row) {
-            if (y < k.rect.top - pad * 2 || y > k.rect.bottom + pad * 2) continue;
-            if (x >= k.rect.left - pad && x <= k.rect.right + pad) return k;
-            float d = Math.abs(k.rect.centerX() - x);
+            float dx = k.rect.centerX() - x, dy = k.rect.centerY() - y;
+            float d = dx * dx + dy * dy;
             if (d < bd) { bd = d; best = k; }
         }
         return best;
@@ -361,42 +488,58 @@ public final class KeyboardView extends View {
         return -1;
     }
 
+    private Key symBottomAt(float x, float y) {
+        for (Key k : symBottom) if (k.rect.contains(x, y)) return k;
+        return null;
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = lastX = x; downY = lastY = y; dragging = false;
-                touchArea = y < barH ? 1 : (clipMode ? 3 : 2);
+                downX = lastX = x; downY = lastY = y; dragging = false; altShown = false;
+                touchArea = y < barH ? 1 : (panel == PANEL_KEYS ? 2 : 3);
                 if (touchArea == 1 && !showingCandidates()) {
                     pressedTool = toolAt(x, y);
-                    invalidate();
                 } else if (touchArea == 2) {
                     pressed = keyAt(x, y);
                     if (pressed != null) {
                         performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                         if (pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
+                        else if (pressed.alt != null) handler.postDelayed(longPress, 350);
                     }
-                    invalidate();
+                } else if (touchArea == 3 && panel == PANEL_SYM) {
+                    pressed = symBottomAt(x, y);
+                    if (pressed != null && pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
+                    if (pressed == null) {
+                        pressedSym = -1;
+                        for (int i = 0; i < symRects.size(); i++) if (symRects.get(i).contains(x, y)) pressedSym = i;
+                    }
                 }
+                invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (Math.abs(x - downX) > 8 * dp || Math.abs(y - downY) > 8 * dp) dragging = true;
                 if (touchArea == 1 && showingCandidates() && dragging) {
                     candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + 16 * dp)));
-                    invalidate();
-                } else if (touchArea == 3 && dragging) {
-                    float max = Math.max(0, clipContentH - (getHeight() - barH - 40 * dp));
-                    clipScroll = Math.max(0, Math.min(clipScroll - (y - lastY), max));
-                    invalidate();
-                } else if (touchArea == 2 && pressed != null && !pressed.code.equals("DEL")) {
+                } else if (touchArea == 3 && dragging && pressed == null) {
+                    pressedSym = -1;
+                    float view = panel == PANEL_SYM ? rowH * 3 - 40 * dp : getHeight() - barH - 40 * dp;
+                    panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - view)));
+                } else if (touchArea == 2 && pressed != null && pressed.alt != null && downY - y > 24 * dp) {
+                    // 上划：显示并输入符号
+                    if (!altShown) { altShown = true; handler.removeCallbacks(longPress); }
+                } else if (touchArea == 2 && pressed != null && !pressed.code.equals("DEL") && !altShown && pressed.alt == null) {
                     Key k = keyAt(x, y);
-                    if (k != pressed) { pressed = k; invalidate(); }
+                    if (k != pressed) pressed = k;
                 }
                 lastX = x; lastY = y;
+                invalidate();
                 return true;
             case MotionEvent.ACTION_UP:
                 handler.removeCallbacks(repeat);
+                handler.removeCallbacks(longPress);
                 if (touchArea == 1) {
                     if (showingCandidates()) {
                         if (!dragging) for (int i = 0; i < candRects.size(); i++) {
@@ -409,25 +552,43 @@ public final class KeyboardView extends View {
                             listener.onTool(TOOLS[t]);
                         }
                     }
-                } else if (touchArea == 3 && !dragging) {
+                } else if (touchArea == 3 && panel == PANEL_CLIP && !dragging) {
                     if (clipBack.contains(x, y)) listener.onTool("clipboard");
                     else if (clipClear.contains(x, y)) listener.onTool("clip_clear");
                     else for (int i = 0; i < clipRects.size(); i++) {
                         if (clipRects.get(i).contains(x, y) && y > barH + 40 * dp) { listener.onClip(i); break; }
                     }
+                } else if (touchArea == 3 && panel == PANEL_SYM) {
+                    if (pressed != null) {
+                        Key k = pressed;
+                        if (k.code.equals("BACK")) hidePanel();
+                        else if (!k.code.equals("DEL")) listener.onKey(k.code);
+                    } else if (!dragging) {
+                        for (int i = 0; i < symTabRects.size(); i++) if (symTabRects.get(i).contains(x, y)) { symTab = i; panelScroll = 0; }
+                        if (pressedSym >= 0 && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
+                            performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                            listener.onKey(SYMS[symTab][pressedSym]);
+                        }
+                    }
                 } else if (touchArea == 2 && pressed != null) {
                     Key k = pressed;
                     pressed = null;
-                    if (!k.code.equals("DEL")) listener.onKey(k.code);
+                    if (altShown && k.alt != null) listener.onKey(k.alt);
+                    else if (!k.code.equals("DEL")) listener.onKey(k.code);
                 }
                 pressed = null;
                 pressedTool = -1;
+                pressedSym = -1;
+                altShown = false;
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 handler.removeCallbacks(repeat);
+                handler.removeCallbacks(longPress);
                 pressed = null;
                 pressedTool = -1;
+                pressedSym = -1;
+                altShown = false;
                 invalidate();
                 return true;
         }

@@ -47,6 +47,9 @@ pub struct Config {
     /// 隐私模式：不学习、不记历史、不联网
     pub privacy: bool,
     pub cloud_enabled: bool,
+    /// 纠错：输错一个键时仍给出候选
+    pub correction: bool,
+    pub edit_penalty: f64,
 }
 
 impl Default for Config {
@@ -68,6 +71,8 @@ impl Default for Config {
             max_candidates: 30,
             privacy: false,
             cloud_enabled: false,
+            correction: true,
+            edit_penalty: 3.5,
         }
     }
 }
@@ -87,6 +92,8 @@ pub struct Candidate {
     pub consumed: usize,
     pub score: f64,
     pub source: Source,
+    /// 来自纠错变体
+    pub corrected: bool,
     /// 神经重排时实际打分的文本（首词候选用其最佳整句）
     eval_text: String,
     entries: Vec<u32>,
@@ -121,6 +128,7 @@ pub struct Engine {
     scene: String,
     pending: Vec<u32>,
     pending_selections: usize,
+    syl_prefix_freq: HashMap<String, f64>,
 }
 
 impl Engine {
@@ -143,7 +151,9 @@ impl Engine {
             scene: String::new(),
             pending: Vec::new(),
             pending_selections: 0,
+            syl_prefix_freq: HashMap::new(),
         };
+        eng.build_syl_prefix_freq();
         #[cfg(feature = "neural")]
         {
             let dir = data_dir.join("lm");
@@ -155,6 +165,20 @@ impl Engine {
             }
         }
         Ok(eng)
+    }
+
+    fn build_syl_prefix_freq(&mut self) {
+        let mut sf: HashMap<String, f64> = HashMap::new();
+        for e in &self.lex.entries {
+            if e.syllables.len() == 1 {
+                *sf.entry(e.syllables[0].clone()).or_default() += e.freq as f64;
+            }
+        }
+        for (s, f) in sf {
+            for k in 1..=s.len() {
+                *self.syl_prefix_freq.entry(s[..k].to_string()).or_default() += f + 1.0;
+            }
+        }
     }
 
     pub fn has_neural(&self) -> bool {
@@ -305,9 +329,41 @@ impl Engine {
         }
     }
 
-    /// 主查询：返回排好序的候选
+    /// 主查询：原输入 + 纠错变体，合并后神经重排
     pub fn query(&self, raw: &str) -> Vec<Candidate> {
         let input = normalize(raw);
+        let mut cands = self.query_core(&input);
+        if input.is_empty() {
+            return cands;
+        }
+        if self.config.correction {
+            let mut best: HashMap<String, Candidate> = cands.drain(..).map(|c| (c.text.clone(), c)).collect();
+            for (var, cost) in self.correction_variants(&input) {
+                for c in self.query_core(&var).into_iter().filter(|c| c.consumed == var.len()).take(4) {
+                    let cc = Candidate {
+                        consumed: input.len(),
+                        score: c.score - self.config.edit_penalty * cost,
+                        corrected: true,
+                        ..c
+                    };
+                    match best.get(&cc.text) {
+                        Some(o) if o.score >= cc.score => {}
+                        _ => {
+                            best.insert(cc.text.clone(), cc);
+                        }
+                    }
+                }
+            }
+            cands = best.into_values().collect();
+            cands.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+        }
+        self.rerank(&mut cands);
+        cands.truncate(self.config.max_candidates);
+        cands
+    }
+
+    fn query_core(&self, input: &str) -> Vec<Candidate> {
+        let input = input.to_string();
         let n = input.len();
         if n == 0 {
             return Vec::new();
@@ -433,6 +489,7 @@ impl Engine {
                 && seen_sent.insert(text.clone())
             {
                 cands.push(Candidate {
+                    corrected: false,
                     eval_text: text.clone(),
                     text,
                     consumed: n,
@@ -469,6 +526,7 @@ impl Engine {
                 None => (s + suf[e.end] - gap, word.clone(), lm),
             };
             cands.push(Candidate {
+                corrected: false,
                 text: word,
                 eval_text,
                 consumed: e.end,
@@ -491,9 +549,126 @@ impl Engine {
         }
         let mut cands: Vec<Candidate> = best.into_values().collect();
         cands.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
-        self.rerank(&mut cands);
-        cands.truncate(self.config.max_candidates);
         cands
+    }
+
+    // ================= 纠错 =================
+
+    /// 能否只用完整音节切完（allow_tail：末尾允许未打完的音节）
+    pub fn full_parse(&self, input: &str, allow_tail: bool) -> bool {
+        let b = input.as_bytes();
+        let n = b.len();
+        let mut reach = vec![false; n + 1];
+        reach[0] = true;
+        for i in 0..n {
+            if !reach[i] {
+                continue;
+            }
+            if b[i] == b'\'' {
+                reach[i + 1] = true;
+                continue;
+            }
+            for j in (i + 1)..=(i + 6).min(n) {
+                let piece = &input[i..j];
+                if self.syl.is_syllable(piece) || (allow_tail && j == n && self.syl.is_prefix(piece)) {
+                    reach[j] = true;
+                }
+            }
+        }
+        reach[n]
+    }
+
+    /// 单步编辑的纠错变体：相邻键替换、连按/多按一个键、相邻颠倒。返回 (变体, 代价)，最多 4 个
+    pub fn correction_variants(&self, input: &str) -> Vec<(String, f64)> {
+        let b: Vec<u8> = input.bytes().collect();
+        let n = b.len();
+        let ok = self.full_parse(input, true);
+        let from = if ok { n.saturating_sub(1) } else { 0 };
+        let mut seen = std::collections::HashSet::new();
+        let mut vs: Vec<(String, f64)> = Vec::new();
+        let s = |v: &[u8]| String::from_utf8(v.to_vec()).unwrap();
+        for i in from..n {
+            let c = b[i];
+            if c == b'\'' {
+                continue;
+            }
+            for d in b'a'..=b'z' {
+                if d == c {
+                    continue;
+                }
+                let dist = key_distance(c as char, d as char);
+                if dist > 1.2 {
+                    continue;
+                }
+                let mut v = b.clone();
+                v[i] = d;
+                let v = s(&v);
+                let cost = 0.6 + 0.4 * dist + 0.1 * (n - 1 - i) as f64 / n.max(1) as f64;
+                if seen.insert(v.clone()) && self.full_parse(&v, false) {
+                    vs.push((v, cost));
+                }
+            }
+            if !ok {
+                let mut del = b.clone();
+                del.remove(i);
+                let cost = if i > 0 && b[i - 1] == c { 0.7 } else { 1.2 };
+                let del = s(&del);
+                if !del.is_empty() && seen.insert(del.clone()) && self.full_parse(&del, false) {
+                    vs.push((del, cost));
+                }
+                if i + 1 < n {
+                    let mut tr = b.clone();
+                    tr.swap(i, i + 1);
+                    let tr = s(&tr);
+                    if seen.insert(tr.clone()) && self.full_parse(&tr, false) {
+                        vs.push((tr, 1.0));
+                    }
+                }
+            }
+        }
+        vs.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+        vs.truncate(4);
+        vs
+    }
+
+    /// P(下一个字母 | 当前拼音串)，26 维，供前端做触摸纠错
+    pub fn next_letter_prior(&self, raw: &str) -> [f32; 26] {
+        let input: String = normalize(raw).replace('\'', "");
+        let n = input.len();
+        let mut reach = vec![false; n + 1];
+        reach[0] = true;
+        for i in 0..n {
+            if reach[i] {
+                for j in (i + 1)..=(i + 6).min(n) {
+                    if self.syl.is_syllable(&input[i..j]) {
+                        reach[j] = true;
+                    }
+                }
+            }
+        }
+        let mut w = [0f64; 26];
+        let mut tails = std::collections::HashSet::new();
+        for p in 0..=n {
+            if reach[p] {
+                tails.insert(input[p..].to_string());
+            }
+        }
+        for t in tails {
+            for (k, wk) in w.iter_mut().enumerate() {
+                let key = format!("{t}{}", (b'a' + k as u8) as char);
+                if let Some(f) = self.syl_prefix_freq.get(&key) {
+                    *wk += f;
+                }
+            }
+        }
+        let tot: f64 = w.iter().sum();
+        let mut out = [1.0 / 26.0; 26];
+        if tot > 0.0 {
+            for k in 0..26 {
+                out[k] = (0.85 * w[k] / tot + 0.15 / 26.0) as f32;
+            }
+        }
+        out
     }
 
     fn rerank(&self, cands: &mut [Candidate]) {
@@ -612,6 +787,7 @@ impl Engine {
             seen.insert(
                 w.clone(),
                 Candidate {
+                    corrected: false,
                     eval_text: w.clone(),
                     text: w,
                     consumed: 0,
@@ -649,6 +825,7 @@ impl Engine {
             .predict(&req)
             .into_iter()
             .map(|t| Candidate {
+                corrected: false,
                 eval_text: t.clone(),
                 text: t,
                 consumed: normalize(raw).len(),
@@ -681,5 +858,20 @@ impl Engine {
     /// 导出本地历史句子，供定期微调小模型
     pub fn export_history(&self, path: &Path) -> std::io::Result<()> {
         std::fs::write(path, self.user.history.join("\n"))
+    }
+}
+
+const KB_ROWS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+const KB_OFFSET: [f64; 3] = [0.0, 0.5, 1.5];
+
+/// 字母在 QWERTY 键盘上的位置（键宽为单位）
+pub fn key_pos(c: char) -> Option<(f64, f64)> {
+    KB_ROWS.iter().enumerate().find_map(|(r, row)| row.find(c).map(|i| (i as f64 + KB_OFFSET[r], r as f64)))
+}
+
+pub fn key_distance(a: char, b: char) -> f64 {
+    match (key_pos(a), key_pos(b)) {
+        (Some(p), Some(q)) => ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt(),
+        _ => 9.0,
     }
 }

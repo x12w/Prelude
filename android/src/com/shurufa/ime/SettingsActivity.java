@@ -29,7 +29,7 @@ import android.widget.TextView;
 public final class SettingsActivity extends Activity {
     private float dp;
     private boolean dark;
-    private int bg, card, text, dim, accent, divider;
+    private int bg, card, text, dim, accent, tonal, divider;
     private LinearLayout setupCard;
     private TextView step1, step2, learnedValue;
 
@@ -39,12 +39,14 @@ public final class SettingsActivity extends Activity {
         setTheme(dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
         dp = getResources().getDisplayMetrics().density;
-        bg = dark ? 0xFF000000 : 0xFFF2F3F5;
-        card = dark ? 0xFF1C1C1E : 0xFFFFFFFF;
-        text = dark ? 0xFFF2F2F7 : 0xFF1C1C1E;
-        dim = dark ? 0xFF8E8E93 : 0xFF8A8A8E;
-        accent = dark ? 0xFF5E9EFF : 0xFF2F6FED;
-        divider = dark ? 0xFF2C2C2E : 0xFFECEDF0;
+        // 蓝色系（与键盘主题一致）
+        bg = dark ? 0xFF0F141D : 0xFFF2F5FA;
+        card = dark ? 0xFF1B2230 : 0xFFFFFFFF;
+        text = dark ? 0xFFE8EDF6 : 0xFF1A2333;
+        dim = dark ? 0xFF8A96AA : 0xFF6F7A8C;
+        accent = dark ? 0xFF6EA2FF : 0xFF2563EB;
+        tonal = dark ? 0xFF1F3358 : 0xFFDCE7FB;
+        divider = dark ? 0xFF273042 : 0xFFE6EBF2;
         getWindow().setStatusBarColor(bg);
         getWindow().setNavigationBarColor(bg);
         if (!dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10 /* LIGHT_NAVIGATION_BAR, API 26 */);
@@ -56,8 +58,8 @@ public final class SettingsActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("智能拼音");
-        title.setTextSize(30);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize(34);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setTextColor(text);
         title.setPadding(px(4), px(8), 0, px(16));
         root.addView(title);
@@ -105,7 +107,7 @@ public final class SettingsActivity extends Activity {
 
         LinearLayout about = card();
         TextView ver = row(about, "版本", null, null);
-        ver.setText("0.1.1 测试版");
+        ver.setText("0.1.2 测试版");
         root.addView(header("关于"));
         root.addView(about);
 
@@ -133,16 +135,30 @@ public final class SettingsActivity extends Activity {
         for (InputMethodInfo i : imm.getEnabledInputMethodList()) if (i.getPackageName().equals(getPackageName())) enabled = true;
         String cur = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
         boolean current = cur != null && cur.startsWith(getPackageName() + "/");
-        step1.setText(enabled ? "已完成" : "去设置");
-        step1.setTextColor(enabled ? dim : accent);
-        step2.setText(current ? "已完成" : "去切换");
-        step2.setTextColor(current ? dim : accent);
+        pill(step1, enabled ? "已完成" : "去设置", !enabled);
+        pill(step2, current ? "已完成" : "去切换", !current);
         View h = (View) setupCard.getTag();
         int vis = enabled && current ? View.GONE : View.VISIBLE;
         setupCard.setVisibility(vis);
         if (h != null) h.setVisibility(vis);
         Engine e = ShurufaIME.engine();
         learnedValue.setText(e == null ? "" : e.user.wordCount() + " 个词");
+    }
+
+    /** 胶囊状态标签：待办用色调容器 + 强调色，已完成为普通灰字 */
+    private void pill(TextView v, String s, boolean todo) {
+        v.setText(s);
+        v.setTextColor(todo ? accent : dim);
+        if (todo) {
+            GradientDrawable g = new GradientDrawable();
+            g.setColor(tonal);
+            g.setCornerRadius(100 * dp);
+            v.setBackground(g);
+            v.setPadding(px(14), px(6), px(14), px(6));
+        } else {
+            v.setBackground(null);
+            v.setPadding(0, 0, 0, 0);
+        }
     }
 
     private void confirmClear() {
@@ -173,7 +189,9 @@ public final class SettingsActivity extends Activity {
         t.setText(s);
         t.setTextSize(13);
         t.setTextColor(dim);
-        t.setPadding(px(16), px(20), 0, px(8));
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.04f);
+        t.setPadding(px(18), px(22), 0, px(8));
         if (s.equals("开始使用")) setupCard.setTag(t);
         lastHeader = t;
         return t;
@@ -184,7 +202,7 @@ public final class SettingsActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable g = new GradientDrawable();
         g.setColor(card);
-        g.setCornerRadius(16 * dp);
+        g.setCornerRadius(24 * dp);
         l.setBackground(g);
         l.setClipToOutline(true);
         return l;
@@ -249,6 +267,10 @@ public final class SettingsActivity extends Activity {
         });
         row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         sw.setChecked(prefs.getBoolean(key, def));
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(st, new int[]{0xFFFFFFFF, dark ? 0xFF8A96AA : 0xFFFFFFFF}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{accent, dark ? 0xFF33405A : 0xFFCBD5E3}));
+        sw.setTrackTintMode(android.graphics.PorterDuff.Mode.SRC);
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {
                 prefs.edit().putBoolean(key, on).apply();

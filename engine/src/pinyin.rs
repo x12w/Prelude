@@ -57,6 +57,10 @@ impl Syllabifier {
         }
     }
 
+    pub fn is_prefix(&self, s: &str) -> bool {
+        self.prefixes.contains(s)
+    }
+
     pub fn is_syllable(&self, s: &str) -> bool {
         self.full.contains(s)
     }

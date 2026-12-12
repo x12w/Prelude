@@ -35,8 +35,52 @@ public class EvalJvm {
             }
             System.out.printf("alpha=%.1f n=%d top1=%.1f%% top3=%.1f%% avg=%.1fms%n", alpha, n, 100.0 * top1 / n, 100.0 * top3 / n, tot / 1e6 / n);
         }
+        // —— 打错一个键：相邻键替换 ——
         e.alpha = 0.3;
-        for (String in : new String[]{"nihao", "womenqushangban", "xi'an", "fangjianhenganjing"}) {
+        Random rnd = new Random(42);
+        for (boolean corr : new boolean[]{false, true}) {
+            e.correction = corr;
+            int n = 0, top1 = 0, top3 = 0, clean1 = 0; long tot = 0;
+            rnd = new Random(42);
+            for (int i = 0; i < items.size() && n < per; i += step) {
+                String[] it = items.get(i);
+                String py = it[3];
+                int pos = rnd.nextInt(py.length());
+                char c = py.charAt(pos);
+                List<Character> nb = new ArrayList<>();
+                for (char d = 'a'; d <= 'z'; d++) if (d != c && Engine.keyDistance(c, d) <= 1.2) nb.add(d);
+                String typo = py.substring(0, pos) + nb.get(rnd.nextInt(nb.size())) + py.substring(pos + 1);
+                e.setContext(it[1]);
+                long t = System.nanoTime();
+                List<Engine.Candidate> cs = e.query(typo);
+                tot += System.nanoTime() - t;
+                n++;
+                for (int k = 0; k < Math.min(3, cs.size()); k++) if (cs.get(k).text.equals(it[2])) { if (k == 0) top1++; top3++; break; }
+                e.setContext(it[1]);
+                List<Engine.Candidate> cl = e.query(py);
+                if (!cl.isEmpty() && cl.get(0).text.equals(it[2])) clean1++;
+            }
+            System.out.printf("纠错=%s 打错一键: top1=%.1f%% top3=%.1f%% avg=%.1fms | 无错输入 top1=%.1f%%%n", corr, 100.0 * top1 / n, 100.0 * top3 / n, tot / 1e6 / n, 100.0 * clean1 / n);
+        }
+        // —— 触摸纠错：模拟手指落点偏差（高斯，σ=0.4 键宽） ——
+        for (double sigma : new double[]{0.3, 0.4}) {
+            int keys = 0, errSpatial = 0, errPrior = 0;
+            rnd = new Random(7);
+            for (int i = 0; i < items.size() && i < per * step; i += step) {
+                String py = items.get(i)[3];
+                for (int k = 0; k < py.length(); k++) {
+                    char c = py.charAt(k);
+                    float[] p = Engine.keyPos(c);
+                    double x = p[0] + rnd.nextGaussian() * sigma, y = p[1] + rnd.nextGaussian() * sigma * 0.8;
+                    if (TouchModel.decode(x, y, null) != c) errSpatial++;
+                    if (TouchModel.decode(x, y, e.nextLetterPrior(py.substring(0, k))) != c) errPrior++;
+                    keys++;
+                }
+            }
+            System.out.printf("触点偏差 σ=%.1f: 按键错误率 仅按位置=%.2f%%  位置+拼音先验=%.2f%%（%d 次按键）%n", sigma, 100.0 * errSpatial / keys, 100.0 * errPrior / keys, keys);
+        }
+        e.correction = true;
+        for (String in : new String[]{"nihao", "nihap", "nihso", "womenqushangabn", "fangjianhenganjjing"}) {
             List<Engine.Candidate> c = e.query(in);
             StringBuilder b = new StringBuilder(in + " →");
             for (int k = 0; k < Math.min(5, c.size()); k++) b.append(" ").append(c.get(k).text);
