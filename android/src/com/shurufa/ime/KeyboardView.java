@@ -44,11 +44,11 @@ public final class KeyboardView extends View {
             Theme t = new Theme();
             if (dark) {
                 // 深色：中性深灰为主，蓝色只用于回车与开启态；功能键图标浅蓝
-                t.bg = 0xFF1C1C1E; t.key = 0xFF2C2C2E; t.keyFunc = 0xFF3A3A3C; t.keyPressed = 0xFF56565A;
+                t.bg = 0xFF1C1C1E; t.key = 0xFF2C2C2E; t.keyFunc = 0xFF3A3A3C; t.keyPressed = 0xFF2B3A5C;
                 t.text = 0xFFF2F2F2; t.textDim = 0xFF9A9AA0; t.accent = 0xFF2F6BFF; t.accentText = 0xFF7FB2FF; t.onAccent = 0xFFFFFFFF;
                 t.tonal = 0xFF1E2A47; t.candHighlight = 0x402F6BFF; t.shadow = 0x66000000; t.iconFunc = 0xFF7FB2FF; t.toolbarIcon = 0xFF9A9AA0;
             } else {
-                t.bg = 0xFFE6ECF5; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFD3DCEA; t.keyPressed = 0xFFB3C3DE;
+                t.bg = 0xFFE6ECF5; t.key = 0xFFFFFFFF; t.keyFunc = 0xFFD3DCEA; t.keyPressed = 0xFFBFD0F2;
                 t.text = 0xFF13213F; t.textDim = 0xFF5E6B82; t.accent = 0xFF2F6BFF; t.accentText = 0xFF2F6BFF; t.onAccent = 0xFFFFFFFF;
                 t.tonal = 0xFFDCE6FF; t.candHighlight = 0x262F6BFF; t.shadow = 0x14000000; t.iconFunc = 0xFF13213F; t.toolbarIcon = 0xFF5E6B82;
             }
@@ -573,10 +573,16 @@ public final class KeyboardView extends View {
             RectF b = new RectF(pressed.rect.left - 4 * dp, pressed.rect.top - 54 * dp, pressed.rect.right + 4 * dp, pressed.rect.top - 4 * dp);
             paint.setColor(theme.shadow);
             c.drawRoundRect(new RectF(b.left, b.top + 2 * dp, b.right, b.bottom + 2 * dp), 14 * dp, 14 * dp, paint);
-            paint.setColor(altShown ? theme.accent : theme.key);
+            // 气泡用蓝色系：色调底 + 蓝色描边与字；上划/长按出符号时整块变为实心蓝
+            paint.setColor(altShown ? theme.accent : theme.tonal);
             c.drawRoundRect(b, 14 * dp, 14 * dp, paint);
+            if (!altShown) {
+                stroke.setColor(theme.accent);
+                stroke.setStrokeWidth(1.5f * dp);
+                c.drawRoundRect(new RectF(b.left + 0.75f * dp, b.top + 0.75f * dp, b.right - 0.75f * dp, b.bottom - 0.75f * dp), 14 * dp, 14 * dp, stroke);
+            }
             textPaint.setTextSize(26 * dp);
-            textPaint.setColor(altShown ? theme.onAccent : theme.text);
+            textPaint.setColor(altShown ? theme.onAccent : theme.accentText);
             float tw = textPaint.measureText(show);
             c.drawText(show, b.centerX() - tw / 2f, centerY(b), textPaint);
         }
@@ -826,8 +832,8 @@ public final class KeyboardView extends View {
     private void feedback(String code) {
         if (vibLevel > 0) {
             if (vibrator == null) vibrator = (android.os.Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
-            long ms = vibLevel == 1 ? 8 : vibLevel == 2 ? 14 : 22;
-            int amp = vibLevel == 1 ? 60 : vibLevel == 2 ? 140 : 255;
+            long ms = vibLevel == 1 ? 12 : vibLevel == 2 ? 22 : 35;
+            int amp = vibLevel == 1 ? 90 : vibLevel == 2 ? 190 : 255;
             try {
                 Class<?> ve = Class.forName("android.os.VibrationEffect");
                 Object eff = ve.getMethod("createOneShot", long.class, int.class).invoke(null, ms, amp);

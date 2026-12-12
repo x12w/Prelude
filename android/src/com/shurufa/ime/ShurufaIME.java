@@ -225,7 +225,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 main.removeCallbacks(hwTimeout);
                 return;
             case "LANG":
-                if (!input.isEmpty()) commitRaw(ic);
+                // 切到英文前：中文输入串上屏首选汉字（不把拼音字母写进文本框）
+                if (!input.isEmpty()) {
+                    if (isWubi()) { if (!simple.isEmpty()) commitSimple(ic, 0, false); else resetComposing(); }
+                    else {
+                        if (input.equals(candsFor) && !cands.isEmpty()) onCandidate(0);
+                        if (!input.isEmpty()) { if (!pendingLocal.isEmpty()) ic.commitText(pendingLocal, 1); resetComposing(); }
+                    }
+                }
                 chinese = !chinese;
                 view.setChinese(chinese);
                 simple = new ArrayList<>();

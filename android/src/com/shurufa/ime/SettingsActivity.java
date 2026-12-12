@@ -54,9 +54,14 @@ public final class SettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ui.bg);
-        TextView title = ui.label("Prelude", 34, ui.text, true);
-        title.setPadding(ui.px(20), ui.px(28), 0, ui.px(12));
-        root.addView(title);
+        LinearLayout tl = new LinearLayout(this);
+        tl.setGravity(Gravity.BOTTOM);
+        tl.setPadding(ui.px(20), ui.px(28), 0, ui.px(12));
+        tl.addView(ui.label("Prelude", 34, ui.text, true));
+        TextView ver = ui.label(versionText(), 13, ui.dim, false);
+        ver.setPadding(ui.px(10), 0, 0, ui.px(8));
+        tl.addView(ver);
+        root.addView(tl);
 
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -464,7 +469,7 @@ public final class SettingsActivity extends Activity {
     private void buildAbout(LinearLayout page) {
         page.addView(header("关于"));
         LinearLayout c = card();
-        row(c, "版本", null, null).setText("0.1.6 测试版");
+        row(c, "版本", null, null).setText(versionText());
         divider(c);
         row(c, "开源组件与数据", null, new View.OnClickListener() {
             public void onClick(View v) {
@@ -484,6 +489,14 @@ public final class SettingsActivity extends Activity {
     }
 
     // ================= 组件 =================
+
+    /** 从安装包读取版本号，便于核对装上的是不是最新包 */
+    private String versionText() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            return pi.versionName + "（" + pi.versionCode + "）";
+        } catch (Exception e) { return ""; }
+    }
 
     private String modeName() {
         String id = prefs.getString("mode", "qwerty");
