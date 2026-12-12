@@ -89,4 +89,51 @@ public final class Neural {
             return null;
         }
     }
+
+    /**
+     * 上文之后"下一个字"的对数概率（整张词表，一次前向）。手写重排和下一字预测都用它，
+     * 比对 30 个单字候选调用 scoreBatch（30 行前向）快一个数量级。失败返回 null。
+     */
+    public synchronized float[] nextLogProbs(String context) {
+        long[] cx = ids(context);
+        int n = Math.min(cx.length, ctx - 1);
+        long[] row = new long[n + 1];
+        row[0] = BOS;
+        System.arraycopy(cx, cx.length - n, row, 1, n);
+        try (OnnxTensor in = OnnxTensor.createTensor(env, LongBuffer.wrap(row), new long[]{1, row.length});
+             OrtSession.Result res = session.run(Collections.singletonMap("ids", in))) {
+            OnnxTensor t0 = (OnnxTensor) res.get(0);
+            int v = (int) t0.getInfo().getShape()[2];
+            java.nio.FloatBuffer lp = t0.getFloatBuffer();
+            float[] out = new float[v];
+            lp.position(n * v);
+            lp.get(out);
+            return out;
+        } catch (Exception e) {
+            lastError = String.valueOf(e);
+            return null;
+        }
+    }
+
+    /** 从 nextLogProbs 的结果里取某个字的分数；词表外的字按 UNK 再扣 UNK_PENALTY */
+    public float charLogProb(float[] next, String ch) {
+        Long id = ch.length() == 1 ? stoi.get(ch.charAt(0)) : null;
+        return id == null ? next[(int) UNK] - UNK_PENALTY : next[id.intValue()];
+    }
+
+    /** 下一字预测：词表里概率最高的 k 个字（跳过 pad/unk/bos 和非汉字） */
+    public java.util.List<String> topNext(float[] next, int k) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        if (itos == null) { itos = new char[next.length]; for (java.util.Map.Entry<Character, Long> e : stoi.entrySet()) if (e.getValue() < itos.length) itos[e.getValue().intValue()] = e.getKey(); }
+        Integer[] ord = new Integer[next.length];
+        for (int i = 0; i < ord.length; i++) ord[i] = i;
+        final float[] f = next;
+        java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() { public int compare(Integer a, Integer b) { return Float.compare(f[b], f[a]); } });
+        for (int i = 0; i < ord.length && out.size() < k; i++) {
+            char c = itos[ord[i]];
+            if (ord[i] > BOS && c >= 0x4e00 && c <= 0x9fff) out.add(String.valueOf(c));
+        }
+        return out;
+    }
+    private char[] itos;
 }

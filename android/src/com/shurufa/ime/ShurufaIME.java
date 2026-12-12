@@ -66,7 +66,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // 输入方式：qwerty 全键拼音 / t9 九键拼音 / wubi 五笔 / hand 手写
     private String mode = "qwerty";
     private static volatile WubiTable wubi;
-    private static volatile Handwriting hw;
+    private static volatile Handwriting hw;     // 旧的 Zinnia 识别，只在 CNN 加载失败时用
+    private static volatile HwCnn cnn;          // 手写 CNN（与笔顺、连笔无关）
     private static volatile boolean wubiLoading, hwLoading;
     private static final int KIND_ENGINE = 0, KIND_WUBI = 1, KIND_HAND = 2, KIND_HAND_DONE = 3, KIND_EN = 4, KIND_EN_PRED = 5;
     private static volatile EnglishEngine en;
@@ -690,12 +691,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 }
             });
         }
-        if ((mode.equals("hand") || mode.equals("fullhand")) && hw == null && !hwLoading) {
+        if ((mode.equals("hand") || mode.equals("fullhand")) && hw == null && cnn == null && !hwLoading) {
             hwLoading = true;
             worker.execute(new Runnable() {
                 public void run() {
-                    try { Handwriting h = new Handwriting(); h.load(getAssets().open("hw.bin")); hw = h; }
-                    catch (Throwable err) { loadError = "手写模型加载失败：" + err; }
+                    try { cnn = new HwCnn(readAll(getAssets().open("hwcnn.onnx")), new String(readAll(getAssets().open("hwcnn_chars.txt")), "UTF-8")); }
+                    catch (Throwable cnnErr) {
+                        try { Handwriting h = new Handwriting(); h.load(getAssets().open("hw.bin")); hw = h; }
+                        catch (Throwable err) { loadError = "手写模型加载失败：" + err; }
+                    }
                     hwLoading = false;
                 }
             });
@@ -787,15 +791,17 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onStrokes(final List<float[]> strokes, final float side) {
         main.removeCallbacks(hwTimeout);
         final Handwriting h = hw;
+        final HwCnn net = cnn;
         if (secureField) return;
-        if (h == null) { ensureModeData(); refresh("正在加载手写模型…"); return; }
+        if (h == null && net == null) { ensureModeData(); refresh("正在加载手写模型…"); return; }
         // 先作废还在路上的识别结果（撤销最后一笔时不能让旧结果回填并自动上屏）
         final int seq = ++querySeq;
         if (strokes.isEmpty()) { simple = new ArrayList<>(); candKind = KIND_ENGINE; refresh(""); return; }
         InputConnection ic = getCurrentInputConnection();
-        CharSequence before = ic == null ? null : ic.getTextBeforeCursor(10, 0);
+        CharSequence before = ic == null ? null : ic.getTextBeforeCursor(16, 0);
         final String ctx = before == null ? "" : before.toString();
         final Engine e = shared;
+        if (net != null) { worker.execute(new Runnable() { public void run() { cnnClassify(net, strokes, ctx, e, seq); } }); return; }
         worker.execute(new Runnable() {
             public void run() {
                 // 全屏手写（side < 0）：字的大小位置不定，按笔迹外框缩放到标准书写区
@@ -834,6 +840,84 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     static final double HW_LM_WEIGHT = 0.2;
+    static final double CNN_LM_WEIGHT = 0.5;   // CNN 输出是对数概率，留出集上 0.4–0.7 都接近最优
+
+    /** CNN 识别 + 上文下一字分布重排（一次前向拿整张分布） */
+    private void cnnClassify(HwCnn net, List<float[]> strokes, String ctx, Engine e, final int seq) {
+        List<HwCnn.Result> r;
+        try { r = net.classify(strokes, 30); } catch (Exception ex) { loadError = "手写识别失败：" + ex; return; }
+        if (seq != querySeq) return;
+        float[] next = e != null && e.neural != null && e.alpha > 0 ? e.neural.nextLogProbs(ctx) : null;
+        Integer[] ord = new Integer[r.size()];
+        final double[] sc = new double[r.size()];
+        for (int i = 0; i < ord.length; i++) {
+            ord[i] = i;
+            sc[i] = r.get(i).logp + (next == null ? 0 : CNN_LM_WEIGHT * e.neural.charLogProb(next, r.get(i).ch));
+        }
+        java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() {
+            public int compare(Integer a, Integer b) { return Double.compare(sc[b], sc[a]); }
+        });
+        final List<String> out = new ArrayList<>();
+        for (int i = 0; i < Math.min(15, ord.length); i++) out.add(r.get(ord[i]).ch);
+        main.post(new Runnable() {
+            public void run() {
+                if (seq != querySeq || !isHand()) return;
+                simple = out;
+                simpleHints = new ArrayList<>();
+                candKind = KIND_HAND;
+                cands = new ArrayList<>();
+                handAlt = -1;
+                refresh("");
+                main.removeCallbacks(hwTimeout);
+                main.postDelayed(hwTimeout, getSharedPreferences("settings", MODE_PRIVATE).getInt("hw_delay", 800));
+            }
+        });
+    }
+
+    // —— 手写上屏后：前几个是改选（替换刚上屏的字），后面是下一字预测（接着输入） ——
+    private int handAlt = -1;   // KIND_HAND_DONE 时改选候选的个数；-1 表示全是改选
+
+    /** 按光标前的文字算下一字候选，和改选候选拼在一起显示 */
+    private void showHandNext(final List<String> alts) {
+        final Engine e = shared;
+        InputConnection ic = getCurrentInputConnection();
+        CharSequence b = ic == null ? null : ic.getTextBeforeCursor(16, 0);
+        final String ctx = b == null ? "" : b.toString();
+        simple = new ArrayList<>(alts);
+        simpleHints = new ArrayList<>();
+        handAlt = alts.size();
+        candKind = KIND_HAND_DONE;
+        refresh("");
+        if (e == null || e.neural == null || secureField) return;
+        final int seq = ++querySeq;
+        worker.execute(new Runnable() {
+            public void run() {
+                float[] next = e.neural.nextLogProbs(ctx);
+                final List<String> nx = next == null ? new ArrayList<String>() : e.neural.topNext(next, 8);
+                main.post(new Runnable() {
+                    public void run() {
+                        if (seq != querySeq || candKind != KIND_HAND_DONE) return;
+                        ArrayList<String> l = new ArrayList<>(alts);
+                        for (String c : nx) if (l.size() < alts.size() + 6 && !alts.contains(c)) l.add(c);
+                        simple = l;
+                        refresh("");
+                    }
+                });
+            }
+        });
+    }
+
+    /** 点了下一字候选：接着上屏，再给下一轮下一字 */
+    private void commitHandNext(InputConnection ic, String ch) {
+        ic.commitText(ch, 1);
+        final Engine e = shared;
+        final boolean learn = learnOk;
+        if (e != null) onEngine(new Runnable() { public void run() { e.commitText(ch, learn); } });
+        lastHw = ch;
+        noteCommit(ch);
+        dirty = true;
+        showHandNext(new ArrayList<String>());
+    }
 
     /** 停笔超时：首选上屏、清空书写板，候选保留以便改选 */
     private void hwAutoCommit() {
@@ -847,8 +931,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (e != null) onEngine(new Runnable() { public void run() { e.commitText(hwText, learn); } });
         dirty = true;
         if (view != null) view.clearInk();
-        candKind = KIND_HAND_DONE;
-        refresh("");
+        // 改选只留前 5 个识别结果，后面接下一字预测
+        showHandNext(new ArrayList<>(simple.subList(0, Math.min(5, simple.size()))));
     }
 
     /** 用户改选了自动上屏的字：替换掉它 */
@@ -996,7 +1080,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onCandidate(int index) {
         final InputConnection ic = getCurrentInputConnection();
         if (ic != null) { index = mapEmojiIndex(ic, index); if (index < 0) return; }
-        if (ic != null && candKind == KIND_HAND_DONE) { replaceHw(ic, index); return; }
+        if (ic != null && candKind == KIND_HAND_DONE) {
+            if (handAlt >= 0 && index >= handAlt && index < simple.size()) commitHandNext(ic, simple.get(index));
+            else replaceHw(ic, index);
+            return;
+        }
         if (ic != null && candKind == KIND_EN && index < simple.size()) { enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind == KIND_EN_PRED && index < simple.size()) { enAutoSpace = true; enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind != KIND_ENGINE) { commitSimple(ic, index, true); return; }

@@ -41,3 +41,8 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 ## Unicode CLDR（表情注释）
 - 用途：`android/emoji/emoji.tsv` 表情触发词表，由 `android/tools/build_emoji.py` 从 cldr-json `cldr-annotations-full/annotations/zh/annotations.json` 生成。
 - 许可：Unicode License V3，见 `licenses/Unicode-License-V3.txt`。
+
+## 手写识别 CNN 模型（android/models/hwcnn.onnx）
+- 自研训练产物，作为可替换的独立数据文件随 App 分发；推理代码 HwCnn.java 按 Apache-2.0。
+- 训练数据：Make Me a Hanzi `graphics.txt`（Arphic Public License，源自文鼎 PL 楷体）；字体 LXGW WenKai、ZCOOL XiaoWei、ZCOOL KuaiLe、Ma Shan Zheng（SIL OFL 1.1）。未使用 CASIA/SCUT 等非商用数据集。
+- 模型权重是否受上述许可约束为假设判断（按训练产物理解），待核实。

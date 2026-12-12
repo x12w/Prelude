@@ -30,6 +30,7 @@ for f in lexicon.tsv bigram.tsv lm/model.onnx lm/vocab.txt wubi.tsv hw.bin en_wo
   cp "$DATA/$f" assets/
 done
 cp emoji/emoji.tsv assets/   # 表情触发词表（CLDR，随仓库）
+cp models/hwcnn.onnx models/hwcnn_chars.txt assets/   # 手写 CNN（随仓库，见 /mnt/project-files/handwriting 的训练与评测）
 
 unzip -oq "$AAR" -d build/ort
 cp build/ort/jni/arm64-v8a/*.so build/apk/lib/arm64-v8a/
