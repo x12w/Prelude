@@ -142,12 +142,12 @@ public class OnboardingActivity extends Activity {
     // —— 通用块 ——
     private void title(String t, String sub) {
         TextView a = ui.label(t, 28, ui.text, true);
-        a.setPadding(0, ui.px(16), 0, ui.px(8));
+        a.setPadding(0, ui.px(12), 0, ui.px(4));
         body.addView(a);
         if (sub != null) {
             TextView s = ui.label(sub, 15, ui.dim, false);
             s.setLineSpacing(0, 1.25f);
-            s.setPadding(0, 0, 0, ui.px(20));
+            s.setPadding(0, 0, 0, ui.px(12));
             body.addView(s);
         }
     }
@@ -243,7 +243,7 @@ public class OnboardingActivity extends Activity {
 
     // —— 3 外观 ——
     private void look() {
-        title("选择外观", "轻点圆点切换键盘配色。");
+        title("选择外观", "点选颜色预览键盘效果。");
         LinearLayout modes = new LinearLayout(this);
         int mode = PreludeUi.themeMode(this);
         for (int i = 0; i < PreludeUi.THEME_MODES.length; i++) {
@@ -263,7 +263,7 @@ public class OnboardingActivity extends Activity {
             modes.addView(chip, lp);
         }
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-        mp.bottomMargin = ui.px(18);
+        mp.bottomMargin = ui.px(12);
         body.addView(modes, mp);
 
         int w = getResources().getDisplayMetrics().widthPixels - body.getPaddingLeft() - body.getPaddingRight();

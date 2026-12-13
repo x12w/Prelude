@@ -68,10 +68,9 @@ final class LookPicker {
             img.setScaleType(ImageView.ScaleType.FIT_CENTER);
             img.setBackground(ui.round(ui.card, 16));
             img.setClipToOutline(true);
-            card.addView(img, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout head = new LinearLayout(c);
             head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(ui.px(4), ui.px(10), 0, ui.px(6));
+            head.setPadding(ui.px(4), 0, 0, ui.px(2));
             head.addView(ui.label(Skin.STYLES[style] + "样式", 16, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
             // 每张卡预留同样的标记高度，换配色时圆点不会跟着跳动。
             TextView cur = ui.label(PreludeUi.COLORS[shownPalette], 13, ui.onTonal, true);
@@ -107,6 +106,10 @@ final class LookPicker {
                 dots.addView(cell, new LinearLayout.LayoutParams(0, ui.px(42), 1));
             }
             card.addView(dots, new LinearLayout.LayoutParams(-1, -2));
+            // 小屏也先看到可操作的样式和色点，预览随卡片向下展开。
+            LinearLayout.LayoutParams preview = new LinearLayout.LayoutParams(-1, -2);
+            preview.topMargin = ui.px(8);
+            card.addView(img, preview);
             card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(rep); } });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = ui.px(12);
