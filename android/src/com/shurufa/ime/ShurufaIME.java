@@ -1231,7 +1231,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             cands = new ArrayList<>();
             candsFor = "";
             refresh("");
-            if (in.isEmpty() && e != null) refreshContext.run();
+            if (in.isEmpty() && e != null) {
+                refreshContext.run();
+                // 删光输入：联想要等引擎队列里上一次查询/重排做完，保留旧候选到联想出来，避免先闪工具栏
+                if (view != null && fieldActive && chinese && !privacyActive()) view.extendHold(PRED_HOLD_MS);
+            }
             return;
         }
         refresh("");   // 先把新按的字母显示在输入行
@@ -1578,6 +1582,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (then != null) then.run();
     }
 
+    private static final long PRED_HOLD_MS = 700;   // 等联想结果时最多保留旧候选这么久
+
     private void showPredictions() {
         final Engine e = shared;
         candKind = KIND_ENGINE;
@@ -1590,9 +1596,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             // 重新联想期间先保留旧候选的显示（不可点），结果到了再换；避免中间闪一下工具栏
             emojiAt = -1; emojiCands = new ArrayList<>(); zhEnAt = -1; zhEnCands = new ArrayList<>();
             view.holdCandidates();
+            view.extendHold(PRED_HOLD_MS);
             main.postDelayed(new Runnable() { public void run() {
-                if (seq == querySeq && cands.isEmpty() && input.isEmpty()) refresh("");
-            } }, 300);
+                if (seq == querySeq && cands.isEmpty() && input.isEmpty()) { refresh(""); if (view != null) view.showToolsNow(); }
+            } }, PRED_HOLD_MS);
         } else refresh("");
         if (!willQuery) return;
         worker.execute(new Runnable() {
@@ -1605,6 +1612,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                         if (!p.isEmpty() && !e.current(p.get(0))) { showPredictions(); return; }
                         cands = p;
                         refresh(p.isEmpty() ? "" : "联想");
+                        if (p.isEmpty() && view != null) view.showToolsNow();   // 确实没有联想：立即回到工具栏
                     }
                 });
             }

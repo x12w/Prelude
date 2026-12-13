@@ -527,6 +527,8 @@ public final class KeyboardView extends View {
     /** 立即切到工具栏（用户主动点"更多"、换输入框等，不需要延后） */
     public void showToolsNow() { removeCallbacks(releaseHold); if (holdingCands) releaseHold.run(); }
     boolean holding() { return holdingCands; }
+    /** 联想结果还在路上：把保留时间延长到 ms（结果到了或确认为空时由输入法结束保留） */
+    public void extendHold(long ms) { if (holdingCands) { removeCallbacks(releaseHold); postDelayed(releaseHold, ms); } }
 
     public void setState(String composing, List<String> cands, List<String> hints) {
         if (secure) { composing = null; cands = null; hints = null; }
@@ -670,7 +672,7 @@ public final class KeyboardView extends View {
     }
     public boolean isSymbols() { return panel == PANEL_SYM; }
 
-    private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty(); }
+    private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty() || holdingCands; }
     /** 候选栏正显示候选（重新联想时据此决定是否先保留旧显示） */
     public boolean showingCandidatesNow() { return !candidates.isEmpty() && panel == PANEL_KEYS; }
     /** 保留候选显示、清掉输入行（删光拼音后等联想结果时用） */
