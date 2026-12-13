@@ -69,13 +69,13 @@ public final class ImeProbe {
                 Arrays.toString(savedEnglish().stream().filter(x->x.startsWith("B\t")).toArray()));
 
         // 输入行始终是实际按键；纠错只体现在候选
-        start(TYPE_CLASS_TEXT,0);flush();type("nihap");flush();
+        start(TYPE_CLASS_TEXT,0);flush();type("nihap");flush();Handler.expire();
         System.out.println("typo composing=["+view.composing+"] first="+view.candidates.get(0));
-        ime.onKey("CLEAR");flush();type("nihao");flush();
+        ime.onKey("CLEAR");flush();type("nihao");flush();Handler.expire();
         System.out.println("clean composing=["+view.composing+"] first="+view.candidates.get(0));
         ime.onKey("CLEAR");flush();
         // 点输入行编辑：wpmen 显示为 w'p'men → 点在 p 后（显示位置 3），删 p，补 o → women
-        type("wpmen");flush();System.out.println("wpmen display=["+view.composing+"]");ime.onComposeTap(3);ime.onKey("DEL");type("o");flush();
+        type("wpmen");flush();Handler.expire();System.out.println("wpmen display=["+view.composing+"]");ime.onComposeTap(3);ime.onKey("DEL");type("o");flush();
         System.out.println("edit composing=["+view.composing+"] cursor="+view.composeCursor+" first="+view.candidates.get(0));
         ime.onKey("SPACE");flush();System.out.println("edit committed="+ime.editor.fixed+" cursor="+view.composeCursor);
         start(EMAIL,0);flush();type("helo");flush();

@@ -4,7 +4,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 SRC=$HERE/../../src
-AJ=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
+AJ=${ANDROID_JAR:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}/platforms/android-35/android.jar}
 W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir "$W/classes"

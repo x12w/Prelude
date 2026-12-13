@@ -35,7 +35,7 @@ final class AppUpdate {
 
     static final class Info {
         int versionCode, serial;
-        String versionName = "", sha256 = "", cert = "", notes = "";
+        String versionName = "", sha256 = "", cert = "", notes = "", channel = "";
         long size, expires;
     }
 
@@ -86,6 +86,7 @@ final class AppUpdate {
         Info i = new Info();
         if (!"PreludeApp1".equals(OfficialWords.Manifest.str(o, "format"))) throw new IOException("清单格式不符");
         if (!ch.equals(OfficialWords.Manifest.str(o, "channel"))) throw new IOException("清单频道不符");
+        i.channel = ch;
         if (!packageName.equals(OfficialWords.Manifest.str(o, "package"))) throw new IOException("清单包名不符");
         i.versionCode = OfficialWords.Manifest.integer(o, "versionCode");
         i.serial = OfficialWords.Manifest.integer(o, "serial");
@@ -117,31 +118,9 @@ final class AppUpdate {
         if (old != null) for (File f : old) if (!f.getName().startsWith(i.sha256)) f.delete();
         File apk = new File(dir, i.sha256 + ".apk");
         if (!(apk.length() == i.size && i.sha256.equals(fileSha(apk)))) {
-            File part = new File(dir, i.sha256 + ".part");
-            long have = part.length() < i.size ? part.length() : 0;
-            HttpURLConnection h = (HttpURLConnection) new URL(HOST + channel(c) + "/" + i.sha256 + ".apk").openConnection();
-            try {
-                h.setConnectTimeout(15000);
-                h.setReadTimeout(30000);
-                h.setInstanceFollowRedirects(false);
-                if (have > 0) h.setRequestProperty("Range", "bytes=" + have + "-");
-                int code = h.getResponseCode();
-                if (code == 200) have = 0;
-                else if (code != 206) throw new IOException(code == 404 ? "安装包暂不可用，请重新检查" : "服务器返回 " + code);
-                try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(part, have > 0)) {
-                    byte[] buf = new byte[65536];
-                    long done = have;
-                    for (int n; (n = in.read(buf)) != -1; ) {
-                        done += n;
-                        if (done > i.size) throw new IOException("安装包大小不符");
-                        out.write(buf, 0, n);
-                        if (p != null) p.update(done, i.size);
-                    }
-                }
-            } finally { h.disconnect(); }
-            if (part.length() != i.size || !i.sha256.equals(fileSha(part))) { part.delete(); throw new IOException("安装包校验失败"); }
-            if (!part.renameTo(apk)) throw new IOException("无法保存安装包");
-        }
+            HttpURLConnection h = (HttpURLConnection) new URL(HOST + i.channel + "/" + i.sha256 + ".apk").openConnection();
+            transfer(i, h, new File(dir, i.sha256 + ".part"), apk, p);
+        } else if (p != null) p.update(i.size, i.size);
         PackageInfo info = c.getPackageManager().getPackageArchiveInfo(apk.getPath(), PackageManager.GET_SIGNATURES);
         if (info == null || !c.getPackageName().equals(info.packageName)) { apk.delete(); throw new IOException("安装包内容不符"); }
         if (info.versionCode != i.versionCode) { apk.delete(); throw new IOException("安装包版本与清单不符"); }
@@ -149,6 +128,36 @@ final class AppUpdate {
         // 部分系统读不到归档签名（返回空）：此时以清单证书 + 当前安装证书为准，系统安装器也会拒绝签名不同的覆盖安装
         if (!cert.isEmpty() && !cert.equals(i.cert)) { apk.delete(); throw new IOException("安装包签名不符"); }
         return apk;
+    }
+
+    /** 续传起点以实际响应为准，进度只计入已写入的字节。校验成功后才把临时文件移为 APK。 */
+    static void transfer(Info i, HttpURLConnection h, File part, File apk, Progress p) throws IOException {
+        long have = part.length() < i.size ? part.length() : 0;
+        try {
+            h.setConnectTimeout(15000);
+            h.setReadTimeout(30000);
+            h.setInstanceFollowRedirects(false);
+            if (have > 0) h.setRequestProperty("Range", "bytes=" + have + "-");
+            int code = h.getResponseCode();
+            if (code == 200) have = 0;
+            else if (code != 206) throw new IOException(code == 404 ? "安装包暂不可用，请重新检查" : "服务器返回 " + code);
+            else if (!("bytes " + have + "-" + (i.size - 1) + "/" + i.size).equals(h.getHeaderField("Content-Range")))
+                throw new IOException("续传位置不符，请稍后重试");
+            if (p != null) p.update(have, i.size);
+            try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(part, have > 0)) {
+                byte[] buf = new byte[65536];
+                long done = have;
+                for (int n; (n = in.read(buf)) != -1; ) {
+                    done += n;
+                    if (done > i.size) throw new IOException("安装包大小不符");
+                    out.write(buf, 0, n);
+                    if (p != null) p.update(done, i.size);
+                }
+            }
+        } finally { h.disconnect(); }
+        if (part.length() < i.size) throw new IOException("下载中断，下次将继续下载");
+        if (part.length() != i.size || !i.sha256.equals(fileSha(part))) { part.delete(); throw new IOException("安装包校验失败"); }
+        if (!part.renameTo(apk)) throw new IOException("无法保存安装包");
     }
 
     private static String fileSha(File f) {

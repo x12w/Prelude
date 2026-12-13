@@ -2,6 +2,13 @@
 
 面向 Android 8.0 及以上版本，使用 Java 预测引擎和 ONNX Runtime Android 1.22.0。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
 
+## 0.1.44（versionCode 45）
+
+- **减少拼音闪烁**　全键、九键和外观页试打共用分词显示逻辑。快速输入时沿用相同前缀里的分隔，连续两次输入都认可的边界可提前显示。停顿约 150 毫秒后一次对齐最新分词。手动分隔即时生效，候选计算、选词和上屏都不用等。点按全键拼音行时按眼前的分隔定位光标。
+- **后台下载**　在“设置 → 关于 → 检查更新”中确认下载后，可以点“后台下载”。通知显示应用版本、百分比、已下载大小和总大小。点进度通知可回到同一次下载，点完成通知可继续核对版本并确认安装。下载中断后重新检查同一版本，服务器支持续传时从上次写入的位置继续。
+- **通知权限**　在 Android 13 及以上首次选择后台下载时才请求[通知权限](https://developer.android.com/develop/ui/views/notifications/notification-permission)。未授权或关闭“应用更新”通知时，下载仍会继续，可在“关于”查看状态或点“检查更新”重新打开进度。只有手动下载应用安装包会启动[数据同步前台服务](https://developer.android.com/develop/background-work/services/fgs/service-types#data-sync)，词库及模型的定期检查不发进度通知。
+- **升级提示**　下载 0.1.44 时仍由旧版处理。安装此版后，下次下载更新即可使用通知栏进度。
+
 ## 0.1.43（versionCode 44）
 
 - **调整键盘**　打开“外观 → 键盘尺寸”。可调每行 44–72 dp、宽度 75%–100%、底部留白 0–64 dp。缩窄后可选择靠左、居中或靠右。默认是每行 54 dp、全宽、无底部留白。“恢复默认”只复位尺寸，点“保存”后应用。悬浮键盘保持原有的独立布局。
@@ -42,7 +49,7 @@ bash android/build-preview.sh data "$work/ort.aar" "$work/ort-src.jar" "$work/pr
 UNSIGNED=1 bash android/build.sh "$PWD/data" "$work/ort.aar" "$work/ort-src.jar"
 ```
 
-JVM 回归使用桌面版 ONNX Runtime 1.20.0。官方清单测试需 OpenSSL、Python 3 和 Android 的编译产物。以下测试使用本地样例和临时签名，更新状态测试通过模拟 HTTP 响应验证下载、撤回和回退。
+JVM 回归使用桌面版 ONNX Runtime 1.20.0。官方清单测试需 OpenSSL、Python 3 和上述主应用的编译产物。分词测试逐键驱动输入法并控制停顿计时。更新测试使用临时签名和模拟 HTTP 响应，覆盖下载进度、中断续传、整包重发、校验失败、撤回和回退。
 
 ```bash
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"

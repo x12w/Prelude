@@ -89,7 +89,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private int candKind = KIND_ENGINE;
     private List<String> simple = new ArrayList<>();   // 五笔 / 手写候选
     private List<String> simpleHints = new ArrayList<>();
-    private String t9Display = "";
+    private String suggestedPinyin = "";   // 引擎当前的读音，九键原样上屏时仍用它
+    private final PinyinLine pinyin = new PinyinLine(main, new Runnable() {
+        public void run() {
+            if (view != null && fieldActive && !secureField && cur < 0 && !input.isEmpty())
+                view.setComposingOnly(pendingLocal + pinyin.text());
+        }
+    });
 
     static File userFile(android.content.Context c) { return new File(c.getFilesDir(), "user.tsv"); }
 
@@ -428,7 +434,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         applyFloating();
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
-        t9Display = "";
         enWord = ""; enCur = -1;
         enAutoSpace = false;
         if (!clipFile().exists()) { clips.clear(); clipTimes.clear(); } // 设置页清空过
@@ -452,6 +457,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public void onFinishInput() {
         super.onFinishInput();
+        pinyin.clear();
+        suggestedPinyin = "";
         if (privacyActive() && clipEnabled()) clipBoundary(false);
         fieldActive = false;
         privateComposition = false;
@@ -1407,11 +1414,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private void commitRaw(InputConnection ic) {
         final Engine e = shared;
-        String shown = isT9() && !t9Display.isEmpty() ? t9Display : input;
+        String shown = isT9() && !suggestedPinyin.isEmpty() ? suggestedPinyin : input;
         String text = pendingLocal + shown.replace("'", "");
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
-        t9Display = "";
         if (view != null) view.setT9Syllables(null);
         emit(text);
         resetComposing();
@@ -1421,6 +1427,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     /** 清空输入串（引擎侧的已选部分在后台线程清掉，主线程不等待） */
     private void resetComposing() {
         main.removeCallbacks(hwTimeout);
+        pinyin.clear();
+        suggestedPinyin = "";
         cur = -1;
         input = "";
         pendingLocal = "";
@@ -1457,10 +1465,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final String in = input;
         final boolean t9 = isT9();
         candKind = KIND_ENGINE;
-        if (!t9) t9Display = "";
         if (candsFor.isEmpty() && !cands.isEmpty()) cands = new ArrayList<>();
         if (in.isEmpty() || e == null) {
-            t9Display = "";
+            suggestedPinyin = "";
             if (view != null) view.setT9Syllables(null);
             cands = new ArrayList<>();
             candsFor = "";
@@ -1536,7 +1543,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         cands = r;
         candsFor = in;
         // 自动分词：输入行显示首选候选的拼音切分（由历史和上文决定）
-        t9Display = display;
+        suggestedPinyin = display;
         if (t9 && view != null) view.setT9Syllables(syl);
         refresh("");
         if (afterQuery != null) { Runnable a = afterQuery; afterQuery = null; a.run(); }
@@ -1593,6 +1600,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             onEngine(new Runnable() { public void run() { e.select(in, c, false); } });
             pendingLocal += c.text;
             input = remaining;
+            pinyin.clear();
+            suggestedPinyin = "";
             cur = -1;
             update(ic);
         }
@@ -1692,7 +1701,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         if (input.isEmpty() || isT9() || isWubi() || isHand()) return;   // 九键显示的是拼音不是按键，五笔/手写不需要
         int i = index - pendingLocal.length();
-        if (cur < 0 && !t9Display.isEmpty()) i = rawIndex(t9Display, input, Math.max(0, i));   // 显示的是带自动分隔的串
+        if (cur < 0 && !pinyin.text().isEmpty()) i = rawIndex(pinyin.text(), input, Math.max(0, i));
         cur = Math.max(0, Math.min(i, input.length()));
         refresh("");
     }
@@ -1788,7 +1797,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final Out o = new Out();
         outQ.add(o);
         // 这段到此为止：主线程立即清空，后面的按键属于下一段
-        input = ""; pendingLocal = ""; candsFor = ""; afterQuery = null; t9Display = ""; cur = -1;
+        input = ""; pendingLocal = ""; candsFor = ""; afterQuery = null; suggestedPinyin = ""; cur = -1;
         cands = new ArrayList<>();
         ++querySeq;
         if (view != null) view.setT9Syllables(null);
@@ -1844,6 +1853,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private void showPredictions() {
         final Engine e = shared;
+        pinyin.clear();
+        suggestedPinyin = "";
         candKind = KIND_ENGINE;
         if (view != null) view.setT9Syllables(null);
         final int seq = ++querySeq;
@@ -1878,6 +1889,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void refresh(String status) {
+        boolean phonetic = !input.isEmpty() && cur < 0 && chinese && !secureField
+                && candKind == KIND_ENGINE && !isWubi() && !isHand() && shared != null;
+        if (!phonetic) pinyin.clear();
         if (view == null) return;
         if (candKind != KIND_ENGINE) {
             boolean enComp = candKind == KIND_EN && !enWord.isEmpty();
@@ -1950,7 +1964,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             shown0 = withEmoji(labels, emo, emojiPositions(emo, src));
         } else shown0 = withEmoji(labels, emo, at);
         labels = new ArrayList<>(shown0);
-        String shown = cur >= 0 ? input : !t9Display.isEmpty() ? t9Display : input;   // 编辑时显示原串，光标位置一一对应
+        String shown = phonetic ? pinyin.show(input, input.equals(candsFor) ? suggestedPinyin : null, isT9()) : input;
         String comp = input.isEmpty() ? "" : pendingLocal + shown;
         if (shared == null && !input.isEmpty()) comp = input + "   正在加载词库…";
         ArrayList<String> badges = new ArrayList<>();
@@ -2373,6 +2387,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onDestroy() {
+        pinyin.clear();
         fieldActive = false; ++session; ++querySeq;
         if (live == this) live = null;
         applyUpdateIfReady(false);

@@ -3,7 +3,7 @@
 # 且正式公钥不接受测试签名。用法：android/jvmtest/official/run.sh <词包.tsv>
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$HERE/../../src; PACK=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
-AJ=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
+AJ=${ANDROID_JAR:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}/platforms/android-35/android.jar}
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; cd $W
 openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out key.pem
 PUB=$(openssl pkey -in key.pem -pubout -outform DER | base64 -w0)

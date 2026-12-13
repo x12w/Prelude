@@ -124,12 +124,19 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
+        if (i != null && AppDownloadService.OPEN.equals(i.getAction())) {
+            setIntent(i);
+            if (foreground) openDownloadNotice();
+            return;
+        }
         if (i != null && i.hasExtra("tab")) {
             subMode = null; reviewOpen = false; showTab(i.getIntExtra("tab", 0));
         }
     }
 
     @Override protected void onDestroy() {
+        AppDownloadService.detach(this);
+        dismissDownloadProgress();
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
         super.onDestroy();
     }
@@ -157,12 +164,16 @@ public final class SettingsActivity extends Activity implements SharedPreference
         super.onResume();
         if (content == null) return;  // 首次启动已转到引导页
         foreground = true;
+        AppDownloadService.attach(this);
         // 从设置重看引导时复用原 Activity，颜色可能已在引导里改变。
         if (ui.dark != PreludeUi.isDark(this) || ui.palette != PreludeUi.paletteOf(this)) repaintPage();
         if (tab == 0) refreshSetup();
         if (tab == TAB_PREDICTION) predictions.resume();
         if (Feedback.pending(this) > 0) sendFeedback(false);   // 有待发反馈：按退避时间补发
         if (tab == 2) { if (!recordsUnlocked) showTab(2); else if (recList != null) fillRecords(); }
+        if (!AppDownloadService.running()) dismissDownloadProgress();
+        updateDownloadProgress();
+        openDownloadNotice();
     }
 
     // —— 输入记录锁 ——
@@ -175,6 +186,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onPause() {
         super.onPause();
         foreground = false;
+        AppDownloadService.detach(this);
         ui.dismissSensitive();
         if (authPending) return;
         autoBioTried = false;
@@ -734,6 +746,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (model) ModelUpdates.check(app, false); else OfficialWords.check(app, false);
                 runOnUiThread(new Runnable() { public void run() { refreshPrediction(); } });
             } });
+        } else if (AppUpdate.BETA.equals(key)) {
+            AppDownloadService.clearResult(this);
+            refreshLastCheck();
         } else if ("mode".equals(key)) {
             if (tab == 0 && modeTitle != null) {
                 modeTitle.setText(modeName());
@@ -1386,6 +1401,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void refreshLastCheck() {
         if (lastUpdateCheck == null) return;
+        if (AppDownloadService.running()) {
+            lastUpdateCheck.setText(AppDownloadService.progress());
+            return;
+        }
+        String result = AppDownloadService.result(this);
+        if (!result.isEmpty()) {
+            lastUpdateCheck.setText("failed".equals(result) ? "下载未完成，点检查更新重试" : "已下载，点检查更新继续安装");
+            return;
+        }
         long checked = getSharedPreferences("app_update", MODE_PRIVATE).getLong("checked", 0);
         lastUpdateCheck.setText(checked > 0 ? "上次检查 " + PredictionSettings.date(checked) : "尚未检查更新");
     }
@@ -1419,7 +1443,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
         page.addView(header("更新"));
         LinearLayout up = card();
-        info("从 Prelude 服务器检查新版本。安装包经过签名、摘要和证书三重校验，下载后由系统安装器请你确认安装。").row(up, R.drawable.ic_spark, "检查更新", null, new View.OnClickListener() {
+        info("从 Prelude 服务器检查新版本。选择后台下载后可在通知栏查看进度，或再点这里返回下载。安装包经过签名、摘要和证书校验后，由系统请你确认安装。").row(up, R.drawable.ic_spark, "检查更新", null, new View.OnClickListener() {
             public void onClick(View v) { checkAppUpdate(); }
         }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         info("提前收到测试版本，可能不稳定。").switchRow(up, R.drawable.ic_tune, "接收测试版", null, AppUpdate.BETA, false);
@@ -1471,8 +1495,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     // —— 应用更新 ——
     private boolean updateBusy;
+    private static final int REQ_DOWNLOAD_NOTICE = 62;
+    private android.app.Dialog downloadDialog;
+    private TextView downloadText;
 
-    private void checkAppUpdate() {
+    private void checkAppUpdate() { checkAppUpdate(""); }
+
+    private void checkAppUpdate(final String downloaded) {
+        if (AppDownloadService.running()) { showDownloadProgress(); return; }
         if (updateBusy) return;
         updateBusy = true;
         toast("正在检查更新…");
@@ -1485,10 +1515,13 @@ public final class SettingsActivity extends Activity implements SharedPreference
             runOnUiThread(new Runnable() { public void run() {
                 updateBusy = false;
                 if (isFinishing() || isDestroyed()) return;
+                if (AppDownloadService.running()) { showDownloadProgress(); return; }
+                if (msg == null) AppDownloadService.clearResult(SettingsActivity.this);
                 refreshLastCheck();
                 if (msg != null) { toast(msg); return; }
                 if (f == null) { toast("已是最新版本"); return; }
                 if (tab != 0 || !foreground) return;
+                if (f.sha256.equals(downloaded)) { downloadUpdate(f); return; }
                 String body = "版本 " + f.versionName + " · " + String.format(java.util.Locale.ROOT, "%.1f MB", f.size / 1048576.0)
                         + (f.notes.isEmpty() ? "" : "\n\n" + f.notes);
                 ui.dialog("发现新版本", body, null, new PreludeUi.Btn("稍后", 0, null),
@@ -1506,35 +1539,96 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     } })).show();
             return;
         }
-        if (updateBusy) return;
+        if (updateBusy || !foreground) return;
+        if (!AppUpdate.channel(this).equals(f.channel)) { toast("更新频道已改变，请重新检查"); return; }
+        try { AppDownloadService.start(this, f); }
+        catch (RuntimeException err) { toast("无法启动下载，请稍后重试"); return; }
+        showDownloadProgress();
+    }
+
+    private void openDownloadNotice() {
+        Intent intent = getIntent();
+        if (intent == null || !AppDownloadService.OPEN.equals(intent.getAction())) return;
+        intent.setAction(null);
+        if (AppDownloadService.running()) { showDownloadProgress(); return; }
+        final String result = AppDownloadService.result(this);
+        if (result.isEmpty()) return;
+        if (tab != 0) showTab(0);
+        boolean ready = !"failed".equals(result);
+        // 入口只打开确认框。重新获取签名清单，核对当前频道、撤回和本地缓存后才能交给系统。
+        ui.dialog(ready ? "更新已下载" : "下载未完成", ready
+                        ? "继续后会核对最新版本和本地安装包，再由系统确认安装。"
+                        : "重新检查更新后，可以从上次中断的位置继续下载。", null,
+                new PreludeUi.Btn("稍后", 0, null), new PreludeUi.Btn(ready ? "继续安装" : "检查更新", 1,
+                        new Runnable() { public void run() { checkAppUpdate(result); } })).show();
+    }
+
+    private void showDownloadProgress() {
+        if (!foreground || !AppDownloadService.running()) return;
+        if (downloadDialog == null || !downloadDialog.isShowing()) {
+            downloadText = ui.label(AppDownloadService.progress(), 15, ui.dim, false);
+            downloadDialog = ui.dialog("正在下载更新", null, downloadText,
+                    new PreludeUi.Btn("后台下载", 0, new Runnable() {
+                        public void run() { backgroundDownload(); }
+                    }));
+            downloadDialog.show();
+        }
+        updateDownloadProgress();
+    }
+
+    private void backgroundDownload() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(AppDownloadService.PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED &&
+                !getSharedPreferences("app_update", MODE_PRIVATE).getBoolean("asked_download_notice", false)) {
+            requestPermissions(new String[]{AppDownloadService.PERMISSION}, REQ_DOWNLOAD_NOTICE);
+        } else if (!AppDownloadService.notificationsOn(this)) {
+            toast("通知已关闭，可点“检查更新”看进度");
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code != REQ_DOWNLOAD_NOTICE) return;
+        if (results.length > 0)
+            getSharedPreferences("app_update", MODE_PRIVATE).edit().putBoolean("asked_download_notice", true).apply();
+        if (AppDownloadService.notificationsOn(this)) AppDownloadService.refreshNotification(this);
+        else toast("通知未开启，可点“检查更新”看进度");
+    }
+
+    void updateDownloadProgress() {
+        if (tab == 0) refreshLastCheck();
+        if (downloadText != null && AppDownloadService.running()) downloadText.setText(AppDownloadService.progress());
+    }
+
+    private void dismissDownloadProgress() {
+        if (downloadDialog != null) downloadDialog.dismiss();
+        downloadDialog = null;
+        downloadText = null;
+    }
+
+    boolean handleDownloadResult(final File apk, String error) {
+        boolean showing = downloadDialog != null && downloadDialog.isShowing();
+        dismissDownloadProgress();
+        updateDownloadProgress();
+        if (!foreground || isFinishing() || isDestroyed()) return false;
+        if (apk == null) { toast(error == null ? "更新下载未完成" : error); return showing; }
+        if (!showing) { toast("更新已下载，可点“检查更新”继续安装"); return false; }
         updateBusy = true;
-        final TextView progress = ui.label("准备下载…", 15, ui.dim, false);
-        final android.app.Dialog d = ui.dialog("正在下载更新", null, progress, new PreludeUi.Btn("后台下载", 0, null));
-        d.show();
+        final Context app = getApplicationContext();
         new Thread(new Runnable() { public void run() {
             String err = null;
             try {
-                java.io.File apk = AppUpdate.download(SettingsActivity.this, f, new AppUpdate.Progress() {
-                    long last;
-                    public void update(final long done, final long total) {
-                        long now = System.currentTimeMillis();
-                        if (now - last < 200 && done < total) return;
-                        last = now;
-                        runOnUiThread(new Runnable() { public void run() {
-                            progress.setText(String.format(java.util.Locale.ROOT, "%.1f / %.1f MB（%d%%）", done / 1048576.0, total / 1048576.0, total > 0 ? done * 100 / total : 0));
-                        } });
-                    }
-                });
-                AppUpdate.install(SettingsActivity.this, apk);
+                AppUpdate.install(app, apk);
             } catch (java.io.IOException e) { err = e.getMessage(); }
             catch (RuntimeException e) { err = "更新失败"; }
             final String msg = err;
             runOnUiThread(new Runnable() { public void run() {
                 updateBusy = false;
-                try { d.dismiss(); } catch (RuntimeException ignored) { }
+                if (isFinishing() || isDestroyed()) return;
                 if (msg != null) toast(msg); else toast("校验通过，请在系统安装界面确认");
             } });
         } }).start();
+        return true;
     }
 
     // —— 使用反馈：填写 → 确认上传清单 → 保存/发送 ——

@@ -20,6 +20,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     final KeyboardDock dock;
     private final TrialTyping typing;
     private final Handler main = new Handler(Looper.getMainLooper());
+    private final PinyinLine pinyin;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TrialTyping.Result shown = new TrialTyping.Result();
     private boolean chinese = true;
@@ -33,6 +34,9 @@ final class KeyboardTrial implements KeyboardView.Listener {
         SharedPreferences prefs = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
         typing = new TrialTyping(c.getApplicationContext(), prefs.getBoolean("correction", true));
         keys = new KeyboardView(c, this);
+        pinyin = new PinyinLine(main, new Runnable() {
+            public void run() { keys.setComposingOnly(pinyin.text()); }
+        });
         keys.setTrial();
         keys.setFeedback(prefs.getInt("vib", 2), prefs.getInt("vib_mode", 0), prefs.getBoolean("key_sound", false));
         keys.setPreview(profile);
@@ -55,6 +59,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     void close() {
         closed = true;
+        pinyin.clear();
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
     }
@@ -72,6 +77,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     private void send(final String key, final List<float[]> strokes) {
         if (closed) return;
+        pinyin.cancel();
         final int ticket = ++sequence;
         final TrialTyping.Result visible = shown;
         worker.execute(new Runnable() {
@@ -83,7 +89,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         if (closed || ticket != sequence) return;
                         shown = next;
                         output.setText(next.text);
-                        keys.setState(next.composing, next.labels, next.hints);
+                        String line = next.composing;
+                        if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
+                        else line = pinyin.show(next.pinyinInput, line, next.t9);
+                        keys.setState(line, next.labels, next.hints);
                         keys.setComposeCursor(next.caret);
                         keys.setT9Syllables(next.syllables);
                         if (next.labels.isEmpty()) keys.showToolsNow();
@@ -91,6 +100,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                 } catch (Exception | LinkageError error) {
                     main.post(new Runnable() { public void run() {
                         if (closed || ticket != sequence) return;
+                        pinyin.clear();
                         keys.setState("", null);
                         keys.showToolsNow();
                         android.widget.Toast.makeText(ui.ctx, "暂时无法加载试打候选", android.widget.Toast.LENGTH_SHORT).show();
@@ -141,7 +151,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
         else if ("tools".equals(tool)) onKey("CLEAR");
     }
 
-    public void onComposeTap(int index) { send("CARET:" + index, null); }
+    public void onComposeTap(int index) {
+        if (!pinyin.text().isEmpty()) index = ShurufaIME.rawIndex(pinyin.text(), shown.pinyinInput, index);
+        send("CARET:" + index, null);
+    }
     public void onStrokes(List<float[]> strokes, float side) { send("INK", strokes); }
     public void onClip(int index) { }
     public float[] keyPrior() { return null; }

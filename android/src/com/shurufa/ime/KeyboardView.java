@@ -566,6 +566,13 @@ public final class KeyboardView extends View {
     /** 输入行光标：-1 表示不在编辑状态 */
     public void setComposeCursor(int c) { composeCursor = c; invalidate(); }
 
+    /** 仅更新拼音行，保留候选滚动位置、手势和正在进行的候选过渡。 */
+    void setComposingOnly(String value) {
+        if (secure || composing.isEmpty() || composeCursor >= 0 || value.equals(composing)) return;
+        composing = value;
+        invalidate();
+    }
+
     // —— 候选栏 → 工具栏的切换延后：删光拼音、上屏、重新联想等时候选会短暂为空，
     //    这里先保留旧候选（不可点），短时间内来了新候选就直接过渡，真的没有才切回工具栏，避免闪一下工具栏 ——
     private static final long TOOLS_HOLD_MS = 260;

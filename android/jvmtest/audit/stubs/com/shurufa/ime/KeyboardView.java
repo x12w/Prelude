@@ -20,6 +20,7 @@ public class KeyboardView extends android.view.View {
     public void setPrivacy(boolean active){privacy=active;}
     public int composeCursor=-1;
     public void setComposeCursor(int c){composeCursor=c;}
+    public void setComposingOnly(String s){if(!secure && !composing.isEmpty() && composeCursor<0)composing=s;}
     public void setMode(String s){}
     public void setShapeListener(Runnable r){}
     public void showQuick(List<String> l){}

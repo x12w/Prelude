@@ -23,7 +23,8 @@ final class TrialTyping {
 
     /** 发回界面后不再修改，防止连按或切换布局时点选上一批候选。 */
     static final class Result {
-        String text = "", composing = "";
+        String text = "", composing = "", pinyinInput = "";
+        boolean t9;
         int caret = -1;
         final ArrayList<String> labels = new ArrayList<>(), hints = new ArrayList<>();
         List<String> syllables = Collections.emptyList();
@@ -96,7 +97,7 @@ final class TrialTyping {
             pick(Integer.parseInt(code.substring(5)));
         } else if (code.startsWith("CARET:")) {
             if (visible != shown || mode.equals("t9")) return shown;
-            cursor = ShurufaIME.rawIndex(shown.composing, raw, Integer.parseInt(code.substring(6)));
+            cursor = Math.max(0, Math.min(raw.length(), Integer.parseInt(code.substring(6))));
         } else if (code.equals("INK")) ink = strokes;
         else if (code.equals("DEL") || code.equals("DEL_REPEAT")) {
             if (mode.equals("t9") && raw.endsWith("'") && cursor >= 2 && Character.isLetter(raw.charAt(cursor-2))) {
@@ -155,16 +156,16 @@ final class TrialTyping {
         } else if (!raw.isEmpty()) {
             Engine e = dictionary();
             e.t9 = mode.equals("t9");
+            result.pinyinInput = raw;
+            result.t9 = e.t9;
             result.words = e.query(raw, false);
             result.composing = ShurufaIME.displayOf(e, result.words, raw, e.t9);
             if (e.t9) result.syllables = e.t9Syllables(raw, new int[2]);
             for (Engine.Candidate c : result.words) result.labels.add(c.text);
         }
         if (cursor < raw.length()) {
-            int i = 0, j = 0;
-            while (i < result.composing.length() && j < cursor)
-                if (result.composing.charAt(i++) == raw.charAt(j)) j++;
-            result.caret = i;
+            result.composing = raw;
+            result.caret = cursor;
         }
         return result;
     }

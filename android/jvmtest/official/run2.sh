@@ -3,7 +3,7 @@
 # 用法：android/jvmtest/official/run2.sh
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); SRC=$HERE/../../src
-AJ=${ANDROID_JAR:-/usr/lib/android-sdk/platforms/android-23/android.jar}
+AJ=${ANDROID_JAR:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}/platforms/android-35/android.jar}
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; cd $W
 openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out key.pem
 PUB=$(openssl pkey -in key.pem -pubout -outform DER | base64 -w0)
@@ -46,5 +46,5 @@ open("model-large-version.json","w").write(env(model(version=2**32+2)))
 PY
 mkdir cls
 javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" \
-  $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/{OfficialWords,WordPack,ModelUpdates}.java $HERE/V2Probe.java
+  $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/{OfficialWords,WordPack,ModelUpdates}.java $HERE/{V2Probe,DownloadTests}.java
 java -Dstdout.encoding=UTF-8 -cp "cls:$AJ" com.shurufa.ime.V2Probe "$PUB" "$KID"

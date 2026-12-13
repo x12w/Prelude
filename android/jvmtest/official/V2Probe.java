@@ -54,6 +54,8 @@ public class V2Probe {
         String pkg = "com.shurufa.ime";
         AppUpdate.Info release = AppUpdate.parse(app, "beta", pkg, 26, now);
         ok(release.versionCode == 43 && release.serial == 3, "应用更新清单");
+        ok(release.channel.equals("beta"), "下载使用验签时的频道");
+        DownloadTests.run();
         ok(fails(() -> AppUpdate.parse(app, "stable", pkg, 26, now)), "应用频道不匹配");
         ok(fails(() -> AppUpdate.parse(app, "beta", pkg, 25, now)), "应用系统版本过低");
         ok(fails(() -> AppUpdate.parse(app, "beta", pkg + ".prediction", 26, now)), "应用包名不兼容");

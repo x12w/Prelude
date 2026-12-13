@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 不依赖 Gradle/NDK 的手工打包脚本（测试版）。
-# 需要：Ubuntu 包 android-sdk android-sdk-platform-23（aapt zipalign apksigner dx，build-tools 29.0.3）、JDK 17+、readelf。
-# 设置 ANDROID_HOME 可使用 Android 35 和 Build Tools 35 的 D8，未设置时保留 Ubuntu 的 dx 构建路径。
+# 需要 Android SDK Platform 35、Build Tools 35.0.0、JDK 17+、readelf。
+# 使用新版平台编译下载前台服务，设备最低仍为 Android 8。保留 Ubuntu 的旧版 dx 工具路径。
 # 用法：./build.sh [data 目录] [onnxruntime-android-1.22.0.aar] [onnxruntime-android-1.22.0-sources.jar]
 #
 # ONNX Runtime 用 1.22.0：两份原生库都满足 16 KB 页面对齐（1.20 的 JNI 库只有 4 KB）。
@@ -14,17 +14,20 @@ cd "$(dirname "$0")"
 DATA=${1:-../data}
 AAR=${2:-/tmp/dl/ort/o1.22.0.aar}
 SRCJAR=$(realpath "${3:-/tmp/dl/ort/onnxruntime-android-1.22.0-sources.jar}")
-if [[ -n "${ANDROID_HOME:-}" ]]; then
-  BT=$ANDROID_HOME/build-tools/35.0.0
-  JAR=$ANDROID_HOME/platforms/android-35/android.jar
+SDK=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/lib/android-sdk}}
+JAR=$SDK/platforms/android-35/android.jar
+[[ -f "$JAR" ]] || { echo "错误：缺少 $JAR，请安装 SDK Platform 35 并设置 ANDROID_HOME。" >&2; exit 1; }
+D8=$SDK/build-tools/35.0.0/lib/d8.jar
+if [[ -f "$D8" ]]; then
+  BT=$SDK/build-tools/35.0.0
   ALIGN=(-P 16)
   SIGNER=(java -jar "$BT/lib/apksigner.jar")
-else
-  SDK=/usr/lib/android-sdk
+elif [[ -x "$SDK/build-tools/29.0.3/dx" ]]; then
   BT=$SDK/build-tools/29.0.3
-  JAR=$SDK/platforms/android-23/android.jar
   ALIGN=(-p)
   SIGNER=("$BT/apksigner")
+else
+  echo "错误：请在 $SDK 安装 Build Tools 35.0.0。" >&2; exit 1
 fi
 
 # 固定输入：版本和散列不对就停（换版本时同时改这里）
@@ -58,9 +61,9 @@ javac -nowarn --release 8 -cp "$JAR" -d build/ortjava $(find build/ortsrc -name 
 # 编译失败立即退出（不再用 "|| true" 吞掉错误）
 javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 -bootclasspath "$JAR" -cp build/ort-java8.jar \
   -d build/obj $(find build/gen src -name '*.java')
-if [[ -n "${ANDROID_HOME:-}" ]]; then
+if [[ -f "$D8" ]]; then
   jar cf build/classes.jar -C build/obj .
-  java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$JAR" \
+  java -cp "$D8" com.android.tools.r8.D8 --min-api 26 --lib "$JAR" \
     --output build/apk build/classes.jar build/ort-java8.jar
 else
   "$BT/dx" --dex --min-sdk-version=26 --output=build/apk/classes.dex build/obj build/ort-java8.jar
