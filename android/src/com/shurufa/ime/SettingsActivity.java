@@ -70,6 +70,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         ui = new PreludeUi(this);
         setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
+        if (b == null && OnboardingActivity.needed(this)) {
+            startActivity(new Intent(this, OnboardingActivity.class));
+            finish();
+            return;
+        }
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         predictions = new PredictionSettings(this, ui);
         PredictionUpdates.onUse(this);
@@ -127,7 +132,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     @Override protected void onDestroy() {
-        prefs.unregisterOnSharedPreferenceChangeListener(this);
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
         super.onDestroy();
     }
 
@@ -1353,6 +1358,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         + "表情注释 Unicode CLDR：Unicode License V3\n\n"
                         + "所有输入数据只保存在本机，不上传。").show();
             }
+        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        row(c, R.drawable.ic_spark, "功能介绍与初始设置", "重新查看首次启动引导", new View.OnClickListener() {
+            public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, OnboardingActivity.class)); }
         }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         int waiting = Feedback.pending(this);
         row(c, R.drawable.ic_edit, "使用反馈", waiting > 0 ? waiting + " 条反馈待发送" : "问题、建议都可以告诉我们", new View.OnClickListener() {
