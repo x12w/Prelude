@@ -29,24 +29,57 @@ final class PredictionSettings {
     }
 
     void build(LinearLayout page) {
+        page.addView(a.header("模型训练"));
+        LinearLayout train = a.card();
+        final UserModel user = ShurufaIME.userStore(a);
+        ReviewHistory.Snapshot snap = user.reviewed();
+        int days = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getInt(PredictionUpdates.MODEL_DAYS, 7);
+        String model;
+        if (snap.selected.isEmpty()) model = "尚未确认训练数据";
+        else {
+            model = "使用 " + snap.selected.size() + " 条已确认记录";
+            if (snap.trainedAt > 0) {
+                model += "\n上次训练 " + date(snap.trainedAt);
+                model += days > 0 ? "\n下次自动训练约 " + date(snap.trainedAt + days * ReviewHistory.DAY) : "\n自动训练已关闭";
+            }
+        }
+        if (PredictionUpdates.status(a).getBoolean("history_error", false)) model += "\n上次训练结果未能保存，请检查存储空间";
+        a.row(train, R.drawable.ic_spark, "个人预测模型", model, null);
+        TextView link = a.row(train, R.drawable.ic_shield, "审阅训练数据", "逐条确认哪些输入记录用于训练，需验证身份", new View.OnClickListener() {
+            public void onClick(View v) { a.openReview(); }
+        });
+        link.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 20), null);
+        a.row(train, R.drawable.ic_tune, "立即训练", "用当前已确认的记录重新训练", new View.OnClickListener() {
+            public void onClick(View v) { perform(new Work() {
+                public String run() throws IOException {
+                    int n = user.reviewed().selected.size();
+                    if (n == 0) return "还没有确认的训练数据，请先审阅";
+                    user.updateReviewed(ShurufaIME.userFile(a), null, false, 0, System.currentTimeMillis());
+                    PredictionUpdates.status(a).edit().remove("history_error").apply();
+                    PredictionUpdates.schedule(a);
+                    return "训练完成，使用 " + n + " 条记录";
+                }
+            }); }
+        });
+        a.valueRow(train, R.drawable.ic_delay, "自动训练", "按周期用已确认的记录重新训练，近期记录权重更高",
+                CYCLES, DAYS, PredictionUpdates.MODEL_DAYS, 2);
+        page.addView(train);
+
+        page.addView(a.header("个人学习"));
+        LinearLayout learning = a.card();
+        a.switchRow(learning, R.drawable.ic_history, "保存中文历史", "保留最近 2 万条，作为可审阅的训练数据；关闭后停止新增", "record_chinese", true);
+        a.switchRow(learning, R.drawable.ic_tune, "即时调频", "选词后提高该词的排序，重复选择影响更大；上屏 5 秒内删除会撤回", "instant_learning", true);
+        page.addView(learning);
+
         page.addView(a.header("中文候选"));
         LinearLayout options = a.card();
+        a.switchRow(options, R.drawable.ic_spark, "智能排序", "关闭后保留基础候选与联想", "neural", true);
+        String nnStatus = ShurufaIME.neuralStatus();
+        if (nnStatus != null) a.row(options, R.drawable.ic_about, "排序模型状态", nnStatus, null);
         a.switchRow(options, R.drawable.ic_keyboard, "拼音补全", "打出首个音节即可点选完整词", "predict_complete", true);
         a.switchRow(options, R.drawable.ic_text, "句首建议", "空白输入框或新句子显示常用开头", "predict_start", true);
         a.switchRow(options, R.drawable.ic_spark, "下一个词", "根据光标前的文字联想", "predict_next", true);
         page.addView(options);
-
-        page.addView(a.header("个人预测"));
-        LinearLayout learning = a.card();
-        TextView link = a.row(learning, R.drawable.ic_shield, "选择学习记录", "解锁后逐条确认或撤销，全程在本机处理", new View.OnClickListener() {
-            public void onClick(View v) { a.openReview(); }
-        });
-        link.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 20), null);
-        a.valueRow(learning, R.drawable.ic_delay, "重算学习权重", "只重算已确认的记录，近期记录权重更高",
-                CYCLES, DAYS, PredictionUpdates.MODEL_DAYS, 2);
-        a.switchRow(learning, R.drawable.ic_history, "保存中文历史", "保留最近 2 万条，关闭后停止新增", "record_chinese", true);
-        a.switchRow(learning, R.drawable.ic_tune, "即时调频", "选词后提高该词的排序，重复选择影响更大；上屏 5 秒内删除会撤回", "instant_learning", true);
-        page.addView(learning);
 
         page.addView(a.header("扩展词库"));
         LinearLayout packs = a.card();

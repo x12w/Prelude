@@ -40,8 +40,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private PreludeUi ui;
     private SharedPreferences prefs;
     private InputMethodManager imm;
-    private static final String[] TABS = {"设置", "输入法", "输入记录", "外观", "关于"};
-    private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_palette, R.drawable.ic_about};
+    private static final String[] TABS = {"设置", "输入法", "输入记录", "外观", "预测引擎"};
+    private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_palette, R.drawable.ic_spark};
     private String subMode;
     private int tab;
     private LinearLayout top, tabBar;
@@ -49,15 +49,22 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private int setupState = -1;
     private TextView modeTitle;
     private KeyboardArt art;
-    private boolean predictionPage, reviewOpen;
+    private boolean reviewOpen;
+    private int reviewReturn = 2;   // 从预测引擎页进入审阅时，返回预测引擎页
+    static final int TAB_PREDICTION = 4;
     private PredictionSettings predictions;
     private ReviewPage review;
     private boolean foreground;
 
-    boolean showingPrediction() { return tab == 0 && predictionPage && foreground && !isFinishing(); }
+    boolean showingPrediction() { return tab == TAB_PREDICTION && foreground && !isFinishing(); }
     boolean showingReview(ReviewPage page) { return review == page && tab == 2 && reviewOpen && recordsUnlocked && foreground && !isFinishing(); }
-    void openReview() { reviewOpen = true; showTab(2); }
-    void refreshPrediction() { if (showingPrediction()) showTab(0); }
+    void openReview() { reviewReturn = tab == TAB_PREDICTION ? TAB_PREDICTION : 2; reviewOpen = true; showTab(2); }
+    void refreshPrediction() {
+        if (!showingPrediction()) return;
+        final int y = content.getScrollY();   // 重建页面后回到原来的位置
+        showTab(TAB_PREDICTION);
+        content.post(new Runnable() { public void run() { content.scrollTo(0, y); } });
+    }
 
     @Override protected void onCreate(Bundle b) {
         ui = new PreludeUi(this);
@@ -77,7 +84,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             subMode = b.getString("sub");
             recTab = b.getInt("records", 0);
             lookEdit = b.getString("look");
-            predictionPage = tab == 0 && b.getBoolean("prediction", false);
+            reviewReturn = b.getInt("reviewReturn", 2);
             reviewOpen = tab == 2 && b.getBoolean("review", false);
         }
 
@@ -115,7 +122,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         if (i != null && i.hasExtra("tab")) {
-            subMode = null; predictionPage = false; reviewOpen = false; showTab(i.getIntExtra("tab", 0));
+            subMode = null; reviewOpen = false; showTab(i.getIntExtra("tab", 0));
         }
     }
 
@@ -130,13 +137,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
         out.putString("sub", subMode);
         out.putInt("records", recTab);
         out.putString("look", lookEdit);
-        out.putBoolean("prediction", predictionPage);
+        out.putInt("reviewReturn", reviewReturn);
         out.putBoolean("review", reviewOpen);
     }
 
     @Override public void onBackPressed() {
-        if (predictionPage) { predictionPage = false; showTab(0); }
-        else if (reviewOpen) { reviewOpen = false; showTab(2); }
+        if (reviewOpen) { reviewOpen = false; showTab(reviewReturn); }
         else if (subMode != null) { subMode = null; showTab(1); }
         else if (tab == 3 && lookEdit != null) { lookEdit = null; showTab(3); }
         else super.onBackPressed();
@@ -145,8 +151,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onResume() {
         super.onResume();
         foreground = true;
-        if (tab == 0 && !predictionPage) refreshSetup();
-        if (predictionPage) predictions.resume();
+        if (tab == 0) refreshSetup();
+        if (tab == TAB_PREDICTION) predictions.resume();
         if (tab == 2) { if (!recordsUnlocked) showTab(2); else if (recList != null) fillRecords(); }
     }
 
@@ -184,7 +190,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == PredictionSettings.PICK || req == PredictionSettings.PICK_DIRECTORY) {
-            if (res == RESULT_OK && data != null && data.getData() != null && predictionPage)
+            if (res == RESULT_OK && data != null && data.getData() != null && tab == TAB_PREDICTION)
                 predictions.picked(data.getData(), req == PredictionSettings.PICK_DIRECTORY);
             return;
         }
@@ -625,12 +631,13 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (hasFocus && tab == 0 && !predictionPage) refreshSetup();
+        if (hasFocus && tab == 0) refreshSetup();
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
         if (PredictionUpdates.MODEL_DAYS.equals(key) || PredictionUpdates.WORD_DAYS.equals(key)) {
             PredictionUpdates.onUse(this);
+            refreshPrediction();   // 更新"下次自动训练"时间
         } else if ("mode".equals(key)) {
             if (tab == 0 && modeTitle != null) {
                 modeTitle.setText(modeName());
@@ -643,7 +650,6 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void showTab(int t) {
         if (t < 0 || t >= TABS.length) t = 0;
-        if (t != 0) predictionPage = false;
         if (t != 2) { recordsUnlocked = false; reviewOpen = false; }
         if (!recordsUnlocked || !reviewOpen) review = null;
         if (!recordsUnlocked) {
@@ -682,8 +688,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             item.addView(title);
             item.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View x) {
-                    if (idx == tab && subMode == null && !predictionPage && !reviewOpen) content.smoothScrollTo(0, 0);
-                    else { subMode = null; predictionPage = false; reviewOpen = false; showTab(idx); }
+                    if (idx == tab && subMode == null && !reviewOpen) content.smoothScrollTo(0, 0);
+                    else { subMode = null; reviewOpen = false; showTab(idx); }
                 }
             });
             tabBar.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
@@ -692,7 +698,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         int inset = Math.max(ui.px(16), (getResources().getDisplayMetrics().widthPixels - ui.px(640)) / 2);
         page.setPadding(inset, 0, inset, ui.px(24));
         switch (t) {
-            case 0: if (predictionPage) predictions.build(page); else buildSettings(page); break;
+            case 0: buildSettings(page); break;
             case 1: if (subMode == null) buildMethods(page); else buildMethod(page, subMode); break;
             case 2:
                 if (!recordsUnlocked) buildLocked(page);
@@ -702,7 +708,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 } else buildRecords(page);
                 break;
             case 3: buildLook(page); break;
-            default: buildAbout(page); break;
+            default: predictions.build(page); break;
         }
         content.addView(page);
         content.scrollTo(0, 0);
@@ -720,12 +726,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private void buildTopBar() {
         top.setPadding(ui.px(subMode == null ? 21 : 6), ui.px(10), ui.px(16), ui.px(12));
         String title = tab == 0 ? "Prelude" : TABS[tab];
-        if (predictionPage || reviewOpen || (tab == 3 && lookEdit != null)) {
+        if (reviewOpen || (tab == 3 && lookEdit != null)) {
             top.setPadding(ui.px(6), ui.px(10), ui.px(16), ui.px(12));
-            top.addView(action(R.drawable.ic_back, predictionPage ? "返回设置" : reviewOpen ? "返回输入记录" : "返回方案列表", new View.OnClickListener() {
+            top.addView(action(R.drawable.ic_back, reviewOpen ? (reviewReturn == TAB_PREDICTION ? "返回预测引擎" : "返回输入记录") : "返回方案列表", new View.OnClickListener() {
                 public void onClick(View v) { onBackPressed(); }
             }));
-            TextView t = ui.label(predictionPage ? "候选与词库" : reviewOpen ? "选择学习记录" : "编辑方案", 22, ui.text, true);
+            TextView t = ui.label(reviewOpen ? "审阅训练数据" : "编辑方案", 22, ui.text, true);
             t.setMinHeight(ui.px(48));
             t.setGravity(Gravity.CENTER_VERTICAL);
             top.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
@@ -881,13 +887,6 @@ public final class SettingsActivity extends Activity implements SharedPreference
         setupPanel(page);
         page.addView(header("智能输入"));
         LinearLayout p = card();
-        switchRow(p, R.drawable.ic_spark, "智能排序", "关闭后保留基础候选与联想", "neural", true);
-        TextView more = row(p, R.drawable.ic_book, "候选与词库", "补全、联想、学习记录和定期更新", new View.OnClickListener() {
-            public void onClick(View v) { predictionPage = true; showTab(0); }
-        });
-        more.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        String nnStatus = ShurufaIME.neuralStatus();
-        if (nnStatus != null) row(p, R.drawable.ic_about, "模型状态", nnStatus, null);
         switchRow(p, R.drawable.ic_correct, "自动纠错", "按错或漏打时推荐相近的词", "correction", true);
         switchRow(p, R.drawable.ic_spark, "表情候选", "根据输入内容，在候选栏中提供语义匹配的表情符号", "emoji_cand", true);
         page.addView(p);
@@ -936,6 +935,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         });
         learned.setText((userModel().wordCount() + enModel().userWords().size()) + " 个词");
         page.addView(d);
+
+        buildAbout(page);
     }
 
     private static final String[][] METHODS = {
@@ -1084,7 +1085,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void buildRecords(LinearLayout page) {
         LinearLayout plan = card();
-        TextView reviewButton = row(plan, R.drawable.ic_spark, "选择学习记录", "选择允许用于中文预测的记录，随时可撤销", new View.OnClickListener() {
+        TextView reviewButton = row(plan, R.drawable.ic_spark, "审阅训练数据", "选择允许用于训练个人预测模型的记录，随时可撤销", new View.OnClickListener() {
             public void onClick(View v) { openReview(); }
         });
         reviewButton.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
@@ -1254,21 +1255,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
 
     private void buildAbout(LinearLayout page) {
-        ImageView logo = new ImageView(this);
-        logo.setImageResource(R.mipmap.ic_launcher);
-        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(ui.px(84), ui.px(84));
-        size.gravity = Gravity.CENTER_HORIZONTAL;
-        size.topMargin = ui.px(32);
-        page.addView(logo, size);
-        TextView brand = ui.label("Prelude", 27, ui.text, true);
-        brand.setGravity(Gravity.CENTER);
-        brand.setPadding(0, ui.px(16), 0, ui.px(5));
-        page.addView(brand);
-        TextView build = ui.label(versionText(), 14, ui.dim, false);
-        build.setGravity(Gravity.CENTER);
-        build.setPadding(0, 0, 0, ui.px(32));
-        page.addView(build);
+        page.addView(header("关于"));
         LinearLayout c = card();
+        row(c, R.drawable.ic_about, "Prelude", "版本 " + versionText(), null);
         row(c, R.drawable.ic_book, "开源组件与数据", null, new View.OnClickListener() {
             public void onClick(View v) {
                 ui.textDialog("开源组件与数据",
@@ -1280,7 +1269,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         + "Zinnia 手写识别算法：BSD\n"
                         + "Tegaki 手写模型 handwriting-zh_CN：LGPL-2.1+\n"
                         + "英文词频 wordfreq：数据 CC BY-SA 4.0（Robyn Speer 等）\n"
-                        + "英文二元组：Project Gutenberg 公有领域文本（经 NLTK）\n\n"
+                        + "英文二元组：Project Gutenberg 公有领域文本（经 NLTK）\n"
+                        + "生僻词读音 phrase-pinyin-data：MIT\n"
+                        + "表情注释 Unicode CLDR：Unicode License V3\n\n"
                         + "所有输入数据只保存在本机，不上传。").show();
             }
         }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
