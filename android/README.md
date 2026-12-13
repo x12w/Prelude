@@ -1,24 +1,53 @@
-# 安卓测试版
+# Prelude / 闻弦 · Android
 
-当前键盘使用 Java 预测引擎，神经重排使用 ONNX Runtime Android 1.22.0。Java 和 Rust 原型共享内置词库与上下文表，九键、文件选择、定时重算和跟踪更新由 Android 端实现。
+面向 Android 8.0 及以上版本，使用 Java 预测引擎和 ONNX Runtime Android 1.22.0。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
 
-## 0.1.21 候选预测预览
+## 0.1.42（versionCode 43）
 
-- 在 **设置 → 候选与词库** 管理补全、句首建议、下一个词、逐条授权的中文学习和独立的词库更新周期。首次授权与后续撤销均经过加锁的记录页。
-- [用法与数据边界](../docs/prediction-updates.md) · [开发集和测试集对照](../docs/prediction-evaluation.md) · [从原始数据重建预览包](../docs/prediction-reproduce.md)
-- 独立包 `com.shurufa.ime.prediction` 使用 `build-preview.sh`、SDK 35 和单独签名。常规 JVM 回归入口为 `jvmtest/audit/run.sh`，完整评测为 `jvmtest/benchmarks.sh`。可选设备计时包单独构建，不进入输入法 APK。
-- 以下保留主应用测试签名构建方法和历版记录。旧版数据与本次样本不同。
+- **模型更新**　在“预测引擎 → 模型更新 → 通用重排模型”独立开启，支持手动或按天数检查、计费网络控制、测试频道、自动应用、手动应用和回退。升级后需单独同意模型联网，已有兼容副本可以离线使用。
+- **词库和模型切换**　联网时不阻塞键盘冷启动。常规更新等待当前输入结束，避免看到的首选与空格上屏不一致。修复带小数的模型清单解析、缓存重试、已撤回文件误用和词包回退后的模型兼容检查。输入习惯只统计成功上屏且允许学习的操作。
+- **删除键**　空输入框再按一次删除键会收起候选并显示工具栏。长按清空时保留候选，松手再按才收起。
+- **界面**　引导和外观设置统一用“系统、浅色、深色”。调整预览、色点和小屏大字号布局。修正引导中记录锁密码的遮挡。检查版本、切换外观和从引导返回时保留滚动位置。底部弹窗可以下拉或点按顶部拖动条关闭。
 
-构建（不需要 Gradle/NDK）：
+[预测与隐私](../docs/prediction-updates.md) · [词库制作与格式](../docs/word-pack-format.md) · [0.1.21 历史评测](../docs/prediction-evaluation.md)
+
+## 构建与测试
+
+在仓库根目录运行，准备 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的资源，包括 `lm/model.onnx` 与 `lm/vocab.txt`。构建脚本会校验运行库及源码包的 SHA-256。
+
 ```bash
-sudo apt install android-sdk android-sdk-platform-23 aapt zipalign apksigner dalvik-exchange
-M=https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0
-curl -LO $M/onnxruntime-android-1.22.0.aar -LO $M/onnxruntime-android-1.22.0-sources.jar
-./build.sh ../data onnxruntime-android-1.22.0.aar onnxruntime-android-1.22.0-sources.jar   # 产物 build/shurufa-test.apk
-# 需要 android/debug.jks（测试签名，不在仓库里）；缺失时脚本报错，不会自动换新密钥
+M=https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0
+work=$(mktemp -d)
+curl -fL "$M/onnxruntime-android-1.22.0.aar" -o "$work/ort.aar"
+curl -fL "$M/onnxruntime-android-1.22.0-sources.jar" -o "$work/ort-src.jar"
+
+# 独立预览版。在临时目录创建独立测试签名，如需覆盖更新请保留该密钥。
+export PREVIEW_KEYSTORE="$work/preview.jks"
+keytool -genkeypair -keystore "$PREVIEW_KEYSTORE" -alias preview -keyalg RSA -keysize 2048   -validity 3650 -dname "CN=Prelude Preview" -storepass android -keypass android
+bash android/build-preview.sh data "$work/ort.aar" "$work/ort-src.jar" "$work/preview.apk"
 ```
 
-JVM 校验：见 `jvmtest/EvalJvm.java`。
+预览包 `com.shurufa.ime.prediction` 支持 arm64-v8a 和 x86_64，可与主应用并存，不继承主应用的数据。默认构建不申请互联网权限。需测试联网时，可将 `PREVIEW_ENDPOINTS` 指向明确配置的服务器文件。
+
+主应用 `com.shurufa.ime` 仅打包 arm64-v8a。按 [endpoints.properties.example](endpoints.properties.example) 在 `android/endpoints.properties` 配置 HTTPS 服务，该文件只保留在本地。用下面的命令构建对齐后的未签名包 `android/build/aligned.apk`。覆盖安装需要与原应用相同的签名。保留的旧版测试构建依赖原 `android/debug.jks`，脚本不会替换密钥。
+
+```bash
+UNSIGNED=1 bash android/build.sh "$PWD/data" "$work/ort.aar" "$work/ort-src.jar"
+```
+
+JVM 回归使用桌面版 ONNX Runtime 1.20.0。官方清单测试需 OpenSSL、Python 3 和 Android 的编译产物。以下测试使用本地样例和临时签名，更新状态测试通过模拟 HTTP 响应验证下载、撤回和回退。
+
+```bash
+export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+curl -fL https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.20.0/onnxruntime-1.20.0.jar -o "$work/ort.jar"
+bash android/jvmtest/audit/run.sh data "$work/ort.jar"
+bash android/jvmtest/official/run.sh training/words/Prelude-official-1.tsv
+bash android/jvmtest/official/run2.sh
+bash android/jvmtest/official/run-state.sh "$PWD/data" "$work/ort.jar"
+python3 -B training/test_prediction.py
+```
+
+下文为历版变更记录。各节的开关、默认值和评测结果对应当时版本。
 
 ## 输入方式（0.1.4）
 

@@ -1,0 +1,134 @@
+# Prelude / 闻弦 · 词库格式说明
+
+要给自己的键盘添加术语，生成 **PreludeWords1** 文件，在 **预测引擎 → 我的词库** 导入即可。只有维护官方更新服务时才需要下面的签名清单和增量格式。
+
+| 用途 | 文件 | 谁来读取 |
+| --- | --- | --- |
+| 编辑词源 | [v1.txt](../prediction/examples/v1.txt) 等 UTF-8 文本 | [生成工具](../training/build_prediction.py) |
+| 自用、分发或文件夹同步 | `PreludeWords1`，示例 [Prelude.tsv](../prediction/examples/Prelude.tsv) | “我的词库”文件选择器、跟踪任务 |
+| 官方新词 | `PreludeWords2` 完整快照和增量，外加签名清单 | “词库更新 → 官方新词” |
+| 构建时数据 | `lexicon.tsv`、`bigram.tsv`、`context.tsv` 等 | 随应用打包的基础引擎，不能直接从“我的词库”导入 |
+
+## 生成一份可导入的文件
+
+在仓库根目录使用 Python 3。下面的示例都已标好读音，生成时只需标准库。
+
+```bash
+work=$(mktemp -d)
+python3 -B training/build_prediction.py pack prediction/examples/v1.txt "$work/Prelude.tsv" --version 1
+cmp prediction/examples/v1.tsv "$work/Prelude.tsv"
+
+# 把词源更新为包含原有 3 词及新增 6 词的完整列表
+python3 -B training/build_prediction.py refresh prediction/examples/v2.txt "$work/Prelude.tsv"
+cmp prediction/examples/v2.tsv "$work/Prelude.tsv"
+
+# 再执行一次，内容未变，应显示 unchanged 2
+python3 -B training/build_prediction.py refresh prediction/examples/v2.txt "$work/Prelude.tsv"
+```
+
+`v1.tsv` 和 `v2.tsv` 分别是**内容版本** 1 和 2，二者的**文件格式**都是 `PreludeWords1`。首发可指定正整数版本。后续请保留上次的输出文件，用 `refresh` 校验旧文件头、条数和摘要，再按正文是否变化决定是否递增版本。输出不存在时从版本 1 开始。源文件和输出文件必须分开。
+
+### 如何写词源
+
+推荐一行一个词，用真实的制表符（TAB，`0x09`）分列。下例显式指定读音和权重。
+
+```text
+星河工坊	xing he gong fang	95
+语音画布	yu yin hua bu	85
+端云协同	duan yun xie tong	80
+```
+
+- 三列依次为词、拼音、权重。只有前两列时，权重默认为 30。
+- 不写拼音时，可在同一行用空格分隔多个词。自动注音优先查询内置纠音表，其他词需要 `pypinyin`。人名、地名和多音字建议显式标注。
+- 词源可带 UTF-8 BOM。生成器忽略空行和首个非空白字符为 `#` 的行，去掉行首行尾空白。输出包不接受注释、BOM 或空行。
+- 每次提供完整词表。只给新增词会让旧词从该扩展包消失。可参考[从公开文本筛选新词](prediction-updates.md#维护者如何添加词)。
+
+## 个人词库 PreludeWords1
+
+文件采用 UTF-8 无 BOM 编码，使用 LF（`0x0a`）换行，最后一行也要换行。首行 4 列，其余每行 3 列。以下是可以逐字节复现的 [v1.tsv](../prediction/examples/v1.tsv)。
+
+```text
+PreludeWords1	1	3	6b82320b759474ad2a645398107680f6128b32260f0855c20b3cac6f5f998515
+星河工坊	xing he gong fang	95
+语音画布	yu yin hua bu	85
+端云协同	duan yun xie tong	80
+```
+
+| 字段 | 约束 |
+| --- | --- |
+| 格式标识 | 首列固定为 `PreludeWords1`，大小写敏感 |
+| 版本 | 1 至 2,147,483,647，与应用版本号独立 |
+| 条数 | 1 至 5,000，等于实际正文行数 |
+| 正文 SHA-256 | 首个 LF 之后的所有字节，含末尾 LF，计算为 64 位小写十六进制字符串 |
+| 词 | 2 至 8 个基本汉字（U+4E00 至 U+9FFF），同一包中同一词只出现一次 |
+| 拼音 | 每字一个小写无声调音节，用单个半角空格分隔，ü 写作 `v`，音节须在[音节表](../prediction/syllables.txt)内 |
+| 权重 | 1 至 100 的整数，影响候选排序，无法保证首选 |
+
+整数使用十进制数字，不带符号和前导零。含文件头的总大小最多 512 KiB（524,288 字节），文件头最长 120 个字符，每条正文最长 80 个字符。读音与词义需要人工核对。更改行序、空格或换行方式都会改变摘要。
+
+```bash
+tail -n +2 prediction/examples/v1.tsv | sha256sum
+# 6b82320b759474ad2a645398107680f6128b32260f0855c20b3cac6f5f998515
+sha256sum prediction/examples/v1.tsv
+# a36259dd62086a6e7c299ec9f46d56ecbfb2e569700e507dfad64ac432627a21
+```
+
+第一条校验正文，第二条校验含头部的整个文件。个人包的正文摘要用于发现误改或损坏，不能证明发布者身份。请只导入或跟踪可信来源。
+
+### 导入、升级与排错
+
+1. 选 **选择词库文件**（已导入后为 **更换词库文件**），确认版本、词数、摘要及示例。单次导入可以使用任意文件名。
+2. 需要同步时选 **导入并跟踪**。如果同步工具会把旧文件删除再新建，选 **选择更新文件夹**，在专用文件夹顶层只放一份名为 `Prelude.tsv` 的文件，注意大小写。系统授予整个目录的读取权限，应用只按名称定位目标，不递归读取子目录。
+3. 点 **立即检查更新** 验证。更高版本且格式和校验通过时整包替换，内置词库和个人训练记录保留。与官方新词重名时优先采用个人词库的读音和权重。
+4. 版本相同且摘要相同表示无需更新。低版本、同版本不同摘要、格式错误、读取失败均保留可用副本。确需从更低版本重新开始，可先 **移除我的词库**。仅 **停止跟踪** 会释放读取授权并保留本机副本。
+
+遇到“词库校验失败”时，先检查编辑器是否自动转换为 CRLF、追加空行或把 TAB 换成空格。建议重新从词源生成。遇到“词条重复或拼音格式错误”时，检查同词重复、音节个数、声调和连续空格。
+
+## 官方新词 PreludeWords2
+
+以下为发布服务与客户端的约定。用户导入入口只接受上面的个人格式。
+
+### 完整快照
+
+首行是 `PreludeWords2<TAB>版本<TAB>条数`。正文每行 4 列，沿用个人包的词、拼音和权重约束，末列 `since` 为该词与读音组合第一次出现的内容版本。示例为内容版本 2。
+
+```text
+PreludeWords2	2	3
+班味	ban wei	60	1
+搭子	da zi	50	1
+新质	xin zhi	45	2
+```
+
+- 完整快照为 UTF-8、无 BOM、LF 结尾，含头部最多 512 KiB。文件头和正文行各不超过 80 个字符。允许空快照，词数为 0 至 5,000。
+- 按 `(拼音, 词)` 的 Unicode 码点严格升序排列，组合键不能重复。`since` 在 1 至当前版本之间。改权重或删除后重新加入同一组合时沿用历史首次版本。
+- 稳定频道和测试频道共用内容版本序列，签名清单的 `serial` 分频道递增。重新发布旧内容时使用更高版本。文件头不存正文摘要，签名清单校验**整个文件**。
+
+### 增量与回退
+
+增量文件没有头部，非空时以 LF 结尾，正负号紧贴词。下面的例子从上一份快照删除“搭子”、调整“班味”的权重并在版本 3 新增“智驾”。
+
+```text
+-搭子	da zi
++班味	ban wei	70	1
++智驾	zhi jia	55	3
+```
+
+先删除再新增或改权。删除要求原键存在。每条增量记录至多 80 个字符，单个增量文件至多 512 KiB。客户端只对已验证的 v2 快照尝试增量。链最多 10 段，`base` 与上一段结果版本衔接，目标版本必须递增。
+
+每段都核对长度和 SHA-256。最终重新排序、写入目标版本及实际条数，完整结果的摘要须与 `resultSha256` 一致。链中断、文件缺失或合并校验失败时改取完整快照。遇到 HTTP 429 或 503 则延后重试。旧版官方 `PreludeWords1` 仅作兼容，已有 v2 快照时不会因缺少新版清单自动退回 v1。
+
+### 签名清单与模型兼容
+
+`manifest.json` 的外层最多 32 KiB，只有 `keyId`、`payload`、`signature` 三个字符串。后两项使用 Base64。客户端按 `keyId` 查找内置公钥，对解码后的原始载荷字节验证 `SHA256withECDSA` 签名，随后解析 JSON。重新排版或重新序列化载荷会改变验签输入。
+
+| 载荷字段 | 含义 |
+| --- | --- |
+| `format`、`channel`、`serial` | `PreludeWords2`、`stable` 或 `beta`、该频道的正整数清单序号 |
+| `issued`、`expires`、`minApp` | 签发和过期时间用 Unix 秒，最低应用版本按 Android `versionCode` 判断 |
+| `version`、`full` | 内容版本与完整文件描述。`full` 含 `version`、`count`、字节数 `size` 和 `sha256` |
+| `deltas`、`resultSha256` | 按顺序列出各段 `base`、`version`、`size`、`sha256`。最终摘要与 `full.sha256` 一致 |
+| `suppress`、`revoked`、`notes` | 受限词条列表（`词<TAB>拼音`）、撤回的文件摘要列表和更新说明 |
+
+通用重排模型清单中的 `wordsBaseline.version` 表示它依赖的官方 v2 词包版本。基线为 0 时无需官方词包。已安装版本不足时，模型会等待词包更新，保留现有模型。词包回退或移除后，客户端会检查模型兼容性，必要时切回兼容副本或内置模型。`since` 不高于模型基线的词会减少额外的新词加权，避免重复提升。
+
+实现与测试见 [词库解析和合并](../android/src/com/shurufa/ime/WordPack.java)、[官方更新](../android/src/com/shurufa/ime/OfficialWords.java)、[模型兼容检查](../android/src/com/shurufa/ime/ModelUpdates.java) 和 [增量测试](../android/jvmtest/official/run2.sh)。
