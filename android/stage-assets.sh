@@ -14,3 +14,23 @@ check_prelude_runtime() {
   local sources=e1159010e3082fcb776de4c2c006dc4c6ebdbf19b09a03993fa01c568c3d43a6
   printf '%s  %s\n%s  %s\n' "$expected" "$1" "$sources" "$2" | sha256sum --quiet -c -
 }
+
+# Release builds require an explicit service. Preview builds default to offline.
+generate_prelude_endpoints() {
+  local dir="$1/com/shurufa/ime" config="$2" server=""
+  if [[ -n "$config" ]]; then
+    [[ -f "$config" ]] || { echo "缺少 $config，请按照 endpoints.properties.example 配置服务器" >&2; return 1; }
+    server=$(sed -n 's/^server=//p' "$config" | tr -d '\r')
+    [[ "$server" =~ ^https://[A-Za-z0-9.-]+$ && "$server" != *example* ]] ||
+      { echo "server 必须为实际的 https://域名，不带路径和结尾斜杠" >&2; return 1; }
+  fi
+  mkdir -p "$dir"
+  cat > "$dir/Endpoints.java" <<JAVA
+package com.shurufa.ime;
+final class Endpoints {
+    static final String BASE = "$server";
+    static final String HOST = "${server#https://}";
+    private Endpoints() { }
+}
+JAVA
+}

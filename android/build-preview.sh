@@ -17,12 +17,16 @@ JAR=$ANDROID_HOME/platforms/android-35/android.jar
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP"/{src,ort,gen,classes,apk} "$(dirname "$OUT")"
+generate_prelude_endpoints "$TMP/gen" "${PREVIEW_ENDPOINTS:-}"
 stage_prelude_assets "$DATA" "$TMP/assets"
 cp -R res "$TMP/res"
 sed -i 's/>Prelude</>Prelude 预测版</g' "$TMP/res/values/strings.xml"
 sed -e 's/package="com.shurufa.ime"/package="com.shurufa.ime.prediction"/' \
     -e 's/android:name="\./android:name="com.shurufa.ime./g' -e 's/-test"/-predict"/' \
     AndroidManifest.xml > "$TMP/AndroidManifest.xml"
+if [[ -z "${PREVIEW_ENDPOINTS:-}" ]]; then
+  sed -i '/android.permission.INTERNET"/d' "$TMP/AndroidManifest.xml"
+fi
 unzip -oq "$AAR" 'jni/arm64-v8a/*.so' 'jni/x86_64/*.so' -d "$TMP"
 mv "$TMP/jni" "$TMP/apk/lib"
 for so in "$TMP"/apk/lib/*/*.so; do
