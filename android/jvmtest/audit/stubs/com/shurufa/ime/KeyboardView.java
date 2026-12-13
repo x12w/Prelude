@@ -34,6 +34,8 @@ public class KeyboardView extends android.view.View {
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}
     public void hidePanel(){}
+    public boolean showingCandidatesNow(){return !candidates.isEmpty();}
+    public void holdCandidates(){composing="";}
     public void showSymbols(){}
     public void showModes(){}
     public void clearInk(){}

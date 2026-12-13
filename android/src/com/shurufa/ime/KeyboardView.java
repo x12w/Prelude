@@ -649,6 +649,10 @@ public final class KeyboardView extends View {
     public boolean isSymbols() { return panel == PANEL_SYM; }
 
     private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty(); }
+    /** 候选栏正显示候选（重新联想时据此决定是否先保留旧显示） */
+    public boolean showingCandidatesNow() { return !candidates.isEmpty() && panel == PANEL_KEYS; }
+    /** 保留候选显示、清掉输入行（删光拼音后等联想结果时用） */
+    public void holdCandidates() { if (!composing.isEmpty()) { composing = ""; composeCursor = -1; invalidate(); } }
 
     @Override
     protected void onMeasure(int wSpec, int hSpec) {

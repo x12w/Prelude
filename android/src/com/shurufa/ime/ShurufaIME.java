@@ -1585,8 +1585,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final int seq = ++querySeq;
         cands = new ArrayList<>();
         candsFor = "";
-        refresh("");
-        if (e == null || !fieldActive || !chinese || privacyActive()) return;
+        boolean willQuery = e != null && fieldActive && chinese && !privacyActive();
+        if (willQuery && view != null && view.showingCandidatesNow()) {
+            // 重新联想期间先保留旧候选的显示（不可点），结果到了再换；避免中间闪一下工具栏
+            emojiAt = -1; emojiCands = new ArrayList<>(); zhEnAt = -1; zhEnCands = new ArrayList<>();
+            view.holdCandidates();
+            main.postDelayed(new Runnable() { public void run() {
+                if (seq == querySeq && cands.isEmpty() && input.isEmpty()) refresh("");
+            } }, 300);
+        } else refresh("");
+        if (!willQuery) return;
         worker.execute(new Runnable() {
             public void run() {
                 if (seq != querySeq) return;
