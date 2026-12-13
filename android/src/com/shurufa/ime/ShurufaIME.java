@@ -297,8 +297,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         ByteArrayOutputStream bo = new ByteArrayOutputStream();
         byte[] buf = new byte[1 << 16];
         int n;
-        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-        in.close();
+        try (InputStream data = in) {
+            while ((n = data.read(buf)) > 0) bo.write(buf, 0, n);
+        }
         return bo.toByteArray();
     }
 
@@ -1095,19 +1096,23 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private boolean isHand() { return chinese && (mode.equals("hand") || mode.equals("fullhand")); }
 
     // 只读码表和手写模型可供外观页复用。试打不接触输入法的拼音会话、个人词库或学习队列。
-    static synchronized WubiTable loadWubi(android.content.res.AssetManager assets) throws java.io.IOException {
-        if (wubi == null) {
-            WubiTable t = new WubiTable();
-            try (InputStream data = assets.open("wubi.tsv")) { t.load(data); }
-            wubi = t;
+    static WubiTable loadWubi(android.content.res.AssetManager assets) throws java.io.IOException {
+        synchronized (WubiTable.class) {
+            if (wubi == null) {
+                WubiTable t = new WubiTable();
+                try (InputStream data = assets.open("wubi.tsv")) { t.load(data); }
+                wubi = t;
+            }
+            return wubi;
         }
-        return wubi;
     }
 
-    static synchronized HwCnn loadHandModel(android.content.res.AssetManager assets) throws Exception {
-        if (cnn == null) cnn = new HwCnn(readAll(assets.open("hwcnn.onnx")),
-                new String(readAll(assets.open("hwcnn_chars.txt")), "UTF-8"));
-        return cnn;
+    static HwCnn loadHandModel(android.content.res.AssetManager assets) throws Exception {
+        synchronized (HwCnn.class) {
+            if (cnn == null) cnn = new HwCnn(readAll(assets.open("hwcnn.onnx")),
+                    new String(readAll(assets.open("hwcnn_chars.txt")), "UTF-8"));
+            return cnn;
+        }
     }
 
     private void ensureModeData() {

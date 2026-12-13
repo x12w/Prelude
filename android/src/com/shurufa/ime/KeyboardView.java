@@ -969,13 +969,14 @@ public final class KeyboardView extends View {
             composeFont();
             boolean editing = composeCursor >= 0;
             float caret = editing ? textPaint.measureText(composing, 0, Math.min(composeCursor, composing.length())) : 0;
-            float width = getWidth() - hideW() - 20 * dp;
+            // 展开按钮出现后，可见区域比收起按钮左侧再窄 42dp。滚动和裁剪使用同一右边界。
+            float width = Math.max(dp, candListRight - 20 * dp);
             float overflow = Math.max(0, textPaint.measureText(composing) - width);
             float scroll = editing ? Math.min(overflow, Math.max(0, caret - width * .55f)) : overflow;
             composeOrigin = 15 * dp - scroll;
             composeBottom = 18 * dp;
             c.save();
-            c.clipRect(10 * dp, 0, getWidth() - hideW(), composeBottom);
+            c.clipRect(10 * dp, 0, candListRight, composeBottom);
             textPaint.setColor(editing ? theme.accent : barDim());
             c.drawText(composing, composeOrigin, 14.5f * dp, textPaint);
             if (editing) {
@@ -1036,10 +1037,10 @@ public final class KeyboardView extends View {
             float w = !anim ? wN : hasNew && hasOld ? wO + (wN - wO) * t : hasNew ? wN * t : wO * (1 - t);
             boolean same = !anim || (hasNew && hasOld && sN.equals(sO) && hN.equals(hO) && firstN == firstO);
             RectF target = new RectF(x, drawTop, x + w, barH);
-            // 分隔线旁不足以显示一个字的窄缝留空，避免半笔残字和对应的误触。
+            // 短候选的文字应完整可见（左右各有 12dp 内边距），长词可滑动阅读。
             // 保留每个候选的序号和完整行宽，左右滑动后仍可看到并点选。
             float visible = Math.min(x + w, candListRight) - Math.max(0, x);
-            boolean drawable = visible >= Math.min(w, 26 * dp) && w > .5f;
+            boolean drawable = visible >= Math.min(w - 6 * dp, 54 * dp) && visible > .5f;
             if (hasNew) candRects.add(drawable ? new RectF(x, top, x + w, barH) : new RectF());
             if (drawable) {
                 boolean touching = hasNew && activePointer >= 0 && touchArea == 1 && !dragging && downX >= x && downX < x + w && downX < candListRight && downY >= top && downY <= barH;
@@ -1346,7 +1347,7 @@ public final class KeyboardView extends View {
                 // 三列时图标在上、文字在下
                 iconW = Math.min(Math.min(width * .42f, 50 * dp), (height - 30 * dp) * 1.2f);
                 KeyboardArt.draw(c, paint, theme, MODES[i][0], r.centerX(), r.centerY() - 10 * dp, iconW, false);
-                c.drawText(title, r.centerX() - textPaint.measureText(title) / 2, r.centerY() + iconW * .3f + 14 * dp, textPaint);
+                c.drawText(title, r.centerX() - textPaint.measureText(title) / 2, r.centerY() + iconW * .26f + 12 * dp, textPaint);
             } else {
                 float tx = r.centerX() - (iconW + 12 * dp + textPaint.measureText(title)) / 2;
                 KeyboardArt.draw(c, paint, theme, MODES[i][0], tx + iconW / 2, r.centerY(), iconW, false);
@@ -1748,7 +1749,7 @@ public final class KeyboardView extends View {
                         if (moreRect.contains(x, y)) { feedback(null); listener.onTool("expand"); }
                     } else if (showingCandidates() && toolsOn() && toolsRect.contains(downX, downY)) {
                         if (toolsRect.contains(x, y)) { feedback(null); listener.onTool("tools"); }
-                    } else if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom) {
+                    } else if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom && x < candListRight) {
                         listener.onComposeTap(composeIndexAt(x));
                     } else if (showingCandidates()) {
                         if (!dragging) for (int i = 0; i < candRects.size(); i++) {
