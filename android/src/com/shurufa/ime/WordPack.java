@@ -30,6 +30,7 @@ final class WordPack {
         final String[] syllables;
         final int weight;
         boolean official;   // 来自官方新词：先验略低，不抢常用词首选
+        int since;          // 官方词包 v2：首次加入的内容版本（0=未知/非官方）
         Term(String word, String reading, int weight) {
             this.word = word;
             this.reading = reading;
@@ -134,16 +135,42 @@ final class WordPack {
     /** 我的词库 + 官方新词合成一份查询索引：同一个词只保留一条，我的词库优先（用户指定的读音和权重） */
     static double officialPenalty = 2.5;
 
+    /** 当前重排模型已包含的官方词包版本（模型清单 wordsBaseline）；since ≤ 它的官方词不再额外加先验 */
+    static volatile int modelBaseline = 0;
+    static double includedPenalty = 1.0;
+    /** 被撤回的词条（词\t拼音）：官方词包不再收录，候选里压到最后 */
+    static volatile java.util.Set<String> suppressed = Collections.emptySet();
+    static volatile java.util.Set<String> suppressedWords = Collections.emptySet();
+
+    static void setSuppressed(java.util.Collection<String> items) {
+        HashSet<String> all = new HashSet<>(), words = new HashSet<>();
+        for (String x : items) {
+            int tab = x.indexOf('\t');
+            if (tab <= 0) continue;
+            all.add(x);
+            words.add(x.substring(0, tab));
+        }
+        suppressed = Collections.unmodifiableSet(all);
+        suppressedWords = Collections.unmodifiableSet(words);
+    }
+
+    static double officialCost(Term t) {
+        if (!t.official) return 0;
+        int b = modelBaseline;
+        return officialPenalty + (t.since > 0 && t.since <= b ? includedPenalty : 0);
+    }
+
     /** 标记为官方新词 */
     WordPack markOfficial() { for (Term t : terms) t.official = true; return this; }
 
     static WordPack merge(WordPack local, WordPack official) {
         if (official.terms.isEmpty()) return local;
-        if (local.terms.isEmpty()) return official;
+        if (local.terms.isEmpty() && suppressed.isEmpty()) return official;
         List<Term> all = new ArrayList<>(local.terms);
         HashSet<String> seen = new HashSet<>();
         for (Term t : local.terms) seen.add(t.word);
-        for (Term t : official.terms) if (seen.add(t.word)) all.add(t);
+        java.util.Set<String> sup = suppressed;
+        for (Term t : official.terms) if (!sup.contains(t.word + "\t" + t.reading) && seen.add(t.word)) all.add(t);
         return new WordPack(local.version, local.digest + "+" + official.digest, all);
     }
 
@@ -201,6 +228,98 @@ final class WordPack {
         }
         if (terms.size() != count) throw new IOException("词库条数不符");
         return new WordPack(version, head[3], terms);
+    }
+
+    // ================= 官方词包 v2（PreludeWords2） =================
+    // full 即规范化快照：首行 PreludeWords2\t版本\t条数；行 词\t拼音\t权重\tsince，按（拼音，词）码点升序，LF 结尾。
+    // 行键用 拼音+"\t"+词：拼音只含 a-z 和空格（都大于 \t），所以字符串顺序与（拼音，词）元组顺序一致。
+    static final String FORMAT2 = "PreludeWords2";
+
+    static boolean isV2(byte[] bytes) {
+        byte[] h = FORMAT2.getBytes(StandardCharsets.UTF_8);
+        if (bytes.length <= h.length || bytes[h.length] != '\t') return false;
+        for (int i = 0; i < h.length; i++) if (bytes[i] != h[i]) return false;
+        return true;
+    }
+
+    /** 解析并严格校验 full 快照，返回 键→{权重, since}；out[0]=版本 */
+    static java.util.TreeMap<String, int[]> rows2(byte[] bytes, int[] out) throws IOException {
+        if (bytes.length > MAX_BYTES) throw new IOException("词包超过 512 KB");
+        String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        int end = text.indexOf('\n');
+        if (end <= 0 || end > 80 || !text.endsWith("\n")) throw new IOException("词包格式不完整");
+        String[] head = text.substring(0, end).split("\t", -1);
+        if (head.length != 3 || !head[0].equals(FORMAT2)) throw new IOException("需要 PreludeWords2 词包");
+        int version = number(head[1], Integer.MAX_VALUE), count = head[2].equals("0") ? 0 : number(head[2], MAX_TERMS);
+        java.util.TreeMap<String, int[]> rows = new java.util.TreeMap<>();
+        String last = null;
+        int start = end + 1;
+        while (start < text.length()) {
+            int next = text.indexOf('\n', start);
+            if (rows.size() >= count || next - start > 80) throw new IOException("词包行数或长度错误");
+            String[] row = text.substring(start, next).split("\t", -1);
+            if (row.length != 4 || !WORD.matcher(row[0]).matches() || !validReading(row[0], row[1]))
+                throw new IOException("词条格式错误");
+            String key = row[1] + "\t" + row[0];
+            if (last != null && key.compareTo(last) <= 0) throw new IOException("词包未按规范排序");
+            int since = number(row[3], version);
+            rows.put(key, new int[]{number(row[2], 100), since});
+            last = key;
+            start = next + 1;
+        }
+        if (rows.size() != count) throw new IOException("词包条数不符");
+        if (out != null) out[0] = version;
+        return rows;
+    }
+
+    /** 规范化快照字节（合并增量后用新版本号和条数重写首行） */
+    static byte[] canonical2(int version, java.util.TreeMap<String, int[]> rows) {
+        StringBuilder b = new StringBuilder(rows.size() * 24 + 32);
+        b.append(FORMAT2).append('\t').append(version).append('\t').append(rows.size()).append('\n');
+        for (Map.Entry<String, int[]> e : rows.entrySet()) {
+            String k = e.getKey();
+            int tab = k.indexOf('\t');
+            b.append(k, tab + 1, k.length()).append('\t').append(k, 0, tab).append('\t')
+                    .append(e.getValue()[0]).append('\t').append(e.getValue()[1]).append('\n');
+        }
+        return b.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** 应用一个增量（无首行；-词\t拼音 删除，+词\t拼音\t权重\tsince 新增或改权；先删后加） */
+    static void applyDelta2(java.util.TreeMap<String, int[]> rows, byte[] delta, int version) throws IOException {
+        if (delta.length > MAX_BYTES) throw new IOException("增量过大");
+        String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(delta)).toString();
+        if (!text.isEmpty() && !text.endsWith("\n")) throw new IOException("增量格式不完整");
+        List<String[]> adds = new ArrayList<>();
+        int start = 0;
+        while (start < text.length()) {
+            int next = text.indexOf('\n', start);
+            String line = text.substring(start, next);
+            start = next + 1;
+            if (line.length() < 3 || line.length() > 80) throw new IOException("增量行长度错误");
+            String[] row = line.substring(1).split("\t", -1);
+            if (!WORD.matcher(row[0]).matches() || row.length < 2 || !validReading(row[0], row[1])) throw new IOException("增量词条格式错误");
+            if (line.charAt(0) == '-' && row.length == 2) {
+                if (rows.remove(row[1] + "\t" + row[0]) == null) throw new IOException("增量与本机版本不符");
+            } else if (line.charAt(0) == '+' && row.length == 4) adds.add(row);
+            else throw new IOException("增量词条格式错误");
+        }
+        for (String[] row : adds) rows.put(row[1] + "\t" + row[0], new int[]{number(row[2], 100), number(row[3], version)});
+        if (rows.size() > MAX_TERMS) throw new IOException("词条过多");
+    }
+
+    /** 由 v2 行构造词包（标记官方，带 since） */
+    static WordPack fromRows2(int version, String digest, java.util.TreeMap<String, int[]> rows) {
+        List<Term> terms = new ArrayList<>(rows.size());
+        for (Map.Entry<String, int[]> e : rows.entrySet()) {
+            String k = e.getKey();
+            int tab = k.indexOf('\t');
+            Term t = new Term(k.substring(tab + 1), k.substring(0, tab), e.getValue()[0]);
+            t.official = true;
+            t.since = e.getValue()[1];
+            terms.add(t);
+        }
+        return new WordPack(version, digest, terms);
     }
 
     static boolean validReading(String text, String reading) {

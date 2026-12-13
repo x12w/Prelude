@@ -755,7 +755,7 @@ public final class Engine {
     }
 
     private static double overlayPrior(WordPack.Term t) {
-        return -10.0 - 1.75 * (t.word.length()-2) + Math.log(t.weight / 30.0) - (t.official ? WordPack.officialPenalty : 0);
+        return -10.0 - 1.75 * (t.word.length()-2) + Math.log(t.weight / 30.0) - WordPack.officialCost(t);
     }
 
     private double[] wordScore(String prev, Edge e, long now) {
@@ -887,11 +887,29 @@ public final class Engine {
             }
         }
         if (doRerank) rerank(result);
+        demoteSuppressed(result);
         if (offerCompletions && !privacy && !result.isEmpty() && in.length() >= 2 && in.indexOf('\'') < 0)
             insertCompletions(result, completions(in, result));
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
         appendExact(result, in);
         return stamp(result);
+    }
+
+    /** 官方撤回的词条（词包 suppress）：无论来自词典、词包还是模型，都排到候选最后 */
+    private static void demoteSuppressed(List<Candidate> result) {
+        java.util.Set<String> sup = WordPack.suppressedWords;
+        if (sup.isEmpty() || result.isEmpty()) return;
+        List<Candidate> tail = new ArrayList<>();
+        for (java.util.Iterator<Candidate> it = result.iterator(); it.hasNext(); ) {
+            Candidate c = it.next();
+            if (sup.contains(c.text)) { tail.add(c); it.remove(); }
+        }
+        result.addAll(tail);
+    }
+
+    /** 换重排模型：在引擎线程里替换，避免和查询并发 */
+    public void setNeural(final Neural n) {
+        ops.add(new Runnable() { public void run() { neural = n; } });
     }
 
     // ================= 完整拼音的全部匹配词 + 生僻词补充表 =================

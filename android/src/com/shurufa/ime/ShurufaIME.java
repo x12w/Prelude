@@ -169,9 +169,18 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             catch (java.io.IOException ignored) { }   // 生僻词补充表缺失时只是找不到生僻词
             e.restorePhrases();
             try {
-                byte[] model = readAll(getAssets().open("model.onnx"));
-                String vocab = new String(readAll(getAssets().open("vocab.txt")), "UTF-8");
-                e.neural = new Neural(model, vocab);
+                byte[][] dl = ModelUpdates.open(this);   // 下载的新模型（校验过）；不可用时用内置
+                Neural n = null;
+                if (dl != null) {
+                    try { n = new Neural(dl[0], new String(dl[1], "UTF-8")); }
+                    catch (Throwable bad) { WordPack.modelBaseline = ModelUpdates.BUILTIN_BASELINE; }
+                }
+                if (n == null) {
+                    byte[] model = readAll(getAssets().open("model.onnx"));
+                    String vocab = new String(readAll(getAssets().open("vocab.txt")), "UTF-8");
+                    n = new Neural(model, vocab);
+                }
+                e.neural = n;
             } catch (Throwable nnErr) {
                 loadError = "神经模型未加载：" + nnErr.getMessage();
             }

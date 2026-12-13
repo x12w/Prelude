@@ -181,7 +181,7 @@ final class PredictionSettings {
             public void onClick(View v) {
                 if (on) offDialog();
                 else ui.dialog("开启官方新词？",
-                        "输入法会定期从 " + Endpoints.HOST + " 下载签名词包（每次最多 512 KB），只下载、不上传：请求不含输入内容、历史、设备标识或你的词库。服务器会看到网络地址。默认只在不计费网络（如 Wi‑Fi）下自动检查，可随时关闭。",
+                        "输入法会定期从 " + Endpoints.HOST + " 下载签名词包（每次最多 512 KB）和重排模型（约 12 MB），只下载、不上传：请求不含输入内容、历史、设备标识或你的词库。服务器会看到网络地址。默认只在不计费网络（如 Wi‑Fi）下自动检查，可随时关闭。",
                         null, new PreludeUi.Btn("取消", 0, null),
                         new PreludeUi.Btn("开启并检查", 1, new Runnable() {
                             public void run() { perform(new Work() {
@@ -198,7 +198,10 @@ final class PredictionSettings {
         if (on) {
             a.info("马上联网检查新版本，不受检查间隔和移动数据设置限制。").row(box, R.drawable.ic_spark, "立即检查更新", null, new View.OnClickListener() {
                 public void onClick(View v) { perform(new Work() {
-                    public String run() { return OfficialWords.check(a, true); }
+                    public String run() {
+                        String w = OfficialWords.check(a, true), m = ModelUpdates.check(a, true);
+                        return m.isEmpty() ? w : w + "\n" + m;
+                    }
                 }); }
             });
             if (OfficialWords.hasPending(a)) a.info("已下载、等待你确认的新版本，点一下立即生效。").row(box, R.drawable.ic_active, "应用新版本", null, new View.OnClickListener() {
@@ -215,6 +218,17 @@ final class PredictionSettings {
                     public String run() throws IOException { return OfficialWords.rollback(a); }
                 }); }
             });
+            a.info("给候选重新排序的小模型，随官方新词一起检查更新（约 12 MB，自动更新只用不计费网络，除非允许移动数据）。新模型若已学过某些官方新词，这些词不再额外加权，避免重复；新模型要求的词包版本没装上时会先补词包。").row(box, R.drawable.ic_spark, "重排模型", ModelUpdates.status(a), null);
+            if (ModelUpdates.hasPending(a)) a.info("已下载、等待你确认的新模型，点一下立即生效。").row(box, R.drawable.ic_active, "应用新模型", null, new View.OnClickListener() {
+                public void onClick(View v) { perform(new Work() {
+                    public String run() throws IOException { return ModelUpdates.applyPendingNow(a); }
+                }); }
+            });
+            if (ModelUpdates.canRollback(a)) a.info("换回上一个模型，没有就用 App 内置的模型。官方新词的加权会跟着恢复。").row(box, R.drawable.ic_history, "回退模型", null, new View.OnClickListener() {
+                public void onClick(View v) { perform(new Work() {
+                    public String run() throws IOException { return ModelUpdates.rollback(a); }
+                }); }
+            });
         }
         page.addView(box);
     }
@@ -223,7 +237,7 @@ final class PredictionSettings {
         ui.dialog("关闭官方新词？", "关闭后不再联网检查。可以保留已下载的词条，也可以一并删除。", null,
                 new PreludeUi.Btn("取消", 0, null),
                 new PreludeUi.Btn("删除词条", 0, new Runnable() { public void run() { perform(new Work() {
-                    public String run() { OfficialWords.disable(a, false); PredictionUpdates.schedule(a); return "已关闭并删除官方词条"; }
+                    public String run() { OfficialWords.disable(a, false); ModelUpdates.reset(a); PredictionUpdates.schedule(a); return "已关闭并删除官方词条和下载的模型"; }
                 }); } }),
                 new PreludeUi.Btn("保留词条", 1, new Runnable() { public void run() { perform(new Work() {
                     public String run() { OfficialWords.disable(a, true); PredictionUpdates.schedule(a); return "已关闭，保留已下载的词条"; }

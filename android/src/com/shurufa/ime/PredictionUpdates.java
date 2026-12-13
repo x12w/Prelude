@@ -343,6 +343,7 @@ final class PredictionUpdates {
         }
         if (!stop.cancelled) check(c, false, stop);
         if (!stop.cancelled && OfficialWords.enabled(c)) OfficialWords.check(c, false);
+        if (!stop.cancelled && OfficialWords.enabled(c)) ModelUpdates.check(c, false);   // 先词包后模型
     }
 
     static synchronized void schedule(Context c) {

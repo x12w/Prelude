@@ -22,6 +22,7 @@ import java.util.HashSet;
  */
 final class OfficialWords {
     static final String HOST = Endpoints.BASE + "/prelude/words/v1/";
+    static final String HOST2 = Endpoints.BASE + "/prelude/words/v2/";
     // keyId（公钥 DER 的 SHA-256 前 16 位）→ SubjectPublicKeyInfo DER（Base64）。按 keyId 保存，换密钥时新旧并存。
     // 正式发布密钥（私钥只在发布者电脑上，见 server/words/publish.py）。
     static final String[][] KEYS = {
@@ -46,8 +47,9 @@ final class OfficialWords {
     static synchronized void attach(Context c) {
         if (loaded) return;
         loaded = true;
-        if (!enabled(c)) { active = WordPack.EMPTY; return; }
         SharedPreferences s = state(c);
+        WordPack.setSuppressed(lines(s.getString("suppress", "")));
+        if (!enabled(c)) { active = WordPack.EMPTY; return; }
         for (String key : new String[]{"sha", "prev"}) {
             String sha = s.getString(key, "");
             if (sha.isEmpty() || revoked(s).contains(sha)) continue;
@@ -64,6 +66,11 @@ final class OfficialWords {
         byte[] bytes;
         try (InputStream in = new FileInputStream(file(c, sha))) { bytes = WordPack.readBytes(in); }
         if (!WordPack.sha256(bytes).equals(sha)) throw new IOException("本机词包已损坏");
+        if (WordPack.isV2(bytes)) {
+            int[] v = new int[1];
+            java.util.TreeMap<String, int[]> rows = WordPack.rows2(bytes, v);
+            return WordPack.fromRows2(v[0], sha, rows);
+        }
         return WordPack.parse(bytes).markOfficial();
     }
 
@@ -151,7 +158,148 @@ final class OfficialWords {
 
     private static final class Busy extends IOException { final long wait; Busy(long w) { wait = w; } }
 
+    private static java.util.List<String> lines(String text) {
+        java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        for (String x : text.split("\n")) if (!x.isEmpty()) out.add(x);
+        return out;
+    }
+
+    /** 当前已装的 v2 内容版本（0=没有 v2 词包）。模型清单的 wordsBaseline 与它比较 */
+    static int installedV2(Context c) {
+        SharedPreferences s = state(c);
+        return enabled(c) && s.getBoolean("v2", false) && !s.getString("sha", "").isEmpty() ? s.getInt("version", 0) : 0;
+    }
+
     private static String fetch(Context c, SharedPreferences s, SharedPreferences.Editor e, long now) throws IOException {
+        String r = fetch2(c, s, e, now);
+        if (r != null) return r;
+        if (s.getBoolean("v2", false)) return "暂无官方词包";
+        return fetch1(c, s, e, now);
+    }
+
+    // —— v2：full 快照 + 首尾相接的增量链；任何一步不符就退回 full ——
+    static final int MAX_DELTAS = 10;
+
+    /** 返回 null 表示服务器没有 v2（404），由调用方退回 v1 */
+    private static String fetch2(Context c, SharedPreferences s, SharedPreferences.Editor e, long now) throws IOException {
+        String ch = channel(c);
+        String base = HOST2 + ch + "/";
+        boolean sameChannel = ch.equals(s.getString("channel2", ""));
+        Http m = get(base + "manifest.json", sameChannel ? s.getString("etag2", "") : "", Manifest.MAX);
+        if (m.code == 429 || m.code == 503) throw new Busy(Math.max(60_000L, m.retryAfter));
+        if (m.code == 404) return null;
+        if (m.code == 304) return applyPendingIfAuto(c, s, e, "官方新词已是最新");
+        if (m.code != 200 || m.body == null) throw new IOException("服务器返回 " + m.code);
+        java.util.Map<String, Object> o = Manifest.payload(m.body, KEYS);
+        if (!WordPack.FORMAT2.equals(Manifest.str(o, "format"))) throw new IOException("词包格式不受支持");
+        if (!ch.equals(Manifest.str(o, "channel"))) throw new IOException("清单频道不符");
+        if (Manifest.num(o, "expires") * 1000 < now) throw new IOException("清单已过期");
+        int serial = (int) Manifest.num(o, "serial"), version = (int) Manifest.num(o, "version");
+        if ((int) Manifest.num(o, "minApp") > appVersion(c)) return "新词包需要更新 App 后使用";
+        if (serial < (sameChannel ? s.getInt("serial2", 0) : 0)) throw new IOException("清单序号回退，已拒绝");
+        Object fo = o.get("full");
+        if (!(fo instanceof java.util.Map)) throw new IOException("清单缺少 full");
+        @SuppressWarnings("unchecked") java.util.Map<String, Object> full = (java.util.Map<String, Object>) fo;
+        String fullSha = Manifest.str(full, "sha256"), result = Manifest.str(o, "resultSha256");
+        long fullSize = Manifest.num(full, "size");
+        int fullCount = (int) Manifest.num(full, "count");
+        if (!fullSha.matches("[0-9a-f]{64}") || !fullSha.equals(result) || Manifest.num(full, "version") != version)
+            throw new IOException("清单摘要格式错误");
+        if (fullSize <= 0 || fullSize > WordPack.MAX_BYTES) throw new IOException("词包大小超出范围");
+        // 撤回与压低
+        HashSet<String> rev = revoked(s);
+        Object ro = o.get("revoked");
+        if (ro instanceof java.util.List) for (Object x : (java.util.List<?>) ro)
+            if (x instanceof String && ((String) x).matches("[0-9a-f]{64}")) rev.add((String) x);
+        StringBuilder sup = new StringBuilder();
+        java.util.ArrayList<String> supList = new java.util.ArrayList<>();
+        Object so = o.get("suppress");
+        if (so instanceof java.util.List) for (Object x : (java.util.List<?>) so)
+            if (x instanceof String && ((String) x).length() <= 64 && ((String) x).indexOf('\n') < 0) { supList.add((String) x); sup.append(x).append('\n'); }
+        WordPack.setSuppressed(supList);
+        Object no = o.get("notes");
+        String notes = no instanceof String ? (String) no : "";
+        if (notes.length() > 200) notes = notes.substring(0, 200);
+        e.putString("revoked", join(rev)).putInt("serial2", serial).putString("channel2", ch).putString("suppress", sup.toString());
+        if (m.etag != null) e.putString("etag2", m.etag);
+        String cur = s.getBoolean("v2", false) ? s.getString("sha", "") : "";
+        String revokedNote = "";
+        if (!cur.isEmpty() && rev.contains(cur)) {
+            revokedNote = "当前词包已被撤回。";
+            String prev = s.getString("prev", "");
+            if (!prev.isEmpty() && !rev.contains(prev)) { swapTo(c, e, prev, ""); cur = prev; }
+            else { e.remove("sha").remove("prev"); install(c, WordPack.EMPTY); cur = ""; }
+        } else PredictionUpdates.reinstall(c);   // suppress 可能变了
+        if (rev.contains(result)) return revokedNote + "最新词包已被撤回";
+        if (result.equals(cur)) return revokedNote + "官方新词已是最新（版本 " + version + "）";
+        if (result.equals(s.getString("skip", ""))) return revokedNote + "已回退此版本，暂不自动应用";
+        if (version < s.getInt("highest2_" + ch, 0) && !result.equals(s.getString("pending", "")))
+            throw new IOException("词包版本回退，已拒绝");
+        File f = file(c, result);
+        if (!(f.exists() && f.length() == fullSize)) {
+            byte[] body = null;
+            if (!cur.isEmpty()) body = viaDeltas(c, base, o, cur, s.getInt("version", 0), version, result);
+            if (body == null) {
+                Http p = get(base + "full/" + fullSha + ".tsv", null, (int) fullSize + 1);
+                if (p.code == 429 || p.code == 503) throw new Busy(Math.max(60_000L, p.retryAfter));
+                if (p.code == 404) { e.remove("etag2"); throw new IOException("词包暂不可用，稍后重新检查"); }
+                if (p.code != 200 || p.body == null) throw new IOException("服务器返回 " + p.code);
+                if (p.body.length != fullSize || !WordPack.sha256(p.body).equals(fullSha)) throw new IOException("词包校验失败");
+                body = p.body;
+            }
+            int[] v = new int[1];
+            java.util.TreeMap<String, int[]> rows = WordPack.rows2(body, v);
+            if (v[0] != version || rows.size() != fullCount) throw new IOException("词包与清单不符");
+            File tmp = new File(dir(c), result + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) { out.write(body); out.getFD().sync(); }
+            if (!tmp.renameTo(f)) throw new IOException("无法保存词包");
+        }
+        WordPack w = load(c, result);
+        e.putString("pending", result).putInt("pending_version", version)
+                .putInt("pending_count", w.terms.size()).putString("pending_notes", notes).putBoolean("pending_v2", true);
+        if (prefs(c).getBoolean(AUTO, true)) {
+            applyNow(c, e, s, result, w);
+            return revokedNote + "已更新到官方新词版本 " + version + "（" + w.terms.size() + " 词）";
+        }
+        return revokedNote + "发现新版本 " + version + "，可在设置中应用";
+    }
+
+    /** 沿增量链从本机版本合并到目标版本；链不连续、文件缺失或摘要不符时返回 null（改走 full） */
+    private static byte[] viaDeltas(Context c, String base, java.util.Map<String, Object> o, String curSha, int curVersion,
+                                    int target, String result) throws IOException {
+        Object dl = o.get("deltas");
+        if (!(dl instanceof java.util.List) || curVersion <= 0 || curVersion >= target) return null;
+        java.util.List<?> deltas = (java.util.List<?>) dl;
+        if (deltas.size() > MAX_DELTAS) return null;
+        java.util.TreeMap<String, int[]> rows;
+        try {
+            byte[] mine;
+            try (InputStream in = new FileInputStream(file(c, curSha))) { mine = WordPack.readBytes(in); }
+            if (!WordPack.isV2(mine) || !WordPack.sha256(mine).equals(curSha)) return null;
+            rows = WordPack.rows2(mine, null);
+        } catch (IOException damaged) { return null; }
+        int at = curVersion;
+        for (Object x : deltas) {
+            if (!(x instanceof java.util.Map)) return null;
+            @SuppressWarnings("unchecked") java.util.Map<String, Object> d = (java.util.Map<String, Object>) x;
+            int b = (int) Manifest.num(d, "base"), v = (int) Manifest.num(d, "version");
+            if (b < at) continue;            // 比本机旧的增量
+            if (b != at || v <= b) return null;   // 不首尾相接
+            String sha = Manifest.str(d, "sha256");
+            long size = Manifest.num(d, "size");
+            if (!sha.matches("[0-9a-f]{64}") || size < 0 || size > WordPack.MAX_BYTES) return null;
+            Http p = get(base + "delta/" + sha + ".tsv", null, (int) size + 1);
+            if (p.code == 429 || p.code == 503) throw new Busy(Math.max(60_000L, p.retryAfter));
+            if (p.code != 200 || p.body == null || p.body.length != size || !WordPack.sha256(p.body).equals(sha)) return null;
+            try { WordPack.applyDelta2(rows, p.body, v); } catch (IOException bad) { return null; }
+            at = v;
+        }
+        if (at != target) return null;
+        byte[] merged = WordPack.canonical2(target, rows);
+        return WordPack.sha256(merged).equals(result) ? merged : null;
+    }
+
+    private static String fetch1(Context c, SharedPreferences s, SharedPreferences.Editor e, long now) throws IOException {
         String base = HOST + channel(c) + "/";
         boolean sameChannel = channel(c).equals(s.getString("channel", ""));
         Http m = get(base + "manifest.json", sameChannel ? s.getString("etag", "") : "", Manifest.MAX);
@@ -217,8 +365,11 @@ final class OfficialWords {
 
     private static void applyNow(Context c, SharedPreferences.Editor e, SharedPreferences s, String sha, WordPack w) {
         String cur = s.getString("sha", "");
-        e.putString("sha", sha).putString("prev", cur).remove("pending").remove("skip")
-                .putInt("highest_" + channel(c), Math.max(s.getInt("highest_" + channel(c), 0), w.version))
+        boolean v2 = w.terms.isEmpty() ? s.getBoolean("pending_v2", false) : w.terms.get(0).since > 0;
+        String hk = (v2 ? "highest2_" : "highest_") + channel(c);
+        e.putString("sha", sha).putString("prev", cur).remove("pending").remove("skip").remove("pending_v2")
+                .putBoolean("v2", v2).putBoolean("prev_v2", s.getBoolean("v2", false))
+                .putInt(hk, Math.max(s.getInt(hk, 0), w.version))
                 .putInt("version", w.version).putInt("count", w.terms.size())
                 .putString("notes", s.getString("pending_notes", "")).putLong("applied", System.currentTimeMillis());
         install(c, w);
@@ -227,7 +378,8 @@ final class OfficialWords {
 
     private static void swapTo(Context c, SharedPreferences.Editor e, String sha, String prev) throws IOException {
         WordPack w = load(c, sha);
-        e.putString("sha", sha).putString("prev", prev).putInt("version", w.version).putInt("count", w.terms.size());
+        boolean v2 = !w.terms.isEmpty() && w.terms.get(0).since > 0;
+        e.putString("sha", sha).putString("prev", prev).putInt("version", w.version).putInt("count", w.terms.size()).putBoolean("v2", v2);
         install(c, w);
     }
 
@@ -260,8 +412,10 @@ final class OfficialWords {
         if (keep) return;
         SharedPreferences s = state(c);
         int stable = s.getInt("highest_stable", 0), beta = s.getInt("highest_beta", 0);
+        int stable2 = s.getInt("highest2_stable", 0), beta2 = s.getInt("highest2_beta", 0);
         String revoked = s.getString("revoked", "");
-        s.edit().clear().putInt("highest_stable", stable).putInt("highest_beta", beta).putString("revoked", revoked).commit();
+        s.edit().clear().putInt("highest_stable", stable).putInt("highest_beta", beta)
+                .putInt("highest2_stable", stable2).putInt("highest2_beta", beta2).putString("revoked", revoked).commit();
         cleanup(c, "", "", "");
         install(c, WordPack.EMPTY);
     }

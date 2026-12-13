@@ -124,7 +124,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 - 全屏手写：书写层高度改按窗口实际可见区域（去掉状态栏和导航栏）计算，布局变化时重算；窗口延伸到导航栏下面时底部让出导航栏高度。修复底部按键与系统三个导航键重叠（此前用 heightPixels 估算，部分机型偏大）。
 
 ## 0.1.17
-- 手写识别换成 CNN（`models/hwcnn.onnx`，INT8 3.3MB，6763 字，见 /mnt/project-files/handwriting/REPORT.md）：只看字形，与笔顺、笔数、连笔无关；CNN 加载失败时回退旧的 Zinnia（hw.bin）。上文重排改用语言模型一次前向的下一字分布，权重 0.5，上文取 16 字。
+- 手写识别换成 CNN（`models/hwcnn.onnx`，INT8 3.3MB，6763 字，见 [docs/handwriting-cnn-report.md](../docs/handwriting-cnn-report.md)）：只看字形，与笔顺、笔数、连笔无关；CNN 加载失败时回退旧的 Zinnia（hw.bin）。上文重排改用语言模型一次前向的下一字分布，权重 0.5，上文取 16 字。
 - 手写下一字预测：停笔自动上屏后，候选栏前 5 个是改选（替换刚上屏的字），后面最多 6 个是下一字预测（点了接着上屏，并继续给下一字）。
 - Neural 新增 nextLogProbs / charLogProb / topNext（来自手写线程的补丁，只新增方法）。
 
@@ -204,7 +204,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 - 清空输入时仍闪工具栏（0.1.31 真机）：保留只有 260ms，而联想要等 75ms 延时加上引擎队列里上一次查询和神经重排做完，手机上常常超过 260ms。现在删光输入、重新联想时把保留延长到联想结果出来（最多 700ms，extendHold）；确认没有联想时立即回工具栏（showToolsNow）。保留期间即使旧候选列表为空也画候选栏而不是工具栏。
 
 ## 0.1.33
-- 使用反馈（设置页最底部"关于"组最后一项，Feedback.java）：填写反馈内容（≤2000 字）、联系方式（选填）、是否附带机型和系统版本 → 确认页列出将上传的全部内容（含敏感字样提示）→ 保存到 files/feedback_outbox/。服务端接口未定，ENDPOINT 为空时只存本机；接口格式见 /mnt/project-files/shurufa/feedback/app-contract.md。尚未加网络权限。
+- 使用反馈（设置页最底部"关于"组最后一项，Feedback.java）：填写反馈内容（≤2000 字）、联系方式（选填）、是否附带机型和系统版本 → 确认页列出将上传的全部内容（含敏感字样提示）→ 保存到 files/feedback_outbox/。服务端接口未定，ENDPOINT 为空时只存本机；接口格式见 [docs/feedback-app-contract.md](../docs/feedback-app-contract.md)（0.1.34 起已接入）。
 
 ## 0.1.34
 - 候选栏右侧按钮对齐：收起键盘、关闭候选栏（×）、展开选词表三个图标和分隔线都以候选的中线（candMidY）对齐，图标尺寸统一（约 12dp 线宽图形 / 22dp 品牌图标）。原来收起键盘按钮按整栏居中，比 × 高约 10dp。
@@ -260,3 +260,11 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
   - 支持断点续传，新增 REQUEST_INSTALL_PACKAGES 权限。
 - 签名：0.1.40 起改用发布者电脑上生成的正式密钥（android/sign-release.sh，密钥在项目根 release-signing/，不进仓库）。旧测试签名的安装需要先卸载一次。`UNSIGNED=1 ./build.sh` 只出未签名对齐包。
 - .gitignore 增加 /server/、/release-signing/、/signing-tools/、*.jks、*.keystore、*.pem、*.apk。
+
+## 0.1.41
+- 官方新词改走词包 v2（PreludeWords2，`/prelude/words/v2/`）：清单给 full 快照和首尾相接的增量链，本机能接上就逐个下载合并、用新版本号和条数重写首行后核对 resultSha256，接不上、文件 404 或摘要不符都退回 full。词条带 since（首次加入的内容版本）。服务器没有 v2 时退回 v1。清单的 suppress 词条从官方词包剔除，候选里排到最后。
+- 重排模型在线更新（ModelUpdates.java，PreludeModel1，`/prelude/model/v1/`）：与官方新词同一开关、同一把密钥；arch 须为 tinylm-onnx-1，minApp/maxApp 兼容才装；断点续传、逐文件 SHA-256、加载后试算一次才生效；自动更新只走不计费网络（除非允许移动数据）。
+- 时序：先词包后模型。模型的 wordsBaseline 高于本机 v2 词包版本时先补词包，补不上就挂起；since ≤ wordsBaseline 的官方词再扣 WordPack.includedPenalty（1.0），避免和模型重复加权。wordsBaseline 跟着当前模型走，回退/撤回模型（到上一版或内置）时加权自动恢复。APK 内置模型为 version 1、wordsBaseline 0；App 升级后下载模型的 maxApp 不符就用内置。
+- 预测引擎页官方新词组新增"重排模型"状态、"应用新模型"、"回退模型"；"立即检查更新"同时检查词包和模型。
+- 关于页分组：应用信息 / 更新 / 帮助与反馈 / 开源（项目仓库链接）。
+- 二元组和重排模型改用 CC0 语料重训（见 docs/corpus-replacement-2026-12-13.md）。
