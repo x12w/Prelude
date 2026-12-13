@@ -315,7 +315,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         chinese = wantChinese;
         mode = getSharedPreferences("settings", MODE_PRIVATE).getString("mode", "qwerty");
         ensureModeData();
-        if (view != null) { view.setSecure(secureField); view.setChinese(chinese); view.setMode(mode); view.hidePanel(); view.clearInk(); }
+        if (view != null) { view.setSecure(secureField); view.setChinese(chinese); view.setMode(mode); view.hidePanel(); view.clearInk(); view.showToolsNow(); }
         applyFloating();
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
@@ -1778,6 +1778,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 candKind = KIND_ENGINE;
                 if (view != null) view.clearInk();
                 refresh("");
+                if (view != null) view.showToolsNow();   // 用户主动要工具栏：不延后
                 break;
             }
             case "hide":

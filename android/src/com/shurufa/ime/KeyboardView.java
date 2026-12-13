@@ -514,9 +514,31 @@ public final class KeyboardView extends View {
     /** 输入行光标：-1 表示不在编辑状态 */
     public void setComposeCursor(int c) { composeCursor = c; invalidate(); }
 
+    // —— 候选栏 → 工具栏的切换延后：删光拼音、上屏、重新联想等时候选会短暂为空，
+    //    这里先保留旧候选（不可点），短时间内来了新候选就直接过渡，真的没有才切回工具栏，避免闪一下工具栏 ——
+    private static final long TOOLS_HOLD_MS = 260;
+    private boolean holdingCands = false;
+    private final Runnable releaseHold = new Runnable() { public void run() {
+        if (!holdingCands) return;
+        holdingCands = false;
+        candidates = new ArrayList<>(); hints = new ArrayList<>(); candAnimStart = 0; candScroll = 0;
+        invalidate();
+    } };
+    /** 立即切到工具栏（用户主动点"更多"、换输入框等，不需要延后） */
+    public void showToolsNow() { removeCallbacks(releaseHold); if (holdingCands) releaseHold.run(); }
+    boolean holding() { return holdingCands; }
+
     public void setState(String composing, List<String> cands, List<String> hints) {
         if (secure) { composing = null; cands = null; hints = null; }
         List<String> next = cands == null ? new ArrayList<String>() : cands;
+        boolean toTools = (composing == null || composing.isEmpty()) && next.isEmpty();
+        if (toTools && !secure && panel == PANEL_KEYS && (!candidates.isEmpty() || holdingCands) && isAttachedToWindow()) {
+            if (!holdingCands) { holdingCands = true; postDelayed(releaseHold, TOOLS_HOLD_MS); }
+            this.composing = ""; composeCursor = -1;   // 输入行清掉，候选先留着
+            invalidate();
+            return;
+        }
+        if (holdingCands) { holdingCands = false; removeCallbacks(releaseHold); }
         // 有旧候选、也有新候选且内容变了：做一次淡入淡出过渡（滚动过的候选栏不做，避免错位）
         if (!candidates.isEmpty() && !next.isEmpty() && !next.equals(candidates) && candScroll == 0 && panel == PANEL_KEYS) {
             oldCands = candidates; oldHints = this.hints; oldHighlight = highlightFirst;
@@ -831,7 +853,13 @@ public final class KeyboardView extends View {
             boolean t = activePointer >= 0 && touchArea == 1 && toolsRect.contains(downX, downY);
             paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
             c.drawRect(toolsRect.left, barH * .3f, toolsRect.left + dp, barH * .7f, paint);
-            drawBrandIcon(c, "more", toolsRect.centerX() + dp, candMidY(), 21, t ? theme.text : theme.dim);
+            // 关闭候选栏（回到工具栏）：× 图标
+            Paint xp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            xp.setStyle(Paint.Style.STROKE); xp.setStrokeWidth(2.2f * dp); xp.setStrokeCap(Paint.Cap.ROUND);
+            xp.setColor(t ? theme.text : theme.dim);
+            float xc = toolsRect.centerX() + dp, yc = candMidY(), r = 5.5f * dp;
+            c.drawLine(xc - r, yc - r, xc + r, yc + r, xp);
+            c.drawLine(xc - r, yc + r, xc + r, yc - r, xp);
         } else toolsRect.setEmpty();
         if (moreW() > 0) {
             moreRect.set(hideRect.left - moreW(), composeBottomFor(), hideRect.left, barH);
@@ -1618,7 +1646,7 @@ public final class KeyboardView extends View {
                         listener.onComposeTap(composeIndexAt(x));
                     } else if (showingCandidates()) {
                         if (!dragging) for (int i = 0; i < candRects.size(); i++) {
-                            if (x < candListRight && candRects.get(i).contains(x, y)) { listener.onCandidate(i); break; }
+                            if (!holdingCands && x < candListRight && candRects.get(i).contains(x, y)) { listener.onCandidate(i); break; }
                         }
                     } else {
                         int t = toolAt(x, y);

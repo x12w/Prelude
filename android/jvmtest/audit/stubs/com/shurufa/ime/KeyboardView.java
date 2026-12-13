@@ -36,6 +36,7 @@ public class KeyboardView extends android.view.View {
     public void hidePanel(){}
     public boolean showingCandidatesNow(){return !candidates.isEmpty();}
     public void holdCandidates(){composing="";}
+    public void showToolsNow(){}
     public void showSymbols(){}
     public void showModes(){}
     public void clearInk(){}
