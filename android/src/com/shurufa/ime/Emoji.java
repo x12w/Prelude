@@ -32,6 +32,12 @@ final class Emoji {
     static {
         put("😂", "哈哈 哈哈哈 笑死 笑哭 哈哈哈哈 太好笑 笑死我了");
         put("🆗", "可以 没问题 行");
+        // 常见单字（同音单字也会参与表情匹配，CLDR 的单字对应有些偏，这里给出更直观的首选）
+        put("🐸", "蛙"); put("🐝", "蜂"); put("🌿", "草"); put("☀️", "日"); put("🌊", "海 浪");
+        put("⚽", "球"); put("✋", "手"); put("🦷", "牙"); put("🌸", "樱"); put("🌼", "菊");
+        put("🌙", "月"); put("🌬️", "风"); put("👀", "眼"); put("💡", "灯"); put("💧", "水");
+        put("🦴", "骨"); put("🐮", "牛"); put("🐷", "猪"); put("🐔", "鸡"); put("🐭", "鼠");
+        put("🎋", "竹"); put("🌺", "梅"); put("🐦", "鸟"); put("🐑", "羊"); put("🐰", "兔");
         put("😄", "开心 高兴 快乐 嘻嘻 愉快");
         put("😊", "微笑 害羞 嘿嘿");
         put("🥰", "喜欢 好喜欢");
@@ -282,6 +288,22 @@ final class Emoji {
     }
 
     /** 词对应的表情：自编常用表在前，CLDR（每个表情的标准名称和关键词）接在后面，去重；没有返回空表 */
+    private static java.util.HashSet<String> concrete;
+    /** 同音的非首选词只用"具体事物"表情：自编表里的，或面板动物植物、食物两类里的（避免"乘→✖️""南→⬇️"之类） */
+    static String homophone(String w) {
+        if (concrete == null) {
+            java.util.HashSet<String> c = new java.util.HashSet<>();
+            for (int k = 4; k <= 5; k++) for (String e : CATS[k]) c.add(e.replace("\uFE0F", ""));
+            concrete = c;
+        }
+        java.util.ArrayList<String> mine = WORD.get(w);
+        if (mine != null && !mine.isEmpty()) return mine.get(0);
+        String[] c;
+        synchronized (CLDR) { c = CLDR.get(w); }
+        if (c != null) for (String e : c) if (concrete.contains(e.replace("\uFE0F", ""))) return e;
+        return null;
+    }
+
     static java.util.List<String> forWord(String w) {
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
         if (w == null || w.isEmpty()) return out;

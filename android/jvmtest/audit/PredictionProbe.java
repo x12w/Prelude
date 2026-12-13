@@ -53,7 +53,9 @@ public final class PredictionProbe {
         check(first().equals("我"), "sentence boundary");
         type("bei"); flush();
         int at = view.candidates.indexOf("北京");
-        check(at>=3 && at<5 && view.hints.get(at).equals("补"), "completion position");
+        int emo = 0;   // 表情候选不算位置（同音字可能带出表情，如 杯→🥛）
+        for (int k = 0; k < at; k++) { int cp = view.candidates.get(k).codePointAt(0); if (cp >= 0x2600 && (cp < 0x4E00 || cp > 0x9FFF)) emo++; }
+        check(at>=0 && at-emo>=3 && at-emo<5 && view.hints.get(at).equals("补"), "completion position " + view.candidates);
         String direct = first();
         ime.onKey("SPACE"); flush();
         check(ime.editor.fixed.equals("你好。" + direct), "space uses direct match");

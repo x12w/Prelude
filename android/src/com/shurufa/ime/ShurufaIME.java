@@ -1657,6 +1657,22 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     if (input.substring(Math.min(c.consumed, input.length())).replace("'", "").isEmpty()) words.add(c.text);
                 }
                 emo = emojiFor(words.toArray(new String[0]));
+                // 前两个之外的同音词：单音节看前 24 个里的单字（zhu → 猪 🐷），多音节看前 4 个里的词（gongji → 公鸡 🐓）；
+                // 每个只取第一个表情，排在前面候选的表情之后，总数仍不超过 EMOJI_MAX
+                Engine e0 = shared;
+                if (emo.size() < EMOJI_MAX && e0 != null && optEmojiCand && !privacyActive() && input.matches("[a-z]+") && e0.isFullPinyin(input)) {
+                    boolean single = e0.segmentRaw(input).indexOf('\'') < 0;
+                    int limit = Math.min(single ? 24 : 4, cands.size());
+                    ArrayList<String> more = new ArrayList<>(emo);
+                    for (int k = 2; k < limit && more.size() < EMOJI_MAX; k++) {
+                        Engine.Candidate c = cands.get(k);
+                        if (c.consumed < input.length() || c.prediction || c.corrected || c.completion) continue;
+                        if (single ? c.text.length() != 1 : c.text.length() < 2) continue;
+                        String x = Emoji.homophone(c.text);   // 每个词只取一个具体事物类表情
+                        if (x != null && Emoji.canShow(x) && !more.contains(x)) more.add(x);
+                    }
+                    emo = more;
+                }
                 // 整词没有对应表情时，看首选的结尾（如"好开心"→"开心"、"一只猫"→"猫"）
                 if (emo.isEmpty() && !words.isEmpty()) emo = emojiForSuffix(words.get(0));
             }
