@@ -3,6 +3,10 @@ package com.shurufa.ime;
 import android.content.SharedPreferences;
 
 import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
 
 /** 每种输入方式独立的未保存编辑与撤销栈。布局/符号的撤销不改变尺寸。 */
 final class KeyboardDrafts {
@@ -13,11 +17,57 @@ final class KeyboardDrafts {
         KeyboardLayout page;
         final String original;
         String selection;
+        final LinkedHashSet<String> batch = new LinkedHashSet<>();
+
+        void selectBatch(Collection<String> keys) {
+            batch.clear();
+            batch.addAll(keys);
+            syncBatch();
+        }
+
+        void toggle(String id) {
+            if (!page.cells.containsKey(id)) return;
+            if (!batch.remove(id)) {
+                batch.add(id);
+                selection = id;
+            }
+            syncBatch();
+        }
+
+        // 最后点选的按键是整行、整列选择的基准。切换键盘、撤销或删除后不保留失效按键。
+        void syncBatch() {
+            batch.retainAll(page.cells.keySet());
+            if (!batch.contains(selection)) {
+                selection = null;
+                for (String key : batch) selection = key;
+            }
+        }
+
         final ArrayDeque<String> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
 
         Draft(KeyboardLayout page) {
             this.page = page;
             this.original = page.encode();
+        }
+
+        /** 补回时优先使用删除前的自定义位置，其他编辑与符号映射保持不变。 */
+        KeyboardLayout restoreOrAdd(List<String> keys) {
+            for (Iterator<String> it = undo.descendingIterator(); it.hasNext();) {
+                KeyboardLayout prior = KeyboardLayout.decode(page.mode, it.next(), true);
+                if (prior == null || prior.rows != page.rows || !prior.cells.keySet().containsAll(keys)) continue;
+                KeyboardLayout out = new KeyboardLayout(page);
+                for (String id : keys) if (!out.cells.containsKey(id)) out.cells.put(id, prior.cells.get(id));
+                if (out.geometryProblem() == null) {
+                    // 仅撤回删除时也恢复原来的序列化顺序，避免产生未保存的假变更。
+                    if (out.cells.equals(prior.cells)) {
+                        out.cells.clear();
+                        out.cells.putAll(prior.cells);
+                    }
+                    return out;
+                }
+                break; // 旧位置已被占用，按当前画布找空位。
+            }
+            return KeyboardEdit.add(page, keys);
         }
 
         boolean dirty() { return !original.equals(page.encode()); }

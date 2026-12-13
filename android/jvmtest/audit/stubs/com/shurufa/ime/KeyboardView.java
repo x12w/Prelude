@@ -17,6 +17,15 @@ public class KeyboardView extends android.view.View {
     public KeyboardView(android.content.Context c,Listener l){}
     public void setState(String s,List<String> list){composing=s;candidates=new ArrayList<>(list);}
     public void setState(String s,List<String> list,List<String> hints){setState(s,list);this.hints=hints==null?new ArrayList<>():new ArrayList<>(hints);}
+    private boolean held;
+    public int toolTransitions;
+    public void setState(String s,List<String> list,List<String> hints,boolean waiting){
+        boolean was=showingCandidatesNow();
+        if (was && waiting && s.isEmpty() && list.isEmpty()) { held=true; composing=""; return; }
+        held=false;
+        setState(s,list,hints);
+        if(was && !showingCandidatesNow()) toolTransitions++;
+    }
     public void setPrivacy(boolean active){privacy=active;}
     public int composeCursor=-1;
     public void setComposeCursor(int c){composeCursor=c;}
@@ -35,10 +44,9 @@ public class KeyboardView extends android.view.View {
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}
     public void hidePanel(){}
-    public boolean showingCandidatesNow(){return !candidates.isEmpty();}
-    public void holdCandidates(){composing="";}
-    public void showToolsNow(){}
-    public void extendHold(long ms){}
+    public boolean showingCandidatesNow(){return held || !candidates.isEmpty() || !composing.isEmpty();}
+    public boolean holding(){return held;}
+    public void showToolsNow(){if(held){held=false;toolTransitions++;composing="";candidates=new ArrayList<>();hints=new ArrayList<>();}}
     public void reloadKeys() { }
     public void reloadTheme() { }
     public void showSymbols(){}
@@ -48,7 +56,8 @@ public class KeyboardView extends android.view.View {
     public boolean undoStroke(){return false;}
     public boolean isClipboard(){return false;}
     public void setClipOff(boolean b){}
-    public void showMore(List<String> l, List<List<String>> i, int s){}
+    public List<List<String>> groups=new ArrayList<>();
+    public void showMore(List<String> l, List<List<String>> i, int s){groups=i;}
     public boolean isMore(){return false;}
     public boolean isModes(){return false;}
     public boolean isSymbols(){return false;}
@@ -56,6 +65,6 @@ public class KeyboardView extends android.view.View {
     public void consumeShift(){}
     public void setShift(boolean b){}
     public boolean isCapsLock(){return false;}
-    public void setSecure(boolean b){secure=b;}
+    public void setSecure(boolean b){secure=b;held=false;composing="";candidates.clear();hints.clear();}
     public boolean secure;
 }

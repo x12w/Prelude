@@ -35,6 +35,7 @@ public final class Engine {
     public volatile boolean reviewFirst = false;
     public volatile boolean recordHistory = true;
     public volatile boolean offerCompletions = true;
+    public volatile boolean offerSymbols = true;
     public volatile boolean offerStarters = true;
     public volatile boolean offerNext = true;
     private PredictionModel general = PredictionModel.EMPTY, personal = PredictionModel.EMPTY;
@@ -59,7 +60,7 @@ public final class Engine {
 
     boolean current(Candidate c) {
         Origin o = c.origin;
-        return o != null && o.privacy == privacy && o.revision == installRevision
+        return o != null && (!c.isSymbol() || offerSymbols) && o.privacy == privacy && o.revision == installRevision
                 && (privacy || (o.pack == installed && o.rows == user.reviewed()))
                 && (!c.prediction || (!privacy && o.context == contextRevision));
     }
@@ -156,6 +157,8 @@ public final class Engine {
         private Origin origin;
         public boolean corrected = false;
         public boolean completion = false;
+        String symbolInput; // 精确匹配的原输入，仅点选生效，不进入字词学习或神经重排。
+        public boolean isSymbol() { return symbolInput != null; }
         String extra; // selected spelling, with / between words, when a path includes an overlay
         String entered; // 仅用于显示。选词、学习和导出始终通过词典条目取规范读音。
 
@@ -914,7 +917,10 @@ public final class Engine {
     public List<Candidate> rerankCopy(List<Candidate> src) {
         if (neural == null || alpha <= 0 || src.isEmpty() || src.get(0).prediction) return null;
         ArrayList<Candidate> out = new ArrayList<>(), completions = new ArrayList<>();
+        Candidate symbol = null;
+        int symbolIndex = 0;
         for (Candidate c : src) {
+            if (c.isSymbol()) { symbol = c; symbolIndex = out.size() + completions.size(); continue; }
             if (c.completion) { completions.add(c); continue; }
             Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
             d.corrected = c.corrected; d.extra = c.extra; d.entered = c.entered; d.origin = c.origin;
@@ -923,6 +929,7 @@ public final class Engine {
         rerank(out);
         insertCompletions(out, completions);
         demoteSuppressed(out);
+        if (symbol != null && offerSymbols) out.add(Math.min(symbolIndex, out.size()), symbol);
         return out;
     }
 
@@ -966,6 +973,7 @@ public final class Engine {
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
         appendExact(result, in);
         demoteSuppressed(result);
+        if (offerSymbols && in.length() == raw.length()) SymbolCandidates.insert(result, in, t9);
         return stamp(result);
     }
 
@@ -1858,6 +1866,15 @@ public final class Engine {
     SelectResult selectDeferred(String raw, Candidate c, boolean learn) {
         drainOps();
         String in = norm(raw);
+        if (c.isSymbol()) {
+            if (!current(c) || !in.equals(c.symbolInput) || in.length() != raw.length())
+                return new SelectResult(null, in);
+            // 保留此前分段点选的汉字，但不把“字词 + 符号”造词或写进训练历史。
+            String value = pendingText() + c.text;
+            cancelPending();
+            pushContext(value, null);
+            return new SelectResult(value, "");
+        }
         if (c.prediction) {
             if (!raw.isEmpty() || !current(c) || !pending.isEmpty()
                     || (PredictionModel.atStart(context) ? !offerStarters : !offerNext))

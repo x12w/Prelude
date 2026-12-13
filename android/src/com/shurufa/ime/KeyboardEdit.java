@@ -2,6 +2,8 @@ package com.shurufa.ime;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -135,43 +137,166 @@ final class KeyboardEdit {
         return out;
     }
 
-    // 靠右或靠下的键固定外侧边。放大时只挪动被顶到的邻键，到达最小可点击尺寸后再传递给下一个邻键。
-    private static boolean resizeAxis(KeyboardLayout out, List<String> keys, Box box, int length, boolean vertical) {
-        int start = vertical ? box.y : box.x, old = vertical ? box.h : box.w;
+    private static int position(Box b, boolean vertical) { return vertical ? b.y : b.x; }
+    private static int length(Box b, boolean vertical) { return vertical ? b.h : b.w; }
+    private static int minimum(String id, boolean vertical) { return vertical ? minH(id) : minW(id); }
+
+    /** 单键向所在行列的两侧借位，模块保持内部比例。跨行键参与所有相交行的分配。 */
+    private static boolean resizeAxis(KeyboardLayout out, List<String> keys, Box box, int target, boolean vertical) {
+        int start = position(box, vertical), old = length(box, vertical);
         int limit = vertical ? out.height() : WIDTH;
-        boolean reverse = start > limit - start - old;
-        int at = reverse ? start + old - length : start;
-        if (at < 0 || at + length > limit) return false;
-        Box dest = vertical ? new Box(box.x, at, box.w, length) : new Box(at, box.y, length, box.h);
-        transform(out, keys, box, dest);
-        if (length > old) {
-            ArrayList<String> queue = new ArrayList<>(keys);
-            for (int i = 0; i < queue.size(); i++) {
-                // 仅沿一个方向传播，每次至少推进一个边界。异常/破碎组不能形成无限循环。
-                if (i > out.cells.size() * out.cells.size()) return false;
-                String active = queue.get(i);
-                Box a = out.cells.get(active);
-                for (Map.Entry<String, Box> entry : out.cells.entrySet()) {
-                    String id = entry.getKey();
-                    Box b = entry.getValue();
-                    if (keys.contains(id) || active.equals(id) || !b.overlaps(a)) continue;
-                    int begin = vertical ? b.y : b.x, end = vertical ? b.bottom() : b.right();
-                    int min = vertical ? minH(id) : minW(id);
-                    if (reverse) {
-                        end = vertical ? a.y : a.x;
-                        begin = Math.min(begin, end - min);
-                    } else {
-                        begin = vertical ? a.bottom() : a.right();
-                        end = Math.max(end, begin + min);
-                    }
-                    if (begin < 0 || end > limit) return false;
-                    entry.setValue(vertical ? new Box(b.x, begin, b.w, end - begin) :
-                            new Box(begin, b.y, end - begin, b.h));
-                    queue.add(id);
-                }
-            }
+        Map<String, Integer> sizes = new HashMap<>(), offsets = new HashMap<>();
+        for (String key : keys) {
+            Box b = out.cells.get(key);
+            if (b == null) return false;
+            int a = position(b, vertical) - start;
+            int p = Math.round(a * target / (float) old);
+            int q = Math.round((a + length(b, vertical)) * target / (float) old);
+            if (q-p < minimum(key, vertical)) return false;
+            sizes.put(key, q-p);
+            offsets.put(key, p);
         }
-        return out.geometryProblem() == null;
+        KeyboardFlow flow = new KeyboardFlow(out, vertical, sizes);
+        if (keys.size() > 1) {
+            int at = old == limit ? (limit-target)/2 : Math.round(start * (limit-target) / (float) (limit-old));
+            if (!flow.pin(offsets, at)) return false;
+        }
+        return flow.apply(out);
+    }
+
+    static List<String> line(KeyboardLayout page, String id, boolean column) {
+        Box ref = page.cells.get(id);
+        List<String> keys = new ArrayList<>();
+        if (ref == null) return keys;
+        int mid = position(ref, !column) + length(ref, !column)/2;
+        for (Map.Entry<String, Box> item : page.cells.entrySet()) {
+            Box b = item.getValue();
+            int p = position(b,!column);
+            if (p <= mid && mid < p + length(b,!column)) keys.add(item.getKey());
+        }
+        return keys;
+    }
+
+    /** 拖动多选中的一键到同形区域时按位置互换，避免把整组选项塞进一个键。 */
+    static KeyboardLayout swapBatch(KeyboardLayout page, List<String> keys, String hit, String drop) {
+        Box a = page.cells.get(hit), b = page.cells.get(drop);
+        if (a == null || b == null || !keys.contains(hit) || hit.equals(drop)) return null;
+        int dx = b.x+b.w/2-a.x-a.w/2, dy = b.y+b.h/2-a.y-a.h/2;
+        KeyboardLayout out = new KeyboardLayout(page);
+        LinkedHashSet<String> targets = new LinkedHashSet<>();
+        for (String id : keys) {
+            Box src = page.cells.get(id);
+            if (src == null) return null;
+            String dst = page.at(src.x + src.w/2 + dx, src.y + src.h/2 + dy);
+            if (dst == null || !targets.add(dst)) return null;
+            out.cells.put(id, page.cells.get(dst));
+        }
+        // 只移动一格时新旧区域有交集。按原来的行列顺序填回腾出的槽位，不覆盖选区内部的键。
+        List<String> vacant = new ArrayList<>(), displaced = new ArrayList<>();
+        for (String id : keys) if (!targets.contains(id)) vacant.add(id);
+        for (String id : targets) if (!keys.contains(id)) displaced.add(id);
+        if (vacant.size() != displaced.size()) return null;
+        Comparator<String> order = new Comparator<String>() {
+            public int compare(String x, String y) {
+                Box a = page.cells.get(x), b = page.cells.get(y);
+                return a.y != b.y ? Integer.compare(a.y, b.y) : Integer.compare(a.x, b.x);
+            }
+        };
+        Collections.sort(vacant, order);
+        Collections.sort(displaced, order);
+        for (int i = 0; i < vacant.size(); i++) out.cells.put(displaced.get(i), page.cells.get(vacant.get(i)));
+        return out.geometryProblem() == null ? out : null;
+    }
+
+    static int commonMin(List<String> keys, boolean vertical) {
+        int min = 0;
+        for (String key : keys) min = Math.max(min, minimum(key, vertical));
+        return min;
+    }
+
+    static int average(KeyboardLayout page, List<String> keys, boolean vertical) {
+        if (keys.isEmpty()) return 0;
+        int sum = 0;
+        for (String key : keys) sum += length(page.cells.get(key), vertical);
+        return Math.max(commonMin(keys, vertical), sum / keys.size());
+    }
+
+    /** 批量设置每个键的宽或高，两条轴互不改写。 */
+    static KeyboardLayout sizeEach(KeyboardLayout page, List<String> keys, int value, boolean vertical) {
+        if (keys.isEmpty() || value < commonMin(keys,vertical) || value > (vertical ? page.height() : WIDTH)) return null;
+        Map<String, Integer> sizes = new HashMap<>();
+        for (String id : keys) {
+            if (!page.cells.containsKey(id)) return null;
+            sizes.put(id, value);
+        }
+        KeyboardLayout out = new KeyboardLayout(page);
+        return new KeyboardFlow(page,vertical,sizes).apply(out) ? out : null;
+    }
+
+    static int sizeLimit(KeyboardLayout page, List<String> keys, boolean vertical) {
+        int lo = commonMin(keys,vertical), hi = vertical ? page.height() : WIDTH;
+        if (sizeEach(page, keys, lo, vertical) == null) return 0;
+        while (lo < hi) {
+            int mid = (lo + hi + 1) / 2;
+            if (sizeEach(page,keys,mid,vertical) != null) lo = mid;
+            else hi = mid-1;
+        }
+        return lo;
+    }
+
+    enum Align {
+        LEFT("左对齐"), CENTER_X("水平居中"), RIGHT("右对齐"),
+        TOP("顶对齐"), CENTER_Y("垂直居中"), BOTTOM("底对齐"),
+        WIDTHS("等宽"), HEIGHTS("等高"), BOTH("同尺寸"),
+        EVEN_X("水平等距"), EVEN_Y("垂直等距");
+        final String title;
+        Align(String name) { title = name; }
+    }
+
+    static KeyboardLayout align(KeyboardLayout page, List<String> keys, Align how) {
+        if (keys.size() < 2 || !page.cells.keySet().containsAll(keys)) return null;
+        if (how == Align.BOTH) {
+            KeyboardLayout next = align(page,keys,Align.WIDTHS);
+            return next == null ? null : align(next,keys,Align.HEIGHTS);
+        }
+        if (how == Align.WIDTHS || how == Align.HEIGHTS) {
+            boolean y = how == Align.HEIGHTS;
+            int n = average(page,keys,y);
+            KeyboardLayout out = sizeEach(page,keys,n,y);
+            return out != null ? out : sizeEach(page,keys,sizeLimit(page,keys,y),y);
+        }
+        final boolean y = how == Align.TOP || how == Align.BOTTOM || how == Align.CENTER_Y || how == Align.EVEN_Y;
+        boolean even = how == Align.EVEN_X || how == Align.EVEN_Y;
+        Box outer = bounds(page,keys);
+        int span = length(outer,y);
+        List<String> order = new ArrayList<>(keys);
+        Collections.sort(order, new Comparator<String>() {
+            public int compare(String a, String b) {
+                return Integer.compare(position(page.cells.get(a), y), position(page.cells.get(b), y));
+            }
+        });
+        Map<String, Integer> sizes = new HashMap<>(), offsets = new HashMap<>();
+        int free = span;
+        for (String id : order) {
+            int n = length(page.cells.get(id),y);
+            sizes.put(id,n);
+            free -= n;
+        }
+        if (even && (free < 0 || order.size() < 3)) return null;
+        int used = 0;
+        for (int i = 0; i < order.size(); i++) {
+            String id = order.get(i);
+            int n = sizes.get(id), offset = 0;
+            if (even) offset = used + Math.round(i*free / (float) (order.size()-1));
+            else if (how == Align.RIGHT || how == Align.BOTTOM) offset = span-n;
+            else if (how == Align.CENTER_X || how == Align.CENTER_Y) offset = (span-n)/2;
+            offsets.put(id, offset);
+            used += n;
+        }
+        KeyboardFlow flow = new KeyboardFlow(page,y,sizes);
+        if (!flow.pin(offsets, position(outer,y))) return null;
+        KeyboardLayout out = new KeyboardLayout(page);
+        return flow.apply(out) ? out : null;
     }
 
     static KeyboardLayout remove(KeyboardLayout page, List<String> keys) {

@@ -1005,6 +1005,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         page.addView(header("智能输入"));
         LinearLayout p = card();
         switchRow(p, R.drawable.ic_correct, "自动纠错", "兼容常用拼写，纠正错按和漏按", "correction", true);
+        switchRow(p, R.drawable.ic_layout_add, "符号候选", "输入加号、等于等读音时，候选栏显示 +、= 等符号", "symbol_cand", true);
         switchRow(p, R.drawable.ic_spark, "表情候选", "按输入内容推荐表情", "emoji_cand", true);
         page.addView(p);
 
@@ -1979,6 +1980,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 // The IME listener combines this preference with the active field's privacy flags.
                 if (e != null) {
                     if (key.equals("instant_learning")) e.reviewFirst = !on;
+                    if (key.equals("symbol_cand")) e.offerSymbols = on;
                     if (key.equals("predict_start")) e.offerStarters = on;
                     if (key.equals("predict_next")) e.offerNext = on;
                     if (key.equals("predict_complete")) e.offerCompletions = on;

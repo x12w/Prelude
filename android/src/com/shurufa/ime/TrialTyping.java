@@ -156,6 +156,7 @@ final class TrialTyping {
         } else if (!raw.isEmpty()) {
             Engine e = dictionary();
             e.t9 = mode.equals("t9");
+            e.offerSymbols = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("symbol_cand", true);
             result.pinyinInput = raw;
             result.t9 = e.t9;
             result.words = e.query(raw, false);

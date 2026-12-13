@@ -577,7 +577,15 @@ public final class KeyboardView extends View {
     public void setPrivacy(boolean on) { privacyOn = on; invalidate(); }
     private boolean secure = false;
     /** 密码框：不显示按键气泡、输入行和候选 */
-    public void setSecure(boolean on) { secure = on; if (on) { composing = ""; candidates = new ArrayList<String>(); hints = new ArrayList<String>(); } invalidate(); }
+    public void setSecure(boolean on) {
+        secure = on;
+        // 新输入框不能沿用前一个输入框的候选、动画或延时操作。
+        showToolsNow();
+        composing = ""; composeCursor = -1;
+        candidates = new ArrayList<>(); hints = new ArrayList<>();
+        oldCands = new ArrayList<>(); oldHints = new ArrayList<>(); candAnimStart = 0; candScroll = 0;
+        invalidate();
+    }
 
     public void setState(String composing, List<String> cands) { setState(composing, cands, null); }
 
@@ -594,30 +602,38 @@ public final class KeyboardView extends View {
     // —— 候选栏 → 工具栏的切换延后：删光拼音、上屏、重新联想等时候选会短暂为空，
     //    这里先保留旧候选（不可点），短时间内来了新候选就直接过渡，真的没有才切回工具栏，避免闪一下工具栏 ——
     private static final long TOOLS_HOLD_MS = 260;
-    private boolean holdingCands = false;
+    private boolean holdingCands, waitingForResult;
     private final Runnable releaseHold = new Runnable() { public void run() {
         if (!holdingCands) return;
-        holdingCands = false;
+        holdingCands = waitingForResult = false;
         candidates = new ArrayList<>(); hints = new ArrayList<>(); candAnimStart = 0; candScroll = 0;
         invalidate();
     } };
     /** 立即切到工具栏（用户主动点"更多"、换输入框等，不需要延后） */
     public void showToolsNow() { removeCallbacks(releaseHold); if (holdingCands) releaseHold.run(); }
     boolean holding() { return holdingCands; }
-    /** 联想结果还在路上：把保留时间延长到 ms（结果到了或确认为空时由输入法结束保留） */
-    public void extendHold(long ms) { if (holdingCands) { removeCallbacks(releaseHold); postDelayed(releaseHold, ms); } }
-
     public void setState(String composing, List<String> cands, List<String> hints) {
+        setState(composing, cands, hints, false);
+    }
+
+    /** 所有面板共用同一顶栏。新联想明确在路上时保留旧画面，结果或取消事件负责结束等待。 */
+    void setState(String composing, List<String> cands, List<String> hints, boolean awaiting) {
         if (secure) { composing = null; cands = null; hints = null; }
         List<String> next = cands == null ? new ArrayList<String>() : cands;
         boolean toTools = (composing == null || composing.isEmpty()) && next.isEmpty();
-        if (toTools && !secure && panel == PANEL_KEYS && (!candidates.isEmpty() || holdingCands) && isAttachedToWindow()) {
-            if (!holdingCands) { holdingCands = true; postDelayed(releaseHold, TOOLS_HOLD_MS); }
-            this.composing = ""; composeCursor = -1;   // 输入行清掉，候选先留着
+        if (toTools && !secure && showingCandidates() && isAttachedToWindow()) {
+            // 空刷新不能无限重置短暂保留计时。引擎接手或取消时才改变等待方式。
+            if (!holdingCands || awaiting != waitingForResult) {
+                removeCallbacks(releaseHold);
+                if (!awaiting) postDelayed(releaseHold, TOOLS_HOLD_MS);
+            }
+            holdingCands = true;
+            waitingForResult = awaiting;
+            this.composing = ""; composeCursor = -1;
             invalidate();
             return;
         }
-        if (holdingCands) { holdingCands = false; removeCallbacks(releaseHold); }
+        if (holdingCands) { holdingCands = waitingForResult = false; removeCallbacks(releaseHold); }
         // 有旧候选、也有新候选且内容变了：做一次淡入淡出过渡（滚动过的候选栏不做，避免错位）
         if (!candidates.isEmpty() && !next.isEmpty() && !next.equals(candidates) && candScroll == 0 && panel == PANEL_KEYS) {
             oldCands = candidates; oldHints = this.hints; oldHighlight = highlightFirst;
@@ -751,9 +767,7 @@ public final class KeyboardView extends View {
 
     private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty() || holdingCands; }
     /** 候选栏正显示候选（重新联想时据此决定是否先保留旧显示） */
-    public boolean showingCandidatesNow() { return !candidates.isEmpty() && panel == PANEL_KEYS; }
-    /** 保留候选显示、清掉输入行（删光拼音后等联想结果时用） */
-    public void holdCandidates() { if (!composing.isEmpty()) { composing = ""; composeCursor = -1; invalidate(); } }
+    public boolean showingCandidatesNow() { return showingCandidates(); }
 
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
