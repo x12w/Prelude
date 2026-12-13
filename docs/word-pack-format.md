@@ -7,7 +7,7 @@
 | 编辑词源 | [v1.txt](../prediction/examples/v1.txt) 等 UTF-8 文本 | [生成工具](../training/build_prediction.py) |
 | 自用、分发或文件夹同步 | `PreludeWords1`，示例 [Prelude.tsv](../prediction/examples/Prelude.tsv) | “我的词库”文件选择器、跟踪任务 |
 | 官方新词 | `PreludeWords2` 完整快照和增量，外加签名清单 | “词库更新 → 官方新词” |
-| 构建时数据 | `lexicon.tsv`、`bigram.tsv`、`context.tsv` 等 | 随应用打包的基础引擎，不能直接从“我的词库”导入 |
+| 构建时数据 | `lexicon.tsv`、`bigram.tsv`、`context.tsv` 等，格式见[内置数据文件格式](builtin-data-formats.md) | 随应用打包的基础引擎，不能直接从“我的词库”导入 |
 
 ## 生成一份可导入的文件
 

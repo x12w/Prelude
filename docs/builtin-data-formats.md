@@ -1,0 +1,66 @@
+# 内置数据文件格式
+
+随 APK 打包的基础引擎数据，构建时由 `android/stage-assets.sh` 复制进 assets。它们不能从“我的词库”导入；可导入的词库和官方词包格式见 [词库格式说明](word-pack-format.md)。
+
+所有文件都是 UTF-8、LF 换行、制表符（TAB）分隔，不带 BOM。拼音为无声调小写音节，音节之间一个空格，ü 写作 `v`，合法音节见 [prediction/syllables.txt](../prediction/syllables.txt)，一个汉字对应一个音节。
+
+| 文件 | 位置 | 生成工具 |
+| --- | --- | --- |
+| 基础词典 `lexicon.tsv` | data/（不入库） | training/build_lexicon.py |
+| 二元组 `bigram.tsv` | data/（不入库） | training/build_open_corpus.py |
+| 生僻词补充表 `rare.tsv` | prediction/ | training/build_rare.py |
+| 上下文联想 `context.tsv` | prediction/ | training/build_prediction.py model |
+| 英文词频 / 二元组 | data/ | android/tools/build_english.py |
+| 表情触发表 `emoji.tsv` | android/emoji/ | android/tools/build_emoji.py |
+
+## 1. 基础词典 lexicon.tsv
+
+```
+词<TAB>拼音<TAB>词频
+了	le	2222175
+银行	yin hang	123456
+```
+
+- 词频是正整数，越大越常用（引擎内部取对数）。按词频降序排列，但引擎不依赖顺序。
+- 多音字每个读音一行；非首选读音的词频应明显低于首选读音（build_data.py 用 1/1000）。
+- 拼音里出现 a–z 和空格以外的字符时整行跳过；拼音音节数必须等于字数。
+- 约 25.5 万行，来源和许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+
+## 2. 二元组 bigram.tsv
+
+```
+前词<TAB>后词<TAB>次数
+送	餐	1874
+```
+
+- 词必须在 lexicon.tsv 中才会生效；只保留次数 ≥ 2 的组合。
+- 0.1.40 起由 CC0 语料统计（见 [corpus-replacement-2026-12-13.md](corpus-replacement-2026-12-13.md)）。
+
+## 3. 生僻词补充表 rare.tsv
+
+```
+拼音<TAB>词 词 词 …
+a ba	阿八 阿坝
+```
+
+- 按拼音字节序升序排列（引擎二分查找），每个拼音一行，同音词用空格分隔。
+- 只收基础词典没有的 (词, 拼音)。不参与整句解码，只在完整拼音精确匹配时列在候选最后和展开表里；用户选过之后才像普通词一样参与解码。
+
+## 4. 上下文联想 context.tsv
+
+```
+前缀<TAB>后续词<TAB>权重
+!一	个	100
+*	我	100
+天	气	37
+```
+
+- 前缀为 `*`：句首推荐词。
+- 前缀以 `!` 开头：整段短句（如只打了"一"）之后的推荐。
+- 其他：光标前文字的最后 1–4 个字之后的推荐。
+- 每个前缀最多 24 行，按权重降序。
+
+## 5. 英文与表情
+
+- `en_words.tsv`：`单词<TAB>词频`；`en_bigram.tsv`：`前词<TAB>后词<TAB>次数`，全部小写。
+- `emoji.tsv`：`触发词<TAB>表情 表情 …`，`#` 开头为注释行，每个触发词最多 6 个表情。
