@@ -10,6 +10,7 @@
 | 二元组 `bigram.tsv` | data/（不入库） | training/build_open_corpus.py |
 | 生僻词补充表 `rare.tsv` | prediction/ | training/build_rare.py |
 | 上下文联想 `context.tsv` | prediction/ | training/build_prediction.py model |
+| 常用拼写 `spellings.tsv` | prediction/ | [规则表与签名更新格式](word-pack-format.md#常用拼写-preludespellings1)，用 training/spellings.py 校验 |
 | 英文词频 / 二元组 | data/ | android/tools/build_english.py |
 | 表情触发表 `emoji.tsv` | android/emoji/ | android/tools/build_emoji.py |
 

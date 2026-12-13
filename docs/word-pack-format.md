@@ -7,6 +7,7 @@
 | 编辑词源 | [v1.txt](../prediction/examples/v1.txt) 等 UTF-8 文本 | [生成工具](../training/build_prediction.py) |
 | 自用、分发或文件夹同步 | `PreludeWords1`，示例 [Prelude.tsv](../prediction/examples/Prelude.tsv) | “我的词库”文件选择器、跟踪任务 |
 | 官方新词 | `PreludeWords2` 完整快照和增量，外加签名清单 | “词库更新 → 官方新词” |
+| 常用拼写 | [spellings.tsv](../prediction/spellings.tsv) 或 v2 签名清单里的 `spellings` | Android 0.1.43 及以上版本的全键与九键 |
 | 构建时数据 | `lexicon.tsv`、`bigram.tsv`、`context.tsv` 等，格式见[内置数据文件格式](builtin-data-formats.md) | 随应用打包的基础引擎，不能直接从“我的词库”导入 |
 
 ## 生成一份可导入的文件
@@ -127,8 +128,36 @@ PreludeWords2	2	3
 | `issued`、`expires`、`minApp` | 签发和过期时间用 Unix 秒，最低应用版本按 Android `versionCode` 判断 |
 | `version`、`full` | 内容版本与完整文件描述。`full` 含 `version`、`count`、字节数 `size` 和 `sha256` |
 | `deltas`、`resultSha256` | 按顺序列出各段 `base`、`version`、`size`、`sha256`。最终摘要与 `full.sha256` 一致 |
+| `spellings` | 可选字符串，值为完整的 `PreludeSpellings1` 文本，跟随清单一起验签 |
 | `suppress`、`revoked`、`notes` | 受限词条列表（`词<TAB>拼音`）、撤回的文件摘要列表和更新说明 |
 
 通用重排模型清单中的 `wordsBaseline.version` 表示它依赖的官方 v2 词包版本。基线为 0 时无需官方词包。已安装版本不足时，模型会等待词包更新，保留现有模型。词包回退或移除后，客户端会检查模型兼容性，必要时切回兼容副本或内置模型。`since` 不高于模型基线的词会减少额外的新词加权，避免重复提升。
 
 实现与测试见 [词库解析和合并](../android/src/com/shurufa/ime/WordPack.java)、[官方更新](../android/src/com/shurufa/ime/OfficialWords.java)、[模型兼容检查](../android/src/com/shurufa/ime/ModelUpdates.java) 和 [增量测试](../android/jvmtest/official/run2.sh)。
+
+## 常用拼写 PreludeSpellings1
+
+规则以 UTF-8 编码，用 TAB 分列，行尾为 LF，末行同样需要 LF。首行是 `PreludeSpellings1<TAB>条数`。包括文件头在内最多 12 KiB，最多 256 条。上限与签名信封的 32 KiB 上限同时生效。示例可直接保存为 TSV。
+
+```text
+PreludeSpellings1	2
+什么	shen me	shen mo	word	-16
+嗯	n	en	whole	16
+```
+
+| 列 | 取值和用途 |
+| --- | --- |
+| 目标词 | 1 至 8 个基本汉字，范围 U+4E00 至 U+9FFF |
+| 规范读音 | 每字一个[合法音节](../prediction/syllables.txt)，用一个空格分隔。词和读音必须成对出现在基础词典中，缺失时这条规则不参与解码 |
+| 输入拼写 | 每字一段小写英文字母，每段 1 至 6 个字母，段间一个空格。连写至少两个字母，不能与规范读音连写相同。同一个词与连写拼写的组合不可重复 |
+| 范围 | `word` 允许出现在整句中。`whole` 要求左右为输入边界或用户显式输入的分隔符，适合避免短词误匹配 |
+| 调分 | 十进制整数，范围 −80 至 20，除以 10 后加到该词的路径分数。负数压低该拼写的优先级，正数提高。原词和其他同音词仍参与排序 |
+
+全键与九键都按完整拼写匹配，支持显式分词。没有正则表达式、脚本或全局音节替换。规则只为已有词增加输入路径，保留用户实际按键数和目标词的规范读音。个人导入的 `PreludeWords1` 不携带规则。
+
+### 校验和发布
+
+1. 修改 [prediction/spellings.tsv](../prediction/spellings.tsv)。运行 `python3 -B training/spellings.py --lexicon data/lexicon.tsv` 检查格式、重复项及目标读音。没有基础词典时可省略 `--lexicon`，只查结构。用 [Android 回归测试](../android/README.md#构建与测试) 检查实际排序和词包切换。
+2. 在维护者的发布环境中，从项目根目录执行 `python3 server/words/publish.py build-words2 --spellings prediction/spellings.tsv`，沿用上版词条。也可以同时指定新的词库文件。仅更换词条时，省略 `--spellings` 沿用前一份规则。发布工具和签名密钥由维护者单独保管。
+3. 使用新内容版本和更高的频道序号签发 v2 清单。把整份 TSV 作为 JSON 字符串放入载荷的 `spellings` 字段，TAB 和换行由 JSON 序列化器转义。只改规则也必须递增内容版本，重写完整快照首行并重算文件摘要。词条增量此时为零字节，仍需验证目标快照的 SHA-256。只提升清单序号不能替换同版规则。
+4. 在词库测试频道检查待应用、应用、离线重启和回退。清单没有该字段时使用内置表。显式发送 `PreludeSpellings1<TAB>0<LF>` 表示停用本次快照的所有拼写适配。每次安装整表替换。规则、词条和上一版副本一起管理，拒绝格式错误、验签失败或与快照不符的数据。已安装副本在离线加载时重新核对签名和对应的词包摘要，清单过期只限制新安装。
