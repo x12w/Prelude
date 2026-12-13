@@ -17,19 +17,35 @@ public final class Neural {
     public volatile String lastError = null;
     private final OrtSession session;
     private final HashMap<Character, Long> stoi = new HashMap<>();
+    private final int vocabSize;
     private final int ctx = 32;
 
     public Neural(byte[] model, String vocab) throws Exception {
+        String[] lines = vocab.replace("\r\n", "\n").split("\n", -1);
+        vocabSize = lines.length - (lines[lines.length - 1].isEmpty() ? 1 : 0);
+        if (vocabSize <= 3 || !"<pad>".equals(lines[0]) || !"<unk>".equals(lines[1]) || !"<bos>".equals(lines[2]))
+            throw new IllegalArgumentException("重排模型字表缺少保留标记");
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (int i = 3; i < vocabSize; i++) {
+            String token = lines[i];
+            if (token.codePointCount(0, token.length()) != 1 || !seen.add(token))
+                throw new IllegalArgumentException("重排模型字表存在无效项");
+            if (token.length() == 1) stoi.put(token.charAt(0), (long) i);
+        }
         env = OrtEnvironment.getEnvironment();
         try (OrtSession.SessionOptions o = new OrtSession.SessionOptions()) {
             o.setIntraOpNumThreads(2);
             o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             session = env.createSession(model, o);
         }
-        String[] lines = vocab.split("\n", -1);
-        for (int i = 0; i < lines.length; i++) {
-            if (lines[i].length() == 1) stoi.put(lines[i].charAt(0), (long) i);
-        }
+    }
+
+    /** 同时核对批大小、序列长度和字表维数，防止字表索引落入下一个时间步。 */
+    private int outputSize(OnnxTensor tensor, int batch, int length) {
+        long[] shape = tensor.getInfo().getShape();
+        if (shape.length != 3 || shape[0] != batch || shape[1] != length || shape[2] != vocabSize)
+            throw new IllegalStateException("重排模型输出与字表不匹配");
+        return vocabSize;
     }
 
     synchronized void close() {
@@ -76,8 +92,7 @@ public final class Neural {
         try (OnnxTensor in = OnnxTensor.createTensor(env, LongBuffer.wrap(rows), new long[]{b, len});
              OrtSession.Result res = session.run(Collections.singletonMap("ids", in))) {
             OnnxTensor t0 = (OnnxTensor) res.get(0);
-            long[] shape = t0.getInfo().getShape();
-            int v = (int) shape[2];
+            int v = outputSize(t0, b, len);
             java.nio.FloatBuffer lp = t0.getFloatBuffer(); // 直接读缓冲区，避免分配三维数组
             float[] out = new float[b];
             for (int r = 0; r < b; r++) {
@@ -108,7 +123,7 @@ public final class Neural {
         try (OnnxTensor in = OnnxTensor.createTensor(env, LongBuffer.wrap(row), new long[]{1, row.length});
              OrtSession.Result res = session.run(Collections.singletonMap("ids", in))) {
             OnnxTensor t0 = (OnnxTensor) res.get(0);
-            int v = (int) t0.getInfo().getShape()[2];
+            int v = outputSize(t0, 1, row.length);
             java.nio.FloatBuffer lp = t0.getFloatBuffer();
             float[] out = new float[v];
             lp.position(n * v);

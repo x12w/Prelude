@@ -300,6 +300,22 @@ public final class UpdateProbe {
         check(ModelUpdates.activeVersion(c)==1,"manual rollback is sticky");
     }
 
+    static void mismatchedModel() throws Exception {
+        byte[] good=vocab;
+        String text=new String(good, UTF_8).trim();
+        String[] bad={text+"\n㐀", text.replaceFirst("<bos>", "<bad>"), text.substring(0,text.lastIndexOf('\n'))};
+        for(int i=0;i<bad.length;i++) {
+            fresh("vocab"+i);
+            vocab=bad[i].getBytes(UTF_8); vocabSha=WordPack.sha256(vocab);
+            model(1,2,0,"");  // 签名、长度和摘要均有效，但与网络的输出维数或保留字不匹配
+            p.edit().putBoolean(ModelUpdates.AUTO,i!=1).apply();
+            String outcome=ModelUpdates.check(c,true);
+            check(outcome.contains("失败") && ModelUpdates.activeVersion(c)==1 && !ModelUpdates.hasPending(c),
+                    "reject incompatible vocabulary "+i+": "+outcome);
+        }
+        vocab=good; vocabSha=WordPack.sha256(vocab);
+    }
+
     public static void main(String[] args) throws Exception {
         root=Paths.get(args[0]);
         model=Files.readAllBytes(Paths.get(args[1],"lm/model.onnx"));
@@ -313,7 +329,7 @@ public final class UpdateProbe {
                 return new LocalHttp(u);
             }
         }:null);
-        race(); wordsFlow(); revoke(); legacyAndDelta(); modelFlow(); modelPending();
+        race(); wordsFlow(); revoke(); legacyAndDelta(); modelFlow(); modelPending(); mismatchedModel();
         System.out.println("PASS "+checks+" update assertions ("+notModified+" cached responses)");
     }
 }

@@ -268,11 +268,13 @@ final class ModelUpdates {
             throw new IOException("模型文件已损坏");
         Neural n = null;
         try {
-            n = new Neural(model, new String(vocab, StandardCharsets.UTF_8));
+            n = new Neural(model, StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(vocab)).toString());
             float[] sc = n.scoreBatch("今天", new String[]{"天气很好", "天器很好"});
             if (sc == null || sc.length != 2 || Float.isNaN(sc[0]) || Float.isInfinite(sc[0])
                     || Float.isNaN(sc[1]) || Float.isInfinite(sc[1]))
                 throw new IOException("模型试算失败");
+            float[] next = n.nextLogProbs("今天");
+            if (next == null || n.topNext(next, 1).isEmpty()) throw new IOException("下一字试算失败");
             return n;
         } catch (Throwable bad) {
             if (n != null) n.close();
