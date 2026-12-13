@@ -29,9 +29,10 @@ final class PredictionSettings {
     }
 
     void build(LinearLayout page) {
-        buildOfficial(page);
+        buildUpdates(page, false);
+        buildUpdates(page, true);
 
-        page.addView(a.header("模型训练"));
+        page.addView(a.header("个人模型训练"));
         LinearLayout train = a.card();
         final UserModel user = ShurufaIME.userStore(a);
         ReviewHistory.Snapshot snap = user.reviewed();
@@ -172,76 +173,138 @@ final class PredictionSettings {
         page.addView(footer);
     }
 
-    private void buildOfficial(LinearLayout page) {
-        page.addView(a.header("官方新词"));
+    private void buildUpdates(LinearLayout page, final boolean model) {
+        final String label = model ? "模型更新" : "官方新词";
+        final boolean on = model ? ModelUpdates.enabled(a) : OfficialWords.enabled(a);
+        final boolean pending = model ? ModelUpdates.hasPending(a) : OfficialWords.hasPending(a);
+        final boolean installed = model ? ModelUpdates.canRollback(a) : OfficialWords.canRollback(a);
+        page.addView(a.header(model ? "重排模型更新" : "官方新词"));
         LinearLayout box = a.card();
-        final boolean on = OfficialWords.enabled(a);
-        final SharedPreferences settings = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
-        TextView head = a.info("从 Prelude 服务器下载签名的新词、热词小词包（每包最多 5000 词），不用更新 App 就能认识新词。只下载、不上传，请求里没有输入内容和设备标识；每个词包都验证签名和摘要，不通过就保留当前版本。官方词条排序略低于常用词，不会抢常用词首选。").row(box, R.drawable.ic_book, "官方新词", on ? OfficialWords.status(a) : null, new View.OnClickListener() {
+        String about = model
+                ? "通用重排模型用来调整候选顺序，与本机的个人训练分开管理。模型和字表会先校验再试算。若需要更高版本的官方新词，会等待词包就绪。关闭更新不会关闭智能排序。"
+                : "下载签名词包，补充新词和热词。每包最多 5000 词，同名词优先使用我的词库。关闭更新后可保留已安装的词条。";
+        String summary = model ? ModelUpdates.status(a) : OfficialWords.status(a);
+        TextView head = a.info(about).row(box, model ? R.drawable.ic_spark : R.drawable.ic_book,
+                label, summary, new View.OnClickListener() {
             public void onClick(View v) {
-                if (on) offDialog();
-                else ui.dialog("开启官方新词？",
-                        "输入法会定期从 " + Endpoints.HOST + " 下载签名词包（每次最多 512 KB）和重排模型（约 12 MB），只下载、不上传：请求不含输入内容、历史、设备标识或你的词库。服务器会看到网络地址。默认只在不计费网络（如 Wi‑Fi）下自动检查，可随时关闭。",
-                        null, new PreludeUi.Btn("取消", 0, null),
-                        new PreludeUi.Btn("开启并检查", 1, new Runnable() {
-                            public void run() { perform(new Work() {
-                                public String run() {
-                                    OfficialWords.enable(a);
-                                    PredictionUpdates.schedule(a);
-                                    return OfficialWords.check(a, true);
-                                }
-                            }); }
-                        })).show();
+                if (on) offDialog(model);
+                else enableDialog(model);
             }
         });
         head.setText(on ? "已开启" : "开启");
         if (on) {
-            a.info("马上联网检查新版本，不受检查间隔和移动数据设置限制。").row(box, R.drawable.ic_spark, "立即检查更新", null, new View.OnClickListener() {
+            a.info("手动检查会立即联网。如果需要使用计费网络，将再次征求确认。").row(box, R.drawable.ic_spark,
+                    model ? "立即检查模型更新" : "立即检查新词", null, new View.OnClickListener() {
+                public void onClick(View v) { checkNow(model); }
+            });
+        }
+        if (pending) {
+            SharedPreferences state = model ? ModelUpdates.state(a) : OfficialWords.state(a);
+            String notes = state.getString("pending_notes", "");
+            a.info("只应用已下载并通过验证的版本。正在输入时，等这一段上屏或清空后再切换。").row(box,
+                    R.drawable.ic_active, model ? "应用新模型" : "应用新词包", notes.isEmpty() ? null : notes,
+                    new View.OnClickListener() {
                 public void onClick(View v) { perform(new Work() {
-                    public String run() {
-                        String w = OfficialWords.check(a, true), m = ModelUpdates.check(a, true);
-                        return m.isEmpty() ? w : w + "\n" + m;
+                    public String run() throws IOException {
+                        return model ? ModelUpdates.applyPendingNow(a) : OfficialWords.applyPending(a);
                     }
                 }); }
             });
-            if (OfficialWords.hasPending(a)) a.info("已下载、等待你确认的新版本，点一下立即生效。").row(box, R.drawable.ic_active, "应用新版本", null, new View.OnClickListener() {
+        }
+        if (on) {
+            a.info("关闭后仅下载并校验，由你确认何时应用。").switchRow(box, R.drawable.ic_tune, "自动应用", null,
+                    model ? ModelUpdates.AUTO : OfficialWords.AUTO, true);
+            a.info("系统可能延后后台检查。打开键盘或设置时也会补查，选择“仅手动”可停止自动检查。")
+                    .valueRow(box, R.drawable.ic_delay, "检查间隔", null, CYCLES, DAYS,
+                            model ? ModelUpdates.DAYS : OfficialWords.DAYS, 2);
+            a.info("关闭时只在 Wi‑Fi 等不计费网络自动检查。" + (model ? "模型约 12 MB。" : "每包最多 512 KB。"))
+                    .switchRow(box, R.drawable.ic_shield, "允许使用移动数据", null,
+                            model ? ModelUpdates.METERED : OfficialWords.METERED, false);
+            a.info("接收测试频道的" + (model ? "模型" : "词包") + "，可能不稳定。此选项仅影响本组更新。")
+                    .switchRow(box, R.drawable.ic_about, "测试频道", null,
+                            model ? ModelUpdates.CHANNEL : OfficialWords.CHANNEL, false);
+        }
+        if (installed) {
+            a.info("恢复兼容的上一版。没有可用副本时恢复内置版本。回退后暂停自动应用这一版。")
+                    .row(box, R.drawable.ic_history, model ? "回退模型" : "回退词包", null, new View.OnClickListener() {
                 public void onClick(View v) { perform(new Work() {
-                    public String run() throws IOException { return OfficialWords.applyPending(a); }
+                    public String run() throws IOException { return model ? ModelUpdates.rollback(a) : OfficialWords.rollback(a); }
                 }); }
             });
-            a.info("开启时新版本校验通过后直接生效；关闭时只下载，在这里点“应用新版本”后才生效。").switchRow(box, R.drawable.ic_tune, "自动应用", null, OfficialWords.AUTO, true);
-            a.info("自动检查新版本的间隔。系统可能把后台任务延后，打开键盘或设置时也会补查。").valueRow(box, R.drawable.ic_delay, "检查间隔", null, CYCLES, DAYS, OfficialWords.DAYS, 2);
-            a.info("关闭时只在 Wi‑Fi 等不计费网络下自动检查。每个词包最多 512 KB。").switchRow(box, R.drawable.ic_shield, "允许使用移动数据", null, OfficialWords.METERED, false);
-            a.info("改为接收测试频道（beta）的词包，能提前用到新词，但可能还没经过完整检查。").switchRow(box, R.drawable.ic_about, "测试频道", null, OfficialWords.CHANNEL, false);
-            if (OfficialWords.canRollback(a)) a.info("换回上一个版本。被回退的版本不会再自动应用，直到服务器发布更高版本。").row(box, R.drawable.ic_history, "回退上一版", null, new View.OnClickListener() {
-                public void onClick(View v) { perform(new Work() {
-                    public String run() throws IOException { return OfficialWords.rollback(a); }
-                }); }
-            });
-            a.info("给候选重新排序的小模型，随官方新词一起检查更新（约 12 MB，自动更新只用不计费网络，除非允许移动数据）。新模型若已学过某些官方新词，这些词不再额外加权，避免重复；新模型要求的词包版本没装上时会先补词包。").row(box, R.drawable.ic_spark, "重排模型", ModelUpdates.status(a), null);
-            if (ModelUpdates.hasPending(a)) a.info("已下载、等待你确认的新模型，点一下立即生效。").row(box, R.drawable.ic_active, "应用新模型", null, new View.OnClickListener() {
-                public void onClick(View v) { perform(new Work() {
-                    public String run() throws IOException { return ModelUpdates.applyPendingNow(a); }
-                }); }
-            });
-            if (ModelUpdates.canRollback(a)) a.info("换回上一个模型，没有就用 App 内置的模型。官方新词的加权会跟着恢复。").row(box, R.drawable.ic_history, "回退模型", null, new View.OnClickListener() {
-                public void onClick(View v) { perform(new Work() {
-                    public String run() throws IOException { return ModelUpdates.rollback(a); }
-                }); }
-            });
+        }
+        if (!on && (installed || pending)) {
+            a.row(box, R.drawable.ic_delete, model ? "移除已下载模型" : "移除已下载词包", null,
+                    new View.OnClickListener() { public void onClick(View v) { offDialog(model); } });
         }
         page.addView(box);
     }
 
-    private void offDialog() {
-        ui.dialog("关闭官方新词？", "关闭后不再联网检查。可以保留已下载的词条，也可以一并删除。", null,
-                new PreludeUi.Btn("取消", 0, null),
-                new PreludeUi.Btn("删除词条", 0, new Runnable() { public void run() { perform(new Work() {
-                    public String run() { OfficialWords.disable(a, false); ModelUpdates.reset(a); PredictionUpdates.schedule(a); return "已关闭并删除官方词条和下载的模型"; }
-                }); } }),
-                new PreludeUi.Btn("保留词条", 1, new Runnable() { public void run() { perform(new Work() {
-                    public String run() { OfficialWords.disable(a, true); PredictionUpdates.schedule(a); return "已关闭，保留已下载的词条"; }
-                }); } })).show();
+    private void enableDialog(final boolean model) {
+        if (Endpoints.HOST.isEmpty()) { a.toast("离线预览版未配置更新服务"); return; }
+        String what = model ? "通用重排模型和字表（约 12 MB）" : "官方词包（每包最多 512 KB）";
+        ui.dialog(model ? "开启模型更新？" : "开启官方新词？",
+                "从 " + Endpoints.HOST + " 下载签名的" + what + "。默认每 7 天在不计费网络下检查，校验通过后自动应用。"
+                        + "请求不含输入记录、个人词库或设备标识。服务器会看到网络地址。"
+                        + (model ? "开启后不会自动订阅官方新词。" : "模型更新需要另行开启。"),
+                null, new PreludeUi.Btn("取消", 0, null), new PreludeUi.Btn("开启", 1, new Runnable() {
+                    public void run() {
+                        if (busy) { a.toast("正在处理上一次操作"); return; }
+                        final android.content.Context app = a.getApplicationContext();
+                        if (model) ModelUpdates.enable(app); else OfficialWords.enable(app);
+                        a.refreshPrediction();
+                        PredictionUpdates.IO.execute(new Runnable() {
+                            public void run() {
+                                PredictionUpdates.schedule(app);
+                                if (model) ModelUpdates.check(app, false); else OfficialWords.check(app, false);
+                                a.runOnUiThread(new Runnable() { public void run() { a.refreshPrediction(); } });
+                            }
+                        });
+                    }
+                })).show();
+    }
+
+    private void checkNow(final boolean model) {
+        final Runnable check = new Runnable() { public void run() {
+            if (busy) { a.toast("正在处理上一次操作"); return; }
+            a.toast(model ? "正在检查模型更新…" : "正在检查官方新词…");
+            perform(new Work() { public String run() {
+                return model ? ModelUpdates.check(a, true) : OfficialWords.check(a, true);
+            } });
+        } };
+        SharedPreferences settings = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
+        if (!settings.getBoolean(model ? ModelUpdates.METERED : OfficialWords.METERED, false) && UpdateChecks.metered(a)) {
+            ui.dialog("使用计费网络检查？", (model ? "模型约 12 MB。" : "每个词包最多 512 KB。")
+                            + "仅允许本次检查和下载，不会修改自动更新设置。", null,
+                    new PreludeUi.Btn("取消", 0, null), new PreludeUi.Btn("继续", 1, check)).show();
+        } else check.run();
+    }
+
+    private void offDialog(final boolean model) {
+        final String noun = model ? "模型" : "词包";
+        final boolean on = model ? ModelUpdates.enabled(a) : OfficialWords.enabled(a);
+        String detail = model ? "移除后使用内置模型，个人训练记录不受影响。" : "移除后，依赖此词包的模型会回退到兼容版本。";
+        PreludeUi.Btn remove = new PreludeUi.Btn("移除" + noun, 0, new Runnable() {
+            public void run() { disable(model, false); }
+        });
+        PreludeUi.Btn cancel = new PreludeUi.Btn("取消", 0, null);
+        if (on) ui.dialog(model ? "关闭模型更新？" : "关闭官方新词？", "停止联网检查。保留的副本可以离线使用。" + detail,
+                null, cancel, remove, new PreludeUi.Btn("保留" + noun, 1, new Runnable() {
+                    public void run() { disable(model, true); }
+                })).show();
+        else ui.dialog("移除已下载" + noun + "？", detail, null, cancel, remove).show();
+    }
+
+    private void disable(final boolean model, final boolean keep) {
+        if (busy) { a.toast("正在处理上一次操作"); return; }
+        a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean(model ? ModelUpdates.ON : OfficialWords.ON, false).apply();
+        perform(new Work() {
+            public String run() {
+                if (model) ModelUpdates.disable(a, keep); else OfficialWords.disable(a, keep);
+                PredictionUpdates.schedule(a);
+                return (keep ? "已停止更新，保留已下载的" : "已移除下载的") + (model ? "模型" : "词包");
+            }
+        });
     }
 
     static String date(long time) {

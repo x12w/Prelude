@@ -256,16 +256,17 @@ public class OnboardingActivity extends Activity {
         LinearLayout c = card();
         final boolean on = OfficialWords.enabled(this);
         LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? "官方新词已开启" : "开启官方新词",
-                "定期从 " + Endpoints.HOST + " 下载签名词包，只下载不上传，请求不含输入内容和设备标识；默认只用 Wi‑Fi");
+                Endpoints.HOST.isEmpty() ? "离线预览版未配置更新服务" :
+                "从 " + Endpoints.HOST + " 下载签名词包，每包最多 512 KB。默认只在不计费网络检查，不上传输入内容或设备标识。模型更新可在“预测引擎”中单独开启。");
         if (!on) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
             public void onClick(View v) {
+                if (Endpoints.HOST.isEmpty()) return;
                 final Context app = getApplicationContext();
+                OfficialWords.enable(app);
                 PredictionUpdates.IO.execute(new Runnable() { public void run() {
-                    OfficialWords.enable(app);
                     PredictionUpdates.schedule(app);
-                    OfficialWords.check(app, true);
+                    OfficialWords.check(app, false);
                 } });
-                prefs.edit().putBoolean(OfficialWords.ON, true).apply();
                 go(3);
             }
         }));

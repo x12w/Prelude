@@ -369,7 +369,6 @@ final class OfficialWords {
 
     static void enable(Context c) {
         prefs(c).edit().putBoolean(ON, true).apply();
-        attach(c);
         state(c).edit().remove("tried").apply();
     }
 

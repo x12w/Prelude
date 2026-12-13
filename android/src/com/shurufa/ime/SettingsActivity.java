@@ -723,6 +723,21 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (PredictionUpdates.MODEL_DAYS.equals(key) || PredictionUpdates.WORD_DAYS.equals(key)) {
             PredictionUpdates.onUse(this);
             refreshPrediction();   // 更新"下次自动训练"时间
+        } else if (ModelUpdates.CHANNEL.equals(key) || OfficialWords.CHANNEL.equals(key)
+                || ModelUpdates.DAYS.equals(key) || OfficialWords.DAYS.equals(key)) {
+            final boolean model = ModelUpdates.CHANNEL.equals(key) || ModelUpdates.DAYS.equals(key);
+            final boolean changedChannel = ModelUpdates.CHANNEL.equals(key) || OfficialWords.CHANNEL.equals(key);
+            final Context app = getApplicationContext();
+            PredictionUpdates.IO.execute(new Runnable() { public void run() {
+                if (changedChannel) {
+                    SharedPreferences s = model ? ModelUpdates.state(app) : OfficialWords.state(app);
+                    UpdateChecks.clearPending(s.edit()).remove("ok").remove("issue").remove("wait")
+                            .remove("wait_baseline").remove("tried").apply();
+                }
+                PredictionUpdates.schedule(app);
+                if (model) ModelUpdates.check(app, false); else OfficialWords.check(app, false);
+                runOnUiThread(new Runnable() { public void run() { refreshPrediction(); } });
+            } });
         } else if ("mode".equals(key)) {
             if (tab == 0 && modeTitle != null) {
                 modeTitle.setText(modeName());
