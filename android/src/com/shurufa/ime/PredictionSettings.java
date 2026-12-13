@@ -45,7 +45,7 @@ final class PredictionSettings {
         a.valueRow(learning, R.drawable.ic_delay, "重算学习权重", "只重算已确认的记录，近期记录权重更高",
                 CYCLES, DAYS, PredictionUpdates.MODEL_DAYS, 2);
         a.switchRow(learning, R.drawable.ic_history, "保存中文历史", "保留最近 2 万条，关闭后停止新增", "record_chinese", true);
-        a.switchRow(learning, R.drawable.ic_tune, "即时调频", "选词后适度提高该词权重，多选几次才会排到首位；上屏 5 秒内删除会撤回", "instant_learning", true);
+        a.switchRow(learning, R.drawable.ic_tune, "即时调频", "选词后提高该词的排序，重复选择影响更大；上屏 5 秒内删除会撤回", "instant_learning", true);
         page.addView(learning);
 
         page.addView(a.header("扩展词库"));

@@ -23,7 +23,8 @@ public final class Engine {
     // stronger constraints than empty input, so calibrate their mixture separately.
     private static final double TYPED_NEURAL_SCALE = .42;
     private static final double TYPED_BACKOFF = 1000;
-    double learnCap = 1.2;
+    double learnCap = 1.0;
+    double uncoveredPenalty = Double.parseDouble(System.getProperty("prelude.uncovered", "0.8"));
     double wUserUni = 0.15, wUserBi = 0.35, wScene = 0.1, evidenceHalf = 20;
     public double abbrevPenalty = 2; double tailPenalty = 1, partialPenalty = 2.5, lmK = 100;
     int beam = 8, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
@@ -229,6 +230,12 @@ public final class Engine {
 
     private String context = "";
     private String lastWord = null;
+    // 只有本输入框里刚上屏的词才能作为学习用的前词；编辑框原有文字只用于本轮推理，不落盘
+    private String sessionWord = null;
+    private boolean prevLearnable = false;
+    private String learnPrev() { return prevLearnable ? lastWord : null; }
+    /** 敏感字样（密码、证件、地址等）不进入任何个人数据 */
+    private static boolean learnable(String w) { return w != null && !ReviewHistory.sensitive(w); }
     private String scene = "";
     private final ArrayList<Integer> pending = new ArrayList<>();
     private int pendingSelections = 0;
@@ -1079,6 +1086,9 @@ public final class Engine {
             Candidate o = best.get(c.text);
             if (o == null || o.score < c.score) best.put(c.text, c);
         }
+        // 只覆盖开头一段的候选：没覆盖的输入越多罚得越重，长输入时短词不再挤到前面
+        // （同一个词先按原分数选出最好的切法，再按长度罚分，避免为了少罚分换成更差的切法）
+        for (Candidate c : best.values()) if (c.consumed < n) c.score -= uncoveredPenalty * (n - c.consumed);
         result.addAll(best.values());
         Collections.sort(result, BY_CAND);
         return result;
@@ -1497,8 +1507,9 @@ public final class Engine {
                 return new SelectResult(null, in);
             SelectResult result = new SelectResult(c.text, "");
             if (learn && !privacy)
-                result.receipt = new Receipt(context, lastWord, scene, c.text, inferReading(c.text),
+                result.receipt = new Receipt(context, learnPrev(), scene, c.text, inferReading(c.text),
                         Collections.singletonList(c.text), false);
+            sessionWord = c.text;
             setContext(context + c.text);
             return result;
         }
@@ -1527,7 +1538,7 @@ public final class Engine {
         cancelPending();
         SelectResult result = new SelectResult(text.toString(), "");
         if (learn && !privacy && !selected.isEmpty())
-            result.receipt = new Receipt(context, lastWord, scene, result.commit, reading.toString(), selected, phrase);
+            result.receipt = new Receipt(context, learnPrev(), scene, result.commit, reading.toString(), selected, phrase);
         pushContext(result.commit, selected.isEmpty() ? null : selected.get(selected.size()-1));
         return result;
     }
@@ -1540,21 +1551,25 @@ public final class Engine {
         rec.text = r.text; rec.scene = r.scene;
         if (!reviewFirst) {
             long now = System.currentTimeMillis() / 1000;
-            String prev = r.previous;
+            String prev = learnable(r.previous) ? r.previous : null;
             for (String w : r.selected) {
+                if (!learnable(w)) { prev = null; continue; }
                 user.learnWord(prev, w, r.scene, now);
                 rec.pairs.add(new String[]{prev, w});
                 prev = w;
             }
             String spelling = r.reading.replace('/', ' ');
-            if (r.makePhrase && WordPack.validReading(r.text, spelling)) {
+            if (r.makePhrase && learnable(r.text) && WordPack.validReading(r.text, spelling)) {
+                String p0 = learnable(r.previous) ? r.previous : null;
                 boolean isNew = user.putPhrase(r.text, spelling);
                 addUserEntry(r.text, spelling.split(" "));
-                user.learnWord(r.previous, r.text, r.scene, now);
-                if (isNew) rec.phrase = r.text; else rec.pairs.add(new String[]{r.previous, r.text});
+                user.learnWord(p0, r.text, r.scene, now);
+                // 撤回时只减去这次的计数；新造的词条只删词条本身，不动旧词频和授权
+                rec.pairs.add(new String[]{p0, r.text});
+                if (isNew) rec.phrase = r.text;
             }
         }
-        rec.sentence = recordHistory && r.text.length() >= 2;
+        rec.sentence = recordHistory && r.text.length() >= 2 && learnable(r.text);
         if (rec.sentence) {
             rec.at = System.nanoTime();
             boolean contiguous = lastLearn != null && lastLearn.row != null
@@ -1567,6 +1582,7 @@ public final class Engine {
 
     /** A field or privacy boundary invalidates all pending choices and undo context. */
     public void resetSession(String packageName) {
+        sessionWord = null;
         setContext("");
         setScene(packageName);
         lastLearn = null;
@@ -1589,7 +1605,7 @@ public final class Engine {
         lastLearn = null;
         long now = System.currentTimeMillis() / 1000;
         for (String[] pw : l.pairs) user.unlearnWord(pw[0], pw[1], l.scene, now);
-        if (l.phrase != null) user.forgetWord(l.phrase);   // 这次造出的词一并忘掉（经回调删词条）
+        if (l.phrase != null) user.removePhrase(l.phrase);   // 只删这次新造的词条（经回调删用户层），不清旧词频和授权
         if (l.sentence) user.removeLastHistory(l.text);
         return true;
     }
@@ -1603,12 +1619,14 @@ public final class Engine {
     /** learn 由调用方在入队时决定（切换输入框后，旧任务不会按新权限学习） */
     public void commitText(String text, boolean learn) {
         drainOps();
-        if (learn && !privacy && !reviewFirst && known(text)) {
-            user.learnWord(lastWord, text, scene, System.currentTimeMillis() / 1000);
+        if (learn && !privacy && !reviewFirst && known(text) && learnable(text)) {
+            String p0 = learnable(learnPrev()) ? learnPrev() : null;
+            user.learnWord(p0, text, scene, System.currentTimeMillis() / 1000);
             Learned rec = new Learned();
-            rec.text = text; rec.scene = scene; rec.pairs.add(new String[]{lastWord, text});
+            rec.text = text; rec.scene = scene; rec.pairs.add(new String[]{p0, text});
             lastLearn = rec;
         }
+        sessionWord = known(text) ? text : null;
         setContext(context + text);
     }
 
@@ -1617,6 +1635,8 @@ public final class Engine {
         String c = context + text;
         context = c.length() > 64 ? c.substring(c.length() - 64) : c;
         lastWord = last;
+        sessionWord = last;
+        prevLearnable = last != null;
     }
 
     public void setScene(String s) { scene = s == null ? "" : s; }
@@ -1631,6 +1651,8 @@ public final class Engine {
             String w = context.substring(context.length() - k);
             if (known(w)) { lastWord = w; break; }
         }
+        // 编辑框里的旧文字不作为学习前词，除非末尾正是本输入框刚上屏的那个词
+        prevLearnable = lastWord != null && lastWord.equals(sessionWord);
         pending.clear();
         pendingSelections = 0;
     }

@@ -18,6 +18,7 @@ final class ReviewHistory {
         + "身份证|护照|证件|住址|地址|小区|单元楼|收件人|联系人|手机号|手机号码|电话|邮箱|微信号|微信號|電話|門牌|门牌|住在|通行码|支付码|付款码|收款码|信用卡|储蓄卡|社保|医保|"
         + "病历|病歷|诊断|病情|处方|患者|出生日期|姓名|真名|实名|我叫|保密|机密|秘密|"
         + "[零〇一二三四五六七八九两兩幺壹贰叁肆伍陆柒捌玖]{3,}|(.)\\1\\1");
+    static boolean sensitive(String text) { return text != null && BLOCK.matcher(text).find(); }
     static boolean eligible(String text) {
         return text != null && HAN.matcher(text).matches() && !BLOCK.matcher(text).find();
     }

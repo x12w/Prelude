@@ -140,6 +140,10 @@ public final class UserModel {
     synchronized boolean putPhrase(String text, String reading) {
         return phrases.put(text, reading) == null;
     }
+    /** 撤回新造词：只删词条，不动计数、历史和授权 */
+    synchronized void removePhrase(String w) {
+        if (phrases.remove(w) != null && listener != null) listener.forgot(w);
+    }
     synchronized Map<String, String> phraseSnapshot() { return new HashMap<>(phrases); }
 
     private double eff(Stat s, long now) { return s == null ? 0 : s.eff(now, halfLife); }

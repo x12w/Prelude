@@ -415,8 +415,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     if (input.isEmpty()) resetComposing();
                     update(ic);
                 } else {
-                    maybeUndoLearn(ic);
-                    emitAction(new Runnable() { public void run() { sendDel(); } });
+                    // 撤回判断也进输出队列：排在前面的上屏完成后再看删的是哪个词
+                    emitAction(new Runnable() { public void run() {
+                        InputConnection c2 = getCurrentInputConnection();
+                        if (c2 != null) maybeUndoLearn(c2);
+                        sendDel();
+                    } });
                     wantPredRefresh = true;   // 删完按新的光标前文字刷新联想
                 }
                 return;

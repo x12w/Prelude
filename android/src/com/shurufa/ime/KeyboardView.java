@@ -275,6 +275,7 @@ public final class KeyboardView extends View {
         super(ctx);
         final Paint glyphPaint = new Paint();
         Emoji.glyph = new Emoji.Glyph() { public boolean has(String e) { return glyphPaint.hasGlyph(e); } };
+        try { animScale = android.provider.Settings.Global.getFloat(ctx.getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f); } catch (Throwable ignored) { }   // 系统关闭动画时不做过渡
         listener = l;
         dp = ctx.getResources().getDisplayMetrics().density;
         barH = 48 * dp; rowH = 54 * dp; pad = 3 * dp;
@@ -501,8 +502,14 @@ public final class KeyboardView extends View {
 
     public void setState(String composing, List<String> cands, List<String> hints) {
         if (secure) { composing = null; cands = null; hints = null; }
+        List<String> next = cands == null ? new ArrayList<String>() : cands;
+        // 有旧候选、也有新候选且内容变了：做一次淡入淡出过渡（滚动过的候选栏不做，避免错位）
+        if (!candidates.isEmpty() && !next.isEmpty() && !next.equals(candidates) && candScroll == 0 && panel == PANEL_KEYS) {
+            oldCands = candidates; oldHints = this.hints; oldHighlight = highlightFirst;
+            candAnimStart = android.os.SystemClock.uptimeMillis();
+        } else candAnimStart = 0;
         this.composing = composing == null ? "" : composing;
-        this.candidates = cands == null ? new ArrayList<String>() : cands;
+        this.candidates = next;
         this.hints = hints == null ? new ArrayList<String>() : hints;
         candScroll = 0;
         invalidate();
@@ -719,15 +726,55 @@ public final class KeyboardView extends View {
             c.restore();
         }
         float top = composeBottom;
+        float t = candAnimProgress();
+        int stable = 0;   // 前面没变的候选位置不变，不参与动画
+        if (t < 1) {
+            while (stable < oldCands.size() && stable < candidates.size() && oldCands.get(stable).equals(candidates.get(stable))
+                    && hintAt(oldHints, stable).equals(hintAt(hints, stable)) && !(stable == 0 && oldHighlight != highlightFirst)) stable++;
+            // 旧候选淡出、略微上移；新候选淡入、从下方滑入
+            drawCandRow(c, oldCands, oldHints, oldHighlight, top, 1 - t, -4 * dp * t, stable, false);
+        }
+        float x = drawCandRow(c, candidates, hints, highlightFirst, top, t < 1 ? t : 1, t < 1 ? 5 * dp * (1 - t) : 0, t < 1 ? stable : 0, true);
+        candContentWidth = x + candScroll;
+        if (t < 1) postInvalidateOnAnimation();
+    }
+
+    // —— 候选栏过渡动画：减轻每次按键时候选整体跳变的闪烁感 ——
+    private static final long CAND_ANIM_MS = 140;
+    private List<String> oldCands = new ArrayList<>(), oldHints = new ArrayList<>();
+    private boolean oldHighlight;
+    private long candAnimStart = 0;
+    private float animScale = 1f;
+
+    private float candAnimProgress() {
+        if (candAnimStart == 0 || animScale <= 0) return 1;
+        float t = (android.os.SystemClock.uptimeMillis() - candAnimStart) / (CAND_ANIM_MS * animScale);
+        if (t >= 1) { candAnimStart = 0; return 1; }
+        float u = 1 - t;
+        return 1 - u * u * u;   // ease-out cubic
+    }
+
+    private static String hintAt(List<String> h, int i) { return i < h.size() ? h.get(i) : ""; }
+
+    /** 画一行候选；alpha 为整体透明度，dy 为竖直偏移，前 stable 个按实色画且不偏移。返回行末 x */
+    private float drawCandRow(Canvas c, List<String> list, List<String> hintList, boolean hl, float top,
+                              float alpha, float dy, int stable, boolean record) {
         textPaint.setTextSize(18 * dp);
         float x = 7 * dp + toolsW() - candScroll;
-        float cy = (top + barH) / 2 + dp;
+        float cy0 = (top + barH) / 2 + dp;
         float halfH = (composing.isEmpty() ? 18 : 15) * dp;
-        for (int i = 0; i < candidates.size(); i++) {
-            boolean first = i == 0 && highlightFirst;
-            String s = candidates.get(i);
+        for (int i = 0; i < list.size(); i++) {
+            boolean still = i < stable;
+            if (!record && still) {   // 旧行里不变的部分由新行画，这里只推进位置
+                x += candWidth(list.get(i), hintAt(hintList, i));
+                continue;
+            }
+            float a = still ? 1 : alpha, off = still ? 0 : dy;
+            float cy = cy0 + off;
+            boolean first = i == 0 && hl;
+            String s = list.get(i);
             textPaint.setTypeface(first ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            String hint = i < hints.size() ? hints.get(i) : "";
+            String hint = hintAt(hintList, i);
             float labelW = textPaint.measureText(s);
             float hintW = 0;
             if (!hint.isEmpty()) {
@@ -737,28 +784,41 @@ public final class KeyboardView extends View {
             }
             float w = Math.max(43 * dp, labelW + hintW + 24 * dp);
             RectF target = new RectF(x, top, x + w, barH);
-            candRects.add(target);
-            if (target.right > 0 && target.left < getWidth()) {
-                boolean touching = activePointer >= 0 && touchArea == 1 && !dragging && target.contains(downX, downY);
+            if (record) candRects.add(target);
+            if (target.right > 0 && target.left < getWidth() && a > 0.01f) {
+                boolean touching = record && activePointer >= 0 && touchArea == 1 && !dragging && target.contains(downX, downY);
                 if (first || touching) {
                     paint.setColor(first ? touching ? theme.accentPressed : theme.accent : theme.keyPressed);
+                    paint.setAlpha((int) (android.graphics.Color.alpha(paint.getColor()) * a));
                     c.drawRoundRect(x, cy - halfH, x + w, cy + halfH, halfH, halfH, paint);
+                    paint.setAlpha(255);
                 }
                 float start = x + (w - labelW - hintW) / 2;
-                float base = centerY(target) + dp;
+                float base = centerY(target) + dp + off;
                 textPaint.setColor(first ? theme.onAccent : barFg());
+                textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
                 c.drawText(s, start, base, textPaint);
                 if (!hint.isEmpty()) {
                     textPaint.setTextSize(11 * dp);
                     textPaint.setTypeface(Typeface.DEFAULT);
                     textPaint.setColor(first ? theme.onAccent : barDim());
+                    textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
                     c.drawText(hint, start + labelW + 4 * dp, base, textPaint);
                     textPaint.setTextSize(18 * dp);
                 }
+                textPaint.setAlpha(255);
             }
             x += w;
         }
-        candContentWidth = x + candScroll;
+        return x;
+    }
+
+    private float candWidth(String s, String hint) {
+        textPaint.setTextSize(18 * dp);
+        textPaint.setTypeface(Typeface.DEFAULT);
+        float w = textPaint.measureText(s);
+        if (!hint.isEmpty()) { textPaint.setTextSize(11 * dp); w += textPaint.measureText(hint) + 4 * dp; textPaint.setTextSize(18 * dp); }
+        return Math.max(43 * dp, w + 24 * dp);
     }
 
     /** 中文标点自带排版留白，按实际字形居中，保留原始上屏字符。 */
