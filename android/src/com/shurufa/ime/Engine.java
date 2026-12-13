@@ -755,7 +755,7 @@ public final class Engine {
     }
 
     private static double overlayPrior(WordPack.Term t) {
-        return -10.0 - 1.75 * (t.word.length()-2) + Math.log(t.weight / 30.0);
+        return -10.0 - 1.75 * (t.word.length()-2) + Math.log(t.weight / 30.0) - (t.official ? WordPack.officialPenalty : 0);
     }
 
     private double[] wordScore(String prev, Edge e, long now) {

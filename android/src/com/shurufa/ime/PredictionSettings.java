@@ -81,7 +81,9 @@ final class PredictionSettings {
         a.switchRow(options, R.drawable.ic_spark, "下一个词", "根据光标前的文字联想", "predict_next", true);
         page.addView(options);
 
-        page.addView(a.header("扩展词库"));
+        buildOfficial(page);
+
+        page.addView(a.header("我的词库"));
         LinearLayout packs = a.card();
         final PredictionUpdates.Pack pack = PredictionUpdates.current();
         shown = pack;
@@ -140,7 +142,7 @@ final class PredictionSettings {
             });
         }
         if (loaded || PredictionUpdates.damaged()) {
-            a.row(packs, R.drawable.ic_delete, "移除扩展词库", "回到内置词库，个人预测不变", new View.OnClickListener() {
+            a.row(packs, R.drawable.ic_delete, "移除我的词库", "回到内置词库，官方新词和个人预测不变", new View.OnClickListener() {
                 public void onClick(View v) { remove(false); }
             });
         }
@@ -150,6 +152,65 @@ final class PredictionSettings {
         TextView footer = ui.label(note, 13, ui.dim, false);
         footer.setPadding(ui.px(12), ui.px(12), ui.px(12), 0);
         page.addView(footer);
+    }
+
+    private void buildOfficial(LinearLayout page) {
+        page.addView(a.header("官方新词"));
+        LinearLayout box = a.card();
+        final boolean on = OfficialWords.enabled(a);
+        final SharedPreferences settings = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
+        TextView head = a.row(box, R.drawable.ic_book, "官方新词", on ? OfficialWords.status(a)
+                : "从 Prelude 服务器下载新词、热词小词包，在 App 内一键更新", new View.OnClickListener() {
+            public void onClick(View v) {
+                if (on) offDialog();
+                else ui.dialog("开启官方新词？",
+                        "输入法会定期从 apps.example.com 下载签名词包（每次最多 512 KB），只下载、不上传：请求不含输入内容、历史、设备标识或你的词库。服务器会看到网络地址。默认只在不计费网络（如 Wi‑Fi）下自动检查，可随时关闭。",
+                        null, new PreludeUi.Btn("取消", 0, null),
+                        new PreludeUi.Btn("开启并检查", 1, new Runnable() {
+                            public void run() { perform(new Work() {
+                                public String run() {
+                                    OfficialWords.enable(a);
+                                    PredictionUpdates.schedule(a);
+                                    return OfficialWords.check(a, true);
+                                }
+                            }); }
+                        })).show();
+            }
+        });
+        head.setText(on ? "已开启" : "开启");
+        if (on) {
+            a.row(box, R.drawable.ic_spark, "立即检查更新", null, new View.OnClickListener() {
+                public void onClick(View v) { perform(new Work() {
+                    public String run() { return OfficialWords.check(a, true); }
+                }); }
+            });
+            if (OfficialWords.hasPending(a)) a.row(box, R.drawable.ic_active, "应用新版本", null, new View.OnClickListener() {
+                public void onClick(View v) { perform(new Work() {
+                    public String run() throws IOException { return OfficialWords.applyPending(a); }
+                }); }
+            });
+            a.switchRow(box, R.drawable.ic_tune, "自动应用", "校验通过后直接生效，关闭则先下载、由你确认", OfficialWords.AUTO, true);
+            a.valueRow(box, R.drawable.ic_delay, "检查间隔", null, CYCLES, DAYS, OfficialWords.DAYS, 2);
+            a.switchRow(box, R.drawable.ic_shield, "允许使用移动数据", "关闭时只在不计费网络下自动检查", OfficialWords.METERED, false);
+            a.switchRow(box, R.drawable.ic_about, "测试频道", "提前收到未正式发布的词包，可能不稳定", OfficialWords.CHANNEL, false);
+            if (OfficialWords.canRollback(a)) a.row(box, R.drawable.ic_history, "回退上一版", "回退的版本不再自动应用，直到发布更高版本", new View.OnClickListener() {
+                public void onClick(View v) { perform(new Work() {
+                    public String run() throws IOException { return OfficialWords.rollback(a); }
+                }); }
+            });
+        }
+        page.addView(box);
+    }
+
+    private void offDialog() {
+        ui.dialog("关闭官方新词？", "关闭后不再联网检查。可以保留已下载的词条，也可以一并删除。", null,
+                new PreludeUi.Btn("取消", 0, null),
+                new PreludeUi.Btn("删除词条", 0, new Runnable() { public void run() { perform(new Work() {
+                    public String run() { OfficialWords.disable(a, false); PredictionUpdates.schedule(a); return "已关闭并删除官方词条"; }
+                }); } }),
+                new PreludeUi.Btn("保留词条", 1, new Runnable() { public void run() { perform(new Work() {
+                    public String run() { OfficialWords.disable(a, true); PredictionUpdates.schedule(a); return "已关闭，保留已下载的词条"; }
+                }); } })).show();
     }
 
     static String date(long time) {

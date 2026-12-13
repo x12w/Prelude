@@ -29,6 +29,7 @@ final class WordPack {
         final String word, reading, full, initials;
         final String[] syllables;
         final int weight;
+        boolean official;   // 来自官方新词：先验略低，不抢常用词首选
         Term(String word, String reading, int weight) {
             this.word = word;
             this.reading = reading;
@@ -128,6 +129,22 @@ final class WordPack {
         if (version == active.version && !digest.equals(active.digest))
             throw new IOException("同一版本内容不同，已保留当前词库");
         return version > active.version;
+    }
+
+    /** 我的词库 + 官方新词合成一份查询索引：同一个词只保留一条，我的词库优先（用户指定的读音和权重） */
+    static double officialPenalty = 2.5;
+
+    /** 标记为官方新词 */
+    WordPack markOfficial() { for (Term t : terms) t.official = true; return this; }
+
+    static WordPack merge(WordPack local, WordPack official) {
+        if (official.terms.isEmpty()) return local;
+        if (local.terms.isEmpty()) return official;
+        List<Term> all = new ArrayList<>(local.terms);
+        HashSet<String> seen = new HashSet<>();
+        for (Term t : local.terms) seen.add(t.word);
+        for (Term t : official.terms) if (seen.add(t.word)) all.add(t);
+        return new WordPack(local.version, local.digest + "+" + official.digest, all);
     }
 
     static byte[] readBytes(InputStream in) throws IOException {

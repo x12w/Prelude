@@ -101,7 +101,27 @@ final class PredictionUpdates {
             }
             releaseUnusedGrants(c);
         }
-        if (engine != null) engine.install(active.words);
+        OfficialWords.attach(c);
+        if (engine != null) engine.install(merged());
+    }
+
+    private static volatile WordPack mergedCache = WordPack.EMPTY;
+    private static WordPack mergedLocal, mergedOfficial;
+
+    /** 交给引擎的查询词表：我的词库 + 官方新词 */
+    static synchronized WordPack merged() {
+        WordPack l = current().words, o = OfficialWords.words();
+        if (l != mergedLocal || o != mergedOfficial) {
+            mergedCache = WordPack.merge(l, o);
+            mergedLocal = l; mergedOfficial = o;
+        }
+        return mergedCache;
+    }
+
+    /** 官方新词变了：重新装入引擎 */
+    static void reinstall(Context c) {
+        Engine engine = ShurufaIME.engine();
+        if (engine != null) engine.install(merged());
     }
 
     private static final class MissingWordFile extends IOException {
@@ -229,8 +249,7 @@ final class PredictionUpdates {
         Pack previous = current();
         active = next;
         damaged = false;
-        Engine engine = ShurufaIME.engine();
-        if (engine != null) engine.install(next.words);
+        reinstall(c);
         if (!previous.source.equals(next.source)) release(c, previous.source);
     }
 
@@ -323,11 +342,13 @@ final class PredictionUpdates {
             }
         }
         if (!stop.cancelled) check(c, false, stop);
+        if (!stop.cancelled && OfficialWords.enabled(c)) OfficialWords.check(c, false);
     }
 
     static synchronized void schedule(Context c) {
         boolean wanted = (prefs(c).getInt(MODEL_DAYS, 7) > 0 && !ShurufaIME.userStore(c).reviewed().selected.isEmpty())
-                || (prefs(c).getInt(WORD_DAYS, 7) > 0 && current().followed());
+                || (prefs(c).getInt(WORD_DAYS, 7) > 0 && current().followed())
+                || (OfficialWords.enabled(c) && prefs(c).getInt(OfficialWords.DAYS, 7) > 0);
         boolean success = true;
         try {
             JobScheduler scheduler = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
