@@ -181,7 +181,7 @@ final class PredictionSettings {
             public void onClick(View v) {
                 if (on) offDialog();
                 else ui.dialog("开启官方新词？",
-                        "输入法会定期从 apps.example.com 下载签名词包（每次最多 512 KB），只下载、不上传：请求不含输入内容、历史、设备标识或你的词库。服务器会看到网络地址。默认只在不计费网络（如 Wi‑Fi）下自动检查，可随时关闭。",
+                        "输入法会定期从 " + Endpoints.HOST + " 下载签名词包（每次最多 512 KB），只下载、不上传：请求不含输入内容、历史、设备标识或你的词库。服务器会看到网络地址。默认只在不计费网络（如 Wi‑Fi）下自动检查，可随时关闭。",
                         null, new PreludeUi.Btn("取消", 0, null),
                         new PreludeUi.Btn("开启并检查", 1, new Runnable() {
                             public void run() { perform(new Work() {

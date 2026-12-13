@@ -12,7 +12,7 @@ import java.io.Writer;
  *  服务端接口还没定（由"搭建用户反馈服务"负责），ENDPOINT 为空时先存进本机待发队列。 */
 final class Feedback {
     /** 反馈接口（HTTPS），对接时填；为空表示服务未开通 */
-    static final String ENDPOINT = "https://apps.example.com/prelude/feedback";
+    static final String ENDPOINT = Endpoints.BASE + "/prelude/feedback";
     static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newSingleThreadExecutor();
     static final int MAX_TEXT = 2000, MAX_CONTACT = 100;
 

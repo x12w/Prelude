@@ -14,3 +14,5 @@ __pycache__/
 *.keystore
 *.pem
 *.apk
+/android/endpoints.properties
+/dist/

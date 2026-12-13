@@ -24,6 +24,13 @@ check_prelude_runtime "$AAR" "$SRCJAR"
 UNSIGNED=${UNSIGNED:-0}
 [ "$UNSIGNED" = 1 ] || [ -f debug.jks ] || { echo "错误：缺少 android/debug.jks（测试签名）。不会自动生成新密钥，否则新包无法覆盖安装旧包。" >&2; exit 1; }
 
+# 服务器地址构建时注入：android/endpoints.properties（不入库，示例见 endpoints.properties.example）。
+# 只是不写进源码，APK 拆包或抓包仍能看到地址。缺配置直接报错。
+[ -f endpoints.properties ] || { echo "错误：缺少 android/endpoints.properties（复制 endpoints.properties.example 并填入服务器地址）" >&2; exit 1; }
+SERVER=$(grep -E '^server=' endpoints.properties | head -1 | cut -d= -f2- | tr -d '[:space:]')
+[[ "$SERVER" =~ ^https://[A-Za-z0-9.-]+$ ]] || { echo "错误：endpoints.properties 的 server 必须是 https://域名（不带路径和结尾斜杠）" >&2; exit 1; }
+[[ "$SERVER" != *example* ]] || { echo "错误：endpoints.properties 里还是示例地址" >&2; exit 1; }
+
 # 每次从干净目录开始：assets 只放下面列出的文件（白名单），不会混进旧文件或用户数据
 rm -rf build assets && mkdir -p build/{gen,obj,ort,ortjava,apk/lib/arm64-v8a} assets
 stage_prelude_assets "$DATA" assets
@@ -42,6 +49,16 @@ mkdir -p build/ortsrc && (cd build/ortsrc && unzip -oq "$SRCJAR")
 javac -nowarn --release 8 -cp "$JAR" -d build/ortjava $(find build/ortsrc -name '*.java')
 (cd build/ortjava && jar cf ../ort-java8.jar .)
 
+mkdir -p build/gen/com/shurufa/ime
+cat > build/gen/com/shurufa/ime/Endpoints.java <<JAVA
+package com.shurufa.ime;
+/** 构建时由 build.sh 按 endpoints.properties 生成，不入库 */
+final class Endpoints {
+    static final String BASE = "$SERVER";
+    static final String HOST = "${SERVER#https://}";
+    private Endpoints() { }
+}
+JAVA
 $BT/aapt package -f -m -J build/gen -M AndroidManifest.xml -S res -A assets -I "$JAR" \
   -0 onnx -F build/res.apk
 # 编译失败立即退出（不再用 "|| true" 吞掉错误）

@@ -16,12 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 
 /**
- * 官方新词：从 apps.example.com 下载签名清单和它指向的小词包（PreludeWords1）。
+ * 官方新词：从 Prelude 服务器（Endpoints.BASE，构建时注入）下载签名清单和它指向的小词包（PreludeWords1）。
  * 与"我的词库"（PredictionUpdates）分开保存、分开回退。只下载，不上传任何内容，请求不带设备标识。
  * 检查顺序：验签 → 频道/过期/最低版本 → 序号不回退 → 撤回列表 → 下载并核对长度与 SHA-256 → WordPack.parse。
  */
 final class OfficialWords {
-    static final String HOST = "https://apps.example.com/prelude/words/v1/";
+    static final String HOST = Endpoints.BASE + "/prelude/words/v1/";
     // keyId（公钥 DER 的 SHA-256 前 16 位）→ SubjectPublicKeyInfo DER（Base64）。按 keyId 保存，换密钥时新旧并存。
     // 正式发布密钥（私钥只在发布者电脑上，见 server/words/publish.py）。
     static final String[][] KEYS = {

@@ -1,0 +1,2 @@
+# 复制为 endpoints.properties（不入库）并填入实际服务器，只写 https://域名，不带路径
+server=https://apps.example.com

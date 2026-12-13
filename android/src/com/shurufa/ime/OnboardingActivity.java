@@ -256,7 +256,7 @@ public class OnboardingActivity extends Activity {
         LinearLayout c = card();
         final boolean on = OfficialWords.enabled(this);
         LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? "官方新词已开启" : "开启官方新词",
-                "定期从 apps.example.com 下载签名词包，只下载不上传，请求不含输入内容和设备标识；默认只用 Wi‑Fi");
+                "定期从 " + Endpoints.HOST + " 下载签名词包，只下载不上传，请求不含输入内容和设备标识；默认只用 Wi‑Fi");
         if (!on) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
             public void onClick(View v) {
                 final Context app = getApplicationContext();

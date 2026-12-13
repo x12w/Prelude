@@ -6,7 +6,7 @@
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 只连 apps.example.com：用户确认后发送"使用反馈"；用户开启"官方新词"后下载签名词包；用户点"检查更新"时下载签名安装包（只下载不上传） -->
+    <!-- 只连 Prelude 服务器（构建时由 endpoints.properties 指定）：用户确认后发送"使用反馈"；用户开启"官方新词"后下载签名词包；用户点"检查更新"时下载签名安装包（只下载不上传） -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 官方新词默认只在不计费网络下自动检查 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

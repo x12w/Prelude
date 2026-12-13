@@ -208,7 +208,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 
 ## 0.1.34
 - 候选栏右侧按钮对齐：收起键盘、关闭候选栏（×）、展开选词表三个图标和分隔线都以候选的中线（candMidY）对齐，图标尺寸统一（约 12dp 线宽图形 / 22dp 品牌图标）。原来收起键盘按钮按整栏居中，比 × 高约 10dp。
-- 使用反馈接上服务端：POST https://apps.example.com/prelude/feedback（Content-Type: application/json、X-Prelude-App: android、setFixedLengthStreamingMode，不 chunked），请求体字段只有 text/contact/version/device(可选)/time，device 截到 160 字。200 删除；429 至少 60 秒后重试、网络错误或 5xx 30 秒起，逐次加倍最长 1 小时（feedback_status: fails/next_at）；400/403/411/413/415/422 移到 files/feedback_rejected/ 不再重试。重试原样重发（time 不变，服务端去重）。提交后立即发送，打开设置页时按退避补发。新增 INTERNET 权限，只用于反馈。
+- 使用反馈接上服务端：POST https://<服务器>/prelude/feedback（Content-Type: application/json、X-Prelude-App: android、setFixedLengthStreamingMode，不 chunked），请求体字段只有 text/contact/version/device(可选)/time，device 截到 160 字。200 删除；429 至少 60 秒后重试、网络错误或 5xx 30 秒起，逐次加倍最长 1 小时（feedback_status: fails/next_at）；400/403/411/413/415/422 移到 files/feedback_rejected/ 不再重试。重试原样重发（time 不变，服务端去重）。提交后立即发送，打开设置页时按退避补发。新增 INTERNET 权限，只用于反馈。
 
 ## 0.1.35
 - 基础词库换成万象词库为主的多来源合并（词库线程 9bab172，报告 docs/lexicon-update-2026-12-13.md）：data/lexicon.tsv 25.5 万行（sha256 bd2365e2…）、prediction/rare.tsv 重建。合并后 guge→谷歌、xiaohongshu→小红书（原为骨骼、小红薯），laoshi/weixin/nihao 不变；JVM 堆约 +20MB。
@@ -228,7 +228,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 
 ## 0.1.38
 - 词库热更新（官方新词）：预测引擎页新增"官方新词"，开启时说明用途并征得同意（只下载、不上传，请求不带设备标识），之后在 App 内检查、下载、应用、回退，不用重装 App。
-  - 下载源：`https://apps.example.com/prelude/words/v1/{stable|beta}/manifest.json` 和 `{sha256}.tsv`。服务端约定：`GET .../manifest.json` 返回签名信封 `{keyId, payload, signature}`（payload 为清单原文 Base64，signature 为对原文的 SHA256withECDSA P-256 DER 签名再 Base64），原文字段 format=PreludeWords1、channel、serial（严格递增）、issued、expires（秒）、minApp、version、count、size、sha256、revoked[]、notes；清单 ≤32 KiB，支持 ETag；`GET .../{sha256}.tsv` 内容不变；404=暂无，429 至少等 60 秒。
+  - 下载源：`https://<服务器>/prelude/words/v1/{stable|beta}/manifest.json` 和 `{sha256}.tsv`。服务端约定：`GET .../manifest.json` 返回签名信封 `{keyId, payload, signature}`（payload 为清单原文 Base64，signature 为对原文的 SHA256withECDSA P-256 DER 签名再 Base64），原文字段 format=PreludeWords1、channel、serial（严格递增）、issued、expires（秒）、minApp、version、count、size、sha256、revoked[]、notes；清单 ≤32 KiB，支持 ETag；`GET .../{sha256}.tsv` 内容不变；404=暂无，429 至少等 60 秒。
   - 校验：用内置正式公钥（keyId 3cc3a5dcac74f729，SHA256withECDSA P-256）验签，通过后再解析；检查频道、过期时间、最低版本、清单序号不回退、同频道版本不回退、撤回列表；词包核对长度、SHA-256，再用 WordPack.parse 校验，条数和版本须与清单一致。不跟随重定向，清单用 ETag。
   - 默认每 7 天、只在不计费网络下自动检查，可改为允许移动数据；"自动应用"默认开，关掉后先下载、由用户确认；"测试频道"对应 beta。可回退上一版，回退的版本在出更高版本前不再自动应用。失败按 15 分钟/1/6/24 小时退避，429 至少等 60 秒。
   - 和"我的词库"分开保存、分开回退；查询时合成一份索引，同一个词以我的词库为准。官方词条先验分减 2.5，避免抢常用词首选（chigu 仍是"吃谷"在前、"持股"第二）。
@@ -255,7 +255,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 - 预测引擎页：官方新词移到最上面；条目说明改成标题后的 ⓘ 按钮，点开看说明；去掉页脚说明。首次引导介绍词库在线更新、习惯自适应，最后一步可直接开启官方新词。
 - 输入记录锁界面重做：圆形徽章，密码直接在页面里输入（不再弹窗），错误提示在页面里显示，指纹/人脸按钮和忘记密码放在同一张卡片里。
 - App 更新（AppUpdate.java）：设置 > 关于 > 检查更新，可选"接收测试版"。
-  - 清单：`https://apps.example.com/prelude/app/v1/{stable|beta}/manifest.json`，和词包用同一把密钥、同一种信封，format=PreludeApp1。
+  - 清单：`https://<服务器>/prelude/app/v1/{stable|beta}/manifest.json`，和词包用同一把密钥、同一种信封，format=PreludeApp1。
   - 校验：频道、包名、过期、minSdk、序号不回退、撤回列表、版本号更高、证书与当前安装一致；下载后核对大小、SHA-256、包内包名、versionCode 和证书。之后用 PackageInstaller 交给系统，安装前需要用户确认。
   - 支持断点续传，新增 REQUEST_INSTALL_PACKAGES 权限。
 - 签名：0.1.40 起改用发布者电脑上生成的正式密钥（android/sign-release.sh，密钥在项目根 release-signing/，不进仓库）。旧测试签名的安装需要先卸载一次。`UNSIGNED=1 ./build.sh` 只出未签名对齐包。

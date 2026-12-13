@@ -28,7 +28,7 @@ import java.util.Map;
  * 只下载，不上传；请求不带设备标识。
  */
 final class AppUpdate {
-    static final String HOST = "https://apps.example.com/prelude/app/v1/";
+    static final String HOST = Endpoints.BASE + "/prelude/app/v1/";
     static final String BETA = "app_beta";
     static final long MAX_APK = 64L * 1024 * 1024;
     private static final String ACTION = "com.shurufa.ime.UPDATE_STATUS";
