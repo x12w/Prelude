@@ -889,14 +889,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
         String nnStatus = ShurufaIME.neuralStatus();
         if (nnStatus != null) row(p, R.drawable.ic_about, "模型状态", nnStatus, null);
         switchRow(p, R.drawable.ic_correct, "自动纠错", "按错或漏打时推荐相近的词", "correction", true);
-        switchRow(p, R.drawable.ic_spark, "表情候选", "如输入\u201c哈哈\u201d时候选里出现 😂", "emoji_cand", true);
+        switchRow(p, R.drawable.ic_spark, "表情候选", "根据输入内容，在候选栏中提供语义匹配的表情符号", "emoji_cand", true);
         page.addView(p);
 
         page.addView(header("按键反馈"));
         LinearLayout f = card();
         final String[] vibs = {"关闭", "轻", "中", "强"};
         valueRow(f, R.drawable.ic_vibrate, "振动强度", null, vibs, null, "vib", 2);
-        valueRow(f, R.drawable.ic_vibrate, "振动方式", "没有振动时换一种试试", new String[]{"自动", "系统触感", "马达直驱"}, null, "vib_mode", 0);
+        valueRow(f, R.drawable.ic_vibrate, "振动方式", "自动：优先驱动振动马达，不可用时使用系统触感反馈", new String[]{"自动", "系统触感", "马达直驱"}, null, "vib_mode", 0);
         row(f, R.drawable.ic_vibrate, "测试振动", null, new View.OnClickListener() {
             public void onClick(View v) { vibTest(); }
         });
@@ -1410,6 +1410,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         + "\n强度可调：" + (h.hasAmplitude() ? "是" : "否（用系统预设效果）")
                         + "\n系统版本：Android " + android.os.Build.VERSION.RELEASE + "（API " + android.os.Build.VERSION.SDK_INT + "）"
                         + "\n机型：" + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
+                        + "\n系统开关：" + Haptics.systemSwitches(SettingsActivity.this)
+                        + "\n振动方式：" + new String[]{"自动", "系统触感", "马达直驱"}[Math.max(0, Math.min(2, prefs.getInt("vib_mode", 0)))]
+                        + "，强度 " + prefs.getInt("vib", 2)
+                        + "\n键盘最近一次：" + (Haptics.lastTap != null ? Haptics.lastTap : "还没有记录（先在键盘上按几个键）")
                         + (err != null ? "\n最近错误：" + err : ""));
             }
         };

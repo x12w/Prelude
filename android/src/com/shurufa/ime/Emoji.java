@@ -31,6 +31,7 @@ final class Emoji {
     }
     static {
         put("😂", "哈哈 哈哈哈 笑死 笑哭 哈哈哈哈 太好笑 笑死我了");
+        put("🆗", "可以 没问题 行");
         put("😄", "开心 高兴 快乐 嘻嘻 愉快");
         put("😊", "微笑 害羞 嘿嘿");
         put("🥰", "喜欢 好喜欢");
@@ -280,16 +281,18 @@ final class Emoji {
         } catch (Exception ignored) { }
     }
 
-    /** 词对应的表情（自编表优先，没有再查 CLDR），没有返回空表 */
+    /** 词对应的表情：自编常用表在前，CLDR（每个表情的标准名称和关键词）接在后面，去重；没有返回空表 */
     static java.util.List<String> forWord(String w) {
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
         if (w == null || w.isEmpty()) return out;
         java.util.ArrayList<String> mine = WORD.get(w);
         if (mine != null) out.addAll(mine);
-        else {
-            String[] c;
-            synchronized (CLDR) { c = CLDR.get(w); }
-            if (c != null) java.util.Collections.addAll(out, c);
+        String[] c;
+        synchronized (CLDR) { c = CLDR.get(w); }
+        if (c != null) for (String e : c) {
+            boolean dup = false;
+            for (String o : out) if (o.replace("\uFE0F", "").equals(e.replace("\uFE0F", ""))) { dup = true; break; }
+            if (!dup) out.add(e);
         }
         return out;
     }

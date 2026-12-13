@@ -556,7 +556,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // 候选里的 emoji：首选是能对应表情的词（如"哈哈"→😂）时，插在第 3 位；联想时按刚上屏的词给出
     private List<String> emojiCands = new ArrayList<>();
     private int emojiAt = -1;
-    private static final int EMOJI_MAX = 2;
+    private static final int EMOJI_MAX = 3;
 
     /** 词对应、且系统字体能显示的表情，最多 2 个 */
     private List<String> emojiFor(String... words) {
@@ -569,6 +569,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
         }
         return out;
+    }
+
+    /** 词的最长、有表情的结尾（至少 2 个字，不含整词本身；单字结尾太容易误触发） */
+    private List<String> emojiForSuffix(String w) {
+        for (int n = Math.min(6, w.length() - 1); n >= 2; n--) {
+            List<String> r = emojiFor(w.substring(w.length() - n));
+            if (!r.isEmpty()) return r;
+        }
+        return new ArrayList<>();
     }
 
     /** 光标前的文字里最长的、有表情的结尾（手写逐字上屏后用，如"哈哈"） */
@@ -1529,6 +1538,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     if (input.substring(Math.min(c.consumed, input.length())).replace("'", "").isEmpty()) words.add(c.text);
                 }
                 emo = emojiFor(words.toArray(new String[0]));
+                // 整词没有对应表情时，看首选的结尾（如"好开心"→"开心"、"一只猫"→"猫"）
+                if (emo.isEmpty() && !words.isEmpty()) emo = emojiForSuffix(words.get(0));
             }
         }
         List<String> shown0 = withEmoji(labels, emo, at);
