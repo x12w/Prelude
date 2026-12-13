@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build separately with the same local preview key. Does not connect to any device.
+set -euo pipefail
+if (( $# != 2 )); then echo "Usage: $0 ONNXRUNTIME_1.20.0_JAR OUTPUT.apk" >&2; exit 2; fi
+: "${ANDROID_HOME:?Set ANDROID_HOME}" "${PREVIEW_KEYSTORE:?Set the same preview keystore as build-preview.sh}"
+export PREVIEW_PASSWORD=${PREVIEW_PASSWORD:-android}
+jar=$(realpath "$1")
+out=$(realpath -m "$2")
+key=$(realpath "$PREVIEW_KEYSTORE")
+printf '%s  %s\n' c46608681692b3693914defb42fa3119ad7cb6146870581ece247e0ed5793fe8 "$jar" | sha256sum --quiet -c -
+bt="$ANDROID_HOME/build-tools/35.0.0"
+sdk="$ANDROID_HOME/platforms/android-35/android.jar"
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$tmp"/{bin,apk} "$(dirname "$out")"
+# The desktop jar is for type checking. Only the instrumentation class is packaged.
+javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$sdk" -cp "$jar" \
+  -sourcepath ../src -d "$tmp/bin" DeviceBenchmark.java
+"$bt/aapt" package -f -M AndroidManifest.xml -I "$sdk" -F "$tmp/test.apk"
+java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$sdk" \
+  --output "$tmp/apk" "$tmp/bin/com/shurufa/ime/DeviceBenchmark.class"
+(cd "$tmp/apk" && zip -q ../test.apk classes.dex)
+"$bt/zipalign" -f 4 "$tmp/test.apk" "$tmp/aligned.apk"
+java -jar "$bt/lib/apksigner.jar" sign --ks "$key" --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \
+  --v4-signing-enabled false --out "$out" "$tmp/aligned.apk"
+java -jar "$bt/lib/apksigner.jar" verify "$out"

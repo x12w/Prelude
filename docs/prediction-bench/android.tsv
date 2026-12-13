@@ -1,0 +1,7 @@
+stage	history-count	selected	daysTrained	subscribed	grants	daysChecked	version	words
+import-only	16	0	-	false	0	-	20261213	140
+approve-one	16	1	0	false	0	-	20261213	140
+track-and-age-timestamps	16	1	8	true	1	8	20261213	140
+after-periodic-job	16	1	0	true	1	0	20261214	144
+revoke-one	16	0	-	true	1	0	20261214	144
+stop-tracking	16	0	-	false	0	-	20261214	144

@@ -1,8 +1,13 @@
 # 安卓测试版
 
-临时方案：引擎是 `engine/`（Rust）的 Java 移植（算法一致，JVM 上复测 600 句结果与 Rust 版完全相同），
-神经重排用 ONNX Runtime Android 1.22.0（原生库满足 16 KB 页面对齐；Java 层用同版本源码编成 Java 8 字节码，便于 dx 处理）。
-正式版将用 NDK 编译 Rust 引擎并通过 JNI 调用，届时删除 Java 移植。
+当前键盘使用 Java 预测引擎，神经重排使用 ONNX Runtime Android 1.22.0。Java 和 Rust 原型共享内置词库与上下文表，九键、文件选择、定时重算和跟踪更新由 Android 端实现。
+
+## 0.1.21 候选预测预览
+
+- 在 **设置 → 候选与词库** 管理补全、句首建议、下一个词、逐条授权的中文学习和独立的词库更新周期。首次授权与后续撤销均经过加锁的记录页。
+- [用法与数据边界](../docs/prediction-updates.md) · [开发集和测试集对照](../docs/prediction-evaluation.md) · [从原始数据重建预览包](../docs/prediction-reproduce.md)
+- 独立包 `com.shurufa.ime.prediction` 使用 `build-preview.sh`、SDK 35 和单独签名。常规 JVM 回归入口为 `jvmtest/audit/run.sh`，完整评测为 `jvmtest/benchmarks.sh`。可选设备计时包单独构建，不进入输入法 APK。
+- 以下保留主应用测试签名构建方法和历版记录。旧版数据与本次样本不同。
 
 构建（不需要 Gradle/NDK）：
 ```bash

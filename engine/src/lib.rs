@@ -4,6 +4,8 @@
 //! - `pinyin`  输入码切分（全拼；九键/双拼/五笔可替换此层）
 //! - `lexicon` 词典与简拼索引
 //! - `lm`      系统 n-gram
+//! - `prediction` 内置词表、句首与后缀预测
+//! - `review`  逐条授权、撤销和个人预测权重
 //! - `user`    本地用户模型（衰减计数、场景、造词、历史）
 //! - `neural`  小型 Transformer 重排接口与 tract 实现
 //! - `cloud`   联网预测预留接口
@@ -17,6 +19,8 @@ pub mod lexicon;
 pub mod lm;
 pub mod neural;
 pub mod pinyin;
+mod prediction;
+pub mod review;
 pub mod user;
 
 pub use engine::{Candidate, Config, Engine, SelectResult, Source};

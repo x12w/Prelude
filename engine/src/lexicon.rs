@@ -73,9 +73,8 @@ impl Lexicon {
                 user,
             });
             self.index.insert(key, id);
-            if user {
-                self.word_freq.entry(word.to_string()).or_insert(freq);
-            } else {
+            // 用户词不可改变系统末词匹配，停用或撤销后连上下文查找也不能受其影响。
+            if !user {
                 self.bump_word(word, freq);
             }
         }
@@ -127,7 +126,10 @@ mod tests {
         let mut l = Lexicon::default();
         l.add("蓝", vec!["lan".into()], 1, false);
         l.add("蓝", vec!["lan".into()], 1, false);
-        assert_eq!((l.entries[0].freq, l.word_freq["蓝"], l.total_freq), (2, 2, 2));
+        assert_eq!(
+            (l.entries[0].freq, l.word_freq["蓝"], l.total_freq),
+            (2, 2, 2)
+        );
         l.add("蓝", vec!["la".into()], 1, false); // 异音
         assert_eq!((l.word_freq["蓝"], l.total_freq), (2, 2));
         for e in &l.entries {
@@ -141,7 +143,12 @@ mod tests {
         l.add("你好", vec!["ni".into(), "hao".into()], 10, false);
         l.add("你好", vec!["ni".into(), "hao".into()], 1, true); // 系统已有：不改动
         assert_eq!((l.entries[0].freq, l.total_freq), (10, 10));
-        l.add("小猫星球", vec!["xiao".into(), "mao".into(), "xing".into(), "qiu".into()], 1, true);
+        l.add(
+            "小猫星球",
+            vec!["xiao".into(), "mao".into(), "xing".into(), "qiu".into()],
+            1,
+            true,
+        );
         assert_eq!(l.total_freq, 10);
         assert!(l.entries[1].user);
     }

@@ -41,7 +41,7 @@ impl NgramLm {
                 .push((b.into(), c));
         }
         for v in lm.followers.values_mut() {
-            v.sort_by(|x, y| y.1.cmp(&x.1));
+            v.sort_by_key(|entry| std::cmp::Reverse(entry.1));
             v.truncate(64);
         }
         Ok(lm)

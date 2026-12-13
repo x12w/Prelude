@@ -17,20 +17,13 @@ BT=$SDK/build-tools/29.0.3
 JAR=$SDK/platforms/android-23/android.jar
 
 # 固定输入：版本和散列不对就停（换版本时同时改这里）
-AAR_SHA=04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2
-SRC_SHA=e1159010e3082fcb776de4c2c006dc4c6ebdbf19b09a03993fa01c568c3d43a6
-check_sha() { echo "$2  $1" | sha256sum -c --quiet - || { echo "错误：$1 的 SHA-256 与预期不符" >&2; exit 1; }; }
-check_sha "$AAR" "$AAR_SHA"
-check_sha "$SRCJAR" "$SRC_SHA"
+source ./stage-assets.sh
+check_prelude_runtime "$AAR" "$SRCJAR"
 [ -f debug.jks ] || { echo "错误：缺少 android/debug.jks（测试签名）。不会自动生成新密钥，否则新包无法覆盖安装旧包。" >&2; exit 1; }
 
 # 每次从干净目录开始：assets 只放下面列出的文件（白名单），不会混进旧文件或用户数据
 rm -rf build assets && mkdir -p build/{gen,obj,ort,ortjava,apk/lib/arm64-v8a} assets
-for f in lexicon.tsv bigram.tsv lm/model.onnx lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
-  cp "$DATA/$f" assets/
-done
-cp emoji/emoji.tsv assets/   # 表情触发词表（CLDR，随仓库）
-cp models/hwcnn.onnx models/hwcnn_chars.txt assets/   # 手写 CNN（随仓库，见 /mnt/project-files/handwriting 的训练与评测）
+stage_prelude_assets "$DATA" assets
 
 unzip -oq "$AAR" -d build/ort
 cp build/ort/jni/arm64-v8a/*.so build/apk/lib/arm64-v8a/
@@ -64,8 +57,8 @@ $BT/zipalign -c -p 4 build/shurufa-test.apk
 {
   echo "commit: $(git rev-parse HEAD 2>/dev/null || echo unknown)$(git diff --quiet 2>/dev/null || echo ' (有未提交改动)')"
   echo "apk: $(sha256sum build/shurufa-test.apk | cut -d' ' -f1)"
-  echo "ort aar: $AAR_SHA"
-  echo "ort sources: $SRC_SHA"
+  echo "ort aar: $(sha256sum "$AAR" | cut -d" " -f1)"
+  echo "ort sources: $(sha256sum "$SRCJAR" | cut -d" " -f1)"
   for f in assets/*; do echo "asset $(basename "$f"): $(sha256sum "$f" | cut -d' ' -f1)"; done
   $BT/apksigner verify --print-certs build/shurufa-test.apk | grep -i 'SHA-256'
 } > build/build-info.txt

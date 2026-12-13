@@ -1,0 +1,217 @@
+package com.shurufa.ime;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+
+/** A bounded, replacement-only vocabulary overlay. No executable rules or file paths. */
+final class WordPack {
+    static final int MAX_BYTES = 512 * 1024;
+    static final int MAX_TERMS = 5000;
+    // Much larger than the candidate strip. Even a pack of thousands of homophones
+    // cannot multiply all states of the decoder. The canonical term list is retained.
+    static final int MATCH_LIMIT = 96;
+    static final int MAX_CODE = 8 * (6 + 1); // syllable plus optional boundary
+    private static final java.util.regex.Pattern WORD = java.util.regex.Pattern.compile("[一-鿿]{2,8}");
+    private static final java.util.regex.Pattern NUMBER = java.util.regex.Pattern.compile("[1-9][0-9]{0,9}");
+    static final WordPack EMPTY = new WordPack(0, "", Collections.<Term>emptyList());
+
+    static final class Term {
+        final String word, reading, full, initials;
+        final String[] syllables;
+        final int weight;
+        Term(String word, String reading, int weight) {
+            this.word = word;
+            this.reading = reading;
+            this.weight = weight;
+            full = reading.replace(" ", "");
+            StringBuilder abbr = new StringBuilder();
+            syllables = reading.split(" ");
+            for (String s : syllables) abbr.append(s.charAt(0));
+            initials = abbr.toString();
+        }
+
+        // Explicit boundaries can only separate whole syllables. In T9 a locked
+        // syllable is literal text, the remaining syllables are digits.
+        int matchFull(String code, int start, boolean t9) {
+            int at = start;
+            for (String syl : syllables) {
+                if (at >= code.length()) return -1;
+                String key = t9 && Character.isDigit(code.charAt(at)) ? Engine.toT9(syl) : syl;
+                if (!code.startsWith(key, at)) return -1;
+                at += key.length();
+                if (at < code.length() && code.charAt(at) == '\'') at++;
+            }
+            return at;
+        }
+    }
+
+    final int version;
+    final String digest;
+    final List<Term> terms;
+    private final Map<String, Term> words = new HashMap<>();
+    private final Map<String, List<Term>> leading = new HashMap<>();
+    private final Map<String, List<Term>> index = new HashMap<>();
+    private final Map<String, List<Term>> prefixes = new HashMap<>();
+    private final Map<String, List<Term>> continuations = new HashMap<>();
+
+    WordPack(int version, String digest, List<Term> terms) {
+        this.version = version;
+        this.digest = digest;
+        this.terms = Collections.unmodifiableList(new ArrayList<>(terms));
+        List<Term> ordered = new ArrayList<>(terms);
+        Collections.sort(ordered, new java.util.Comparator<Term>() {
+            public int compare(Term a, Term b) {
+                int cmp = Integer.compare(b.weight, a.weight);
+                return cmp != 0 ? cmp : a.word.compareTo(b.word);
+            }
+        });
+        // Reserve full spelling matches before adding shorter codes. Never truncate a
+        // broad leading bucket here, since a long unique spelling can share its head.
+        for (Term t : ordered) {
+            if (!words.containsKey(t.word)) words.put(t.word, t);
+            indexCode(index, t.full, t);
+            String head = t.full.substring(0, 2);
+            add(leading, head, t, MAX_TERMS);
+            add(leading, Engine.toT9(head), t, MAX_TERMS);
+        }
+        for (Term t : ordered) {
+            if (!t.initials.equals(t.full)) indexCode(index, t.initials, t);
+            String[] sy = t.syllables;
+            String prefix = "";
+            for (int i = 1; i < sy.length; i++) {
+                prefix += sy[i-1];
+                if (prefix.length() >= 2) {
+                    indexCode(prefixes, prefix, t);
+                    String mixed = prefix + t.initials.substring(i);
+                    if (!mixed.equals(t.initials) && !mixed.equals(t.full))
+                        indexCode(index, mixed, t);
+                }
+                add(continuations, t.word.substring(0, i), t, MATCH_LIMIT);
+            }
+        }
+    }
+
+    private static void indexCode(Map<String, List<Term>> target, String key, Term t) {
+        add(target, key, t, MATCH_LIMIT);
+        add(target, Engine.toT9(key), t, MATCH_LIMIT);
+    }
+
+    private static void add(Map<String, List<Term>> table, String key, Term t, int limit) {
+        List<Term> list = table.get(key);
+        if (list == null) { list = new ArrayList<>(1); table.put(key, list); }
+        if (list.size() < limit) list.add(t);
+    }
+
+    Term byWord(String word) { return words.get(word); }
+    List<Term> starting(String firstTwo) { return get(leading, firstTwo); }
+    List<Term> matches(String code) { return get(index, code); }
+    List<Term> completions(String code) { return get(prefixes, code); }
+    List<Term> after(String key) { return get(continuations, key); }
+
+    private static List<Term> get(Map<String, List<Term>> table, String key) {
+        List<Term> result = table.get(key);
+        return result != null ? result : Collections.<Term>emptyList();
+    }
+
+    boolean replaces(WordPack active) throws IOException {
+        if (version < active.version) throw new IOException("词库版本过旧，已保留当前版本");
+        if (version == active.version && !digest.equals(active.digest))
+            throw new IOException("同一版本内容不同，已保留当前词库");
+        return version > active.version;
+    }
+
+    static byte[] readBytes(InputStream in) throws IOException {
+        if (in == null) throw new IOException("无法打开词库");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            if (n == 0 || out.size() + n > MAX_BYTES) throw new IOException("词库过大或读取中断");
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
+    static String sha256(byte[] bytes) {
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(bytes);
+            StringBuilder s = new StringBuilder();
+            for (byte b : hash) s.append(Integer.toHexString((b & 255) | 256).substring(1));
+            return s.toString();
+        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    private static int number(String text, int max) throws IOException {
+        try {
+            if (!NUMBER.matcher(text).matches()) throw new NumberFormatException();
+            int n = Integer.parseInt(text);
+            if (n <= max) return n;
+        } catch (NumberFormatException ignored) { }
+        throw new IOException("词库版本、条数或权重无效");
+    }
+
+    static WordPack parse(byte[] bytes) throws IOException {
+        if (bytes.length > MAX_BYTES) throw new IOException("词库超过 512 KB");
+        String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
+        int end = text.indexOf('\n');
+        if (end <= 0 || end > 120 || !text.endsWith("\n")) throw new IOException("词库格式不完整");
+        String[] head = text.substring(0, end).split("\t", -1);
+        if (head.length != 4 || !head[0].equals("PreludeWords1")) throw new IOException("需要 Prelude 词库文件");
+        int version = number(head[1], Integer.MAX_VALUE), count = number(head[2], MAX_TERMS);
+        String body = text.substring(end + 1);
+        if (!sha256(body.getBytes(StandardCharsets.UTF_8)).equals(head[3])) throw new IOException("词库校验失败");
+        List<Term> terms = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        int start = 0;
+        while (start < body.length()) {
+            int next = body.indexOf('\n', start);
+            if (terms.size() >= count || next - start > 80) throw new IOException("词库行数或长度错误");
+            String[] row = body.substring(start, next).split("\t", -1);
+            if (row.length != 3 || !WORD.matcher(row[0]).matches() || !validReading(row[0], row[1])
+                    || !seen.add(row[0])) throw new IOException("词条重复或拼音格式错误");
+            terms.add(new Term(row[0], row[1], number(row[2], 100)));
+            start = next + 1;
+        }
+        if (terms.size() != count) throw new IOException("词库条数不符");
+        return new WordPack(version, head[3], terms);
+    }
+
+    static boolean validReading(String text, String reading) {
+        if (reading == null || reading.length() > 6 * text.length() + text.length() - 1) return false;
+        String[] syllables = reading.split(" ", -1);
+        if (text.length() != syllables.length) return false;
+        for (String syl : syllables) if (!SYLLABLES.contains(syl)) return false;
+        return true;
+    }
+
+    private static final HashSet<String> SYLLABLES = new HashSet<>(java.util.Arrays.asList((
+            "a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu ca cai can cang "
+            + "cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan "
+            + "chuang chui chun chuo ci cong cou cu cuan cui cun cuo da dai dan dang dao de dei deng di dia "
+            + "dian diao die ding diu dong dou du duan dui dun duo e ei en er fa fan fang fei fen feng fo fou "
+            + "fu ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo ha hai han "
+            + "hang hao he hei hen heng hm hng hong hou hu hua huai huan huang hui hun huo ji jia jian jiang "
+            + "jiao jie jin jing jiong jiu ju juan jue jun ka kai kan kang kao ke kei ken keng kong kou ku kua "
+            + "kuai kuan kuang kui kun kuo la lai lan lang lao le lei len leng li lia lian liang liao lie lin "
+            + "ling liu lo long lou lu luan lun luo lv lve m ma mai man mang mao me mei men meng mi mian miao "
+            + "mie min ming miu mo mou mu n na nai nan nang nao ne nei nen neng ng ni nian niang niao nie nin "
+            + "ning niu nong nou nu nuan nuo nv nve o ou pa pai pan pang pao pei pen peng pi pian piao pie pin "
+            + "ping po pou pu qi qia qian qiang qiao qie qin qing qiong qiu qu quan que qun ran rang rao re "
+            + "ren reng ri rong rou ru rua ruan rui run ruo sa sai san sang sao se sen seng sha shai shan "
+            + "shang shao she shei shen sheng shi shou shu shua shuai shuan shuang shui shun shuo si song sou "
+            + "su suan sui sun suo ta tai tan tang tao te tei teng ti tian tiao tie ting tong tou tu tuan tui "
+            + "tun tuo wa wai wan wang wei wen weng wo wu xi xia xian xiang xiao xie xin xing xiong xiu xu "
+            + "xuan xue xun ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun za zai zan zang zao ze "
+            + "zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan "
+            + "zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo").split(" ")));
+}

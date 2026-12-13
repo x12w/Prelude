@@ -1,11 +1,11 @@
 //! 离线评测：cargo run --release --bin eval -- ../data [每组句数]
 //!
-//! 测试集 data/test.tsv（来源\t上文\t目标\t拼音），与训练语料按整条评论隔离。
+//! 测试集 data/test.tsv（来源\t上文\t目标\t拼音）按评论划分，短句可能重复。
 //! 指标：整句首选命中率（top1）、前三命中率（top3）、单次查询延迟。
 //! 三组对比：A 纯 n-gram；B n-gram + 小型 Transformer；C 在 B 基础上用同领域前一半句子
 //! 模拟用户输入（逐段选词、触发造词/词频学习），在后一半上评测。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use shurufa_engine::{Candidate, Engine};
@@ -17,7 +17,7 @@ struct Item {
     py: String,
 }
 
-fn load(dir: &PathBuf) -> Vec<Item> {
+fn load(dir: &Path) -> Vec<Item> {
     std::fs::read_to_string(dir.join("test.tsv"))
         .unwrap()
         .lines()
@@ -71,7 +71,7 @@ fn evaluate(eng: &mut Engine, items: &[&Item], st: &mut Stats) {
         st.n += 1;
         st.top1 += c.first().map_or(0, |c| full(c) as usize);
         st.top3 += c.iter().take(3).any(full) as usize;
-        if std::env::var("SHOW").is_ok() && !c.first().map_or(false, full) && st.n < 60 {
+        if std::env::var("SHOW").is_ok() && !c.first().is_some_and(full) && st.n < 60 {
             let top: Vec<String> = c
                 .iter()
                 .take(3)
@@ -131,8 +131,10 @@ fn main() {
         .map(|t| t.lines().map(str::to_string).collect())
         .unwrap_or_default();
     if !corpus.is_empty() {
-        let (seen, unseen): (Vec<&Item>, Vec<&Item>) =
-            general.iter().copied().partition(|i| corpus.contains(&i.target));
+        let (seen, unseen): (Vec<&Item>, Vec<&Item>) = general
+            .iter()
+            .copied()
+            .partition(|i| corpus.contains(&i.target));
         for (name, group) in [("语料里见过", &seen), ("语料里没见过", &unseen)] {
             for alpha in [0.0, 0.3] {
                 if alpha > 0.0 && !eng.has_neural() {
@@ -157,6 +159,8 @@ fn main() {
         eng.config.alpha = 0.3;
     }
 
+    // 旧版即学即用基准单独显式启用，不把评测输入当成用户授权。
+    eng.config.instant_learning = true;
     // 用户自适应：取酒店评论领域，前一半模拟输入，后一半评测
     let hotel: Vec<&Item> = items
         .iter()

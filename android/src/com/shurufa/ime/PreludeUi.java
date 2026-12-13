@@ -153,6 +153,12 @@ public final class PreludeUi {
         Btn(String t, int s, Runnable a) { text = t; style = s; action = a; }
     }
 
+    private final java.util.ArrayList<Dialog> sensitive = new java.util.ArrayList<>();
+    void dismissSensitive() {
+        for (Dialog d : new java.util.ArrayList<>(sensitive)) d.dismiss();
+        sensitive.clear();
+    }
+
     /** 内容可滚动，底部操作在横屏或键盘弹出时仍可触达。 */
     Dialog dialog(String title, String message, View body, Btn... buttons) {
         final Dialog d = new Dialog(ctx);
@@ -201,6 +207,14 @@ public final class PreludeUi {
         d.setCanceledOnTouchOutside(true);
         Window w = d.getWindow();
         if (w != null) {
+            if (ctx instanceof android.app.Activity && (((android.app.Activity) ctx).getWindow().getAttributes().flags
+                    & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+                w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                sensitive.add(d);
+                d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                    public void onDismiss(android.content.DialogInterface dialog) { sensitive.remove(d); }
+                });
+            }
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.setLayout(Math.min(ctx.getResources().getDisplayMetrics().widthPixels, px(560)), ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);

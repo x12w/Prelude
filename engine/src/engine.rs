@@ -17,7 +17,10 @@ use crate::lexicon::Lexicon;
 use crate::lm::NgramLm;
 use crate::neural::ContextScorer;
 use crate::pinyin::{normalize, Seg, Syllabifier};
+use crate::prediction::{at_start, Hints, Prediction};
+use crate::review::Record;
 use crate::user::{now_secs, UserModel};
+use std::sync::Arc;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -46,6 +49,12 @@ pub struct Config {
     pub max_candidates: usize,
     /// 隐私模式：不学习、不记历史、不联网
     pub privacy: bool,
+    /// 保留旧版的立即调频选项。默认只使用已确认的历史。
+    pub instant_learning: bool,
+    pub record_history: bool,
+    pub offer_starters: bool,
+    pub offer_next: bool,
+    pub offer_completions: bool,
     pub cloud_enabled: bool,
     /// 纠错：输错一个键时仍给出候选
     pub correction: bool,
@@ -70,6 +79,11 @@ impl Default for Config {
             nn_context_chars: 10,
             max_candidates: 30,
             privacy: false,
+            instant_learning: false,
+            record_history: true,
+            offer_starters: true,
+            offer_next: true,
+            offer_completions: true,
             cloud_enabled: false,
             correction: true,
             edit_penalty: 3.5,
@@ -82,6 +96,7 @@ pub enum Source {
     Sentence,
     Word,
     Predict,
+    Completion,
     Cloud,
 }
 
@@ -96,6 +111,7 @@ pub struct Candidate {
     pub corrected: bool,
     /// 神经重排时实际打分的文本（首词候选用其最佳整句）
     eval_text: String,
+    revision: u64,
     entries: Vec<u32>,
     lm_part: f64,
 }
@@ -120,12 +136,14 @@ pub struct Engine {
     syl: Syllabifier,
     pub lex: Lexicon,
     lm: NgramLm,
+    prediction: Prediction,
     pub user: UserModel,
     neural: Option<Box<dyn ContextScorer>>,
     cloud: Box<dyn CloudPredictor>,
     context: String,
     last_word: Option<String>,
     scene: String,
+    revision: u64,
     pending: Vec<u32>,
     pending_selections: usize,
     syl_prefix_freq: HashMap<String, f64>,
@@ -134,7 +152,8 @@ pub struct Engine {
 impl Engine {
     /// data_dir 需包含 lexicon.tsv、bigram.tsv；若有 lm/model.onnx 则启用神经重排
     pub fn open(data_dir: &Path) -> std::io::Result<Self> {
-        let lex = Lexicon::load(&data_dir.join("lexicon.tsv"))?;
+        let mut lex = Lexicon::load(&data_dir.join("lexicon.tsv"))?;
+        let prediction = Prediction::install(&mut lex);
         let lm = NgramLm::load(&data_dir.join("bigram.tsv"))?;
         let syl = Syllabifier::new(lex.syllables());
         #[allow(unused_mut)]
@@ -143,12 +162,14 @@ impl Engine {
             syl,
             lex,
             lm,
+            prediction,
             user: UserModel::default(),
             neural: None,
             cloud: Box::new(NoCloud),
             context: String::new(),
             last_word: None,
             scene: String::new(),
+            revision: 0,
             pending: Vec::new(),
             pending_selections: 0,
             syl_prefix_freq: HashMap::new(),
@@ -193,11 +214,22 @@ impl Engine {
 
     /// 场景标签，如 App 包名或 "chat" / "email" / "code"
     pub fn set_scene(&mut self, scene: &str) {
-        self.scene = scene.to_string();
+        if self.scene != scene {
+            self.scene = scene.replace(['\t', '\n', '\r'], " ");
+            self.set_context("");
+        }
+    }
+
+    pub fn set_privacy(&mut self, on: bool) {
+        if self.config.privacy != on {
+            self.config.privacy = on;
+            self.set_context("");
+        }
     }
 
     /// 前端提供光标前文本（前缀文本）。用最长词典词匹配末尾，得到 bigram 的前词。
     pub fn set_context(&mut self, text: &str) {
+        self.revision = self.revision.wrapping_add(1);
         let chars: Vec<char> = text.chars().collect();
         self.context = chars[chars.len().saturating_sub(64)..].iter().collect();
         self.last_word = None;
@@ -235,7 +267,7 @@ impl Engine {
     /// P_mix = (1−Σλ)·P_sys + λu·P_user(w) + λb·P_user(w|prev) + λs·P_scene(w)，λ 随证据量增长。
     /// 单独记账，这样神经插值只替换系统部分，用户适应始终保留。
     fn user_gain(&self, prev: Option<&str>, w: &str, lm: f64, now: u64) -> f64 {
-        if self.config.privacy {
+        if self.config.privacy || !self.config.instant_learning {
             return 0.0;
         }
         let h = self.config.user_evidence_half;
@@ -262,7 +294,13 @@ impl Engine {
 
     /// 用户造词：隐私模式下不可见；用户模型里已没有这个词（忘词/清空）时也不可见
     fn hidden(&self, ent: &crate::lexicon::Entry) -> bool {
-        ent.user && (self.config.privacy || !self.user.phrases.contains_key(&ent.word))
+        ent.user
+            && (self.config.privacy
+                || !(self.config.instant_learning
+                    && self.user.phrases.get(&ent.word) == Some(&ent.syllables)
+                    || self.user.history.approved().iter().any(|row| {
+                        row.phrase() && row.text() == ent.word && row.syllables() == ent.syllables
+                    })))
     }
 
     fn word_score(&self, prev: Option<&str>, e: &Edge, now: u64) -> (f64, f64) {
@@ -276,6 +314,9 @@ impl Engine {
             s -= self.config.tail_penalty;
         }
         s += self.user_gain(prev, w, lm, now);
+        if let Some(prev) = prev {
+            s += 1.6 * self.prediction.transition(prev, w, lm);
+        }
         (s, lm)
     }
 
@@ -284,11 +325,11 @@ impl Engine {
         let n = input.len();
         let mut out = vec![Vec::new(); n + 1];
         let mut segs: Vec<(usize, &Seg)> = Vec::new();
-        for start in 0..n {
+        for (start, edges) in out.iter_mut().take(n).enumerate() {
             if input.as_bytes()[start] == b'\'' {
                 continue;
             }
-            self.dfs(&lat, start, n, &mut segs, &mut out[start]);
+            self.dfs(&lat, start, n, &mut segs, edges);
         }
         out
     }
@@ -339,15 +380,24 @@ impl Engine {
 
     /// 主查询：原输入 + 纠错变体，合并后神经重排
     pub fn query(&self, raw: &str) -> Vec<Candidate> {
+        if raw.is_empty() {
+            return self.predict_next(self.config.max_candidates.min(12));
+        }
         let input = normalize(raw);
         let mut cands = self.query_core(&input);
         if input.is_empty() {
             return cands;
         }
         if self.config.correction {
-            let mut best: HashMap<String, Candidate> = cands.drain(..).map(|c| (c.text.clone(), c)).collect();
+            let mut best: HashMap<String, Candidate> =
+                cands.drain(..).map(|c| (c.text.clone(), c)).collect();
             for (var, cost) in self.correction_variants(&input) {
-                for c in self.query_core(&var).into_iter().filter(|c| c.consumed == var.len()).take(4) {
+                for c in self
+                    .query_core(&var)
+                    .into_iter()
+                    .filter(|c| c.consumed == var.len())
+                    .take(4)
+                {
                     let cc = Candidate {
                         consumed: input.len(),
                         score: c.score - self.config.edit_penalty * cost,
@@ -363,11 +413,90 @@ impl Engine {
                 }
             }
             cands = best.into_values().collect();
-            cands.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+            cands.sort_by(by_score);
         }
+        let context = self.full_context();
+        let history = (!self.config.privacy).then_some(&self.user.history);
+        let hints = self.prediction.hints(&context, false, history, now_secs());
+        for c in &mut cands {
+            c.score += self.bonus(&hints, &c.text);
+        }
+        cands.sort_by(by_score);
         self.rerank(&mut cands);
+        if self.config.offer_completions && !self.config.privacy && !cands.is_empty() {
+            self.complete(&input, &hints, &mut cands);
+        }
         cands.truncate(self.config.max_candidates);
         cands
+    }
+
+    fn bonus(&self, hints: &Hints, word: &str) -> f64 {
+        let Some(p) = hints.get(word) else {
+            return 0.0;
+        };
+        let prior = self.lm.unigram(&self.lex, word).exp().max(0.00001);
+        (0.68 * (p / prior).ln_1p()).min(5.0)
+    }
+
+    // 只在完整音节后补词，前三个位置优先保留已有直接候选。
+    fn complete(&self, input: &str, hints: &Hints, out: &mut Vec<Candidate>) {
+        let key = input.trim_end_matches('\'').replace('\'', "");
+        let mut words = Vec::new();
+        let prev = self.prev_word();
+        let now = now_secs();
+        for &id in self.prediction.complete(&key) {
+            let entry = &self.lex.entries[id as usize];
+            if input.contains('\'') {
+                let mut pos = 0;
+                let mut valid = true;
+                for syl in &entry.syllables {
+                    if pos == input.len() {
+                        break;
+                    }
+                    if !input[pos..].starts_with(syl) {
+                        valid = false;
+                        break;
+                    }
+                    pos += syl.len();
+                    if input.as_bytes().get(pos) == Some(&b'\'') {
+                        pos += 1;
+                    }
+                }
+                if !valid || pos != input.len() {
+                    continue;
+                }
+            }
+            let word = &entry.word;
+            if out.iter().any(|c| &c.text == word) {
+                continue;
+            }
+            let lm = self.lm.logp(&self.lex, prev.as_deref(), word);
+            words.push(Candidate {
+                revision: self.revision,
+                text: word.clone(),
+                eval_text: word.clone(),
+                entries: vec![id],
+                consumed: input.len(),
+                corrected: false,
+                source: Source::Completion,
+                score: lm
+                    + self.user_gain(prev.as_deref(), word, lm, now)
+                    + self.bonus(hints, word),
+                lm_part: lm,
+            });
+        }
+        words.sort_by(by_score);
+        let mut added = 0;
+        for word in words {
+            if added >= 3 {
+                break;
+            }
+            if out.iter().any(|c| c.text == word.text) {
+                continue;
+            }
+            out.insert([3, 4, 8][added].min(out.len()), word);
+            added += 1;
+        }
     }
 
     fn query_core(&self, input: &str) -> Vec<Candidate> {
@@ -497,6 +626,7 @@ impl Engine {
                 && seen_sent.insert(text.clone())
             {
                 cands.push(Candidate {
+                    revision: self.revision,
                     corrected: false,
                     eval_text: text.clone(),
                     text,
@@ -534,6 +664,7 @@ impl Engine {
                 None => (s + suf[e.end] - gap, word.clone(), lm),
             };
             cands.push(Candidate {
+                revision: self.revision,
                 corrected: false,
                 text: word,
                 eval_text,
@@ -556,7 +687,7 @@ impl Engine {
             }
         }
         let mut cands: Vec<Candidate> = best.into_values().collect();
-        cands.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
+        cands.sort_by(by_score);
         cands
     }
 
@@ -578,7 +709,9 @@ impl Engine {
             }
             for j in (i + 1)..=(i + 6).min(n) {
                 let piece = &input[i..j];
-                if self.syl.is_syllable(piece) || (allow_tail && j == n && self.syl.is_prefix(piece)) {
+                if self.syl.is_syllable(piece)
+                    || (allow_tail && j == n && self.syl.is_prefix(piece))
+                {
                     reach[j] = true;
                 }
             }
@@ -697,12 +830,62 @@ impl Engine {
         for (c, s) in cands[..k].iter_mut().zip(scores) {
             c.score += a * (s as f64 - c.lm_part);
         }
-        cands[..k].sort_by(|x, y| y.score.partial_cmp(&x.score).unwrap());
+        cands[..k].sort_by(by_score);
     }
 
     /// 用户选中候选。部分上屏时返回剩余输入码；整段完成时返回上屏文本并学习。
     pub fn select(&mut self, raw: &str, cand: &Candidate) -> SelectResult {
         let input = normalize(raw);
+        let rejected = || SelectResult {
+            commit: None,
+            remaining: input.clone(),
+        };
+        if cand.revision != self.revision {
+            return rejected();
+        }
+        if cand.source == Source::Predict {
+            if self.config.privacy
+                || !raw.is_empty()
+                || !self.pending.is_empty()
+                || (at_start(&self.context) && !self.config.offer_starters)
+                || (!at_start(&self.context) && !self.config.offer_next)
+            {
+                return rejected();
+            }
+            self.commit_text(&cand.text);
+            if self.config.record_history {
+                // Predicted text did not come with typed syllables. Preserve the
+                // preferred system reading when available, never a hidden user entry.
+                let reading = self
+                    .lex
+                    .entries
+                    .iter()
+                    .filter(|e| !e.user && e.word == cand.text)
+                    .max_by_key(|e| e.freq)
+                    .map(|e| e.syllables.join(" "))
+                    .unwrap_or_default();
+                self.user
+                    .history
+                    .add(&cand.text, &reading, self.user.max_history);
+            }
+            return SelectResult {
+                commit: Some(cand.text.clone()),
+                remaining: String::new(),
+            };
+        }
+        if input.is_empty()
+            || cand.entries.is_empty()
+            || cand.consumed > input.len()
+            || cand.entries.iter().chain(&self.pending).any(|&id| {
+                self.lex
+                    .entries
+                    .get(id as usize)
+                    .is_none_or(|e| self.hidden(e))
+            })
+        {
+            return rejected();
+        }
+        self.revision = self.revision.wrapping_add(1);
         self.pending.extend(&cand.entries);
         self.pending_selections += 1;
         let remaining = input[cand.consumed.min(input.len())..]
@@ -720,7 +903,7 @@ impl Engine {
             .iter()
             .map(|&id| self.lex.entries[id as usize].word.as_str())
             .collect();
-        if !self.config.privacy {
+        if self.config.instant_learning && !self.config.privacy {
             let now = now_secs();
             let mut prev = self.last_word.clone();
             for &id in &entries {
@@ -739,7 +922,16 @@ impl Engine {
                 self.user
                     .learn_word(self.last_word.clone().as_deref(), &text, &self.scene, now);
             }
-            self.user.learn_sentence(&text);
+        }
+        if self.config.record_history && !self.config.privacy {
+            let reading = entries
+                .iter()
+                .map(|&id| self.lex.entries[id as usize].syllables.join(" "))
+                .collect::<Vec<_>>()
+                .join("/");
+            self.user
+                .history
+                .add(&text, &reading, self.user.max_history);
         }
         self.push_context(
             &text,
@@ -755,7 +947,7 @@ impl Engine {
 
     /// 直接上屏一段文本（联想候选、标点、外部粘贴等）
     pub fn commit_text(&mut self, text: &str) {
-        if !self.config.privacy {
+        if self.config.instant_learning && !self.config.privacy {
             let now = now_secs();
             if self.lex.word_freq.contains_key(text) {
                 self.user
@@ -773,45 +965,64 @@ impl Engine {
         self.last_word = last;
     }
 
-    /// 联想：输入为空时根据上文预测下一个词
+    /// 空输入时给出句首常用词或基于已有上下文的后续词。
     pub fn predict_next(&self, k: usize) -> Vec<Candidate> {
-        let Some(prev) = self.prev_word() else {
+        let start = at_start(&self.context);
+        if k == 0
+            || !self.pending.is_empty()
+            || self.config.privacy
+            || (start && !self.config.offer_starters)
+            || (!start && !self.config.offer_next)
+        {
             return Vec::new();
-        };
+        }
         let now = now_secs();
-        let mut seen: HashMap<String, Candidate> = HashMap::new();
-        let mut words: Vec<String> = self
-            .lm
-            .followers(&prev)
-            .iter()
-            .map(|(w, _)| w.clone())
-            .collect();
-        if !self.config.privacy {
-            words.extend(self.user.followers(&prev, now).into_iter().map(|(w, _)| w));
+        let hints = self
+            .prediction
+            .hints(&self.context, true, Some(&self.user.history), now);
+        let prev = self.last_word.as_deref();
+        let mut words: std::collections::HashSet<_> = hints.keys().cloned().collect();
+        if !start {
+            words.extend(["的", "是", "了", "在", "有", "和", "我", "也"].map(str::to_owned));
+            if let Some(p) = prev {
+                words.extend(self.lm.followers(p).iter().map(|(w, _)| w.clone()));
+                if self.config.instant_learning {
+                    words.extend(self.user.followers(p, now).into_iter().map(|(w, _)| w));
+                }
+            }
         }
+        let mut result = Vec::new();
         for w in words {
-            let lm = self.lm.logp(&self.lex, Some(&prev), &w);
-            let s = lm + self.user_gain(Some(&prev), &w, lm, now);
-            seen.insert(
-                w.clone(),
-                Candidate {
-                    corrected: false,
-                    eval_text: w.clone(),
-                    text: w,
-                    consumed: 0,
-                    score: s,
-                    source: Source::Predict,
-                    entries: vec![],
-                    lm_part: lm,
-                },
-            );
+            let lm = self.lm.logp(&self.lex, prev, &w);
+            let score = if start {
+                hints[&w].ln()
+            } else {
+                lm + self.user_gain(prev, &w, lm, now)
+            };
+            result.push(Candidate {
+                revision: self.revision,
+                corrected: false,
+                eval_text: w.clone(),
+                text: w,
+                consumed: 0,
+                score,
+                source: Source::Predict,
+                entries: Vec::new(),
+                lm_part: lm,
+            });
         }
-        let mut v: Vec<Candidate> = seen.into_values().collect();
-        v.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
-        v.truncate(self.config.rerank_top.max(k));
-        self.rerank(&mut v);
-        v.truncate(k);
-        v
+        result.sort_by(by_score);
+        if !start {
+            self.rerank(&mut result);
+            for candidate in &mut result {
+                let signal = hints.get(&candidate.text).copied().unwrap_or_default();
+                let frequency = self.lm.unigram(&self.lex, &candidate.text).exp();
+                candidate.score = (candidate.score.exp() + 0.24 * frequency + signal).ln();
+            }
+            result.sort_by(by_score);
+        }
+        result.truncate(k);
+        result
     }
 
     /// 联网候选（前端在后台线程调用，不阻塞主查询）
@@ -833,6 +1044,7 @@ impl Engine {
             .predict(&req)
             .into_iter()
             .map(|t| Candidate {
+                revision: self.revision,
                 corrected: false,
                 eval_text: t.clone(),
                 text: t,
@@ -850,7 +1062,13 @@ impl Engine {
     }
 
     pub fn load_user(&mut self, path: &Path) -> std::io::Result<()> {
-        self.user.load(path)?;
+        let mut next = UserModel::default();
+        next.half_life_secs = self.user.half_life_secs;
+        next.max_history = self.user.max_history;
+        next.load(path)?;
+        self.user = next;
+        self.set_context("");
+        self.restore_reviewed();
         let phrases: Vec<(String, Vec<String>)> = self
             .user
             .phrases
@@ -863,10 +1081,50 @@ impl Engine {
         Ok(())
     }
 
-    /// 导出本地历史句子，供定期微调小模型
-    pub fn export_history(&self, path: &Path) -> std::io::Result<()> {
-        std::fs::write(path, self.user.history.join("\n"))
+    /// 只接受前端刚展示过、内容和身份仍匹配的记录。
+    pub fn review_history(&mut self, row: &Arc<Record>, approve: bool) -> bool {
+        if self.config.privacy || !self.user.history.decide(row, approve, now_secs()) {
+            return false;
+        }
+        self.restore_reviewed();
+        self.revision = self.revision.wrapping_add(1);
+        self.pending.clear();
+        self.pending_selections = 0;
+        true
     }
+
+    fn restore_reviewed(&mut self) {
+        for row in self.user.history.approved() {
+            if row.phrase() {
+                self.lex.add(row.text(), row.syllables(), 1, true);
+            }
+        }
+    }
+
+    /// 只导出明确授权的历史。已导出的文件不受后续撤销控制。
+    pub fn export_history(&self, path: &Path) -> std::io::Result<()> {
+        if self.config.privacy {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "隐私模式不导出历史",
+            ));
+        }
+        let selected = self
+            .user
+            .history
+            .approved()
+            .iter()
+            .map(|r| r.text())
+            .collect::<Vec<_>>();
+        use std::io::Write;
+        crate::user::private_write(path, |file| file.write_all(selected.join("\n").as_bytes()))
+    }
+}
+
+fn by_score(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
+    b.score
+        .total_cmp(&a.score)
+        .then_with(|| a.text.cmp(&b.text))
 }
 
 const KB_ROWS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
@@ -874,7 +1132,10 @@ const KB_OFFSET: [f64; 3] = [0.0, 0.5, 1.5];
 
 /// 字母在 QWERTY 键盘上的位置（键宽为单位）
 pub fn key_pos(c: char) -> Option<(f64, f64)> {
-    KB_ROWS.iter().enumerate().find_map(|(r, row)| row.find(c).map(|i| (i as f64 + KB_OFFSET[r], r as f64)))
+    KB_ROWS
+        .iter()
+        .enumerate()
+        .find_map(|(r, row)| row.find(c).map(|i| (i as f64 + KB_OFFSET[r], r as f64)))
 }
 
 pub fn key_distance(a: char, b: char) -> f64 {

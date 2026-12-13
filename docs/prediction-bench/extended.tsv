@@ -1,0 +1,13 @@
+stage	task	n	top1	top3	top5	found
+before	full	140	64	88	99	106
+before	initials	140	1	1	1	5
+before	mixed	140	1	1	2	6
+before	t9	140	36	63	74	85
+before	prefix	140	0	0	0	0
+before	next	140	0	1	1	1
+after	full	140	140	140	140	140
+after	initials	140	135	139	139	140
+after	mixed	140	131	140	140	140
+after	t9	140	140	140	140	140
+after	prefix	140	0	1	27	51
+after	next	140	95	127	135	140

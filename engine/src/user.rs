@@ -2,8 +2,9 @@
 //!
 //! - 词频 / 词对（bigram）计数，带时间衰减（半衰期默认 30 天），新习惯能盖过旧习惯
 //! - 场景维度：同一个词在"聊天""邮件""代码"等场景可有不同权重（场景由前端传入，如 App 包名）
-//! - 造词：分段上屏的整句会被学成新词
-//! - 历史句子：留给本地定期微调小模型（见 training/tiny_lm.py finetune），可随时清空
+//! - 即时调频和分段造词仅在启用 Config::instant_learning 后生效
+//! - 历史默认为待确认。授权的词组可参与本机预测，可逐条撤销或清空
+//!
 //! 隐私模式下引擎不会调用本模块的任何学习接口。
 
 use std::collections::HashMap;
@@ -38,7 +39,7 @@ pub struct UserModel {
     scene_total: HashMap<String, Stat>,
     /// 用户造词：词 -> 音节
     pub phrases: HashMap<String, Vec<String>>,
-    pub history: Vec<String>,
+    pub history: crate::review::History,
     pub max_history: usize,
 }
 
@@ -53,7 +54,7 @@ impl Default for UserModel {
             left_total: HashMap::new(),
             scene_total: HashMap::new(),
             phrases: HashMap::new(),
-            history: Vec::new(),
+            history: crate::review::History::default(),
             max_history: 20000,
         }
     }
@@ -73,6 +74,44 @@ pub fn now_secs() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0)
+}
+
+/// Keep state and consent-filtered exports out of shared temporary files.
+/// A failed save leaves the previous snapshot intact.
+pub(crate) fn private_write(
+    path: &Path,
+    build: impl FnOnce(&mut BufWriter<File>) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    use std::fs::{self, OpenOptions};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static SEQ: AtomicUsize = AtomicUsize::new(0);
+    let name = format!(
+        ".prelude-{}-{}-{}.tmp",
+        std::process::id(),
+        now_secs(),
+        SEQ.fetch_add(1, Ordering::Relaxed)
+    );
+    let tmp = path.with_file_name(name);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let file = options.open(&tmp)?;
+    let result = (|| {
+        let mut output = BufWriter::new(file);
+        build(&mut output)?;
+        output.flush()?;
+        output.get_ref().sync_all()?;
+        drop(output);
+        fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    result
 }
 
 impl UserModel {
@@ -100,13 +139,7 @@ impl UserModel {
     }
 
     pub fn learn_sentence(&mut self, s: &str) {
-        if s.chars().count() >= 2 {
-            self.history.push(s.to_string());
-            if self.history.len() > self.max_history {
-                let drop = self.history.len() - self.max_history;
-                self.history.drain(..drop);
-            }
-        }
+        self.history.add(s, "", self.max_history);
     }
 
     /// 缓存语言模型（cache LM）式的用户分布。返回三组 (概率, 证据量)：
@@ -149,29 +182,28 @@ impl UserModel {
     pub fn clear(&mut self) {
         *self = UserModel {
             half_life_secs: self.half_life_secs,
+            max_history: self.max_history,
             ..Default::default()
         };
     }
 
     /// 简单 TSV 持久化。正式版应加密存储（平台 Keystore/Keychain 派生密钥）。
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        let mut f = BufWriter::new(File::create(path)?);
-        for (w, s) in &self.uni {
-            writeln!(f, "U\t{w}\t{}\t{}", s.count, s.last)?;
-        }
-        for ((a, b), s) in &self.bi {
-            writeln!(f, "B\t{a}\t{b}\t{}\t{}", s.count, s.last)?;
-        }
-        for ((sc, w), s) in &self.scene {
-            writeln!(f, "S\t{sc}\t{w}\t{}\t{}", s.count, s.last)?;
-        }
-        for (w, sy) in &self.phrases {
-            writeln!(f, "P\t{w}\t{}", sy.join(" "))?;
-        }
-        for h in &self.history {
-            writeln!(f, "H\t{h}")?;
-        }
-        Ok(())
+        private_write(path, |f| {
+            for (w, s) in &self.uni {
+                writeln!(f, "U\t{w}\t{}\t{}", s.count, s.last)?;
+            }
+            for ((a, b), s) in &self.bi {
+                writeln!(f, "B\t{a}\t{b}\t{}\t{}", s.count, s.last)?;
+            }
+            for ((sc, w), s) in &self.scene {
+                writeln!(f, "S\t{sc}\t{w}\t{}\t{}", s.count, s.last)?;
+            }
+            for (w, sy) in &self.phrases {
+                writeln!(f, "P\t{w}\t{}", sy.join(" "))?;
+            }
+            self.history.save(f)
+        })
     }
 
     /// 载入快照：替换当前内容（不是增量合并），重复载入同一文件结果不变
@@ -181,6 +213,7 @@ impl UserModel {
         *self = UserModel::default();
         self.half_life_secs = hl;
         self.max_history = max_history;
+        let mut metadata_expected = false;
         for line in BufReader::new(File::open(path)?).lines() {
             let line = line?;
             let p: Vec<&str> = line.split('\t').collect();
@@ -210,9 +243,11 @@ impl UserModel {
                     self.phrases
                         .insert(w.to_string(), sy.split(' ').map(str::to_string).collect());
                 }
-                ["H", h] => self.history.push(h.to_string()),
+                ["H", h] => self.learn_sentence(h),
+                ["R", at, sy] if metadata_expected => self.history.metadata(at, sy),
                 _ => {}
             }
+            metadata_expected = matches!(p.as_slice(), ["H", h] if h.chars().count() >= 2 && !h.contains('\r') && max_history > 0);
         }
         Ok(())
     }
@@ -248,7 +283,10 @@ mod tests {
             c.load(&path).unwrap();
             let after = c.probs(Some("前"), "乙", "场景", 1000 + hl);
             for k in 0..3 {
-                assert!((before[k].0 - after[k].0).abs() < 1e-9 && (before[k].1 - after[k].1).abs() < 1e-9);
+                assert!(
+                    (before[k].0 - after[k].0).abs() < 1e-9
+                        && (before[k].1 - after[k].1).abs() < 1e-9
+                );
             }
             assert_eq!(c.history.len(), 1);
         }
@@ -278,6 +316,6 @@ mod tests {
         m2.load(&path).unwrap();
         assert_eq!(m2.probs(Some("a"), "b", "s", 10)[1].0, 1.0);
         assert_eq!(m2.phrases.len(), 1);
-        assert_eq!(m2.history, vec!["测试句子".to_string()]);
+        assert_eq!(m2.history.reviewable().next().unwrap().text(), "测试句子");
     }
 }

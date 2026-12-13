@@ -32,7 +32,7 @@ public final class UserModel {
     /** 忘词/清空时通知词典删除对应的自造词条（由 Engine 设置） */
     interface Listener { void forgot(String w); void cleared(); }
     Listener listener;
-    final ArrayList<String> history = new ArrayList<>();
+    private volatile ReviewHistory history = new ReviewHistory();
     int maxHistory = 20000;
 
     private static Stat get(HashMap<String, Stat> m, String k) {
@@ -71,14 +71,76 @@ public final class UserModel {
     private void decStat(Stat s, long now) { s.count = Math.max(0, s.eff(now, halfLife) - 1); s.last = now; }
 
     synchronized void removeLastHistory(String text) {
-        if (!history.isEmpty() && history.get(history.size() - 1).equals(text)) history.remove(history.size() - 1);
+        if (!history.rows.isEmpty()) {
+            ReviewHistory.Row row = history.rows.get(history.rows.size() - 1);
+            if (row.text.equals(text)) history.edit(row, null);
+        }
     }
 
-    synchronized void learnSentence(String s) {
-        if (s.length() < 2) return;
-        history.add(s);
-        while (history.size() > maxHistory) history.remove(0);
+    synchronized void learnSentence(String s) { learnSentence(s, ""); }
+
+    synchronized void learnSentence(String s, String reading) { learnSentence(s, reading, null); }
+
+    synchronized ReviewHistory.Row learnSentence(String s, String reading, ReviewHistory.Row previous) {
+        if (s.length() < 2) return null;
+        int size = history.rows.size();
+        boolean adjacent = previous != null && size > 0 && history.rows.get(size-1) == previous
+                && ReviewHistory.eligible(previous.text) && ReviewHistory.eligible(s);
+        ReviewHistory.Row row = new ReviewHistory.Row(s, reading, 0, adjacent);
+        history.add(row, maxHistory);
+        return row;
     }
+
+    synchronized List<ReviewHistory.Row> records() {
+        ArrayList<ReviewHistory.Row> out = new ArrayList<>(history.rows);
+        java.util.Collections.reverse(out);
+        return out;
+    }
+
+    synchronized void editRecord(ReviewHistory.Row row, String replacement) {
+        history.edit(row, replacement);
+    }
+
+    ReviewHistory.Snapshot reviewed() { return history.snapshot; }
+
+    private ReviewHistory copyHistory() {
+        ReviewHistory next = new ReviewHistory();
+        next.rows.addAll(history.rows);
+        next.snapshot = history.snapshot;
+        return next;
+    }
+
+    synchronized boolean changeHistory(File file, ReviewHistory.Row row, String text) throws IOException {
+        ReviewHistory next = copyHistory();
+        if (row == null) next.clear();
+        else {
+            if (!next.rows.contains(row)) return false;
+            next.edit(row, text);
+        }
+        save(file, next);
+        history = next;
+        return true;
+    }
+
+    // Persist the complete change before publishing a new immutable model snapshot. Failed
+    // writes and stale row identities leave the previous choices in memory and on disk.
+    synchronized boolean updateReviewed(File file, java.util.Collection<ReviewHistory.Row> chosen,
+                                        boolean approve, int days, long now) throws IOException {
+        ReviewHistory next = copyHistory();
+        if (chosen == null) {
+            if (next.snapshot.selected.isEmpty() || (days != 0 && !ReviewHistory.due(next.snapshot.trainedAt, days, now)))
+                return false;
+            next.refresh(now);
+        } else if (!next.decide(chosen, approve, now)) return false;
+        save(file, next);
+        history = next;
+        return true;
+    }
+
+    synchronized boolean putPhrase(String text, String reading) {
+        return phrases.put(text, reading) == null;
+    }
+    synchronized Map<String, String> phraseSnapshot() { return new HashMap<>(phrases); }
 
     private double eff(Stat s, long now) { return s == null ? 0 : s.eff(now, halfLife); }
 
@@ -122,21 +184,16 @@ public final class UserModel {
 
     /** 输入历史，最新的在前 */
     public synchronized List<String> historyNewestFirst() {
-        ArrayList<String> out = new ArrayList<>(history);
-        java.util.Collections.reverse(out);
+        ArrayList<String> out = new ArrayList<>(history.rows.size());
+        for (int i = history.rows.size() - 1; i >= 0; --i) out.add(history.rows.get(i).text);
         return out;
     }
 
-    /** idx 为 historyNewestFirst 中的位置 */
-    public synchronized void removeHistory(int idx) {
-        int i = history.size() - 1 - idx;
-        if (i >= 0 && i < history.size()) history.remove(i);
-    }
+    public synchronized void removeHistory(int idx) { editHistory(idx, null); }
 
     public synchronized void editHistory(int idx, String text) {
-        int i = history.size() - 1 - idx;
-        if (i < 0 || i >= history.size()) return;
-        if (text == null || text.trim().isEmpty()) history.remove(i); else history.set(i, text.trim());
+        int i = history.rows.size() - 1 - idx;
+        if (i >= 0 && i < history.rows.size()) history.edit(history.rows.get(i), text);
     }
 
     public synchronized void clearHistory() { history.clear(); }
@@ -156,8 +213,9 @@ public final class UserModel {
 
     /** 忘掉一个词：删除它的计数、相关的二元/场景记录和自造词 */
     public synchronized void forgetWord(String w) {
+        history.forget(w);
         Stat s = uni.remove(w);
-        if (s != null) total.count = Math.max(0, total.count - s.count);
+        if (s != null) subtract(total, s);
         String tail = "\u0001" + w;
         java.util.Iterator<Map.Entry<String, Stat>> it = bi.entrySet().iterator();
         while (it.hasNext()) {
@@ -165,7 +223,7 @@ public final class UserModel {
             String k = e.getKey();
             if (k.endsWith(tail)) {
                 Stat lt = leftTotal.get(k.substring(0, k.length() - tail.length()));
-                if (lt != null) lt.count = Math.max(0, lt.count - e.getValue().count);
+                if (lt != null) subtract(lt, e.getValue());
                 it.remove();
             } else if (k.startsWith(w + "\u0001")) it.remove();
         }
@@ -176,7 +234,7 @@ public final class UserModel {
             String k = e.getKey();
             if (k.endsWith(tail)) {
                 Stat st = sceneTotal.get(k.substring(0, k.length() - tail.length()));
-                if (st != null) st.count = Math.max(0, st.count - e.getValue().count);
+                if (st != null) subtract(st, e.getValue());
                 it.remove();
             }
         }
@@ -184,19 +242,58 @@ public final class UserModel {
         if (listener != null) listener.forgot(w);
     }
 
-    synchronized void save(File f) throws IOException {
-        File tmp = new File(f.getPath() + ".tmp");
-        Writer w = new OutputStreamWriter(new FileOutputStream(tmp), "UTF-8");
-        try {
-            for (Map.Entry<String, Stat> e : uni.entrySet()) w.write("U\t" + e.getKey() + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
-            for (Map.Entry<String, Stat> e : bi.entrySet()) w.write("B\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
-            for (Map.Entry<String, Stat> e : sceneMap.entrySet()) w.write("S\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
-            for (Map.Entry<String, String> e : phrases.entrySet()) w.write("P\t" + e.getKey() + "\t" + e.getValue() + "\n");
-            for (String h : history) w.write("H\t" + h + "\n");
-        } finally {
-            w.close();
+    private void subtract(Stat total, Stat part) {
+        long at = Math.max(total.last, part.last);
+        total.count = Math.max(0, total.eff(at, halfLife) - part.eff(at, halfLife));
+        total.last = at;
+    }
+
+    // H stays readable by old versions. X is only for records containing TSV control characters.
+    private static String escape(String text) {
+        return text.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "\\r");
+    }
+
+    private static String unescape(String text) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < text.length(); ++i) {
+            char ch = text.charAt(i);
+            if (ch == '\\' && i + 1 < text.length()) {
+                ch = text.charAt(++i);
+                ch = ch == 't' ? '\t' : ch == 'n' ? '\n' : ch == 'r' ? '\r' : ch;
+            }
+            out.append(ch);
         }
-        if (!tmp.renameTo(f)) throw new IOException("rename failed");
+        return out.toString();
+    }
+
+    synchronized void save(File f) throws IOException { save(f, history); }
+
+    private void save(File f, ReviewHistory history) throws IOException {
+        File tmp = new File(f.getPath() + ".tmp");
+        boolean written = false;
+        try {
+            try (FileOutputStream stream = new FileOutputStream(tmp);
+                 Writer w = new OutputStreamWriter(stream, "UTF-8")) {
+                for (Map.Entry<String, Stat> e : uni.entrySet()) w.write("U\t" + e.getKey() + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
+                for (Map.Entry<String, Stat> e : bi.entrySet()) w.write("B\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
+                for (Map.Entry<String, Stat> e : sceneMap.entrySet()) w.write("S\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
+                for (Map.Entry<String, String> e : phrases.entrySet()) w.write("P\t" + e.getKey() + "\t" + e.getValue() + "\n");
+                for (ReviewHistory.Row r : history.rows) {
+                    String h = r.text;
+                    boolean escaped = h.indexOf('\t') >= 0 || h.indexOf('\n') >= 0 || h.indexOf('\r') >= 0;
+                    w.write(escaped ? "X\t" + escape(h) + "\n" : "H\t" + h + "\n");
+                    if (r.approved() || !r.reading.isEmpty() || r.follows)
+                        w.write("R\t" + r.approvedAt + "\t" + r.reading + (r.follows ? "\t1\n" : "\n"));
+                }
+                if (!history.snapshot.selected.isEmpty()) w.write("T\t" + history.snapshot.trainedAt + "\n");
+                w.flush();
+                stream.getFD().sync();
+            }
+            if (!tmp.renameTo(f)) throw new IOException("rename failed");
+            written = true;
+        } finally {
+            if (!written) tmp.delete();
+        }
     }
 
     /** 载入快照：替换当前内容（不是增量合并），重复载入同一文件结果不变 */
@@ -205,9 +302,13 @@ public final class UserModel {
         uni.clear(); bi.clear(); sceneMap.clear(); leftTotal.clear(); sceneTotal.clear();
         phrases.clear(); history.clear(); total = new Stat();
         BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
+        long trainedAt = 0;
+        boolean followsHistory = false;
         try {
             String line;
             while ((line = r.readLine()) != null) {
+                boolean metadata = followsHistory;
+                followsHistory = false;
                 String[] p = line.split("\t", -1);
                 try {
                     if (p[0].equals("U") && p.length == 4) {
@@ -218,8 +319,17 @@ public final class UserModel {
                         Stat s = st(p[3], p[4]); sceneMap.put(p[1] + "\u0001" + p[2], s); merge(get(sceneTotal, p[1]), s);
                     } else if (p[0].equals("P") && p.length == 3) {
                         phrases.put(p[1], p[2]);
-                    } else if (p[0].equals("H") && p.length == 2) {
-                        history.add(p[1]);
+                    } else if ((p[0].equals("H") || p[0].equals("X")) && p.length == 2) {
+                        String text = p[0].equals("H") ? p[1] : unescape(p[1]);
+                        history.rows.add(new ReviewHistory.Row(text, "", 0));
+                        followsHistory = true;
+                    } else if (metadata && p[0].equals("R") && (p.length == 3 || p.length == 4)) {
+                        int last = history.rows.size() - 1;
+                        String text = history.rows.get(last).text;
+                        history.rows.set(last, new ReviewHistory.Row(text, p[2], Long.parseLong(p[1]),
+                                last > 0 && p.length == 4 && p[3].equals("1")));
+                    } else if (p[0].equals("T") && p.length == 2) {
+                        trainedAt = Long.parseLong(p[1]);
                     }
                 } catch (NumberFormatException ignored) {
                 }
@@ -227,6 +337,8 @@ public final class UserModel {
         } finally {
             r.close();
         }
+        if (history.rows.size() > maxHistory) history.rows.subList(0, history.rows.size() - maxHistory).clear();
+        history.refresh(trainedAt > 0 ? trainedAt : System.currentTimeMillis());
     }
 
     private static Stat st(String c, String l) {

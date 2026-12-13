@@ -1,0 +1,223 @@
+package com.shurufa.ime;
+
+import android.content.ClipData;
+import android.os.Handler;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import java.io.*;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import static android.text.InputType.*;
+import static com.shurufa.ime.ImeProbe.*;
+
+/** End-to-end assertions against the IME worker, with an isolated, synthetic editor. */
+public final class PredictionProbe {
+    static final int PRIVATE = 0x01000000;
+    static int checks;
+    static void check(boolean ok, String label) {
+        if (!ok) throw new AssertionError(label);
+        ++checks;
+    }
+    static void settled() throws Exception { flush(); Handler.expire(); flush(); }
+    static void normal() throws Exception { start(TYPE_CLASS_TEXT,0); settled(); }
+    static void finish() throws Exception { ime.onFinishInput(); settled(); }
+    static void enter(String code) throws Exception { type(code); flush(); ime.onKey("SPACE"); flush(); }
+    static String first() { return view.candidates.isEmpty() ? "" : view.candidates.get(0); }
+
+    static void imeTests() throws Exception {
+        CountDownLatch gate = pause();
+        ime.onCreate();
+        view = (KeyboardView)ime.onCreateInputView();
+        start(TYPE_CLASS_TEXT,0); type("nihao"); ime.onKey("SPACE");
+        gate.countDown(); settled();
+        check(ime.editor.fixed.equals("你好"), "cold start lost text " + ime.editor.fixed);
+        Engine e = ShurufaIME.engine();
+        check(e.neural != null && e.reviewFirst, "neural model and default review policy");
+        check(e.user.records().size()==1 && e.user.reviewed().selected.isEmpty(), "cold start history");
+        finish(); e.user.clear();
+
+        normal();
+        check(!view.candidates.isEmpty() && !view.highlight, "starters are not auto-selected");
+        ime.onKey("SPACE"); settled();
+        check(ime.editor.fixed.equals(" "), "space must not select a starter");
+        finish(); normal();
+        int pick = view.candidates.indexOf("你好");
+        check(pick>=0, "common starter");
+        ime.onCandidate(pick); settled();
+        check(ime.editor.fixed.equals("你好") && first().equals("请问"), "tap starter and follow-up " + ime.editor.fixed + " " + view.candidates);
+        ime.onKey("。"); settled();
+        check(first().equals("我"), "sentence boundary");
+        type("bei"); flush();
+        int at = view.candidates.indexOf("北京");
+        check(at>=3 && at<5 && view.hints.get(at).equals("补"), "completion position");
+        String direct = first();
+        ime.onKey("SPACE"); flush();
+        check(ime.editor.fixed.equals("你好。" + direct), "space uses direct match");
+        finish(); normal(); type("bei"); flush();
+        ime.onCandidate(view.candidates.indexOf("北京")); settled();
+        check(ime.editor.fixed.equals("北京") && view.composing.isEmpty(), "explicit completion");
+        check(e.user.wordCount()==0 && e.user.reviewed().selected.isEmpty(), "no unconfirmed tuning");
+        List<ReviewHistory.Row> recorded = e.user.records();
+        check(recorded.get(0).reading.equals("bei jing"), "exact selected reading recorded");
+
+        finish(); normal();
+        ime.editor.fixed = "我想喝";
+        ime.onUpdateSelection(0,0,3,3,-1,-1); settled();
+        check(view.candidates.contains("咖啡"), "existing context " + view.candidates);
+        ime.onUpdateSelection(3,3,0,3,-1,-1); settled();
+        check(view.candidates.isEmpty(), "nonempty selection suppresses suggestions");
+        finish(); normal();
+        gate = pause(); type("nihao");
+        ime.onCandidate(0);
+        check(ime.editor.fixed.isEmpty(), "stale starter while typing");
+        gate.countDown(); flush();
+        check(first().equals("你好"), "arrival of typed result");
+        ime.onTool("privacy"); flush();
+        ime.onKey("SPACE"); settled();
+        check(ime.editor.fixed.equals("你好") && view.candidates.isEmpty(), "private keeps direct input only");
+        check(e.user.records().equals(recorded), "private toggle must not train");
+        ime.onTool("privacy"); finish();
+        for (int kind : new int[]{PASSWORD, TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_WEB_PASSWORD,TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD}) {
+            start(kind,0); settled(); type("nihao"); flush();
+            check(view.candidates.isEmpty() && ime.keyPrior()==null && ime.editor.fixed.equals("nihao"), "protected editor " + kind);
+            check(ime.editor.reads==0, "password context read");
+            finish();
+        }
+        EditorInfo info = new EditorInfo(); info.inputType=TYPE_CLASS_TEXT; info.hintText="请输入验证码";
+        ime.editor=new InputConnection(); ime.onStartInputView(info,false); settled();
+        check(view.privacy && view.candidates.isEmpty(), "sensitive hint");
+        ime.prefs.putBoolean("privacy",true).putBoolean("privacy",false); settled();
+        check(e.privacy && view.privacy && view.candidates.isEmpty(), "field privacy survives preference changes");
+        enter("nihao");
+        check(ime.editor.reads==0 && e.user.records().equals(recorded), "hint context and history");
+        finish();
+        start(TYPE_CLASS_TEXT,PRIVATE); settled(); enter("women"); ime.onKey("DEL"); settled();
+        check(e.user.records().equals(recorded) && view.candidates.isEmpty(), "private undo is isolated");
+        finish(); normal();
+        ime.editor.accepts=false;
+        enter("nihao");
+        check(e.user.records().equals(recorded), "rejected editor commit");
+        gate=pause(); type("nihao"); ime.onKey("SPACE"); gate.countDown(); flush();
+        check(e.user.records().equals(recorded), "rejected deferred editor commit");
+        for (boolean available : new boolean[]{false,true}) {
+            finish(); normal();
+            if (available) { type("nihao"); flush(); }
+            gate = pause();
+            if (!available) type("nihao");
+            ime.onKey("SPACE"); ime.onTool("privacy"); ime.onTool("privacy");
+            gate.countDown(); settled();
+            check(ime.editor.fixed.equals("你好"), "switching privacy must not drop accepted text");
+            check(e.user.records().equals(recorded), "privacy boundary invalidates deferred learning " + available);
+        }
+        finish(); normal(); gate=pause(); type("nihao"); ime.onKey("SPACE");
+        ime.onFinishInput(); start(TYPE_CLASS_TEXT,0); gate.countDown(); settled();
+        check(ime.editor.fixed.isEmpty() && e.user.records().equals(recorded), "cross-field cancelled input");
+        finish();
+
+        for (String suffix : new String[]{"SPACE","!","ENTER"}) {
+            String expected = suffix.equals("SPACE") ? "你好ok " : suffix.equals("!") ? "你好ok!" : "你好ok";
+            for (boolean blocked : new boolean[]{false,true}) {
+                normal(); gate=blocked ? pause() : null; type("nihao");
+                if (!blocked) flush();
+                ime.onKey("LANG"); type("ok"); ime.onKey(suffix);
+                if (blocked) gate.countDown();
+                settled();
+                check(ime.editor.fixed.equals(expected), "mixed input order " + suffix + " " + blocked + " " + ime.editor.fixed);
+                finish();
+            }
+        }
+        e.user.clear();
+        ime.prefs.putBoolean("record_chinese",false).putBoolean("predict_start",false)
+                .putBoolean("predict_next",false).putBoolean("predict_complete",false);
+        normal(); check(view.candidates.isEmpty(), "starters disabled");
+        type("bei"); flush(); check(!view.candidates.contains("北京"), "completion disabled");
+        ime.onKey("CLEAR"); enter("nihao"); settled();
+        check(view.candidates.isEmpty() && e.user.records().isEmpty(), "recording and next disabled");
+        finish();
+        ime.prefs.putBoolean("record_chinese",true).putBoolean("predict_start",true)
+                .putBoolean("predict_next",true).putBoolean("predict_complete",true);
+        normal(); enter("nihao"); ime.onKey("DEL"); settled();
+        check(e.user.records().isEmpty(), "undo removes only this history row");
+        finish(); ime.prefs.putBoolean("instant_learning",true); normal(); enter("women");
+        check(e.user.wordCount()>0, "optional live frequency mode");
+        finish(); ime.prefs.putBoolean("instant_learning",false);
+        e.user.clear();
+        System.out.println("IME assertions " + checks);
+    }
+
+    static void clips() throws Exception {
+        normal(); ime.prefs.putBoolean("clip_record",true);
+        ime.clipboardService.simulate(new ClipData("sample-public",false)); flush();
+        start(TYPE_CLASS_TEXT,PRIVATE); settled();
+        ime.onTool("clipboard"); check(view.clips.isEmpty(), "private clipboard panel");
+        ime.clipboardService.simulate(new ClipData("sample-private",false)); flush();
+        finish(); normal(); ime.onWindowShown(); ime.onTool("clipboard"); flush();
+        check(view.clips.equals(Collections.singletonList("sample-public")), "no undated private clip recovery");
+        ime.onTool("clip_clear"); flush();
+        ClipData d=new ClipData("new-ordinary",false);
+        ime.prefs.putLong("clip_after",System.currentTimeMillis()-1000);
+        d.copied=System.currentTimeMillis();
+        ime.clipboardService.sample=d; ime.onWindowShown(); ime.onTool("clipboard"); flush();
+        check(view.clips.contains("new-ordinary"), "new timestamped clip after consent");
+        ime.onTool("clip_clear"); ime.onWindowShown(); ime.onTool("clipboard"); flush();
+        check(view.clips.isEmpty(), "no revival after clear");
+        ime.clipboardService.simulate(new ClipData("sensitive",true));
+        ime.onTool("clipboard"); flush();
+        check(view.clips.isEmpty(), "no flagged clip");
+        ime.prefs.putBoolean("clip_record",false); flush();
+        check(!new File(ime.getFilesDir(),"clips.txt").exists(), "disable removes clipboard file");
+        check(ShurufaIME.engine().user.records().isEmpty(), "clipboard never becomes a training record");
+        finish();
+    }
+
+    static void serviceSwitch() throws Exception {
+        Engine engine = ShurufaIME.engine();
+        engine.user.clear();
+        normal();
+        type("nihao"); flush();
+        CountDownLatch gate = pause();
+        ShurufaIME replacement = new ShurufaIME();
+        try {
+            ime.onCandidate(0);
+            check(ime.editor.fixed.equals("你好"), "accepted before service switch");
+            // Simulate Android switching IMEs while the final learning and save are queued.
+            ime.onDestroy();
+            replacement.onCreate();
+            KeyboardView next = (KeyboardView)replacement.onCreateInputView();
+            replacement.editor = new InputConnection();
+            EditorInfo info = new EditorInfo(); info.inputType = TYPE_CLASS_TEXT;
+            replacement.onStartInputView(info, false);
+            gate.countDown(); settled();
+            UserModel disk = new UserModel();
+            disk.load(ShurufaIME.userFile(replacement));
+            check(disk.records().size() == 1 && disk.records().get(0).text.equals("你好")
+                    && disk.reviewed().selected.isEmpty(), "teardown preserves exactly one pending row");
+            check(ShurufaIME.engine() == engine && replacement.editor.fixed.isEmpty()
+                    && next.candidates.get(0).equals("我"), "new service reuses engine with no stale context");
+            gate = pause();
+            for (char c : "women".toCharArray()) replacement.onKey(String.valueOf(c));
+            replacement.onKey("SPACE");
+        } finally {
+            try { replacement.onDestroy(); }
+            finally { gate.countDown(); }
+        }
+        settled();
+        check(replacement.editor.fixed.isEmpty() && ShurufaIME.engine().user.records().size() == 1,
+                "no late commit or learning after teardown");
+    }
+
+    public static void main(String[] args) throws Exception {
+        Field f = ShurufaIME.class.getDeclaredField("worker");
+        f.setAccessible(true); worker = (ExecutorService) f.get(ime);
+        try {
+            imeTests(); clips();
+            PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));
+            serviceSwitch();
+            System.out.println("PASS " + checks + " assertions");
+        } finally { worker.shutdownNow(); }
+    }
+}

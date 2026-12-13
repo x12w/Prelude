@@ -1,0 +1,422 @@
+PreludeWords1	20261213	421	81eed9d2f482daa82398424779a678fd2be109d85257e44c63cc68172b475eee
+生成式	sheng cheng shi	30
+人工智能助手	ren gong zhi neng zhu shou	30
+人工智能体	ren gong zhi neng ti	30
+智能体	zhi neng ti	30
+多智能体	duo zhi neng ti	30
+大语言模型	da yu yan mo xing	30
+大模型	da mo xing	30
+小模型	xiao mo xing	30
+基座模型	ji zuo mo xing	30
+推理模型	tui li mo xing	30
+深度思考	shen du si kao	30
+多模态	duo mo tai	30
+多模态模型	duo mo tai mo xing	30
+视觉模型	shi jue mo xing	30
+语言模型	yu yan mo xing	30
+向量模型	xiang liang mo xing	30
+提示词	ti shi ci	30
+提示工程	ti shi gong cheng	30
+检索增强	jian suo zeng qiang	30
+知识库	zhi shi ku	30
+上下文	shang xia wen	30
+上下文窗口	shang xia wen chuang kou	30
+长上下文	chang shang xia wen	30
+词向量	ci xiang liang	30
+向量检索	xiang liang jian suo	30
+向量数据库	xiang liang shu ju ku	30
+微调	wei tiao	30
+指令微调	zhi ling wei tiao	30
+预训练	yu xun lian	30
+模型训练	mo xing xun lian	30
+模型权重	mo xing quan zhong	30
+量化	liang hua	30
+蒸馏	zheng liu	30
+模型蒸馏	mo xing zheng liu	30
+参数量	can shu liang	30
+算力	suan li	30
+端侧	duan ce	30
+端侧模型	duan ce mo xing	30
+端侧推理	duan ce tui li	30
+本地部署	ben di bu shu	30
+离线模型	li xian mo xing	30
+离线识别	li xian shi bie	30
+语音识别	yu yin shi bie	30
+对话助手	dui hua zhu shou	30
+智能助手	zhi neng zhu shou	30
+开源模型	kai yuan mo xing	30
+开源社区	kai yuan she qu	30
+开源项目	kai yuan xiang mu	30
+图生图	tu sheng tu	30
+文生图	wen sheng tu	30
+文生视频	wen sheng shi pin	30
+具身智能	ju shen zhi neng	30
+机器人	ji qi ren	30
+人形机器人	ren xing ji qi ren	30
+中文输入法	zhong wen shu ru fa	30
+候选词	hou xuan ci	30
+候选栏	hou xuan lan	30
+联想词	lian xiang ci	30
+词频	ci pin	30
+词库	ci ku	30
+预测模型	yu ce mo xing	30
+全拼	quan pin	30
+简拼	jian pin	30
+手写板	shou xie ban	30
+剪贴板	jian tie ban	30
+快捷短语	kuai jie duan yu	30
+语音输入	yu yin shu ru	30
+隐私模式	yin si mo shi	30
+自动纠错	zi dong jiu cuo	30
+个性化	ge xing hua	30
+免打扰	mian da rao	30
+深色模式	shen se mo shi	30
+浅色模式	qian se mo shi	30
+源码	yuan ma	30
+源代码	yuan dai ma	30
+运行环境	yun xing huan jing	30
+代码审查	dai ma shen cha	30
+代码评审	dai ma ping shen	30
+代码仓库	dai ma cang ku	30
+合并请求	he bing qing qiu	30
+版本控制	ban ben kong zhi	30
+提交记录	ti jiao ji lu	30
+构建工具	gou jian gong ju	30
+依赖项	yi lai xiang	30
+开发环境	kai fa huan jing	30
+测试环境	ce shi huan jing	30
+生产环境	sheng chan huan jing	30
+集成测试	ji cheng ce shi	30
+自动化测试	zi dong hua ce shi	30
+单元测试	dan yuan ce shi	30
+回归测试	hui gui ce shi	30
+发版	fa ban	30
+灰度发布	hui du fa bu	30
+调试	tiao shi	30
+模拟器	mo ni qi	30
+真机	zhen ji	30
+真机测试	zhen ji ce shi	30
+适配	shi pei	30
+重构	chong gou	30
+迭代	die dai	30
+复现	fu xian	30
+崩溃	beng kui	30
+闪退	shan tui	30
+卡顿	ka dun	30
+截图	jie tu	30
+录屏	lu ping	30
+日志文件	ri zhi wen jian	30
+数据集	shu ju ji	30
+训练集	xun lian ji	30
+测试集	ce shi ji	30
+验证集	yan zheng ji	30
+开发者	kai fa zhe	30
+前端	qian duan	30
+后端	hou duan	30
+全栈	quan zhan	30
+开发板	kai fa ban	30
+云服务	yun fu wu	30
+云端	yun duan	30
+云计算	yun ji suan	30
+云盘	yun pan	30
+云同步	yun tong bu	30
+私有云	si you yun	30
+混合云	hun he yun	30
+本地化	ben di hua	30
+服务器	fu wu qi	30
+容器化	rong qi hua	30
+容器镜像	rong qi jing xiang	30
+轻量化	qing liang hua	30
+配置文件	pei zhi wen jian	30
+工作流	gong zuo liu	30
+工作区	gong zuo qu	30
+工单	gong dan	30
+线上会议	xian shang hui yi	30
+视频会议	shi pin hui yi	30
+共享屏幕	gong xiang ping mu	30
+在线文档	zai xian wen dang	30
+远程办公	yuan cheng ban gong	30
+居家办公	ju jia ban gong	30
+混合办公	hun he ban gong	30
+协同办公	xie tong ban gong	30
+会议纪要	hui yi ji yao	30
+需求文档	xu qiu wen dang	30
+产品经理	chan pin jing li	30
+项目经理	xiang mu jing li	30
+项目管理	xiang mu guan li	30
+项目进度	xiang mu jin du	30
+项目组	xiang mu zu	30
+进度条	jin du tiao	30
+排期	pai qi	30
+上线	shang xian	30
+下线	xia xian	30
+联调	lian tiao	30
+验收	yan shou	30
+复盘	fu pan	30
+待办	dai ban	30
+待办事项	dai ban shi xiang	30
+截止时间	jie zhi shi jian	30
+扫码	sao ma	30
+二维码	er wei ma	30
+收款码	shou kuan ma	30
+付款码	fu kuan ma	30
+移动支付	yi dong zhi fu	30
+刷脸	shua lian	30
+人脸识别	ren lian shi bie	30
+指纹解锁	zhi wen jie suo	30
+无障碍	wu zhang ai	30
+智能手机	zhi neng shou ji	30
+折叠屏	zhe die ping	30
+平板电脑	ping ban dian nao	30
+蓝牙耳机	lan ya er ji	30
+无线耳机	wu xian er ji	30
+降噪耳机	jiang zao er ji	30
+充电宝	chong dian bao	30
+快充	kuai chong	30
+数据线	shu ju xian	30
+固态硬盘	gu tai ying pan	30
+机械键盘	ji xie jian pan	30
+智能家居	zhi neng jia ju	30
+智能音箱	zhi neng yin xiang	30
+智能手表	zhi neng shou biao	30
+扫地机器人	sao di ji qi ren	30
+电动汽车	dian dong qi che	30
+新能源汽车	xin neng yuan qi che	30
+新能源	xin neng yuan	30
+充电桩	chong dian zhuang	30
+充电站	chong dian zhan	30
+续航	xu hang	30
+续航里程	xu hang li cheng	30
+辅助驾驶	fu zhu jia shi	30
+自动驾驶	zi dong jia shi	30
+智能驾驶	zhi neng jia shi	30
+低空经济	di kong jing ji	30
+无人机	wu ren ji	30
+光伏	guang fu	30
+储能	chu neng	30
+碳中和	tan zhong he	30
+绿色出行	lv se chu xing	30
+网约车	wang yue che	30
+拼车	pin che	30
+顺风车	shun feng che	30
+共享单车	gong xiang dan che	30
+地铁站	di tie zhan	30
+高铁站	gao tie zhan	30
+换乘	huan cheng	30
+到站	dao zhan	30
+到家	dao jia	30
+出门	chu men	30
+返程	fan cheng	30
+自驾游	zi jia you	30
+旅行攻略	lv xing gong lve	30
+周末愉快	zhou mo yu kuai	30
+节假日	jie jia ri	30
+调休	tiao xiu	30
+火车票	huo che piao	30
+候补	hou bu	30
+取件码	qu jian ma	30
+快递柜	kuai di gui	30
+快递员	kuai di yuan	30
+跑腿	pao tui	30
+同城配送	tong cheng pei song	30
+外卖	wai mai	30
+外卖员	wai mai yuan	30
+配送员	pei song yuan	30
+打包带走	da bao dai zou	30
+免运费	mian yun fei	30
+包邮	bao you	30
+退货	tui huo	30
+退款	tui kuan	30
+退换货	tui huan huo	30
+售后服务	shou hou fu wu	30
+到货	dao huo	30
+预售	yu shou	30
+优惠券	you hui quan	30
+团购	tuan gou	30
+拼单	pin dan	30
+下单	xia dan	30
+自提	zi ti	30
+代购	dai gou	30
+购物车	gou wu che	30
+电商	dian shang	30
+直播间	zhi bo jian	30
+直播带货	zhi bo dai huo	30
+短视频	duan shi pin	30
+弹幕	dan mu	30
+追剧	zhui ju	30
+订阅号	ding yue hao	30
+公众号	gong zhong hao	30
+小程序	xiao cheng xu	30
+朋友圈	peng you quan	30
+表情包	biao qing bao	30
+群聊	qun liao	30
+群公告	qun gong gao	30
+群消息	qun xiao xi	30
+发消息	fa xiao xi	30
+语音通话	yu yin tong hua	30
+视频通话	shi pin tong hua	30
+转发	zhuan fa	30
+点赞	dian zan	30
+收藏夹	shou cang jia	30
+热搜	re sou	30
+搜索框	sou suo kuang	30
+打卡	da ka	30
+博主	bo zhu	30
+探店	tan dian	30
+粉丝	fen si	30
+粉丝群	fen si qun	30
+直播回放	zhi bo hui fang	30
+付费会员	fu fei hui yuan	30
+未读消息	wei du xiao xi	30
+下拉刷新	xia la shua xin	30
+上班族	shang ban zu	30
+下班后	xia ban hou	30
+打工人	da gong ren	30
+搭子	da zi	30
+饭搭子	fan da zi	30
+情绪价值	qing xu jia zhi	30
+松弛感	song chi gan	30
+氛围感	fen wei gan	30
+内耗	nei hao	30
+内卷	nei juan	30
+治愈系	zhi yu xi	30
+沉浸式	chen jin shi	30
+性价比	xing jia bi	30
+性价比高	xing jia bi gao	30
+反向消费	fan xiang xiao fei	30
+悦己	yue ji	30
+断舍离	duan she li	30
+烟火气	yan huo qi	30
+幸福感	xing fu gan	30
+安全感	an quan gan	30
+分享欲	fen xiang yu	30
+生活方式	sheng huo fang shi	30
+早上好	zao shang hao	30
+下午好	xia wu hao	30
+晚上好	wan shang hao	30
+早安	zao an	30
+晚安	wan an	30
+好的	hao de	30
+收到	shou dao	30
+明白了	ming bai le	30
+没问题	mei wen ti	30
+可以的	ke yi de	30
+没关系	mei guan xi	30
+不客气	bu ke qi	30
+谢谢你	xie xie ni	30
+谢谢啦	xie xie la	30
+辛苦了	xin ku le	30
+麻烦你	ma fan ni	30
+麻烦了	ma fan le	30
+一会儿	yi hui er	30
+一会见	yi hui jian	30
+等一下	deng yi xia	30
+稍等一下	shao deng yi xia	30
+稍等	shao deng	30
+记得	ji de	30
+有空	you kong	30
+有时间	you shi jian	30
+什么时候	shen me shi hou	30
+为什么	wei shen me	30
+怎么样	zen me yang	30
+怎么办	zen me ban	30
+怎么回事	zen me hui shi	30
+怎么说	zen me shuo	30
+没什么	mei shen me	30
+不知道	bu zhi dao	30
+我觉得	wo jue de	30
+我想	wo xiang	30
+我们	wo men	30
+你们	ni men	30
+大家好	da jia hao	30
+今天	jin tian	30
+后天	hou tian	30
+今晚	jin wan	30
+稍后	shao hou	30
+马上	ma shang	30
+现在	xian zai	30
+已经	yi jing	30
+可以	ke yi	30
+需要	xu yao	30
+注意安全	zhu yi an quan	30
+一路顺风	yi lu shun feng	30
+咖啡	ka fei	30
+奶茶	nai cha	30
+冰美式	bing mei shi	30
+燕麦拿铁	yan mai na tie	30
+低糖	di tang	30
+无糖	wu tang	30
+少冰	shao bing	30
+去冰	qu bing	30
+轻食	qing shi	30
+健身房	jian shen fang	30
+羽毛球	yu mao qiu	30
+乒乓球	ping pang qiu	30
+跑步	pao bu	30
+露营	lu ying	30
+徒步	tu bu	30
+骑行	qi xing	30
+音乐节	yin yue jie	30
+演唱会	yan chang hui	30
+电影票	dian ying piao	30
+桌游	zhuo you	30
+剧本杀	ju ben sha	30
+密室逃脱	mi shi tao tuo	30
+博物馆	bo wu guan	30
+图书馆	tu shu guan	30
+电子书	dian zi shu	30
+有声书	you sheng shu	30
+你好	ni hao	100
+人工智能	ren gong zhi neng	96
+输入法	shu ru fa	96
+明天	ming tian	92
+微信	wei xin	95
+早上	zao shang	60
+北京大学	bei jing da xue	50
+电子邮件	dian zi you jian	30
+大数据	da shu ju	30
+数据库	shu ju ku	30
+消息通知	xiao xi tong zhi	30
+群组	qun zu	30
+置顶	zhi ding	30
+链接	lian jie	30
+登陆	deng lu	30
+登录	deng lu	30
+账号	zhang hao	30
+用户名	yong hu ming	30
+文档	wen dang	30
+文件夹	wen jian jia	30
+主页	zhu ye	30
+软件包	ruan jian bao	30
+内测	nei ce	30
+加载	jia zai	30
+手机端	shou ji duan	30
+电脑版	dian nao ban	30
+缓存	huan cun	30
+网络连接	wang luo lian jie	30
+开源软件	kai yuan ruan jian	30
+可以吗	ke yi ma	30
+怎么了	zen me le	30
+拜拜	bai bai	30
+回头见	hui tou jian	30
+没事	mei shi	30
+不好意思	bu hao yi si	30
+非常感谢	fei chang gan xie	30
+谢谢大家	xie xie da jia	30
+谢谢您	xie xie nin	30
+不用谢	bu yong xie	30
+不用了	bu yong le	30
+明天见	ming tian jian	30
+一起去	yi qi qu	30
+一起吃饭	yi qi chi fan	30
+一起玩	yi qi wan	30
+见面	jian mian	30
+在吗	zai ma	30
+请问	qing wen	30
+帮我	bang wo	30
+看一下	kan yi xia	30
+看一看	kan yi kan	30
+稍等片刻	shao deng pian ke	30
+有空吗	you kong ma	30
+记住	ji zhu	30
+好久不见	hao jiu bu jian	30

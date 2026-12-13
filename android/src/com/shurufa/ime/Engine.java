@@ -10,20 +10,126 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 /**
- * 预测引擎的 Java 移植版（安卓测试版临时使用，算法与 engine/src/engine.rs 一致）。
- * 正式版会通过 NDK 直接调用 Rust 引擎，这里只是为了在没有 NDK 的环境下先出可测的 APK。
+ * Android 实际使用的中文引擎。与 Rust 共享基础词典、神经模型及通用预测资源。
+ * 九键、确认式学习与可替换的本地扩展词库由这个版本负责。
  */
 public final class Engine {
     // —— 配置（与 Rust Config 默认值一致）——
-    public double alpha = 0.3;
+    public volatile double alpha = 0.3;
+    // The bundled neural model is review-heavy. Typed syllables provide much
+    // stronger constraints than empty input, so calibrate their mixture separately.
+    private static final double TYPED_NEURAL_SCALE = .42;
+    private static final double TYPED_BACKOFF = 1000;
     double wUserUni = 0.15, wUserBi = 0.35, wScene = 0.1, evidenceHalf = 20;
-    public double abbrevPenalty = 2; double tailPenalty = 1, partialPenalty = 0.5, lmK = 100;
-    int beam = 6, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
+    public double abbrevPenalty = 2; double tailPenalty = 1, partialPenalty = 2.5, lmK = 100;
+    int beam = 8, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
     public volatile boolean privacy = false;
     /** 九键模式：输入为数字串（2-9），1 或 ' 为分隔，字母段为已选定的拼音 */
     public boolean t9 = false;
+    /** 默认仅用确认过的记录学习。可另行开启旧版即时调频。 */
+    public volatile boolean reviewFirst = true;
+    public volatile boolean recordHistory = true;
+    public volatile boolean offerCompletions = true;
+    public volatile boolean offerStarters = true;
+    public volatile boolean offerNext = true;
+    private PredictionModel general = PredictionModel.EMPTY, personal = PredictionModel.EMPTY;
+    private ReviewHistory.Snapshot trained;
+    private volatile WordPack installed = WordPack.EMPTY;
+    private WordPack queryPack = WordPack.EMPTY;
+    private volatile long contextRevision;
+
+    // A background vocabulary refresh can happen while a keyboard row is visible.
+    // Bind one query to one model, including the deferred neural pass.
+    private static final class Origin {
+        final WordPack pack;
+        final ReviewHistory.Snapshot rows;
+        final long context;
+        final boolean privacy;
+        Origin(Engine e) {
+            pack = e.queryPack; rows = e.trained;
+            context = e.contextRevision; privacy = e.privacy;
+        }
+    }
+
+    boolean current(Candidate c) {
+        Origin o = c.origin;
+        return o != null && o.privacy == privacy
+                && (privacy || (o.pack == installed && o.rows == user.reviewed()))
+                && (!c.prediction || (!privacy && o.context == contextRevision));
+    }
+
+    private List<Candidate> stamp(List<Candidate> result) {
+        Origin o = new Origin(this);
+        for (Candidate c : result) c.origin = o;
+        return result;
+    }
+    private final HashMap<String, Double> hints = new HashMap<>();
+    private final HashMap<String, ArrayList<Integer>> byFirstSyllable = new HashMap<>();
+    private final HashMap<String, String> singleReading = new HashMap<>();
+    private final HashMap<String, Integer> exceptionalReading = new HashMap<>();
+    private String queryPrevious;
+    private boolean hasLiveCounts;
+
+    public void loadPrediction(InputStream links, InputStream words) throws IOException {
+        general = PredictionModel.read(links, words);
+    }
+
+    void install(WordPack pack) { installed = pack; }
+
+    void syncReviewed() {
+        ReviewHistory.Snapshot current = user.reviewed();
+        if (current != trained) {
+            personal = PredictionModel.train(current, this);
+            trained = current;
+            gainMemo.clear();
+        }
+    }
+
+    private void prepareHints(boolean next) {
+        hints.clear();
+        queryPack = privacy ? WordPack.EMPTY : installed;
+        queryPrevious = prevWord();
+        hasLiveCounts = !privacy && !reviewFirst && user.wordCount() > 0;
+        if (privacy) return;
+        syncReviewed();
+        String text = fullContext();
+        boolean initial = PredictionModel.atStart(text);
+        if (initial && !next) return;
+        general.hints(text, hints, false, next);
+        personal.hints(text, hints, true, next);
+        if (next && !initial) {
+            PredictionModel.addEndings(general.terms, text, hints, false);
+            PredictionModel.addEndings(queryPack, text, hints, true);
+        }
+    }
+
+    // Recover pinyin for legacy records or user edits. Never guess an unknown character.
+    String inferReading(String text) {
+        StringBuilder result = new StringBuilder();
+        int start = 0;
+        while (start < text.length()) {
+            int end = Math.min(text.length(), start + 4);
+            while (end > start + 1 && (!wordFreq.containsKey(text.substring(start, end))
+                    || userWords.contains(text.substring(start, end)))) end--;
+            if (result.length() > 0) result.append('/');
+            String part = text.substring(start, end);
+            WordPack.Term curated = general.terms.byWord(part);
+            Integer id = exceptionalReading.get(part);
+            if (curated != null) result.append(curated.reading);
+            else if (id != null) appendReading(result, id);
+            else for (int i = start; i < end; i++) {
+                String py = singleReading.get(text.substring(i,i+1));
+                if (py == null) return "";
+                if (i != start) result.append(' ');
+                result.append(py);
+            }
+            start = end;
+        }
+        return result.toString();
+    }
 
     public static final class Candidate {
         public final String text;
@@ -33,7 +139,10 @@ public final class Engine {
         final int[] entries;
         final double lmPart;
         public final boolean prediction;
+        private Origin origin;
         public boolean corrected = false;
+        public boolean completion = false;
+        String extra; // selected spelling, with / between words, when a path includes an overlay
 
         Candidate(String text, String evalText, int consumed, double score, int[] entries, double lmPart, boolean prediction) {
             this.text = text; this.evalText = evalText; this.consumed = consumed; this.score = score;
@@ -44,6 +153,7 @@ public final class Engine {
     public static final class SelectResult {
         public final String commit;
         public final String remaining;
+        private Receipt receipt;
         SelectResult(String c, String r) { commit = c; remaining = r; }
     }
 
@@ -103,8 +213,12 @@ public final class Engine {
     private final HashMap<String, Integer> leftTotal = new HashMap<>();
     private final HashMap<String, ArrayList<String>> followers = new HashMap<>();
 
-    public final UserModel user = new UserModel();
-    {
+    public final UserModel user;
+
+    public Engine() { this(new UserModel()); }
+
+    Engine(UserModel model) {
+        user = model;
         user.listener = new UserModel.Listener() {
             public void forgot(String w) { forgetUserEntry(w); }
             public void cleared() { clearUserEntries(); }
@@ -144,6 +258,7 @@ public final class Engine {
         }
         buildSylPrefixFreq();
         buildT9();
+        indexCompletions();
         r = new BufferedReader(new InputStreamReader(bigramIn, "UTF-8"), 1 << 16);
         while ((line = r.readLine()) != null) {
             String[] p = line.split("\t");
@@ -158,6 +273,38 @@ public final class Engine {
             if (fl == null) { fl = new ArrayList<>(); followers.put(p[0], fl); }
             if (fl.size() < 64) fl.add(p[1]); // 文件已按次数降序
         }
+    }
+
+    private void indexCompletions() {
+        // Lexicon rows are frequency ordered. Keep a small fixed budget for each key.
+        for (int id = 0; id < words.size(); id++) {
+            short[] sy = syls.get(id);
+            String word = words.get(id);
+            if (sy.length == 1 && !singleReading.containsKey(word)) singleReading.put(word, sylNames.get(sy[0]));
+        }
+        for (int id = 0; id < words.size(); id++) {
+            short[] sy = syls.get(id);
+            String word = words.get(id);
+            if (sy.length < 2 || sy.length > 5 || word.length() != sy.length) continue;
+            String first = sylNames.get(sy[0]);
+            // Retain a word-level reading only where concatenating single characters
+            // would change it (e.g. 银行). This also works for legacy history rows.
+            if (sy.length <= 4 && freq[id] == wordFreq.get(word)) {
+                for (int i = 0; i < sy.length; ++i)
+                    if (!sylNames.get(sy[i]).equals(singleReading.get(word.substring(i, i+1)))) {
+                        exceptionalReading.put(word, id);
+                        break;
+                    }
+            }
+            addPrefix(first, id);
+            addPrefix(toT9(first), id);
+        }
+    }
+
+    private void addPrefix(String prefix, int id) {
+        ArrayList<Integer> ids = byFirstSyllable.get(prefix);
+        if (ids == null) { ids = new ArrayList<>(); byFirstSyllable.put(prefix, ids); }
+        if (ids.size() < 80) ids.add(id);
     }
 
     private short syl(String s) {
@@ -179,12 +326,12 @@ public final class Engine {
     private final HashSet<String> userWords = new HashSet<>();          // 系统词表里没有、由用户造出的词
 
     /** 隐私模式或已删除时不参与候选 */
-    private boolean hidden(int id) { return dead.get(id) || (privacy && userOnly.get(id)); }
+    private boolean hidden(int id) { return dead.get(id) || ((privacy || reviewFirst) && userOnly.get(id)); }
 
     /** 系统词表或（非隐私模式下）用户层里的词 */
     private boolean known(String w) {
         if (!wordFreq.containsKey(w)) return false;
-        return !userWords.contains(w) || !privacy;
+        return !userWords.contains(w) || (!privacy && !reviewFirst);
     }
 
     /** 加入用户造词：已有的系统词条不改动（个人偏好由用户模型加权），新词条进用户层 */
@@ -312,7 +459,7 @@ public final class Engine {
     private final HashMap<String, double[][]> gainMemo = new HashMap<>();
 
     private double userGain(String prev, String w, double lm, long now) {
-        if (privacy) return 0;
+        if (!hasLiveCounts || privacy) return 0;
         // 同一次查询里 (前词, 词) 会被反复打分：缓存用户模型概率，避免每条边都加锁查表
         String mk = prev == null ? w : prev + "\u0001" + w;
         double[][] p = gainMemo.get(mk);
@@ -342,7 +489,16 @@ public final class Engine {
 
     private static final class Edge {
         final int end, entry, nAbbrev; final boolean tail; final double cost;
-        Edge(int e, int en, int a, boolean t, double c) { end = e; entry = en; nAbbrev = a; tail = t; cost = c; }
+        final WordPack.Term overlay;
+        final boolean personal;
+        Edge(int e, int en, int a, boolean t, double c) {
+            end = e; entry = en; nAbbrev = a; tail = t; cost = c;
+            overlay = null; personal = false;
+        }
+        Edge(int end, WordPack.Term overlay, boolean personal) {
+            this.end = end; this.overlay = overlay; this.personal = personal;
+            entry = -1; nAbbrev = 0; tail = false; cost = 0;
+        }
     }
 
     private ArrayList<Seg>[] lattice(String in) {
@@ -463,7 +619,7 @@ public final class Engine {
     private ArrayList<Edge> edgesFrom(String in, int s, ArrayList<Seg>[] lat, ArrayList<Seg> segs) {
         int n = in.length();
         int e = Math.min(n, s + EDGE_WINDOW);
-        String key = (t9 ? "9" : "a") + (privacy ? "p" : "") + (curPure ? "j" : "") + (correction && fuzzyLattice ? "f" : "-") + (e == n ? "$" : "") + in.substring(s, e);
+        String key = (t9 ? "9" : "a") + (privacy || reviewFirst ? "p" : "") + (curPure ? "j" : "") + (correction && fuzzyLattice ? "f" : "-") + (e == n ? "$" : "") + in.substring(s, e);
         ArrayList<Edge> rel = edgeCache.get(key);
         if (rel == null) {
             ArrayList<Edge> abs = pruneEdges(dfsEdges(lat, s, n, segs));
@@ -477,6 +633,30 @@ public final class Engine {
         return out;
     }
 
+    private String word(Edge edge) {
+        return edge.overlay == null ? words.get(edge.entry) : edge.overlay.word;
+    }
+
+    // Keep transient words out of the system edge cache and counts. No stale indices
+    // survive a pack replacement, a revocation or a change of privacy mode.
+    private void addOverlayEdges(String in, int start, List<Edge> out, WordPack[] packs) {
+        if (in.length()-start < 2) return;
+        String head = in.substring(start, start+2);
+        if (head.charAt(1) == '\'' && start+2 < in.length())
+            head = in.substring(start, start+1) + in.charAt(start+2);
+        if (t9) head = toT9(head);
+        for (WordPack pack : packs) {
+            List<WordPack.Term> bucket = pack.starting(head);
+            int[] perEnd = bucket.size() > WordPack.MATCH_LIMIT ? new int[Math.min(WordPack.MAX_CODE, in.length()-start) + 1] : null;
+            for (WordPack.Term t : bucket) {
+                int end = t.matchFull(in, start, t9);
+                if (end < 0 || (start == 0 && end == in.length() && in.indexOf('\'') < 0)) continue;
+                if (perEnd != null && perEnd[end-start]++ >= WordPack.MATCH_LIMIT) continue;
+                out.add(new Edge(end, t, pack == personal.terms));
+            }
+        }
+    }
+
     private ArrayList<Edge> dfsEdges(ArrayList<Seg>[] lat, int s, int n, ArrayList<Seg> segs) {
         ArrayList<Edge> abs = new ArrayList<>();
         dfs(lat, s, n, segs, abs);
@@ -484,7 +664,7 @@ public final class Engine {
     }
 
     /** 每个终点上，简拼/容错得到的词只保留先验最高的若干个（长串里它们占词边的九成，几乎从不胜出） */
-    static int keepApprox = 10;
+    static int keepApprox = 20;
     private ArrayList<Edge> pruneEdges(ArrayList<Edge> all) {
         ensureCaches();
         HashMap<Integer, ArrayList<Edge>> approx = new HashMap<>();
@@ -558,12 +738,22 @@ public final class Engine {
         if (ca == null || ca == 0) return lu;
         HashMap<String, Integer> m = bigram.get(prev);
         Integer cab = m == null ? null : m.get(words.get(id));
-        if (cab == null) return Math.log(1 - ca / (ca + lmK)) + lu;
-        double lam = ca / (ca + lmK);
+        if (cab == null) return Math.log(1 - ca / (ca + TYPED_BACKOFF)) + lu;
+        double lam = ca / (ca + TYPED_BACKOFF);
         return Math.log(lam * cab / ca + (1 - lam) * Math.exp(lu));
     }
 
+    private static double overlayPrior(WordPack.Term t) {
+        return -10.0 - 1.75 * (t.word.length()-2) + Math.log(t.weight / 30.0);
+    }
+
     private double[] wordScore(String prev, Edge e, long now) {
+        if (e.overlay != null) {
+            double prior = overlayPrior(e.overlay);
+            double score = prior + (e.personal ? 4.8 : 0);
+            if (prev == null ? queryPrevious == null : prev.equals(queryPrevious)) score += contextBonus(e.overlay.word, prior);
+            return new double[]{score, prior};
+        }
         ensureCaches();
         String w = words.get(e.entry);
         double lm = logpId(prev, e.entry);
@@ -572,7 +762,15 @@ public final class Engine {
         if (e.tail) s -= tailPenalty;
         if (curPure) s -= pureWordPenalty;   // 简拼：每多切一个词扣分，偏向完整的多字词
         s += userGain(prev, w, lm, now);
+        if (prev != null && prev.equals(queryPrevious)) s += contextBonus(w, lm);
+        else if (prev != null) s += 1.6 * general.transition(prev, w, lm);
         return new double[]{s, lm};
+    }
+
+    private double contextBonus(String w, double lm) {
+        Double prob = hints.get(w);
+        if (prob == null) return 0;
+        return Math.min(5, .68 * Math.log1p(prob / Math.max(.00001, Math.exp(lm))));
     }
 
     static String join(String[] a) {
@@ -609,15 +807,18 @@ public final class Engine {
     }
 
     private static final class St {
-        final double score, lm; final int bi, bk, entry;
-        St(double s, double l, int bi, int bk, int e) { score = s; lm = l; this.bi = bi; this.bk = bk; entry = e; }
+        final double score, lm; final int bi, bk; final Edge via;
+        St(double s, double l, int bi, int bk, Edge e) { score = s; lm = l; this.bi = bi; this.bk = bk; via = e; }
     }
 
     private static final Comparator<St> BY_ST = new Comparator<St>() {
         public int compare(St a, St b) { return Double.compare(b.score, a.score); }
     };
     private static final Comparator<Candidate> BY_CAND = new Comparator<Candidate>() {
-        public int compare(Candidate a, Candidate b) { return Double.compare(b.score, a.score); }
+        public int compare(Candidate a, Candidate b) {
+            int score = Double.compare(b.score, a.score);
+            return score != 0 ? score : a.text.compareTo(b.text);
+        }
     };
 
     // ================= 主查询 =================
@@ -627,20 +828,24 @@ public final class Engine {
 
     /** 神经重排的副本（不改动传入的列表，便于界面先显示 n-gram 结果） */
     public List<Candidate> rerankCopy(List<Candidate> src) {
-        if (neural == null || alpha <= 0 || src.isEmpty()) return null;
-        ArrayList<Candidate> out = new ArrayList<>();
+        if (neural == null || alpha <= 0 || src.isEmpty() || src.get(0).prediction) return null;
+        ArrayList<Candidate> out = new ArrayList<>(), completions = new ArrayList<>();
         for (Candidate c : src) {
+            if (c.completion) { completions.add(c); continue; }
             Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
-            d.corrected = c.corrected;
+            d.corrected = c.corrected; d.extra = c.extra; d.origin = c.origin;
             out.add(d);
         }
         rerank(out);
+        insertCompletions(out, completions);
         return out;
     }
 
     public List<Candidate> query(String raw, boolean doRerank) {
         drainOps();
+        if (raw.isEmpty()) return predictNext(Math.min(maxCandidates, 12));
         String in = norm(raw);
+        prepareHints(false);
         ArrayList<Candidate> result = queryCore(in);
         if (in.isEmpty()) return result;
         if (correction && !t9 && !fuzzyLattice) {
@@ -653,7 +858,7 @@ public final class Engine {
                 for (Candidate c : queryCore(var)) {
                     if (c.consumed != var.length()) continue; // 只要覆盖整段输入的候选
                     Candidate cc = new Candidate(c.text, c.evalText, in.length(), c.score - editPenalty * cost, c.entries, c.lmPart, false);
-                    cc.corrected = true;
+                    cc.corrected = true; cc.extra = c.extra;
                     Candidate o = best.get(cc.text);
                     if (o == null || o.score < cc.score) best.put(cc.text, cc);
                     if (++taken >= 4) break;
@@ -662,9 +867,88 @@ public final class Engine {
             result = new ArrayList<>(best.values());
             Collections.sort(result, BY_CAND);
         }
+        if (in.length() >= 2 && in.indexOf('\'') < 0) {
+            extraCandidates(result, in, general.terms, false);
+            if (!privacy) {
+                extraCandidates(result, in, queryPack, false);
+                extraCandidates(result, in, personal.terms, true);
+            }
+        }
         if (doRerank) rerank(result);
+        if (offerCompletions && !privacy && !result.isEmpty() && in.length() >= 2 && in.indexOf('\'') < 0)
+            insertCompletions(result, completions(in, result));
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
-        return result;
+        return stamp(result);
+    }
+
+    private void extraCandidates(List<Candidate> result, String in, WordPack pack, boolean approved) {
+        List<WordPack.Term> matches = pack.matches(in);
+        if (matches.isEmpty()) return;
+        HashMap<String, Candidate> byWord = new HashMap<>();
+        for (Candidate c : result) byWord.put(c.text, c);
+        for (WordPack.Term term : matches) {
+            boolean exact = in.equals(t9 ? toT9(term.full) : term.full);
+            int len = term.word.length();
+            double prior = overlayPrior(term);
+            double abbreviated = Math.max(1, len - Math.max(0, in.length() - len) / 2.5);
+            double score = prior - (exact ? 0 : 1.15 * abbreviated) + contextBonus(term.word, prior);
+            if (!exact && !approved && pack == general.terms) score -= 1.3;
+            if (approved) score += 4.8;
+            Candidate old = byWord.get(term.word);
+            if (old != null && old.score >= score) continue;
+            Candidate c = new Candidate(term.word, term.word, in.length(), score, new int[0], prior, false);
+            c.extra = term.reading;
+            byWord.put(term.word, c);
+        }
+        result.clear();
+        result.addAll(byWord.values());
+        Collections.sort(result, BY_CAND);
+    }
+
+    private List<Candidate> completions(String code, List<Candidate> actual) {
+        ensureCaches();
+        ArrayList<Candidate> next = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        for (Candidate item : actual) seen.add(item.text);
+        for (WordPack pack : new WordPack[]{personal.terms, queryPack, general.terms}) {
+            for (WordPack.Term t : pack.completions(code)) {
+                if (!seen.add(t.word)) continue;
+                double gain = pack == personal.terms ? Math.max(0, 5.5 + Math.log(t.weight / 64.0)) : pack == queryPack ? 1.5 : 0;
+                double lm = logp(queryPrevious, t.word);
+                double score = Math.max(-10.8 + Math.log(t.weight/30.0), lm) + gain + contextBonus(t.word, lm);
+                Candidate c = new Candidate(t.word, t.word, code.length(), score, new int[0], lm, false);
+                c.extra = t.reading;
+                next.add(c);
+            }
+        }
+        ArrayList<Integer> ids = byFirstSyllable.get(code);
+        if (ids != null) for (int id : ids) {
+            String word = words.get(id);
+            if (!seen.add(word)) continue;
+            double lm = logpId(queryPrevious, id);
+            double score = lm + readCache[id] + contextBonus(word, lm);
+            next.add(new Candidate(word, word, code.length(), score, new int[]{id}, lm, false));
+        }
+        Collections.sort(next, BY_CAND);
+        return next;
+    }
+
+    // Completions must never become the automatic space/punctuation choice.
+    private static void insertCompletions(List<Candidate> result, List<Candidate> completions) {
+        if (result.isEmpty() || completions.isEmpty()) return;
+        int slot = 3;
+        // Preserve close direct homophones when their scores are comparable with
+        // a proposed expansion. Otherwise provide two short-tap choices in slots 4–5.
+        double close = result.get(0).score - 2.5;
+        if (result.size() >= 5 && result.get(4).score > close
+                && result.get(4).score > completions.get(0).score - 1) slot = 5;
+        else if (result.size() >= 4 && completions.size() >= 2 && result.get(3).score > close
+                && result.get(3).score > completions.get(1).score - 1) slot = 4;
+        for (int i = 0; i < Math.min(3, completions.size()); ++i) {
+            Candidate c = completions.get(i);
+            c.completion = true;
+            result.add(Math.min(result.size(), i == 2 ? 8 : slot + i), c);
+        }
     }
 
     private ArrayList<Candidate> queryCore(String in) {
@@ -681,7 +965,12 @@ public final class Engine {
         @SuppressWarnings("unchecked") ArrayList<Edge>[] edges = new ArrayList[n + 1];
         for (int i = 0; i <= n; i++) edges[i] = new ArrayList<>();
         ArrayList<Seg> segs = new ArrayList<>();
-        for (int s = 0; s < n; s++) if (in.charAt(s) != '\'') edges[s] = edgesFrom(in, s, lat, segs);
+        WordPack[] packs = privacy ? new WordPack[]{general.terms}
+                : new WordPack[]{general.terms, queryPack, personal.terms};
+        for (int s = 0; s < n; s++) if (in.charAt(s) != '\'') {
+            edges[s] = edgesFrom(in, s, lat, segs);
+            if (!curPure) addOverlayEdges(in, s, edges[s], packs);
+        }
 
         double[] suf = new double[n + 1];
         java.util.Arrays.fill(suf, Double.NEGATIVE_INFINITY);
@@ -697,7 +986,7 @@ public final class Engine {
         String prev0 = prevWord();
         @SuppressWarnings("unchecked") ArrayList<St>[] dp = new ArrayList[n + 1];
         for (int i = 0; i <= n; i++) dp[i] = new ArrayList<>();
-        dp[0].add(new St(0, 0, -1, -1, -1));
+        dp[0].add(new St(0, 0, -1, -1, null));
         for (int i = 0; i < n; i++) {
             if (dp[i].isEmpty()) continue;
             Collections.sort(dp[i], BY_ST);
@@ -705,7 +994,7 @@ public final class Engine {
             if (in.charAt(i) == '\'') {
                 for (int k = 0; k < dp[i].size(); k++) {
                     St st = dp[i].get(k);
-                    dp[i + 1].add(new St(st.score, st.lm, i, k, -1));
+                    dp[i + 1].add(new St(st.score, st.lm, i, k, null));
                 }
                 continue;
             }
@@ -713,16 +1002,16 @@ public final class Engine {
                 if (Double.isInfinite(suf[e.end])) continue;
                 for (int k = 0; k < dp[i].size(); k++) {
                     St st = dp[i].get(k);
-                    int pi = i, pk = k, prevId = -1;
+                    int pi = i, pk = k;
+                    String prev = prev0;
                     while (true) {
                         St s = dp[pi].get(pk);
-                        if (s.entry >= 0) { prevId = s.entry; break; }
+                        if (s.via != null) { prev = word(s.via); break; }
                         if (s.bi < 0) break;
                         int a = s.bi, b = s.bk; pi = a; pk = b;
                     }
-                    String prev = prevId >= 0 ? words.get(prevId) : prev0;
                     double[] ws = wordScore(prev, e, now);
-                    dp[e.end].add(new St(st.score + ws[0], st.lm + ws[1], i, k, e.entry));
+                    dp[e.end].add(new St(st.score + ws[0], st.lm + ws[1], i, k, e));
                 }
             }
         }
@@ -732,24 +1021,35 @@ public final class Engine {
         HashMap<Integer, Object[]> bestByFirst = new HashMap<>();
         HashSet<String> seenSent = new HashSet<>();
         for (St st : dp[n]) {
-            ArrayList<Integer> ent = new ArrayList<>();
+            ArrayList<Edge> ent = new ArrayList<>();
             St cur = st;
             while (true) {
-                if (cur.entry >= 0) ent.add(cur.entry);
+                if (cur.via != null) ent.add(cur.via);
                 if (cur.bi < 0) break;
                 cur = dp[cur.bi].get(cur.bk);
             }
             if (ent.isEmpty()) continue;
             Collections.reverse(ent);
             StringBuilder t = new StringBuilder();
-            for (int id : ent) t.append(words.get(id));
+            boolean extension = false;
+            for (Edge edge : ent) { t.append(word(edge)); extension |= edge.overlay != null; }
             String text = t.toString();
-            int first = ent.get(0);
-            if (!bestByFirst.containsKey(first)) bestByFirst.put(first, new Object[]{st.score, text, st.lm});
-            if (ent.size() > 1 && seenSent.size() < nbest && seenSent.add(text)) {
-                int[] arr = new int[ent.size()];
-                for (int q = 0; q < arr.length; q++) arr[q] = ent.get(q);
-                cands.add(new Candidate(text, text, n, st.score, arr, st.lm, false));
+            int first = ent.get(0).entry;
+            if (first >= 0 && !bestByFirst.containsKey(first))
+                bestByFirst.put(first, new Object[]{st.score, text, st.lm});
+            if ((ent.size() > 1 || extension) && seenSent.size() < nbest && seenSent.add(text)) {
+                int[] arr = new int[extension ? 0 : ent.size()];
+                Candidate c = new Candidate(text, text, n, st.score, arr, st.lm, false);
+                if (extension) {
+                    StringBuilder reading = new StringBuilder();
+                    for (Edge part : ent) {
+                        if (reading.length() > 0) reading.append('/');
+                        if (part.overlay != null) reading.append(part.overlay.reading);
+                        else appendReading(reading, part.entry);
+                    }
+                    c.extra = reading.toString();
+                } else for (int q = 0; q < arr.length; q++) arr[q] = ent.get(q).entry;
+                cands.add(c);
             }
         }
 
@@ -758,6 +1058,7 @@ public final class Engine {
         int first = 0;
         while (first < n && in.charAt(first) == '\'') first++;
         for (Edge e : edges[first]) {
+            if (e.overlay != null) continue; // only consume complete overlay paths
             if (Double.isInfinite(suf[e.end])) continue;
             double[] ws = wordScore(prev0, e, now);
             double partial = e.end < n ? partialPenalty : 0;
@@ -809,7 +1110,7 @@ public final class Engine {
     public int predictPool = 16;
     /** 含用户自造词的候选使用的神经分比例 */
     public double userWordNeuralFactor = 0.3;
-    public double abbrevPenaltyPure = 1.5, interjPenalty = 4.0, pureWordPenalty = 0;
+    public double abbrevPenaltyPure = 1.5, interjPenalty = 4.0, pureWordPenalty = .75;
     private double curAbbrevPenalty = 2;
     private boolean curPure = false;
 
@@ -1068,15 +1369,34 @@ public final class Engine {
         return b.toString();
     }
 
-    /** 候选对应的拼音（九键时显示在输入行） */
+    private void appendReading(StringBuilder reading, int id) {
+        boolean first = true;
+        for (short sy : syls.get(id)) {
+            if (!first) reading.append(' ');
+            reading.append(sylNames.get(sy));
+            first = false;
+        }
+    }
+
     /** 候选由哪些词组成（评测用） */
     public List<String> wordsOf(Candidate c) {
         ArrayList<String> out = new ArrayList<>();
+        if (c.extra != null) {
+            int start = 0;
+            for (String chunk : c.extra.split("/")) {
+                int end = start + chunk.split(" ").length;
+                if (end > c.text.length()) return Collections.singletonList(c.text);
+                out.add(c.text.substring(start, end));
+                start = end;
+            }
+            if (start != c.text.length()) return Collections.singletonList(c.text);
+        }
         for (int id : c.entries) out.add(words.get(id));
         return out;
     }
 
     public String pinyinOf(Candidate c) {
+        if (c.extra != null) return c.extra.replace('/', '\'').replace(' ', '\'');
         StringBuilder b = new StringBuilder();
         for (int id : c.entries) for (short sy : syls.get(id)) { if (b.length() > 0) b.append('\''); b.append(sylNames.get(sy)); }
         return b.toString();
@@ -1121,12 +1441,22 @@ public final class Engine {
         for (int i = 0; i < k; i++) texts[i] = cands.get(i).evalText;
         float[] s = neural.scoreBatch(ctx, texts);
         if (s == null) return;
+        // For a complete sentence, use the lead path's normalized neural score as
+        // a confidence signal. Apply one common mixture to all ordinary paths.
+        double scale = TYPED_NEURAL_SCALE;
+        if (texts[0].length() >= 4) {
+            double average = s[0] / (double) texts[0].length();
+            double confidence = Math.max(0, Math.min(1, (average + 6.5) / 2.0));
+            scale = .30 + .70 * confidence;
+        }
         for (int i = 0; i < k; i++) {
             Candidate c = cands.get(i);
             // 含用户自造词的候选：小模型没见过这些词，会系统性压低它们，所以只用一部分神经分
-            double a = alpha;
+            double a = alpha * (c.extra != null ? .09 : scale);
             for (int id : c.entries) if (userOnly.get(id) && !dead.get(id)) { a = alpha * userWordNeuralFactor; break; }
-            c.score += a * (s[i] - c.lmPart);
+            double adjustment = a * (s[i] - c.lmPart);
+            if (c.extra != null) adjustment = Math.max(-.55, Math.min(.45, adjustment));
+            c.score += adjustment;
         }
         Collections.sort(cands.subList(0, k), BY_CAND);
     }
@@ -1135,54 +1465,115 @@ public final class Engine {
 
     public SelectResult select(String raw, Candidate c) { return select(raw, c, true); }
 
-    /** learn=false：只更新已选状态和上文，不写入任何学习数据 */
+    /** Selection advances the decoder immediately. Only a successful editor commit may train it. */
+    private static final class Receipt {
+        final String left; // transient suffix, released as soon as the editor acknowledges
+        final String previous, scene, text, reading;
+        final List<String> selected;
+        final boolean makePhrase;
+        Receipt(String context, String previous, String scene, String text, String reading, List<String> selected, boolean makePhrase) {
+            left = context.substring(Math.max(0, context.length()-16));
+            this.previous = previous; this.scene = scene; this.text = text; this.reading = reading;
+            this.selected = selected; this.makePhrase = makePhrase;
+        }
+    }
+
     public SelectResult select(String raw, Candidate c, boolean learn) {
+        SelectResult result = selectDeferred(raw, c, learn);
+        acknowledge(result);
+        return result;
+    }
+
+    SelectResult selectDeferred(String raw, Candidate c, boolean learn) {
         drainOps();
         String in = norm(raw);
+        if (c.prediction) {
+            if (!raw.isEmpty() || !current(c) || !pending.isEmpty()
+                    || (PredictionModel.atStart(context) ? !offerStarters : !offerNext))
+                return new SelectResult(null, in);
+            SelectResult result = new SelectResult(c.text, "");
+            if (learn && !privacy)
+                result.receipt = new Receipt(context, lastWord, scene, c.text, inferReading(c.text),
+                        Collections.singletonList(c.text), false);
+            setContext(context + c.text);
+            return result;
+        }
+        if (in.isEmpty() || ((c.extra != null || c.completion) && c.consumed != in.length()))
+            return new SelectResult(null, in);
         for (int id : c.entries) pending.add(id);
         pendingSelections++;
         String remaining = in.substring(Math.min(c.consumed, in.length()));
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
         if (!remaining.isEmpty()) return new SelectResult(null, remaining);
-        ArrayList<Integer> ent = new ArrayList<>(pending);
-        int sel = pendingSelections;
-        pending.clear();
-        pendingSelections = 0;
-        StringBuilder t = new StringBuilder();
-        for (int id : ent) t.append(words.get(id));
-        String text = t.toString();
-        if (learn && !privacy) {
+        StringBuilder text = new StringBuilder(), reading = new StringBuilder();
+        List<String> selected = new ArrayList<>();
+        for (int id : pending) {
+            selected.add(words.get(id));
+            text.append(words.get(id));
+            if (reading.length() > 0) reading.append('/');
+            appendReading(reading, id);
+        }
+        if (c.extra != null) {
+            text.append(c.text);
+            selected.addAll(wordsOf(c));
+            if (reading.length() > 0) reading.append('/');
+            reading.append(c.extra);
+        }
+        boolean phrase = pendingSelections > 1 && selected.size() > 1 && text.length() <= 8;
+        cancelPending();
+        SelectResult result = new SelectResult(text.toString(), "");
+        if (learn && !privacy && !selected.isEmpty())
+            result.receipt = new Receipt(context, lastWord, scene, result.commit, reading.toString(), selected, phrase);
+        pushContext(result.commit, selected.isEmpty() ? null : selected.get(selected.size()-1));
+        return result;
+    }
+
+    void acknowledge(SelectResult result) {
+        Receipt r = result.receipt;
+        result.receipt = null;
+        if (r == null || privacy) return;
+        Learned rec = new Learned();
+        rec.text = r.text; rec.scene = r.scene;
+        if (!reviewFirst) {
             long now = System.currentTimeMillis() / 1000;
-            String prev = lastWord;
-            Learned rec = new Learned();
-            rec.text = text; rec.scene = scene;
-            for (int id : ent) {
-                String w = words.get(id);
-                user.learnWord(prev, w, scene, now);
+            String prev = r.previous;
+            for (String w : r.selected) {
+                user.learnWord(prev, w, r.scene, now);
                 rec.pairs.add(new String[]{prev, w});
                 prev = w;
             }
-            lastLearn = rec;
-            if (sel > 1 && ent.size() > 1 && text.length() <= 8) {
-                ArrayList<String> py = new ArrayList<>();
-                for (int id : ent) for (short s : syls.get(id)) py.add(sylNames.get(s));
-                String[] arr = py.toArray(new String[0]);
-                boolean isNew = !user.phrases.containsKey(text);
-                addUserEntry(text, arr);
-                user.phrases.put(text, join(arr));
-                user.learnWord(lastWord, text, scene, now);
-                if (isNew) rec.phrase = text; else rec.pairs.add(new String[]{lastWord, text});
+            String spelling = r.reading.replace('/', ' ');
+            if (r.makePhrase && WordPack.validReading(r.text, spelling)) {
+                boolean isNew = user.putPhrase(r.text, spelling);
+                addUserEntry(r.text, spelling.split(" "));
+                user.learnWord(r.previous, r.text, r.scene, now);
+                if (isNew) rec.phrase = r.text; else rec.pairs.add(new String[]{r.previous, r.text});
             }
-            rec.sentence = text.length() >= 2;
-            user.learnSentence(text);
         }
-        pushContext(text, ent.isEmpty() ? null : words.get(ent.get(ent.size() - 1)));
-        return new SelectResult(text, "");
+        rec.sentence = recordHistory && r.text.length() >= 2;
+        if (rec.sentence) {
+            rec.at = System.nanoTime();
+            boolean contiguous = lastLearn != null && lastLearn.row != null
+                    && rec.at - lastLearn.at < 30000000000L && r.left.endsWith(lastLearn.text);
+            rec.row = user.learnSentence(r.text, r.reading, contiguous ? lastLearn.row : null);
+        }
+        lastLearn = rec;
+        gainMemo.clear();
+    }
+
+    /** A field or privacy boundary invalidates all pending choices and undo context. */
+    public void resetSession(String packageName) {
+        setContext("");
+        setScene(packageName);
+        lastLearn = null;
+        gainMemo.clear();
+        hints.clear();
     }
 
     // —— 最近一次学习（上屏后很快被删掉时撤回） ——
     private static final class Learned {
         String text, scene, phrase; final ArrayList<String[]> pairs = new ArrayList<>(); boolean sentence;
+        ReviewHistory.Row row; long at;
     }
     private Learned lastLearn;
 
@@ -1208,7 +1599,7 @@ public final class Engine {
     /** learn 由调用方在入队时决定（切换输入框后，旧任务不会按新权限学习） */
     public void commitText(String text, boolean learn) {
         drainOps();
-        if (learn && !privacy && known(text)) {
+        if (learn && !privacy && !reviewFirst && known(text)) {
             user.learnWord(lastWord, text, scene, System.currentTimeMillis() / 1000);
             Learned rec = new Learned();
             rec.text = text; rec.scene = scene; rec.pairs.add(new String[]{lastWord, text});
@@ -1218,6 +1609,7 @@ public final class Engine {
     }
 
     private void pushContext(String text, String last) {
+        contextRevision++;
         String c = context + text;
         context = c.length() > 64 ? c.substring(c.length() - 64) : c;
         lastWord = last;
@@ -1227,6 +1619,7 @@ public final class Engine {
 
     /** 光标前文本（前缀文本），最长词典词匹配末尾作为 bigram 前词 */
     public void setContext(String text) {
+        contextRevision++;
         if (text == null) text = "";
         context = text.length() > 64 ? text.substring(text.length() - 64) : text;
         lastWord = null;
@@ -1238,33 +1631,82 @@ public final class Engine {
         pendingSelections = 0;
     }
 
-    /** 联想 */
+    // Combine word counts and neural scores first. Add independent suffix evidence last,
+    // so out-of-vocabulary continuations survive the neural unknown-token penalty.
+    private double nextScore(String prev, String w, double neuralLP, double a, long now) {
+        double lm = logp(prev, w);
+        double score = Math.exp((1-a)*lm + a*neuralLP) + .24 * Math.exp(unigram(w));
+        Double h = hints.get(w);
+        return Math.log(score + (h == null ? 0 : h)) + userGain(prev, w, lm, now);
+    }
+
+    /** 空输入也要区分句首与已有上文。密码框和隐私输入不显示联想。 */
     public List<Candidate> predictNext(int k) {
         drainOps();
         ArrayList<Candidate> out = new ArrayList<>();
+        if (privacy || k <= 0 || !pending.isEmpty()) return out;
+        String text = fullContext();
+        boolean start = PredictionModel.atStart(text);
+        if ((start && !offerStarters) || (!start && !offerNext)) return out;
+        gainMemo.clear();
+        prepareHints(true);
+        if (start) {
+            if (hints.isEmpty()) {
+                String[] first = {"我", "你", "好的", "你好", "今天", "我们", "请问", "谢谢"};
+                for (int i = 0; i < first.length; ++i) hints.put(first[i], 1.0 / (i+1));
+            }
+            for (Map.Entry<String, Double> h : hints.entrySet())
+                out.add(new Candidate(h.getKey(), h.getKey(), 0, Math.log(h.getValue()), new int[0], 0, true));
+            Collections.sort(out, BY_CAND);
+            return stamp(out.subList(0, Math.min(k, out.size())));
+        }
         String prev = prevWord();
-        if (prev == null) return out;
         long now = System.currentTimeMillis() / 1000;
         HashSet<String> ws = new HashSet<>();
-        ArrayList<String> f = followers.get(prev);
-        if (f != null) ws.addAll(f);
-        if (!privacy) ws.addAll(user.followers(prev, now));
+        if (prev != null) {
+            ArrayList<String> f = followers.get(prev);
+            if (f != null) ws.addAll(f);
+            if (hasLiveCounts) ws.addAll(user.followers(prev, now));
+        }
+        String ctx = text.length() > nnContextChars ? text.substring(text.length() - nnContextChars) : text;
+        float[] probs = neural == null || alpha <= 0 ? null : neural.nextLogProbs(ctx);
+        if (probs != null) ws.addAll(neural.topNext(probs, 10));
+        ws.addAll(hints.keySet());
+        Collections.addAll(ws, "的", "是", "了", "在", "有", "和", "我", "也");
+        double a = probs == null ? 0 : Math.min(.65, alpha * 1.7);
         for (String w : ws) {
-            double lm = logp(prev, w);
-            out.add(new Candidate(w, w, 0, lm + userGain(prev, w, lm, now), new int[0], lm, true));
+            if (w.isEmpty()) continue;
+            // Reuse the first pass for all single characters. A prefix score is an
+            // upper bound for multi-character words until the second pass.
+            double first = probs == null ? 0 : neural.charLogProb(probs, w.substring(0, 1));
+            double score = nextScore(prev, w, first, a, now);
+            out.add(new Candidate(w, w, 0, score, new int[0], score, true));
         }
         Collections.sort(out, BY_CAND);
-        while (out.size() > Math.max(predictPool, k)) out.remove(out.size() - 1);
-        int saved = rerankTop;
-        rerankTop = Math.max(rerankTop, predictPool);   // 联想用更大的候选池交给小模型按上文重排
-        try { rerank(out); } finally { rerankTop = saved; }
-        while (out.size() > k) out.remove(out.size() - 1);
-        return out;
+        if (probs != null) {
+            ArrayList<Candidate> multi = new ArrayList<>();
+            int pool = Math.min(Math.max(k, predictPool), out.size());
+            for (int i = 0; i < pool; i++) if (out.get(i).text.length() > 1) multi.add(out.get(i));
+            if (!multi.isEmpty()) {
+                String[] texts = new String[multi.size()];
+                for (int i = 0; i < texts.length; i++) texts[i] = multi.get(i).text;
+                float[] scores = neural.scoreBatch(ctx, texts);
+                if (scores != null) {
+                    for (int i = 0; i < texts.length; i++) multi.get(i).score = nextScore(prev, texts[i], scores[i], a, now);
+                    // Refill from single characters if a multi-character candidate drops.
+                    for (int i = out.size()-1; i >= pool; --i)
+                        if (out.get(i).text.length() > 1) out.remove(i);
+                    Collections.sort(out, BY_CAND);
+                }
+            }
+        }
+        if (privacy) return new ArrayList<>();
+        return stamp(out.subList(0, Math.min(out.size(), k)));
     }
 
     /** 恢复用户造词 */
     public void restorePhrases() {
-        for (java.util.Map.Entry<String, String> e : user.phrases.entrySet()) {
+        for (java.util.Map.Entry<String, String> e : user.phraseSnapshot().entrySet()) {
             addUserEntry(e.getKey(), e.getValue().split(" "));
         }
     }

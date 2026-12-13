@@ -36,7 +36,7 @@ public class EngineProbe {
     }
     public static void main(String[] a)throws Exception{
         Path data=Paths.get(a[0]), temp=Paths.get(a[1]);
-        engine=new Engine();
+        engine=new Engine(); engine.reviewFirst=false; // Explicitly exercise legacy immediate learning.
         engine.load(Files.newInputStream(data.resolve("lexicon.tsv")),Files.newInputStream(data.resolve("bigram.tsv")));
         engine.neural=new Neural(Files.readAllBytes(data.resolve("lm/model.onnx")),new String(Files.readAllBytes(data.resolve("lm/vocab.txt")),"UTF-8"));
         Set<String> corpus=new HashSet<>(Files.readAllLines(data.resolve("corpus.txt")));
@@ -57,7 +57,7 @@ public class EngineProbe {
         // 重新学习后保存，再载入全新引擎（模拟重启），隐私往返
         seg=engine.select(RAW,find(RAW,"小猫"));engine.select(seg.remaining,find(seg.remaining,"星球"));
         File uf=temp.resolve("user.tsv").toFile();engine.user.save(uf);
-        Engine fresh=new Engine();fresh.load(Files.newInputStream(data.resolve("lexicon.tsv")),Files.newInputStream(data.resolve("bigram.tsv")));
+        Engine fresh=new Engine(); fresh.reviewFirst=false; fresh.load(Files.newInputStream(data.resolve("lexicon.tsv")),Files.newInputStream(data.resolve("bigram.tsv")));
         fresh.neural=engine.neural;fresh.user.load(uf);fresh.restorePhrases();Engine keep=engine;engine=fresh;
         System.out.println("restart relearnt "+rank());
         engine.privacy=true;System.out.println("restart privacy "+rank());engine.privacy=false;System.out.println("restart privacy off "+rank());

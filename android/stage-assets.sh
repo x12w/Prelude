@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Run from android/. Both build paths use the same explicit allowlist.
+stage_prelude_assets() {
+  local data="$1" dest="$2" name
+  mkdir -p "$dest"
+  for name in lexicon.tsv bigram.tsv lm/model.onnx lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
+    cp "$data/$name" "$dest/"
+  done
+  cp ../prediction/context.tsv ../prediction/words.tsv emoji/emoji.tsv models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
+}
+
+check_prelude_runtime() {
+  local expected=04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2
+  local sources=e1159010e3082fcb776de4c2c006dc4c6ebdbf19b09a03993fa01c568c3d43a6
+  printf '%s  %s\n%s  %s\n' "$expected" "$1" "$sources" "$2" | sha256sum --quiet -c -
+}

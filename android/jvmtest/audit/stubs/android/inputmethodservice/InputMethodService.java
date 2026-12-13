@@ -9,7 +9,8 @@ public class InputMethodService extends android.content.Context {
     public void onStartInputView(EditorInfo info,boolean restart){this.info=info;}
     public void onFinishInput(){}
     public void onUpdateSelection(int a,int b,int c,int d,int e,int f){}
-    public void onDestroy(){}
+    // InputMethodService.doFinishInput may run inside the framework's onDestroy.
+    public void onDestroy(){if (editor!=null) onFinishInput();}
     public static class Insets { public int contentTopInsets, visibleTopInsets, touchableInsets; public static final int TOUCHABLE_INSETS_FRAME=0; }
     public void onComputeInsets(Insets out){}
     public boolean onEvaluateFullscreenMode(){return false;}

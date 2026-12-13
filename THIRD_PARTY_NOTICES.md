@@ -18,6 +18,7 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | Tegaki 手写模型 handwriting-zh_CN | Tegaki 项目 | LGPL-2.1+（全文见 [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt)） | `android/tools/convert_zinnia.py` 转为 `hw.bin`，单独的资源文件，可替换 | 需记录版本；分发时附许可并说明获取方式 |
 | wordfreq 英文词频 | rspeer/wordfreq | 数据 CC BY-SA 4.0（Robyn Speer 等） | `android/tools/build_english.py` 取前 5 万词生成 `en_words.tsv` | 衍生数据按 CC BY-SA 4.0 署名并以相同许可提供 |
 | 英文二元组 | Project Gutenberg 文本（经 NLTK gutenberg 语料） | 公有领域 | 统计二元组生成 `en_bigram.tsv` | — |
+| 中文后缀统计 | [irvin/cc0-sentences](https://github.com/irvin/cc0-sentences) 提交 `b473f2a3ee52920dce26d86cc02117479e257c18` 和 [Common Voice 句子来源说明](https://github.com/common-voice/common-voice#licensing-and-content-source) 提交 `d0e798bd58863940558aba849b68c48a29265cc9` | 所选句子按上游 CC0 声明使用 | 12 份文本去重、转简、统计重复后缀关系，与自编搭配合成 `prediction/context.tsv`。Rust 也内置此表 | 文件清单与逐文件 SHA-256 见 [构建器](training/build_prediction.py)，原始快照不随包分发 |
 
 ## 仅在开发 / 测试中使用（不随包分发）
 
@@ -27,15 +28,18 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | PyTorch | BSD-3-Clause | 训练小 Transformer |
 | Make Me a Hanzi | LGPL-3.0（数据为 Arphic Public License 衍生） | 只用于手写识别的离线评测 |
 | ONNX Runtime 桌面版 1.20.0 | MIT | JVM 上跑评测 |
+| [UD Chinese GSDSimp](https://universaldependencies.org/treebanks/zh_gsdsimp/index.html) r2.17 | CC BY-SA 4.0 | 只用于通用测试，使用分词标注与读音，保留汇总结果 |
+| [Tatoeba 普通话句子](https://tatoeba.org/en/downloads) | 普通导出 CC BY 2.0 FR，贡献者为各句的 Tatoeba 作者 | 仅限离线对照和模拟授权实验，通用词库不从该样本训练。未附原句或个人模型 |
+| jieba、pypinyin、opencc-python-reimplemented | 生成器与评测脚本依赖 | 版本和本地使用方法见 [复现说明](docs/prediction-reproduce.md)，代码不打入 APK |
 
 ## 数据包
 
-对外数据包（`shurufa-data.tar.gz`）按白名单生成，只含上面列出的数据文件和训练脚本输出，**不含任何用户状态文件**（如 `user.tsv`、`en_user.tsv`、`clips.txt`）。演示程序 `engine/src/bin/demo.rs` 的学习状态默认写到系统临时目录，不再写进数据目录。
+原有数据包（`shurufa-data.tar.gz`）不含用户状态文件（如 `user.tsv`、`en_user.tsv`、`clips.txt`）。演示程序 `engine/src/bin/demo.rs` 默认把学习状态写到用户状态目录下的 `prelude/demo.tsv`，也可通过第二个参数指定路径。新增预测表和示例词源在 `prediction/` 中单独维护。测试文本及发布前核查见 [预测报告](docs/prediction-evaluation.md)。
 
 ## 还没完成的核查
 
 1. 评论语料的授权：未确认，正式发布前要替换或取得许可。
-2. 各上游的具体提交号 / 版本号与散列：目前只有 ONNX Runtime 固定了散列。
+2. 继续补全旧资源的上游提交号、版本和散列。ONNX Runtime 与新增预测语料已有固定散列。
 3. APK 内的许可原文：关于页列出了组件和许可名称，正式版要附上全文。
 
 ## Unicode CLDR（表情注释）

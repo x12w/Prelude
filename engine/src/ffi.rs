@@ -15,6 +15,13 @@ pub struct Handle {
     last: Vec<Candidate>,
 }
 
+impl Handle {
+    fn invalidate(&mut self) {
+        self.last.clear();
+        self.last_input.clear();
+    }
+}
+
 unsafe fn cstr<'a>(p: *const c_char) -> &'a str {
     if p.is_null() {
         return "";
@@ -105,13 +112,16 @@ pub unsafe extern "C" fn shurufa_select(
 #[no_mangle]
 pub unsafe extern "C" fn shurufa_predict(h: *mut Handle, k: c_int) -> *mut c_char {
     let h = &mut *h;
-    out(fmt(&h.engine.predict_next(k.max(0) as usize)))
+    h.last_input.clear();
+    h.last = h.engine.predict_next(k.max(0) as usize);
+    out(fmt(&h.last))
 }
 
 /// # Safety
 /// 指针合法
 #[no_mangle]
 pub unsafe extern "C" fn shurufa_set_context(h: *mut Handle, text: *const c_char) {
+    (*h).invalidate();
     (*h).engine.set_context(cstr(text));
 }
 
@@ -119,6 +129,7 @@ pub unsafe extern "C" fn shurufa_set_context(h: *mut Handle, text: *const c_char
 /// 指针合法
 #[no_mangle]
 pub unsafe extern "C" fn shurufa_set_scene(h: *mut Handle, scene: *const c_char) {
+    (*h).invalidate();
     (*h).engine.set_scene(cstr(scene));
 }
 
@@ -127,7 +138,8 @@ pub unsafe extern "C" fn shurufa_set_scene(h: *mut Handle, scene: *const c_char)
 /// 指针合法
 #[no_mangle]
 pub unsafe extern "C" fn shurufa_set_privacy(h: *mut Handle, on: c_int) {
-    (*h).engine.config.privacy = on != 0;
+    (*h).invalidate();
+    (*h).engine.set_privacy(on != 0);
 }
 
 /// # Safety
@@ -141,6 +153,7 @@ pub unsafe extern "C" fn shurufa_save_user(h: *mut Handle, path: *const c_char) 
 /// 指针合法
 #[no_mangle]
 pub unsafe extern "C" fn shurufa_load_user(h: *mut Handle, path: *const c_char) -> c_int {
+    (*h).invalidate();
     (*h).engine.load_user(Path::new(cstr(path))).is_ok() as c_int
 }
 

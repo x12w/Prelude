@@ -1,0 +1,85 @@
+package com.shurufa.ime;
+import java.io.*;
+import java.nio.file.*;
+import java.util.*;
+
+/** Fixed, independent tasks. Also compiles against 0.1.20 for direct comparison. */
+public final class PredictionEval {
+    private static final class Stats {
+        int total, top1, top3, top5, shown;
+        final ArrayList<Long> times = new ArrayList<>();
+        int count(List<Engine.Candidate> cs, String code, String target, long elapsed) {
+            times.add(elapsed);
+            total++;
+            if (!cs.isEmpty()) shown++;
+            for (int i = 0; i < Math.min(cs.size(), 5); ++i) {
+                Engine.Candidate c = cs.get(i);
+                if (c.text.equals(target) && c.consumed == code.length()) {
+                    if (i == 0) ++top1;
+                    if (i < 3) ++top3;
+                    ++top5;
+                    return i+1;
+                }
+            }
+            return 0;
+        }
+        double percentile(int p) { return times.get((times.size() * p - 1) / 100) / 1e6; }
+        void print(String group) {
+            Collections.sort(times);
+            System.out.printf(Locale.ROOT, "%s\t%d\t%d\t%d\t%d\t%d\t%.3f\t%.3f%n",
+                group, total, top1, top3, top5, shown, percentile(50), percentile(95));
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path data = Paths.get(args[0]);
+        Engine e = new Engine();
+        try (InputStream lex = Files.newInputStream(data.resolve("lexicon.tsv"));
+             InputStream bi = Files.newInputStream(data.resolve("bigram.tsv"))) {
+            e.load(lex, bi);
+        }
+        if (!"-".equals(args[2])) {
+            Engine.class.getField("reviewFirst").setBoolean(e, true);
+            try (InputStream context = Files.newInputStream(Paths.get(args[2], "context.tsv"));
+                 InputStream terms = Files.newInputStream(Paths.get(args[2], "words.tsv"))) {
+                Engine.class.getMethod("loadPrediction", InputStream.class, InputStream.class).invoke(e, context, terms);
+            }
+        }
+        // Keep compatibility with 0.1.20, which has no WordPack or install method.
+        if (System.getProperty("wordpack") != null) {
+            Class<?> pack = Class.forName("com.shurufa.ime.WordPack");
+            byte[] bytes = Files.readAllBytes(Paths.get(System.getProperty("wordpack")));
+            Object parsed = pack.getDeclaredMethod("parse", byte[].class).invoke(null, (Object)bytes);
+            Engine.class.getDeclaredMethod("install", pack).invoke(e, parsed);
+        }
+        if (!Boolean.getBoolean("basic")) {
+            e.neural = new Neural(Files.readAllBytes(data.resolve("lm/model.onnx")),
+                new String(Files.readAllBytes(data.resolve("lm/vocab.txt")), "UTF-8"));
+        }
+        Map<String, Stats> groups = new LinkedHashMap<>();
+        e.query("jintian"); e.predictNext(12);
+        String outcomes = System.getProperty("outcomes");
+        List<String> ranks = new ArrayList<>();
+        int limit = Integer.getInteger("limit", Integer.MAX_VALUE);
+        String filter = System.getProperty("tasks", ".*");
+        System.out.println("data\ttask\tn\ttop1\ttop3\ttop5\tshown\tms_p50\tms_p95");
+        for (String row : Files.readAllLines(Paths.get(args[1]))) {
+            String[] p = row.split("\t", -1);
+            if (p.length != 5) throw new IllegalArgumentException("expected 5 columns");
+            if (!p[1].matches(filter)) continue;
+            String key = p[0] + "\t" + p[1];
+            Stats s = groups.computeIfAbsent(key, unused -> new Stats());
+            if (s.total >= limit) continue;
+            e.setContext(p[2]);
+            e.t9 = p[1].equals("t9");
+            String code = e.t9 ? Engine.toT9(p[3]) : p[3];
+            long start = System.nanoTime();
+            List<Engine.Candidate> result = code.isEmpty() ? e.predictNext(12) : e.query(code);
+            int rank = s.count(result, code, p[4], System.nanoTime() - start);
+            if (outcomes != null) ranks.add(key + "\t" + rank + "\t" + (result.isEmpty() ? "0" : "1"));
+        }
+        if (outcomes != null) Files.write(Paths.get(outcomes), ranks, java.nio.charset.StandardCharsets.UTF_8);
+        for (Map.Entry<String, Stats> item : groups.entrySet()) item.getValue().print(item.getKey());
+        if (e.neural != null && e.neural.lastError != null) throw new IllegalStateException(e.neural.lastError);
+    }
+}

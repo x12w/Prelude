@@ -12,10 +12,11 @@ public class KeyboardView extends android.view.View {
     }
     public List<String> candidates=new ArrayList<>(),clips=new ArrayList<>();
     public String composing="";
-    public boolean privacy;
+    public boolean privacy,highlight;
+    public List<String> hints = new ArrayList<>();
     public KeyboardView(android.content.Context c,Listener l){}
     public void setState(String s,List<String> list){composing=s;candidates=new ArrayList<>(list);}
-    public void setState(String s,List<String> list,List<String> hints){setState(s,list);}
+    public void setState(String s,List<String> list,List<String> hints){setState(s,list);this.hints=hints==null?new ArrayList<>():new ArrayList<>(hints);}
     public void setPrivacy(boolean active){privacy=active;}
     public int composeCursor=-1;
     public void setComposeCursor(int c){composeCursor=c;}
@@ -28,7 +29,7 @@ public class KeyboardView extends android.view.View {
     public boolean isEmoji(){return false;}
     public boolean isFullHand(){return false;}
     public void setChinese(boolean b){}
-    public void setHighlightFirst(boolean b){}
+    public void setHighlightFirst(boolean b){highlight=b;}
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}

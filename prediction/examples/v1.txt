@@ -1,0 +1,4 @@
+# 测试用扩展包。版本 2 保留这三项并增加新词。
+星河工坊	xing he gong fang	95
+语音画布	yu yin hua bu	85
+端云协同	duan yun xie tong	80

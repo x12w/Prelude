@@ -117,11 +117,11 @@ mod tract_impl {
                     tract_ndarray::Array2::from_shape_vec((self.batch, len), rows.clone()).unwrap();
                 let res = model.run(tvec!(Tensor::from(input).into()));
                 let Ok(res) = res else {
-                    out.extend(std::iter::repeat(0.0).take(chunk.len()));
+                    out.resize(out.len() + chunk.len(), 0.0);
                     continue;
                 };
                 let Ok(lp) = res[0].to_plain_array_view::<f32>() else {
-                    out.extend(std::iter::repeat(0.0).take(chunk.len()));
+                    out.resize(out.len() + chunk.len(), 0.0);
                     continue;
                 };
                 for (r, (a, b)) in spans.into_iter().enumerate() {

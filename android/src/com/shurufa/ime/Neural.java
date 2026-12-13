@@ -125,14 +125,21 @@ public final class Neural {
     public java.util.List<String> topNext(float[] next, int k) {
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
         if (itos == null) { itos = new char[next.length]; for (java.util.Map.Entry<Character, Long> e : stoi.entrySet()) if (e.getValue() < itos.length) itos[e.getValue().intValue()] = e.getKey(); }
-        Integer[] ord = new Integer[next.length];
-        for (int i = 0; i < ord.length; i++) ord[i] = i;
-        final float[] f = next;
-        java.util.Arrays.sort(ord, new java.util.Comparator<Integer>() { public int compare(Integer a, Integer b) { return Float.compare(f[b], f[a]); } });
-        for (int i = 0; i < ord.length && out.size() < k; i++) {
-            char c = itos[ord[i]];
-            if (ord[i] > BOS && c >= 0x4e00 && c <= 0x9fff) out.add(String.valueOf(c));
+        if (k <= 0 || next.length == 0) return out;
+        int[] best = new int[Math.min(k, next.length)];
+        int n = 0;
+        for (int i = (int) BOS + 1; i < next.length && i < itos.length; i++) {
+            if (itos[i] < 0x4e00 || itos[i] > 0x9fff || Float.isNaN(next[i]) || Float.isInfinite(next[i])) continue;
+            if (n == best.length && next[i] <= next[best[n-1]]) continue;
+            int at = Math.min(n, best.length-1);
+            while (at > 0 && next[i] > next[best[at-1]]) {
+                best[at] = best[at-1];
+                at--;
+            }
+            best[at] = i;
+            n = Math.min(best.length, n+1);
         }
+        for (int i = 0; i < n; i++) out.add(String.valueOf(itos[best[i]]));
         return out;
     }
     private char[] itos;
