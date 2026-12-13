@@ -854,12 +854,12 @@ public final class KeyboardView extends View {
             listRight = toolsRect.left;
             boolean t = activePointer >= 0 && touchArea == 1 && toolsRect.contains(downX, downY);
             paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
-            c.drawRect(toolsRect.left, barH * .3f, toolsRect.left + dp, barH * .7f, paint);
+            c.drawRect(toolsRect.left, candMidY() - 9 * dp, toolsRect.left + dp, candMidY() + 9 * dp, paint);
             // 关闭候选栏（回到工具栏）：× 图标
             Paint xp = new Paint(Paint.ANTI_ALIAS_FLAG);
             xp.setStyle(Paint.Style.STROKE); xp.setStrokeWidth(2.2f * dp); xp.setStrokeCap(Paint.Cap.ROUND);
             xp.setColor(t ? theme.text : theme.dim);
-            float xc = toolsRect.centerX() + dp, yc = candMidY(), r = 5.5f * dp;
+            float xc = toolsRect.centerX(), yc = candMidY(), r = 6 * dp;
             c.drawLine(xc - r, yc - r, xc + r, yc + r, xp);
             c.drawLine(xc - r, yc + r, xc + r, yc - r, xp);
         } else toolsRect.setEmpty();
@@ -876,7 +876,7 @@ public final class KeyboardView extends View {
             // 展开选词表按钮：向下箭头，展开时为向上
             boolean t = activePointer >= 0 && touchArea == 1 && moreRect.contains(downX, downY);
             paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
-            c.drawRect(moreRect.left, barH * .3f, moreRect.left + dp, barH * .7f, paint);
+            c.drawRect(moreRect.left, candMidY() - 9 * dp, moreRect.left + dp, candMidY() + 9 * dp, paint);
             float cx = moreRect.centerX(), cy = candMidY(), a = 6 * dp;
             Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
             sp.setStyle(Paint.Style.STROKE); sp.setStrokeWidth(2.2f * dp); sp.setStrokeCap(Paint.Cap.ROUND); sp.setStrokeJoin(Paint.Join.ROUND);
@@ -888,9 +888,9 @@ public final class KeyboardView extends View {
         }
         // 收起按钮：左侧细分隔线 + 图标
         paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
-        c.drawRect(hideRect.left, barH * .3f, hideRect.left + dp, barH * .7f, paint);
+        c.drawRect(hideRect.left, candMidY() - 9 * dp, hideRect.left + dp, candMidY() + 9 * dp, paint);
         boolean touching = activePointer >= 0 && touchArea == 1 && hideRect.contains(downX, downY);
-        drawBrandIcon(c, "collapse", hideRect.centerX() + dp, hideRect.centerY(), 23, touching ? theme.text : theme.dim);
+        drawBrandIcon(c, "collapse", hideRect.centerX() + dp, candMidY(), 22, touching ? theme.text : theme.dim);
     }
 
     private void drawCandidateList(Canvas c) {

@@ -12,7 +12,8 @@ import java.io.Writer;
  *  服务端接口还没定（由"搭建用户反馈服务"负责），ENDPOINT 为空时先存进本机待发队列。 */
 final class Feedback {
     /** 反馈接口（HTTPS），对接时填；为空表示服务未开通 */
-    static final String ENDPOINT = "";
+    static final String ENDPOINT = "https://apps.example.com/prelude/feedback";
+    static final java.util.concurrent.ExecutorService NET = java.util.concurrent.Executors.newSingleThreadExecutor();
     static final int MAX_TEXT = 2000, MAX_CONTACT = 100;
 
     private Feedback() { }
@@ -54,7 +55,7 @@ final class Feedback {
         field(b, "text", it.text).append(',');
         field(b, "contact", it.contact).append(',');
         field(b, "version", version(c)).append(',');
-        if (it.device) field(b, "device", deviceInfo()).append(',');
+        if (it.device) { String d = deviceInfo(); field(b, "device", d.length() > 160 ? d.substring(0, 160) : d).append(','); }
         b.append("\"time\":").append(it.time).append('}');
         return b.toString();
     }
@@ -89,7 +90,78 @@ final class Feedback {
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法保存反馈");
         File f = new File(dir, it.time + ".json");
         try (Writer w = new OutputStreamWriter(new FileOutputStream(f), "UTF-8")) { w.write(json(c, it)); }
-        if (ENDPOINT.isEmpty()) return "已保存在本机，反馈服务开通后会自动发送";
-        return "已加入发送队列，谢谢反馈";
+        return "已保存，正在发送";
+    }
+
+    /** 发送结果：已全部送达 / 稍后重试 / 有被服务端拒绝的 */
+    static final int SENT = 0, LATER = 1, REJECTED = 2, NONE = 3;
+
+    private static android.content.SharedPreferences state(Context c) {
+        return c.getSharedPreferences("feedback_status", Context.MODE_PRIVATE);
+    }
+
+    /** 发送待发队列（在 NET 线程调用）。退避：429 至少 60 秒，之后逐次加倍，最长 1 小时 */
+    static int flush(Context c, boolean force) {
+        File[] files = outbox(c).listFiles();
+        if (files == null || files.length == 0) return NONE;
+        android.content.SharedPreferences st = state(c);
+        long now = System.currentTimeMillis();
+        if (!force && now < st.getLong("next_at", 0)) return LATER;
+        java.util.Arrays.sort(files);
+        int result = SENT;
+        for (File f : files) {
+            int code;
+            try { code = post(read(f)); } catch (IOException e) { code = -1; }
+            if (code == 200 || (code >= 200 && code < 300)) {
+                f.delete();
+                st.edit().putInt("fails", 0).putLong("next_at", 0).apply();
+                continue;
+            }
+            if (code == 400 || code == 403 || code == 411 || code == 413 || code == 415 || code == 422) {
+                // 请求本身有问题：不再自动重试，移到 rejected 以便排查
+                File bad = new File(c.getFilesDir(), "feedback_rejected");
+                bad.mkdirs();
+                if (!f.renameTo(new File(bad, f.getName()))) f.delete();
+                result = REJECTED;
+                continue;
+            }
+            int fails = st.getInt("fails", 0) + 1;
+            long wait = Math.min(3600_000L, (code == 429 ? 60_000L : 30_000L) << Math.min(6, fails - 1));
+            st.edit().putInt("fails", fails).putLong("next_at", now + wait).apply();
+            return LATER;   // 限流或网络问题：剩下的也稍后再发
+        }
+        return result;
+    }
+
+    private static String read(File f) throws IOException {
+        byte[] b = new byte[(int) f.length()];
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            int n = 0;
+            while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; }
+        }
+        return new String(b, "UTF-8");
+    }
+
+    private static int post(String body) throws IOException {
+        byte[] data = body.getBytes("UTF-8");
+        if (data.length > 16 * 1024) return 413;
+        java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(ENDPOINT).openConnection();
+        try {
+            h.setRequestMethod("POST");
+            h.setConnectTimeout(10000);
+            h.setReadTimeout(15000);
+            h.setDoOutput(true);
+            h.setUseCaches(false);
+            h.setRequestProperty("Content-Type", "application/json");
+            h.setRequestProperty("X-Prelude-App", "android");
+            h.setFixedLengthStreamingMode(data.length);   // 服务端要求 Content-Length，不能 chunked
+            try (java.io.OutputStream o = h.getOutputStream()) { o.write(data); }
+            int code = h.getResponseCode();
+            try {   // 读掉响应体以便连接复用；内容不用
+                java.io.InputStream in = code < 400 ? h.getInputStream() : h.getErrorStream();
+                if (in != null) { byte[] skip = new byte[1024]; while (in.read(skip) > 0) { } in.close(); }
+            } catch (IOException ignored) { }
+            return code;
+        } finally { h.disconnect(); }
     }
 }

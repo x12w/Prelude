@@ -205,3 +205,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 
 ## 0.1.33
 - 使用反馈（设置页最底部"关于"组最后一项，Feedback.java）：填写反馈内容（≤2000 字）、联系方式（选填）、是否附带机型和系统版本 → 确认页列出将上传的全部内容（含敏感字样提示）→ 保存到 files/feedback_outbox/。服务端接口未定，ENDPOINT 为空时只存本机；接口格式见 /mnt/project-files/shurufa/feedback/app-contract.md。尚未加网络权限。
+
+## 0.1.34
+- 候选栏右侧按钮对齐：收起键盘、关闭候选栏（×）、展开选词表三个图标和分隔线都以候选的中线（candMidY）对齐，图标尺寸统一（约 12dp 线宽图形 / 22dp 品牌图标）。原来收起键盘按钮按整栏居中，比 × 高约 10dp。
+- 使用反馈接上服务端：POST https://apps.example.com/prelude/feedback（Content-Type: application/json、X-Prelude-App: android、setFixedLengthStreamingMode，不 chunked），请求体字段只有 text/contact/version/device(可选)/time，device 截到 160 字。200 删除；429 至少 60 秒后重试、网络错误或 5xx 30 秒起，逐次加倍最长 1 小时（feedback_status: fails/next_at）；400/403/411/413/415/422 移到 files/feedback_rejected/ 不再重试。重试原样重发（time 不变，服务端去重）。提交后立即发送，打开设置页时按退避补发。新增 INTERNET 权限，只用于反馈。

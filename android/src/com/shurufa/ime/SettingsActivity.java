@@ -153,6 +153,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         foreground = true;
         if (tab == 0) refreshSetup();
         if (tab == TAB_PREDICTION) predictions.resume();
+        if (Feedback.pending(this) > 0) sendFeedback(false);   // 有待发反馈：按退避时间补发
         if (tab == 2) { if (!recordsUnlocked) showTab(2); else if (recList != null) fillRecords(); }
     }
 
@@ -1334,15 +1335,32 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 } })).show();
     }
 
+    /** 发送待发反馈；manual=true 时提示结果 */
+    private void sendFeedback(final boolean manual) {
+        final android.content.Context app = getApplicationContext();
+        Feedback.NET.execute(new Runnable() { public void run() {
+            final int r = Feedback.flush(app, manual);
+            runOnUiThread(new Runnable() { public void run() {
+                if (manual) toast(r == Feedback.SENT ? "已提交，谢谢反馈" : r == Feedback.REJECTED ? "反馈未被服务器接受，请修改后重试"
+                        : "暂时无法连接反馈服务，已保存，稍后自动重试");
+                if (tab == 0 && foreground) {
+                    final int y = content.getScrollY();
+                    showTab(0);
+                    content.post(new Runnable() { public void run() { content.scrollTo(0, y); } });
+                }
+            } });
+        } });
+    }
+
     private void feedbackConfirm(final Feedback.Item it) {
         String msg = Feedback.summary(this, it);
         if (ReviewHistory.sensitive(it.text)) msg = "内容里似乎有密码、证件号、手机号等敏感信息，请确认后再上传。\n\n" + msg;
         ui.dialog("确认上传以下内容", msg, null,
                 new PreludeUi.Btn("返回修改", 0, new Runnable() { public void run() { feedbackDialog(it.text, it.contact, it.device); } }),
                 new PreludeUi.Btn("确认上传", 1, new Runnable() { public void run() {
-                    try { toast(Feedback.submit(SettingsActivity.this, it)); }
-                    catch (java.io.IOException e) { toast("保存失败，请检查存储空间"); }
-                    showTab(0);
+                    try { Feedback.submit(SettingsActivity.this, it); }
+                    catch (java.io.IOException e) { toast("保存失败，请检查存储空间"); return; }
+                    sendFeedback(true);
                 } })).show();
     }
 
