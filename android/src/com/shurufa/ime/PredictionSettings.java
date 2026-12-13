@@ -8,8 +8,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.IOException;
-import java.text.DateFormat;
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
 import java.util.Date;
+import java.util.Locale;
 
 /** Settings that never expose a history row. ReviewPage is behind the records lock. */
 final class PredictionSettings {
@@ -176,17 +178,17 @@ final class PredictionSettings {
     }
 
     private void buildUpdates(LinearLayout page, final boolean model) {
-        final String label = model ? "模型更新" : "官方新词";
+        final String label = model ? "通用重排模型" : "官方新词";
         final boolean on = model ? ModelUpdates.enabled(a) : OfficialWords.enabled(a);
         final boolean pending = model ? ModelUpdates.hasPending(a) : OfficialWords.hasPending(a);
         final boolean installed = model ? ModelUpdates.canRollback(a) : OfficialWords.canRollback(a);
-        page.addView(a.header(model ? "重排模型更新" : "官方新词"));
+        page.addView(a.header(model ? "模型更新" : "词库更新"));
         LinearLayout box = a.card();
         String about = model
                 ? "通用重排模型用来调整候选顺序，与本机的个人训练分开管理。模型和字表会先校验再试算。若需要更高版本的官方新词，会等待词包就绪。关闭更新不会关闭智能排序。"
                 : "下载签名词包，补充新词和热词。每包最多 5000 词，同名词优先使用我的词库。关闭更新后可保留已安装的词条。";
         String summary = model ? ModelUpdates.status(a) : OfficialWords.status(a);
-        TextView head = a.info(about).row(box, model ? R.drawable.ic_spark : R.drawable.ic_book,
+        TextView head = a.info(about).updateRow(box, model ? R.drawable.ic_spark : R.drawable.ic_book,
                 label, summary, new View.OnClickListener() {
             public void onClick(View v) {
                 if (on) offDialog(model);
@@ -194,6 +196,9 @@ final class PredictionSettings {
             }
         });
         head.setText(on ? "已开启" : "开启");
+        head.setTextColor(ui.onTonal);
+        head.setBackground(ui.round(ui.tonal, 18));
+        head.setPadding(ui.px(9), ui.px(6), ui.px(9), ui.px(6));
         if (on) {
             a.info("手动检查会立即联网。如果需要使用计费网络，将再次征求确认。").row(box, R.drawable.ic_spark,
                     model ? "立即检查模型更新" : "立即检查新词", null, new View.OnClickListener() {
@@ -220,7 +225,7 @@ final class PredictionSettings {
                     .valueRow(box, R.drawable.ic_delay, "检查间隔", null, CYCLES, DAYS,
                             model ? ModelUpdates.DAYS : OfficialWords.DAYS, 2);
             a.info("关闭时只在 Wi‑Fi 等不计费网络自动检查。" + (model ? "模型约 12 MB。" : "每包最多 512 KB。"))
-                    .switchRow(box, R.drawable.ic_shield, "允许使用移动数据", null,
+                    .switchRow(box, R.drawable.ic_shield, "允许计费网络", null,
                             model ? ModelUpdates.METERED : OfficialWords.METERED, false);
             a.info("接收测试频道的" + (model ? "模型" : "词包") + "，可能不稳定。此选项仅影响本组更新。")
                     .switchRow(box, R.drawable.ic_about, "测试频道", null,
@@ -310,7 +315,11 @@ final class PredictionSettings {
     }
 
     static String date(long time) {
-        return DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date(time));
+        Calendar when = Calendar.getInstance();
+        int thisYear = when.get(Calendar.YEAR);
+        when.setTimeInMillis(time);
+        String pattern = when.get(Calendar.YEAR) == thisYear ? "MM-dd HH:mm" : "yyyy-MM-dd HH:mm";
+        return new SimpleDateFormat(pattern, Locale.ROOT).format(new Date(time));
     }
 
     private void remove(final boolean keep) {

@@ -30,7 +30,7 @@ public final class PreludeUi {
     static final String[] COLORS = {"海洋蓝", "青竹绿", "紫藤", "珊瑚橙", "石墨灰", "樱粉", "琥珀", "靛青"};
     private static final int[] DAY = {0xFF195FA8, 0xFF006B60, 0xFF6850A5, 0xFFA74725, 0xFF4A5563, 0xFFA8406A, 0xFF8A5A00, 0xFF3949AB};
     private static final int[] NIGHT = {0xFF9BCCFF, 0xFF78DCC8, 0xFFCFB9FF, 0xFFFFB79C, 0xFFB9C3CF, 0xFFFFB0CC, 0xFFF5BF5A, 0xFFB8C3FF};
-    static final String[] THEME_MODES = {"跟随系统", "浅色", "深色"};
+    static final String[] THEME_MODES = {"系统", "浅色", "深色"};
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     final Context ctx;
@@ -169,6 +169,15 @@ public final class PreludeUi {
         e.setBackground(round(field, 16));
         e.setMinHeight(px(50));
         e.setPadding(px(16), px(10), px(16), px(10));
+        return e;
+    }
+
+    EditText passwordField(String hint) {
+        EditText e = field(hint, "");
+        // setSingleLine 会替换 TransformationMethod，须先设置单行再启用密码遮挡。
+        e.setSingleLine(true);
+        e.setSaveEnabled(false);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         return e;
     }
 
