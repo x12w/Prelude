@@ -1293,7 +1293,57 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         + "所有输入数据只保存在本机，不上传。").show();
             }
         }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        int waiting = Feedback.pending(this);
+        row(c, R.drawable.ic_edit, "使用反馈", waiting > 0 ? waiting + " 条反馈待发送" : "问题、建议都可以告诉我们", new View.OnClickListener() {
+            public void onClick(View v) { feedbackDialog("", "", true); }
+        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         page.addView(c);
+    }
+
+    // —— 使用反馈：填写 → 确认上传清单 → 保存/发送 ——
+    private void feedbackDialog(String text0, String contact0, boolean device0) {
+        LinearLayout body = column();
+        final EditText text = ui.field("遇到的问题或建议", text0);
+        text.setMinLines(4);
+        text.setMaxLines(8);
+        text.setGravity(Gravity.TOP | Gravity.START);
+        text.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(Feedback.MAX_TEXT)});
+        body.addView(text);
+        final EditText contact = ui.field("联系方式（选填）", contact0);
+        contact.setSingleLine(true);
+        contact.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(Feedback.MAX_CONTACT)});
+        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(-1, -2);
+        gap.topMargin = ui.px(10);
+        body.addView(contact, gap);
+        final android.widget.CheckBox device = new android.widget.CheckBox(this);
+        device.setText("附带机型和系统版本");
+        device.setTextColor(ui.text);
+        device.setTextSize(15);
+        device.setChecked(device0);
+        if (android.os.Build.VERSION.SDK_INT >= 21) device.setButtonTintList(android.content.res.ColorStateList.valueOf(ui.accent));
+        LinearLayout.LayoutParams gap2 = new LinearLayout.LayoutParams(-1, -2);
+        gap2.topMargin = ui.px(8);
+        body.addView(device, gap2);
+        ui.dialog("使用反馈", null, body,
+                new PreludeUi.Btn("取消", 0, null),
+                new PreludeUi.Btn("下一步", 1, new Runnable() { public void run() {
+                    String t = text.getText().toString().trim(), ct = contact.getText().toString().trim();
+                    if (t.isEmpty()) { toast("请先填写反馈内容"); feedbackDialog(t, ct, device.isChecked()); return; }
+                    feedbackConfirm(new Feedback.Item(t, ct, device.isChecked(), System.currentTimeMillis()));
+                } })).show();
+    }
+
+    private void feedbackConfirm(final Feedback.Item it) {
+        String msg = Feedback.summary(this, it);
+        if (ReviewHistory.sensitive(it.text)) msg = "内容里似乎有密码、证件号、手机号等敏感信息，请确认后再上传。\n\n" + msg;
+        ui.dialog("确认上传以下内容", msg, null,
+                new PreludeUi.Btn("返回修改", 0, new Runnable() { public void run() { feedbackDialog(it.text, it.contact, it.device); } }),
+                new PreludeUi.Btn("确认上传", 1, new Runnable() { public void run() {
+                    try { toast(Feedback.submit(SettingsActivity.this, it)); }
+                    catch (java.io.IOException e) { toast("保存失败，请检查存储空间"); }
+                    showTab(0);
+                } })).show();
     }
 
     private String versionText() {
