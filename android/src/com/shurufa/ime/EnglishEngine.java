@@ -26,6 +26,7 @@ public final class EnglishEngine {
     private String[] words;          // 按字母序
     private double[] logf;           // 与 words 对齐
     private final HashMap<String, Integer> index = new HashMap<>();
+    private int[] freqRank;          // 与 words 对齐：词频名次（0 = 最常用）
     private final HashMap<String, String[]> followers = new HashMap<>();
     private final HashMap<String, int[]> followCounts = new HashMap<>();
     private double logTotal;
@@ -62,8 +63,10 @@ public final class EnglishEngine {
         words = new String[ord.length];
         logf = new double[ord.length];
         logTotal = Math.log(total);
+        freqRank = new int[ord.length];
         for (int i = 0; i < ord.length; i++) {
             words[i] = ws.get(ord[i]);
+            freqRank[i] = ord[i];   // 词表文件按词频降序
             logf[i] = Math.log(fs.get(ord[i])) - logTotal;
             index.put(words[i], i);
         }
@@ -95,6 +98,14 @@ public final class EnglishEngine {
             if (words[m].compareTo(key) < 0) lo = m + 1; else hi = m;
         }
         return lo;
+    }
+
+    /** 词频名次（0 起）；用户用过的词视为常用；不认识返回 Integer.MAX_VALUE */
+    public synchronized int rank(String w) {
+        String l = w.toLowerCase();
+        if (!privacy && userUni.containsKey(l)) return 0;
+        Integer i = index.get(l);
+        return i == null || freqRank == null ? Integer.MAX_VALUE : freqRank[i];
     }
 
     public boolean known(String w) {

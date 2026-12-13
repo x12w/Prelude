@@ -63,8 +63,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         optEnCap = p.getBoolean("en_autocap", true);
         optEnPredict = p.getBoolean("en_predict", true);
         optEmojiCand = p.getBoolean("emoji_cand", true);
+        optZhEn = p.getBoolean("zh_en_cand", true);
     }
     private boolean optEmojiCand = true;
+    private boolean optZhEn = true;
     private String pendingLocal = "";   // 已选但未上屏的部分（主线程副本，不读引擎）
     private String candsFor = "";       // 当前候选对应的输入串
     private Runnable afterQuery = null; // 结果到达后要做的事（如空格上屏首选）
@@ -454,6 +456,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             case "SPACE":
                 if ((candKind == KIND_WUBI || candKind == KIND_HAND) && !simple.isEmpty() && (isWubi() ? !input.isEmpty() : isHand())) { commitSimple(ic, 0, true); return; }
                 if (isWubi() && !input.isEmpty()) { onKey("CLEAR"); return; }
+                if (zhEnAt == 0 && !zhEnCands.isEmpty() && candKind == KIND_ENGINE && cur < 0 && input.equals(zhEnFor) && input.equals(candsFor)) {
+                    pickZhEn(ic, zhEnCands.get(0));   // 英文词排在首位时，空格上屏英文
+                    return;
+                }
                 if (!input.isEmpty()) freezeCommit(null, true);
                 else emitAccepted(" ", refreshContext);
                 return;
@@ -616,6 +622,75 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (!r.isEmpty()) return r;
         }
         return new ArrayList<>();
+    }
+
+    // —— 中文全键下的英文候选：字母串像英文单词时（hello、okay、computer…）插入英文词 ——
+    private List<String> zhEnCands = new ArrayList<>();
+    private int zhEnAt = -1;
+    private String zhEnFor = "";
+
+    /** 计算英文候选及插入位置（结果写入 zhEnCands / zhEnAt） */
+    private void computeZhEn() {
+        zhEnCands = new ArrayList<>(); zhEnAt = -1;
+        EnglishEngine g = en; Engine e = shared;
+        if (!optZhEn || g == null || e == null || !chinese || !mode.equals("qwerty") || secureField) return;
+        if (cands.isEmpty() || cands.get(0).prediction || !pendingLocal.isEmpty() || !input.equals(candsFor)) return;
+        String in = input;
+        if (in.length() < 2 || !in.matches("[a-z]+")) return;
+        boolean full = e.isFullPinyin(in);
+        int r = g.rank(in);
+        boolean exact = in.length() >= 3 ? r < (full ? 5000 : 20000) : r < 1000 && !full;
+        ArrayList<String> out = new ArrayList<>();
+        if (exact) out.add(in);
+        // 前缀补全：只对不像拼音、本身又不是单词的较长串（如 comput → computer）
+        if (!full && !exact && in.length() >= 4) {
+            for (EnglishEngine.Suggestion sg : g.suggest(in, null, 6)) {
+                if (out.size() >= 2) break;
+                String w = sg.word;
+                if (sg.corrected || w.equals(in) || !w.startsWith(in) || !w.matches("[a-z]+") || g.rank(w) >= 20000) continue;
+                out.add(w);
+            }
+        }
+        if (out.isEmpty()) return;
+        // 位置：像拼音时排在中文前三之后；不像拼音时，5 个字母以上的整词排首位，3–4 个字母排第二
+        int at = full ? 3 : !exact ? 1 : in.length() >= 5 ? 0 : in.length() >= 3 ? 1 : 2;
+        zhEnCands = out; zhEnAt = Math.min(at, cands.size()); zhEnFor = in;
+    }
+
+    private List<String> withZhEn(List<String> labels) {
+        if (zhEnAt < 0 || zhEnCands.isEmpty()) return labels;
+        ArrayList<String> l = new ArrayList<>(labels);
+        l.addAll(zhEnAt, zhEnCands);
+        return l;
+    }
+
+    /** 点了候选（已去掉表情的下标）：是英文词就上屏并返回 -1；否则返回引擎候选下标 */
+    private int mapZhEnIndex(InputConnection ic, int index) {
+        if (candKind != KIND_ENGINE || zhEnAt < 0 || zhEnCands.isEmpty()) return index;
+        if (index >= zhEnAt && index < zhEnAt + zhEnCands.size()) { pickZhEn(ic, zhEnCands.get(index - zhEnAt)); return -1; }
+        return index >= zhEnAt + zhEnCands.size() ? index - zhEnCands.size() : index;
+    }
+
+    private void pickZhEn(InputConnection ic, final String w) {
+        final EnglishEngine g = en;
+        final int epoch = learningEpoch;
+        final boolean learn = g != null && allowLearning() && !g.privacy;
+        cur = -1; input = ""; pendingLocal = ""; candsFor = "";
+        simple = new ArrayList<>();
+        candKind = KIND_ENGINE;
+        zhEnCands = new ArrayList<>(); zhEnAt = -1;
+        emitAccepted(w, new Runnable() {
+            public void run() {
+                refreshContext.run();
+                if (!learn || epoch != learningEpoch || !allowLearning() || g.privacy) return;
+                synchronized (g) { g.learn(null, w); }
+                dirty = true;
+            }
+        });
+        lastCommit = null;
+        ++querySeq;
+        cands = new ArrayList<>();
+        refresh("");
     }
 
     /** 候选列表插入表情；返回插入后的列表 */
@@ -1234,6 +1309,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final InputConnection ic = getCurrentInputConnection();
         if (secureField || index < 0 || !fieldActive) return;
         if (ic != null) { index = mapEmojiIndex(ic, index); if (index < 0) return; }
+        if (ic != null) { index = mapZhEnIndex(ic, index); if (index < 0) return; }
         if (ic != null && candKind == KIND_HAND_DONE) {
             if (handAlt >= 0 && index >= handAlt && index < simple.size()) commitHandNext(ic, simple.get(index));
             else replaceHw(ic, index);
@@ -1550,6 +1626,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         ArrayList<String> labels = new ArrayList<>();
         for (Engine.Candidate c : cands) labels.add(c.text);
+        computeZhEn();
+        labels = new ArrayList<>(withZhEn(labels));
         List<String> emo = new ArrayList<>();
         int at = 2;
         if (!cands.isEmpty()) {
@@ -1574,6 +1652,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (shared == null && !input.isEmpty()) comp = input + "   正在加载词库…";
         ArrayList<String> badges = new ArrayList<>();
         for (Engine.Candidate item : cands) badges.add(item.completion ? "补" : "");
+        if (zhEnAt >= 0) for (int i = 0; i < zhEnCands.size(); ++i) badges.add(zhEnAt, "");
         if (emojiAt >= 0) for (int i = 0; i < emojiCands.size(); ++i) badges.add(emojiAt, "");
         view.setState(comp, labels, badges);
         if (view.isMore()) requestMore();
@@ -1810,6 +1889,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
             if ("privacy".equals(key)) privacyChanged();
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
+            if ("clip_max".equals(key) || "clip_ttl".equals(key)) expireClips();   // 设置页已确认，立即按新规则删除
             if ("float_on".equals(key) || "float_landscape".equals(key)) { floatOverride = null; applyFloating(); }
             if ("record_chinese".equals(key) || "instant_learning".equals(key)) {
                 learningEpoch++;
@@ -1833,6 +1913,20 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     };
 
     private File clipFile() { return new File(getFilesDir(), "clips.txt"); }
+
+    /** 设置页用：读已保存剪贴板记录的时间（不读内容），用于提示改容量/过期会删几条 */
+    static ArrayList<Long> clipTimesOnDisk(android.content.Context c) {
+        ArrayList<Long> out = new ArrayList<>();
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                new java.io.FileInputStream(new File(c.getFilesDir(), "clips.txt")), "UTF-8"))) {
+            String l;
+            while ((l = r.readLine()) != null) {
+                int tab = l.indexOf('\t');
+                if (tab > 0) try { out.add(Long.parseLong(l.substring(0, tab))); } catch (NumberFormatException ignored) { }
+            }
+        } catch (java.io.IOException ignored) { }
+        return out;
+    }
 
     private boolean clipEnabled() {
         return getSharedPreferences("settings", MODE_PRIVATE).getBoolean("clip_record", false);   // 默认关闭，由用户主动开启

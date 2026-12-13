@@ -940,6 +940,13 @@ public final class Engine {
         return null;
     }
 
+    /** 整串能切成完整音节（如 hang、change），用于判断字母串更像拼音还是英文 */
+    public boolean isFullPinyin(String in) {
+        if (t9 || in.isEmpty() || in.indexOf('\'') >= 0) return false;
+        for (String p : segmentRaw(in).split("'")) if (!sylId.containsKey(p)) return false;
+        return true;
+    }
+
     /** 从开头起连续的完整音节（按 segmentRaw 切分）；遇到不完整的或带分隔符的就停 */
     private List<String> leadingSyllables(String in) {
         ArrayList<String> out = new ArrayList<>();

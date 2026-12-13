@@ -147,6 +147,29 @@ public final class PredictionProbe {
         check(e.user.wordCount()>0, "optional live frequency mode");
         finish(); ime.prefs.putBoolean("instant_learning",false);
         e.user.clear();
+        // 中文全键下的英文候选
+        normal(); type("hello"); settled();
+        check(first().equals("hello"), "zh-en exact long word first " + view.candidates);
+        ime.onKey("SPACE"); settled();
+        check(ime.editor.fixed.equals("hello"), "zh-en space commits english " + ime.editor.fixed);
+        finish();
+        normal(); type("okay"); settled();
+        check(view.candidates.indexOf("okay") == 1, "zh-en short word second " + view.candidates);
+        ime.onCandidate(1); settled();
+        check(ime.editor.fixed.equals("okay"), "zh-en pick " + ime.editor.fixed);
+        finish();
+        normal(); type("women"); settled();
+        check(view.candidates.indexOf("women") >= 3 && first().equals("我们"), "zh-en pinyin keeps chinese first " + view.candidates);
+        ime.onKey("SPACE"); settled();
+        check(ime.editor.fixed.equals("我们"), "zh-en pinyin space " + ime.editor.fixed);
+        finish();
+        normal(); type("nihao"); settled();
+        check(!view.candidates.contains("nihao"), "zh-en no english for pinyin");
+        ime.onKey("CLEAR"); finish();
+        ime.prefs.putBoolean("zh_en_cand", false); normal(); type("hello"); settled();
+        check(!view.candidates.contains("hello"), "zh-en switch off");
+        ime.onKey("CLEAR"); finish(); ime.prefs.putBoolean("zh_en_cand", true);
+        e.user.clear();
         System.out.println("IME assertions " + checks);
     }
 

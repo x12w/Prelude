@@ -917,9 +917,22 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switchRow(d, R.drawable.ic_shield, "隐私模式", "暂停学习和剪贴板记录，密码框自动开启", "privacy", false);
         switchRow(d, R.drawable.ic_clip, "记录剪贴板", "只记录开启后的新复制，密码等敏感内容不记录", "clip_record", false);
         valueRow(d, R.drawable.ic_clip, "剪贴板容量", "超出后删除最早的记录",
-                new String[]{"10 条", "30 条", "50 条", "100 条"}, new int[]{10, 30, 50, 100}, "clip_max", 1);
+                new String[]{"10 条", "30 条", "50 条", "100 条"}, new int[]{10, 30, 50, 100}, "clip_max", 1, new Guard() {
+                    public String warn(int max) {
+                        int drop = ShurufaIME.clipTimesOnDisk(SettingsActivity.this).size() - max;
+                        return drop > 0 ? "现有记录超出新容量，将删除最早的 " + drop + " 条剪贴板记录，无法恢复。" : null;
+                    }
+                });
         valueRow(d, R.drawable.ic_delay, "过期时间", "到期自动删除",
-                new String[]{"10 分钟", "1 小时", "1 天", "7 天", "永不过期"}, new int[]{10, 60, 1440, 10080, 0}, "clip_ttl", 1);
+                new String[]{"10 分钟", "1 小时", "1 天", "7 天", "永不过期"}, new int[]{10, 60, 1440, 10080, 0}, "clip_ttl", 1, new Guard() {
+                    public String warn(int minutes) {
+                        if (minutes <= 0) return null;
+                        long now = System.currentTimeMillis();
+                        int drop = 0;
+                        for (long t : ShurufaIME.clipTimesOnDisk(SettingsActivity.this)) if (now - t >= minutes * 60000L) drop++;
+                        return drop > 0 ? "有 " + drop + " 条剪贴板记录已超过新的过期时间，将立即删除，无法恢复。" : null;
+                    }
+                });
         TextView learned = row(d, R.drawable.ic_delete, "清空学习数据", null, new View.OnClickListener() {
             public void onClick(View v) {
                 ui.dialog("清空学习数据？", "将删除常用词、自造词、输入历史和剪贴板记录。此操作无法撤销。", null,
@@ -998,6 +1011,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switch (id) {
             case "qwerty":
                 switchRow(o, R.drawable.ic_correct, "触摸纠错", "点在两个键之间时，根据拼音推测按键", "touch_prior", true);
+                switchRow(o, R.drawable.ic_text, "英文单词候选", "输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全", "zh_en_cand", true);
                 row(o, R.drawable.ic_keyboard, "大写", "轻点大写键输入一个大写字母，双击锁定", null);
                 row(o, R.drawable.ic_text, "分隔符", "默认自动分词。长按或上划大写键可插入分隔符", null);
                 break;
@@ -1375,6 +1389,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
     /** 简单枚举存下标，自定义数值（如手写延时）保留原设置单位。 */
     void valueRow(LinearLayout group, int icon, final String title, String summary, final String[] labels,
                           final int[] values, final String key, final int fallback) {
+        valueRow(group, icon, title, summary, labels, values, key, fallback, null);
+    }
+
+    /** 改设置前的确认：返回提示文字则先弹窗，用户确认后才生效；返回 null 直接生效 */
+    interface Guard { String warn(int newValue); }
+
+    void valueRow(LinearLayout group, int icon, final String title, String summary, final String[] labels,
+                          final int[] values, final String key, final int fallback, final Guard guard) {
         LinearLayout line = rowContainer(null);
         startRow(line, icon, title, summary);
         int saved = prefs.getInt(key, values == null ? fallback : values[fallback]);
@@ -1387,10 +1409,18 @@ public final class SettingsActivity extends Activity implements SharedPreference
         line.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 ui.choice(title, labels, (Integer) value.getTag(), new PreludeUi.OnPick() {
-                    public void pick(int i) {
-                        prefs.edit().putInt(key, values == null ? i : values[i]).apply();
-                        value.setTag(i);
-                        value.setText(labels[i]);
+                    public void pick(final int i) {
+                        final int v = values == null ? i : values[i];
+                        final Runnable apply = new Runnable() { public void run() {
+                            prefs.edit().putInt(key, v).apply();
+                            value.setTag(i);
+                            value.setText(labels[i]);
+                        } };
+                        String w = guard == null ? null : guard.warn(v);
+                        if (w == null) { apply.run(); return; }
+                        ui.dialog("改为" + labels[i] + "？", w, null,
+                                new PreludeUi.Btn("取消", 0, null),
+                                new PreludeUi.Btn("删除并更改", 1, apply)).show();
                     }
                 }).show();
             }

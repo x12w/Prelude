@@ -877,20 +877,14 @@ public final class KeyboardView extends View {
         }
         float top = composeBottom;
         float t = candAnimProgress();
-        int stable = 0;   // 前面没变的候选位置不变，不参与动画
-        if (t < 1) {
-            while (stable < oldCands.size() && stable < candidates.size() && oldCands.get(stable).equals(candidates.get(stable))
-                    && hintAt(oldHints, stable).equals(hintAt(hints, stable)) && !(stable == 0 && oldHighlight != highlightFirst)) stable++;
-            // 旧候选淡出、略微上移；新候选淡入、从下方滑入
-            drawCandRow(c, oldCands, oldHints, oldHighlight, top, 1 - t, -4 * dp * t, stable, false);
-        }
-        float x = drawCandRow(c, candidates, hints, highlightFirst, top, t < 1 ? t : 1, t < 1 ? 5 * dp * (1 - t) : 0, t < 1 ? stable : 0, true);
+        // 过渡动画只做横向伸缩：每个位置的宽度从旧候选过渡到新候选，文字在原位交叉淡变，没有竖向移动
+        float x = drawCandMorph(c, top, t);
         candContentWidth = x + candScroll;
         if (t < 1) postInvalidateOnAnimation();
     }
 
     // —— 候选栏过渡动画：减轻每次按键时候选整体跳变的闪烁感 ——
-    private static final long CAND_ANIM_MS = 140;
+    private static final long CAND_ANIM_MS = 170;
     private List<String> oldCands = new ArrayList<>(), oldHints = new ArrayList<>();
     private boolean oldHighlight;
     private long candAnimStart = 0;
@@ -906,69 +900,91 @@ public final class KeyboardView extends View {
 
     private static String hintAt(List<String> h, int i) { return i < h.size() ? h.get(i) : ""; }
 
-    /** 画一行候选；alpha 为整体透明度，dy 为竖直偏移，前 stable 个按实色画且不偏移。返回行末 x */
-    private float drawCandRow(Canvas c, List<String> list, List<String> hintList, boolean hl, float top,
-                              float alpha, float dy, int stable, boolean record) {
+    private float itemWidth(String s, String hint, boolean bold) {
         textPaint.setTextSize(18 * dp);
+        textPaint.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        float w = textPaint.measureText(s);
+        if (!hint.isEmpty()) { textPaint.setTextSize(11 * dp); w += textPaint.measureText(hint) + 4 * dp; textPaint.setTextSize(18 * dp); }
+        return Math.max(43 * dp, w + 24 * dp);
+    }
+
+    /** 画一行候选。t<1 时按位置把旧候选宽度插值到新候选宽度（多出来的位置从 0 展开或收到 0）。返回行末 x */
+    private float drawCandMorph(Canvas c, float top, float t) {
+        boolean anim = t < 1;
+        List<String> list = candidates, olds = anim ? oldCands : candidates;
+        int n = Math.max(list.size(), olds.size());
         float x = 7 * dp + toolsW() - candScroll;
-        float cy0 = (top + barH) / 2 + dp;
+        float cy = (top + barH) / 2 + dp;
         float halfH = (composing.isEmpty() ? 18 : 15) * dp;
-        for (int i = 0; i < list.size(); i++) {
-            boolean still = i < stable;
-            if (!record && still) {   // 旧行里不变的部分由新行画，这里只推进位置
-                x += candWidth(list.get(i), hintAt(hintList, i));
-                continue;
-            }
-            float a = still ? 1 : alpha, off = still ? 0 : dy;
-            float cy = cy0 + off;
-            boolean first = i == 0 && hl;
-            String s = list.get(i);
-            textPaint.setTypeface(first ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            String hint = hintAt(hintList, i);
-            float labelW = textPaint.measureText(s);
-            float hintW = 0;
-            if (!hint.isEmpty()) {
-                textPaint.setTextSize(11 * dp);
-                hintW = textPaint.measureText(hint) + 4 * dp;
-                textPaint.setTextSize(18 * dp);
-            }
-            float w = Math.max(43 * dp, labelW + hintW + 24 * dp);
+        for (int i = 0; i < n; i++) {
+            boolean hasNew = i < list.size(), hasOld = anim && i < olds.size();
+            String sN = hasNew ? list.get(i) : "", hN = hasNew ? hintAt(hints, i) : "";
+            String sO = hasOld ? olds.get(i) : "", hO = hasOld ? hintAt(oldHints, i) : "";
+            boolean firstN = hasNew && i == 0 && highlightFirst, firstO = hasOld && i == 0 && oldHighlight;
+            float wN = hasNew ? itemWidth(sN, hN, firstN) : 0, wO = hasOld ? itemWidth(sO, hO, firstO) : 0;
+            float w = !anim ? wN : hasNew && hasOld ? wO + (wN - wO) * t : hasNew ? wN * t : wO * (1 - t);
+            boolean same = !anim || (hasNew && hasOld && sN.equals(sO) && hN.equals(hO) && firstN == firstO);
             RectF target = new RectF(x, top, x + w, barH);
-            if (record) candRects.add(target);
-            if (target.right > 0 && target.left < getWidth() && a > 0.01f) {
-                boolean touching = record && activePointer >= 0 && touchArea == 1 && !dragging && target.contains(downX, downY);
-                if (first || touching) {
-                    paint.setColor(first ? touching ? theme.accentPressed : theme.accent : theme.keyPressed);
-                    paint.setAlpha((int) (android.graphics.Color.alpha(paint.getColor()) * a));
-                    c.drawRoundRect(x, cy - halfH, x + w, cy + halfH, halfH, halfH, paint);
+            if (hasNew) candRects.add(target);
+            if (w > 0.5f && target.right > 0 && target.left < getWidth()) {
+                boolean touching = hasNew && activePointer >= 0 && touchArea == 1 && !dragging && target.contains(downX, downY);
+                float pillA = firstN && (firstO || same) ? 1 : firstN ? t : firstO ? 1 - t : 0;
+                if (pillA > 0.01f || touching) {
+                    paint.setColor(firstN ? touching ? theme.accentPressed : theme.accent : firstO ? theme.accent : theme.keyPressed);
+                    paint.setAlpha((int) (android.graphics.Color.alpha(paint.getColor()) * (touching ? 1 : pillA)));
+                    c.drawRoundRect(x, cy - halfH, x + w, cy + halfH, Math.min(halfH, w / 2), Math.min(halfH, w / 2), paint);
                     paint.setAlpha(255);
                 }
-                float start = x + (w - labelW - hintW) / 2;
-                float base = centerY(target) + dp + off;
-                textPaint.setColor(first ? theme.onAccent : barFg());
-                textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
-                c.drawText(s, start, base, textPaint);
-                if (!hint.isEmpty()) {
-                    textPaint.setTextSize(11 * dp);
-                    textPaint.setTypeface(Typeface.DEFAULT);
-                    textPaint.setColor(first ? theme.onAccent : barDim());
-                    textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
-                    c.drawText(hint, start + labelW + 4 * dp, base, textPaint);
-                    textPaint.setTextSize(18 * dp);
-                }
-                textPaint.setAlpha(255);
+                c.save();
+                c.clipRect(target);
+                // 文字切换：旧字淡出并逐渐模糊，新字由模糊变清晰淡入（API 28 以下只交叉淡变）
+                if (hasNew) drawCandText(c, sN, hN, firstN, x, w, target, same ? 1 : t, same ? 0 : 1 - t);
+                if (hasOld && !same) drawCandText(c, sO, hO, firstO, x, w, target, 1 - t, t);
+                c.restore();
             }
             x += w;
         }
         return x;
     }
 
-    private float candWidth(String s, String hint) {
+    private static final int BLUR_STEPS = 6;
+    private final android.graphics.MaskFilter[] blurs = new android.graphics.MaskFilter[BLUR_STEPS + 1];
+
+    /** blur 0..1 → 量化后的模糊滤镜（最大 3.5dp）；硬件加速下 BlurMaskFilter 需 API 28+ */
+    private android.graphics.MaskFilter blurFor(float blur) {
+        if (android.os.Build.VERSION.SDK_INT < 28 || blur <= 0.05f) return null;
+        int k = Math.min(BLUR_STEPS, Math.round(blur * BLUR_STEPS));
+        if (k == 0) return null;
+        if (blurs[k] == null) blurs[k] = new android.graphics.BlurMaskFilter(3.5f * dp * k / BLUR_STEPS, android.graphics.BlurMaskFilter.Blur.NORMAL);
+        return blurs[k];
+    }
+
+    private void drawCandText(Canvas c, String s, String hint, boolean first, float x, float w, RectF target, float a, float blur) {
+        if (a <= 0.01f) return;
+        textPaint.setMaskFilter(blurFor(blur));
         textPaint.setTextSize(18 * dp);
-        textPaint.setTypeface(Typeface.DEFAULT);
-        float w = textPaint.measureText(s);
-        if (!hint.isEmpty()) { textPaint.setTextSize(11 * dp); w += textPaint.measureText(hint) + 4 * dp; textPaint.setTextSize(18 * dp); }
-        return Math.max(43 * dp, w + 24 * dp);
+        textPaint.setTypeface(first ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        float labelW = textPaint.measureText(s), hintW = 0;
+        if (!hint.isEmpty()) {
+            textPaint.setTextSize(11 * dp);
+            hintW = textPaint.measureText(hint) + 4 * dp;
+            textPaint.setTextSize(18 * dp);
+        }
+        float start = x + (w - labelW - hintW) / 2;
+        float base = centerY(target) + dp;
+        textPaint.setColor(first ? theme.onAccent : barFg());
+        textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
+        c.drawText(s, start, base, textPaint);
+        if (!hint.isEmpty()) {
+            textPaint.setTextSize(11 * dp);
+            textPaint.setTypeface(Typeface.DEFAULT);
+            textPaint.setColor(first ? theme.onAccent : barDim());
+            textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
+            c.drawText(hint, start + labelW + 4 * dp, base, textPaint);
+            textPaint.setTextSize(18 * dp);
+        }
+        textPaint.setAlpha(255);
+        textPaint.setMaskFilter(null);
     }
 
     /** 中文标点自带排版留白，按实际字形居中，保留原始上屏字符。 */
