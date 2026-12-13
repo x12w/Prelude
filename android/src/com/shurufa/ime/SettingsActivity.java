@@ -1282,6 +1282,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 ui.textDialog("开源组件与数据",
                         "Prelude 引擎与安卓应用：Apache-2.0\n\n"
                         + "ONNX Runtime 1.22：MIT\n"
+                        + "万象词库 amzxyz/rime-wanxiang-data：CC BY 4.0\n"
+                        + "THUOCL 清华大学开放中文词库：MIT\n"
                         + "jieba 词典、pypinyin 注音：MIT\n"
                         + "中文评论语料（训练用）：SophonPlus/ChineseNlpCorpus，授权待核实\n"
                         + "五笔 86 码表 rime-wubi：LGPL-3.0\n"

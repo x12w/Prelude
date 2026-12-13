@@ -209,3 +209,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 ## 0.1.34
 - 候选栏右侧按钮对齐：收起键盘、关闭候选栏（×）、展开选词表三个图标和分隔线都以候选的中线（candMidY）对齐，图标尺寸统一（约 12dp 线宽图形 / 22dp 品牌图标）。原来收起键盘按钮按整栏居中，比 × 高约 10dp。
 - 使用反馈接上服务端：POST https://apps.example.com/prelude/feedback（Content-Type: application/json、X-Prelude-App: android、setFixedLengthStreamingMode，不 chunked），请求体字段只有 text/contact/version/device(可选)/time，device 截到 160 字。200 删除；429 至少 60 秒后重试、网络错误或 5xx 30 秒起，逐次加倍最长 1 小时（feedback_status: fails/next_at）；400/403/411/413/415/422 移到 files/feedback_rejected/ 不再重试。重试原样重发（time 不变，服务端去重）。提交后立即发送，打开设置页时按退避补发。新增 INTERNET 权限，只用于反馈。
+
+## 0.1.35
+- 基础词库换成万象词库为主的多来源合并（词库线程 9bab172，报告 docs/lexicon-update-2026-12-13.md）：data/lexicon.tsv 25.5 万行（sha256 bd2365e2…）、prediction/rare.tsv 重建。合并后 guge→谷歌、xiaohongshu→小红书（原为骨骼、小红薯），laoshi/weixin/nihao 不变；JVM 堆约 +20MB。
+- 关于 > 开源组件与数据 加署名：万象词库 amzxyz/rime-wanxiang-data（CC BY 4.0）、THUOCL（MIT）。
