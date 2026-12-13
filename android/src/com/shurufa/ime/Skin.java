@@ -30,12 +30,38 @@ final class Skin {
     static final class Profile {
         String id, name;
         int palette, keyAlpha = 80, textColor;   // keyAlpha 0–100；textColor 0 跟随主题 1 白 2 黑
+        int style;                                // 按键样式：0 标准 1 扁平 2 圆润
         long created;
-        boolean builtin() { return DEFAULT.equals(id); }
+        boolean builtin() { return DEFAULT.equals(id) || preset(); }
+        boolean preset() { return id != null && id.startsWith(PRESET); }
+    }
+
+    static final String[] STYLES = {"标准", "扁平", "圆润"};
+    static final String PRESET = "preset_";
+    /** 内置预设：id 后缀、名称、配色（PreludeUi.COLORS 下标）、按键样式 */
+    private static final Object[][] PRESETS = {
+            {"bamboo", "青竹", 1, 0}, {"wisteria", "紫藤", 2, 0}, {"coral", "珊瑚", 3, 0},
+            {"graphite", "石墨", 4, 0}, {"sakura", "樱粉", 5, 2}, {"amber", "琥珀", 6, 0},
+            {"indigo", "靛青胶囊", 7, 2}, {"minimal", "极简扁平", 0, 1}, {"ink", "墨灰扁平", 4, 1},
+    };
+
+    private static Profile preset(String id) {
+        for (Object[] r : PRESETS) if ((PRESET + r[0]).equals(id)) {
+            Profile p = new Profile();
+            p.id = id; p.name = (String) r[1]; p.palette = (Integer) r[2]; p.style = (Integer) r[3];
+            return p;
+        }
+        return null;
+    }
+
+    static List<Profile> presets() {
+        ArrayList<Profile> out = new ArrayList<>();
+        for (Object[] r : PRESETS) out.add(preset(PRESET + r[0]));
+        return out;
     }
 
     final boolean on;
-    final int version, keyAlpha, textColor, palette;
+    final int version, keyAlpha, textColor, palette, style;
     final Bitmap[] img = new Bitmap[SLOTS.length];
     /** 图片亮度 0–1（-1 表示没有图）：lum[0] 背景整体，barLum 背景顶部候选栏那一条 */
     final float[] lum = {-1, -1, -1, -1, -1};
@@ -61,7 +87,7 @@ final class Skin {
 
     private Skin(boolean on, int version, Profile p) {
         this.on = on; this.version = version;
-        keyAlpha = p.keyAlpha; textColor = p.textColor; palette = p.palette;
+        keyAlpha = p.keyAlpha; textColor = p.textColor; palette = p.palette; style = p.style;
     }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE); }
@@ -71,13 +97,18 @@ final class Skin {
     private static File root(Context c) { File d = new File(c.getFilesDir(), "skins"); if (!d.exists()) d.mkdirs(); return d; }
     private static File dir(Context c, String id) { File d = new File(root(c), id); if (!d.exists()) d.mkdirs(); return d; }
     static File file(Context c, String id, String slot) { return new File(dir(c, id), slot + ".png"); }
-    static boolean has(Context c, String id, String slot) { return !DEFAULT.equals(id) && file(c, id, slot).exists(); }
+    static boolean has(Context c, String id, String slot) { return !DEFAULT.equals(id) && !id.startsWith(PRESET) && file(c, id, slot).exists(); }
 
     // —— 方案读写 ——
     static Profile get(Context c, String id) {
         Profile p = new Profile();
         p.id = id;
-        if (DEFAULT.equals(id)) { p.name = "默认"; p.palette = prefs(c).getInt("default_palette", PreludeUi.paletteOf(c)); return p; }
+        if (DEFAULT.equals(id)) {
+            p.name = "默认"; p.palette = prefs(c).getInt("default_palette", PreludeUi.paletteOf(c));
+            p.style = prefs(c).getInt("default_style", 0);
+            return p;
+        }
+        if (id.startsWith(PRESET)) return preset(id);
         File f = new File(dir(c, id), "meta.properties");
         if (!f.exists()) return null;
         Properties m = new Properties();
@@ -86,6 +117,7 @@ final class Skin {
         p.palette = parse(m.getProperty("palette"), 0);
         p.keyAlpha = parse(m.getProperty("keyAlpha"), 80);
         p.textColor = parse(m.getProperty("textColor"), 0);
+        p.style = parse(m.getProperty("style"), 0);
         p.created = parse(m.getProperty("created"), 0);
         return p;
     }
@@ -93,13 +125,15 @@ final class Skin {
     private static int parse(String s, int d) { try { return s == null ? d : Integer.parseInt(s); } catch (Exception e) { return d; } }
 
     static void save(Context c, Profile p) {
-        if (p.builtin()) { prefs(c).edit().putInt("default_palette", p.palette).apply(); }
+        if (p.preset()) return;   // 预设不可改，复制后再编辑
+        if (p.builtin()) { prefs(c).edit().putInt("default_palette", p.palette).putInt("default_style", p.style).apply(); }
         else {
             Properties m = new Properties();
             m.setProperty("name", p.name);
             m.setProperty("palette", String.valueOf(p.palette));
             m.setProperty("keyAlpha", String.valueOf(p.keyAlpha));
             m.setProperty("textColor", String.valueOf(p.textColor));
+            m.setProperty("style", String.valueOf(p.style));
             m.setProperty("created", String.valueOf(p.created));
             try (FileOutputStream out = new FileOutputStream(new File(dir(c, p.id), "meta.properties"))) {
                 m.store(new java.io.OutputStreamWriter(out, "UTF-8"), null);
@@ -122,12 +156,14 @@ final class Skin {
         Collections.sort(out, new java.util.Comparator<Profile>() {
             public int compare(Profile a, Profile b) { return Long.compare(a.created, b.created); }
         });
+        out.addAll(0, presets());
         out.add(0, get(c, DEFAULT));
         return out;
     }
 
     static String activeId(Context c) {
         String id = prefs(c).getString("skin_active", DEFAULT);
+        if (id.startsWith(PRESET)) return preset(id) != null ? id : DEFAULT;
         return DEFAULT.equals(id) || new File(new File(root(c), id), "meta.properties").exists() ? id : DEFAULT;
     }
 
@@ -146,7 +182,7 @@ final class Skin {
         p.name = name;
         p.created = System.currentTimeMillis();
         if (from != null) {
-            p.palette = from.palette; p.keyAlpha = from.keyAlpha; p.textColor = from.textColor;
+            p.palette = from.palette; p.keyAlpha = from.keyAlpha; p.textColor = from.textColor; p.style = from.style;
             if (!from.builtin()) for (String s : SLOTS) {
                 File src = file(c, from.id, s);
                 if (src.exists()) copyFile(src, file(c, p.id, s));
@@ -157,7 +193,7 @@ final class Skin {
     }
 
     static void delete(Context c, String id) {
-        if (DEFAULT.equals(id)) return;
+        if (DEFAULT.equals(id) || id.startsWith(PRESET)) return;
         boolean wasActive = id.equals(activeId(c));
         File d = new File(root(c), id);
         File[] fs = d.listFiles();
@@ -217,7 +253,7 @@ final class Skin {
 
     /** 选的图片导入到方案的 slot：背景长边最多 1600px，按键 400px；PNG 保留透明度 */
     static void importImage(Context c, Uri uri, String id, String slot) throws Exception {
-        if (DEFAULT.equals(id)) throw new Exception("默认方案不能设置图片");
+        if (DEFAULT.equals(id) || id.startsWith(PRESET)) throw new Exception("内置方案不能设置图片，请先复制");
         int max = slot.equals("bg") ? 1600 : 400;
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;

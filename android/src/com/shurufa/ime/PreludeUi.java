@@ -23,9 +23,10 @@ import android.widget.TextView;
 
 /** 设置、弹窗与键盘共享色阶。只在配色变化时重新计算。 */
 public final class PreludeUi {
-    static final String[] COLORS = {"海洋蓝", "青竹绿", "紫藤", "珊瑚橙"};
-    private static final int[] DAY = {0xFF195FA8, 0xFF006B60, 0xFF6850A5, 0xFFA74725};
-    private static final int[] NIGHT = {0xFF9BCCFF, 0xFF78DCC8, 0xFFCFB9FF, 0xFFFFB79C};
+    static final String[] COLORS = {"海洋蓝", "青竹绿", "紫藤", "珊瑚橙", "石墨灰", "樱粉", "琥珀", "靛青"};
+    private static final int[] DAY = {0xFF195FA8, 0xFF006B60, 0xFF6850A5, 0xFFA74725, 0xFF4A5563, 0xFFA8406A, 0xFF8A5A00, 0xFF3949AB};
+    private static final int[] NIGHT = {0xFF9BCCFF, 0xFF78DCC8, 0xFFCFB9FF, 0xFFFFB79C, 0xFFB9C3CF, 0xFFFFB0CC, 0xFFF5BF5A, 0xFFB8C3FF};
+    static final String[] THEME_MODES = {"跟随系统", "浅色", "深色"};
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     final Context ctx;
@@ -40,7 +41,15 @@ public final class PreludeUi {
         return id >= 0 && id < COLORS.length ? id : 0;
     }
 
+    /** 设置"显示模式"：0 跟随系统 1 浅色 2 深色 */
+    static int themeMode(Context c) {
+        int m = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getInt("theme_mode", 0);
+        return m >= 0 && m <= 2 ? m : 0;
+    }
+
     static boolean isDark(Context c) {
+        int m = themeMode(c);
+        if (m != 0) return m == 2;
         return (c.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
     }

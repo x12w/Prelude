@@ -60,6 +60,12 @@ public final class KeyboardView extends View {
     }
     private int barDim() { return barFg() == theme.text ? theme.dim : (barFg() & 0x00FFFFFF) | 0xB0000000; }
 
+    /** 浅色/深色模式改了：重新取色 */
+    public void reloadTheme() {
+        theme = previewProfile != null ? new PreludeUi(getContext(), previewProfile.palette) : new PreludeUi(getContext());
+        invalidate();
+    }
+
     public void reloadSkin() {
         if (previewProfile != null) { setPreview(previewProfile); return; }
         skin = Skin.load(getContext()); invalidate();
@@ -325,6 +331,14 @@ public final class KeyboardView extends View {
         return last;
     }
 
+    /** 设置"按键字母显示"：true 时字母键显示大写（输入仍按大写键状态） */
+    private boolean upperLabels() {
+        return getContext().getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("key_upper", false);
+    }
+
+    /** 设置改了大小写显示等：重建按键 */
+    public void reloadKeys() { buildRows(); requestLayout(); invalidate(); }
+
     private void buildRows() {
         rows.clear();
         String ln = layoutName();
@@ -340,9 +354,10 @@ public final class KeyboardView extends View {
             }
             for (int k = 0; k < r[i].length(); k++) {
                 String s = String.valueOf(r[i].charAt(k));
-                String label = shift ? s.toUpperCase() : s;
+                String code = shift ? s.toUpperCase() : s;
+                String label = shift || upperLabels() ? s.toUpperCase() : s;
                 String alt = i == 0 ? String.valueOf(ROW1_ALT.charAt(k)) : i == 1 ? (chinese ? ROW2_ALT_CN : ROW2_ALT_EN)[k] : (chinese ? ROW3_ALT_CN : ROW3_ALT_EN)[k];
-                Key key = new Key(label, label, alt, 1f, false);
+                Key key = new Key(label, code, alt, 1f, false);
                 if (wubi) key.sub = WUBI_ROOT[r[i].charAt(k) - 'a'];
                 row.add(key);
             }
@@ -359,7 +374,7 @@ public final class KeyboardView extends View {
         // 1 键是分词，和其他数字键同样式；所有数字键长按/上划输入对应数字
         for (int d = 1; d <= 9; d++) {
             int idx = d - 1;
-            Key k = new Key(d == 1 ? "分词" : T9_LETTERS[d], "T" + d, String.valueOf(d), 1, false).at(1.2f + idx % 3, idx / 3, 1, 1);
+            Key k = new Key(d == 1 ? "分词" : upperLabels() ? T9_LETTERS[d] : T9_LETTERS[d].toLowerCase(), "T" + d, String.valueOf(d), 1, false).at(1.2f + idx % 3, idx / 3, 1, 1);
             k.sub = String.valueOf(d);
             all.add(k);
         }
@@ -1042,6 +1057,12 @@ public final class KeyboardView extends View {
         float rad = (enter || space ? 22 : k.func ? 16 : 11) * dp;
         int surface = highlighted ? theme.accent : k.func ? theme.keyFunc : theme.key;
         if (isPressed) surface = highlighted ? theme.accentPressed : theme.keyPressed;
+        int keyStyle = skin != null ? skin.style : 0;
+        if (keyStyle == 2) rad = Math.min(k.rect.height() / 2f, rad * 1.9f);   // 圆润：大圆角
+        else if (keyStyle == 1 && !highlighted && !isPressed) {
+            // 扁平：字母键无底色，功能键只留浅色底
+            surface = k.func || space ? (theme.keyFunc & 0x00FFFFFF) | 0x66000000 : 0;
+        }
         int fg = theme.text, fgDim = theme.dim;
         int iconColor = highlighted ? theme.onAccent : theme.onTonal;
         Bitmap kimg = null;
@@ -1075,7 +1096,7 @@ public final class KeyboardView extends View {
             c.drawBitmap(kimg, null, k.rect, iconPaintPlain);
             if (isPressed) { paint.setColor((theme.keyPressed & 0x00FFFFFF) | 0x80000000); c.drawRect(k.rect, paint); }
             c.restore();
-        } else {
+        } else if ((surface >>> 24) != 0) {
             paint.setColor(surface);
             c.drawRoundRect(k.rect, rad, rad, paint);
         }
@@ -1146,7 +1167,7 @@ public final class KeyboardView extends View {
         if (ln.equals("hand")) drawPad(c);
         for (List<Key> row : rows) for (Key k : row) drawKey(c, k, k == pressed);
         if (pressed != null && !pressed.func && pressed.label.length() == 1 && !secure) {
-            String show = altShown ? pressed.alt : pressed.label;
+            String show = altShown ? pressed.alt : pressed.code.length() == 1 && Character.isLetter(pressed.code.charAt(0)) ? pressed.code : pressed.label;
             RectF b = new RectF(pressed.rect.left - 4 * dp, pressed.rect.top - 54 * dp, pressed.rect.right + 4 * dp, pressed.rect.top - 4 * dp);
             paint.setColor(0x25000000);
             c.drawRoundRect(new RectF(b.left, b.top + 2 * dp, b.right, b.bottom + 2 * dp), 14 * dp, 14 * dp, paint);

@@ -333,10 +333,64 @@ public final class SettingsActivity extends Activity implements SharedPreference
             if (p != null) { buildLookEdit(page, p); return; }
             lookEdit = null;
         }
-        page.addView(header("外观方案"));
+        page.addView(header("显示"));
+        LinearLayout disp = card();
+        choiceRow(disp, R.drawable.ic_palette, "显示模式", null, PreludeUi.THEME_MODES, PreludeUi.themeMode(this), new PreludeUi.OnPick() {
+            public void pick(int i) {
+                if (i == PreludeUi.themeMode(SettingsActivity.this)) return;
+                prefs.edit().putInt("theme_mode", i).apply();
+                recreate();
+            }
+        });
+        choiceRow(disp, R.drawable.ic_tune, "按键字母", null, new String[]{"小写", "大写"},
+                prefs.getBoolean("key_upper", false) ? 1 : 0, new PreludeUi.OnPick() {
+            public void pick(int i) { prefs.edit().putBoolean("key_upper", i == 1).apply(); }
+        });
+        page.addView(disp);
+
         String active = Skin.activeId(this);
         int w = getResources().getDisplayMetrics().widthPixels - ui.px(64);
+        page.addView(header("预设"));
+        android.widget.HorizontalScrollView strip = new android.widget.HorizontalScrollView(this);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.setClipToPadding(false);
+        LinearLayout presetRow = new LinearLayout(this);
+        int pw = Math.round(w * 0.46f);
+        for (final Skin.Profile p : Skin.presets()) {
+            final boolean on = p.id.equals(active);
+            LinearLayout c = new LinearLayout(this);
+            c.setOrientation(LinearLayout.VERTICAL);
+            c.setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(10));
+            c.setBackground(ui.ripple(ui.round(on ? ui.tonal : ui.card, 20)));
+            ImageView img = new ImageView(this);
+            img.setImageBitmap(thumbnail(p, pw));
+            img.setAdjustViewBounds(true);
+            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            img.setBackground(ui.round(ui.card, 14));
+            img.setClipToOutline(true);
+            c.addView(img, new LinearLayout.LayoutParams(pw, -2));
+            TextView name = ui.label(on ? p.name + " · 使用中" : p.name, 14, on ? ui.onTonal : ui.text, true);
+            name.setPadding(ui.px(4), ui.px(9), 0, 0);
+            c.addView(name);
+            c.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { if (!on) applyProfile(p.id); }
+            });
+            c.setOnLongClickListener(new View.OnLongClickListener() {
+                public boolean onLongClick(View v) { profileMenu(p, on); return true; }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = ui.px(10);
+            presetRow.addView(c, lp);
+        }
+        strip.addView(presetRow);
+        page.addView(strip, new LinearLayout.LayoutParams(-1, -2));
+        TextView tip = ui.label("长按预设可复制后自定义", 12, ui.dim, false);
+        tip.setPadding(ui.px(6), ui.px(8), 0, 0);
+        page.addView(tip);
+
+        page.addView(header("我的方案"));
         for (final Skin.Profile p : Skin.all(this)) {
+            if (p.preset()) continue;
             final boolean on = p.id.equals(active);
             LinearLayout c = card();
             c.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(8));
@@ -376,7 +430,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             page.addView(c, lp);
         }
         page.addView(ui.pillButton("新建方案", 1, new View.OnClickListener() {
-            public void onClick(View v) { nameDialog("新建方案", "我的方案 " + Skin.all(SettingsActivity.this).size(), null, false); }
+            public void onClick(View v) { nameDialog("新建方案", "我的方案 " + (Skin.all(SettingsActivity.this).size() - Skin.presets().size()), null, false); }
         }), new LinearLayout.LayoutParams(-1, -2));
     }
 
@@ -390,7 +444,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private void profileMenu(final Skin.Profile p, boolean on) {
         final java.util.ArrayList<String> opts = new java.util.ArrayList<>();
         if (!on) opts.add("使用");
-        opts.add("编辑");
+        if (!p.preset()) opts.add("编辑");
         opts.add("复制");
         if (!p.builtin()) { opts.add("重命名"); opts.add("删除"); }
         ui.choice(p.name, opts.toArray(new String[0]), -1, new PreludeUi.OnPick() {
@@ -482,6 +536,13 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (on) recreate(); else preview.setPreview(p);
             }
         });
+        choiceRow(b, R.drawable.ic_tune, "按键样式", null, Skin.STYLES, p.style, new PreludeUi.OnPick() {
+            public void pick(int i) {
+                p.style = i;
+                Skin.save(SettingsActivity.this, p);
+                preview.setPreview(p);
+            }
+        });
         TextView use = row(b, R.drawable.ic_active, on ? "正在使用" : "使用此方案", null, on ? null : new View.OnClickListener() {
             public void onClick(View v) { applyProfile(p.id); }
         });
@@ -495,7 +556,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
         if (p.builtin()) {
             LinearLayout d = card();
-            row(d, R.drawable.ic_about, "默认方案不能设置图片", "复制一份后可以自定义背景和按键", new View.OnClickListener() {
+            row(d, R.drawable.ic_about, "内置方案不能设置图片", "复制一份后可以自定义背景和按键", new View.OnClickListener() {
                 public void onClick(View v) { nameDialog("复制方案", p.name + " 副本", p, false); }
             });
             page.addView(d);
@@ -772,9 +833,6 @@ public final class SettingsActivity extends Activity implements SharedPreference
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout actions = new LinearLayout(this);
         actions.setBackground(ui.round(ui.card, 30));
-        actions.addView(action(R.drawable.ic_palette, "外观", new View.OnClickListener() {
-            public void onClick(View v) { showTab(3); }
-        }));
         actions.addView(action(R.drawable.ic_switch_ime, "管理系统输入法", new View.OnClickListener() {
             public void onClick(View v) {
                 ui.choice("管理输入法", new String[]{"系统输入法设置", "切换当前输入法"}, -1, new PreludeUi.OnPick() {

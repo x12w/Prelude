@@ -587,6 +587,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // 候选里的 emoji：首选是能对应表情的词（如"哈哈"→😂）时，插在第 3 位；联想时按刚上屏的词给出
     private List<String> emojiCands = new ArrayList<>();
     private int emojiAt = -1;
+    private int[] emojiPos = new int[0];
     private static final int EMOJI_MAX = 3;
 
     /** 词对应、且系统字体能显示的表情，最多 2 个 */
@@ -695,18 +696,86 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     /** 候选列表插入表情；返回插入后的列表 */
     private List<String> withEmoji(List<String> labels, List<String> emo, int at) {
-        emojiCands = emo; emojiAt = emo.isEmpty() ? -1 : Math.min(at, labels.size());
-        if (emo.isEmpty()) return labels;
+        int[] pos = new int[emo.size()];
+        for (int i = 0; i < pos.length; i++) pos[i] = at + i;
+        return withEmoji(labels, emo, pos);
+    }
+
+    /** 表情按各自位置插入（pos 为最终列表中的下标，升序） */
+    private List<String> withEmoji(List<String> labels, List<String> emo, int[] pos) {
+        emojiCands = emo;
+        emojiPos = new int[emo.size()];
+        if (emo.isEmpty()) { emojiAt = -1; return labels; }
         ArrayList<String> l = new ArrayList<>(labels);
-        l.addAll(emojiAt, emo);
+        for (int i = 0; i < emo.size(); i++) {
+            int p = Math.max(0, Math.min(pos[i], l.size()));
+            if (i > 0 && p <= emojiPos[i - 1]) p = emojiPos[i - 1] + 1;
+            p = Math.min(p, l.size());
+            emojiPos[i] = p;
+            l.add(p, emo.get(i));
+        }
+        emojiAt = emojiPos[0];
         return l;
+    }
+
+    /** 最终列表下标 index 是表情时返回它在 emojiCands 中的序号，否则 -1 */
+    private int emojiSlot(int index) {
+        if (emojiAt < 0) return -1;
+        for (int i = 0; i < emojiPos.length; i++) if (emojiPos[i] == index) return i;
+        return -1;
+    }
+
+    /** 往与 labels 对齐的列表里补空位，使其与插入表情后的列表对齐 */
+    private void padForEmoji(List<String> list) {
+        if (emojiAt < 0) return;
+        for (int p : emojiPos) list.add(Math.min(p, list.size()), "");
     }
 
     /** 点了候选：是表情就处理并返回 -1；否则返回去掉表情后的原下标 */
     private int mapEmojiIndex(InputConnection ic, int index) {
         if (emojiAt < 0 || emojiCands.isEmpty()) return index;
-        if (index >= emojiAt && index < emojiAt + emojiCands.size()) { pickEmojiCandidate(ic, emojiCands.get(index - emojiAt)); return -1; }
-        return index >= emojiAt + emojiCands.size() ? index - emojiCands.size() : index;
+        int slot = emojiSlot(index);
+        if (slot >= 0) { pickEmojiCandidate(ic, emojiCands.get(slot)); return -1; }
+        int before = 0;
+        for (int p : emojiPos) if (p < index) before++;
+        return index - before;
+    }
+
+    /** 表情的排序分：来源候选的分数减固定罚分，最近用过的表情加分 */
+    private static final double EMOJI_PENALTY = 1.6, EMOJI_RECENT_BONUS = 1.2;
+    private static final int EMOJI_LAST_POS = 5;   // 最靠后排到第 6 位，保证一屏内可见
+
+    /** 按权重给表情定位置：src[i] 为来源候选在 cands 里的下标；结果为插入 zhEn 之后、插入表情之前列表中的位置 */
+    private int[] emojiPositions(List<String> emo, int[] src) {
+        int n = emo.size();
+        double[] score = new double[n];
+        List<String> recent = recentEmoji();
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) {
+            order[i] = i;
+            double base = src[i] >= 0 && src[i] < cands.size() ? cands.get(src[i]).score : (cands.isEmpty() ? 0 : cands.get(0).score);
+            int r = recent.indexOf(emo.get(i));
+            score[i] = base - EMOJI_PENALTY + (r >= 0 ? EMOJI_RECENT_BONUS * (1 - r / 32.0) : 0);
+        }
+        final double[] sc = score;
+        java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
+            public int compare(Integer a, Integer b) { return Double.compare(sc[b], sc[a]); }
+        });
+        List<String> sorted = new ArrayList<>();
+        int[] pos = new int[n];
+        for (int j = 0; j < n; j++) {
+            int i = order[j];
+            int ahead = 0;   // 分数比表情高的引擎候选（只看前几个）
+            for (int k = 0; k < Math.min(cands.size(), EMOJI_LAST_POS + 1); k++) if (cands.get(k).score >= sc[i]) ahead++;
+            int p = Math.max(1, Math.min(ahead, EMOJI_LAST_POS));
+            if (zhEnAt >= 0 && zhEnAt <= p) p += zhEnCands.size();
+            sorted.add(emo.get(i));
+            pos[j] = p + j;   // 已插入的表情占位
+        }
+        emo.clear();
+        emo.addAll(sorted);
+        java.util.Arrays.sort(pos);
+        return pos;
     }
 
     private void pickEmojiCandidate(InputConnection ic, String emo) {
@@ -1631,7 +1700,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             List<String> hintsList = simpleHints;
             if (!emo.isEmpty() && simpleHints != null && simpleHints.size() > emojiAt) {
                 ArrayList<String> h = new ArrayList<>(simpleHints);
-                for (int k = 0; k < emo.size(); k++) h.add(emojiAt, "");
+                padForEmoji(h);
                 hintsList = h;
             }
             view.setState(isWubi() ? input : enComp ? enWord : "", shownList, hintsList);
@@ -1646,17 +1715,21 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         labels = new ArrayList<>(withZhEn(labels));
         List<String> emo = new ArrayList<>();
         int at = 2;
+        ArrayList<Integer> emoSrc = new ArrayList<>();
+        boolean weighted = false;
         if (!cands.isEmpty()) {
             Engine.Candidate top = cands.get(0);
             if (top.prediction) { emo = emojiForContext(); at = 2; }   // 联想：按光标前刚上屏的词
             else if (pendingLocal.isEmpty() && input.equals(candsFor)) {
                 // 首选（或第二个候选）覆盖整串时给表情，如 haha / hh → 哈哈 → 😂
                 ArrayList<String> words = new ArrayList<>();
+                weighted = true;
                 for (int k = 0; k < Math.min(2, cands.size()); k++) {
                     Engine.Candidate c = cands.get(k);
-                    if (input.substring(Math.min(c.consumed, input.length())).replace("'", "").isEmpty()) words.add(c.text);
+                    if (!input.substring(Math.min(c.consumed, input.length())).replace("'", "").isEmpty()) continue;
+                    words.add(c.text);
+                    for (String x : emojiFor(c.text)) if (!emo.contains(x) && emo.size() < EMOJI_MAX) { emo.add(x); emoSrc.add(k); }
                 }
-                emo = emojiFor(words.toArray(new String[0]));
                 // 前两个之外的同音词：单音节看前 24 个里的单字（zhu → 猪 🐷），多音节看前 4 个里的词（gongji → 公鸡 🐓）；
                 // 每个只取第一个表情，排在前面候选的表情之后，总数仍不超过 EMOJI_MAX
                 Engine e0 = shared;
@@ -1669,15 +1742,24 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                         if (c.consumed < input.length() || c.prediction || c.corrected || c.completion) continue;
                         if (single ? c.text.length() != 1 : c.text.length() < 2) continue;
                         String x = Emoji.homophone(c.text);   // 每个词只取一个具体事物类表情
-                        if (x != null && Emoji.canShow(x) && !more.contains(x)) more.add(x);
+                        if (x != null && Emoji.canShow(x) && !more.contains(x)) { more.add(x); emoSrc.add(k); }
                     }
                     emo = more;
                 }
                 // 整词没有对应表情时，看首选的结尾（如"好开心"→"开心"、"一只猫"→"猫"）
-                if (emo.isEmpty() && !words.isEmpty()) emo = emojiForSuffix(words.get(0));
+                if (emo.isEmpty() && !words.isEmpty()) {
+                    emo = emojiForSuffix(words.get(0));
+                    for (int k = 0; k < emo.size(); k++) emoSrc.add(1);   // 只对应结尾：按第二候选的分数排
+                }
             }
         }
-        List<String> shown0 = withEmoji(labels, emo, at);
+        List<String> shown0;
+        if (weighted && !emo.isEmpty() && emoSrc.size() == emo.size()) {
+            emo = new ArrayList<>(emo);
+            int[] src = new int[emoSrc.size()];
+            for (int k = 0; k < src.length; k++) src[k] = emoSrc.get(k);
+            shown0 = withEmoji(labels, emo, emojiPositions(emo, src));
+        } else shown0 = withEmoji(labels, emo, at);
         labels = new ArrayList<>(shown0);
         String shown = cur >= 0 ? input : !t9Display.isEmpty() ? t9Display : input;   // 编辑时显示原串，光标位置一一对应
         String comp = input.isEmpty() ? "" : pendingLocal + shown;
@@ -1685,7 +1767,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         ArrayList<String> badges = new ArrayList<>();
         for (Engine.Candidate item : cands) badges.add(item.completion ? "补" : "");
         if (zhEnAt >= 0) for (int i = 0; i < zhEnCands.size(); ++i) badges.add(zhEnAt, "");
-        if (emojiAt >= 0) for (int i = 0; i < emojiCands.size(); ++i) badges.add(emojiAt, "");
+        padForEmoji(badges);
         view.setState(comp, labels, badges);
         if (view.isMore()) requestMore();
         view.setComposeCursor(cur >= 0 && !input.isEmpty() ? pendingLocal.length() + cur : -1);
@@ -1922,6 +2004,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
             if ("privacy".equals(key)) privacyChanged();
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
+            if ("key_upper".equals(key) && view != null) view.reloadKeys();
+            if ("theme_mode".equals(key) && view != null) view.reloadTheme();
             if ("clip_max".equals(key) || "clip_ttl".equals(key)) expireClips();   // 设置页已确认，立即按新规则删除
             if ("float_on".equals(key) || "float_landscape".equals(key)) { floatOverride = null; applyFloating(); }
             if ("record_chinese".equals(key) || "instant_learning".equals(key)) {

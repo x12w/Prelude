@@ -38,6 +38,8 @@ public class KeyboardView extends android.view.View {
     public void holdCandidates(){composing="";}
     public void showToolsNow(){}
     public void extendHold(long ms){}
+    public void reloadKeys() { }
+    public void reloadTheme() { }
     public void showSymbols(){}
     public void showModes(){}
     public void clearInk(){}
