@@ -48,6 +48,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private ScrollView content;
     private int setupState = -1;
     private TextView modeTitle;
+    private TextView lastUpdateCheck;
+    private int lookListY;
     private KeyboardArt art;
     private boolean reviewOpen;
     private int reviewReturn = 2;   // 从预测引擎页进入审阅时，返回预测引擎页
@@ -60,10 +62,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     boolean showingReview(ReviewPage page) { return review == page && tab == 2 && reviewOpen && recordsUnlocked && foreground && !isFinishing(); }
     void openReview() { reviewReturn = tab == TAB_PREDICTION ? TAB_PREDICTION : 2; reviewOpen = true; showTab(2); }
     void refreshPrediction() {
-        if (!showingPrediction()) return;
-        final int y = content.getScrollY();   // 重建页面后回到原来的位置
-        showTab(TAB_PREDICTION);
-        content.post(new Runnable() { public void run() { content.scrollTo(0, y); } });
+        if (showingPrediction()) showTab(TAB_PREDICTION, content.getScrollY());
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -79,16 +78,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
         predictions = new PredictionSettings(this, ui);
         PredictionUpdates.onUse(this);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        getWindow().setStatusBarColor(ui.bg);
-        getWindow().setNavigationBarColor(ui.bg);
+        applyWindowColors();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
         if (b == null && getIntent() != null && getIntent().hasExtra("tab")) tab = getIntent().getIntExtra("tab", 0);
         if (b != null) {
             tab = b.getInt("tab", 0);
             subMode = b.getString("sub");
             recTab = b.getInt("records", 0);
             lookEdit = b.getString("look");
+            lookListY = b.getInt("lookListY", 0);
             reviewReturn = b.getInt("reviewReturn", 2);
             reviewOpen = tab == 2 && b.getBoolean("review", false);
         }
@@ -121,7 +119,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         });
         setContentView(root);
         prefs.registerOnSharedPreferenceChangeListener(this);
-        showTab(tab);
+        showTab(tab, b == null || tab == 2 ? 0 : b.getInt("scrollY", 0));
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -142,6 +140,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         out.putString("sub", subMode);
         out.putInt("records", recTab);
         out.putString("look", lookEdit);
+        out.putInt("lookListY", lookListY);
+        if (content != null && tab != 2) out.putInt("scrollY", content.getScrollY());
         out.putInt("reviewReturn", reviewReturn);
         out.putBoolean("review", reviewOpen);
     }
@@ -149,7 +149,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override public void onBackPressed() {
         if (reviewOpen) { reviewOpen = false; showTab(reviewReturn); }
         else if (subMode != null) { subMode = null; showTab(1); }
-        else if (tab == 3 && lookEdit != null) { lookEdit = null; showTab(3); }
+        else if (tab == 3 && lookEdit != null) { lookEdit = null; showTab(3, lookListY); }
         else super.onBackPressed();
     }
 
@@ -332,6 +332,31 @@ public final class SettingsActivity extends Activity implements SharedPreference
         return b;
     }
 
+    private void applyWindowColors() {
+        getWindow().setStatusBarColor(ui.bg);
+        getWindow().setNavigationBarColor(ui.bg);
+        View decor = getWindow().getDecorView();
+        int lights = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10;
+        decor.setSystemUiVisibility((decor.getSystemUiVisibility() & ~lights) | (ui.dark ? 0 : lights));
+    }
+
+    private void refreshLook() {
+        if (tab != 3 || isFinishing() || isDestroyed()) return;
+        int y = content.getScrollY();
+        ui = new PreludeUi(this);
+        setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        applyWindowColors();
+        ((View) content.getParent()).setBackgroundColor(ui.bg);
+        predictions.setStyle(ui);
+        showTab(3, y);
+    }
+
+    private void editLook(String id) {
+        if (lookEdit == null) lookListY = content.getScrollY();
+        lookEdit = id;
+        showTab(3);
+    }
+
     private void buildLook(LinearLayout page) {
         if (lookEdit != null) {
             Skin.Profile p = Skin.get(this, lookEdit);
@@ -344,7 +369,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void pick(int i) {
                 if (i == PreludeUi.themeMode(SettingsActivity.this)) return;
                 prefs.edit().putInt("theme_mode", i).apply();
-                recreate();
+                refreshLook();
             }
         });
         choiceRow(disp, R.drawable.ic_tune, "按键字母", null, new String[]{"小写", "大写"},
@@ -398,7 +423,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             }), gap);
             c.addView(bar);
             c.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { lookEdit = p.id; showTab(3); }
+                public void onClick(View v) { editLook(p.id); }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = ui.px(12);
@@ -410,10 +435,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     private void applyProfile(String id) {
-        int before = ui.palette;
         Skin.activate(this, id);
-        Skin.Profile p = Skin.get(this, id);
-        if (p != null && p.palette != before) recreate(); else showTab(3);
+        refreshLook();
     }
 
     private void profileMenu(final Skin.Profile p, boolean on) {
@@ -426,7 +449,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void pick(int i) {
                 switch (opts.get(i)) {
                     case "使用": applyProfile(p.id); break;
-                    case "编辑": lookEdit = p.id; showTab(3); break;
+                    case "编辑": editLook(p.id); break;
                     case "复制": nameDialog("复制方案", p.name + " 副本", p, false); break;
                     case "重命名": nameDialog("重命名", p.name, p, true); break;
                     case "删除": confirmDelete(p); break;
@@ -443,10 +466,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void run() {
                 String n = f.getText().toString().trim();
                 if (n.isEmpty()) n = "未命名";
-                if (rename) { from.name = n; Skin.save(SettingsActivity.this, from); showTab(3); return; }
+                if (rename) { from.name = n; Skin.save(SettingsActivity.this, from); refreshLook(); return; }
                 Skin.Profile p = Skin.create(SettingsActivity.this, n, from);
-                lookEdit = p.id;   // 新建/复制后直接进入编辑
-                showTab(3);
+                editLook(p.id);
             }
         })).show();
     }
@@ -456,11 +478,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 new PreludeUi.Btn("取消", 0, null),
                 new PreludeUi.Btn("删除", 1, new Runnable() {
                     public void run() {
-                        boolean wasOn = p.id.equals(Skin.activeId(SettingsActivity.this));
-                        int before = ui.palette;
                         Skin.delete(SettingsActivity.this, p.id);
                         if (lookEdit != null && lookEdit.equals(p.id)) lookEdit = null;
-                        if (wasOn && Skin.get(SettingsActivity.this, Skin.DEFAULT).palette != before) recreate(); else showTab(3);
+                        refreshLook();
                     }
                 })).show();
     }
@@ -508,7 +528,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void pick(int i) {
                 p.palette = i;
                 Skin.save(SettingsActivity.this, p);
-                if (on) recreate(); else preview.setPreview(p);
+                if (on) refreshLook(); else preview.setPreview(p);
             }
         });
         choiceRow(b, R.drawable.ic_tune, "按键样式", null, Skin.STYLES, p.style, new PreludeUi.OnPick() {
@@ -572,7 +592,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     pick.addCategory(Intent.CATEGORY_OPENABLE);
                     pick.setType("image/*");
                     try { startActivityForResult(pick, REQ_IMG + slot); } catch (Exception e) { toast("没有可用的图片选择器"); }
-                } else { Skin.remove(SettingsActivity.this, p.id, id); showTab(3); }
+                } else { Skin.remove(SettingsActivity.this, p.id, id); refreshLook(); }
             }
         }).show();
     }
@@ -588,7 +608,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 runOnUiThread(new Runnable() {
                     public void run() {
                         if (msg != null) toast("导入失败：" + msg);
-                        if (tab == 3) showTab(3);
+                        if (id.equals(lookEdit)) refreshLook();
                     }
                 });
             }
@@ -748,7 +768,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }
     }
 
-    private void showTab(int t) {
+    private void showTab(int t) { showTab(t, 0); }
+
+    private void showTab(int t, int scrollY) {
         if (t < 0 || t >= TABS.length) t = 0;
         if (t != 2) { recordsUnlocked = false; reviewOpen = false; }
         if (!recordsUnlocked || !reviewOpen) review = null;
@@ -762,6 +784,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         tab = t;
         modeTitle = null;
+        lastUpdateCheck = null;
         privacySwitch = null;
         recList = null;
         preview = null;
@@ -811,7 +834,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             default: predictions.build(page); break;
         }
         content.addView(page);
-        content.scrollTo(0, 0);
+        PreludeUi.restoreScroll(content, scrollY);
     }
 
     private ImageView action(int res, String name, View.OnClickListener l) {
@@ -1379,9 +1402,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     static final String REPO_URL = "https://github.com/x12w/Prelude";
 
+    private void refreshLastCheck() {
+        if (lastUpdateCheck == null) return;
+        long checked = getSharedPreferences("app_update", MODE_PRIVATE).getLong("checked", 0);
+        lastUpdateCheck.setText(checked > 0 ? "上次检查 " + PredictionSettings.date(checked) : "尚未检查更新");
+    }
+
     private void buildAbout(LinearLayout page) {
         page.addView(header("关于"));
-        long checked = getSharedPreferences("app_update", MODE_PRIVATE).getLong("checked", 0);
 
         // 应用信息：图标 + 名称 + 版本（不可点）
         LinearLayout id = card();
@@ -1398,7 +1426,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         TextView ver = ui.label("版本 " + versionText(), 13, ui.dim, false);
         ver.setPadding(0, ui.px(3), 0, 0);
         names.addView(ver);
-        if (checked > 0) names.addView(ui.label("上次检查更新 " + PredictionSettings.date(checked), 12, ui.dim, false));
+        lastUpdateCheck = ui.label("", 12, ui.dim, false);
+        lastUpdateCheck.setSingleLine();
+        lastUpdateCheck.setEllipsize(TextUtils.TruncateAt.END);
+        refreshLastCheck();
+        names.addView(lastUpdateCheck);
         hero.addView(names, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         id.addView(hero);
         page.addView(id);
@@ -1470,9 +1502,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
             final AppUpdate.Info f = found; final String msg = err;
             runOnUiThread(new Runnable() { public void run() {
                 updateBusy = false;
-                if (isFinishing()) return;
+                if (isFinishing() || isDestroyed()) return;
+                refreshLastCheck();
                 if (msg != null) { toast(msg); return; }
-                if (f == null) { toast("已是最新版本"); if (tab == 0) showTab(0); return; }
+                if (f == null) { toast("已是最新版本"); return; }
+                if (tab != 0 || !foreground) return;
                 String body = "版本 " + f.versionName + " · " + String.format(java.util.Locale.ROOT, "%.1f MB", f.size / 1048576.0)
                         + (f.notes.isEmpty() ? "" : "\n\n" + f.notes);
                 ui.dialog("发现新版本", body, null, new PreludeUi.Btn("稍后", 0, null),
@@ -1564,9 +1598,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (manual) toast(r == Feedback.SENT ? "已提交，谢谢反馈" : r == Feedback.REJECTED ? "反馈未被服务器接受，请修改后重试"
                         : "暂时无法连接反馈服务，已保存，稍后自动重试");
                 if (tab == 0 && foreground) {
-                    final int y = content.getScrollY();
-                    showTab(0);
-                    content.post(new Runnable() { public void run() { content.scrollTo(0, y); } });
+                    showTab(0, content.getScrollY());
                 }
             } });
         } });

@@ -32,6 +32,7 @@ public class OnboardingActivity extends Activity {
     private InputMethodManager imm;
     private int page;
     private LinearLayout body, dots;
+    private ScrollView scroll;
     private TextView back, next;
 
     static boolean needed(Context c) {
@@ -45,9 +46,19 @@ public class OnboardingActivity extends Activity {
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (b != null) page = b.getInt("page", 0);
+        render(b == null ? 0 : b.getInt("lookY", 0));
+    }
+
+    private void refreshLook() {
+        ui = new PreludeUi(this);
+        setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        render(scroll.getScrollY());
+    }
+
+    private void render(int y) {
         getWindow().setStatusBarColor(ui.bg);
         getWindow().setNavigationBarColor(ui.bg);
-        if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
+        getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -57,7 +68,7 @@ public class OnboardingActivity extends Activity {
         top.setPadding(ui.px(16), ui.px(12), ui.px(12), 0);
         top.addView(ui.pillButton("跳过", 0, new View.OnClickListener() { public void onClick(View v) { finishGuide(); } }));
         root.addView(top);
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
@@ -80,11 +91,13 @@ public class OnboardingActivity extends Activity {
         root.addView(bar);
         setContentView(root);
         go(page);
+        PreludeUi.restoreScroll(scroll, y);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("page", page);
+        if (page == 2) out.putInt("lookY", scroll.getScrollY());
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -97,6 +110,7 @@ public class OnboardingActivity extends Activity {
     }
 
     private void go(int p) {
+        if (page != p) scroll.scrollTo(0, 0);
         page = Math.max(0, Math.min(PAGES - 1, p));
         body.removeAllViews();
         switch (page) {
@@ -230,7 +244,7 @@ public class OnboardingActivity extends Activity {
                 public void onClick(View v) {
                     if (m == PreludeUi.themeMode(OnboardingActivity.this)) return;
                     prefs.edit().putInt("theme_mode", m).apply();
-                    recreate();
+                    refreshLook();
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -244,9 +258,8 @@ public class OnboardingActivity extends Activity {
         int w = getResources().getDisplayMetrics().widthPixels - ui.px(48);
         body.addView(LookPicker.styleCards(this, ui, Skin.activeId(this), w, new LookPicker.OnPick() {
             public void pick(Skin.Profile p) {
-                int before = ui.palette;
                 Skin.activate(OnboardingActivity.this, p.id);
-                if (p.palette != before) recreate(); else go(2);
+                refreshLook();
             }
         }));
     }
@@ -258,7 +271,7 @@ public class OnboardingActivity extends Activity {
         LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? "官方新词已开启" : "开启官方新词",
                 Endpoints.HOST.isEmpty() ? "离线预览版未配置更新服务" :
                 "从 " + Endpoints.HOST + " 下载签名词包，每包最多 512 KB。默认只在不计费网络检查，不上传输入内容或设备标识。模型更新可在“预测引擎”中单独开启。");
-        if (!on) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
+        if (!on && !Endpoints.HOST.isEmpty()) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
             public void onClick(View v) {
                 if (Endpoints.HOST.isEmpty()) return;
                 final Context app = getApplicationContext();

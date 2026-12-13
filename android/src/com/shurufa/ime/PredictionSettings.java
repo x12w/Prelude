@@ -17,7 +17,7 @@ final class PredictionSettings {
     private static final String[] CYCLES = {"仅手动", "每天", "每 7 天", "每 30 天"};
     private static final int[] DAYS = {0, 1, 7, 30};
     private final SettingsActivity a;
-    private final PreludeUi ui;
+    private PreludeUi ui;
     private boolean busy;
     private Uri picked;
     private boolean directory;
@@ -27,6 +27,8 @@ final class PredictionSettings {
         a = activity;
         ui = style;
     }
+
+    void setStyle(PreludeUi style) { ui = style; }
 
     void build(LinearLayout page) {
         buildUpdates(page, false);

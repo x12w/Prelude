@@ -65,6 +65,7 @@ final class LookPicker {
             card.addView(img, new LinearLayout.LayoutParams(-1, -2));
             LinearLayout head = new LinearLayout(c);
             head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setMinimumHeight(ui.px(44));  // 选中标记出现/移除时，后面的配色行不移位
             head.setPadding(ui.px(4), ui.px(10), 0, ui.px(6));
             head.addView(ui.label(Skin.STYLES[style] + "样式", 16, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
             if (here) {
