@@ -228,8 +228,56 @@ final class PredictionTests {
         check(u.reviewed().selected.isEmpty() && u.reviewed().preceding.isEmpty(),"clear history");
     }
 
+    static void colloquialSpellings(Engine e) {
+        e.setContext("");
+        for (String[] pair : new String[][] {
+                {"shenmo","什么"}, {"SHEN'MO","什么"}, {"weishenmo","为什么"}, {"shenmoshihou","什么时候"},
+                {"nizaiganshenmo","你在干什么"}, {"shenmodongxi","什么东西"}, {"zenmo","怎么"},
+                {"zenmole","怎么了"}, {"namo","那么"}, {"duomo","多么"},
+                {"en","嗯"}, {"enen","嗯嗯"}, {"en'en","嗯嗯"}, {"enheng","嗯哼"}}) {
+            String code=pair[0], target=pair[1];
+            List<Engine.Candidate> fast=e.query(code,false);
+            Engine.Candidate c=typed(e,code);
+            check(fast.get(0).text.equals(target) && c.text.equals(target) && c.consumed==code.length()
+                    && c.corrected && !c.completion, "full alternate spelling "+code+" → "+c.text);
+            check(text(e.rerankCopy(fast)).get(0).equals(target), "deferred ranking "+code);
+        }
+        check(e.pinyinOf(typed(e,"shenmo")).equals("shen'me"),"store dictionary reading, not typo");
+        for (String[] pair : new String[][] {{"shenme","什么"},{"shenmi","神秘"},{"gaoshenmoce","高深莫测"},
+                {"zhemo","折磨"},{"shenma","神马"},{"ganen","感恩"},{"enqing","恩情"},{"enren","恩人"},
+                {"enai","恩爱"},{"duomotai","多模态"},{"nh","你好"}}) {
+            Engine.Candidate c=typed(e,pair[0]);
+            check(c.text.equals(pair[1]) && !c.corrected,"normal spelling "+pair[0]+" → "+c.text);
+        }
+        check(text(e.query("shenmo")).indexOf("神魔")==1 && text(e.query("en")).indexOf("恩")==1,
+                "original readings still available");
+        check(text(e.query("zhemo")).contains("这么") && text(e.query("shenma")).contains("什么"),
+                "ambiguous alternates stay selectable");
+        List<Engine.Candidate> section=e.query("shenmodongxi");
+        int index=text(section).indexOf("什么");
+        check(index>=0 && section.get(index).consumed==6,"alternate and abbreviation use different boundaries");
+        Engine.SelectResult first=e.select("shenmodongxi",section.get(index),false);
+        check(first.commit==null && first.remaining.equals("dongxi"),"partial selection leaves exact suffix");
+        check(e.select(first.remaining,typed(e,first.remaining),false).commit.equals("什么东西"),"finish segmented selection");
+        e.setContext("");
+        e.t9=true;
+        for (String code : new String[]{"743666","shen'66","7436'mo"}) {
+            Engine.Candidate c=typed(e,code);
+            check(c.text.equals("什么") && c.consumed==code.length(),"T9/locked syllable "+code);
+        }
+        check(typed(e,"36").text.equals("嗯") && typed(e,"743663").text.equals("什么"),"T9 short and canonical");
+        e.t9=false;
+        e.correction=false;
+        check(typed(e,"shenmo").text.equals("神魔") && typed(e,"en").text.equals("恩"),"honor correction switch");
+        e.correction=true;
+        e.privacy=true;
+        check(typed(e,"en").text.equals("嗯") && typed(e,"shenmo").text.equals("什么"),"available without learning");
+        e.privacy=false;
+    }
+
     static void run(Engine e,File dir,Path p) throws Exception {
         e.reviewFirst=true; e.privacy=false; e.t9=false; e.resetSession("test");
+        colloquialSpellings(e);
         for (String[] example:new String[][]{{"nihao","你好"},{"nh","你好"},{"rgzn","人工智能"},
                 {"damoxing","大模型"},{"shurufa","输入法"},{"weitiao","微调"},{"chonggou","重构"}}) {
             check(typed(e,example[0]).text.equals(example[1]),"typed "+example[0]);

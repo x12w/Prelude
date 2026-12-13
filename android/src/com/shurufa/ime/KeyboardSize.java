@@ -1,0 +1,57 @@
+package com.shurufa.ime;
+
+import android.content.SharedPreferences;
+
+/** 停靠键盘的尺寸。保存的是与屏幕无关的偏好，窗口太小时只限制当次布局。 */
+final class KeyboardSize {
+    static final int MIN_ROW = 44, BASE_ROW = 54, MAX_ROW = 72;
+    static final int MIN_WIDTH = 75, MAX_BOTTOM = 64;
+    static final int LEFT = 0, CENTER = 1, RIGHT = 2;
+    static final int BAR = 48, PAD = 3;
+    static final KeyboardSize DEFAULT = new KeyboardSize(BASE_ROW, 100, 0, CENTER);
+    private static final String PREFIX = "keyboard_size_";
+    final int row, width, bottom, align;
+
+    KeyboardSize(int row, int width, int bottom, int align) {
+        this.row = Math.max(MIN_ROW, Math.min(MAX_ROW, row));
+        this.width = Math.max(MIN_WIDTH, Math.min(100, width));
+        this.bottom = Math.max(0, Math.min(MAX_BOTTOM, bottom));
+        this.align = align == LEFT || align == RIGHT ? align : CENTER;
+    }
+
+    static boolean setting(String key) { return key != null && key.startsWith(PREFIX); }
+
+    static KeyboardSize read(SharedPreferences p) {
+        return new KeyboardSize(p.getInt(PREFIX+"row", BASE_ROW), p.getInt(PREFIX+"width", 100),
+                p.getInt(PREFIX+"bottom", 0), p.getInt(PREFIX+"align", CENTER));
+    }
+
+    void save(SharedPreferences p) {
+        p.edit().putInt(PREFIX+"row", row).putInt(PREFIX+"width", width)
+                .putInt(PREFIX+"bottom", bottom).putInt(PREFIX+"align", align).apply();
+    }
+
+    boolean isDefault() { return row == BASE_ROW && width == 100 && bottom == 0; }
+
+    // 每行十个字母，过窄时功能键和九键的四字母标签会挤在一起。
+    static int minWidth(int screenDp) {
+        return Math.min(100, Math.max(MIN_WIDTH, (int) Math.ceil(27200.0 / Math.max(1, screenDp))));
+    }
+
+    int pixelsWide(int available, float density) {
+        int min = minWidth(Math.round(available / density));
+        return Math.round(available * (Math.max(min, width) / 100f));
+    }
+
+    int leftInset(int free) { return align == LEFT ? 0 : align == RIGHT ? free : free / 2; }
+
+    /** 高度不足时先减少底部留白，再压缩按键行。候选栏独立保留。 */
+    float rowPixels(int rows, float dp, int limit) {
+        float budget = limit - (BAR + PAD * 2) * dp;
+        return Math.min(row * dp, Math.max(32 * dp, budget / rows));
+    }
+
+    int bottomPixels(int keysHeight, float dp, int limit) {
+        return Math.min(Math.round(bottom * dp), Math.max(0, limit - keysHeight));
+    }
+}

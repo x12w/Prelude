@@ -52,9 +52,11 @@ public final class PackEval {
         Engine e = new Engine();
         try (InputStream lex = Files.newInputStream(data.resolve("lexicon.tsv"));
              InputStream bi = Files.newInputStream(data.resolve("bigram.tsv"));
+             InputStream rules = Files.newInputStream(prediction.resolve("spellings.tsv"));
              InputStream context = Files.newInputStream(prediction.resolve("context.tsv"));
              InputStream terms = Files.newInputStream(prediction.resolve("words.tsv"))) {
             e.load(lex, bi);
+            e.loadSpellings(rules);
             e.loadPrediction(context, terms);
         }
         e.neural = new Neural(Files.readAllBytes(data.resolve("lm/model.onnx")),

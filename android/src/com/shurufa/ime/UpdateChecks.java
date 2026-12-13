@@ -111,7 +111,7 @@ final class UpdateChecks {
 
     static SharedPreferences.Editor clearPending(SharedPreferences.Editor e) {
         return e.remove("pending").remove("pending_manifest").remove("pending_channel")
-                .remove("pending_version").remove("pending_count").remove("pending_notes").remove("pending_v2")
+                .remove("pending_version").remove("pending_count").remove("pending_rule_count").remove("pending_notes").remove("pending_v2")
                 .remove("pending_vocab").remove("pending_baseline").remove("pending_min").remove("pending_max");
     }
 

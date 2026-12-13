@@ -108,9 +108,11 @@ public final class LearningEval {
         e.reviewFirst = true;
         try (InputStream lex = Files.newInputStream(data.resolve("lexicon.tsv"));
              InputStream bi = Files.newInputStream(data.resolve("bigram.tsv"));
+             InputStream rules = Files.newInputStream(model.resolve("spellings.tsv"));
              InputStream context = Files.newInputStream(model.resolve("context.tsv"));
              InputStream words = Files.newInputStream(model.resolve("words.tsv"))) {
             e.load(lex, bi);
+            e.loadSpellings(rules);
             e.loadPrediction(context, words);
         }
         if (!Boolean.getBoolean("basic")) {

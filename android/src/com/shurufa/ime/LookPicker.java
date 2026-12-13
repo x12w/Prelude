@@ -82,29 +82,7 @@ final class LookPicker {
             cur.setVisibility(here ? View.VISIBLE : View.INVISIBLE);
             head.addView(cur);
             card.addView(head);
-            LinearLayout dots = new LinearLayout(c);
-            dots.setGravity(Gravity.CENTER_VERTICAL);
-            for (final Skin.Profile p : Skin.presets(style)) {
-                boolean sel = here && p.palette == active.palette;
-                FrameLayout cell = new FrameLayout(c);
-                FrameLayout swatch = new FrameLayout(c);
-                GradientDrawable ring = new GradientDrawable();
-                ring.setShape(GradientDrawable.OVAL);
-                ring.setColor(0);
-                if (sel) ring.setStroke(ui.px(2), ui.text);
-                swatch.setBackground(ring);
-                cell.addView(swatch, new FrameLayout.LayoutParams(ui.px(30), ui.px(30), Gravity.CENTER));
-                View dot = new View(c);
-                GradientDrawable fill = new GradientDrawable();
-                fill.setShape(GradientDrawable.OVAL);
-                fill.setColor(new PreludeUi(c, p.palette).accent);
-                dot.setBackground(fill);
-                swatch.addView(dot, new FrameLayout.LayoutParams(ui.px(22), ui.px(22), Gravity.CENTER));
-                cell.setSelected(sel);
-                cell.setContentDescription(p.name);
-                cell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(p); } });
-                dots.addView(cell, new LinearLayout.LayoutParams(0, ui.px(42), 1));
-            }
+            LinearLayout dots = swatches(c, ui, style, here ? active.palette : -1, pick);
             card.addView(dots, new LinearLayout.LayoutParams(-1, -2));
             // 小屏也先看到可操作的样式和色点，预览随卡片向下展开。
             LinearLayout.LayoutParams preview = new LinearLayout.LayoutParams(-1, -2);
@@ -116,5 +94,32 @@ final class LookPicker {
             list.addView(card, lp);
         }
         return list;
+    }
+
+    static LinearLayout swatches(Context c, PreludeUi ui, int style, int selected, final OnPick pick) {
+        LinearLayout dots = new LinearLayout(c);
+        dots.setGravity(Gravity.CENTER_VERTICAL);
+        for (final Skin.Profile p : Skin.presets(style)) {
+            boolean sel = p.palette == selected;
+            FrameLayout cell = new FrameLayout(c);
+            FrameLayout swatch = new FrameLayout(c);
+            GradientDrawable ring = new GradientDrawable();
+            ring.setShape(GradientDrawable.OVAL);
+            ring.setColor(0);
+            if (sel) ring.setStroke(ui.px(2), ui.text);
+            swatch.setBackground(ring);
+            cell.addView(swatch, new FrameLayout.LayoutParams(ui.px(30), ui.px(30), Gravity.CENTER));
+            View dot = new View(c);
+            GradientDrawable fill = new GradientDrawable();
+            fill.setShape(GradientDrawable.OVAL);
+            fill.setColor(new PreludeUi(c, p.palette).accent);
+            dot.setBackground(fill);
+            swatch.addView(dot, new FrameLayout.LayoutParams(ui.px(22), ui.px(22), Gravity.CENTER));
+            cell.setSelected(sel);
+            cell.setContentDescription(p.name);
+            cell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(p); } });
+            dots.addView(cell, new LinearLayout.LayoutParams(0, ui.px(42), 1));
+        }
+        return dots;
     }
 }

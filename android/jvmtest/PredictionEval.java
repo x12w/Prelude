@@ -44,6 +44,10 @@ public final class PredictionEval {
                  InputStream terms = Files.newInputStream(Paths.get(args[2], "words.tsv"))) {
                 Engine.class.getMethod("loadPrediction", InputStream.class, InputStream.class).invoke(e, context, terms);
             }
+            Path rules = Paths.get(args[2], "spellings.tsv");
+            if (Files.isRegularFile(rules)) try (InputStream in = Files.newInputStream(rules)) {
+                Engine.class.getDeclaredMethod("loadSpellings", InputStream.class).invoke(e, in);
+            }
         }
         // Keep compatibility with 0.1.20, which has no WordPack or install method.
         if (System.getProperty("wordpack") != null) {

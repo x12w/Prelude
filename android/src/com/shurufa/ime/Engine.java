@@ -157,6 +157,7 @@ public final class Engine {
         public boolean corrected = false;
         public boolean completion = false;
         String extra; // selected spelling, with / between words, when a path includes an overlay
+        String entered; // 仅用于显示。选词、学习和导出始终通过词典条目取规范读音。
 
         Candidate(String text, String evalText, int consumed, double score, int[] entries, double lmPart, boolean prediction) {
             this.text = text; this.evalText = evalText; this.consumed = consumed; this.score = score;
@@ -255,12 +256,33 @@ public final class Engine {
     // ================= 加载 =================
 
     public void load(InputStream lexicon, InputStream bigramIn) throws IOException {
+        load(lexicon, bigramIn, null);
+    }
+
+    /** 试打独占一个小词典，不借用正在输入的会话，也不载入用户数据和第二份神经模型。 */
+    static Engine forTrial(InputStream lexicon, boolean correction, SpellingRules bundled, SpellingRules update) throws IOException {
+        Engine trial = new Engine();
+        trial.privacy = true;
+        trial.recordHistory = false;
+        trial.correction = correction;
+        trial.builtInSpellings = update == null ? bundled : update;
+        // 热更新删除适配后，原拼写的正常词条（如“神魔”）仍应保留。
+        HashSet<String> keep = new HashSet<>();
+        if (bundled != null) bundled.retainReadings(keep);
+        if (update != null) update.retainReadings(keep);
+        trial.load(lexicon, null, keep);
+        return trial;
+    }
+
+    private void load(InputStream lexicon, InputStream bigramIn, HashSet<String> keep) throws IOException {
         BufferedReader r = new BufferedReader(new InputStreamReader(lexicon, "UTF-8"), 1 << 16);
         String line;
         while ((line = r.readLine()) != null) {
             int a = line.indexOf('\t'), b = line.indexOf('\t', a + 1);
             if (a < 0 || b < 0) continue;
+            // 内置词表按频次降序。保留常用词、单字和拼写适配涉及的读音，避免与输入法并存时翻倍占用堆内存。
             String py = line.substring(a + 1, b);
+            if (keep != null && words.size() >= 20000 && a > 1 && !keep.contains(py)) continue;
             boolean ok = true;
             for (int i = 0; i < py.length(); i++) {
                 char c = py.charAt(i);
@@ -271,6 +293,7 @@ public final class Engine {
             try { f = Long.parseLong(line.substring(b + 1).trim()); } catch (NumberFormatException e) { f = 1; }
             addEntry(line.substring(0, a), py.split(" "), f);
         }
+        baseEntries = words.size();
         finishIndex();
         for (String s : sylNames) {
             for (int k = 1; k < s.length(); k++) prefixes.add(s.substring(0, k));
@@ -279,6 +302,7 @@ public final class Engine {
         buildSylPrefixFreq();
         buildT9();
         indexCompletions();
+        if (keep != null) return;
         r = new BufferedReader(new InputStreamReader(bigramIn, "UTF-8"), 1 << 16);
         while ((line = r.readLine()) != null) {
             String[] p = line.split("\t");
@@ -512,15 +536,20 @@ public final class Engine {
 
     private static final class Edge {
         final int end, entry, nAbbrev; final boolean tail; final double cost;
+        final SpellingRules.Rule alternate;
         final WordPack.Term overlay;
         final boolean personal;
         Edge(int e, int en, int a, boolean t, double c) {
             end = e; entry = en; nAbbrev = a; tail = t; cost = c;
-            overlay = null; personal = false;
+            overlay = null; personal = false; alternate = null;
+        }
+        Edge(int end, int id, SpellingRules.Rule spelling) {
+            this.end = end; alternate = spelling; entry = id;
+            overlay = null; personal = false; nAbbrev = 0; tail = false; cost = 0;
         }
         Edge(int end, WordPack.Term overlay, boolean personal) {
             this.end = end; this.overlay = overlay; this.personal = personal;
-            entry = -1; nAbbrev = 0; tail = false; cost = 0;
+            entry = -1; nAbbrev = 0; tail = false; cost = 0; alternate = null;
         }
     }
 
@@ -660,6 +689,31 @@ public final class Engine {
         return edge.overlay == null ? words.get(edge.entry) : edge.overlay.word;
     }
 
+    // 口语拼写仅增加一条指向原词的路径。原按键数用于编辑、分段，词频、训练和上屏仍使用词典读音。
+    private SpellingRules builtInSpellings;
+    private int baseEntries;
+
+    void loadSpellings(InputStream in) throws IOException {
+        builtInSpellings = SpellingRules.read(in);
+    }
+
+    private void addSpellingEdges(String in, int start, String head, List<Edge> out) {
+        SpellingRules rules = queryPack.spellings == null ? builtInSpellings : queryPack.spellings;
+        if (rules == null) return;
+        for (SpellingRules.Rule alt : rules.starting(head)) {
+            if (alt.form.full.length() > in.length() - start) continue;
+            int end = alt.form.matchFull(in, start, t9);
+            if (end < 0) continue;
+            if (alt.whole) {
+                // 独立的 en 可读作“嗯”，但不截取“感恩”“恩情”或 ren 的一部分。
+                if (start > 0 && in.charAt(start-1) != '\'') continue;
+                if (end != in.length() && in.charAt(end-1) != '\'') continue;
+            }
+            Integer id = entryIndex.get(alt.key);
+            if (id != null && id < baseEntries && !hidden(id)) out.add(new Edge(end, id, alt));
+        }
+    }
+
     // Keep transient words out of the system edge cache and counts. No stale indices
     // survive a pack replacement, a revocation or a change of privacy mode.
     private void addOverlayEdges(String in, int start, List<Edge> out, WordPack[] packs) {
@@ -668,6 +722,7 @@ public final class Engine {
         if (head.charAt(1) == '\'' && start+2 < in.length())
             head = in.substring(start, start+1) + in.charAt(start+2);
         if (t9) head = toT9(head);
+        if (correction) addSpellingEdges(in, start, head, out);
         for (WordPack pack : packs) {
             List<WordPack.Term> bucket = pack.starting(head);
             int[] perEnd = bucket.size() > WordPack.MATCH_LIMIT ? new int[Math.min(WordPack.MAX_CODE, in.length()-start) + 1] : null;
@@ -782,6 +837,11 @@ public final class Engine {
         double lm = logpId(prev, e.entry);
         double reading = readCache[e.entry];
         double s = lm + reading - curAbbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
+        if (e.alternate != null) {
+            s += e.alternate.adjustment;
+            // 明确拼出语气词时抵消 n、ng 等兼作简拼所受的惩罚。
+            for (short sy : syls.get(e.entry)) if (isVowelless(sylNames.get(sy))) { s += interjPenalty; break; }
+        }
         if (e.tail) s -= tailPenalty;
         if (multiWordBonus != 0 && curFullSpelled && !curPure && w.length() >= 2 && e.nAbbrev == 0 && e.cost == 0) s += multiWordBonus;   // 完整拼出的多字词优先于单字拼凑
         if (curPure) s -= pureWordPenalty;   // 简拼：每多切一个词扣分，偏向完整的多字词
@@ -857,7 +917,7 @@ public final class Engine {
         for (Candidate c : src) {
             if (c.completion) { completions.add(c); continue; }
             Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
-            d.corrected = c.corrected; d.extra = c.extra; d.origin = c.origin;
+            d.corrected = c.corrected; d.extra = c.extra; d.entered = c.entered; d.origin = c.origin;
             out.add(d);
         }
         rerank(out);
@@ -1235,7 +1295,9 @@ public final class Engine {
         Collections.sort(dp[n], BY_ST);
 
         ArrayList<Candidate> cands = new ArrayList<>();
-        HashMap<Integer, Object[]> bestByFirst = new HashMap<>();
+        // 相同词可能由不同长度的按键匹配（例如 shenm 的末尾简拼和 shenmo 的完整口语拼写）。
+        // 只复用从同一条词边出发的整句分数，否则选中“什么”后可能多留下一个 o。
+        HashMap<Edge, Object[]> bestByFirst = new HashMap<>();
         HashSet<String> seenSent = new HashSet<>();
         for (St st : dp[n]) {
             ArrayList<Edge> ent = new ArrayList<>();
@@ -1248,15 +1310,30 @@ public final class Engine {
             if (ent.isEmpty()) continue;
             Collections.reverse(ent);
             StringBuilder t = new StringBuilder();
-            boolean extension = false;
-            for (Edge edge : ent) { t.append(word(edge)); extension |= edge.overlay != null; }
+            boolean extension = false, corrected = false;
+            for (Edge edge : ent) {
+                t.append(word(edge));
+                extension |= edge.overlay != null;
+                corrected |= edge.alternate != null;
+            }
             String text = t.toString();
-            int first = ent.get(0).entry;
-            if (first >= 0 && !bestByFirst.containsKey(first))
+            Edge first = ent.get(0);
+            if (first.entry >= 0 && !bestByFirst.containsKey(first))
                 bestByFirst.put(first, new Object[]{st.score, text, st.lm});
             if ((ent.size() > 1 || extension) && seenSent.size() < nbest && seenSent.add(text)) {
                 int[] arr = new int[extension ? 0 : ent.size()];
                 Candidate c = new Candidate(text, text, n, st.score, arr, st.lm, false);
+                c.corrected = corrected;
+                if (corrected) {
+                    StringBuilder display = new StringBuilder();
+                    for (Edge part : ent) {
+                        if (display.length() > 0) display.append(' ');
+                        if (part.alternate != null) display.append(part.alternate.form.reading);
+                        else if (part.overlay != null) display.append(part.overlay.reading);
+                        else appendReading(display, part.entry);
+                    }
+                    c.entered = display.toString().replace(' ', '\'');
+                }
                 if (extension) {
                     StringBuilder reading = new StringBuilder();
                     for (Edge part : ent) {
@@ -1280,11 +1357,14 @@ public final class Engine {
             double[] ws = wordScore(prev0, e, now);
             double partial = e.end < n ? partialPenalty : 0;
             String w = words.get(e.entry);
-            Object[] p = bestByFirst.get(e.entry);
+            Object[] p = bestByFirst.get(e);
             double est; String evalText; double lmPart;
             if (p != null) { est = (Double) p[0]; evalText = (String) p[1]; lmPart = (Double) p[2]; }
             else { est = ws[0] + suf[e.end] - gap; evalText = w; lmPart = ws[1]; }
-            cands.add(new Candidate(w, evalText, e.end, est - partial, new int[]{e.entry}, lmPart, false));
+            Candidate item = new Candidate(w, evalText, e.end, est - partial, new int[]{e.entry}, lmPart, false);
+            item.corrected = e.alternate != null;
+            if (item.corrected) item.entered = e.alternate.form.reading.replace(' ', '\'');
+            cands.add(item);
         }
 
         HashMap<String, Candidate> best = new HashMap<>();

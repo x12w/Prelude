@@ -6,7 +6,7 @@ stage_prelude_assets() {
   for name in lexicon.tsv bigram.tsv lm/model.onnx lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
     cp "$data/$name" "$dest/"
   done
-  cp ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
+  cp ../prediction/spellings.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
 }
 
 check_prelude_runtime() {

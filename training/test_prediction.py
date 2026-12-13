@@ -9,6 +9,36 @@ from unittest.mock import patch
 
 import build_prediction as builder
 import discover_words as discovery
+import spellings
+
+
+class SpellingTests(unittest.TestCase):
+    def test_snapshot(self):
+        raw = (builder.ROOT / "spellings.tsv").read_bytes()
+        self.assertEqual(spellings.validate(raw).encode(), raw)
+        self.assertEqual(spellings.validate(b"PreludeSpellings1\t0\n"), "PreludeSpellings1\t0\n")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "lexicon.tsv"
+            path.write_text("什么\tshen me\t5\n", encoding="utf-8")
+            data = "PreludeSpellings1\t1\n什么\tshen me\tshen mo\tword\t-16\n"
+            self.assertEqual(spellings.validate(data.encode(), path), data)
+            with self.assertRaises(ValueError):
+                spellings.validate(data.replace("shen me", "shen mi").encode(), path)
+
+    def test_invalid(self):
+        row = "嗯\tn\ten\twhole\t16\n"
+        head = "PreludeSpellings1\t1\n"
+        for bad in ["", "PreludeSpellings1\t2\n" + row * 2, head + row[:-1], head + row.replace("\n", "\r\n"),
+                    head + row.replace("16", "21"), head + row.replace("16", "-81"),
+                    head + row.replace("16", "01"), head + row.replace("whole", "regex"),
+                    head + row.replace("en", "n"), head + row.replace("en", "a*"),
+                    head + row.replace("en", "abcdefg"), head + row.replace("en", "en en"),
+                    head + row.replace("\tn\t", "\txxxx\t"), head + row.replace("嗯", "嗯!"),
+                    "PreludeSpellings1\t257\n" + row * 257, "x" * spellings.MAX_BYTES + "\n"]:
+            with self.assertRaises(ValueError):
+                spellings.validate(bad.encode())
+        with self.assertRaises(ValueError):
+            spellings.validate(b"\xff\n")
 
 
 class PackTests(unittest.TestCase):

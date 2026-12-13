@@ -73,7 +73,23 @@ final class OfficialWords {
 
     private static WordPack tryLoad(Context c, String sha, HashSet<String> rev) {
         if (sha.isEmpty() || rev.contains(sha)) return null;
-        try { return load(c, sha); } catch (IOException bad) { return null; }
+        try {
+            WordPack pack = load(c, sha);
+            if (!pack.v2) return pack;
+            SharedPreferences s = state(c);
+            String envelope = s.getString("rules_" + sha, "");
+            SpellingRules rules = null;
+            if (!envelope.isEmpty()) {
+                // 过期时间约束新安装，已验收的离线副本和回退版本仍可用。每次从磁盘读都重新验签、绑定快照。
+                java.util.Map<String, Object> signed = Manifest.payload(envelope.getBytes(StandardCharsets.UTF_8), KEYS);
+                Manifest m = parse(signed, Manifest.str(signed, "channel"), true, false);
+                if (!sha.equals(m.sha256) || m.spellings == null) return null;
+                verifyFile(pack, m, true);
+                rules = m.spellings;
+            }
+            checkBinding(s, sha, rules);
+            return pack.withSpellings(rules);
+        } catch (IOException bad) { return null; }
     }
 
     private static WordPack load(Context c, String sha) throws IOException {
@@ -145,13 +161,17 @@ final class OfficialWords {
     static final int MAX_DELTAS = 10;
 
     static Manifest parse(java.util.Map<String, Object> o, String ch, boolean v2) throws IOException {
+        return parse(o, ch, v2, true);
+    }
+
+    private static Manifest parse(java.util.Map<String, Object> o, String ch, boolean v2, boolean checkTime) throws IOException {
         if (!(v2 ? WordPack.FORMAT2 : "PreludeWords1").equals(Manifest.str(o, "format")))
             throw new IOException("词包格式不受支持");
         Manifest m = new Manifest();
         m.channel = Manifest.str(o, "channel");
         if (!ch.equals(m.channel)) throw new IOException("清单频道不符");
         m.expires = Manifest.num(o, "expires");
-        if (m.expires <= System.currentTimeMillis() / 1000L) throw new IOException("清单已过期");
+        if (checkTime && m.expires <= System.currentTimeMillis() / 1000L) throw new IOException("清单已过期");
         m.serial = Manifest.integer(o, "serial");
         m.minApp = Manifest.integer(o, "minApp");
         m.version = Manifest.integer(o, "version");
@@ -166,6 +186,7 @@ final class OfficialWords {
         m.size = Manifest.num(f, "size");
         if (m.count > WordPack.MAX_TERMS || m.size <= 0 || m.size > WordPack.MAX_BYTES)
             throw new IOException("词包大小超出范围");
+        if (v2 && o.containsKey("spellings")) m.spellings = SpellingRules.parse(Manifest.str(o, "spellings"));
         if (o.get("notes") instanceof String) m.notes = (String) o.get("notes");
         if (m.notes.length() > 200) m.notes = m.notes.substring(0, 200);
         return m;
@@ -221,11 +242,13 @@ final class OfficialWords {
         }
         verifyFile(w, m, v2);
         if (!enabled(c) || !ch.equals(channel(c))) throw new IOException("更新设置已改变，请重新检查");
-        if (cur.equals(m.sha256)) {
+        // 旧客户端只安装过同版词条，升级后仍须按用户选择安装该版本的规则。
+        if (cur.equals(m.sha256) && !(m.spellings != null && !s.contains("rules_" + cur))) {
             s.edit().putString("notes", m.notes).apply();
             return note + "官方新词已是最新（版本 " + m.version + "）";
         }
         UpdateChecks.save(s.edit().putString("pending", m.sha256).putInt("pending_version", m.version)
+                .putInt("pending_rule_count", m.spellings == null ? -1 : m.spellings.count)
                 .putInt("pending_count", m.count).putString("pending_notes", m.notes).putBoolean("pending_v2", v2)
                 .putString("pending_channel", ch).putString("pending_manifest", new String(raw, StandardCharsets.UTF_8)));
         if (prefs(c).getBoolean(AUTO, true)) return note + applyPending(c);
@@ -257,6 +280,16 @@ final class OfficialWords {
         if (v2 && active.v2 && (m.version < active.version
                 || (m.version == active.version && !m.sha256.equals(active.digest))))
             throw new IOException("词包版本低于当前版本或内容冲突");
+        if (v2) checkBinding(s, m.sha256, m.spellings);
+    }
+
+    // 两个频道共用内容版本线，同一份词表不能换一套规则重签。
+    private static void checkBinding(SharedPreferences s, String sha, SpellingRules rules) throws IOException {
+        String digest = rules == null ? "" : rules.digest;
+        for (String key : new String[]{"highest2_stable", "highest2_beta"}) {
+            if (sha.equals(s.getString(key + "_sha", "")) && s.contains(key + "_rules")
+                    && !digest.equals(s.getString(key + "_rules", ""))) throw new IOException("同版拼音规则不一致");
+        }
     }
 
     private static void verifyFile(WordPack w, Manifest m, boolean v2) throws IOException {
@@ -288,6 +321,8 @@ final class OfficialWords {
             String sha = Manifest.str(d, "sha256");
             long size = Manifest.num(d, "size");
             if (!sha.matches("[0-9a-f]{64}") || size < 0 || size > WordPack.MAX_BYTES) return null;
+            // 只有签名清单里的拼写表改变时，词条增量为空。仍要校验最终版本的规范快照。
+            if (size == 0 && sha.equals(WordPack.sha256(new byte[0]))) { at = v; continue; }
             Http p = get(base + "delta/" + sha + ".tsv", null, (int) size + 1);
             if (p.code == 429 || p.code == 503) throw new UpdateChecks.Busy(p.retryAfter);
             if (p.code != 200 || p.body == null || p.body.length != size || !WordPack.sha256(p.body).equals(sha)) return null;
@@ -301,7 +336,8 @@ final class OfficialWords {
 
     private static boolean validPending(SharedPreferences s, String ch) {
         String p = s.getString("pending", "");
-        return !p.isEmpty() && !p.equals(s.getString("sha", "")) && !UpdateChecks.revoked(s).contains(p)
+        boolean upgrade = s.getInt("pending_rule_count", -1) >= 0 && !s.contains("rules_" + p);
+        return !p.isEmpty() && (upgrade || !p.equals(s.getString("sha", ""))) && !UpdateChecks.revoked(s).contains(p)
                 && ch.equals(s.getString("pending_channel", "")) && s.contains("pending_manifest");
     }
 
@@ -322,7 +358,7 @@ final class OfficialWords {
                     || m.minApp > AppUpdate.installedVersion(c) || m.size != file(c, sha).length()
                     || (!v2 && active.v2) || sha.equals(s.getString("skip", ""))) throw new IOException("待应用词包已失效");
             checkVersion(s, m, v2);
-            w = load(c, sha);
+            w = load(c, sha).withSpellings(m.spellings);
             verifyFile(w, m, v2);
         } catch (IOException bad) {
             UpdateChecks.clearPending(s.edit()).remove("etag").remove("etag2").remove("tried").apply();
@@ -330,13 +366,15 @@ final class OfficialWords {
         }
         if (!ch.equals(channel(c))) throw new IOException("词包频道已改变");
         String key = (v2 ? "highest2_" : "highest_") + ch;
-        UpdateChecks.save(installed(UpdateChecks.clearPending(s.edit()), sha, w)
-                .putString("prev", cur).putString("prev_notes", s.getString("notes", ""))
-                .putInt(key, w.version).putString(key + "_sha", sha).remove("skip")
+        SharedPreferences.Editor next = installed(UpdateChecks.clearPending(s.edit()), sha, w);
+        if (!sha.equals(cur)) next.putString("prev", cur).putString("prev_notes", s.getString("notes", ""));
+        if (v2) next.putString(key + "_rules", m.spellings == null ? "" : m.spellings.digest)
+                .putString("rules_" + sha, m.spellings == null ? "" : s.getString("pending_manifest", ""));
+        UpdateChecks.save(next.putInt(key, w.version).putString(key + "_sha", sha).remove("skip")
                 .putString("notes", m.notes).putLong("applied", System.currentTimeMillis()));
         install(c, w, false);
-        cleanup(c, sha, cur, "");
-        return "已应用官方新词版本 " + w.version + "（" + w.terms.size() + " 词）";
+        cleanup(c, sha, s.getString("prev", ""), "");
+        return "已应用官方新词版本 " + w.version + "（" + w.terms.size() + " 词" + ruleCount(w) + "）";
     }
 
     static String rollback(Context c) throws IOException {
@@ -378,6 +416,13 @@ final class OfficialWords {
     }
 
     private static void cleanup(Context c, String keep1, String keep2, String keep3) {
+        SharedPreferences s = state(c);
+        SharedPreferences.Editor e = s.edit();
+        for (String name : s.getAll().keySet()) {
+            if (name.startsWith("rules_") && !name.equals("rules_" + keep1)
+                    && !name.equals("rules_" + keep2) && !name.equals("rules_" + keep3)) e.remove(name);
+        }
+        e.apply();
         File[] fs = dir(c).listFiles();
         if (fs == null) return;
         for (File f : fs) {
@@ -387,16 +432,23 @@ final class OfficialWords {
         }
     }
 
+    private static String ruleCount(WordPack w) {
+        return w.spellings == null ? "" : " · " + w.spellings.count + " 条拼音适配";
+    }
+
     static String status(Context c) {
         SharedPreferences s = state(c);
         StringBuilder b = new StringBuilder();
         int v = s.getInt("version", 0);
-        if (active.version > 0) b.append("版本 ").append(active.version).append(" · ").append(active.terms.size()).append(" 词");
+        if (active.version > 0) b.append("版本 ").append(active.version).append(" · ").append(active.terms.size()).append(" 词").append(ruleCount(active));
         else b.append(v > 0 ? "版本 " + v : "尚未下载");
         String notes = s.getString("notes", "");
         if (!notes.isEmpty() && active.version > 0) b.append("\n").append(notes);
-        if (hasPending(c))
-            b.append("\n待应用：版本 ").append(s.getInt("pending_version", 0)).append("（").append(s.getInt("pending_count", 0)).append(" 词）");
+        if (hasPending(c)) {
+            b.append("\n待应用：版本 ").append(s.getInt("pending_version", 0)).append(" · ").append(s.getInt("pending_count", 0)).append(" 词");
+            int count = s.getInt("pending_rule_count", -1);
+            if (count >= 0) b.append(" · ").append(count).append(" 条拼音适配");
+        }
         long ok = s.getLong("ok", 0);
         if (ok > 0) b.append("\n最近成功检查 ").append(PredictionSettings.date(ok));
         if (s.contains("issue")) b.append("\n").append(s.getString("issue", ""));
@@ -414,6 +466,7 @@ final class OfficialWords {
     static final class Manifest {
         static final int MAX = 32 * 1024;
         String channel = "", notes = "", sha256 = "";
+        SpellingRules spellings;
         int serial, minApp, version, count;
         long expires, size;
 

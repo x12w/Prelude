@@ -15,7 +15,7 @@ import android.widget.LinearLayout;
 
 /**
  * 键盘窗口布局（全屏手写 + 悬浮键盘）。
- *  - 普通：根布局 = 键盘。
+ *  - 普通：根布局 = 可调尺寸的停靠键盘。
  *  - 全屏手写：根布局 = 透明书写层（HandOverlay）+ 键盘。书写层高度 = 窗口可见区域 − 键盘高；应用只让出键盘高度。
  *  - 悬浮键盘：根布局里放一层与可见区域等高的透明层，键盘装在可拖动的小窗（顶部拖动条 + 键盘）里；
  *    应用不让出任何高度（contentTopInsets = 窗口底），只有小窗区域接收触摸，其余触摸穿透给应用。
@@ -26,6 +26,7 @@ final class FullHand {
     private final InputMethodService ims;
     private final KeyboardView kb;
     private final LinearLayout root;
+    private final KeyboardDock dock;
     private final HandOverlay overlay;
     private final FrameLayout floatLayer;
     private final LinearLayout floatBox;
@@ -43,7 +44,8 @@ final class FullHand {
         floatLayer = new FrameLayout(ims);
         floatLayer.setVisibility(View.GONE);
         root.addView(floatLayer, new LinearLayout.LayoutParams(-1, 0));
-        root.addView(kb, new LinearLayout.LayoutParams(-1, -2));
+        dock = new KeyboardDock(ims, kb, KeyboardSize.read(prefs()));
+        root.addView(dock, new LinearLayout.LayoutParams(-1, -2));
         floatBox = new LinearLayout(ims);
         floatBox.setOrientation(LinearLayout.VERTICAL);
         handle = new Handle(ims);
@@ -80,6 +82,11 @@ final class FullHand {
     }
     private SharedPreferences prefs() { return ims.getSharedPreferences("settings", Context.MODE_PRIVATE); }
 
+    void refreshSize() {
+        dock.setSize(KeyboardSize.read(prefs()));
+        update(lastSecure);
+    }
+
     /** 悬浮键盘开关（由输入法按设置和屏幕方向决定） */
     void setFloating(boolean on) {
         if (on == floating) {
@@ -89,8 +96,9 @@ final class FullHand {
         floating = on;
         ViewGroup parent = (ViewGroup) kb.getParent();
         if (parent != null) parent.removeView(kb);
+        dock.setVisibility(on ? View.GONE : View.VISIBLE);
         if (on) floatBox.addView(kb, new LinearLayout.LayoutParams(-1, -2));
-        else root.addView(kb, new LinearLayout.LayoutParams(-1, -2));
+        else dock.addView(kb);
         kb.setFloating(on, landscape() ? .78f : .88f);
         applyAlpha();
         update(lastSecure);
@@ -114,13 +122,15 @@ final class FullHand {
         lastSecure = secure;
         boolean hand = kb.isFullHand() && !secure;
         boolean fl = floating && !hand;
+        int available = availHeight();
+        if (!fl) dock.setViewport(available);
         int h = 0, layerH = 0, padB = 0;
         if (hand) {
             padB = navInset;
-            h = Math.max(0, availHeight() - kb.desiredHeight());
+            h = Math.max(0, available - dock.desiredHeight());
         } else if (fl) {
             padB = navInset;
-            layerH = availHeight();
+            layerH = available;
         }
         if (root.getPaddingBottom() != padB) root.setPadding(0, 0, 0, padB);
         setHeight(overlay, h, hand);

@@ -299,7 +299,7 @@ public class OnboardingActivity extends Activity {
             }
         }));
         TextView note = ui.label(Endpoints.HOST.isEmpty() ? "离线预览版未配置更新服务" :
-                "从 " + Endpoints.HOST + " 下载签名词包（≤512 KB）。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", 13, ui.dim, false);
+                "从 " + Endpoints.HOST + " 下载签名词包（≤512 KB）和拼音适配规则。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", 13, ui.dim, false);
         note.setPadding(0, 0, 0, ui.px(10));
         note.setLineSpacing(0, 1.18f);
         c.addView(note);

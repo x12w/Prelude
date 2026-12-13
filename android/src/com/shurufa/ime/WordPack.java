@@ -60,6 +60,8 @@ final class WordPack {
     final int version;
     final String digest;
     final boolean v2;
+    // null 表示旧版快照，沿用内置表。明确的 0 条快照表示停用全部适配。
+    final SpellingRules spellings;
     final List<Term> terms;
     private final Map<String, Term> words = new HashMap<>();
     private final Map<String, List<Term>> leading = new HashMap<>();
@@ -72,6 +74,11 @@ final class WordPack {
     }
 
     private WordPack(int version, String digest, List<Term> terms, boolean v2) {
+        this(version, digest, terms, v2, null);
+    }
+
+    private WordPack(int version, String digest, List<Term> terms, boolean v2, SpellingRules spellings) {
+        this.spellings = spellings;
         this.version = version;
         this.digest = digest;
         this.v2 = v2;
@@ -138,6 +145,10 @@ final class WordPack {
         return version > active.version;
     }
 
+    WordPack withSpellings(SpellingRules table) {
+        return table == spellings ? this : new WordPack(version, digest, terms, v2, table);
+    }
+
     /** 我的词库 + 官方新词合成一份查询索引：同一个词只保留一条，我的词库优先（用户指定的读音和权重） */
     static double officialPenalty = 2.5;
 
@@ -170,14 +181,14 @@ final class WordPack {
     WordPack markOfficial() { for (Term t : terms) t.official = true; return this; }
 
     static WordPack merge(WordPack local, WordPack official) {
-        if (official.terms.isEmpty()) return local;
+        if (official.terms.isEmpty()) return local.withSpellings(official.spellings);
         if (local.terms.isEmpty() && suppressed.isEmpty()) return official;
         List<Term> all = new ArrayList<>(local.terms);
         HashSet<String> seen = new HashSet<>();
         for (Term t : local.terms) seen.add(t.word);
         java.util.Set<String> sup = suppressed;
         for (Term t : official.terms) if (!sup.contains(t.word + "\t" + t.reading) && seen.add(t.word)) all.add(t);
-        return new WordPack(local.version, local.digest + "+" + official.digest, all);
+        return new WordPack(local.version, local.digest + "+" + official.digest, all, false, official.spellings);
     }
 
     static byte[] readBytes(InputStream in) throws IOException {

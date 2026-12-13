@@ -85,14 +85,88 @@ public final class UpdateProbe {
     static String list(String item) { return item.isEmpty() ? "[]" : "[\""+item+"\"]"; }
 
     static String words(int serial,int version,String revoked,boolean suppress) throws Exception {
+        return words(serial,version,revoked,suppress,null);
+    }
+
+    static String words(int serial,int version,String revoked,boolean suppress,String rules) throws Exception {
         byte[] body=("PreludeWords2\t"+version+"\t1\n班味\tban wei\t60\t1\n").getBytes(UTF_8);
         String sha=WordPack.sha256(body);
         server.put(WORDS+"full/"+sha+".tsv",body);
+        String extra=rules==null?"":",\"spellings\":\""+rules.replace("\t","\\t").replace("\n","\\n")+"\"";
+        if (rules!=null && version>1) extra+=",\"deltas\":[{\"base\":"+(version-1)+",\"version\":"+version+
+                ",\"size\":0,\"sha256\":\""+WordPack.sha256(new byte[0])+"\"}]";
         server.put(WORDS+MANIFEST,signed("{\"channel\":\"stable\",\"format\":\"PreludeWords2\",\"serial\":"+serial
                 +",\"version\":"+version+",\"issued\":1,\"expires\":"+EXPIRES+",\"minApp\":42,\"revoked\":"+list(revoked)
+                +extra
                 +",\"suppress\":"+list(suppress?"班味\\tban wei":"")+",\"notes\":\"测试\",\"full\":{\"sha256\":\""+sha
                 +"\",\"version\":"+version+",\"count\":1,\"size\":"+body.length+"},\"resultSha256\":\""+sha+"\"}"));
         return sha;
+    }
+
+    static void rulesFlow() throws Exception {
+        fresh("spellings");
+        Engine e=ShurufaIME.engine=new Engine();
+        String lex="什么\tshen me\t50000\n神魔\tshen mo\t50\n你好\tni hao\t1000\n";
+        String head="PreludeSpellings1\t1\n", original=head+"什么\tshen me\tshen mo\tword\t-16\n";
+        String changed=head+"你好\tni hao\tni hau\tword\t0\n", empty="PreludeSpellings1\t0\n";
+        e.load(new ByteArrayInputStream(lex.getBytes(UTF_8)),new ByteArrayInputStream(new byte[0]));
+        e.loadSpellings(new ByteArrayInputStream(original.getBytes(UTF_8)));
+        String a=words(1,1,"",false);
+        OfficialWords.check(c,true);
+        Engine.Candidate before=e.query("shenmo").get(0);
+        check(before.text.equals("什么") && OfficialWords.words().spellings==null,"old manifest uses built-in rules");
+        String b=words(2,2,"",false,changed);
+        p.edit().putBoolean(OfficialWords.AUTO,false).apply();
+        int start=requests.size();
+        OfficialWords.check(c,true);
+        check(OfficialWords.hasPending(c) && OfficialWords.status(c).contains("1 条拼音适配"),"show pending rule count");
+        check(requests.size()==start+1 && e.current(before),"rules-only zero delta, wait for consent");
+        cold();
+        check(OfficialWords.applyPending(c).contains("已应用") && !e.current(before),"apply after restart invalidates old candidates");
+        check(e.query("shenmo").get(0).text.equals("神魔") && e.query("nihau").get(0).text.equals("你好"),"replace all, no restart");
+        check(PredictionUpdates.merged().spellings.count==1 && PredictionUpdates.merged().byWord("班味")!=null,"merged rules and terms");
+        cold();
+        check(OfficialWords.words().spellings.digest.equals(WordPack.sha256(changed.getBytes(UTF_8))),"verified offline rules");
+        p.edit().putBoolean(OfficialWords.AUTO,true).apply();
+        int cache=notModified;
+        OfficialWords.check(c,true);
+        check(notModified>cache && !OfficialWords.hasPending(c),"304 keeps rules");
+        words(3,2,"",false,empty);
+        check(OfficialWords.check(c,true).contains("失败") && OfficialWords.words().spellings.count==1,"reject same version with altered rules");
+        w.edit().remove("next_at").apply();
+        words(4,3,"",false,changed.replace("word","invalid"));
+        check(OfficialWords.check(c,true).contains("失败") && OfficialWords.installedV2(c)==2,"invalid signed table keeps last version");
+        w.edit().remove("next_at").apply();
+        String d=words(5,3,"",false,empty);
+        OfficialWords.check(c,true); cold();
+        check(OfficialWords.words().spellings.count==0 && e.query("shenmo").get(0).text.equals("神魔"),"empty snapshot overrides built-in");
+        OfficialWords.rollback(c); cold();
+        check(OfficialWords.installedV2(c)==2 && OfficialWords.words().spellings.count==1
+                && !w.contains("rules_"+d) && !w.contains("rules_"+a),"rollback restores paired rules, delete stale envelopes");
+        String next=words(6,4,"",false,original);
+        OfficialWords.check(c,true);
+        w.edit().putString("rules_"+next,w.getString("rules_"+b,"")).apply();
+        cold();
+        check(OfficialWords.words().digest.equals(b) && OfficialWords.words().spellings.count==1,"mismatched signed envelope falls back");
+        words(7,5,b,false,original);
+        OfficialWords.check(c,true);
+        check(!w.contains("rules_"+b) && w.getString("prev","").isEmpty()
+                && OfficialWords.installedV2(c)==5,"revocation removes installed rules too");
+        OfficialWords.disable(c,true); cold();
+        check(OfficialWords.words().spellings.count==1,"retain when going offline");
+        OfficialWords.disable(c,false); cold();
+        check(OfficialWords.words().spellings==null && e.query("shenmo").get(0).text.equals("什么"),"remove falls back to built-in");
+
+        fresh("rulesUpgrade");
+        String sha=words(1,1,"",false);
+        OfficialWords.check(c,true);
+        w.edit().remove("rules_"+sha).remove("highest2_stable_rules").apply(); // 旧版只存词表
+        p.edit().putBoolean(OfficialWords.AUTO,false).apply();
+        words(2,1,"",false,changed);
+        OfficialWords.check(c,true);
+        check(OfficialWords.hasPending(c),"upgrade from pre-rules client respects manual apply");
+        OfficialWords.applyPending(c); cold();
+        check(OfficialWords.words().spellings.count==1 && !sha.equals(w.getString("prev","")),"no self rollback on migration");
     }
 
     static void model(int serial,int version,int baseline,String revoked) throws Exception {
@@ -329,7 +403,7 @@ public final class UpdateProbe {
                 return new LocalHttp(u);
             }
         }:null);
-        race(); wordsFlow(); revoke(); legacyAndDelta(); modelFlow(); modelPending(); mismatchedModel();
+        race(); wordsFlow(); rulesFlow(); revoke(); legacyAndDelta(); modelFlow(); modelPending(); mismatchedModel();
         System.out.println("PASS "+checks+" update assertions ("+notModified+" cached responses)");
     }
 }

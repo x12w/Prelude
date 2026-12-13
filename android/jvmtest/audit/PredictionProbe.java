@@ -40,6 +40,18 @@ public final class PredictionProbe {
         finish(); e.user.clear();
         ime.prefs.putBoolean("instant_learning",false);   // 以下按"仅授权学习"测试
 
+        for (String[] pair : new String[][]{{"shenmo","什么","shen me"},{"en","嗯",""},{"enen","嗯嗯","ng ng"}}) {
+            normal(); type(pair[0]); flush();
+            check(view.composing.replace("'","").equals(pair[0]) && first().equals(pair[1]),
+                    "keep original spelling while typing "+pair[0]);
+            ime.onKey("SPACE"); settled();
+            check(ime.editor.fixed.equals(pair[1]) && view.composing.isEmpty(), "commit alternate "+pair[0]);
+            List<ReviewHistory.Row> rows=e.user.records();
+            check(pair[2].isEmpty() ? rows.isEmpty() : rows.size()==1 && rows.get(0).reading.equals(pair[2]),
+                    "canonical history, never record single characters "+pair[0]);
+            finish(); e.user.clear();
+        }
+
         normal();
         check(!view.candidates.isEmpty() && !view.highlight, "starters are not auto-selected");
         ime.onKey("SPACE"); settled();
@@ -344,6 +356,7 @@ public final class PredictionProbe {
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
             imeTests(); publishing(); deletion(); clips();
+            CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));
             serviceSwitch();
             System.out.println("PASS " + checks + " assertions");

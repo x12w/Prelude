@@ -17,6 +17,7 @@ public class SharedPreferences {
     public long getLong(String k,long d){return (Long)map.getOrDefault(k,d);}
     public SharedPreferences putLong(String k,long v){put(k,v);return this;}
     public int getInt(String k,int d){return (Integer)map.getOrDefault(k,d);}
+    public SharedPreferences putInt(String k,int v){put(k,v);return this;}
     public SharedPreferences edit(){return this;}
     public SharedPreferences putString(String k,String v){put(k,v);return this;}
     public SharedPreferences putBoolean(String k,boolean v){put(k,v);return this;}

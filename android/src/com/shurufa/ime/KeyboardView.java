@@ -63,6 +63,7 @@ public final class KeyboardView extends View {
     /** 浅色/深色模式改了：重新取色 */
     public void reloadTheme() {
         theme = previewProfile != null ? new PreludeUi(getContext(), previewProfile.palette) : new PreludeUi(getContext());
+        if (getParent() instanceof KeyboardDock) ((KeyboardDock) getParent()).refreshBackground();
         invalidate();
     }
 
@@ -73,10 +74,19 @@ public final class KeyboardView extends View {
 
     /** 设置页预览：固定显示某套方案（配色 + 图片），不跟随当前方案 */
     private Skin.Profile previewProfile;
+    private boolean trial;
+
+    /** 试打页不提供真实剪贴板、隐私开关或悬浮窗口等会影响输入法会话的工具。 */
+    void setTrial() {
+        trial = true;
+        layout(getWidth());
+        invalidate();
+    }
     public void setPreview(Skin.Profile p) {
         previewProfile = p;
         theme = new PreludeUi(getContext(), p.palette);
         skin = Skin.load(getContext(), p);
+        if (getParent() instanceof KeyboardDock) ((KeyboardDock) getParent()).refreshBackground();
         invalidate();
     }
 
@@ -97,9 +107,9 @@ public final class KeyboardView extends View {
         if (previewProfile != null) return;
         if (skin == null || skin.version != Skin.version(ctx)) reloadSkin();
         if (theme == null || PreludeUi.paletteOf(ctx) != theme.palette || PreludeUi.isDark(ctx) != theme.dark) {
-            theme = new PreludeUi(ctx);
-            invalidate();
+            reloadTheme();
         }
+        if (getParent() instanceof KeyboardDock) ((KeyboardDock) getParent()).refreshBackground();
         if (ctx instanceof InputMethodService) {
             Window window = ((InputMethodService) ctx).getWindow().getWindow();
             if (window != null) {
@@ -285,7 +295,7 @@ public final class KeyboardView extends View {
         try { animScale = android.provider.Settings.Global.getFloat(ctx.getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f); } catch (Throwable ignored) { }   // 系统关闭动画时不做过渡
         listener = l;
         dp = ctx.getResources().getDisplayMetrics().density;
-        barH = 48 * dp; rowH = 54 * dp; pad = 3 * dp;
+        barH = KeyboardSize.BAR * dp; rowH = KeyboardSize.BASE_ROW * dp; pad = KeyboardSize.PAD * dp;
         theme = new PreludeUi(ctx);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
@@ -300,18 +310,28 @@ public final class KeyboardView extends View {
     public boolean isFullHand() { return chinese && "fullhand".equals(mode); }
     private boolean handLayout() { return layoutName().equals("hand"); }
     /** 键盘区行数：手写书写板加高到 4 行 */
-    private float keyRows() {
+    int keyRows() {
         if (isFullHand()) return panel == PANEL_KEYS ? 1 : 4;   // 全屏手写：键盘只剩一行按键，打开面板时临时恢复高度
         return handLayout() ? 5 : 4;
     }
     private void shapeChanged() { requestLayout(); if (shapeListener != null) shapeListener.run(); }
-    public int desiredHeight() { return (int) (barH + rowH * keyRows() + pad * 2); }
+    int keyboardColor() { return theme.keyboard; }
+    int heightFor(float row) { return (int) (barH + row * keyRows() + pad * 2); }
+    public int desiredHeight() { return heightFor(rowH); }
+
+    /** 由 KeyboardDock 在测量子视图之前调用。绘制、命中和触摸纠错统一使用 rowH。 */
+    void prepareDockedRow(float row) {
+        if (rowH == row) return;
+        rowH = row;
+        layout(getWidth());
+        invalidate();
+    }
 
     // —— 悬浮键盘：宽度由外层决定，按键行高按比例缩小 ——
     private boolean floatingOn = false;
     public boolean isFloating() { return floatingOn; }
     public void setFloating(boolean on, float rowScale) {
-        float nh = 54 * dp * (on ? rowScale : 1f);
+        float nh = KeyboardSize.BASE_ROW * dp * (on ? rowScale : 1f);
         if (on == floatingOn && Math.abs(nh - rowH) < 0.5f) return;
         floatingOn = on;
         rowH = nh;
@@ -742,12 +762,17 @@ public final class KeyboardView extends View {
             y += rowH;
         }
         // 模式键显示当前布局，其余按钮均匀分配剩余宽度，整列都能响应点击。
-        float first = Math.min(90 * dp, w * .255f);
+        float first = Math.min(90 * dp, w * (isFullHand() ? .34f : .255f));
         float step = (w - first - 12 * dp) / (toolRects.length - 1);
         toolRects[0].set(6 * dp, 0, 6 * dp + first, barH);
         for (int i = 1; i < toolRects.length; i++) {
             float left = 6 * dp + first + (i - 1) * step;
             toolRects[i].set(left, 0, left + step, barH);
+            if (trial) {
+                if (TOOLS[i].equals("hide")) toolRects[i].set(w - 46 * dp, 0, w, barH);
+                else if (TOOLS[i].equals("emoji")) toolRects[i].set(w - 92 * dp, 0, w - 46 * dp, barH);
+                else toolRects[i].setEmpty();
+            }
         }
         // 符号面板底栏
         symBottom.clear();
@@ -803,13 +828,25 @@ public final class KeyboardView extends View {
             drawBrandIcon(c, "collapse", last.centerX(), last.centerY() + dp, 23, p ? barFg() : barDim());
             return;
         }
+        if (trial) {
+            textPaint.setTypeface(Typeface.DEFAULT);
+            textPaint.setTextSize(13 * dp);
+            textPaint.setColor(barDim());
+            String hint = getParent() instanceof KeyboardDock && ((KeyboardDock) getParent()).constrained()
+                    ? "已适配屏幕高度" : "试打不留记录";
+            float left = toolRects[0].right;
+            float room = getWidth() - 92 * dp - left;
+            if (textPaint.measureText(hint) <= room)
+                c.drawText(hint, left + (room - textPaint.measureText(hint)) / 2, centerY(toolRects[0]), textPaint);
+        }
         for (int i = 0; i < TOOLS.length; i++) {
             RectF r = toolRects[i];
+            if (r.isEmpty()) continue;
             float x = r.centerX(), y = r.centerY() + dp;
             boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP) || (TOOLS[i].equals("quick") && panel == PANEL_QUICK)
                     || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("emoji") && panel == PANEL_EMOJI) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
             if (i == 0 || i == pressedTool || active) {
-                float half = i == 0 ? r.width() * .5f - 3 * dp : 19 * dp;
+                float half = i == 0 ? r.width() * .5f - 3 * dp : Math.min(19 * dp, r.width() * .5f);
                 paint.setColor(i == pressedTool ? theme.keyPressed : active ? theme.accent : theme.tonal);
                 c.drawRoundRect(x - half, y - 17 * dp, x + half, y + 17 * dp, 20 * dp, 20 * dp, paint);
             }
@@ -1071,6 +1108,11 @@ public final class KeyboardView extends View {
         c.drawText(s, x - symbolBounds.exactCenterX(), y - symbolBounds.exactCenterY(), textPaint);
     }
 
+    private void fitLabel(String label, float pixels) {
+        float width = textPaint.measureText(label);
+        if (width > pixels && pixels > 0) textPaint.setTextSize(textPaint.getTextSize() * pixels / width);
+    }
+
     private void drawKey(Canvas c, Key k, boolean isPressed) {
         boolean enter = k.code.equals("ENTER");
         boolean space = k.code.equals("SPACE");
@@ -1134,51 +1176,52 @@ public final class KeyboardView extends View {
             return;
         }
         textPaint.setColor(k.func ? iconColor : fg);
+        float h = k.rect.height(), w = k.rect.width(), cx = k.rect.centerX(), cy = k.rect.centerY();
         if (k.sub != null && k.code.startsWith("T")) {
             textPaint.setTypeface(PreludeUi.MEDIUM);
-            textPaint.setTextSize(12 * dp);
+            textPaint.setTextSize(Math.min(12 * dp, h * .29f));
             textPaint.setColor(fgDim);
-            c.drawText(k.sub, k.rect.centerX() - textPaint.measureText(k.sub) / 2, k.rect.top + 15 * dp, textPaint);
-            textPaint.setTextSize(17 * dp);
+            drawSymbol(c, k.sub, cx, cy - Math.min(h * .26f, 12 * dp));
+            textPaint.setTextSize(Math.min(17 * dp, h * .40f));
+            fitLabel(k.label, w - 6 * dp);
             textPaint.setColor(fg);
-            c.drawText(k.label, k.rect.centerX() - textPaint.measureText(k.label) / 2, k.rect.bottom - 10 * dp, textPaint);
+            c.drawText(k.label, cx - textPaint.measureText(k.label) / 2, centerY(k.rect) + Math.min(h * .15f, 7 * dp), textPaint);
             return;
         }
         if (k.sub != null) {
-            // 五笔字根留在下方，数字和上划符号错开到右上角。
+            // 五笔三层标记分别定位，横屏极矮时优先保留字母和字根。
+            boolean hint = k.alt != null && h >= 34 * dp;
             textPaint.setTypeface(PreludeUi.MEDIUM);
-            textPaint.setTextSize(18 * dp);
-            c.drawText(k.label, k.rect.centerX() - textPaint.measureText(k.label) / 2, k.rect.centerY() + 1 * dp, textPaint);
+            textPaint.setTextSize(Math.min(18 * dp, h * (hint ? .37f : .49f)));
+            fitLabel(k.label, w - 4 * dp);
+            c.drawText(k.label, cx - textPaint.measureText(k.label) / 2, cy + (hint ? .065f : -.035f) * h, textPaint);
             textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(11 * dp);
+            textPaint.setTextSize(Math.min(11 * dp, h * (hint ? .26f : .33f)));
             textPaint.setColor(fgDim);
-            c.drawText(k.sub, k.rect.centerX() - textPaint.measureText(k.sub) / 2, k.rect.bottom - 5 * dp, textPaint);
-            if (k.alt != null) {
-                textPaint.setTextSize(9 * dp);
-                c.drawText(k.alt, k.rect.right - textPaint.measureText(k.alt) - 4 * dp, k.rect.top + 11 * dp, textPaint);
+            drawSymbol(c, k.sub, cx, cy + .30f * h);
+            if (hint) {
+                textPaint.setTextSize(Math.min(9 * dp, h * .21f));
+                drawSymbol(c, k.alt, cx + Math.min(5 * dp, w * .18f), cy - .34f * h);
             }
             return;
         }
         boolean small = k.func || space;
-        textPaint.setTextSize((small ? 14 : 22) * dp);
+        textPaint.setTextSize(small ? Math.min(14 * dp, h * .48f)
+                : Math.min(22 * dp, Math.min(h * .51f, w * .86f)));
         textPaint.setTypeface(small ? PreludeUi.MEDIUM : Typeface.DEFAULT);
+        fitLabel(k.label, w - 3 * dp);
         if (!small && k.alt == null) {
             drawSymbol(c, k.label, k.rect.centerX(), k.rect.centerY());
             return;
         }
         float tw = textPaint.measureText(k.label);
         if (space) textPaint.setColor(fgDim);
-        c.drawText(k.label, k.rect.centerX() - tw / 2f, centerY(k.rect) + (k.alt != null ? 4 * dp : 0), textPaint);
+        c.drawText(k.label, cx - tw / 2f, centerY(k.rect) + (k.alt != null ? Math.min(5 * dp, h * .13f) : 0), textPaint);
         if (k.alt != null) {
             textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(10.5f * dp);
+            textPaint.setTextSize(Math.min(10.5f * dp, h * .26f));
             textPaint.setColor(fgDim);
-            if (k.alt.charAt(0) > 255) {
-                drawSymbol(c, k.alt, k.rect.centerX(), k.rect.top + 8.5f * dp);
-            } else {
-                float aw = textPaint.measureText(k.alt);
-                c.drawText(k.alt, k.rect.centerX() - aw / 2, k.rect.top + 12 * dp, textPaint);
-            }
+            drawSymbol(c, k.alt, cx, k.rect.top + Math.min(9 * dp, h * .20f));
         }
     }
 
@@ -1231,7 +1274,11 @@ public final class KeyboardView extends View {
             textPaint.setColor(theme.text);
             String s = items.get(i);
             if (t9Syl.isEmpty()) drawSymbol(c, s, r.centerX(), r.centerY());
-            else c.drawText(s, r.centerX() - textPaint.measureText(s) / 2, centerY(r), textPaint);
+            else {
+                textPaint.setTextSize(16 * dp);
+                fitLabel(s, r.width() - 6 * dp);
+                c.drawText(s, r.centerX() - textPaint.measureText(s) / 2, centerY(r), textPaint);
+            }
         }
         t9ContentH = items.size() * ih;
         c.restore();
@@ -1293,9 +1340,11 @@ public final class KeyboardView extends View {
             textPaint.setTextSize(15 * dp);
             textPaint.setColor(selected ? theme.onTonal : theme.text);
             String title = MODES[i][1];
-            if (cols == 3) {
+            if (height < 48 * dp) {
+                c.drawText(title, r.centerX() - textPaint.measureText(title) / 2, centerY(r), textPaint);
+            } else if (cols == 3) {
                 // 三列时图标在上、文字在下
-                iconW = Math.min(width * .42f, 50 * dp);
+                iconW = Math.min(Math.min(width * .42f, 50 * dp), (height - 30 * dp) * 1.2f);
                 KeyboardArt.draw(c, paint, theme, MODES[i][0], r.centerX(), r.centerY() - 10 * dp, iconW, false);
                 c.drawText(title, r.centerX() - textPaint.measureText(title) / 2, r.centerY() + iconW * .3f + 14 * dp, textPaint);
             } else {
@@ -1303,7 +1352,7 @@ public final class KeyboardView extends View {
                 KeyboardArt.draw(c, paint, theme, MODES[i][0], tx + iconW / 2, r.centerY(), iconW, false);
                 c.drawText(title, tx + iconW + 12 * dp, centerY(r), textPaint);
             }
-            if (selected) {
+            if (selected && height >= 48 * dp) {
                 float cx = r.right - 14 * dp, cy = r.top + 14 * dp;
                 paint.setColor(theme.accent);
                 c.drawCircle(cx, cy, 8 * dp, paint);
@@ -1527,6 +1576,16 @@ public final class KeyboardView extends View {
             else if (!k.code.equals("DEL")) listener.onKey(k.code);
         }
         altShown = false;
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        handler.removeCallbacks(repeat);
+        handler.removeCallbacks(longPress);
+        showToolsNow();
+        activePointer = -1;
+        pressed = null;
+        altShown = false;
+        super.onDetachedFromWindow();
     }
 
     private boolean inKeyArea(float x, float y) {

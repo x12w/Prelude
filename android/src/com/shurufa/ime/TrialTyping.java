@@ -1,0 +1,171 @@
+package com.shurufa.ime;
+
+import android.content.Context;
+import android.content.res.AssetManager;
+
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** 尺寸页的一次临时试打。仅在自己的串行工作线程访问，完全不连接编辑器和个人记录。 */
+final class TrialTyping {
+    private final Context context;
+    private final AssetManager assets;
+    private final boolean correction;
+    private Engine engine;
+    private SpellingRules bundled, installed;
+    private String text = "", raw = "", mode = "qwerty";
+    private int cursor;
+    private boolean chinese = true;
+    private List<float[]> ink = Collections.emptyList();
+    private Result shown = new Result();
+
+    /** 发回界面后不再修改，防止连按或切换布局时点选上一批候选。 */
+    static final class Result {
+        String text = "", composing = "";
+        int caret = -1;
+        final ArrayList<String> labels = new ArrayList<>(), hints = new ArrayList<>();
+        List<String> syllables = Collections.emptyList();
+        List<Engine.Candidate> words = Collections.emptyList();
+    }
+
+    TrialTyping(Context context, boolean correction) {
+        this.context = context;
+        this.assets = context.getAssets();
+        this.correction = correction;
+    }
+
+    private Engine dictionary() throws java.io.IOException {
+        if (engine == null) {
+            OfficialWords.attach(context);
+            try (InputStream in = assets.open("spellings.tsv")) { bundled = SpellingRules.read(in); }
+            catch (java.io.IOException ignored) { }
+        }
+        SpellingRules current = OfficialWords.words().spellings;
+        if (engine == null || installed != current) {
+            try (InputStream in = assets.open("lexicon.tsv")) {
+                engine = Engine.forTrial(in, correction, bundled, current);
+            }
+            installed = current;
+        }
+        return engine;
+    }
+
+    private void append(String s) {
+        text += s;
+        if (text.length() > 512) text = text.substring(text.offsetByCodePoints(text.length(), -256));
+    }
+
+    private void reset() {
+        raw = "";
+        cursor = 0;
+        ink = Collections.emptyList();
+    }
+
+    private void pick(int index) {
+        if (index < 0 || index >= shown.labels.size()) return;
+        append(shown.labels.get(index));
+        int used = index < shown.words.size() ? shown.words.get(index).consumed : raw.length();
+        raw = raw.substring(used).replaceFirst("^'+", "");
+        cursor = raw.length();
+        ink = Collections.emptyList();
+    }
+
+    private void finishWord() {
+        if (shown.labels.isEmpty()) append(raw);
+        else {
+            pick(0);
+            if (!raw.isEmpty()) append(raw);
+        }
+        reset();
+    }
+
+    Result input(String code, Result visible, List<float[]> strokes) throws Exception {
+        if ("RESET".equals(code)) { text = ""; reset(); }
+        else if (code.startsWith("MODE:")) {
+            finishWord();
+            mode = code.substring(5);
+            chinese = true;
+        } else if ("LANG".equals(code)) {
+            finishWord();
+            chinese = !chinese;
+        } else if ("CLEAR".equals(code)) reset();
+        else if (code.startsWith("PICK:")) {
+            if (visible != shown) return shown;
+            pick(Integer.parseInt(code.substring(5)));
+        } else if (code.startsWith("CARET:")) {
+            if (visible != shown || mode.equals("t9")) return shown;
+            cursor = ShurufaIME.rawIndex(shown.composing, raw, Integer.parseInt(code.substring(6)));
+        } else if (code.equals("INK")) ink = strokes;
+        else if (code.equals("DEL") || code.equals("DEL_REPEAT")) {
+            if (mode.equals("t9") && raw.endsWith("'") && cursor >= 2 && Character.isLetter(raw.charAt(cursor-2))) {
+                int start = cursor-1;
+                while (start > 0 && Character.isLetter(raw.charAt(start-1))) start--;
+                raw = raw.substring(0, start) + Engine.toT9(raw.substring(start, cursor-1));
+                cursor = raw.length();
+            } else if (cursor > 0) {
+                raw = raw.substring(0, cursor-1) + raw.substring(cursor);
+                cursor--;
+            } else if (raw.isEmpty() && !text.isEmpty()) {
+                text = text.substring(0, text.offsetByCodePoints(text.length(), -1));
+            }
+        } else if (code.startsWith("PY:")) {
+            if (visible != shown) return shown;
+            String syllable = code.substring(3);
+            int start = 0;
+            while (start < raw.length() && !Character.isDigit(raw.charAt(start))) start++;
+            if (start == raw.length()) return shown;
+            int end = Math.min(raw.length(), start + syllable.length());
+            raw = raw.substring(0, start) + syllable + "'" + raw.substring(end).replaceFirst("^'+", "");
+            cursor = raw.length();
+        } else if (code.equals("SPACE")) {
+            if (raw.isEmpty() && ink.isEmpty()) append(" ");
+            else finishWord();
+        } else if (code.equals("ENTER")) {
+            if (!raw.isEmpty()) { append(raw); reset(); }
+            else if (!ink.isEmpty()) finishWord();
+            else append("\n");
+        } else if (chinese && (code.matches("[a-z]") || code.matches("T[1-9]") || code.equals("'"))) {
+            String letter = code.equals("T1") ? "'" : code.startsWith("T") ? code.substring(1) : code;
+            if (letter.equals("'") && (cursor == 0 || raw.charAt(cursor-1) == '\'')) return shown;
+            if (mode.equals("wubi")) {
+                WubiTable codes = ShurufaIME.loadWubi(assets);
+                if (raw.length() >= 4 || !codes.hasPrefix(raw + letter)) finishWord();
+                if (!codes.hasPrefix(raw + letter)) letter = "";
+            } else if (raw.length() >= 32) finishWord();
+            raw = raw.substring(0, cursor) + letter + raw.substring(cursor);
+            cursor += letter.length();
+        } else {
+            finishWord();
+            append(code.startsWith("EMO:") ? code.substring(4) : code);
+        }
+        Result result = new Result();
+        result.text = text;
+        result.composing = raw;
+        shown = result;
+        if (!ink.isEmpty()) {
+            for (HwCnn.Result item : ShurufaIME.loadHandModel(assets).classify(ink, 20))
+                result.labels.add(item.ch);
+        } else if (!raw.isEmpty() && mode.equals("wubi")) {
+            for (WubiTable.Item item : ShurufaIME.loadWubi(assets).lookup(raw, 30)) {
+                result.labels.add(item.text);
+                result.hints.add(item.rest);
+            }
+        } else if (!raw.isEmpty()) {
+            Engine e = dictionary();
+            e.t9 = mode.equals("t9");
+            result.words = e.query(raw, false);
+            result.composing = ShurufaIME.displayOf(e, result.words, raw, e.t9);
+            if (e.t9) result.syllables = e.t9Syllables(raw, new int[2]);
+            for (Engine.Candidate c : result.words) result.labels.add(c.text);
+        }
+        if (cursor < raw.length()) {
+            int i = 0, j = 0;
+            while (i < result.composing.length() && j < cursor)
+                if (result.composing.charAt(i++) == raw.charAt(j)) j++;
+            result.caret = i;
+        }
+        return result;
+    }
+}

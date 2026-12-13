@@ -8,6 +8,7 @@ final class FullHand {
     void setFloating(boolean on){}
     boolean isFloating(){return false;}
     void applyAlpha(){}
+    void refreshSize(){}
     void update(boolean secure){}
     void insets(android.inputmethodservice.InputMethodService.Insets out){}
 }

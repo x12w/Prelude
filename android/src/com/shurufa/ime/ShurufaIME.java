@@ -233,6 +233,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         try {
             Engine e = new Engine(userStore(this));
             e.load(getAssets().open("lexicon.tsv"), getAssets().open("bigram.tsv"));
+            try (InputStream rules = getAssets().open("spellings.tsv")) { e.loadSpellings(rules); }
+            catch (java.io.IOException ignored) { } // 内置适配损坏时仍能正常输入，签名词包也可独立提供规则。
             try (InputStream links = getAssets().open("context.tsv");
                  InputStream terms = getAssets().open("words.tsv")) {
                 e.loadPrediction(links, terms);
@@ -1092,12 +1094,28 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private boolean isWubi() { return chinese && mode.equals("wubi"); }
     private boolean isHand() { return chinese && (mode.equals("hand") || mode.equals("fullhand")); }
 
+    // 只读码表和手写模型可供外观页复用。试打不接触输入法的拼音会话、个人词库或学习队列。
+    static synchronized WubiTable loadWubi(android.content.res.AssetManager assets) throws java.io.IOException {
+        if (wubi == null) {
+            WubiTable t = new WubiTable();
+            try (InputStream data = assets.open("wubi.tsv")) { t.load(data); }
+            wubi = t;
+        }
+        return wubi;
+    }
+
+    static synchronized HwCnn loadHandModel(android.content.res.AssetManager assets) throws Exception {
+        if (cnn == null) cnn = new HwCnn(readAll(assets.open("hwcnn.onnx")),
+                new String(readAll(assets.open("hwcnn_chars.txt")), "UTF-8"));
+        return cnn;
+    }
+
     private void ensureModeData() {
         if (mode.equals("wubi") && wubi == null && !wubiLoading) {
             wubiLoading = true;
             worker.execute(new Runnable() {
                 public void run() {
-                    try { WubiTable t = new WubiTable(); t.load(getAssets().open("wubi.tsv")); wubi = t; }
+                    try { loadWubi(getAssets()); }
                     catch (Throwable err) { loadError = "五笔码表加载失败：" + err; }
                     wubiLoading = false;
                 }
@@ -1107,7 +1125,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             hwLoading = true;
             worker.execute(new Runnable() {
                 public void run() {
-                    try { cnn = new HwCnn(readAll(getAssets().open("hwcnn.onnx")), new String(readAll(getAssets().open("hwcnn_chars.txt")), "UTF-8")); }
+                    try { loadHandModel(getAssets()); }
                     catch (Throwable cnnErr) {
                         try { Handwriting h = new Handwriting(); h.load(getAssets().open("hw.bin")); hw = h; }
                         catch (Throwable err) { loadError = "手写模型加载失败：" + err; }
@@ -1485,10 +1503,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     /** 输入行显示的内容。全键：始终是用户实际按下的字母，只在首选的切分与原字母一致时加上分隔（纠错不改写输入行）；
      *  九键：按键是数字，显示首选对应的拼音 */
-    private static String displayOf(Engine e, List<Engine.Candidate> r, String in, boolean t9) {
+    static String displayOf(Engine e, List<Engine.Candidate> r, String in, boolean t9) {
         if (r.isEmpty()) return in;
         Engine.Candidate top = r.get(0);
-        String disp = e.pinyinOf(top);
+        String disp = top.entered != null ? top.entered : e.pinyinOf(top);
         if (top.consumed < in.length()) disp += "'" + in.substring(top.consumed).replaceAll("^'+", "");
         if (t9) return disp;
         if (disp.replace("'", "").equals(in.replace("'", ""))) return disp;
@@ -1496,7 +1514,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     /** 输入行显示位置 → 输入串位置（跳过自动插入的分隔符） */
-    private static int rawIndex(String shown, String raw, int idx) {
+    static int rawIndex(String shown, String raw, int idx) {
         int j = 0;
         for (int k = 0; k < Math.min(idx, shown.length()) && j < raw.length(); k++) {
             if (shown.charAt(k) == raw.charAt(j)) j++;
@@ -2174,6 +2192,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
             new SharedPreferences.OnSharedPreferenceChangeListener() {
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+            if (KeyboardSize.setting(key) && fullHand != null) fullHand.refreshSize();
             if ("privacy".equals(key)) privacyChanged();
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
             if ("key_upper".equals(key) && view != null) view.reloadKeys();

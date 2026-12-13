@@ -198,6 +198,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_SIZE) {
+            if (res == RESULT_OK) refreshLook();
+            return;
+        }
         if (req == PredictionSettings.PICK || req == PredictionSettings.PICK_DIRECTORY) {
             if (res == RESULT_OK && data != null && data.getData() != null && tab == TAB_PREDICTION)
                 predictions.picked(data.getData(), req == PredictionSettings.PICK_DIRECTORY);
@@ -289,7 +293,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     // —— 外观：多套方案 ——
-    private static final int REQ_IMG = 60;
+    private static final int REQ_IMG = 60, REQ_SIZE = 70;
     private KeyboardView preview;
     private String lookEdit;   // 正在编辑的方案 id；null 表示方案列表
 
@@ -330,6 +334,13 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }
         page.addView(header("显示"));
         LinearLayout disp = card();
+        TextView dimensions = row(disp, R.drawable.ic_keyboard, "键盘尺寸", "调整大小、位置并试打", new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class), REQ_SIZE);
+            }
+        });
+        dimensions.setText(KeyboardSize.read(prefs).isDefault() ? "默认" : "自定");
+        dimensions.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         choiceRow(disp, R.drawable.ic_palette, "显示模式", null, PreludeUi.THEME_MODES, PreludeUi.themeMode(this), new PreludeUi.OnPick() {
             public void pick(int i) {
                 if (i == PreludeUi.themeMode(SettingsActivity.this)) return;
@@ -978,7 +989,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         setupPanel(page);
         page.addView(header("智能输入"));
         LinearLayout p = card();
-        switchRow(p, R.drawable.ic_correct, "自动纠错", "纠正错按和漏按", "correction", true);
+        switchRow(p, R.drawable.ic_correct, "自动纠错", "兼容常用拼写，纠正错按和漏按", "correction", true);
         switchRow(p, R.drawable.ic_spark, "表情候选", "按输入内容推荐表情", "emoji_cand", true);
         page.addView(p);
 

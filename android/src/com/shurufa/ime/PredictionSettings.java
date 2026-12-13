@@ -189,7 +189,7 @@ final class PredictionSettings {
         LinearLayout box = a.card();
         String about = model
                 ? "通用重排模型用来调整候选顺序，与本机的个人训练分开管理。模型和字表会先校验再试算。若需要更高版本的官方新词，会等待词包就绪。关闭更新不会关闭智能排序。"
-                : "下载签名词包，补充新词和热词。每包最多 5000 词，同名词优先使用我的词库。关闭更新后可保留已安装的词条。";
+                : "签名词包可同时更新新词、热词和常用拼写。每包最多 5000 词，同名词优先使用我的词库。拼写适配受“自动纠错”控制，随词包一起应用和回退。";
         String summary = model ? ModelUpdates.status(a) : OfficialWords.status(a);
         if (model) shownModel = summary; else shownWords = summary;
         TextView head = a.info(about).updateRow(box, model ? R.drawable.ic_spark : R.drawable.ic_book,
@@ -252,7 +252,7 @@ final class PredictionSettings {
 
     private void enableDialog(final boolean model) {
         if (Endpoints.HOST.isEmpty()) { a.toast("离线预览版未配置更新服务"); return; }
-        String what = model ? "通用重排模型和字表（约 12 MB）" : "官方词包（每包最多 512 KB）";
+        String what = model ? "通用重排模型和字表（约 12 MB）" : "官方词包（每包最多 512 KB）和拼音适配规则";
         ui.dialog(model ? "开启模型更新？" : "开启官方新词？",
                 "从 " + Endpoints.HOST + " 下载签名的" + what + "。默认每 7 天在不计费网络下检查，校验通过后自动应用。"
                         + "请求不含输入记录、个人词库或设备标识。服务器会看到网络地址。"
@@ -293,7 +293,7 @@ final class PredictionSettings {
     private void offDialog(final boolean model) {
         final String noun = model ? "模型" : "词包";
         final boolean on = model ? ModelUpdates.enabled(a) : OfficialWords.enabled(a);
-        String detail = model ? "移除后使用内置模型，个人训练记录不受影响。" : "移除后，依赖此词包的模型会回退到兼容版本。";
+        String detail = model ? "移除后使用内置模型，个人训练记录不受影响。" : "移除后将使用内置拼音规则，依赖此词包的模型会回退到兼容版本。";
         PreludeUi.Btn remove = new PreludeUi.Btn("移除" + noun, 0, new Runnable() {
             public void run() { disable(model, false); }
         });
