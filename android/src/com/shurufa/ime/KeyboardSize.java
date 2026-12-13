@@ -48,7 +48,7 @@ final class KeyboardSize {
     /** 高度不足时先减少底部留白，再压缩按键行。候选栏独立保留。 */
     float rowPixels(int rows, float dp, int limit) {
         float budget = limit - (BAR + PAD * 2) * dp;
-        return Math.min(row * dp, Math.max(32 * dp, budget / rows));
+        return Math.min(row * dp, Math.max(20 * dp, budget / rows));
     }
 
     int bottomPixels(int keysHeight, float dp, int limit) {

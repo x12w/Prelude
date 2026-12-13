@@ -41,6 +41,10 @@ final class KeyboardDock extends ViewGroup {
         if (h != limit) { limit = h; requestLayout(); }
     }
 
+    void setPreviewLimit(int height) {
+        if (height > 0 && height != limit) { limit = height; requestLayout(); }
+    }
+
     int desiredHeight() {
         float row = size.rowPixels(keys.keyRows(), dp, limit);
         int h = keys.heightFor(row);

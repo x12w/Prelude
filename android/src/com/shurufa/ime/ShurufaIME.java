@@ -502,6 +502,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (repeatDelete) code = "DEL";
         if (!"DEL".equals(code)) emptyTools = false;
         Engine e = shared;
+        if (code.equals("LIT:'")) { insertPlain(ic, "'"); return; }
         if (code.startsWith("EMO:")) { emojiKey(ic, code.substring(4)); return; }
         if (secureField) { secureKey(ic, code); return; }
         if (!chinese && englishKey(ic, code)) return;
@@ -959,7 +960,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (code.length() == 2 && code.charAt(0) == 'T' && Character.isDigit(code.charAt(1))) { ic.commitText(code.substring(1), 1); return; }
         if (code.startsWith("PY:") || code.length() > 2) return;
         ic.commitText(code, 1);
-        if (Character.isLetter(code.charAt(0))) view.consumeShift();
+        if (code.charAt(0) < 128 && Character.isLetter(code.charAt(0))) view.consumeShift();
     }
 
     // ================= 英文 =================
@@ -972,7 +973,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         EnglishEngine g = en;
         boolean letter = code.length() == 1 && (Character.isLetter(code.charAt(0)) || (code.equals("'") && !enWord.isEmpty())) && code.charAt(0) < 128;
         if (letter) {
-            view.consumeShift();
+            if (!code.equals("'")) view.consumeShift();
             if (g == null) { emit(code); return true; }
             enAutoSpace = false;
             if (enWord.isEmpty()) enPrev = outQ.isEmpty() ? enPrevWord(ic) : enPrev;   // 开始组合前读前一个词，避免把当前词当作前词

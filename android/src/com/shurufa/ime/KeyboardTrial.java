@@ -14,8 +14,13 @@ import java.util.concurrent.Executors;
 
 /** 复用正式键盘的触摸、按键反馈和候选栏，所有试打文本只流向页面内的 TextView。 */
 final class KeyboardTrial implements KeyboardView.Listener {
+    interface Host {
+        void chooseKeyboard();
+        void switchKeyboard(String mode);
+    }
+    private final Host host;
     private final PreludeUi ui;
-    private final KeyboardView keys;
+    final KeyboardView keys;
     private final TextView output;
     final KeyboardDock dock;
     private final TrialTyping typing;
@@ -23,11 +28,12 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private final PinyinLine pinyin;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TrialTyping.Result shown = new TrialTyping.Result();
-    private boolean chinese = true;
+    private String active, lastChinese = "qwerty";
     private volatile boolean closed;
     private int sequence;
 
-    KeyboardTrial(PreludeUi ui, TextView output, KeyboardSize size, Skin.Profile profile) {
+    KeyboardTrial(PreludeUi ui, TextView output, Host host, Skin.Profile profile) {
+        this.host = host;
         this.ui = ui;
         this.output = output;
         Context c = ui.ctx;
@@ -40,8 +46,8 @@ final class KeyboardTrial implements KeyboardView.Listener {
         keys.setTrial();
         keys.setFeedback(prefs.getInt("vib", 2), prefs.getInt("vib_mode", 0), prefs.getBoolean("key_sound", false));
         keys.setPreview(profile);
-        dock = new KeyboardDock(c, keys, size);
-        changeMode(prefs.getString("mode", "qwerty"));
+        dock = new KeyboardDock(c, keys, KeyboardSize.DEFAULT);
+        lastChinese = prefs.getString("mode", "qwerty");
         final CharSequence hint = output.getHint();
         output.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dock.setVisibility(View.VISIBLE); output.setHint(hint); }
@@ -64,15 +70,18 @@ final class KeyboardTrial implements KeyboardView.Listener {
         worker.shutdownNow();
     }
 
-    private void changeMode(String mode) {
-        // 试打不能用全屏书写层遮住滑块，手写统一在键盘内完成。
-        if (mode.equals("fullhand")) mode = "hand";
-        chinese = true;
-        keys.setChinese(true);
-        keys.hidePanel();
-        keys.clearInk();
-        keys.setMode(mode);
-        send("MODE:" + mode, null);
+    void show(KeyboardLayout page) {
+        boolean changed = !page.mode.equals(active);
+        dock.setVisibility(View.VISIBLE);
+        if (changed) {
+            keys.hidePanel();
+            keys.clearInk();
+            if (!page.mode.equals("english")) lastChinese = page.mode;
+            active = page.mode;
+            send("MODE:" + active, null);
+        }
+        keys.showDraft(page);
+        dock.setSize(page.size);
     }
 
     private void send(final String key, final List<float[]> strokes) {
@@ -114,11 +123,14 @@ final class KeyboardTrial implements KeyboardView.Listener {
         if (code.equals("SHIFT")) { keys.toggleShift(); return; }
         if (code.equals("HW_DOWN")) return;
         if (code.equals("SYM")) { keys.showSymbols(); return; }
-        if (code.equals("LANG")) { chinese = !chinese; keys.setChinese(chinese); keys.hidePanel(); }
+        if (code.equals("LANG")) {
+            host.switchKeyboard(active.equals("english") ? lastChinese : "english");
+            return;
+        }
         if ((code.equals("DEL") || code.equals("DEL_REPEAT")) && keys.undoStroke()) return;
         if (code.equals("CLEAR") || code.equals("SPACE") || code.equals("ENTER") || code.equals("LANG")) keys.clearInk();
         if (keys.isMore()) keys.hidePanel();
-        if (code.length() == 1 && Character.isLetter(code.charAt(0))) keys.consumeShift();
+        if (code.length() == 1 && code.charAt(0) < 128 && Character.isLetter(code.charAt(0))) keys.consumeShift();
         send(code, null);
     }
 
@@ -130,15 +142,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     public void onTool(String tool) {
         if ("mode".equals(tool)) {
-            String[] labels = new String[4];
-            int selected = -1;
-            for (int i = 0; i < labels.length; i++) {
-                labels[i] = KeyboardView.MODES[i][1];
-                if (chinese && keys.getMode().equals(KeyboardView.MODES[i][0])) selected = i;
-            }
-            ui.choice("试打布局", labels, selected, new PreludeUi.OnPick() {
-                public void pick(int i) { changeMode(KeyboardView.MODES[i][0]); }
-            }).show();
+            host.chooseKeyboard();
         } else if ("emoji".equals(tool)) {
             if (keys.isEmoji()) keys.hidePanel(); else keys.showEmoji();
         } else if ("hide".equals(tool)) {

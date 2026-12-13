@@ -24,7 +24,7 @@ import java.util.List;
 /**
  * 键盘整体自绘。上方 48dp 顶栏：没在打字时是功能按钮，打字时换成拼音 + 候选词。
  * 下方是按键区 / 剪贴板面板 / 符号面板（同样高度，互相切换）。
- * 辅助符号可长按或上划输入。键盘与设置页共用配色，触摸判定仍按原始键位。
+ * 辅助符号可长按或上划输入。键盘与设置页共用配色，自定义键盘按实际的按键矩形判定触摸。
  */
 public final class KeyboardView extends View {
     public interface Listener {
@@ -75,6 +75,21 @@ public final class KeyboardView extends View {
     /** 设置页预览：固定显示某套方案（配色 + 图片），不跟随当前方案 */
     private Skin.Profile previewProfile;
     private boolean trial;
+    private KeyboardCanvas editor;
+
+    void setEditor(KeyboardCanvas next) {
+        if (!trial || editor == next) return;
+        handler.removeCallbacks(repeat);
+        handler.removeCallbacks(longPress);
+        pressed = null;
+        alternate = null;
+        activePointer = -1;
+        touchArea = 0;
+        if (editor != null) editor.cancel();
+        editor = next;
+        if (next != null) { hidePanel(); clearInk(); }
+        invalidate();
+    }
 
     /** 试打页不提供真实剪贴板、隐私开关或悬浮窗口等会影响输入法会话的工具。 */
     void setTrial() {
@@ -176,7 +191,7 @@ public final class KeyboardView extends View {
         switch (k.code) {
             case "DEL": return "backspace";
             case "ENTER": return "enter";
-            case "SHIFT": return capsLock ? "capslock" : shift ? "shift_on" : "shift";
+            case "SHIFT": return isCapsLock() ? "capslock" : isShift() ? "shift_on" : "shift";
             case "LANG": return chinese ? "lang_zh" : "lang_en";
             case "SYM": return "symbols";
             default: return null;
@@ -184,12 +199,20 @@ public final class KeyboardView extends View {
     }
 
     private static final class Key {
-        final String label, code, alt; final float weight; final boolean func;
+        final String label, code;
+        final float weight;
+        final boolean func;
         final RectF rect = new RectF();
-        String sub;                 // 副标签：五笔字根 / 九键数字
-        float gx, gy, gw, gh;       // 网格布局（九键、手写）；gw=0 表示按行权重排布
-        Key(String l, String c, String alt, float w, boolean f) { label = l; code = c; this.alt = alt; weight = w; func = f; }
-        Key at(float x, float y, float w, float h) { gx = x; gy = y; gw = w; gh = h; return this; }
+        String sub, alt, hold, up;
+        Key(String label, String code, float weight, boolean func) {
+            this.label = label; this.code = code; this.weight = weight; this.func = func;
+        }
+        void symbols(String longPress, String swipeUp) {
+            hold = longPress.isEmpty() ? null : longPress;
+            up = swipeUp.isEmpty() ? null : swipeUp;
+            alt = hold == null ? up == null ? null : "↑" + up :
+                    up == null || hold.equals(up) ? hold : hold + "↑" + up;
+        }
     }
 
     // 符号走键盘上的"符"键，顶栏这格给快速输入
@@ -198,8 +221,7 @@ public final class KeyboardView extends View {
     static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}, {"fullhand", "全屏手写", "全"}};
     // 五笔 86 键名字根（a..z，z 为学习键）
     private static final String[] WUBI_ROOT = "工 子 又 大 月 土 王 目 水 日 口 田 山 已 火 之 金 白 木 禾 立 女 人 纟 言 ？".split(" ");
-    private static final String[] T9_LETTERS = {"", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
-    private static final String[] T9_PUNCT = "， 。 ？ ！ … ： ； 、 ～ @".split(" ");
+    private final String[] t9Punct = new String[10];
     private static final String[] SYM_TABS = {"常用", "数字", "中文", "英文", "数学", "序号", "箭头", "😀"};   // 最后一个切到表情面板
     private static final String[][] SYMS = {
             "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 《 》 … — ～ · @ # % & * + - = / \\ ¥".split(" "),
@@ -210,17 +232,14 @@ public final class KeyboardView extends View {
             "① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ Ⅵ Ⅶ Ⅷ Ⅸ Ⅹ ⑴ ⑵ ⑶ ⑷ ⑸ ⅰ ⅱ ⅲ ⅳ ⅴ".split(" "),
             "← → ↑ ↓ ↖ ↗ ↘ ↙ ⇐ ⇒ ★ ☆ ● ○ ■ □ ▲ △ ◆ ◇ ✓ ✗ ♥ ♡ ♪ ※ § № ℃ ™".split(" "),
     };
-    // 字母键上的符号：中文 / 英文
-    private static final String ROW1_ALT = "1234567890";
-    private static final String[] ROW2_ALT_CN = "@ # ¥ % & * （ ） “".split(" ");
-    private static final String[] ROW2_ALT_EN = "@ # $ % & * ( ) \"".split(" ");
-    private static final String[] ROW3_ALT_CN = "、 … ： ； ？ ！ ～".split(" ");
-    private static final String[] ROW3_ALT_EN = "- _ : ; ? ! ~".split(" ");
+    private KeyboardLayout keyboard;
+    private boolean standard;
+    private final java.util.LinkedHashMap<String, Key> keys = new java.util.LinkedHashMap<>();
+    private final ShiftState capitals = new ShiftState();
 
     private final Listener listener;
     private final float dp;
     private PreludeUi theme;
-    private final List<List<Key>> rows = new ArrayList<>();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint textPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -247,7 +266,7 @@ public final class KeyboardView extends View {
     private final ArrayList<RectF> candRects = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS.length];
     private float candScroll = 0, candContentWidth = 0;
-    private boolean chinese = true, shift = false, capsLock = false, privacyOn = false;
+    private boolean chinese = true, privacyOn = false;
 
     private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3, PANEL_EMOJI = 4, PANEL_QUICK = 5, PANEL_MORE = 6;
     private int panel = PANEL_KEYS;
@@ -262,7 +281,7 @@ public final class KeyboardView extends View {
 
     private Key pressed = null;
     private int pressedTool = -1, pressedSym = -1;
-    private boolean altShown = false, altCommitted = false;
+    private String alternate;
     private float downX, downY, lastX, lastY;
     private int touchArea = 0; // 1 顶栏 2 按键 3 面板 4 九键拼音栏 5 手写板
     private boolean dragging = false;
@@ -277,8 +296,8 @@ public final class KeyboardView extends View {
     };
     private final Runnable longPress = new Runnable() {
         public void run() {
-            if (pressed != null && pressed.alt != null) {
-                altShown = true;
+            if (pressed != null && pressed.hold != null) {
+                alternate = pressed.hold;
                 if (vibLevel > 0) { if (haptics == null) haptics = new Haptics(getContext()); haptics.tap(KeyboardView.this, Math.min(3, vibLevel + 1), vibMode); }
                 invalidate();
             }
@@ -308,12 +327,9 @@ public final class KeyboardView extends View {
     private String layoutName() { return !chinese ? "qwerty" : isFullHand() ? "hand" : mode; }
     /** 全屏手写：键盘部分与手写相同，另外由输入法在键盘上方叠一层透明书写区（HandOverlay） */
     public boolean isFullHand() { return chinese && "fullhand".equals(mode); }
-    private boolean handLayout() { return layoutName().equals("hand"); }
-    /** 键盘区行数：手写书写板加高到 4 行 */
-    int keyRows() {
-        if (isFullHand()) return panel == PANEL_KEYS ? 1 : 4;   // 全屏手写：键盘只剩一行按键，打开面板时临时恢复高度
-        return handLayout() ? 5 : 4;
-    }
+    int keyRows() { return isFullHand() && panel != PANEL_KEYS ? 4 : keyboard.rows; }
+    KeyboardSize sizePreference() { return keyboard.size; }
+
     private void shapeChanged() { requestLayout(); if (shapeListener != null) shapeListener.run(); }
     int keyboardColor() { return theme.keyboard; }
     int heightFor(float row) { return (int) (barH + row * keyRows() + pad * 2); }
@@ -330,25 +346,13 @@ public final class KeyboardView extends View {
     // —— 悬浮键盘：宽度由外层决定，按键行高按比例缩小 ——
     private boolean floatingOn = false;
     public boolean isFloating() { return floatingOn; }
-    public void setFloating(boolean on, float rowScale) {
-        float nh = KeyboardSize.BASE_ROW * dp * (on ? rowScale : 1f);
+    void setFloating(boolean on, float nh) {
         if (on == floatingOn && Math.abs(nh - rowH) < 0.5f) return;
         floatingOn = on;
         rowH = nh;
         layout(getWidth());
         requestLayout();
         invalidate();
-    }
-
-    private ArrayList<Key> bottomRow() {
-        ArrayList<Key> last = new ArrayList<>();
-        last.add(new Key(chinese ? "中" : "En", "LANG", null, 1.3f, true));
-        last.add(new Key("符", "SYM", null, 1.2f, true));
-        last.add(new Key(chinese ? "，" : ",", chinese ? "，" : ",", null, 1f, false));
-        last.add(new Key(chinese ? "空格" : "space", "SPACE", null, 4f, false));
-        last.add(new Key(chinese ? "。" : ".", chinese ? "。" : ".", null, 1f, false));
-        last.add(new Key("⏎", "ENTER", null, 1.5f, true));
-        return last;
     }
 
     private int touchLearned;
@@ -375,83 +379,86 @@ public final class KeyboardView extends View {
     /** 设置改了大小写显示等：重建按键 */
     public void reloadKeys() { buildRows(); requestLayout(); invalidate(); }
 
+    void reloadLayout() {
+        keyboard = null;
+        clearInk();
+        reloadKeys();
+    }
+
+    /** 草稿仅在试打视图生效，绝不写回实际输入法配置。 */
+    void showDraft(KeyboardLayout draft) {
+        if (!trial) return;
+        if (keyboard == null || !keyboard.mode.equals(draft.mode)) {
+            capitals.reset();
+            clearInk();
+            setT9Syllables(null);
+        }
+        chinese = !draft.mode.equals("english");
+        mode = chinese ? draft.mode : "qwerty";
+        keyboard = draft;
+        standard = draft.standard();
+        reloadKeys();
+    }
+
     private void buildRows() {
         loadTouchOffset();
-        rows.clear();
-        String ln = layoutName();
-        if (ln.equals("t9")) { buildT9(); layout(getWidth()); return; }
-        if (ln.equals("hand")) { buildHand(); layout(getWidth()); return; }
-        boolean wubi = ln.equals("wubi");
-        String[] r = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-        for (int i = 0; i < 3; i++) {
-            ArrayList<Key> row = new ArrayList<>();
-            if (i == 2) {
-                // 全键（拼音/五笔/英文）统一用大写键：单击下一个字母大写，双击锁定；拼音下长按/上划仍可插入分隔符
-                row.add(new Key(shift ? "⇧" : "⇪", "SHIFT", (chinese && !wubi) ? "'" : null, 1.5f, true));
-            }
-            for (int k = 0; k < r[i].length(); k++) {
-                String s = String.valueOf(r[i].charAt(k));
-                String code = shift ? s.toUpperCase() : s;
-                String label = shift || upperLabels() ? s.toUpperCase() : s;
-                String alt = i == 0 ? String.valueOf(ROW1_ALT.charAt(k)) : i == 1 ? (chinese ? ROW2_ALT_CN : ROW2_ALT_EN)[k] : (chinese ? ROW3_ALT_CN : ROW3_ALT_EN)[k];
-                Key key = new Key(label, code, alt, 1f, false);
-                if (wubi) key.sub = WUBI_ROOT[r[i].charAt(k) - 'a'];
-                row.add(key);
-            }
-            if (i == 2) row.add(new Key("⌫", "DEL", null, 1.5f, true));
-            rows.add(row);
+        String active = chinese ? mode : "english";
+        if (keyboard == null || !keyboard.mode.equals(active)) {
+            keyboard = KeyboardLayout.read(getContext().getSharedPreferences("settings", Context.MODE_PRIVATE), active);
+            standard = keyboard.standard();
         }
-        rows.add(bottomRow());
+        keys.clear();
+        boolean upper = upperLabels();
+        if (active.equals("t9")) {
+            for (int i = 0; i < t9Punct.length; i++) t9Punct[i] = keyboard.symbols.get("R" + i, KeyboardSymbols.TAP);
+        }
+        for (String id : keyboard.cells.keySet()) {
+            if (id.equals(KeyboardLayout.PAD) || id.equals(KeyboardLayout.RAIL)) continue;
+            Key k = makeKey(id, upper);
+            if (id.equals("SHIFT") && active.equals("qwerty")) k.symbols("'", "'");
+            else k.symbols(keyboard.symbols.get(id, KeyboardSymbols.HOLD), keyboard.symbols.get(id, KeyboardSymbols.UP));
+            keys.put(id, k);
+        }
         layout(getWidth());
     }
 
-    /** 九键：左侧拼音栏 1.2，中间 3 列数字键，右侧 1.2 功能列；共 5.4 个单位宽 */
-    private void buildT9() {
-        ArrayList<Key> all = new ArrayList<>();
-        // 1 键是分词，和其他数字键同样式；所有数字键长按/上划输入对应数字
-        for (int d = 1; d <= 9; d++) {
-            int idx = d - 1;
-            Key k = new Key(d == 1 ? "分词" : upperLabels() ? T9_LETTERS[d] : T9_LETTERS[d].toLowerCase(), "T" + d, String.valueOf(d), 1, false).at(1.2f + idx % 3, idx / 3, 1, 1);
-            k.sub = String.valueOf(d);
-            all.add(k);
+    private Key makeKey(String id, boolean upper) {
+        if (KeyboardSymbols.letter(id)) {
+            String capital = id.toUpperCase(java.util.Locale.ROOT);
+            Key k = new Key(isShift() || upper ? capital : id, isShift() ? capital : id, 1, false);
+            if (mode.equals("wubi")) k.sub = WUBI_ROOT[id.charAt(0) - 'a'];
+            return k;
         }
-        all.add(new Key("⌫", "DEL", null, 1, true).at(4.2f, 0, 1.2f, 1));
-        all.add(new Key("重输", "CLEAR", null, 1, true).at(4.2f, 1, 1.2f, 1));
-        all.add(new Key("⏎", "ENTER", null, 1, true).at(4.2f, 2, 1.2f, 2));
-        all.add(new Key("符", "SYM", null, 1, true).at(0, 3, 1.2f, 1));
-        all.add(new Key("中", "LANG", null, 1, true).at(1.2f, 3, 1, 1));
-        all.add(new Key("空格", "SPACE", null, 1, false).at(2.2f, 3, 2, 1));
-        rows.add(all);
-    }
-
-    /** 手写：左侧书写板，右侧删除 / 重写，底行与全键一致 */
-    private void buildHand() {
-        ArrayList<Key> all = new ArrayList<>();
-        if (isFullHand()) {
-            // 全屏手写：书写全在上方整块画布，键盘只留一行按键（宽度合计 10 个单位）
-            String[][] ks = {{chinese ? "中" : "En", "LANG", "1.1"}, {"符", "SYM", "1.1"}, {"，", "，", "0.9"}, {"空格", "SPACE", "2.3"},
-                    {"。", "。", "0.9"}, {"⌫", "DEL", "1.2"}, {"重写", "CLEAR", "1.2"}, {"⏎", "ENTER", "1.3"}};
-            float fx = 0;
-            for (String[] k : ks) {
-                float wgt = Float.parseFloat(k[2]);
-                boolean func = !k[1].equals("SPACE") && !k[1].equals("，") && !k[1].equals("。");
-                all.add(new Key(k[0], k[1], null, wgt, func).at(fx, 0, wgt, 1));
-                fx += wgt;
-            }
-            rows.add(all);
-            return;
+        if (KeyboardSymbols.t9(id)) {
+            int n = id.charAt(1) - '0';
+            String label = KeyboardLayout.T9_LETTERS[n];
+            Key k = new Key(upper ? label : label.toLowerCase(java.util.Locale.ROOT), id, 1, false);
+            k.sub = id.substring(1);
+            return k;
         }
-        all.add(new Key("⌫", "DEL", null, 1, true).at(8.4f, 0, 1.6f, 2));
-        all.add(new Key("重写", "CLEAR", null, 1, true).at(8.4f, 2, 1.6f, 2));
-        float x = 0;
-        for (Key k : bottomRow()) { all.add(k.at(x, 4, k.weight, 1)); x += k.weight; }
-        rows.add(all);
+        if (KeyboardSymbols.digit(id)) return new Key(id.substring(1), id.substring(1), 1, false);
+        if (keyboard.symbols.supports(id, KeyboardSymbols.TAP)) {
+            String label = keyboard.symbols.get(id, KeyboardSymbols.TAP);
+            return new Key(label, KeyboardSymbols.literal(label), 1, false);
+        }
+        String label;
+        switch (id) {
+            case "SHIFT": label = isCapsLock() ? "⇪" : "⇧"; break;
+            case "SPACE": label = chinese ? "空格" : "space"; break;
+            case "ENTER": label = "⏎"; break;
+            case "DEL": label = "⌫"; break;
+            case "LANG": label = chinese ? "中" : "En"; break;
+            case "SYM": label = "符"; break;
+            default: label = keyboard.label(id);
+        }
+        return new Key(label, id, 1, !id.equals("SPACE"));
     }
 
     public void setMode(String m) {
         if (m == null) m = "qwerty";
         if (m.equals(mode)) return;
         mode = m;
+        capitals.reset();
         clearInk();
         t9Syl = new ArrayList<>();
         buildRows();
@@ -539,23 +546,34 @@ public final class KeyboardView extends View {
     }
     public boolean isModes() { return panel == PANEL_MODE; }
 
-    public void setChinese(boolean c) { chinese = c; shift = false; capsLock = false; buildRows(); requestLayout(); invalidate(); if (shapeListener != null) shapeListener.run(); }
-    private long lastShiftTap;
-    /** 用户点大写键：单击切换；在已大写状态下 350ms 内再点一次 → 大写锁定；锁定时再点解除 */
-    public void toggleShift() {
-        long now = android.os.SystemClock.uptimeMillis();
-        if (capsLock) { capsLock = false; shift = false; }
-        else if (shift && now - lastShiftTap < 350) capsLock = true;
-        else shift = !shift;
-        lastShiftTap = now;
-        buildRows(); invalidate();
+    public void setChinese(boolean c) {
+        chinese = c;
+        capitals.reset();
+        reloadKeys();
+        if (shapeListener != null) shapeListener.run();
     }
-    /** 程序设置大写状态（句首自动大写），不影响锁定 */
-    public void setShift(boolean on) { if (capsLock || shift == on) return; shift = on; buildRows(); invalidate(); }
-    /** 输入一个字母后调用：未锁定时恢复小写 */
-    public void consumeShift() { if (shift && !capsLock) { shift = false; buildRows(); invalidate(); } }
-    public boolean isCapsLock() { return capsLock; }
-    public boolean isShift() { return shift; }
+
+    public void toggleShift() {
+        capitals.tap();
+        buildRows();
+        invalidate();
+        announceForAccessibility(isCapsLock() ? "大写锁定" : isShift() ? "单次大写" : "小写");
+    }
+
+    public void setShift(boolean on) {
+        boolean before = isShift();
+        capitals.automatic(on);
+        if (before != isShift()) { buildRows(); invalidate(); }
+    }
+
+    public void consumeShift() {
+        boolean before = isShift();
+        capitals.consume();
+        if (before != isShift()) { buildRows(); invalidate(); }
+    }
+
+    public boolean isCapsLock() { return capitals.locked(); }
+    public boolean isShift() { return capitals.upper(); }
     public void setPrivacy(boolean on) { privacyOn = on; invalidate(); }
     private boolean secure = false;
     /** 密码框：不显示按键气泡、输入行和候选 */
@@ -745,28 +763,28 @@ public final class KeyboardView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) { layout(w); }
 
+    private void cellRect(KeyboardLayout.Box b, RectF r, int width) {
+        float ux = (width - 2 * pad) / KeyboardLayout.WIDTH, uy = rowH / KeyboardLayout.ROW;
+        r.set(pad + b.x * ux, barH + pad + b.y * uy, pad + b.right() * ux, barH + pad + b.bottom() * uy);
+    }
+
+    void cellRect(KeyboardLayout.Box b, RectF r) { cellRect(b, r, getWidth()); }
+    int canvasX(float x) {
+        return (int) Math.floor((x - pad) * KeyboardLayout.WIDTH / Math.max(1, getWidth() - 2 * pad));
+    }
+    int canvasY(float y) { return (int) Math.floor((y - barH - pad) * KeyboardLayout.ROW / rowH); }
+
     private void layout(int w) {
         if (w == 0) return;
         float unit = (w - pad * 2) / 10f;
-        float y = barH + pad;
-        String ln = layoutName();
-        if (ln.equals("t9") || ln.equals("hand")) {
-            float gu = (w - pad * 2) / (ln.equals("t9") ? 5.4f : 10f);
-            for (List<Key> row : rows) for (Key k : row)
-                k.rect.set(pad + k.gx * gu + pad, y + k.gy * rowH + pad, pad + (k.gx + k.gw) * gu - pad, y + (k.gy + k.gh) * rowH - pad);
-            t9Col.set(pad + pad, y + pad, pad + 1.2f * gu - pad, y + 3 * rowH - pad);
-            if (isFullHand()) padRect.setEmpty();
-            else padRect.set(pad + pad, y + pad, pad + 8.4f * gu - pad, y + 4 * rowH - pad);
-        } else
-        for (List<Key> row : rows) {
-            float total = 0;
-            for (Key k : row) total += k.weight;
-            float x = pad + (w - pad * 2 - total * unit) / 2f;
-            for (Key k : row) {
-                k.rect.set(x + pad, y + pad, x + k.weight * unit - pad, y + rowH - pad);
-                x += k.weight * unit;
-            }
-            y += rowH;
+        t9Col.setEmpty();
+        padRect.setEmpty();
+        for (java.util.Map.Entry<String, KeyboardLayout.Box> entry : keyboard.cells.entrySet()) {
+            String id = entry.getKey();
+            RectF rect = id.equals(KeyboardLayout.RAIL) ? t9Col :
+                    id.equals(KeyboardLayout.PAD) ? padRect : keys.get(id).rect;
+            cellRect(entry.getValue(), rect, w);
+            rect.inset(pad, pad);
         }
         // 模式键显示当前布局，其余按钮均匀分配剩余宽度，整列都能响应点击。
         float first = Math.min(90 * dp, w * (isFullHand() ? .34f : .255f));
@@ -787,7 +805,7 @@ public final class KeyboardView extends View {
         String[][] b = {{"返回", "BACK", "1.6"}, {"空格", "SPACE", "4.8"}, {"⌫", "DEL", "1.8"}, {"⏎", "ENTER", "1.8"}};
         float x = pad;
         for (String[] k : b) {
-            Key key = new Key(k[0], k[1], null, Float.parseFloat(k[2]), !k[1].equals("SPACE"));
+            Key key = new Key(k[0], k[1], Float.parseFloat(k[2]), !k[1].equals("SPACE"));
             key.rect.set(x + pad, by + pad, x + key.weight * unit - pad, by + rowH - pad);
             x += key.weight * unit;
             symBottom.add(key);
@@ -800,6 +818,11 @@ public final class KeyboardView extends View {
     protected void onDraw(Canvas c) {
         if (skin != null && skin.on && skin.img[0] != null) drawCover(c, skin.img[0]);
         else c.drawColor(theme.keyboard);
+        if (editor != null) {
+            drawKeys(c);
+            editor.draw(c);
+            return;
+        }
         if (showingCandidates()) drawCandidates(c); else drawToolbar(c);
         if (listPanel()) drawClipboard(c);
         else if (gridPanel()) drawSymbols(c);
@@ -1124,7 +1147,8 @@ public final class KeyboardView extends View {
     private void drawKey(Canvas c, Key k, boolean isPressed) {
         boolean enter = k.code.equals("ENTER");
         boolean space = k.code.equals("SPACE");
-        boolean highlighted = enter || (k.code.equals("SHIFT") && shift);
+        boolean shiftKey = k.code.equals("SHIFT");
+        boolean highlighted = enter || shiftKey && isCapsLock();
         float rad = (enter || space ? 22 : k.func ? 16 : 11) * dp;
         int surface = highlighted ? theme.accent : k.func ? theme.keyFunc : theme.key;
         if (isPressed) surface = highlighted ? theme.accentPressed : theme.keyPressed;
@@ -1158,6 +1182,13 @@ public final class KeyboardView extends View {
             if (skin.img[0] != null && kimg == null)   // 有背景图时按键半透明，透出背景
                 surface = (surface & 0x00FFFFFF) | ((Math.round(skin.keyAlpha * 2.55f) & 0xFF) << 24);
         }
+        // 单次大写为描边实心箭头，锁定为高对比实色底和下划线箭头，图片皮肤也能分辨。
+        if (shiftKey && isShift()) {
+            kimg = null;
+            surface = isCapsLock() ? isPressed ? theme.accentPressed : theme.accent :
+                    isPressed ? theme.keyPressed : theme.tonal;
+            iconColor = isCapsLock() ? theme.onAccent : theme.onTonal;
+        }
         if (kimg != null) {
             // 按键图片：铺满按键并裁成圆角，按下时盖一层按下色
             c.save();
@@ -1171,8 +1202,14 @@ public final class KeyboardView extends View {
             paint.setColor(surface);
             c.drawRoundRect(k.rect, rad, rad, paint);
         }
+        if (shiftKey && isShift() && !isCapsLock()) {
+            stroke.setColor(theme.accent);
+            stroke.setStrokeWidth(1.5f * dp);
+            c.drawRoundRect(k.rect.left + dp, k.rect.top + dp, k.rect.right - dp, k.rect.bottom - dp, rad, rad, stroke);
+        }
         String ic = keyIcon(k);
-        if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), enter ? 26 : 23, iconColor)) return;
+        float iconDp = Math.min(enter ? 26 : 23, Math.min(k.rect.width(), k.rect.height()) * .85f / dp);
+        if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), iconDp, iconColor)) return;
         if (k.code.equals("BACK")) {
             // 返回键：与其他功能键一致用线性图标（左箭头），不用文字
             float cx = k.rect.centerX(), cy = k.rect.centerY(), a = 8 * dp;
@@ -1189,7 +1226,10 @@ public final class KeyboardView extends View {
             textPaint.setTypeface(PreludeUi.MEDIUM);
             textPaint.setTextSize(Math.min(12 * dp, h * .29f));
             textPaint.setColor(fgDim);
-            drawSymbol(c, k.sub, cx, cy - Math.min(h * .26f, 12 * dp));
+            if (k.alt != null) {
+                fitLabel(k.alt, w - 4 * dp);
+                drawSymbol(c, k.alt, cx, cy - Math.min(h * .26f, 12 * dp));
+            }
             textPaint.setTextSize(Math.min(17 * dp, h * .40f));
             fitLabel(k.label, w - 6 * dp);
             textPaint.setColor(fg);
@@ -1209,7 +1249,8 @@ public final class KeyboardView extends View {
             drawSymbol(c, k.sub, cx, cy + .30f * h);
             if (hint) {
                 textPaint.setTextSize(Math.min(9 * dp, h * .21f));
-                drawSymbol(c, k.alt, cx + Math.min(5 * dp, w * .18f), cy - .34f * h);
+                fitLabel(k.alt, w - 3 * dp);
+                drawSymbol(c, k.alt, cx + (k.alt.length() > 1 ? 0 : Math.min(5 * dp, w * .18f)), cy - .34f * h);
             }
             return;
         }
@@ -1229,18 +1270,22 @@ public final class KeyboardView extends View {
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setTextSize(Math.min(10.5f * dp, h * .26f));
             textPaint.setColor(fgDim);
+            fitLabel(k.alt, w - 3 * dp);
             drawSymbol(c, k.alt, cx, k.rect.top + Math.min(9 * dp, h * .20f));
         }
     }
 
     private void drawKeys(Canvas c) {
-        String ln = layoutName();
-        if (ln.equals("t9")) drawT9Column(c);
-        if (ln.equals("hand")) drawPad(c);
-        for (List<Key> row : rows) for (Key k : row) drawKey(c, k, k == pressed);
-        if (pressed != null && !pressed.func && pressed.label.length() == 1 && !secure) {
-            String show = altShown ? pressed.alt : pressed.code.length() == 1 && Character.isLetter(pressed.code.charAt(0)) ? pressed.code : pressed.label;
-            RectF b = new RectF(pressed.rect.left - 4 * dp, pressed.rect.top - 54 * dp, pressed.rect.right + 4 * dp, pressed.rect.top - 4 * dp);
+        if (!t9Col.isEmpty()) drawT9Column(c);
+        if (!padRect.isEmpty()) drawPad(c);
+        for (Key k : keys.values()) drawKey(c, k, k == pressed);
+        if (pressed != null && !secure && (alternate != null ||
+                !pressed.func && pressed.label.codePointCount(0, pressed.label.length()) == 1)) {
+            boolean altShown = alternate != null;
+            String show = altShown ? alternate : pressed.code.length() == 1 && Character.isLetter(pressed.code.charAt(0)) ? pressed.code : pressed.label;
+            float width = Math.max(39 * dp, Math.min(66 * dp, pressed.rect.width() + 8 * dp));
+            float left = Math.max(0, Math.min(getWidth() - width, pressed.rect.centerX() - width / 2));
+            RectF b = new RectF(left, Math.max(0, pressed.rect.top - 54 * dp), left + width, pressed.rect.top - 4 * dp);
             paint.setColor(0x25000000);
             c.drawRoundRect(new RectF(b.left, b.top + 2 * dp, b.right, b.bottom + 2 * dp), 14 * dp, 14 * dp, paint);
             // 上划或长按时，按键气泡变为实心主题色
@@ -1258,37 +1303,56 @@ public final class KeyboardView extends View {
         }
     }
 
+    // 以整格填满当前高度，避免静止时把末尾标点截断。编辑时始终显示标点。
+    private float railHeight() {
+        int slots = Math.max(1, Math.round(t9Col.height() / (40 * dp)));
+        return t9Col.height() / slots;
+    }
+
+    private float editRailScroll() {
+        int visible = Math.max(1, Math.round(t9Col.height() / (40 * dp)));
+        return Math.max(0, editor.railSlot() + 1 - visible) * railHeight();
+    }
+
+    int editRailSlot(float y) {
+        return KeyboardEdit.clamp((int) ((y - t9Col.top + editRailScroll()) / railHeight()), 0, 9);
+    }
+
     /** 九键左侧：有数字串时列出可选拼音，否则是常用标点 */
     private void drawT9Column(Canvas c) {
         float rad = 17 * dp;
         paint.setColor(theme.keyFunc);
         c.drawRoundRect(t9Col, rad, rad, paint);
-        List<String> items = t9Syl.isEmpty() ? java.util.Arrays.asList(T9_PUNCT) : t9Syl;
-        float ih = 40 * dp;
+        boolean punctuation = editor != null || t9Syl.isEmpty();
+        List<String> items = punctuation ? java.util.Arrays.asList(t9Punct) : t9Syl;
+        float ih = railHeight();
+        t9ContentH = items.size() * ih;
+        t9Scroll = Math.max(0, Math.min(t9Scroll, t9ContentH - t9Col.height()));
+        float scroll = editor == null ? t9Scroll : editRailScroll();
         c.save();
         c.clipRect(t9Col);
         t9Rects.clear();
         textPaint.setTypeface(Typeface.DEFAULT);
-        textPaint.setTextSize((t9Syl.isEmpty() ? 18 : 16) * dp);
+        textPaint.setTextSize((punctuation ? 18 : 16) * dp);
         for (int i = 0; i < items.size(); i++) {
-            float y = t9Col.top + i * ih - t9Scroll;
+            float y = t9Col.top + i * ih - scroll;
             RectF r = new RectF(t9Col.left, y, t9Col.right, y + ih);
             t9Rects.add(r);
             if (r.bottom < t9Col.top || r.top > t9Col.bottom) continue;
-            if (i == pressedT9) {
-                paint.setColor(theme.keyPressed);
+            boolean selected = editor != null && editor.railSlot() == i;
+            if (i == pressedT9 || selected) {
+                paint.setColor(selected ? theme.accent : theme.keyPressed);
                 c.drawRoundRect(new RectF(r.left + 3 * dp, r.top + 2 * dp, r.right - 3 * dp, r.bottom - 2 * dp), rad, rad, paint);
             }
-            textPaint.setColor(theme.text);
+            textPaint.setColor(selected ? theme.onAccent : theme.text);
             String s = items.get(i);
-            if (t9Syl.isEmpty()) drawSymbol(c, s, r.centerX(), r.centerY());
+            if (punctuation) drawSymbol(c, s, r.centerX(), r.centerY());
             else {
                 textPaint.setTextSize(16 * dp);
                 fitLabel(s, r.width() - 6 * dp);
                 c.drawText(s, r.centerX() - textPaint.measureText(s) / 2, centerY(r), textPaint);
             }
         }
-        t9ContentH = items.size() * ih;
         c.restore();
     }
 
@@ -1479,34 +1543,43 @@ public final class KeyboardView extends View {
 
     /** 字母键用触摸模型判定（位置 + 拼音先验），功能键按矩形判定 */
     private Key keyAt(float x, float y) {
+        // 自定义布局按实际边界纠错，禁止用原 QWERTY 坐标学习个人偏移。
+        if (!standard) {
+            int px = KeyboardEdit.clamp(canvasX(x), 0, KeyboardLayout.WIDTH - 1);
+            int py = KeyboardEdit.clamp(canvasY(y), 0, keyboard.height() - 1);
+            String hit = keyboard.at(px, py);
+            if (hit != null && KeyboardSymbols.letter(hit) && !secure)
+                hit = keyboard.correctEdge(hit, px, py, listener.keyPrior());
+            return keys.get(hit);
+        }
         String ln = layoutName();
         if (ln.equals("t9") || ln.equals("hand")) {
-            for (List<Key> row : rows) for (Key k : row) if (k.rect.contains(x, y)) return k;
+            for (Key k : keys.values()) if (k.rect.contains(x, y)) return k;
             return nearest(x, y);
         }
-        for (List<Key> row : rows) for (Key k : row) {
+        for (Key k : keys.values()) {
             if (k.func || k.label.length() != 1 || !Character.isLetter(k.label.charAt(0))) {
                 if (k.rect.contains(x, y)) return k;
             }
         }
-        List<Key> r0 = rows.get(0);
-        float unit = r0.get(1).rect.centerX() - r0.get(0).rect.centerX();
-        float kx = (x - r0.get(0).rect.centerX()) / unit;
-        float ky = (y - r0.get(0).rect.centerY()) / rowH;
+        RectF q = keys.get("q").rect;
+        float unit = keys.get("w").rect.centerX() - q.centerX();
+        float kx = (x - q.centerX()) / unit;
+        float ky = (y - q.centerY()) / rowH;
         if (ky < -0.7f || ky > 2.7f) return nearest(x, y);
         float[] prior = ln.equals("qwerty") ? listener.keyPrior() : null;
         char ch = TouchModel.decodeAdjusted(kx, ky, prior);
         // 只在触摸纠错开启、非密码框/隐私时（prior 不为空）学习个人触点偏移
         if (ch != 0 && prior != null && TouchModel.learn(kx, ky, ch) && ++touchLearned % 40 == 0) saveTouchOffset();
         if (ch == 0) return nearest(x, y);
-        for (List<Key> row : rows) for (Key k : row) if (!k.func && k.label.equalsIgnoreCase(String.valueOf(ch))) return k;
+        for (Key k : keys.values()) if (!k.func && k.label.equalsIgnoreCase(String.valueOf(ch))) return k;
         return nearest(x, y);
     }
 
     private Key nearest(float x, float y) {
         Key best = null;
         float bd = Float.MAX_VALUE;
-        for (List<Key> row : rows) for (Key k : row) {
+        for (Key k : keys.values()) {
             float dx = k.rect.centerX() - x, dy = k.rect.centerY() - y;
             float d = dx * dx + dy * dy;
             if (d < bd) { bd = d; best = k; }
@@ -1565,12 +1638,12 @@ public final class KeyboardView extends View {
     private int activePointer = -1;
 
     private void pressKey(float x, float y) {
-        downX = lastX = x; downY = lastY = y; dragging = false; altShown = false;
+        downX = lastX = x; downY = lastY = y; dragging = false; alternate = null;
         pressed = keyAt(x, y);
         if (pressed != null) {
             feedback(pressed.code);
             if (pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
-            else if (pressed.alt != null) handler.postDelayed(longPress, 350);
+            else if (pressed.hold != null) handler.postDelayed(longPress, 350);
         }
     }
 
@@ -1580,10 +1653,10 @@ public final class KeyboardView extends View {
         Key k = pressed;
         pressed = null;
         if (k != null) {
-            if (altShown && k.alt != null) listener.onKey(k.alt);
+            if (alternate != null) listener.onKey(k.code.equals("SHIFT") ? alternate : KeyboardSymbols.literal(alternate));
             else if (!k.code.equals("DEL")) listener.onKey(k.code);
         }
-        altShown = false;
+        alternate = null;
     }
 
     @Override protected void onDetachedFromWindow() {
@@ -1592,7 +1665,7 @@ public final class KeyboardView extends View {
         showToolsNow();
         activePointer = -1;
         pressed = null;
-        altShown = false;
+        alternate = null;
         super.onDetachedFromWindow();
     }
 
@@ -1606,6 +1679,7 @@ public final class KeyboardView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (editor != null) return editor.touch(e);
         int am = e.getActionMasked();
         if (am == MotionEvent.ACTION_POINTER_DOWN) {
             int pi = e.getActionIndex();
@@ -1632,7 +1706,7 @@ public final class KeyboardView extends View {
         int idx = activePointer < 0 ? -1 : e.findPointerIndex(activePointer);
         if (am == MotionEvent.ACTION_UP && (idx < 0 || e.getPointerId(e.getActionIndex()) != activePointer)) {
             // 抬起的是已结算过的手指
-            pressed = null; altShown = false; touchArea = 0; activePointer = -1;
+            pressed = null; alternate = null; touchArea = 0; activePointer = -1;
             invalidate();
             return true;
         }
@@ -1640,7 +1714,7 @@ public final class KeyboardView extends View {
         float x = e.getX(idx), y = e.getY(idx);
         switch (am) {
             case MotionEvent.ACTION_DOWN:
-                downX = lastX = x; downY = lastY = y; dragging = false; altShown = false;
+                downX = lastX = x; downY = lastY = y; dragging = false; alternate = null;
                 touchArea = y < barH ? 1 : (panel == PANEL_KEYS ? 2 : 3);
                 if (touchArea == 2 && layoutName().equals("t9") && t9Col.contains(x, y)) touchArea = 4;
                 if (touchArea == 2 && layoutName().equals("hand") && padRect.contains(x, y)) touchArea = 5;
@@ -1698,10 +1772,11 @@ public final class KeyboardView extends View {
                     pressedSym = -1;
                     float view = gridPanel() ? pad + rowH * (keyRows() - 1) - 40 * dp : getHeight() - barH - 40 * dp;
                     panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - view)));
-                } else if (touchArea == 2 && pressed != null && pressed.alt != null && downY - y > 24 * dp) {
+                } else if (touchArea == 2 && pressed != null && pressed.up != null && downY - y > 24 * dp) {
                     // 上划：显示并输入符号
-                    if (!altShown) { altShown = true; handler.removeCallbacks(longPress); }
-                } else if (touchArea == 2 && pressed != null && !pressed.code.equals("DEL") && !altShown && pressed.alt == null) {
+                    alternate = pressed.up;
+                    handler.removeCallbacks(longPress);
+                } else if (touchArea == 2 && pressed != null && !pressed.code.equals("DEL") && alternate == null && pressed.alt == null) {
                     Key k = keyAt(x, y);
                     if (k != pressed) pressed = k;
                 }
@@ -1724,7 +1799,7 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 4) {
                     if (!dragging && pressedT9 >= 0 && pressedT9 < t9Rects.size()) {
                         feedback(null);
-                        if (t9Syl.isEmpty()) listener.onKey(T9_PUNCT[pressedT9]);
+                        if (t9Syl.isEmpty()) listener.onKey(KeyboardSymbols.literal(t9Punct[pressedT9]));
                         else listener.onKey("PY:" + t9Syl.get(pressedT9));
                     }
                     pressedT9 = -1;
@@ -1807,7 +1882,7 @@ public final class KeyboardView extends View {
                 pressed = null;
                 pressedTool = -1;
                 pressedSym = -1;
-                altShown = false;
+                alternate = null;
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
@@ -1818,7 +1893,7 @@ public final class KeyboardView extends View {
                 pressed = null;
                 pressedTool = -1;
                 pressedSym = -1;
-                altShown = false;
+                alternate = null;
                 invalidate();
                 return true;
         }

@@ -1,93 +1,666 @@
 package com.shurufa.ime;
 
 import android.app.Activity;
+import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
-/** 停靠键盘实尺试打。滑动、换肤只改本页草稿，点保存后才写设置。 */
-public final class KeyboardSizeActivity extends Activity {
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+/** 外观页的键盘编辑器。输入法只读取已经验证并保存的布局。 */
+public final class KeyboardSizeActivity extends Activity implements KeyboardTrial.Host, KeyboardCanvas.Host {
+    private static final int SIZE = 0, LAYOUT = 1, SYMBOL = 2, STYLE = 3;
+    private static final String[] TABS = {"尺寸", "布局", "符号", "样式"};
+    private static final String[] POSITIONS = {"靠左", "居中", "靠右"};
+    private static final String[] ITEMS = {"按键行高", "键盘宽度", "底部留白"};
+    private static final int ROW = 0, WIDTH = 1, BOTTOM = 2;
     private PreludeUi ui;
     private SharedPreferences prefs;
+    private KeyboardDrafts drafts;
+    private KeyboardDrafts.Draft current;
     private KeyboardSize size;
     private Skin.Profile profile;
     private KeyboardTrial trial;
-    private LinearLayout controls, alignment, quick;
-    private TextView restore;
-    private int tab, minimumWidth, currentItem;
-    private boolean compact, dense;
-    private static final int ROW = 0, WIDTH = 1, BOTTOM = 2;
-    private static final String[] ITEMS = {"按键行高", "键盘宽度", "底部留白", "对齐方式", "按键样式", "主题配色", "恢复默认尺寸", "还原当前方案"};
-    private static final String[] POSITIONS = {"靠左", "居中", "靠右"};
+    private KeyboardCanvas canvas;
+    private HandOverlay paper;
+    private LinearLayout header, tabs, controls, alignment, editBar, field;
+    private ScrollView scroll;
+    private TextView restore, output;
+    private int tab, minimumWidth, widthDp, heightDp;
+    private boolean compact, dense, testing, modules, inline;
+    private View spacer;
+    private Dialog inspector;
+
+    private KeyboardLayout page() { return current.page; }
+    private boolean editTab() { return tab == LAYOUT || tab == SYMBOL; }
+    private boolean editing() { return editTab() && !testing; }
 
     @Override protected void onCreate(Bundle saved) {
         ui = new PreludeUi(this);
         setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        size = KeyboardSize.read(prefs);
+        drafts = new KeyboardDrafts(prefs);
+        String mode = prefs.getString("mode", "qwerty");
         String id = Skin.activeId(this);
         if (saved != null) {
-            size = new KeyboardSize(saved.getInt("row"), saved.getInt("width"), saved.getInt("bottom"), saved.getInt("align"));
-            id = saved.getString("profile", id);
+            mode = saved.getString("mode", mode);
             tab = saved.getInt("tab");
-            currentItem = saved.getInt("item", tab == 0 ? ROW : 4);
+            testing = saved.getBoolean("testing");
+            modules = saved.getBoolean("modules");
+            id = saved.getString("profile", id);
+            for (String key : KeyboardLayout.MODES) {
+                KeyboardDrafts.Draft d = drafts.get(key);
+                KeyboardLayout page = KeyboardLayout.decode(key, saved.getString(key), true);
+                if (page != null) d.page = page;
+                d.selection = saved.getString(key + ".key");
+                String[] undo = saved.getStringArray(key + ".undo"), redo = saved.getStringArray(key + ".redo");
+                if (undo != null) Collections.addAll(d.undo, undo);
+                if (redo != null) Collections.addAll(d.redo, redo);
+            }
         }
+        current = drafts.get(mode);
         profile = Skin.get(this, id);
         if (profile == null) profile = Skin.get(this, Skin.DEFAULT);
-        int w = getResources().getConfiguration().screenWidthDp;
-        int h = getResources().getConfiguration().screenHeightDp;
-        minimumWidth = KeyboardSize.minWidth(w);
-        compact = h < 635;
-        dense = h < 708;
+        widthDp = getResources().getConfiguration().screenWidthDp;
+        heightDp = getResources().getConfiguration().screenHeightDp;
+        minimumWidth = KeyboardSize.minWidth(widthDp);
+        compact = heightDp < 520;
+        dense = heightDp < 760;
+        inline = compact && widthDp >= 600;
         getWindow().setStatusBarColor(ui.bg);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
         LinearLayout page = column();
         page.setBackgroundColor(ui.bg);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        TextView output = ui.label("", 17, ui.text, false);
+        output = ui.label("", 17, ui.text, false);
         output.setHint(compact ? "试打" : "在下方键盘试打");
-        trial = new KeyboardTrial(ui, output, size, profile);
+        trial = new KeyboardTrial(ui, output, this, profile);
+        canvas = new KeyboardCanvas(trial.keys, ui, this);
         useProfile(profile, false);
-        // 横屏把调节项和试打文字移到键盘上方，保留键盘实尺与所有滑动手势。
-        if (compact) {
-            boolean wide = w >= 540;
-            quick = line();
-            page.addView(toolbar(output, wide), new LinearLayout.LayoutParams(-1, -2));
-            if (!wide) {
-                quick.setPadding(ui.px(12), 0, ui.px(12), ui.px(4));
-                page.addView(quick, new LinearLayout.LayoutParams(-1, -2));
-            }
-            drawQuick();
-            page.addView(new View(this), new LinearLayout.LayoutParams(-1, 0, 1));
-            page.addView(trial.dock, new LinearLayout.LayoutParams(-1, -2));
-            setContentView(page);
-            return;
+        header = line();
+        header.setPadding(ui.px(3), ui.px(compact ? 1 : 5), ui.px(12), ui.px(compact ? 1 : 5));
+        page.addView(header, contentWidth(widthDp));
+        field = field(output);
+        if (!inline) {
+            tabs = choices(TABS, tab, new PreludeUi.OnPick() {
+                public void pick(int index) { changeTab(index); }
+            });
+            LinearLayout tabBar = line();
+            tabBar.setPadding(ui.px(16), 0, ui.px(16), ui.px(4));
+            tabBar.addView(tabs, new LinearLayout.LayoutParams(0, -2, 1));
+            if (compact) tabBar.addView(adjustButton());
+            page.addView(tabBar, contentWidth(widthDp));
         }
-        page.addView(toolbar(output, false), contentWidth(w));
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setVerticalFadingEdgeEnabled(true);
-        scroll.setFadingEdgeLength(ui.px(12));
-        LinearLayout body = column();
-        body.setGravity(Gravity.CENTER_HORIZONTAL);
+        scroll.setFadingEdgeLength(ui.px(10));
         controls = column();
-        controls.setPadding(ui.px(16), dense ? 0 : ui.px(5), ui.px(16), dense ? 0 : ui.px(10));
-        body.addView(controls, contentWidth(w));
-        scroll.addView(body);
-        page.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        page.addView(field(output), contentWidth(w));
-        page.addView(trial.dock, new LinearLayout.LayoutParams(-1, -2));
-        drawControls();
+        controls.setPadding(ui.px(16), ui.px(dense ? 4 : 8), ui.px(16), ui.px(8));
+        scroll.addView(controls);
+        page.addView(scroll, new LinearLayout.LayoutParams(widthDp > 640 ? ui.px(640) : -1, 0, 1));
+        paper = new HandOverlay(this, trial.keys);
+        paper.setHint("在此区域试写");
+        paper.setBackground(ui.round(ui.card, 22));
+        trial.keys.setInkListener(new Runnable() { public void run() { paper.invalidate(); } });
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(widthDp > 640 ? ui.px(608) : -1, 0, .65f);
+        p.setMargins(ui.px(16), ui.px(4), ui.px(16), ui.px(4));
+        page.addView(paper, p);
+        spacer = new View(this);
+        page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (!inline) page.addView(field, contentWidth(widthDp));
+        FrameLayout keyboard = new FrameLayout(this);
+        keyboard.addView(trial.dock, new FrameLayout.LayoutParams(-1, -2));
+        editBar = line();
+        editBar.setPadding(ui.px(10), 0, ui.px(6), 0);
+        keyboard.addView(editBar, new FrameLayout.LayoutParams(-1, ui.px(KeyboardSize.BAR)));
+        page.addView(keyboard, new LinearLayout.LayoutParams(-1, -2));
         setContentView(page);
+        render();
+    }
+
+    private void changeTab(int index) {
+        tab = index;
+        testing = false;
+        render();
+    }
+
+    public void chooseKeyboard() {
+        ui.choice("编辑键盘", KeyboardLayout.NAMES, KeyboardLayout.index(page().mode), new PreludeUi.OnPick() {
+            public void pick(int index) { switchKeyboard(KeyboardLayout.MODES[index]); }
+        }).show();
+    }
+
+    public void switchKeyboard(String mode) {
+        current = drafts.get(mode);
+        render();
+    }
+
+    public void hint(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
+
+    private void save() {
+        KeyboardDrafts.Draft invalid = drafts.invalid();
+        if (invalid != null) {
+            current = invalid;
+            changeTab(LAYOUT);
+            ui.dialog(page().name() + "还不能保存", page().problem() + "。请先补回必需按键。", null,
+                    new PreludeUi.Btn("继续编辑", 0, null),
+                    new PreludeUi.Btn("补回按键", 1, new Runnable() {
+                        public void run() { addKeys(page().missing()); }
+                    })).show();
+            return;
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : KeyboardLayout.MODES) {
+            KeyboardDrafts.Draft draft = drafts.get(key);
+            if (draft.dirty()) editor.putString(KeyboardLayout.key(key), draft.page.encode());
+        }
+        editor.apply();
+        if (!profile.id.equals(Skin.activeId(this))) Skin.activate(this, profile.id);
+        setResult(RESULT_OK);
+        finish();
+    }
+
+    @Override public void onBackPressed() {
+        if (testing) { testing = false; render(); return; }
+        if (!drafts.dirty() && profile.id.equals(Skin.activeId(this))) { finish(); return; }
+        ui.dialog("放弃未保存的修改？", "离开后，各键盘的草稿都会丢失。", null,
+                new PreludeUi.Btn("继续编辑", 0, null),
+                new PreludeUi.Btn("放弃修改", 2, new Runnable() { public void run() { finish(); } })).show();
+    }
+
+    private TextView button(String label, int style, View.OnClickListener click) {
+        TextView b = ui.pillButton(label, style, click);
+        b.setPadding(ui.px(style == 1 ? 15 : 9), 0, ui.px(style == 1 ? 15 : 9), 0);
+        b.setSingleLine(true);
+        b.setMinHeight(ui.px(40));
+        b.setMinWidth(ui.px(46));
+        b.setTextSize(14);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        return b;
+    }
+
+    private void drop(TextView v, int color) {
+        v.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_layout_down, color, 17), null);
+        v.setCompoundDrawablePadding(ui.px(3));
+    }
+
+    private View adjustButton() {
+        return action(R.drawable.ic_tune, "调节当前键盘", new View.OnClickListener() {
+            public void onClick(View v) { showInspector(); }
+        });
+    }
+
+    private void drawHeader() {
+        header.removeAllViews();
+        header.addView(action(R.drawable.ic_back, "返回", new View.OnClickListener() {
+            public void onClick(View v) { onBackPressed(); }
+        }));
+        TextView name = ui.label(page().name(), compact ? 16 : 20, ui.text, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setGravity(Gravity.CENTER_VERTICAL);
+        name.setMinHeight(ui.px(46));
+        name.setBackground(ui.ripple(null));
+        name.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { chooseKeyboard(); }
+        });
+        drop(name, ui.dim);
+        name.setMaxWidth(ui.px(inline ? 128 : 182));
+        FrameLayout title = new FrameLayout(this);
+        title.addView(name, new FrameLayout.LayoutParams(-2, -2));
+        header.addView(title, inline ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(0, -2, 1));
+        if (inline) {
+            TextView mode = button(TABS[tab], 2, new View.OnClickListener() {
+                public void onClick(View v) {
+                    ui.choice("键盘自定义", TABS, tab, new PreludeUi.OnPick() {
+                        public void pick(int index) { changeTab(index); }
+                    }).show();
+                }
+            });
+            drop(mode, ui.accent);
+            header.addView(mode);
+            header.addView(adjustButton());
+            header.addView(editing() ? new View(this) : field, new LinearLayout.LayoutParams(0, editing() ? 0 : -2, 1));
+        }
+        if (editTab()) {
+            TextView test = button(testing ? "编辑" : "试打", 0, new View.OnClickListener() {
+                public void onClick(View v) { testing = !testing; render(); }
+            });
+            test.setTextColor(ui.accent);
+            header.addView(test);
+        }
+        header.addView(button("保存", 1, new View.OnClickListener() {
+            public void onClick(View v) { save(); }
+        }));
+    }
+
+    private void render() {
+        if (inspector != null && inspector.isShowing()) inspector.dismiss();
+        size = page().size;
+        ensureSelection();
+        trial.show(page());
+        trial.keys.setEditor(editing() ? canvas : null);
+        drawHeader();
+        boolean writing = !editing() && page().mode.equals("fullhand");
+        field.setVisibility(editing() ? View.GONE : View.VISIBLE);
+        paper.setVisibility(writing ? View.VISIBLE : View.GONE);
+        spacer.setVisibility(compact && !writing ? View.VISIBLE : View.GONE);
+        editBar.setVisibility(editing() ? View.VISIBLE : View.GONE);
+        scroll.setVisibility(compact ? View.GONE : View.VISIBLE);
+        int reserve = compact ? 52 + (inline ? 0 : editing() ? 52 : 100) : (editing() ? 190 : 242);
+        trial.dock.setPreviewLimit(ui.px(Math.max(150, heightDp - reserve)));
+        if (!inline) choose(tabs, tab);
+        updateEditor();
+        scroll.scrollTo(0, 0);
+    }
+
+    private void showInspector() {
+        if (!compact) return;
+        // 矮窗口用底部面板调节，键盘仍能在主画面上拖动和试打。
+        controls = column();
+        drawControls();
+        inspector = ui.dialog(TABS[tab] + " · " + page().name(), null, controls,
+                new PreludeUi.Btn("完成", 2, null));
+        inspector.show();
+    }
+
+    private void updateEditor() {
+        if (editing()) {
+            canvas.bind(page(), current.selection, modules, tab == SYMBOL);
+            drawEditBar();
+        }
+        if (!compact || inspector != null && inspector.isShowing()) drawControls();
+        trial.keys.invalidate();
+    }
+
+    private void ensureSelection() {
+        String id = current.selection;
+        if (tab == SYMBOL) {
+            if (id != null && ((page().cells.containsKey(id) && page().symbols.supports(id, KeyboardSymbols.UP)) ||
+                    KeyboardSymbols.rail(id) && page().cells.containsKey(KeyboardLayout.RAIL))) return;
+            current.selection = null;
+            for (String key : page().cells.keySet()) if (page().symbols.supports(key, KeyboardSymbols.UP)) {
+                current.selection = key;
+                return;
+            }
+            if (page().cells.containsKey(KeyboardLayout.RAIL)) current.selection = "R0";
+        } else if (tab == LAYOUT) {
+            if (id != null && KeyboardSymbols.rail(id)) current.selection = KeyboardLayout.RAIL;
+            if (!page().cells.containsKey(current.selection)) {
+                current.selection = page().cells.isEmpty() ? null : page().cells.keySet().iterator().next();
+            }
+        }
+    }
+
+    public void selectCell(String id) {
+        if (tab == SYMBOL && !page().symbols.supports(id, KeyboardSymbols.HOLD)
+                && !page().symbols.supports(id, KeyboardSymbols.TAP)) {
+            hint(page().label(id) + "是功能键，请选择字母、数字或标点键");
+            return;
+        }
+        current.selection = id;
+        updateEditor();
+        if (compact && tab == SYMBOL) showInspector();
+    }
+
+    public void commitEdit(KeyboardLayout next) {
+        if (next == null) { hint("空间不足，先缩小或移除其他按键"); return; }
+        current.edit(next);
+        refreshDraft();
+    }
+
+    private void refreshDraft() {
+        ensureSelection();
+        trial.show(page());
+        updateEditor();
+    }
+
+    private List<String> selection() { return KeyboardEdit.select(page(), current.selection, modules); }
+
+    private String selectionName() {
+        String id = current.selection;
+        if (id == null) return "选择按键";
+        if (tab == LAYOUT && modules) return KeyboardEdit.module(page(), id);
+        if (KeyboardSymbols.rail(id)) return page().label(id) + "  " + page().symbols.get(id, KeyboardSymbols.TAP);
+        return page().label(id);
+    }
+
+    private void drawEditBar() {
+        editBar.removeAllViews();
+        editBar.setBackgroundColor(ui.keyboard);
+        TextView selected = button(selectionName(), 2, new View.OnClickListener() {
+            public void onClick(View v) { chooseCell(); }
+        });
+        drop(selected, ui.accent);
+        selected.setMaxWidth(ui.px(170));
+        FrameLayout slot = new FrameLayout(this);
+        slot.addView(selected, new FrameLayout.LayoutParams(-2, -2));
+        editBar.addView(slot, new LinearLayout.LayoutParams(0, -2, 1));
+        for (int i = 0; i < 2; i++) {
+            final boolean redo = i == 1;
+            ImageView undo = action(redo ? R.drawable.ic_layout_redo : R.drawable.ic_layout_undo,
+                    redo ? "重做" : "撤销", new View.OnClickListener() {
+                public void onClick(View v) { current.step(redo); refreshDraft(); }
+            });
+            undo.setEnabled(!(redo ? current.redo : current.undo).isEmpty());
+            if (!undo.isEnabled()) undo.setAlpha(.35f);
+            editBar.addView(undo);
+        }
+        if (tab == LAYOUT) {
+            editBar.addView(action(R.drawable.ic_layout_add, "添加按键或模块", new View.OnClickListener() {
+                public void onClick(View v) { addMenu(); }
+            }));
+            ImageView remove = action(R.drawable.ic_delete, "移除选中项", new View.OnClickListener() {
+                public void onClick(View v) { commitEdit(KeyboardEdit.remove(page(), selection())); }
+            });
+            remove.setEnabled(current.selection != null);
+            if (!remove.isEnabled()) remove.setAlpha(.35f);
+            editBar.addView(remove);
+        } else {
+            TextView reset = button("还原此键", 0, new View.OnClickListener() {
+                public void onClick(View v) {
+                    KeyboardLayout next = new KeyboardLayout(page());
+                    next.symbols.reset(current.selection);
+                    commitEdit(next);
+                }
+            });
+            reset.setEnabled(current.selection != null);
+            editBar.addView(reset);
+        }
+    }
+
+    private void chooseCell() {
+        final ArrayList<String> ids = new ArrayList<>();
+        ArrayList<String> names = new ArrayList<>();
+        for (String key : page().cells.keySet()) {
+            if (tab == SYMBOL && key.equals(KeyboardLayout.RAIL)) {
+                for (int i = 0; i < 10; i++) {
+                    ids.add("R" + i);
+                    names.add("拼音栏  " + (i + 1) + "    " + page().symbols.get("R" + i, KeyboardSymbols.TAP));
+                }
+            } else if (tab == LAYOUT && modules) {
+                String name = KeyboardEdit.module(page(), key);
+                if (!names.contains(name)) { ids.add(key); names.add(name); }
+            } else if (tab == LAYOUT || page().symbols.supports(key, KeyboardSymbols.HOLD)) {
+                ids.add(key);
+                names.add(page().label(key));
+            }
+        }
+        if (ids.isEmpty()) { addMenu(); return; }
+        ui.choice(tab == LAYOUT && modules ? "选择模块" : "选择按键", names.toArray(new String[0]),
+                tab == LAYOUT && modules ? names.indexOf(selectionName()) : ids.indexOf(current.selection),
+                new PreludeUi.OnPick() { public void pick(int i) { selectCell(ids.get(i)); } }).show();
+    }
+
+    private void addKeys(List<String> keys) {
+        if (keys.isEmpty()) return;
+        KeyboardLayout next = KeyboardEdit.add(page(), keys);
+        if (next != null) current.selection = keys.get(0);
+        commitEdit(next);
+    }
+
+    private void addMenu() {
+        final ArrayList<String> names = new ArrayList<>();
+        final ArrayList<Runnable> actions = new ArrayList<>();
+        final List<String> required = page().missing();
+        if (!required.isEmpty()) {
+            names.add("补回全部必需键  ·  " + required.size());
+            actions.add(new Runnable() { public void run() { addKeys(required); } });
+        }
+        final ArrayList<String> ids = new ArrayList<>(new KeyboardLayout(page().mode).cells.keySet());
+        ids.addAll(Arrays.asList("COMMA", "DOT", "CLEAR"));
+        for (int i = 1; i <= 10; i++) ids.add("D" + (i % 10));
+        for (int i = 1; i <= 8; i++) ids.add("K" + i);
+        final ArrayList<String> missing = new ArrayList<>(), labels = new ArrayList<>();
+        boolean digit = false, extra = false;
+        for (String id : ids) if (page().allowed(id) && !page().cells.containsKey(id) && !missing.contains(id)) {
+            missing.add(id);
+            labels.add(page().label(id) + (KeyboardLayout.optional(id) ? "" : "  ·  必需"));
+            digit |= KeyboardSymbols.digit(id);
+            extra |= KeyboardSymbols.shortcut(id);
+        }
+        if (digit) {
+            names.add("数字行  ·  1 – 0");
+            actions.add(new Runnable() { public void run() { addStrip(true); } });
+        }
+        if (extra) {
+            names.add("快捷符号行  ·  8 个键位");
+            actions.add(new Runnable() { public void run() { addStrip(false); } });
+        }
+        if (!missing.isEmpty()) {
+            names.add("选择单个按键");
+            actions.add(new Runnable() {
+                public void run() {
+                    ui.choice("添加按键", labels.toArray(new String[0]), -1, new PreludeUi.OnPick() {
+                        public void pick(int i) { modules = false; addKeys(Collections.singletonList(missing.get(i))); }
+                    }).show();
+                }
+            });
+        }
+        if (names.isEmpty()) { hint("所有可用按键都已添加"); return; }
+        ui.choice("添加按键或模块", names.toArray(new String[0]), -1, new PreludeUi.OnPick() {
+            public void pick(int index) { actions.get(index).run(); }
+        }).show();
+    }
+
+    private void addStrip(boolean digits) {
+        KeyboardLayout next = KeyboardEdit.addStrip(page(), digits);
+        if (next != null) {
+            current.selection = digits ? "D1" : "K1";
+            modules = true;
+        }
+        commitEdit(next);
+    }
+
+    private void drawControls() {
+        controls.removeAllViews();
+        restore = null;
+        alignment = null;
+        LinearLayout card = column();
+        card.setBackground(ui.round(ui.card, 24));
+        card.setPadding(ui.px(16), ui.px(dense ? 4 : 8), ui.px(16), ui.px(dense ? 6 : 12));
+        controls.addView(card, new LinearLayout.LayoutParams(-1, -2));
+        if (tab == SIZE) {
+            for (int item = ROW; item <= BOTTOM; item++) card.addView(slider(item));
+            LinearLayout position = line();
+            position.setMinimumHeight(ui.px(dense ? 44 : 52));
+            position.addView(ui.label("对齐方式", 15, ui.text, true));
+            alignment = alignmentChoices();
+            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, -2, 1);
+            gap.leftMargin = ui.px(10);
+            position.addView(alignment, gap);
+            card.addView(position);
+            resetRow("仅调整" + page().name(), "恢复默认", new View.OnClickListener() {
+                public void onClick(View v) { page().size = size = KeyboardSize.DEFAULT; refreshSize(); drawControls(); }
+            });
+            refreshSize();
+        } else if (tab == STYLE) {
+            resetRow("所有键盘共用样式", "还原方案", new View.OnClickListener() {
+                public void onClick(View v) {
+                    useProfile(Skin.get(KeyboardSizeActivity.this, Skin.activeId(KeyboardSizeActivity.this)), true);
+                    drawControls();
+                }
+            });
+            drawStyles(card);
+        } else if (tab == LAYOUT) drawLayout(card);
+        else drawSymbols(card);
+    }
+
+    private void resetRow(String hint, String label, View.OnClickListener click) {
+        LinearLayout row = line();
+        row.setPadding(ui.px(6), ui.px(4), 0, 0);
+        row.addView(ui.label(hint, 13, ui.dim, false), new LinearLayout.LayoutParams(0, -2, 1));
+        restore = button(label, 0, click);
+        row.addView(restore);
+        controls.addView(row);
+    }
+
+    private void tip(String text) {
+        TextView desc = ui.label(text, 13, ui.dim, false);
+        desc.setPadding(ui.px(7), ui.px(11), ui.px(7), ui.px(4));
+        desc.setLineSpacing(0, 1.18f);
+        controls.addView(desc);
+    }
+
+    private void drawLayout(LinearLayout card) {
+        LinearLayout top = line();
+        top.setPadding(0, ui.px(4), 0, ui.px(5));
+        top.addView(choices(new String[]{"按键", "模块"}, modules ? 1 : 0, new PreludeUi.OnPick() {
+            public void pick(int index) { modules = index == 1; updateEditor(); }
+        }), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView reset = button("重置布局", 0, new View.OnClickListener() {
+            public void onClick(View v) {
+                KeyboardLayout next = new KeyboardLayout(page());
+                next.resetCells();
+                commitEdit(next);
+            }
+        });
+        reset.setTextColor(ui.accent);
+        top.addView(reset);
+        card.addView(top);
+        List<String> keys = selection();
+        KeyboardLayout.Box box = KeyboardEdit.bounds(page(), keys);
+        if (box != null) {
+            card.addView(cellSlider(keys, box, true));
+            card.addView(cellSlider(keys, box, false));
+        }
+        String warning = page().problem();
+        if (warning != null) {
+            LinearLayout row = line();
+            row.setPadding(ui.px(5), ui.px(6), 0, 0);
+            row.addView(ui.label(warning, 14, ui.danger, true), new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(button("补回", 2, new View.OnClickListener() {
+                public void onClick(View v) { addKeys(page().missing()); }
+            }));
+            controls.addView(row);
+        } else if (testing) tip("正在试打" + page().name() + "，点右上角的“编辑”继续调整。");
+        else tip("拖到空位移动，拖到其他" + (modules ? "模块" : "键") + "上交换。拖圆点缩放。");
+    }
+
+    private LinearLayout cellSlider(final List<String> keys, final KeyboardLayout.Box box, final boolean horizontal) {
+        final KeyboardLayout original = page();
+        int initial = horizontal ? box.w : box.h;
+        int min = 1;
+        for (String key : keys) {
+            KeyboardLayout.Box b = original.cells.get(key);
+            int child = horizontal ? b.w : b.h;
+            int minChild = horizontal ? KeyboardLayout.minW(key) : KeyboardLayout.minH(key);
+            min = Math.max(min, (minChild * initial + child - 1) / child);
+        }
+        int screen = horizontal ? KeyboardLayout.WIDTH : original.height();
+        int limit = Math.min(screen, initial + (horizontal ? 300 : 135));
+        KeyboardLayout.Box largest = KeyboardEdit.bounds(KeyboardEdit.resizeToFit(original, keys,
+                horizontal ? limit : box.w, horizontal ? box.h : limit), keys);
+        int upper = horizontal ? largest.w : largest.h;
+        final int lower = Math.min(initial, min);
+        final float scale = horizontal ? (widthDp * Math.max(minimumWidth, size.width) / 100f -
+                KeyboardSize.PAD * 2) / KeyboardLayout.WIDTH : size.row / (float) KeyboardLayout.ROW;
+        final LinearLayout row = line();
+        final String name = horizontal ? "宽度" : "高度";
+        row.addView(ui.label(name, 15, ui.text, true));
+        final TextView value = ui.label(Math.round(initial * scale) + " dp", 14, ui.accent, true);
+        value.setGravity(Gravity.END);
+        value.setMinWidth((int) Math.ceil(value.getPaint().measureText("100 dp")));
+        SeekBar bar = seek(name, upper - lower, initial - lower);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            KeyboardLayout pending;
+            boolean touching;
+            public void onStartTrackingTouch(SeekBar bar) { touching = true; }
+            public void onProgressChanged(SeekBar bar, int progress, boolean user) {
+                if (!user) return;
+                int n = lower + progress;
+                pending = KeyboardEdit.resize(original, keys, horizontal ? n : box.w, horizontal ? box.h : n);
+                if (pending == null) return;
+                value.setText(Math.round(n * scale) + " dp");
+                trial.show(pending);
+                if (editing()) canvas.bind(pending, current.selection, modules, false);
+                if (!touching) commitEdit(pending);
+            }
+            public void onStopTrackingTouch(SeekBar bar) {
+                touching = false;
+                if (pending != null) commitEdit(pending); else refreshDraft();
+            }
+        });
+        row.addView(bar, new LinearLayout.LayoutParams(0, ui.px(48), 1));
+        row.addView(value);
+        return row;
+    }
+
+    private SeekBar seek(String name, int max, int position) {
+        SeekBar slider = new SeekBar(this);
+        slider.setMax(max);
+        slider.setProgress(position);
+        slider.setEnabled(max > 0);
+        slider.setProgressTintList(ColorStateList.valueOf(ui.accent));
+        slider.setProgressBackgroundTintList(ColorStateList.valueOf(PreludeUi.blend(ui.card, ui.accent, .70f)));
+        slider.setThumbTintList(ColorStateList.valueOf(ui.accent));
+        slider.setContentDescription(name);
+        return slider;
+    }
+
+    private void drawSymbols(LinearLayout card) {
+        LinearLayout row = line();
+        row.setMinimumHeight(ui.px(52));
+        row.addView(ui.label("符号预设", 15, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+        KeyboardSymbols map = page().symbols;
+        TextView preset = button(KeyboardSymbols.NAMES[map.preset()] + (map.customized() ? " · 已改" : ""), 2,
+                new View.OnClickListener() {
+                    public void onClick(View v) { KeyboardSymbolPicker.presets(ui, page(), KeyboardSizeActivity.this); }
+                });
+        drop(preset, ui.accent);
+        row.addView(preset);
+        card.addView(row);
+        final String id = current.selection;
+        if (id == null) { tip("先在布局中添加字母、数字或快捷符号键。"); return; }
+        TextView title = ui.label(selectionName() + "  ·  符号映射", 14, ui.dim, true);
+        title.setPadding(0, ui.px(12), 0, ui.px(8));
+        card.addView(title);
+        LinearLayout slots = line();
+        for (int g = 0; g <= KeyboardSymbols.UP; g++) {
+            if (!map.supports(id, g)) continue;
+            final int gesture = g;
+            String symbol = map.get(id, gesture);
+            LinearLayout cell = column();
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(0, ui.px(9), 0, ui.px(9));
+            cell.setBackground(ui.ripple(ui.round(ui.dark ? ui.field : ui.surface, 16)));
+            TextView gestureName = ui.label(KeyboardSymbols.GESTURES[gesture], 13, ui.dim, false);
+            gestureName.setGravity(Gravity.CENTER);
+            cell.addView(gestureName);
+            TextView label = ui.label(symbol.isEmpty() ? "关闭" : symbol, symbol.isEmpty() ? 14 : 23, ui.accent, true);
+            label.setMinHeight(ui.px(34));
+            label.setGravity(Gravity.CENTER);
+            cell.addView(label);
+            cell.setContentDescription(selectionName() + "的" + KeyboardSymbols.GESTURES[gesture] +
+                    "符号，" + (symbol.isEmpty() ? "已关闭" : symbol));
+            cell.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    new KeyboardSymbolPicker(ui, page(), id, gesture, KeyboardSizeActivity.this).show();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
+            if (slots.getChildCount() > 0) lp.leftMargin = ui.px(8);
+            slots.addView(cell, lp);
+        }
+        card.addView(slots);
+        tip(testing ? "长按或上滑下方按键，即可试用新的映射。" :
+                "点按键选择，再点符号修改。↑ 表示上滑。");
     }
 
     private LinearLayout.LayoutParams contentWidth(int w) {
@@ -117,30 +690,6 @@ public final class KeyboardSizeActivity extends Activity {
         return v;
     }
 
-    private LinearLayout toolbar(TextView output, boolean wide) {
-        LinearLayout bar = line();
-        bar.setPadding(ui.px(4), ui.px(5), ui.px(16), ui.px(5));
-        bar.addView(action(R.drawable.ic_back, "返回，不保存", new View.OnClickListener() {
-            public void onClick(View v) { finish(); }
-        }));
-        if (wide) bar.addView(quick, new LinearLayout.LayoutParams(0, -2, 1.8f));
-        bar.addView(compact ? field(output) : ui.label("键盘尺寸", 21, ui.text, true),
-                new LinearLayout.LayoutParams(0, -2, 1));
-        TextView save = ui.pillButton("保存", 1, new View.OnClickListener() {
-            public void onClick(View v) {
-                size.save(prefs);
-                if (!profile.id.equals(Skin.activeId(KeyboardSizeActivity.this)))
-                    Skin.activate(KeyboardSizeActivity.this, profile.id);
-                setResult(RESULT_OK);
-                finish();
-            }
-        });
-        int pad = ui.px(compact ? 10 : 20);
-        save.setPadding(pad, ui.px(8), pad, ui.px(8));
-        save.setMinHeight(ui.px(40));
-        bar.addView(save);
-        return bar;
-    }
 
     private LinearLayout field(TextView output) {
         LinearLayout shell = line();
@@ -192,46 +741,6 @@ public final class KeyboardSizeActivity extends Activity {
         }
     }
 
-    private void drawControls() {
-        controls.removeAllViews();
-        LinearLayout head = line();
-        head.addView(choices(new String[]{"尺寸", "样式"}, tab, new PreludeUi.OnPick() {
-            public void pick(int i) { if (tab != i) { tab = i; drawControls(); } }
-        }), new LinearLayout.LayoutParams(0, -2, 1));
-        restore = ui.pillButton(tab == 0 ? "恢复默认" : "还原方案", 0, new View.OnClickListener() {
-            public void onClick(View v) {
-                if (tab == 0) {
-                    size = KeyboardSize.DEFAULT;
-                    trial.dock.setSize(size);
-                } else useProfile(Skin.get(KeyboardSizeActivity.this, Skin.activeId(KeyboardSizeActivity.this)), true);
-                drawControls();
-            }
-        });
-        restore.setTextSize(14);
-        restore.setPadding(ui.px(16), 0, ui.px(4), 0);
-        head.addView(restore);
-        controls.addView(head);
-        LinearLayout card = column();
-        card.setBackground(ui.round(ui.card, 24));
-        card.setPadding(ui.px(16), ui.px(dense ? 2 : 6), ui.px(16), ui.px(dense ? 6 : 12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = ui.px(dense ? 4 : 10);
-        controls.addView(card, lp);
-        if (tab == 0) {
-            for (int item = ROW; item <= BOTTOM; item++) card.addView(slider(item));
-            LinearLayout position = line();
-            position.setMinimumHeight(ui.px(dense ? 44 : 52));
-            position.addView(ui.label("对齐方式", 15, ui.text, true));
-            alignment = alignmentChoices();
-            LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, -2, 1);
-            gap.leftMargin = ui.px(10);
-            position.addView(alignment, gap);
-            card.addView(position);
-            refreshSize();
-        } else {
-            drawStyles(card);
-        }
-    }
 
     private LinearLayout alignmentChoices() {
         return choices(POSITIONS, size.align, new PreludeUi.OnPick() {
@@ -250,21 +759,14 @@ public final class KeyboardSizeActivity extends Activity {
         int value = item == ROW ? size.row : item == WIDTH ? Math.max(size.width, minimumWidth) : size.bottom;
         LinearLayout block = line();
         block.setMinimumHeight(ui.px(dense ? 48 : 56));
-        if (!compact) block.addView(ui.label(name, 15, ui.text, true));
+        block.addView(ui.label(name, 15, ui.text, true));
         final TextView number = ui.label("", 14, ui.accent, true);
         number.setGravity(Gravity.END);
         number.setFontFeatureSettings("tnum");
         number.setMinWidth((int) Math.ceil(number.getPaint().measureText("100 dp")));
         final String unit = item == WIDTH ? "%" : " dp";
         number.setText(value + unit);
-        SeekBar slider = new SeekBar(this);
-        slider.setMax(max - min);
-        slider.setProgress(value - min);
-        slider.setEnabled(max > min);
-        slider.setProgressTintList(ColorStateList.valueOf(ui.accent));
-        slider.setProgressBackgroundTintList(ColorStateList.valueOf(PreludeUi.blend(ui.card, ui.accent, .70f)));
-        slider.setThumbTintList(ColorStateList.valueOf(ui.accent));
-        slider.setContentDescription(name + " " + value + unit);
+        SeekBar slider = seek(name + " " + value + unit, max - min, value - min);
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onStartTrackingTouch(SeekBar bar) { }
             public void onStopTrackingTouch(SeekBar bar) { }
@@ -283,13 +785,14 @@ public final class KeyboardSizeActivity extends Activity {
     }
 
     private void refreshSize() {
+        page().size = size;
         trial.dock.setSize(size);
         boolean movable = Math.max(minimumWidth, size.width) < 100;
         if (alignment != null) {
             alignment.setAlpha(movable ? 1 : .46f);
             for (int i = 0; i < alignment.getChildCount(); i++) alignment.getChildAt(i).setEnabled(movable);
         }
-        if (!compact) setRestoreEnabled(!size.isDefault() || size.align != KeyboardSize.CENTER);
+        if (restore != null) setRestoreEnabled(!size.isDefault() || size.align != KeyboardSize.CENTER);
     }
 
     private void setRestoreEnabled(boolean enabled) {
@@ -334,67 +837,20 @@ public final class KeyboardSizeActivity extends Activity {
         getWindow().setNavigationBarColor(new PreludeUi(this, profile.palette).keyboard);
     }
 
-    private void drawQuick() {
-        quick.removeAllViews();
-        alignment = null;
-        TextView menu = ui.pillButton(ITEMS[currentItem], 2, new View.OnClickListener() {
-            public void onClick(View v) {
-                ui.choice("调整键盘", ITEMS, currentItem, new PreludeUi.OnPick() {
-                    public void pick(int i) {
-                        if (i == 6) { size = KeyboardSize.DEFAULT; currentItem = ROW; }
-                        else if (i == 7) {
-                            useProfile(Skin.get(KeyboardSizeActivity.this, Skin.activeId(KeyboardSizeActivity.this)), true);
-                        } else currentItem = i;
-                        tab = currentItem <= 3 ? 0 : 1;
-                        drawQuick();
-                    }
-                }).show();
-            }
-        });
-        menu.setTextSize(14);
-        menu.setPadding(ui.px(9), 0, ui.px(9), 0);
-        menu.setCompoundDrawables(ui.glyph(R.drawable.ic_tune, ui.onTonal, 16), null, null, null);
-        menu.setCompoundDrawablePadding(ui.px(4));
-        quick.addView(menu);
-        View widget;
-        if (currentItem <= BOTTOM) widget = slider(currentItem);
-        else if (currentItem == 3) {
-            if (Math.max(minimumWidth, size.width) < 100) widget = alignment = alignmentChoices();
-            else widget = ui.pillButton("先缩小键盘宽度", 0, new View.OnClickListener() {
-                public void onClick(View v) { currentItem = WIDTH; drawQuick(); }
-            });
-        } else if (currentItem == 4) {
-            widget = choices(Skin.STYLES, profile.builtin() ? profile.style : -1, new PreludeUi.OnPick() {
-                public void pick(int i) {
-                    useProfile(Skin.get(KeyboardSizeActivity.this, Skin.presetId(i, profile.palette)), true);
-                    drawQuick();
-                }
-            });
-        } else {
-            widget = ui.pillButton(profile.builtin() ? PreludeUi.COLORS[profile.palette] : profile.name, 0, new View.OnClickListener() {
-                public void onClick(View v) {
-                    ui.choice("主题配色", PreludeUi.COLORS, profile.builtin() ? profile.palette : -1, new PreludeUi.OnPick() {
-                        public void pick(int i) {
-                            useProfile(Skin.get(KeyboardSizeActivity.this, Skin.presetId(profile.style, i)), true);
-                            drawQuick();
-                        }
-                    }).show();
-                }
-            });
-        }
-        quick.addView(widget, new LinearLayout.LayoutParams(0, -2, 1));
-        refreshSize();
-    }
-
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
-        b.putInt("row", size.row);
-        b.putInt("width", size.width);
-        b.putInt("bottom", size.bottom);
-        b.putInt("align", size.align);
+        b.putString("mode", page().mode);
         b.putString("profile", profile.id);
         b.putInt("tab", tab);
-        b.putInt("item", compact ? currentItem : tab == 0 ? ROW : 4);
+        b.putBoolean("modules", modules);
+        b.putBoolean("testing", testing);
+        for (String key : KeyboardLayout.MODES) {
+            KeyboardDrafts.Draft draft = drafts.get(key);
+            b.putString(key, draft.page.encode());
+            b.putString(key + ".key", draft.selection);
+            b.putStringArray(key + ".undo", draft.undo.toArray(new String[0]));
+            b.putStringArray(key + ".redo", draft.redo.toArray(new String[0]));
+        }
     }
 
     @Override protected void onDestroy() {

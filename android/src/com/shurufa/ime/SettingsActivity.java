@@ -346,12 +346,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }
         page.addView(header("显示"));
         LinearLayout disp = card();
-        TextView dimensions = row(disp, R.drawable.ic_keyboard, "键盘尺寸", "调整大小、位置并试打", new View.OnClickListener() {
+        TextView dimensions = row(disp, R.drawable.ic_keyboard, "键盘自定义", "尺寸、布局、符号与试打", new View.OnClickListener() {
             public void onClick(View v) {
                 startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class), REQ_SIZE);
             }
         });
-        dimensions.setText(KeyboardSize.read(prefs).isDefault() ? "默认" : "自定");
+        dimensions.setText(KeyboardLayout.customized(prefs) ? "自定" : "默认");
         dimensions.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         choiceRow(disp, R.drawable.ic_palette, "显示模式", null, PreludeUi.THEME_MODES, PreludeUi.themeMode(this), new PreludeUi.OnPick() {
             public void pick(int i) {
@@ -1137,7 +1137,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     }
                 });
                 switchRow(o, R.drawable.ic_text, "英文单词候选", "输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全", "zh_en_cand", true);
-                row(o, R.drawable.ic_keyboard, "大写", "轻点大写键输入一个大写字母，双击锁定", null);
+                row(o, R.drawable.ic_keyboard, "大写", "点一次大写一个字母，连点两次锁定，再点解除", null);
                 row(o, R.drawable.ic_text, "分隔符", "默认自动分词。长按或上划大写键可插入分隔符", null);
                 break;
             case "t9":

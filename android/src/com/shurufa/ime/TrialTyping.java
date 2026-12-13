@@ -87,7 +87,7 @@ final class TrialTyping {
         else if (code.startsWith("MODE:")) {
             finishWord();
             mode = code.substring(5);
-            chinese = true;
+            chinese = !mode.equals("english");
         } else if ("LANG".equals(code)) {
             finishWord();
             chinese = !chinese;
@@ -139,7 +139,7 @@ final class TrialTyping {
             cursor += letter.length();
         } else {
             finishWord();
-            append(code.startsWith("EMO:") ? code.substring(4) : code);
+            append(code.startsWith("EMO:") || code.equals("LIT:'") ? code.substring(4) : code);
         }
         Result result = new Result();
         result.text = text;

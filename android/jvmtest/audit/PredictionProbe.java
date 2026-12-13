@@ -356,6 +356,7 @@ public final class PredictionProbe {
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
             imeTests(); PinyinLineTests.run(); publishing(); deletion(); clips();
+            KeyboardLayoutTests.run();
             CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));
             serviceSwitch();

@@ -44,7 +44,7 @@ final class FullHand {
         floatLayer = new FrameLayout(ims);
         floatLayer.setVisibility(View.GONE);
         root.addView(floatLayer, new LinearLayout.LayoutParams(-1, 0));
-        dock = new KeyboardDock(ims, kb, KeyboardSize.read(prefs()));
+        dock = new KeyboardDock(ims, kb, kb.sizePreference());
         root.addView(dock, new LinearLayout.LayoutParams(-1, -2));
         floatBox = new LinearLayout(ims);
         floatBox.setOrientation(LinearLayout.VERTICAL);
@@ -83,14 +83,13 @@ final class FullHand {
     private SharedPreferences prefs() { return ims.getSharedPreferences("settings", Context.MODE_PRIVATE); }
 
     void refreshSize() {
-        dock.setSize(KeyboardSize.read(prefs()));
+        kb.reloadLayout();
         update(lastSecure);
     }
 
     /** 悬浮键盘开关（由输入法按设置和屏幕方向决定） */
     void setFloating(boolean on) {
         if (on == floating) {
-            if (on) kb.setFloating(true, landscape() ? .78f : .88f);   // 转屏后按新方向调整行高
             applyAlpha(); update(lastSecure); return;
         }
         floating = on;
@@ -99,7 +98,7 @@ final class FullHand {
         dock.setVisibility(on ? View.GONE : View.VISIBLE);
         if (on) floatBox.addView(kb, new LinearLayout.LayoutParams(-1, -2));
         else dock.addView(kb);
-        kb.setFloating(on, landscape() ? .78f : .88f);
+        if (!on) kb.setFloating(false, kb.sizePreference().row * density());
         applyAlpha();
         update(lastSecure);
     }
@@ -120,6 +119,7 @@ final class FullHand {
 
     void update(boolean secure) {
         lastSecure = secure;
+        dock.setSize(kb.sizePreference());
         boolean hand = kb.isFullHand() && !secure;
         boolean fl = floating && !hand;
         int available = availHeight();
@@ -145,13 +145,18 @@ final class FullHand {
         if (v.getVisibility() != vis) v.setVisibility(vis);
     }
 
-    /** 小窗宽度：横屏约半屏（不超过 440dp），竖屏 88%；位置按比例记在设置里（横竖屏分开） */
+    /** 小窗保留独立拖动位置。按当前键盘的宽度和行高缩放，附加行也必须落在可见区内。 */
     private void placeBox(int layerH) {
         DisplayMetrics dm = ims.getResources().getDisplayMetrics();
         int sw = root.getWidth() > 0 ? root.getWidth() : dm.widthPixels;
         float d = density();
-        int w = landscape() ? (int) Math.min(sw * .5f, 440 * d) : (int) (sw * .88f);
-        int bh = kb.desiredHeight() + handle.getLayoutParams().height;
+        int base = landscape() ? (int) Math.min(sw * .5f, 440 * d) : (int) (sw * .88f);
+        KeyboardSize size = kb.sizePreference();
+        int w = size.pixelsWide(base, d);
+        int topBar = handle.getLayoutParams().height;
+        float row = size.row * d * (landscape() ? .78f : .88f);
+        kb.setFloating(true, Math.min(row, size.rowPixels(kb.keyRows(), d, layerH - topBar)));
+        int bh = kb.desiredHeight() + topBar;
         String o = landscape() ? "land" : "port";
         if (!o.equals(posKey)) {   // 只在方向变化时读设置；拖动中的位置以内存为准，避免布局刷新把小窗拉回原位
             posKey = o;

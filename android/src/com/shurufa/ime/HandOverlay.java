@@ -19,6 +19,9 @@ final class HandOverlay extends View {
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ArrayList<Float> cur = new ArrayList<>();
     private final float dp;
+    private String hint = "全屏手写：在屏幕任意位置书写";
+
+    void setHint(String value) { hint = value; }
 
     HandOverlay(Context c, KeyboardView kb) {
         super(c);
@@ -35,7 +38,6 @@ final class HandOverlay extends View {
         stroke.setColor(kb.inkColor());
         stroke.setStrokeWidth(4.5f * dp);
         if (kb.inkStrokes().isEmpty() && cur.isEmpty()) {
-            String hint = "全屏手写：在屏幕任意位置书写";
             text.setColor((kb.hintColor() & 0x00FFFFFF) | 0x99000000);
             c.drawText(hint, (getWidth() - text.measureText(hint)) / 2, h - 18 * dp, text);
         }

@@ -1,0 +1,166 @@
+package com.shurufa.ime;
+
+import java.util.Map;
+import java.util.TreeMap;
+
+/** 符号按键的身份存储，跟着按键移动。设置里只记录与预设不同的槽位。 */
+final class KeyboardSymbols {
+    static final int TAP = 0, HOLD = 1, UP = 2;
+    static final int DEFAULT = 0, CHINESE = 1, LATIN = 2, SPLIT = 3;
+    static final String[] NAMES = {"闻弦默认", "中文标点", "英文符号", "数字分层"};
+    static final String[] GESTURES = {"轻点", "长按", "上滑"};
+    static final String LETTERS = "qwertyuiopasdfghjklzxcvbnm";
+    static final String DIGITS = "1234567890";
+    private static final String SHIFTED = "!@#$%^&*()";
+    private static final String[] LETTER_MAPS = {
+            "@#¥%&*（）“、…：；？！～",
+            "，。？！、：；（）“”《》…—～",
+            "@#$%&-+()*\"':;!?",
+            "@#$_-+={}[]<>/\\|"
+    };
+    private static final String[] RAIL = {"，。？！…：；、～@", "，。？！、：；…～—", ",.?!:;@#/-", "@#/\\_-+=*%"};
+    private static final String[] SHORTCUTS = {"？！、：；…～@", "“”《》（）？！", "?!@#_-/:", "[]{}<>/="};
+    private static final String[] BOTTOM = {"，。", "，。", ",.", ",."};
+    private static final String[] BOTTOM_HOLD = {"", "？！", "?!", "<>"};
+    private static final String[] BOTTOM_UP = {"", "、…", "@/", "_-"};
+
+    final String mode;
+    private int preset;
+    private final TreeMap<String, String> overrides = new TreeMap<>();
+
+    KeyboardSymbols(String mode) { this.mode = mode; }
+
+    KeyboardSymbols(KeyboardSymbols source) {
+        mode = source.mode;
+        preset = source.preset;
+        overrides.putAll(source.overrides);
+    }
+
+    int preset() { return preset; }
+    boolean customized() { return !overrides.isEmpty(); }
+
+    void apply(int index) {
+        if (index < 0 || index >= NAMES.length) throw new IllegalArgumentException();
+        preset = index;
+        overrides.clear();
+    }
+
+    static String description(String mode, int index) {
+        boolean hand = "hand".equals(mode) || "fullhand".equals(mode);
+        boolean t9 = "t9".equals(mode);
+        switch (index) {
+            case CHINESE: return hand ? "长按逗号、句号输入问号、叹号" :
+                    t9 ? "长按输入中文标点，上滑保留数字" : "中排放常用标点，下排放引号、书名号";
+            case LATIN: return hand ? "半角逗号和句点，上滑输入 @ 和 /" :
+                    t9 ? "长按输入半角标点，上滑保留数字" : "首排数字，中排 @ # $，下排英文标点";
+            case SPLIT: return hand ? "长按输入尖括号，上滑输入下划线和连字符" :
+                    t9 ? "上滑输数字，长按输对应的 ! @ # 等符号" : "首排上滑输入数字，长按输入 ! @ # 等符号";
+            default: return hand ? "底栏保留中文逗号和句号" : t9 ? "长按和上滑均输数字，左栏为中文标点" :
+                    "长按和上滑相同，保留原来的键位";
+        }
+    }
+
+    static boolean rail(String id) { return numbered(id, 'R', '0', '9'); }
+    static boolean digit(String id) { return numbered(id, 'D', '0', '9'); }
+    static boolean shortcut(String id) { return numbered(id, 'K', '1', '8'); }
+    static boolean t9(String id) { return numbered(id, 'T', '1', '9'); }
+    static boolean letter(String id) {
+        return id.length() == 1 && id.charAt(0) >= 'a' && id.charAt(0) <= 'z';
+    }
+    private static boolean numbered(String id, char prefix, char min, char max) {
+        return id != null && id.length() == 2 && id.charAt(0) == prefix && id.charAt(1) >= min && id.charAt(1) <= max;
+    }
+
+    boolean supports(String id, int gesture) {
+        if (id == null || gesture < TAP || gesture > UP) return false;
+        if (rail(id)) return mode.equals("t9") && gesture == TAP;
+        if (shortcut(id) || id.equals("COMMA") || id.equals("DOT")) return true;
+        if (gesture == TAP) return false;
+        return digit(id) || (t9(id) && mode.equals("t9")) ||
+                (letter(id) && KeyboardLayout.alphabetic(mode));
+    }
+
+    private static String at(String s, int i) { return s.isEmpty() ? "" : s.substring(i, i + 1); }
+
+    private String original(String id, int gesture) {
+        boolean en = mode.equals("english") && preset == DEFAULT;
+        if (rail(id)) return at(RAIL[preset], id.charAt(1) - '0');
+        if (shortcut(id)) {
+            int i = id.charAt(1) - '1';
+            if (gesture == TAP) return at(SHORTCUTS[en ? LATIN : preset], i);
+            return preset == SPLIT ? at(gesture == UP ? DIGITS : SHIFTED, i) : "";
+        }
+        if (id.equals("COMMA") || id.equals("DOT")) {
+            int i = id.equals("COMMA") ? 0 : 1;
+            if (gesture == TAP) return at(BOTTOM[en ? LATIN : preset], i);
+            return at(gesture == HOLD ? BOTTOM_HOLD[preset] : BOTTOM_UP[preset], i);
+        }
+        if (digit(id)) return at(SHIFTED, DIGITS.indexOf(id.charAt(1)));
+        if (t9(id)) {
+            int i = id.charAt(1) - '1';
+            if (gesture == UP || preset == DEFAULT) return at(DIGITS, i);
+            return at(preset == SPLIT ? SHIFTED : RAIL[preset], i);
+        }
+        int i = LETTERS.indexOf(id);
+        if (i < 10) return at(preset == SPLIT && gesture == HOLD ? SHIFTED : DIGITS, i);
+        return at(en ? "@#$%&*()\"-_:;?!~" : LETTER_MAPS[preset], i - 10);
+    }
+
+    String get(String id, int gesture) {
+        if (!supports(id, gesture)) return "";
+        String value = overrides.get(id + "." + gesture);
+        return value == null ? original(id, gesture) : value;
+    }
+
+    void reset(String id) {
+        for (int gesture = TAP; gesture <= UP; gesture++) overrides.remove(id + "." + gesture);
+    }
+
+    /** 单个 Unicode 数字、标点或符号。禁止控制字符、孤立代理项、空白及命令字符串。 */
+    static boolean valid(String value) {
+        if (value == null || value.codePointCount(0, value.length()) != 1) return false;
+        int cp = value.codePointAt(0);
+        switch (Character.getType(cp)) {
+            case Character.DECIMAL_DIGIT_NUMBER: case Character.LETTER_NUMBER: case Character.OTHER_NUMBER:
+            case Character.DASH_PUNCTUATION: case Character.START_PUNCTUATION: case Character.END_PUNCTUATION:
+            case Character.CONNECTOR_PUNCTUATION: case Character.OTHER_PUNCTUATION:
+            case Character.INITIAL_QUOTE_PUNCTUATION: case Character.FINAL_QUOTE_PUNCTUATION:
+            case Character.MATH_SYMBOL: case Character.CURRENCY_SYMBOL:
+            case Character.MODIFIER_SYMBOL: case Character.OTHER_SYMBOL: return true;
+            default: return "πΩμΔ".contains(value);
+        }
+    }
+
+    boolean set(String id, int gesture, String value) {
+        if (!supports(id, gesture) || value == null ||
+                !(value.isEmpty() && gesture != TAP) && !valid(value)) return false;
+        String slot = id + "." + gesture;
+        if (value.equals(original(id, gesture))) overrides.remove(slot);
+        else overrides.put(slot, value);
+        return true;
+    }
+
+    // 拼音的 Shift 分词仍沿用原命令。用户映射的英文撇号始终作为标点输出。
+    static String literal(String value) { return "'".equals(value) ? "LIT:'" : value; }
+
+    String encode() {
+        StringBuilder out = new StringBuilder().append(preset);
+        for (Map.Entry<String, String> entry : overrides.entrySet()) {
+            String value = entry.getValue();
+            out.append(',').append(entry.getKey()).append('.').append(value.isEmpty() ? 0 : value.codePointAt(0));
+        }
+        return out.toString();
+    }
+
+    void decode(String packed) {
+        String[] parts = packed.split(",", -1);
+        apply(Integer.parseInt(parts[0]));
+        for (int i = 1; i < parts.length; i++) {
+            String[] slot = parts[i].split("\\.", -1);
+            if (slot.length != 3) throw new IllegalArgumentException();
+            int cp = Integer.parseInt(slot[2]);
+            if (!set(slot[0], Integer.parseInt(slot[1]), cp == 0 ? "" : new String(Character.toChars(cp))))
+                throw new IllegalArgumentException();
+        }
+    }
+}
