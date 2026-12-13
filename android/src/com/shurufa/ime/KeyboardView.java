@@ -809,26 +809,33 @@ public final class KeyboardView extends View {
     private float moreW() { return !composing.isEmpty() && (!candidates.isEmpty() || panel == PANEL_MORE) && !secure ? 42 * dp : 0; }
     private float composeBottomFor() { return composing.isEmpty() ? 0 : 18 * dp; }
 
-    /** 不在组合时（联想、手写改选），候选栏左侧放"更多"按钮，点了回到工具栏（表情、剪贴板等） */
+    /** 不在组合时（联想、手写改选），收起按钮左边放"更多"按钮（与打字时的展开按钮同一位置），点了回到工具栏。
+     *  候选从同一个起点、同一条中线排列，有无输入切换时候选位置不跳动 */
     private final RectF toolsRect = new RectF();
-    private float toolsW() { return composing.isEmpty() ? 46 * dp : 0; }
+    private boolean toolsOn() { return composing.isEmpty(); }
+    private float candListRight = Float.MAX_VALUE;   // 候选可见区域右边界（右侧按钮的独立区域不属于候选）
+    private float toolsW() { return 0; }
+    private static final float CAND_TOP_DP = 18;   // 候选行上沿：始终给输入行留位置
+    private float candMidY() { return (CAND_TOP_DP * dp + barH) / 2 + dp; }
 
     private void drawCandidates(Canvas c) {
         hideRect.set(getWidth() - hideW(), 0, getWidth(), barH);
-        toolsRect.set(0, 0, toolsW(), barH);
-        if (toolsW() > 0) {
-            boolean t = activePointer >= 0 && touchArea == 1 && toolsRect.contains(downX, downY);
-            drawBrandIcon(c, "more", toolsRect.centerX(), toolsRect.centerY(), 23, t ? theme.text : theme.dim);
-            paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
-            c.drawRect(toolsRect.right - dp, barH * .3f, toolsRect.right, barH * .7f, paint);
-        }
         float listRight = hideRect.left;
+        if (toolsOn()) {
+            toolsRect.set(hideRect.left - 42 * dp, 0, hideRect.left, barH);
+            listRight = toolsRect.left;
+            boolean t = activePointer >= 0 && touchArea == 1 && toolsRect.contains(downX, downY);
+            paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
+            c.drawRect(toolsRect.left, barH * .3f, toolsRect.left + dp, barH * .7f, paint);
+            drawBrandIcon(c, "more", toolsRect.centerX() + dp, candMidY(), 21, t ? theme.text : theme.dim);
+        } else toolsRect.setEmpty();
         if (moreW() > 0) {
             moreRect.set(hideRect.left - moreW(), composeBottomFor(), hideRect.left, barH);
             listRight = moreRect.left;
         } else moreRect.setEmpty();
         c.save();
-        c.clipRect(toolsRect.right, 0, listRight, barH);
+        candListRight = listRight;
+        c.clipRect(0, 0, listRight, barH);
         drawCandidateList(c);
         c.restore();
         if (moreW() > 0) {
@@ -836,7 +843,7 @@ public final class KeyboardView extends View {
             boolean t = activePointer >= 0 && touchArea == 1 && moreRect.contains(downX, downY);
             paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
             c.drawRect(moreRect.left, barH * .3f, moreRect.left + dp, barH * .7f, paint);
-            float cx = moreRect.centerX(), cy = moreRect.centerY(), a = 6 * dp;
+            float cx = moreRect.centerX(), cy = candMidY(), a = 6 * dp;
             Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
             sp.setStyle(Paint.Style.STROKE); sp.setStrokeWidth(2.2f * dp); sp.setStrokeCap(Paint.Cap.ROUND); sp.setStrokeJoin(Paint.Join.ROUND);
             sp.setColor(panel == PANEL_MORE ? theme.accent : t ? theme.text : theme.dim);
@@ -914,8 +921,9 @@ public final class KeyboardView extends View {
         List<String> list = candidates, olds = anim ? oldCands : candidates;
         int n = Math.max(list.size(), olds.size());
         float x = 7 * dp + toolsW() - candScroll;
-        float cy = (top + barH) / 2 + dp;
-        float halfH = (composing.isEmpty() ? 18 : 15) * dp;
+        float cy = candMidY();
+        float halfH = 15 * dp;
+        float drawTop = CAND_TOP_DP * dp;   // 文字中线按固定的上沿算；点击区域从 top 开始
         for (int i = 0; i < n; i++) {
             boolean hasNew = i < list.size(), hasOld = anim && i < olds.size();
             String sN = hasNew ? list.get(i) : "", hN = hasNew ? hintAt(hints, i) : "";
@@ -924,10 +932,10 @@ public final class KeyboardView extends View {
             float wN = hasNew ? itemWidth(sN, hN, firstN) : 0, wO = hasOld ? itemWidth(sO, hO, firstO) : 0;
             float w = !anim ? wN : hasNew && hasOld ? wO + (wN - wO) * t : hasNew ? wN * t : wO * (1 - t);
             boolean same = !anim || (hasNew && hasOld && sN.equals(sO) && hN.equals(hO) && firstN == firstO);
-            RectF target = new RectF(x, top, x + w, barH);
-            if (hasNew) candRects.add(target);
+            RectF target = new RectF(x, drawTop, x + w, barH);
+            if (hasNew) candRects.add(new RectF(x, top, x + w, barH));
             if (w > 0.5f && target.right > 0 && target.left < getWidth()) {
-                boolean touching = hasNew && activePointer >= 0 && touchArea == 1 && !dragging && target.contains(downX, downY);
+                boolean touching = hasNew && activePointer >= 0 && touchArea == 1 && !dragging && downX >= x && downX < x + w && downX < candListRight && downY >= top && downY <= barH;
                 float pillA = firstN && (firstO || same) ? 1 : firstN ? t : firstO ? 1 - t : 0;
                 if (pillA > 0.01f || touching) {
                     paint.setColor(firstN ? touching ? theme.accentPressed : theme.accent : firstO ? theme.accent : theme.keyPressed);
@@ -936,7 +944,7 @@ public final class KeyboardView extends View {
                     paint.setAlpha(255);
                 }
                 c.save();
-                c.clipRect(target);
+                c.clipRect(x, top, x + w, barH);
                 // 文字切换：旧字淡出并逐渐模糊，新字由模糊变清晰淡入（API 28 以下只交叉淡变）
                 if (hasNew) drawCandText(c, sN, hN, firstN, x, w, target, same ? 1 : t, same ? 0 : 1 - t);
                 if (hasOld && !same) drawCandText(c, sO, hO, firstO, x, w, target, 1 - t, t);
@@ -1530,8 +1538,8 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 4 && dragging) {
                     pressedT9 = -1;
                     t9Scroll = Math.max(0, Math.min(t9Scroll - (y - lastY), Math.max(0, t9ContentH - t9Col.height())));
-                } else if (touchArea == 1 && showingCandidates() && dragging) {
-                    candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + hideW() + moreW() + 16 * dp)));
+                } else if (touchArea == 1 && showingCandidates() && dragging && downX < candListRight) {   // 从右侧按钮按下的不滚动候选
+                    candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + hideW() + moreW() + (toolsOn() ? 42 * dp : 0) + 16 * dp)));
                 } else if (touchArea == 3 && dragging && panel == PANEL_MORE) {
                     pressedMore = -1;
                     if (downX < moreLeftW()) {
@@ -1600,13 +1608,13 @@ public final class KeyboardView extends View {
                         if (hideRect.contains(x, y)) { feedback(null); listener.onTool("hide"); }
                     } else if (showingCandidates() && moreW() > 0 && moreRect.contains(downX, downY)) {
                         if (moreRect.contains(x, y)) { feedback(null); listener.onTool("expand"); }
-                    } else if (showingCandidates() && toolsW() > 0 && toolsRect.contains(downX, downY)) {
+                    } else if (showingCandidates() && toolsOn() && toolsRect.contains(downX, downY)) {
                         if (toolsRect.contains(x, y)) { feedback(null); listener.onTool("tools"); }
                     } else if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom) {
                         listener.onComposeTap(composeIndexAt(x));
                     } else if (showingCandidates()) {
                         if (!dragging) for (int i = 0; i < candRects.size(); i++) {
-                            if (candRects.get(i).contains(x, y)) { listener.onCandidate(i); break; }
+                            if (x < candListRight && candRects.get(i).contains(x, y)) { listener.onCandidate(i); break; }
                         }
                     } else {
                         int t = toolAt(x, y);
