@@ -14,15 +14,13 @@ body=open(sys.argv[1],'rb').read(); kid=sys.argv[2]
 def env(p,k=kid):
     sig=subprocess.run(['openssl','dgst','-sha256','-sign','key.pem'],input=p,capture_output=True,check=True).stdout
     return json.dumps({"keyId":k,"payload":base64.b64encode(p).decode(),"signature":base64.b64encode(sig).decode()})
-now=int(time.time()); n=int(body.split(b'\t')[2])
-p=json.dumps({"channel":"beta","serial":1,"issued":now,"expires":now+86400,"minApp":1,"format":"PreludeWords1","version":1,"count":n,"size":len(body),"sha256":hashlib.sha256(body).hexdigest(),"revoked":[],"notes":"首个测试"},ensure_ascii=False,separators=(',',':')).encode()
+now=int(time.time()); version,n=map(int,body.split(b"\t")[1:3])
+p=json.dumps({"channel":"beta","serial":1,"issued":now,"expires":now+86400,"minApp":1,"format":"PreludeWords1","version":version,"count":n,"size":len(body),"sha256":hashlib.sha256(body).hexdigest(),"revoked":[],"notes":"首个测试"},ensure_ascii=False,separators=(',',':')).encode()
 open('good.json','w').write(env(p))
 e=json.loads(env(p)); e['payload']=base64.b64encode(p.replace(b'"serial":1',b'"serial":9')).decode(); open('tamper.json','w').write(json.dumps(e))
 open('unknown.json','w').write(env(p,'0000000000000000'))
 open('dup.json','w').write(env(p[:-1]+b',"serial":2}'))
 PY
-sed "s|a3da1d16c37c0126|$KID|; s|../Prelude-official-1.tsv|$PACK|; s|m.count==94|m.count==w0|; s|w.terms.size()==94|w.terms.size()==m.count|; s|terms.size()==94|terms.size()==m.count|" $HERE/OfficialProbe.java > OfficialProbe.java
-sed -i 's|ok(m.channel.equals("beta")\&\&m.serial==1\&\&m.version==1\&\&m.count==w0|int w0=m.count; ok(m.channel.equals("beta")\&\&m.serial==1\&\&m.version==1|' OfficialProbe.java
 mkdir cls
-javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/OfficialWords.java $SRC/com/shurufa/ime/WordPack.java OfficialProbe.java
-java -Dstdout.encoding=UTF-8 -cp cls com.shurufa.ime.OfficialProbe "$PUB"
+javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/OfficialWords.java "$SRC/com/shurufa/ime/WordPack.java" "$HERE/OfficialProbe.java"
+java -Dstdout.encoding=UTF-8 -cp "cls:$AJ" com.shurufa.ime.OfficialProbe "$PUB" "$KID" "$PACK"

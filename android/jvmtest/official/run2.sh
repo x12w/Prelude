@@ -27,6 +27,9 @@ def env(p,k=kid):
     sig=subprocess.run(['openssl','dgst','-sha256','-sign','key.pem'],input=p,capture_output=True,check=True).stdout
     return json.dumps({"keyId":k,"payload":base64.b64encode(p).decode(),"signature":base64.b64encode(sig).decode()})
 now=int(time.time())
+app={"format":"PreludeApp1","channel":"beta","serial":3,"package":"com.shurufa.ime","minSdk":26,
+     "versionCode":43,"versionName":"0.1.42","expires":now+86400,"size":1024,"sha256":"a"*64,"certSha256":"b"*64}
+open("app-good.json","w").write(env(json.dumps(app).encode()))
 def model(**kw):
     m={"channel":"beta","serial":2,"issued":now,"expires":now+86400,"notes":"","revoked":[],
        "format":"PreludeModel1","version":2,"kind":"rerank","arch":"tinylm-onnx-1","minApp":42,"maxApp":0,

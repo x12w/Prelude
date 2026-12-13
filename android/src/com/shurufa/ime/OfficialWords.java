@@ -144,7 +144,7 @@ final class OfficialWords {
 
     static final int MAX_DELTAS = 10;
 
-    private static Manifest parse(java.util.Map<String, Object> o, String ch, boolean v2) throws IOException {
+    static Manifest parse(java.util.Map<String, Object> o, String ch, boolean v2) throws IOException {
         if (!(v2 ? WordPack.FORMAT2 : "PreludeWords1").equals(Manifest.str(o, "format")))
             throw new IOException("词包格式不受支持");
         Manifest m = new Manifest();
@@ -413,10 +413,9 @@ final class OfficialWords {
     // —— 清单：签名信封 + 平铺 JSON（无外部依赖，便于 JVM 测试） ——
     static final class Manifest {
         static final int MAX = 32 * 1024;
-        String channel = "", format = "", notes = "", sha256 = "";
+        String channel = "", notes = "", sha256 = "";
         int serial, minApp, version, count;
-        long issued, expires, size;
-        final java.util.ArrayList<String> revoked = new java.util.ArrayList<>();
+        long expires, size;
 
         /** 验签信封，返回已验证的清单原文（App 更新也用这一套） */
         static java.util.Map<String, Object> payload(byte[] raw, String[][] keys) throws IOException {
@@ -442,22 +441,6 @@ final class OfficialWords {
                 if (!v.verify(sig)) throw new IOException("清单签名无效");
             } catch (java.security.GeneralSecurityException bad) { throw new IOException("清单签名无效"); }
             return Json.parse(new String(payload, StandardCharsets.UTF_8));
-        }
-
-        static Manifest verify(byte[] raw, String[][] keys) throws IOException {
-            java.util.Map<String, Object> o = payload(raw, keys);
-            Manifest m = new Manifest();
-            m.channel = str(o, "channel"); m.format = str(o, "format"); m.sha256 = str(o, "sha256");
-            Object n = o.get("notes"); m.notes = n instanceof String ? (String) n : "";
-            if (m.notes.length() > 200) m.notes = m.notes.substring(0, 200);
-            m.serial = integer(o, "serial"); m.minApp = integer(o, "minApp");
-            m.version = integer(o, "version"); m.count = integer(o, "count");
-            m.issued = num(o, "issued"); m.expires = num(o, "expires"); m.size = num(o, "size");
-            if (!m.sha256.matches("[0-9a-f]{64}")) throw new IOException("清单摘要格式错误");
-            Object r = o.get("revoked");
-            if (r instanceof java.util.List) for (Object x : (java.util.List<?>) r)
-                if (x instanceof String && ((String) x).matches("[0-9a-f]{64}")) m.revoked.add((String) x);
-            return m;
         }
 
         private static byte[] b64(String v) {

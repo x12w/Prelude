@@ -24,6 +24,8 @@ final class PredictionSettings {
     private Uri picked;
     private boolean directory;
     private PredictionUpdates.Pack shown;
+    private String shownWords, shownModel;
+    private boolean refreshQueued;
 
     PredictionSettings(SettingsActivity activity, PreludeUi style) {
         a = activity;
@@ -170,6 +172,7 @@ final class PredictionSettings {
             });
         }
         page.addView(packs);
+        refreshAfterMaintenance();
         if (!state.getBoolean("job_unavailable", false)) return;
         String note = "系统暂未允许后台任务，将在键盘服务或设置启动时检查。";
         TextView footer = ui.label(note, 13, ui.dim, false);
@@ -188,6 +191,7 @@ final class PredictionSettings {
                 ? "通用重排模型用来调整候选顺序，与本机的个人训练分开管理。模型和字表会先校验再试算。若需要更高版本的官方新词，会等待词包就绪。关闭更新不会关闭智能排序。"
                 : "下载签名词包，补充新词和热词。每包最多 5000 词，同名词优先使用我的词库。关闭更新后可保留已安装的词条。";
         String summary = model ? ModelUpdates.status(a) : OfficialWords.status(a);
+        if (model) shownModel = summary; else shownWords = summary;
         TextView head = a.info(about).updateRow(box, model ? R.drawable.ic_spark : R.drawable.ic_book,
                 label, summary, new View.OnClickListener() {
             public void onClick(View v) {
@@ -363,18 +367,30 @@ final class PredictionSettings {
 
     void picked(Uri uri, boolean tree) { picked = uri; directory = tree; }
 
+    // 进入页面时，启动检查可能还在下载。等串行队列前面的工作结束后再比对，避免状态一直停在旧版本。
+    private void refreshAfterMaintenance() {
+        if (refreshQueued) return;
+        refreshQueued = true;
+        PredictionUpdates.IO.execute(new Runnable() {
+            public void run() {
+                a.runOnUiThread(new Runnable() {
+                    public void run() {
+                        refreshQueued = false;
+                        if (!a.showingPrediction() || busy) return;
+                        if (shown != PredictionUpdates.current() || !OfficialWords.status(a).equals(shownWords)
+                                || !ModelUpdates.status(a).equals(shownModel)) a.refreshPrediction();
+                    }
+                });
+            }
+        });
+    }
+
     void resume() {
         final Uri uri = picked;
         final boolean tree = directory;
         picked = null; directory = false;
         if (uri == null) {
-            PredictionUpdates.IO.execute(new Runnable() {
-                public void run() {
-                    a.runOnUiThread(new Runnable() {
-                        public void run() { if (shown != PredictionUpdates.current()) a.refreshPrediction(); }
-                    });
-                }
-            });
+            refreshAfterMaintenance();
             return;
         }
         perform(new Work() {
