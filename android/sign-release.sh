@@ -21,7 +21,8 @@ if [ ! -f "$KS" ]; then
   chmod 600 "$KS"
   echo "已生成正式签名密钥：$KS（请立即备份 release-signing 目录）"
 fi
-$SIGNER sign --ks "$KS" --ks-key-alias prelude --ks-pass file:"$PW" --key-pass file:"$PW" --out "$OUT" "$IN"
+# 只给 --ks-pass：同一文件再给 --key-pass 时 apksigner 会读第二行而报错；PKCS12 的密钥口令与库口令相同
+$SIGNER sign --ks "$KS" --ks-key-alias prelude --ks-pass file:"$PW" --out "$OUT" "$IN"
 $SIGNER verify "$OUT"
 echo "apk sha256: $(sha256sum "$OUT" | cut -d' ' -f1)"
 $SIGNER verify --print-certs "$OUT" | grep -i 'SHA-256'
