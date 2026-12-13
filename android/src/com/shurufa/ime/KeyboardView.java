@@ -260,7 +260,7 @@ public final class KeyboardView extends View {
     private final Runnable repeat = new Runnable() {
         public void run() {
             if (pressed != null && pressed.code.equals("DEL")) {
-                listener.onKey("DEL");
+                listener.onKey("DEL_REPEAT");
                 handler.postDelayed(this, 60);
             }
         }

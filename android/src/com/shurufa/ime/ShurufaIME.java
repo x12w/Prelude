@@ -48,6 +48,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private long lastCommitAt = 0, lastOwnEdit = 0;
     static final long UNDO_LEARN_MS = 5000;
     private boolean wantPredRefresh = false;
+    private boolean emptyTools, hasSelection, repeatReachedEnd;
     private final Runnable predFromEditor = new Runnable() { public void run() { predictFromEditor(); } };
     private boolean dirty = false;
     private volatile int querySeq = 0;
@@ -384,6 +385,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         fieldActive = true;
         learningEpoch++;
         lastOwnEdit = -1000; wantPredRefresh = false;
+        emptyTools = false;
+        repeatReachedEnd = false;
+        hasSelection = info.initialSelStart != info.initialSelEnd;
         privateComposition = false;
         int cls = info.inputType & InputType.TYPE_MASK_CLASS;
         int var = info.inputType & InputType.TYPE_MASK_VARIATION;
@@ -482,6 +486,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onKey(String code) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        final boolean repeatDelete = "DEL_REPEAT".equals(code);
+        if (!repeatDelete) repeatReachedEnd = false;
+        else if (repeatReachedEnd) return;
+        if (repeatDelete) code = "DEL";
+        if (!"DEL".equals(code)) emptyTools = false;
         Engine e = shared;
         if (code.startsWith("EMO:")) { emojiKey(ic, code.substring(4)); return; }
         if (secureField) { secureKey(ic, code); return; }
@@ -528,6 +537,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 return;
             case "DEL":
                 if (isHand() && view.undoStroke()) return;
+                // 先检查按下前的状态。删掉最后一字的那次按键以及同一手势的连发都不收起候选。
+                if (input.isEmpty() && pendingLocal.isEmpty() && enWord.isEmpty()
+                        && outQ.isEmpty() && !flushing && editorEmpty(ic)) {
+                    if (!repeatDelete) {
+                        emptyTools = true;
+                        onTool("tools");
+                    }
+                    repeatReachedEnd = true;
+                    return;
+                }
                 if (isT9() && input.endsWith("'") && input.length() >= 2 && Character.isLetter(input.charAt(input.length() - 2))) {
                     // 删除已选定的拼音：还原成数字
                     int st = input.length() - 1;
@@ -551,9 +570,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     emitAction(new Runnable() { public void run() {
                         InputConnection c2 = getCurrentInputConnection();
                         if (c2 != null) maybeUndoLearn(c2);
+                        wantPredRefresh = true;
                         sendDel();
+                        refreshContext.run(); // 有些编辑器不会回调 onUpdateSelection
                     } });
-                    wantPredRefresh = true;   // 删完按新的光标前文字刷新联想
                 }
                 return;
             case "SPACE":
@@ -1153,7 +1173,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (t != null && !input.isEmpty()) for (WubiTable.Item it : t.lookup(input, 40)) { simple.add(it.text); simpleHints.add(it.rest); }
         if (!optWubiHint) simpleHints = new ArrayList<>();
         candKind = KIND_WUBI;
-        if (input.isEmpty()) ic.finishComposingText();
+        if (input.isEmpty()) {
+            ic.finishComposingText();
+            resetComposing();
+            update(ic);
+            return;
+        }
         refresh("");
     }
 
@@ -1173,6 +1198,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         simpleHints = new ArrayList<>();
         if (isHand() && view != null) view.clearInk();
         candKind = KIND_ENGINE;
+        applyUpdateIfReady(false);
         if (predict && e != null) showPredictions();
         else { cands = new ArrayList<>(); refresh(""); }
     }
@@ -1582,7 +1608,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd, int candStart, int candEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd);
         if (!fieldActive || secureField) return;
-        if (newSelStart != newSelEnd) {
+        hasSelection = newSelStart != newSelEnd;
+        if (newSelStart > 0 || newSelEnd > 0) emptyTools = false;
+        if (hasSelection) {
             main.removeCallbacks(predFromEditor);
             if (input.isEmpty() && candKind == KIND_ENGINE) {
                 ++querySeq; cands = new ArrayList<>(); refresh("");
@@ -1598,7 +1626,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private void predictFromEditor() {
         InputConnection ic = getCurrentInputConnection();
-        if (!fieldActive || ic == null || privacyActive() || !input.isEmpty() || !enWord.isEmpty() || !outQ.isEmpty() || view == null) return;
+        if (!fieldActive || emptyTools || hasSelection || ic == null || privacyActive() || !input.isEmpty() || !enWord.isEmpty() || !outQ.isEmpty() || view == null) return;
         if (candKind == KIND_HAND_DONE || (candKind == KIND_HAND && !simple.isEmpty())) return;
         CharSequence b = ic.getTextBeforeCursor(48, 0);
         String t = b == null ? "" : b.toString();
@@ -1681,6 +1709,17 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             flushing = false;
             applyUpdateIfReady(false);
         }
+    }
+
+    private boolean editorEmpty(InputConnection ic) {
+        if (privacyActive() || hasSelection || !fieldActive) return false;
+        // 光标在开头、选中整段和编辑器不提供上下文时，保留原生删除行为。
+        CharSequence before = ic.getTextBeforeCursor(1, 0);
+        if (before == null || before.length() != 0) return false;
+        CharSequence after = ic.getTextAfterCursor(1, 0);
+        if (after == null || after.length() != 0) return false;
+        CharSequence selection = ic.getSelectedText(0);
+        return selection == null || selection.length() == 0;
     }
 
     private void sendDel() {
@@ -1787,7 +1826,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final int seq = ++querySeq;
         cands = new ArrayList<>();
         candsFor = "";
-        boolean willQuery = e != null && fieldActive && chinese && !privacyActive();
+        boolean willQuery = e != null && fieldActive && !emptyTools && chinese && !privacyActive();
         if (willQuery && view != null && view.showingCandidatesNow()) {
             // 重新联想期间先保留旧候选的显示（不可点），结果到了再换；避免中间闪一下工具栏
             emojiAt = -1; emojiCands = new ArrayList<>(); zhEnAt = -1; zhEnCands = new ArrayList<>();
@@ -2003,13 +2042,19 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 if (tic != null && candKind == KIND_HAND && !simple.isEmpty()) commitSimple(tic, 0, false);
                 if (!input.isEmpty() || (!chinese && !enWord.isEmpty())) break;
                 ++querySeq;
+                wantPredRefresh = false;
+                candsFor = "";
+                afterQuery = null;
                 main.removeCallbacks(predFromEditor);
                 main.removeCallbacks(hwTimeout);
                 cands = new ArrayList<>();
                 simple = new ArrayList<>();
                 simpleHints = new ArrayList<>();
                 candKind = KIND_ENGINE;
-                if (view != null) view.clearInk();
+                if (view != null) {
+                    view.clearInk();
+                    if (view.isMore()) view.hidePanel();
+                }
                 refresh("");
                 if (view != null) view.showToolsNow();   // 用户主动要工具栏：不延后
                 break;

@@ -175,6 +175,49 @@ public final class PredictionProbe {
         System.out.println("IME assertions " + checks);
     }
 
+    static void deletion() throws Exception {
+        normal();
+        check(!view.candidates.isEmpty(), "blank field has sentence starters");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty() && ime.editor.deletes==0,"fresh delete switches to tools");
+        ime.onUpdateSelection(1,1,0,0,-1,-1); settled();
+        check(view.candidates.isEmpty(),"late selection update does not undo dismissal");
+        type("ni"); settled();
+        check(!view.candidates.isEmpty(),"new input reopens candidates");
+        ime.onKey("DEL"); ime.onKey("DEL_REPEAT"); ime.onKey("DEL_REPEAT"); settled();
+        check(!view.candidates.isEmpty() && view.composing.isEmpty(),"held delete clears spelling but keeps starters");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty(),"separate delete after hold");
+        finish(); normal();
+        ime.editor.fixed="你好";
+        ime.onKey("DEL"); ime.onKey("DEL_REPEAT");
+        for (int i=0;i<5;i++) ime.onKey("DEL_REPEAT");
+        settled();
+        check(ime.editor.fixed.isEmpty() && !view.candidates.isEmpty() && ime.editor.deletes==2,
+                "repeat past last editor character never closes candidates");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty() && ime.editor.deletes==2,"next press consumes empty delete");
+        finish(); normal();
+        ime.editor.fixed="我"; ime.onKey("DEL"); settled();
+        check(!view.candidates.isEmpty(),"single last deletion leaves tools hidden");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty(),"fresh delete after last character");
+        finish(); normal(); ime.editor.after="文";
+        ime.onKey("DEL"); settled();
+        check(ime.editor.deletes==1,"cursor at start is not empty");
+        ime.editor.after=null; ime.onKey("DEL"); settled();
+        check(ime.editor.deletes==2,"unknown after cursor falls through");
+        ime.editor.after=""; ime.editor.selected="全选"; ime.onKey("DEL");
+        check(ime.editor.deletes==3 && ime.editor.selected.isEmpty(),"selected text is deleted normally");
+        finish(); normal(); type("n"); ime.onKey("DEL"); ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty(),"queued prediction cancelled after second delete");
+        finish(); start(PASSWORD,0); ime.onKey("DEL"); ime.onKey("DEL_REPEAT"); settled();
+        check(ime.editor.reads==0 && ime.editor.deletes==2,"password delete never reads context");
+        finish(); start(TYPE_CLASS_TEXT,PRIVATE); ime.onKey("DEL"); settled();
+        check(ime.editor.reads==0 && ime.editor.deletes==1,"private delete never reads context");
+        finish();
+    }
+
     static void publishing() throws Exception {
         Engine e = ShurufaIME.engine();
         Field habits = ShurufaIME.class.getDeclaredField("habits");
@@ -300,7 +343,7 @@ public final class PredictionProbe {
         Field f = ShurufaIME.class.getDeclaredField("worker");
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
-            imeTests(); publishing(); clips();
+            imeTests(); publishing(); deletion(); clips();
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));
             serviceSwitch();
             System.out.println("PASS " + checks + " assertions");
