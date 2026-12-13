@@ -102,6 +102,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
                         keys.setState(line, next.labels, next.hints);
+                        if (keys.isMore()) {
+                            if (next.pinyinInput.isEmpty() || next.labels.isEmpty()) keys.hidePanel();
+                            else expand(next);
+                        }
                         keys.setComposeCursor(next.caret);
                         keys.setT9Syllables(next.syllables);
                         if (next.labels.isEmpty()) keys.showToolsNow();
@@ -110,6 +114,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                     main.post(new Runnable() { public void run() {
                         if (closed || ticket != sequence) return;
                         pinyin.clear();
+                        keys.hidePanel();
                         keys.setState("", null);
                         keys.showToolsNow();
                         android.widget.Toast.makeText(ui.ctx, "暂时无法加载试打候选", android.widget.Toast.LENGTH_SHORT).show();
@@ -129,15 +134,22 @@ final class KeyboardTrial implements KeyboardView.Listener {
         }
         if ((code.equals("DEL") || code.equals("DEL_REPEAT")) && keys.undoStroke()) return;
         if (code.equals("CLEAR") || code.equals("SPACE") || code.equals("ENTER") || code.equals("LANG")) keys.clearInk();
-        if (keys.isMore()) keys.hidePanel();
+        if (keys.isMore()) {
+            if (code.equals("DEL") || code.equals("DEL_REPEAT")) keys.waitForMore();
+            else keys.hidePanel();
+        }
         if (code.length() == 1 && code.charAt(0) < 128 && Character.isLetter(code.charAt(0))) keys.consumeShift();
         send(code, null);
     }
 
     public void onCandidate(int index) {
-        keys.hidePanel();
+        if (keys.isMore()) keys.waitForMore(); else keys.hidePanel();
         keys.clearInk();
         send("PICK:" + index, null);
+    }
+
+    private void expand(TrialTyping.Result result) {
+        keys.showMore(Collections.singletonList("全部"), Collections.<List<String>>singletonList(result.labels), 0);
     }
 
     public void onTool(String tool) {
@@ -150,7 +162,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
             output.setHint("点此继续试打");
         } else if ("expand".equals(tool)) {
             if (keys.isMore()) keys.hidePanel();
-            else keys.showMore(Collections.singletonList("全部"), Collections.<List<String>>singletonList(shown.labels), 0);
+            else expand(shown);
         } else if (tool.startsWith("more:0:")) onCandidate(Integer.parseInt(tool.substring(7)));
         else if ("tools".equals(tool)) onKey("CLEAR");
     }

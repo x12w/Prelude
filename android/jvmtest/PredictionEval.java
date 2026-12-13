@@ -60,6 +60,16 @@ public final class PredictionEval {
             e.neural = new Neural(Files.readAllBytes(data.resolve("lm/model.onnx")),
                 new String(Files.readAllBytes(data.resolve("lm/vocab.txt")), "UTF-8"));
         }
+        // 同一份任务分别模拟冷启动和常用简拼。旧版在覆盖足够的简拼样本后
+        // 将两项罚分降至 1.2 / 1.1，新版只给声母对齐的整段候选加权。
+        if (Boolean.getBoolean("initialsHabit")) {
+            try {
+                Engine.class.getDeclaredField("initialPreference").setDouble(e, 1.0);
+            } catch (NoSuchFieldException previous) {
+                Engine.class.getField("abbrevPenalty").setDouble(e, 1.2);
+                Engine.class.getField("abbrevPenaltyPure").setDouble(e, 1.1);
+            }
+        }
         Map<String, Stats> groups = new LinkedHashMap<>();
         e.query("jintian"); e.predictNext(12);
         String outcomes = System.getProperty("outcomes");

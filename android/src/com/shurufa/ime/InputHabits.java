@@ -12,14 +12,37 @@ import java.util.Properties;
 
 /**
  * 输入习惯引擎：只统计次数（不存任何文字），按指数衰减（约 140 次上屏减半），据此微调预测：
- * 常用简拼/缺省输入 → 降低简拼罚分；几乎只打全拼 → 略提高简拼罚分，让精确全拼匹配更靠前；
+ * 常用简拼/缺省输入 → 提高声母对齐候选的权重，正常全拼仍保持原有排序。
  * 常选纠错候选 → 纠错更积极；常点/从不点表情、英文候选 → 调整它们在候选中的位置。
  * 密码框、隐私模式、关闭学习时不记录。
  */
 final class InputHabits {
     static final double DECAY = 0.995;
     static final int MIN_EVENTS = 30;          // 少于这么多次上屏时不调整
-    static final int KIND_PURE = 0, KIND_MIXED = 1, KIND_FULL = 2;
+    static final int KIND_PURE = 0, KIND_MIXED = 1, KIND_FULL = 2, KIND_UNKNOWN = 3;
+
+    /** 一次上屏可以分几次选词，只传递音节计数，不保留按键或文字。 */
+    static final class Spelling {
+        int syllables, omitted;
+        boolean corrected, unknown, nonFirst;
+
+        void add(String raw, String reading, boolean correction, boolean completion, int rank) {
+            String[] parts = reading.split("'");
+            syllables += parts.length;
+            corrected |= correction;
+            nonFirst |= rank != 0;
+            if (correction || completion || reading.isEmpty()) { unknown = true; return; }
+            int matched = WordPack.initialCount(raw, parts);
+            if (matched < 0) unknown = true;
+            else omitted += matched;
+        }
+
+        int kind() {
+            if (unknown || syllables == 0) return KIND_UNKNOWN;
+            if (omitted == 0) return KIND_FULL;
+            return omitted == syllables ? KIND_PURE : KIND_MIXED;
+        }
+    }
 
     double total, pure, mixed, full, firstPick, corrected, syllables, t9;
     double emojiShown, emojiPicked, enShown, enPicked;
@@ -31,11 +54,13 @@ final class InputHabits {
     }
 
     /** 选了一个覆盖整段输入的拼音候选 */
-    void commit(int kind, int rank, boolean wasCorrected, int sylCount, boolean isT9, boolean emojiOffered, boolean enOffered) {
+    synchronized void commit(int kind, int rank, boolean wasCorrected, int sylCount, boolean isT9, boolean emojiOffered, boolean enOffered) {
         decay();
         total += 1;
         if (!isT9) {
-            if (kind == KIND_PURE) pure += 1; else if (kind == KIND_MIXED) mixed += 1; else full += 1;
+            if (kind == KIND_PURE) pure += 1;
+            else if (kind == KIND_MIXED) mixed += 1;
+            else if (kind == KIND_FULL) full += 1;
         } else t9 += 1;
         if (rank == 0) firstPick += 1;
         if (wasCorrected) corrected += 1;
@@ -45,8 +70,8 @@ final class InputHabits {
         events++;
     }
 
-    void pickedEmoji() { emojiShown = emojiShown * DECAY + 1; emojiPicked = emojiPicked * DECAY + 1; events++; }
-    void pickedEnglish() { enShown = enShown * DECAY + 1; enPicked = enPicked * DECAY + 1; events++; }
+    synchronized void pickedEmoji() { emojiShown = emojiShown * DECAY + 1; emojiPicked = emojiPicked * DECAY + 1; events++; }
+    synchronized void pickedEnglish() { enShown = enShown * DECAY + 1; enPicked = enPicked * DECAY + 1; events++; }
 
     boolean confident() { return total >= MIN_EVENTS * 0.8 && events >= MIN_EVENTS; }
 
@@ -61,14 +86,14 @@ final class InputHabits {
         return q <= 0 ? 0 : pure / q;
     }
 
-    /** 加到简拼罚分上的量：常简拼为负（最多 −0.8）；HabEval：首音节全拼+声母 top1 40.0→42.5%，全拼不变 */
-    double abbrevDelta() {
-        if (!confident() || pure + mixed + full < MIN_EVENTS * 0.6) return 0;
-        return clamp((0.15 - abbrevShare()) * 3, -0.8, 0);   // 实测提高罚分对全拼首选无益（88.3%→88.3%），只做降低
+    /** 样本不足或偶尔省略时不动排序，随着近期占比连续增加，恢复全拼后自然回落。 */
+    synchronized double initialPreference() {
+        if (!confident() || pure + mixed + full < MIN_EVENTS * 0.8 || pure + mixed < 5) return 0;
+        return clamp((abbrevShare() - 0.15) / 0.50, 0, 1);
     }
 
     /** 纠错罚分调整：常选纠错候选时纠错更积极（最多 −1.5） */
-    double fuzzyDelta() {
+    synchronized double fuzzyDelta() {
         if (!confident()) return 0;
         double rate = corrected / total;
         return rate > 0.06 ? -clamp((rate - 0.06) * 15, 0, 1.5) : 0;
@@ -95,24 +120,27 @@ final class InputHabits {
         StringBuilder b = new StringBuilder();
         double q = pure + mixed + full;
         if (q >= 1) {
-            b.append(String.format(Locale.ROOT, "全拼 %d%% · 缺省 %d%% · 纯声母 %d%%",
+            b.append(String.format(Locale.ROOT, "全拼 %d%% · 混拼 %d%% · 纯声母 %d%%",
                     Math.round(100 * full / q), Math.round(100 * mixed / q), Math.round(100 * pure / q)));
         }
         if (t9 >= 1 && total > 0) b.append(b.length() > 0 ? "\n" : "").append(String.format(Locale.ROOT, "九键 %d%%", Math.round(100 * t9 / total)));
         if (total > 0) b.append(b.length() > 0 ? "\n" : "").append(String.format(Locale.ROOT, "首选命中 %d%% · 平均每次 %.1f 个音节",
                 Math.round(100 * firstPick / total), avgSyllables()));
-        if (!confident()) b.append("\n再打 ").append(Math.max(1, MIN_EVENTS - events)).append(" 次后开始按习惯调整");
-        else {
-            double d = abbrevDelta();
-            b.append("\n").append(d < -0.1 ? "习惯缺省输入：简拼候选更靠前" : abbrevShare() < 0.05 ? "习惯完整输入：保持全拼精确匹配优先" : "全拼和简拼混用：保持默认排序");
-            if (fuzzyDelta() < -0.1) b.append("；纠错更积极");
+        if (!confident()) {
+            if (b.length() > 0) b.append("\n");
+            b.append("正在积累拼音样本，暂用默认拼音排序");
+        } else {
+            if (initialPreference() > 0) b.append("\n常用简拼，优先显示声母匹配的候选");
+            else if (q < MIN_EVENTS * 0.8) b.append("\n全键拼音样本还不够，保持默认排序");
+            else b.append("\n保持默认拼音排序");
+            if (fuzzyDelta() < -0.1) b.append(" · 纠错更积极");
             int en = englishShift();
-            if (en < 0) b.append("；英文候选前移");
-            else if (en > 0) b.append("；英文候选后移");
+            if (en < 0) b.append(" · 英文候选前移");
+            else if (en > 0) b.append(" · 英文候选后移");
             if (emojiShown >= 20) {
                 double p = emojiPenalty(1.6);
-                if (p < 1.4) b.append("；表情更靠前");
-                else if (p > 1.8) b.append("；表情更靠后");
+                if (p < 1.4) b.append(" · 表情更靠前");
+                else if (p > 1.8) b.append(" · 表情更靠后");
             }
         }
         return b.toString();
@@ -147,9 +175,14 @@ final class InputHabits {
 
     void save(File f) throws IOException {
         Properties p = new Properties();
-        double[] v = values();
+        double[] v;
+        int count;
+        synchronized (this) {
+            v = values();
+            count = events;
+        }
         for (int i = 0; i < KEYS.length; i++) p.setProperty(KEYS[i], String.format(Locale.ROOT, "%.4f", v[i]));
-        p.setProperty("events", String.valueOf(events));
+        p.setProperty("events", String.valueOf(count));
         File tmp = new File(f.getPath() + ".tmp");
         try (OutputStreamWriter w = new OutputStreamWriter(new FileOutputStream(tmp), StandardCharsets.UTF_8)) { p.store(w, null); }
         if (!tmp.renameTo(f)) throw new IOException("save habits");

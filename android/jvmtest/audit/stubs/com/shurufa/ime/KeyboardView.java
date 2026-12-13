@@ -43,7 +43,7 @@ public class KeyboardView extends android.view.View {
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}
-    public void hidePanel(){}
+    public void hidePanel(){more=false;}
     public boolean showingCandidatesNow(){return held || !candidates.isEmpty() || !composing.isEmpty();}
     public boolean holding(){return held;}
     public void showToolsNow(){if(held){held=false;toolTransitions++;composing="";candidates=new ArrayList<>();hints=new ArrayList<>();}}
@@ -57,8 +57,16 @@ public class KeyboardView extends android.view.View {
     public boolean isClipboard(){return false;}
     public void setClipOff(boolean b){}
     public List<List<String>> groups=new ArrayList<>();
-    public void showMore(List<String> l, List<List<String>> i, int s){groups=i;}
-    public boolean isMore(){return false;}
+    public List<String> groupLabels = new ArrayList<>();
+    public boolean more, browsing, loading;
+    public int resets, selected;
+    public void showMore(List<String> l, List<List<String>> i, int s, boolean reset, boolean waiting){
+        if(reset){ resets++; browsing=false; }
+        groupLabels=l;groups=i;selected=s;more=true;loading=waiting;
+    }
+    public void waitForMore(){loading=true;}
+    public boolean browsingMore(){return browsing;}
+    public boolean isMore(){return more;}
     public boolean isModes(){return false;}
     public boolean isSymbols(){return false;}
     public boolean isShift(){return false;}

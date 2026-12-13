@@ -65,6 +65,7 @@ final class WordPack {
     final List<Term> terms;
     private final Map<String, Term> words = new HashMap<>();
     private final Map<String, List<Term>> leading = new HashMap<>();
+    private final Map<String, List<Term>> byFirst = new HashMap<>();
     private final Map<String, List<Term>> index = new HashMap<>();
     private final Map<String, List<Term>> prefixes = new HashMap<>();
     private final Map<String, List<Term>> continuations = new HashMap<>();
@@ -95,6 +96,7 @@ final class WordPack {
         for (Term t : ordered) {
             if (!words.containsKey(t.word)) words.put(t.word, t);
             indexCode(index, t.full, t);
+            add(byFirst, t.full.substring(0, 1), t, MAX_TERMS);
             String head = t.full.substring(0, 2);
             add(leading, head, t, MAX_TERMS);
             add(leading, Engine.toT9(head), t, MAX_TERMS);
@@ -130,6 +132,60 @@ final class WordPack {
     Term byWord(String word) { return words.get(word); }
     List<Term> starting(String firstTwo) { return get(leading, firstTwo); }
     List<Term> matches(String code) { return get(index, code); }
+
+    // 全拼和已有编码先占位。其余混拼按首字母缩小范围，避免为八音节词枚举所有组合。
+    List<Term> mixedMatches(String code) {
+        List<Term> exact = matches(code);
+        if (code.length() < 2 || code.length() > MAX_CODE || exact.size() >= MATCH_LIMIT) return exact;
+        List<Term> result = exact;
+        for (Term t : get(byFirst, code.substring(0, 1))) {
+            if (code.length() < t.syllables.length || code.length() > t.full.length()+t.syllables.length-1
+                    || exact.contains(t) || initialCount(code, t.syllables) <= 0) continue;
+            if (result == exact) result = new ArrayList<>(exact);
+            result.add(t);
+            if (result.size() == MATCH_LIMIT) break;
+        }
+        return result;
+    }
+
+    /**
+     * 逐音节匹配实际读音。只允许完整音节、首字母或完整声母 zh/ch/sh。
+     * 返回省去韵母的音节数，0 表示全拼，-1 表示无依据。手动分隔不可跨过。
+     * 例如 zhang 与 z + hang 的边界不能用贪心决定，按已消耗的按键数保留可行解。
+     */
+    static int initialCount(String code, String[] syllables) {
+        int n = code.length();
+        if (syllables.length == 0 || n < syllables.length || n > 7 * syllables.length) return -1;
+        int[] reach = new int[n+1];
+        reach[0] = 1; // 0 不可达，其他值为最少省略数加一
+        int hi = 0;
+        for (int k = 0; k < syllables.length; k++) {
+            String s = syllables[k];
+            if (s.isEmpty()) return -1;
+            boolean initial = s.length()>1 && "bpmfdtnlgkhjqxzcsrwy".indexOf(s.charAt(0))>=0;
+            boolean retroflex = s.startsWith("zh") || s.startsWith("ch") || s.startsWith("sh");
+            int next = -1;
+            for (int i = hi; i >= k; i--) {
+                int value = reach[i];
+                if (value == 0) continue;
+                reach[i] = 0;
+                if (i == n || code.charAt(i) != s.charAt(0)) continue;
+                for (int len = 1; len <= s.length(); len++) {
+                    boolean full = len == s.length();
+                    if (!full && !(initial && (len == 1 || (len == 2 && retroflex)))) continue;
+                    if (!code.regionMatches(i, s, 0, len)) continue;
+                    int end = i + len;
+                    if (end < n && code.charAt(end) == '\'') end++;
+                    int v = full ? value : value + 1;
+                    if (reach[end] == 0 || v < reach[end]) reach[end] = v;
+                    next = Math.max(next, end);
+                }
+            }
+            if (next < 0) return -1;
+            hi = next;
+        }
+        return reach[n]-1;
+    }
     List<Term> completions(String code) { return get(prefixes, code); }
     List<Term> after(String key) { return get(continuations, key); }
 

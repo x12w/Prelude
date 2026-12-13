@@ -206,27 +206,48 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     && epoch == habitEpoch && habitRecord();
         }
 
-        void spelling(Engine e, String in, int rank, boolean corrected) {
-            if (!valid()) return;
-            String raw = in.replace("'", "");
-            int kind = t9 ? InputHabits.KIND_FULL : Engine.isPureInitials(raw) ? InputHabits.KIND_PURE
-                    : e.isFullPinyin(raw) ? InputHabits.KIND_FULL : InputHabits.KIND_MIXED;
-            String seg = t9 ? in : e.segmentRaw(raw);
-            int syl = 1;
-            for (int k = 0; k < seg.length(); k++) if (seg.charAt(k) == '\'') syl++;
-            habits.commit(kind, rank, corrected, syl, t9, emoji, english);
+        final InputHabits.Spelling style = new InputHabits.Spelling();
+
+        void include(Engine e, String in, Engine.Candidate c, int rank) {
+            if (!allowed || c.prediction || c.isSymbol()) return;
+            String code = in.substring(0, Math.min(in.length(), c.consumed));
+            style.add(code, e.pinyinOf(c), c.corrected, c.completion, rank);
+        }
+
+        void accepted() {
+            if (!valid() || style.syllables == 0) return;
+            habits.commit(style.kind(), style.nonFirst ? 1 : 0, style.corrected, style.syllables, t9, emoji, english);
             habitChanged();
         }
     }
 
+    private HabitReceipt pendingHabit;
+    private boolean habitsDirty;
+
+    private HabitReceipt takeHabit() {
+        HabitReceipt h = pendingLocal.isEmpty() || pendingHabit == null ? new HabitReceipt() : pendingHabit;
+        pendingHabit = null;
+        return h;
+    }
+
     private void habitChanged() {
-        final InputHabits h = habits;
-        if (h.events % 10 == 0) {
-            final File f = habitsFile(this);
-            worker.execute(new Runnable() { public void run() { try { h.save(f); } catch (java.io.IOException ignored) { } } });
-            final Engine e = shared;
+        habitsDirty = true;
+        Engine e = shared;
+        if (e != null && !e.privacy) e.initialPreference = habits.initialPreference();
+        if (habits.events % 10 == 0) {
+            saveHabits();
             if (e != null) applyPrefs(e);
         }
+    }
+
+    private void saveHabits() {
+        if (!habitsDirty) return;
+        habitsDirty = false;
+        final InputHabits h = habits;
+        final File f = habitsFile(this);
+        worker.execute(new Runnable() { public void run() {
+            if (h == habits) try { h.save(f); } catch (java.io.IOException ignored) { }
+        } });
     }
 
     /** 神经模型状态：正常返回 null，否则返回降级原因（设置页显示） */
@@ -349,9 +370,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         e.alpha = p.getBoolean("neural", true) ? 0.3 : 0.0;
         e.correction = p.getBoolean("correction", true);
         InputHabits h = !e.privacy && p.getBoolean("habit_adapt", true) ? habits : new InputHabits();
-        double ad = h.abbrevDelta(), fd = h.fuzzyDelta();
-        e.abbrevPenalty = 2 + ad;
-        e.abbrevPenaltyPure = 1.5 + ad * 0.5;
+        double fd = h.fuzzyDelta();
+        e.initialPreference = h.initialPreference();
         e.fuzzyPenaltyParsable = 8.0 + fd;
         e.fuzzyPenaltyBroken = 5.0 + fd * 0.6;
         EnglishEngine g = en;
@@ -485,6 +505,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public void onFinishInput() {
         super.onFinishInput();
+        closeMore();
         pinyin.clear();
         suggestedPinyin = "";
         if (privacyActive() && clipEnabled()) clipBoundary(false);
@@ -498,6 +519,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         main.removeCallbacks(hwTimeout);
         input = "";
         pendingLocal = "";
+        pendingHabit = null;
         afterQuery = null;
         ++querySeq;
         cands = new ArrayList<>();
@@ -506,6 +528,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void saveIfDirty() {
+        saveHabits();
         final Engine e = shared;
         if (e == null || !dirty) return;
         dirty = false;
@@ -855,7 +878,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final int epoch = learningEpoch;
         final boolean learn = g != null && allowLearning() && !g.privacy;
         final HabitReceipt habit = new HabitReceipt();
-        cur = -1; input = ""; pendingLocal = ""; candsFor = "";
+        cur = -1; input = ""; pendingLocal = ""; pendingHabit = null; candsFor = "";
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
         zhEnCands = new ArrayList<>(); zhEnAt = -1;
@@ -966,7 +989,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             simple = new ArrayList<>();
             candKind = KIND_ENGINE;
         } else if (!input.isEmpty()) {   // 用表情替换整段输入
-            cur = -1; input = ""; pendingLocal = ""; candsFor = "";
+            cur = -1; input = ""; pendingLocal = ""; pendingHabit = null; candsFor = "";
             simple = new ArrayList<>();
             candKind = KIND_ENGINE;
         }
@@ -1466,12 +1489,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     /** 清空输入串（引擎侧的已选部分在后台线程清掉，主线程不等待） */
     private void resetComposing() {
+        closeMore();
         main.removeCallbacks(hwTimeout);
         pinyin.clear();
         suggestedPinyin = "";
         cur = -1;
         input = "";
         pendingLocal = "";
+        pendingHabit = null;
         candsFor = "";
         afterQuery = null;
         cands = new ArrayList<>();
@@ -1515,8 +1540,21 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             refresh("");
             return;
         }
-        refresh("");   // 先把新按的字母显示在输入行
         final int seq = ++querySeq;
+        if (view != null && view.isMore()) {
+            cands = new ArrayList<>();
+            candsFor = "";
+            morePage = null;
+            final KeyboardView host = view;
+            host.waitForMore();
+            // 先停用旧页的点击。新结果通常在一两帧内到达，直接换页，不闪空网格。
+            main.postDelayed(new Runnable() {
+                public void run() {
+                    if (seq == querySeq && fieldActive && host == view && in.equals(input)
+                            && !in.equals(candsFor)) refresh("");
+                }
+            }, 64);
+        } else refresh("");   // 先把新按的字母显示在输入行
         worker.execute(new Runnable() {
             public void run() {
                 if (seq != querySeq) return;   // 已有更新的输入：跳过，避免排队卡顿
@@ -1589,6 +1627,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onCandidate(int index) {
         final InputConnection ic = getCurrentInputConnection();
         if (secureField || index < 0 || !fieldActive) return;
+        if (view != null && view.isMore() && !input.equals(candsFor)) return;
         if (ic != null) { index = mapEmojiIndex(ic, index); if (index < 0) return; }
         if (ic != null) { index = mapZhEnIndex(ic, index); if (index < 0) return; }
         if (ic != null && candKind == KIND_HAND_DONE) {
@@ -1619,9 +1658,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
         final int epoch = learningEpoch;
         final boolean learn = allowLearning();
+        final HabitReceipt habit = takeHabit();
+        habit.include(e, in, c, cands.indexOf(c));
         if (remaining.isEmpty()) {
-            final HabitReceipt habit = new HabitReceipt();
-            final int rank = cands.indexOf(c);
             final String selected = pendingLocal + c.text;
             cur = -1;
             input = ""; pendingLocal = ""; candsFor = "";
@@ -1632,14 +1671,18 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     onEngine(new Runnable() { public void run() { e.select(in, c, false); } });
                     return;
                 }
-                if (!c.prediction) habit.spelling(e, forInput, rank, c.corrected);
+                if (!c.prediction) habit.accepted();
                 if (learn && epoch == learningEpoch) { noteCommit(selected); dirty = true; }
                 onEngine(new Runnable() { public void run() { e.select(in, c, learn && epoch == learningEpoch); } });
             } });
             showPredictions();
         } else {
             onEngine(new Runnable() { public void run() { e.select(in, c, false); } });
+            pendingHabit = habit;
             pendingLocal += c.text;
+            // 剩余拼音可能与原输入的开头相同，不允许复用上一段的点击目标。
+            cands = new ArrayList<>();
+            candsFor = "";
             input = remaining;
             pinyin.clear();
             suggestedPinyin = "";
@@ -1829,7 +1872,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
         }
         final String in = input, pre = pendingLocal;
-        final HabitReceipt habit = new HabitReceipt();
+        final HabitReceipt habit = takeHabit();
         final int epoch = learningEpoch;
         final boolean learn = allowLearning(), t9 = isT9();
         privateComposition = false;
@@ -1849,13 +1892,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 StringBuilder out = new StringBuilder(pre);
                 String rem = in;
                 Engine.SelectResult selected = null;
-                boolean corrected = false;
                 if (e != null) e.t9 = t9;
                 for (int guard = 0; e != null && !rem.isEmpty() && guard < 32; guard++) {
                     List<Engine.Candidate> r = e.query(rem, true);
                     if (r.isEmpty() || r.get(0).consumed == 0) { e.cancelPending(); break; }
                     Engine.Candidate c = r.get(0);
-                    corrected |= c.corrected;
+                    habit.include(e, rem, c, 0);
                     Engine.SelectResult sr = e.selectDeferred(rem, c, learn && epoch == learningEpoch);
                     if (sr.commit != null) selected = sr;
                     out.append(c.text);
@@ -1866,7 +1908,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     if (e != null) e.cancelPending();
                 }
                 final Engine.SelectResult receipt = selected;
-                final boolean correctedInput = corrected;
                 final String text = out.toString();
                 main.post(new Runnable() {
                     public void run() {
@@ -1875,7 +1916,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                         o.ready = true;
                         o.accepted = new Runnable() { public void run() {
                             if (receipt == null || !learn || epoch != learningEpoch || !learnOk) return;
-                            habit.spelling(e, in, 0, correctedInput);
+                            habit.accepted();
                             dirty = true;
                             noteCommit(text);
                             onEngine(new Runnable() { public void run() { if (epoch == learningEpoch) e.acknowledge(receipt); } });
@@ -1931,6 +1972,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (!phonetic) pinyin.clear();
         if (view == null) return;
         if (candKind != KIND_ENGINE) {
+            closeMore();
             boolean enComp = candKind == KIND_EN && !enWord.isEmpty();
             List<String> emo = new ArrayList<>();
             if (candKind == KIND_WUBI && !input.isEmpty() && !simple.isEmpty()) emo = emojiFor(simple.get(0));
@@ -2011,7 +2053,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (zhEnAt >= 0) for (int i = 0; i < zhEnCands.size(); ++i) badges.add(zhEnAt, "");
         padForEmoji(badges);
         view.setState(comp, labels, badges, comp.isEmpty() && labels.isEmpty() && awaitingCandidates());
-        if (view.isMore()) requestMore();
+        if (view.isMore()) refreshMore(false);
         view.setComposeCursor(cur >= 0 && !input.isEmpty() ? pendingLocal.length() + cur : -1);
         view.setHighlightFirst(!cands.isEmpty() && !cands.get(0).prediction);
         view.setPrivacy(privacyActive());
@@ -2032,59 +2074,109 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // ================= 顶栏工具 / 剪贴板 =================
 
     // —— 展开选词表：按拼音分组的完整候选（"全部" + 开头 k 个音节恰好匹配的词） ——
-    private List<Engine.Group> moreGroups = new ArrayList<>();
-    private String moreFor = "";
-    private int moreGroup = 0;
-    private int moreSeq = 0;
+    // 同一段输入的初排、重排和分组共用一页。切换输入、收起或换编辑框即失效，
+    // 即使两次输入文字和分组标签都相同，旧任务也不能覆盖新一页。
+    private volatile MorePage morePage;
 
-    private void requestMore() {
-        final Engine e = shared;
-        if (e == null || input.isEmpty() || candKind != KIND_ENGINE || secureField) { if (view.isMore()) view.hidePanel(); return; }
-        final String in = input;
-        final boolean t9 = isT9();
-        final int seq = ++moreSeq;
-        onEngine(new Runnable() { public void run() {
-            e.t9 = t9;
-            final List<Engine.Group> groups = e.expand(in);
-            main.post(new Runnable() { public void run() {
-                if (seq != moreSeq || !in.equals(input)) return;
-                moreGroups = groups;
-                moreFor = in;
-                if (!in.equals(moreShownFor)) moreGroup = 0;
-                moreShownFor = in;
-                if (moreGroup >= groups.size()) moreGroup = 0;
-                ArrayList<String> labels = new ArrayList<>();
-                ArrayList<List<String>> items = new ArrayList<>();
-                for (Engine.Group g : groups) {
-                    labels.add(g.label);
-                    ArrayList<String> t = new ArrayList<>();
-                    for (Engine.Candidate c : g.items) t.add(c.text);
-                    items.add(t);
-                }
-                view.showMore(labels, items, moreGroup);
+    private final class MorePage {
+        final int seq = querySeq, field = session;
+        final KeyboardView host = view;
+        final String raw = input;
+        final boolean nine = isT9();
+        final ArrayList<Engine.Group> groups = new ArrayList<>();
+        final ArrayList<String> labels = new ArrayList<>();
+        final ArrayList<List<String>> items = new ArrayList<>();
+        int selected;
+        boolean requested;
+
+        MorePage() {
+            append(new Engine.Group("全部", new ArrayList<Engine.Candidate>()));
+        }
+
+        boolean active() {
+            return morePage == this && fieldActive && field == session && seq == querySeq
+                    && host == view && host.isMore() && !secureField && candKind == KIND_ENGINE
+                    && nine == isT9() && raw.equals(input);
+        }
+
+        List<String> texts(Engine.Group g) {
+            List<String> result = new ArrayList<>(g.items.size());
+            for (Engine.Candidate c : g.items) result.add(c.text);
+            return result;
+        }
+
+        void append(Engine.Group g) {
+            groups.add(g);
+            labels.add(g.label);
+            items.add(texts(g));
+        }
+
+        void show(final Engine e, boolean reset) {
+            boolean ready = raw.equals(candsFor);
+            // 按下或开始浏览后固定网格顺序，避免神经重排把手指下的字换掉。
+            if (ready && groups.get(0).items != cands && (reset || !host.browsingMore())) {
+                Engine.Group all = new Engine.Group("全部", cands);
+                groups.set(0, all);
+                items.set(0, texts(all));
+            }
+            host.showMore(labels, items, selected, reset, !ready);
+            if (!ready || requested || nine) return;
+            requested = true;
+            onEngine(new Runnable() { public void run() {
+                if (morePage != MorePage.this || seq != querySeq) return;
+                e.t9 = nine;
+                final List<Engine.Group> extra = e.expandPrefixes(raw);
+                if (extra.isEmpty()) return;
+                main.post(new Runnable() { public void run() {
+                    if (!active() || shared != e) return;
+                    for (Engine.Group group : extra)
+                        if (group.items.isEmpty() || !e.current(group.items.get(0))) return;
+                    for (Engine.Group group : extra) append(group);
+                    host.showMore(labels, items, selected, false, false);
+                } });
             } });
-        } });
+        }
     }
-    private String moreShownFor = "";
+
+    private void closeMore() {
+        morePage = null;
+        if (view != null && view.isMore()) view.hidePanel();
+    }
+
+    private void refreshMore(boolean opening) {
+        Engine e = shared;
+        if (e == null || view == null || !fieldActive || input.isEmpty() || candKind != KIND_ENGINE || secureField) {
+            closeMore();
+            return;
+        }
+        boolean reset = opening || morePage == null || !morePage.active();
+        if (reset) morePage = new MorePage();
+        morePage.show(e, reset);
+    }
 
     @Override
     public void onTool(String tool) {
         if (tool.equals("expand")) {
-            if (view.isMore()) view.hidePanel(); else requestMore();
+            if (view.isMore()) {
+                closeMore();
+                if (!input.equals(candsFor)) refresh("");
+            } else refreshMore(true);
             return;
         }
         if (tool.startsWith("more:")) {
+            MorePage page = morePage;
+            if (page == null || !page.active()) return;
             String[] gi = tool.split(":");
             int g = Integer.parseInt(gi[1]), i = Integer.parseInt(gi[2]);
-            InputConnection mic = getCurrentInputConnection();
-            if (mic == null || g >= moreGroups.size() || i >= moreGroups.get(g).items.size() || !moreFor.equals(input)) return;
-            moreGroup = g;
-            pickEngine(mic, moreGroups.get(g).items.get(i), moreFor);
-            if (input.isEmpty()) view.hidePanel();
+            if (g < 0 || g >= page.groups.size() || i < 0 || i >= page.groups.get(g).items.size()) return;
+            pickEngine(getCurrentInputConnection(), page.groups.get(g).items.get(i), page.raw);
             return;
         }
         if (tool.startsWith("moretab:")) {
-            moreGroup = Integer.parseInt(tool.substring(8));
+            MorePage page = morePage;
+            if (page == null || !page.active()) return;
+            int tab = Integer.parseInt(tool.substring(8));
+            if (tab >= 0 && tab < page.groups.size()) page.selected = tab;
             return;
         }
         if (tool.startsWith("quick:")) {
@@ -2130,7 +2222,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 candKind = KIND_ENGINE;
                 if (view != null) {
                     view.clearInk();
-                    if (view.isMore()) view.hidePanel();
+                    closeMore();
                 }
                 refresh("");
                 if (view != null) view.showToolsNow();   // 用户主动要工具栏：不延后
@@ -2241,6 +2333,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         cands = new ArrayList<>(); simple = new ArrayList<>(); candsFor = "";
         if (!input.isEmpty()) privateComposition = true;
         pendingLocal = "";
+        pendingHabit = null;
         final EditorInfo field = getCurrentInputEditorInfo();
         onEngine(new Runnable() { public void run() { shared.resetSession(field == null ? "" : field.packageName); } });
         if (!input.isEmpty() && chinese && !isWubi()) update(getCurrentInputConnection());
@@ -2259,16 +2352,17 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if ("privacy".equals(key)) privacyChanged();
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
             if ("key_upper".equals(key) && view != null) view.reloadKeys();
-            if ("habit_adapt".equals(key)) {
+            if ("habit_adapt".equals(key) || "habit_clear_epoch".equals(key)) {
                 habitEpoch++;
+                if ("habit_clear_epoch".equals(key)) {
+                    habits = new InputHabits();
+                    habitsDirty = false;
+                    final File f = habitsFile(ShurufaIME.this);
+                    worker.execute(new Runnable() { public void run() { f.delete(); } });
+                }
                 if (shared != null) applyPrefs(shared);
-            }
-            if ("habit_clear_epoch".equals(key)) {
-                habitEpoch++;
-                habits = new InputHabits();
-                final File f = habitsFile(ShurufaIME.this);
-                worker.execute(new Runnable() { public void run() { f.delete(); } });
-                if (shared != null) applyPrefs(shared);
+                if (fieldActive && chinese && candKind == KIND_ENGINE && !secureField && !input.isEmpty())
+                    update(getCurrentInputConnection());
             }
             if ("theme_mode".equals(key) && view != null) view.reloadTheme();
             if ("clip_max".equals(key) || "clip_ttl".equals(key)) expireClips();   // 设置页已确认，立即按新规则删除

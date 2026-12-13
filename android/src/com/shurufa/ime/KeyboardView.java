@@ -648,7 +648,21 @@ public final class KeyboardView extends View {
 
     public void showClipboard(List<String> items) { clips = items; panel = PANEL_CLIP; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
     public void showSymbols() { panel = PANEL_SYM; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
-    public void hidePanel() { boolean was = panel != PANEL_KEYS; panel = PANEL_KEYS; invalidate(); if (was && isFullHand()) shapeChanged(); }
+    public void hidePanel() {
+        boolean was = panel != PANEL_KEYS;
+        if (isMore()) {
+            moreItems = new ArrayList<>();
+            moreLabels = new ArrayList<>();
+            laidOutMore = null;
+            moreCellRects.clear();
+            moreTabRects.clear();
+            pressedMore = -1;
+            moreLoading = moreBrowsing = false;
+        }
+        panel = PANEL_KEYS;
+        invalidate();
+        if (was && isFullHand()) shapeChanged();
+    }
     public boolean isClipboard() { return panel == PANEL_CLIP; }
     private boolean clipOff = false;   // 剪贴板记录未开启：面板给出"开启"入口
     public void setClipOff(boolean off) { clipOff = off; if (panel == PANEL_CLIP) invalidate(); }
@@ -667,10 +681,33 @@ public final class KeyboardView extends View {
     private final RectF moreDel = new RectF(), moreBack = new RectF(), moreRect = new RectF();
     private int pressedMore = -1;
 
+    private boolean moreBrowsing, moreLoading;
+    private List<String> laidOutMore;
+    private int moreWidth;
+
     public void showMore(List<String> labels, List<List<String>> items, int sel) {
-        boolean same = panel == PANEL_MORE && labels.equals(moreLabels);
-        moreLabels = labels; moreItems = items; moreSel = Math.max(0, Math.min(sel, labels.size() - 1));
-        if (!same) { panelScroll = 0; moreLeftScroll = 0; }
+        showMore(labels, items, sel, true, false);
+    }
+
+    boolean browsingMore() { return moreBrowsing; }
+    void waitForMore() { moreLoading = true; pressedMore = -1; }
+
+    void showMore(List<String> labels, List<List<String>> items, int sel, boolean reset, boolean loading) {
+        int selected = Math.max(0, Math.min(sel, labels.size() - 1));
+        if (reset || !isMore()) {
+            panelScroll = moreLeftScroll = moreLeftH = panelContentH = 0;
+            moreBrowsing = false;
+            moreTabRects.clear();
+            laidOutMore = null;
+        }
+        if (selected != moreSel || selected >= items.size() || items.get(selected) != laidOutMore) {
+            pressedMore = -1;
+            moreCellRects.clear();
+        }
+        moreLabels = labels;
+        moreItems = items;
+        moreSel = selected;
+        moreLoading = loading;
         panel = PANEL_MORE;
         invalidate();
         if (isFullHand()) shapeChanged();
@@ -702,10 +739,13 @@ public final class KeyboardView extends View {
         c.save();
         c.clipRect(0, top, lw, listBottom);
         moreTabRects.clear();
+        float tabStep = Math.max(36 * dp, Math.min(44 * dp, (listBottom - top - 6 * dp) / 3));
+        moreLeftH = 6 * dp + moreLabels.size() * tabStep;
+        moreLeftScroll = Math.min(moreLeftScroll, Math.max(0, moreLeftH - (listBottom - top)));
         float y = top + 4 * dp - moreLeftScroll;
         textPaint.setTextSize(14 * dp);
         for (int i = 0; i < moreLabels.size(); i++) {
-            RectF r = new RectF(4 * dp, y, lw - 4 * dp, y + 42 * dp);
+            RectF r = new RectF(4 * dp, y, lw - 4 * dp, y + tabStep - 2 * dp);
             moreTabRects.add(r);
             if (i == moreSel) {
                 paint.setColor(theme.tonal);
@@ -716,46 +756,82 @@ public final class KeyboardView extends View {
             String label = moreLabels.get(i);
             CharSequence el = TextUtils.ellipsize(label, new TextPaint(textPaint), r.width() - 8 * dp, TextUtils.TruncateAt.END);
             drawCenter(c, el.toString(), r);
-            y += 44 * dp;
+            y += tabStep;
         }
-        moreLeftH = y + moreLeftScroll - top;
         c.restore();
-        // 右侧网格
+        // 右侧网格按内容坐标排版。滚动时只平移、绘制可见的几行。
         c.save();
         c.clipRect(lw, top, w, h);
-        moreCellRects.clear();
-        List<String> items = moreSel < moreItems.size() ? moreItems.get(moreSel) : new ArrayList<String>();
+        List<String> items = moreItems.get(moreSel);
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(18 * dp);
-        float x0 = lw + 6 * dp, x = x0, cellH = 46 * dp, gap = 5 * dp;
-        y = top + 6 * dp - panelScroll;
-        for (int i = 0; i < items.size(); i++) {
-            String s = items.get(i);
-            float cw = Math.max(52 * dp, textPaint.measureText(s) + 26 * dp);
-            cw = Math.min(cw, w - x0 - 6 * dp);
-            if (x + cw > w - 6 * dp && x > x0) { x = x0; y += cellH + gap; }
-            RectF r = new RectF(x, y, x + cw, y + cellH);
-            moreCellRects.add(r);
-            if (r.bottom > top && r.top < h) {
-                boolean t = i == pressedMore && !dragging;
-                paint.setColor(t ? theme.keyPressed : theme.key);
-                paint.setAlpha(skinAlpha());
-                c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
-                paint.setAlpha(255);
-                textPaint.setColor(theme.text);
-                CharSequence el = TextUtils.ellipsize(s, new TextPaint(textPaint), r.width() - 16 * dp, TextUtils.TruncateAt.END);
-                drawCenter(c, el.toString(), r);
-            }
-            x += cw + gap;
+        if (laidOutMore != items || moreWidth != getWidth()) layoutMore(items);
+        float viewport = h - top;
+        panelScroll = Math.min(panelScroll, Math.max(0, panelContentH - viewport));
+        c.translate(0, top - panelScroll);
+        for (int i = firstMoreAt(panelScroll); i < moreCellRects.size(); i++) {
+            RectF r = moreCellRects.get(i);
+            if (r.top >= panelScroll + viewport) break;
+            paint.setColor(i == pressedMore && !dragging ? theme.keyPressed : theme.key);
+            paint.setAlpha(skinAlpha());
+            c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
+            paint.setAlpha(255);
+            String text = items.get(i);
+            textPaint.setColor(theme.text);
+            if (textPaint.measureText(text) > r.width() - 16 * dp)
+                text = TextUtils.ellipsize(text, new TextPaint(textPaint), r.width() - 16 * dp, TextUtils.TruncateAt.END).toString();
+            drawCenter(c, text, r);
         }
-        panelContentH = y + cellH + panelScroll - top + 8 * dp;
         if (items.isEmpty()) {
             textPaint.setColor(barDim());
             textPaint.setTextSize(14 * dp);
-            String tip = "没有候选";
-            c.drawText(tip, lw + (w - lw - textPaint.measureText(tip)) / 2, top + 60 * dp, textPaint);
+            String tip = moreLoading ? "正在匹配…" : "没有候选";
+            c.drawText(tip, lw + (w - lw - textPaint.measureText(tip)) / 2, 60 * dp, textPaint);
         }
         c.restore();
+        if (panelContentH > viewport && viewport > 0) {
+            float thumb = Math.min(viewport, Math.max(18 * dp, viewport * viewport / panelContentH));
+            float y0 = top + panelScroll * (viewport - thumb) / (panelContentH - viewport);
+            paint.setColor(barDim());
+            paint.setAlpha(110);
+            c.drawRoundRect(w - 4 * dp, y0, w - 2 * dp, y0 + thumb, dp, dp, paint);
+            paint.setAlpha(255);
+        }
+    }
+
+    private void layoutMore(List<String> items) {
+        laidOutMore = items;
+        moreWidth = getWidth();
+        moreCellRects.clear();
+        float x0 = moreLeftW() + 6 * dp, x = x0, y = 6 * dp, cellH = 46 * dp, gap = 5 * dp;
+        for (String text : items) {
+            float cw = Math.max(52 * dp, textPaint.measureText(text) + 26 * dp);
+            cw = Math.min(cw, moreWidth - x0 - 6 * dp);
+            if (x + cw > moreWidth - 6 * dp && x > x0) { x = x0; y += cellH + gap; }
+            moreCellRects.add(new RectF(x, y, x + cw, y + cellH));
+            x += cw + gap;
+        }
+        panelContentH = items.isEmpty() ? 0 : y + cellH + 8 * dp;
+    }
+
+    private int firstMoreAt(float y) {
+        int lo = 0, hi = moreCellRects.size();
+        while (lo < hi) {
+            int mid = (lo + hi) >>> 1;
+            if (moreCellRects.get(mid).bottom <= y) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    private int moreAt(float x, float y) {
+        float contentY = y - barH + panelScroll;
+        for (int i = firstMoreAt(contentY); i < moreCellRects.size(); i++) {
+            RectF cell = moreCellRects.get(i);
+            if (cell.top > contentY) break;
+            if (cell.contains(x, contentY)) return i;
+        }
+        return -1;
     }
 
     private int skinAlpha() { return skin != null && skin.on && skin.img[0] != null ? 200 : 255; }
@@ -1744,8 +1820,8 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 2) {
                     pressKey(x, y);
                 } else if (touchArea == 3 && panel == PANEL_MORE) {
-                    pressedMore = -1;
-                    if (x >= moreLeftW()) for (int i = 0; i < moreCellRects.size(); i++) if (moreCellRects.get(i).contains(x, y)) pressedMore = i;
+                    pressedMore = moreLoading || x < moreLeftW() ? -1 : moreAt(x, y);
+                    if (pressedMore >= 0 && moreSel == 0) moreBrowsing = true;
                 } else if (touchArea == 3 && gridPanel()) {
                     pressed = symBottomAt(x, y);
                     if (pressed != null) feedback(pressed.code);
@@ -1820,12 +1896,13 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 3 && panel == PANEL_MORE) {
                     if (!dragging) {
                         if (moreDel.contains(x, y) && moreDel.contains(downX, downY)) { feedback("DEL"); listener.onKey("DEL"); }
-                        else if (moreBack.contains(x, y) && moreBack.contains(downX, downY)) { feedback(null); hidePanel(); }
-                        else if (x < moreLeftW()) {
+                        else if (moreBack.contains(x, y) && moreBack.contains(downX, downY)) { feedback(null); listener.onTool("expand"); }
+                        else if (!moreLoading && x < moreLeftW()) {
                             for (int i = 0; i < moreTabRects.size(); i++) if (moreTabRects.get(i).contains(x, y) && y < moreDel.top) {
-                                moreSel = i; panelScroll = 0; feedback(null); listener.onTool("moretab:" + i); break;
+                                moreSel = i; panelScroll = 0; laidOutMore = null; moreCellRects.clear();
+                                feedback(null); listener.onTool("moretab:" + i); break;
                             }
-                        } else if (pressedMore >= 0 && pressedMore < moreCellRects.size() && moreCellRects.get(pressedMore).contains(x, y)) {
+                        } else if (pressedMore >= 0 && pressedMore == moreAt(x, y)) {
                             feedback(null);
                             listener.onTool("more:" + moreSel + ":" + pressedMore);
                         }

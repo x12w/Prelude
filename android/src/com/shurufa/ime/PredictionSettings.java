@@ -82,8 +82,10 @@ final class PredictionSettings {
 
         page.addView(a.header("输入习惯"));
         LinearLayout habit = a.card();
-        a.info("统计你常用简拼还是全拼、是否常选纠错、表情和英文候选，相应调整排序。比如常打缺省拼音（nih、zhongg）时，简拼候选更靠前。只保存次数，不含输入内容；打满 30 次后开始生效。").switchRow(habit, R.drawable.ic_spark, "按输入习惯调整", null, "habit_adapt", true);
-        a.info("根据最近的输入统计出来的习惯，以及正在做的调整。").row(habit, R.drawable.ic_history, "当前习惯", InputHabits.load(ShurufaIME.habitsFile(a)).describe(), null);
+        a.info("根据成功上屏的选词调整排序。常打 nh、nih、nhao 时，优先显示声母匹配的候选。全拼和九键保留原有排序。只保存次数，累计 30 次且全键样本充足后开始调整简拼。").switchRow(habit, R.drawable.ic_spark, "按输入习惯调整", null, "habit_adapt", true);
+        boolean adapt = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("habit_adapt", true);
+        a.info("根据最近的输入统计出来的习惯，以及正在做的调整。").row(habit, R.drawable.ic_history, "当前习惯",
+                adapt ? InputHabits.load(ShurufaIME.habitsFile(a)).describe() : "已暂停统计和调整，保留此前的计数", null);
         a.info("清掉习惯统计，排序回到默认，之后重新统计。").row(habit, R.drawable.ic_delete, "清除习惯统计", null, new View.OnClickListener() {
             public void onClick(View v) {
                 ui.dialog("清除习惯统计？", "预测会回到默认排序，之后重新统计。", null, new PreludeUi.Btn("取消", 0, null),

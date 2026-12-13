@@ -8,7 +8,7 @@ DATA=$(cd "${1:-$HERE/../../../data}" && pwd); J=${2:-$HERE/../onnxruntime-1.20.
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p $W/cls $W/private $W/jvm
 javac --release 8 -Xlint:-options -nowarn -encoding UTF-8 -cp "$J" -d $W/cls \
   $S/{ShurufaIME,PinyinLine,KeyboardSize,KeyboardLayout,KeyboardEdit,KeyboardFlow,KeyboardDrafts,KeyboardSymbols,ShiftState,SpellingRules,TrialTyping,InputHabits,Engine,SymbolCandidates,EnglishEngine,Neural,UserModel,ReviewHistory,PredictionModel,WordPack,Handwriting,TouchModel,WubiTable,Emoji,HwCnn,QuickText}.java \
-  $(find $HERE/stubs -name '*.java' | sort) $HERE/ImeProbe.java $HERE/EngineProbe.java $HERE/PredictionProbe.java $HERE/PredictionTests.java $HERE/CustomizationTests.java $HERE/KeyboardLayoutTests.java $HERE/KeyboardBatchTests.java $HERE/SymbolCandidateTests.java $HERE/PinyinLineTests.java
+  $(find $HERE/stubs -name '*.java' | sort) $HERE/ImeProbe.java $HERE/EngineProbe.java $HERE/PredictionProbe.java $HERE/PredictionTests.java $HERE/CustomizationTests.java $HERE/KeyboardLayoutTests.java $HERE/KeyboardBatchTests.java $HERE/SymbolCandidateTests.java $HERE/ExpandedCandidateTests.java $HERE/InitialsTests.java $HERE/PinyinLineTests.java
 cd $W/jvm
 echo "=== IME ==="; java -Dstdout.encoding=UTF-8 -Xmx2g -cp $W/cls:"$J" -Ddata="$DATA" -Dprediction=$HERE/../../../prediction -Dmodels=$HERE/../../models -Demoji=$HERE/../../emoji -Dsandbox=$W/private com.shurufa.ime.ImeProbe
 echo "=== 引擎 ==="; java -Dstdout.encoding=UTF-8 -Xmx2g -cp $W/cls:"$J" com.shurufa.ime.EngineProbe "$DATA" $W
