@@ -104,6 +104,17 @@ final class SymbolCandidateTests {
         ime.onKey("SPACE"); settled(); check(ime.editor.fixed.equals(before),"space unchanged");
         finish();
         ime.prefs.putBoolean("emoji_cand",true);
+        normal();
+        StringBuilder symbols = new StringBuilder();
+        for (String[] pair : new String[][]{{"jia","+"},{"jian","-"},{"dengyu","="},{"baifenbi","%"}}) {
+            type(pair[0]); flush();
+            int index = pair[0].startsWith("jia") ? 2 : 1;
+            check(pair[1].equals(view.candidates.get(index)), "literal before emoji "+pair[0]+" "+view.candidates);
+            ime.onCandidate(index); settled();
+            symbols.append(pair[1]);
+            check(ime.editor.fixed.equals(symbols.toString()), "tap exact symbol with emoji enabled");
+        }
+        finish();
         normal(); type("jia"); flush();
         int old=view.candidates.indexOf("+");
         CountDownLatch gate=pause();

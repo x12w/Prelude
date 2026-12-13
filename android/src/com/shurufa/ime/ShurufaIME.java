@@ -824,7 +824,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (shift > 0) at = at + 1;
             else if (shift < 0 && at > 1) at = at - 1;
         }
-        zhEnCands = out; zhEnAt = Math.min(at, cands.size()); zhEnFor = in;
+        zhEnCands = out; zhEnAt = Math.min(afterSymbol(at), cands.size()); zhEnFor = in;
+    }
+
+    /** 保留原首选。完整读音对应的字面符号优先于相似表情和非首选的英文补全。 */
+    private int afterSymbol(int at) {
+        if (at > 0) {
+            for (int i = at; i < Math.min(3, cands.size()); i++)
+                if (cands.get(i).isSymbol()) return i + 1;
+        }
+        return at;
     }
 
     private List<String> withZhEn(List<String> labels) {
@@ -938,7 +947,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             int i = order[j];
             int ahead = 0;   // 分数比表情高的引擎候选（只看前几个）
             for (int k = 0; k < Math.min(cands.size(), EMOJI_LAST_POS + 1); k++) if (cands.get(k).score >= sc[i]) ahead++;
-            int p = Math.max(1, Math.min(ahead, EMOJI_LAST_POS));
+            int p = afterSymbol(Math.max(1, Math.min(ahead, EMOJI_LAST_POS)));
             if (zhEnAt >= 0 && zhEnAt <= p) p += zhEnCands.size();
             sorted.add(emo.get(i));
             pos[j] = p + j;   // 已插入的表情占位
