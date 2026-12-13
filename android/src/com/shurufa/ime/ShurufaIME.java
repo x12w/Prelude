@@ -224,6 +224,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         refresh(shared == null ? "正在加载词库…" : "");
         // 根布局：全屏手写时在键盘上方加一层透明书写区（见 FullHand）
         fullHand = new FullHand(this, view);
+        fullHand.setHost(new FullHand.Host() { public void dockFloating() {
+            floatOverride = Boolean.FALSE; applyFloating();
+        } });
         view.setShapeListener(new Runnable() { public void run() { updateOverlay(); } });
         updateOverlay();
         return fullHand.root();
@@ -232,6 +235,23 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private FullHand fullHand;
 
     private void updateOverlay() { if (fullHand != null) fullHand.update(secureField); }
+
+    // 悬浮键盘：设置里常开，或"横屏时自动悬浮"；工具栏按钮临时切换（本次方向内有效，转屏后按设置重新判断）
+    private Boolean floatOverride = null;
+    private boolean floatActive() {
+        if (view == null || view.isFullHand()) return false;
+        if (floatOverride != null) return floatOverride;
+        SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
+        boolean land = getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        return p.getBoolean("float_on", false) || (land && p.getBoolean("float_landscape", false));
+    }
+    private void applyFloating() {
+        if (fullHand == null) return;
+        boolean on = floatActive();
+        fullHand.setFloating(on);
+        updateFullscreenMode();
+        if (view != null) view.invalidate();
+    }
 
     @Override
     public void onComputeInsets(Insets out) {
@@ -242,12 +262,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public boolean onEvaluateFullscreenMode() {
         if (view != null && view.isFullHand()) return false;   // 横屏也不进系统全屏编辑框，书写层自己覆盖
+        if (floatActive()) return false;                         // 悬浮键盘：不进系统全屏编辑框
         return super.onEvaluateFullscreenMode();
     }
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
+        floatOverride = null;
+        applyFloating();
         updateOverlay();
     }
 
@@ -291,6 +314,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         mode = getSharedPreferences("settings", MODE_PRIVATE).getString("mode", "qwerty");
         ensureModeData();
         if (view != null) { view.setSecure(secureField); view.setChinese(chinese); view.setMode(mode); view.hidePanel(); view.clearInk(); }
+        applyFloating();
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
         t9Display = "";
@@ -384,6 +408,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 candsFor = "";
                 main.removeCallbacks(predFromEditor);
                 view.setChinese(chinese);
+                applyFloating();
                 simple = new ArrayList<>();
                 candKind = KIND_ENGINE;
                 if (!chinese) enMaybeCapitalize(ic);
@@ -1644,6 +1669,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             ensureModeData();
             if (!chinese) { chinese = true; view.setChinese(true); }
             view.setMode(mode);
+            applyFloating();
             view.hidePanel();
             simple = new ArrayList<>();
             candKind = KIND_ENGINE;
@@ -1669,6 +1695,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
             case "hide":
                 requestHideSelf(0);
+                break;
+            case "float":
+                floatOverride = !floatActive();
+                if (floatOverride && view.isFullHand()) floatOverride = null;   // 全屏手写不悬浮
+                applyFloating();
                 break;
             case "settings":
                 Intent it = new Intent(this, SettingsActivity.class);
@@ -1769,6 +1800,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             new SharedPreferences.OnSharedPreferenceChangeListener() {
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
             if ("privacy".equals(key)) privacyChanged();
+            if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
+            if ("float_on".equals(key) || "float_landscape".equals(key)) { floatOverride = null; applyFloating(); }
             if ("record_chinese".equals(key) || "instant_learning".equals(key)) {
                 learningEpoch++;
                 if (shared != null) applyPrefs(shared);

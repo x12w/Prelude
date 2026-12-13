@@ -11,4 +11,6 @@ public class Context {
     public SharedPreferences getSharedPreferences(String key,int mode){return prefs;}
     public Object getSystemService(String key){return clipboardService;}
     public void startActivity(Intent i){}
+    private final android.content.res.Resources res = new android.content.res.Resources();
+    public android.content.res.Resources getResources() { return res; }
 }

@@ -1,20 +1,36 @@
 package com.shurufa.ime;
 
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.inputmethodservice.InputMethodService;
 import android.util.DisplayMetrics;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 
 /**
- * 全屏手写的窗口布局：根布局 = 透明书写层（HandOverlay）+ 键盘。
- * 书写层高度 = 窗口可见区域（去掉状态栏、导航栏）− 键盘高；应用只让出键盘高度，书写层覆盖在应用上方并接收触摸。
+ * 键盘窗口布局（全屏手写 + 悬浮键盘）。
+ *  - 普通：根布局 = 键盘。
+ *  - 全屏手写：根布局 = 透明书写层（HandOverlay）+ 键盘。书写层高度 = 窗口可见区域 − 键盘高；应用只让出键盘高度。
+ *  - 悬浮键盘：根布局里放一层与可见区域等高的透明层，键盘装在可拖动的小窗（顶部拖动条 + 键盘）里；
+ *    应用不让出任何高度（contentTopInsets = 窗口底），只有小窗区域接收触摸，其余触摸穿透给应用。
  */
 final class FullHand {
+    interface Host { void dockFloating(); }
+
     private final InputMethodService ims;
     private final KeyboardView kb;
     private final LinearLayout root;
     private final HandOverlay overlay;
+    private final FrameLayout floatLayer;
+    private final LinearLayout floatBox;
+    private final Handle handle;
+    private Host host;
 
     FullHand(InputMethodService ims, KeyboardView kb) {
         this.ims = ims;
@@ -24,7 +40,15 @@ final class FullHand {
         overlay = new HandOverlay(ims, kb);
         overlay.setVisibility(View.GONE);
         root.addView(overlay, new LinearLayout.LayoutParams(-1, 0));
+        floatLayer = new FrameLayout(ims);
+        floatLayer.setVisibility(View.GONE);
+        root.addView(floatLayer, new LinearLayout.LayoutParams(-1, 0));
         root.addView(kb, new LinearLayout.LayoutParams(-1, -2));
+        floatBox = new LinearLayout(ims);
+        floatBox.setOrientation(LinearLayout.VERTICAL);
+        handle = new Handle(ims);
+        floatBox.addView(handle, new LinearLayout.LayoutParams(-1, (int) (26 * density())));
+        floatLayer.addView(floatBox, new FrameLayout.LayoutParams(-2, -2));
         kb.setInkListener(new Runnable() { public void run() { overlay.invalidate(); } });
         // 窗口延伸到导航栏下面时（部分系统/手势设置），底部让出导航栏高度
         root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -40,33 +64,109 @@ final class FullHand {
         });
     }
 
+    void setHost(Host h) { host = h; }
+
     private int navInset = 0;
     private boolean lastSecure = false;
+    private boolean floating = false;
     private final android.graphics.Rect visible = new android.graphics.Rect();
 
     View root() { return root; }
+    boolean isFloating() { return floating; }
+
+    private float density() { return ims.getResources().getDisplayMetrics().density; }
+    private boolean landscape() {
+        return ims.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+    private SharedPreferences prefs() { return ims.getSharedPreferences("settings", Context.MODE_PRIVATE); }
+
+    /** 悬浮键盘开关（由输入法按设置和屏幕方向决定） */
+    void setFloating(boolean on) {
+        if (on == floating) {
+            if (on) kb.setFloating(true, landscape() ? .78f : .88f);   // 转屏后按新方向调整行高
+            applyAlpha(); update(lastSecure); return;
+        }
+        floating = on;
+        ViewGroup parent = (ViewGroup) kb.getParent();
+        if (parent != null) parent.removeView(kb);
+        if (on) floatBox.addView(kb, new LinearLayout.LayoutParams(-1, -2));
+        else root.addView(kb, new LinearLayout.LayoutParams(-1, -2));
+        kb.setFloating(on, landscape() ? .78f : .88f);
+        applyAlpha();
+        update(lastSecure);
+    }
+
+    void applyAlpha() {
+        int a = prefs().getInt("float_alpha", 90);
+        floatBox.setAlpha(floating ? Math.max(30, Math.min(100, a)) / 100f : 1f);
+    }
+
+    private int availHeight() {
+        if (root.isAttachedToWindow()) {
+            root.getWindowVisibleDisplayFrame(visible);   // 屏幕去掉状态栏、导航栏后的区域
+            return visible.height();
+        }
+        DisplayMetrics dm = ims.getResources().getDisplayMetrics();
+        return dm.heightPixels - dimen("status_bar_height") - dimen("navigation_bar_height");
+    }
 
     void update(boolean secure) {
         lastSecure = secure;
-        boolean on = kb.isFullHand() && !secure;
-        int h = 0, padB = 0;
-        if (on) {
-            int avail;
-            if (root.isAttachedToWindow()) {
-                root.getWindowVisibleDisplayFrame(visible);   // 屏幕去掉状态栏、导航栏后的区域
-                avail = visible.height();
-            } else {
-                DisplayMetrics dm = ims.getResources().getDisplayMetrics();
-                avail = dm.heightPixels - dimen("status_bar_height") - dimen("navigation_bar_height");
-            }
+        boolean hand = kb.isFullHand() && !secure;
+        boolean fl = floating && !hand;
+        int h = 0, layerH = 0, padB = 0;
+        if (hand) {
             padB = navInset;
-            h = Math.max(0, avail - kb.desiredHeight());
+            h = Math.max(0, availHeight() - kb.desiredHeight());
+        } else if (fl) {
+            padB = navInset;
+            layerH = availHeight();
         }
         if (root.getPaddingBottom() != padB) root.setPadding(0, 0, 0, padB);
-        ViewGroup.LayoutParams lp = overlay.getLayoutParams();
-        if (lp.height != h) { lp.height = h; overlay.setLayoutParams(lp); }
+        setHeight(overlay, h, hand);
+        setHeight(floatLayer, layerH, fl);
+        if (fl) placeBox(layerH);
+    }
+
+    private void setHeight(View v, int h, boolean on) {
+        ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp.height != h) { lp.height = h; v.setLayoutParams(lp); }
         int vis = on ? View.VISIBLE : View.GONE;
-        if (overlay.getVisibility() != vis) overlay.setVisibility(vis);
+        if (v.getVisibility() != vis) v.setVisibility(vis);
+    }
+
+    /** 小窗宽度：横屏约半屏（不超过 440dp），竖屏 88%；位置按比例记在设置里（横竖屏分开） */
+    private void placeBox(int layerH) {
+        DisplayMetrics dm = ims.getResources().getDisplayMetrics();
+        int sw = root.getWidth() > 0 ? root.getWidth() : dm.widthPixels;
+        float d = density();
+        int w = landscape() ? (int) Math.min(sw * .5f, 440 * d) : (int) (sw * .88f);
+        int bh = kb.desiredHeight() + handle.getLayoutParams().height;
+        String o = landscape() ? "land" : "port";
+        float fx = prefs().getFloat("float_x_" + o, .5f), fy = prefs().getFloat("float_y_" + o, 1f);
+        int left = Math.round((sw - w) * clamp(fx)), top = Math.round(Math.max(0, layerH - bh) * clamp(fy));
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
+        if (lp.width != w || lp.leftMargin != left || lp.topMargin != top) {
+            lp.width = w; lp.leftMargin = left; lp.topMargin = top;
+            floatBox.setLayoutParams(lp);
+        }
+    }
+
+    private static float clamp(float f) { return Math.max(0, Math.min(1, f)); }
+
+    /** 拖动小窗：直接改边距，抬起时按比例保存 */
+    private void moveBy(float dx, float dy, boolean save) {
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
+        int maxX = Math.max(0, floatLayer.getWidth() - floatBox.getWidth());
+        int maxY = Math.max(0, floatLayer.getHeight() - floatBox.getHeight());
+        lp.leftMargin = (int) Math.max(0, Math.min(maxX, lp.leftMargin + dx));
+        lp.topMargin = (int) Math.max(0, Math.min(maxY, lp.topMargin + dy));
+        floatBox.setLayoutParams(lp);
+        if (save) {
+            String o = landscape() ? "land" : "port";
+            prefs().edit().putFloat("float_x_" + o, maxX == 0 ? .5f : lp.leftMargin / (float) maxX)
+                    .putFloat("float_y_" + o, maxY == 0 ? 1f : lp.topMargin / (float) maxY).apply();
+        }
     }
 
     private int dimen(String name) {
@@ -75,11 +175,72 @@ final class FullHand {
     }
 
     void insets(InputMethodService.Insets out) {
+        if (floatLayer.getVisibility() == View.VISIBLE && floatLayer.getHeight() > 0) {
+            // 应用不让出高度；只有小窗可点，其余触摸交给应用
+            int[] rl = new int[2], bl = new int[2];
+            root.getLocationInWindow(rl);
+            floatBox.getLocationInWindow(bl);
+            int bottom = rl[1] + root.getHeight();
+            out.contentTopInsets = bottom;
+            out.visibleTopInsets = bottom;
+            out.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_REGION;
+            out.touchableRegion.set(bl[0], bl[1], bl[0] + floatBox.getWidth(), bl[1] + floatBox.getHeight());
+            return;
+        }
         if (overlay.getVisibility() != View.VISIBLE || overlay.getHeight() == 0) return;
         int[] loc = new int[2];
         kb.getLocationInWindow(loc);
         out.contentTopInsets = loc[1];
         out.visibleTopInsets = loc[1];
         out.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_FRAME;
+    }
+
+    /** 小窗顶部拖动条：中间是拖动手柄，右侧按钮退出悬浮（停靠到底部） */
+    private final class Handle extends View {
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF dock = new RectF();
+        private float lx, ly, sx, sy;
+        private boolean moved, onDock;
+
+        Handle(Context c) { super(c); }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float d = density(), w = getWidth(), h = getHeight();
+            PreludeUi t = new PreludeUi(getContext());
+            p.setColor(t.keyboard);
+            c.drawRoundRect(0, 0, w, h + 12 * d, 14 * d, 14 * d, p);
+            p.setColor(t.dim);
+            c.drawRoundRect(w / 2 - 22 * d, h / 2 - 2.5f * d, w / 2 + 22 * d, h / 2 + 2.5f * d, 3 * d, 3 * d, p);
+            // 停靠按钮：向下的横杠箭头
+            dock.set(w - 40 * d, 0, w - 4 * d, h);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.8f * d);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            float cx = dock.centerX(), cy = dock.centerY();
+            c.drawLine(cx - 6 * d, cy - 4 * d, cx, cy + 1 * d, p);
+            c.drawLine(cx, cy + 1 * d, cx + 6 * d, cy - 4 * d, p);
+            c.drawLine(cx - 7 * d, cy + 5 * d, cx + 7 * d, cy + 5 * d, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent e) {
+            float x = e.getRawX(), y = e.getRawY();
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lx = sx = x; ly = sy = y; moved = false; onDock = dock.contains(e.getX(), e.getY());
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(x - sx) > 6 * density() || Math.abs(y - sy) > 6 * density()) moved = true;
+                    if (moved) { moveBy(x - lx, y - ly, false); lx = x; ly = y; }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (moved) moveBy(0, 0, true);
+                    else if (onDock && dock.contains(e.getX(), e.getY()) && host != null) host.dockFloating();
+                    return true;
+            }
+            return super.onTouchEvent(e);
+        }
     }
 }

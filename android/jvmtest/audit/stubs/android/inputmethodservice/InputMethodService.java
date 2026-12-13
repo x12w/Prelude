@@ -14,6 +14,7 @@ public class InputMethodService extends android.content.Context {
     public static class Insets { public int contentTopInsets, visibleTopInsets, touchableInsets; public static final int TOUCHABLE_INSETS_FRAME=0; }
     public void onComputeInsets(Insets out){}
     public boolean onEvaluateFullscreenMode(){return false;}
+    public void updateFullscreenMode(){}
     public void onConfigurationChanged(android.content.res.Configuration c){}
     public void requestHideSelf(int flags){}
     public InputConnection getCurrentInputConnection(){return editor;}

@@ -903,6 +903,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switchRow(f, R.drawable.ic_audio, "按键音", null, "key_sound", false);
         page.addView(f);
 
+        page.addView(header("悬浮键盘"));
+        LinearLayout fl = card();
+        switchRow(fl, R.drawable.ic_keyboard, "悬浮键盘", "键盘以小窗显示，可拖动顶部横条移动位置", "float_on", false);
+        switchRow(fl, R.drawable.ic_keyboard, "横屏时自动悬浮", "横屏输入时使用悬浮键盘，竖屏保持常规键盘", "float_landscape", false);
+        valueRow(fl, R.drawable.ic_palette, "不透明度", null,
+                new String[]{"100%", "90%", "80%", "70%", "60%", "50%"}, new int[]{100, 90, 80, 70, 60, 50}, "float_alpha", 1);
+        page.addView(fl);
+
         buildQuick(page);
 
         page.addView(header("隐私与数据"));

@@ -177,7 +177,7 @@ public final class KeyboardView extends View {
     }
 
     // 符号走键盘上的"符"键，顶栏这格给快速输入
-    private static final String[] TOOLS = {"mode", "clipboard", "quick", "emoji", "privacy", "settings", "hide"};
+    private static final String[] TOOLS = {"mode", "clipboard", "quick", "emoji", "privacy", "float", "settings", "hide"};
     /** 输入方式：id、名称、卡片上的字 */
     static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}, {"fullhand", "全屏手写", "全"}};
     // 五笔 86 键名字根（a..z，z 为学习键）
@@ -269,7 +269,8 @@ public final class KeyboardView extends View {
         }
     };
 
-    private final float barH, rowH, pad;
+    private final float barH, pad;
+    private float rowH;
 
     public KeyboardView(Context ctx, Listener l) {
         super(ctx);
@@ -299,6 +300,19 @@ public final class KeyboardView extends View {
     }
     private void shapeChanged() { requestLayout(); if (shapeListener != null) shapeListener.run(); }
     public int desiredHeight() { return (int) (barH + rowH * keyRows() + pad * 2); }
+
+    // —— 悬浮键盘：宽度由外层决定，按键行高按比例缩小 ——
+    private boolean floatingOn = false;
+    public boolean isFloating() { return floatingOn; }
+    public void setFloating(boolean on, float rowScale) {
+        float nh = 54 * dp * (on ? rowScale : 1f);
+        if (on == floatingOn && Math.abs(nh - rowH) < 0.5f) return;
+        floatingOn = on;
+        rowH = nh;
+        layout(getWidth());
+        requestLayout();
+        invalidate();
+    }
 
     private ArrayList<Key> bottomRow() {
         ArrayList<Key> last = new ArrayList<>();
@@ -756,7 +770,14 @@ public final class KeyboardView extends View {
                 continue;
             }
             String name = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on" : TOOLS[i];
-            if (TOOLS[i].equals("quick")) drawQuickIcon(c, x, y, tint, 1f);
+            if (TOOLS[i].equals("float")) {
+                if (floatingOn) {
+                    paint.setColor(theme.accent);
+                    c.drawRoundRect(x - 19 * dp, y - 17 * dp, x + 19 * dp, y + 17 * dp, 20 * dp, 20 * dp, paint);
+                }
+                drawFloatIcon(c, x, y, floatingOn ? theme.onAccent : tint);
+            }
+            else if (TOOLS[i].equals("quick")) drawQuickIcon(c, x, y, tint, 1f);
             else drawBrandIcon(c, name, x, y, 23, tint);
         }
     }
@@ -1331,6 +1352,16 @@ public final class KeyboardView extends View {
             if (d < bd) { bd = d; best = k; }
         }
         return best;
+    }
+
+    /** 悬浮键盘图标：屏幕框 + 里面一块浮起的小键盘 */
+    private void drawFloatIcon(Canvas c, float x, float y, int color) {
+        stroke.setColor(color);
+        stroke.setStrokeWidth(1.8f * dp);
+        c.drawRoundRect(x - 10 * dp, y - 9 * dp, x + 10 * dp, y + 9 * dp, 3 * dp, 3 * dp, stroke);
+        paint.setColor(color);
+        c.drawRoundRect(x - 6 * dp, y - 1 * dp, x + 6 * dp, y + 5.5f * dp, 1.5f * dp, 1.5f * dp, paint);
+        c.drawRoundRect(x - 3 * dp, y - 4.5f * dp, x + 3 * dp, y - 3 * dp, dp, dp, paint);
     }
 
     private int toolAt(float x, float y) {
