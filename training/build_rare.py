@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """生僻词/生僻字补充表：只在完整拼音精确匹配时按需加入候选（排在最后）。
-来源：mozillazg/phrase-pinyin-data large_pinyin.txt（MIT）、pypinyin pinyin_dict（MIT）。
-用法：build_rare.py lexicon.tsv large_pinyin.txt pinyin_dict.json out.tsv
+来源：mozillazg/phrase-pinyin-data large_pinyin.txt（MIT）、pypinyin pinyin_dict（MIT），
+可选追加维基标题（training/build_lexicon.py --wiki-out 生成，CC BY-SA 4.0）。
+用法：build_rare.py lexicon.tsv large_pinyin.txt[,wiki_pinyin.txt] pinyin_dict.json out.tsv
 输出：每行 "拼音(空格分隔)\t词1 词2 ..."，只含基础词典里没有的 (词, 拼音)。"""
 import sys, json, unicodedata, re
 lex, large, pdict, out = sys.argv[1:5]
@@ -28,7 +29,7 @@ for code, readings in d.items():
         p = plain(r.strip())
         if SYL.match(p) and p != 'm' and p != 'n' and p != 'ng': add(ch, p)
 # 词：2–6 字，所有字都在基础词典的字集里（排除繁体和怪字）
-for line in open(large, encoding='utf-8'):
+for line in (l for path in large.split(',') for l in open(path, encoding='utf-8')):
     if line.startswith('#') or ':' not in line: continue
     w, py = line.split(':', 1)
     w = w.strip(); sy = [plain(x) for x in py.split()]

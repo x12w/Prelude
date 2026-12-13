@@ -9,11 +9,13 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 
 | 组件 | 版本 / 来源 | 许可 | 在本项目中的用途和修改 | 状态 |
 | --- | --- | --- | --- | --- |
-| 生僻词补充表 `prediction/rare.tsv` | [mozillazg/phrase-pinyin-data](https://github.com/mozillazg/phrase-pinyin-data) large_pinyin.txt v0.20.1（SHA-256 `6d88cd05…be3d2b`）+ [pypinyin](https://pypi.org/project/pypinyin/) 0.53.0 pinyin_dict | MIT（licenses/phrase-pinyin-data-MIT.txt、licenses/pypinyin-MIT.txt） | training/build_rare.py 去声调、只留基础词典没有的 (词, 拼音)，词限 2–6 字且字都在基础词典字集里；单字取基本区全部读音。只在完整拼音精确匹配时列在候选最后和展开选词表里 | 已附许可原文 |
+| 生僻词补充表 `prediction/rare.tsv` | [mozillazg/phrase-pinyin-data](https://github.com/mozillazg/phrase-pinyin-data) large_pinyin.txt v0.20.1（SHA-256 `6d88cd05…be3d2b`）+ [pypinyin](https://pypi.org/project/pypinyin/) 0.53.0 pinyin_dict + 万象词库主表之外的长尾词（见下行） | MIT（licenses/phrase-pinyin-data-MIT.txt、licenses/pypinyin-MIT.txt）；长尾部分 CC BY 4.0（licenses/CC-BY-4.0.txt） | training/build_rare.py 去声调、只留基础词典没有的 (词, 拼音)，词限 2–6 字且字都在基础词典字集里；单字取基本区全部读音。长尾取万象第 21.5–45 万名（training/build_lexicon.py --tail-out）。只在完整拼音精确匹配时列在候选最后和展开选词表里 | 已附许可原文 |
 | ONNX Runtime（Android） | com.microsoft.onnxruntime:onnxruntime-android 1.22.0（Maven Central），AAR SHA-256 `04a4617a…7dbfe2` | MIT | 原生库原样打包；Java 层用同版本 sources.jar 以 Java 8 字节码重新编译，代码未改动 | 需在 APK 内附 MIT 许可原文 |
-| jieba 词典 dict.txt | github.com/fxsjy/jieba | MIT | 词表与词频，经 `training/build_data.py` 转为 `lexicon.tsv`（加注音、过滤） | 需记录所用提交号 |
+| 万象词库 `data/lexicon.tsv` 主表 | [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) 提交 `aea2b289f60833f1a34c75a4cf16ecb42062802e`：dicts/zi、jichu、duoyin（主表），diming、mingren（实体层）；各文件 SHA-256 见 [构建器](training/build_lexicon.py) | 数据 CC BY 4.0（licenses/CC-BY-4.0.txt），署名：amzxyz 及万象词库贡献者。只用数据文件，未使用该仓库的程序代码 | training/build_lexicon.py：去声调、只留 2–6 字、按词频截取（多字词 21.5 万 + 实体 1 万）、换算到引擎词频刻度、按 jieba 修补偏低词、按 training/lexicon_adjust.tsv 互换 12 对疑似错位的同音词权重并压低语料偏置词 | 已附许可原文；关于页需署名 |
+| THUOCL 清华开放中文词库 | [thunlp/THUOCL](https://github.com/thunlp/THUOCL) 提交 `a30ce79d895d01ab5132a5c74c29703ff7efb4cc`（IT、财经、汽车、成语、饮食、法律、医学、动物、历史名人、地名） | MIT（licenses/THUOCL-MIT.txt） | 万象没有的领域词按文档频率换算后取前 1 万，降一档且不高于同音主表词 | 已附许可原文 |
+| jieba 词典 dict.txt | [fxsjy/jieba](https://github.com/fxsjy/jieba) 提交 `67fa2e36e72f69d9134b8a1037b83fbb070b9775` | MIT（licenses/jieba-MIT.txt） | 单字的独立成词频率排序；修补万象偏低的词（几何平均）；万象没有的词取前 3000 作回退。旧版 `training/build_data.py` 的"评论语料 ×50"不再用于词频 | 已附许可原文 |
 | pypinyin | PyPI | MIT | 构建期给词语注音，不随包分发代码 | — |
-| 评论语料 | SophonPlus/ChineseNlpCorpus（酒店、外卖评论） | 上游未给出明确许可 | 构建 `bigram.tsv` 和训练小 Transformer（`model.onnx`） | **待核实授权**；正式发布前应换成许可清晰的语料 |
+| 评论语料 | SophonPlus/ChineseNlpCorpus（酒店、外卖评论） | 上游未给出明确许可 | 构建 `bigram.tsv` 和训练小 Transformer（`model.onnx`）；不再用于基础词典词频 | **待核实授权**；正式发布前应换成许可清晰的语料 |
 | 五笔 86 码表 | rime/rime-wubi wubi86 | LGPL-3.0（全文见 [licenses/LGPL-3.0.txt](licenses/LGPL-3.0.txt)） | `android/tools/build_wubi.py` 转为 `wubi.tsv`，单独的资源文件，可替换 | 需记录提交号；分发时附许可并说明获取方式 |
 | Zinnia 手写识别算法 | taku910/zinnia | BSD-3-Clause | 识别算法的 Java 移植（`Handwriting.java`） | 需在 APK 内附 BSD 许可原文 |
 | Tegaki 手写模型 handwriting-zh_CN | Tegaki 项目 | LGPL-2.1+（全文见 [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt)） | `android/tools/convert_zinnia.py` 转为 `hw.bin`，单独的资源文件，可替换 | 需记录版本；分发时附许可并说明获取方式 |
@@ -22,6 +24,8 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | 中文后缀统计 | [irvin/cc0-sentences](https://github.com/irvin/cc0-sentences) 提交 `b473f2a3ee52920dce26d86cc02117479e257c18` 和 [Common Voice 句子来源说明](https://github.com/common-voice/common-voice#licensing-and-content-source) 提交 `d0e798bd58863940558aba849b68c48a29265cc9` | 所选句子按上游 CC0 声明使用 | 12 份文本去重、转简、统计重复后缀关系，与自编搭配合成 `prediction/context.tsv`。Rust 也内置此表 | 文件清单与逐文件 SHA-256 见 [构建器](training/build_prediction.py)，原始快照不随包分发 |
 
 ## 仅在开发 / 测试中使用（不随包分发）
+
+（另：维基百科标题，fcitx5-pinyin-zhwiki 0.3.0.20260416 打包的 zhwiki-20260401 all-titles，CC BY-SA 4.0。training/build_lexicon.py --wiki-out 可生成，默认不进包。）
 
 | 组件 | 许可 | 用途 |
 | --- | --- | --- |
