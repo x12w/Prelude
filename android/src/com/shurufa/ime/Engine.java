@@ -23,14 +23,15 @@ public final class Engine {
     // stronger constraints than empty input, so calibrate their mixture separately.
     private static final double TYPED_NEURAL_SCALE = .42;
     private static final double TYPED_BACKOFF = 1000;
+    double learnCap = 1.2;
     double wUserUni = 0.15, wUserBi = 0.35, wScene = 0.1, evidenceHalf = 20;
     public double abbrevPenalty = 2; double tailPenalty = 1, partialPenalty = 2.5, lmK = 100;
     int beam = 8, maxWordSyl = 6, rerankTop = 16, nbest = 6, nnContextChars = 10, maxCandidates = 40;
     public volatile boolean privacy = false;
     /** 九键模式：输入为数字串（2-9），1 或 ' 为分隔，字母段为已选定的拼音 */
     public boolean t9 = false;
-    /** 默认仅用确认过的记录学习。可另行开启旧版即时调频。 */
-    public volatile boolean reviewFirst = true;
+    /** false：选词即时适度调频（默认，设置里可关）；true：只用逐条确认过的记录学习 */
+    public volatile boolean reviewFirst = false;
     public volatile boolean recordHistory = true;
     public volatile boolean offerCompletions = true;
     public volatile boolean offerStarters = true;
@@ -471,7 +472,10 @@ public final class Engine {
             mix += lam * p[i][0];
             rest -= lam;
         }
-        return Math.log(rest * Math.exp(lm) + mix) - lm;
+        double gain = Math.log(rest * Math.exp(lm) + mix) - lm;
+        // 选一次只适度加权，不直接顶到首选：上限随该词被选次数线性增长（次数按时间衰减）
+        double used = p[0][0] * p[0][1];
+        return Math.min(gain, learnCap * used);
     }
 
     // ================= 切分与词边 =================

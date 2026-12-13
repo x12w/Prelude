@@ -202,7 +202,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void applyPrefs(Engine e) {
         SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
         e.privacy = !learnOk;
-        e.reviewFirst = !p.getBoolean("instant_learning", false);
+        e.reviewFirst = !p.getBoolean("instant_learning", true);
         e.recordHistory = p.getBoolean("record_chinese", true);
         e.offerStarters = p.getBoolean("predict_start", true);
         e.offerNext = p.getBoolean("predict_next", true);

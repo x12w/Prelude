@@ -35,9 +35,10 @@ public final class PredictionProbe {
         gate.countDown(); settled();
         check(ime.editor.fixed.equals("你好"), "cold start lost text " + ime.editor.fixed);
         Engine e = ShurufaIME.engine();
-        check(e.neural != null && e.reviewFirst, "neural model and default review policy");
+        check(e.neural != null && !e.reviewFirst, "neural model and default instant learning");
         check(e.user.records().size()==1 && e.user.reviewed().selected.isEmpty(), "cold start history");
         finish(); e.user.clear();
+        ime.prefs.putBoolean("instant_learning",false);   // 以下按"仅授权学习"测试
 
         normal();
         check(!view.candidates.isEmpty() && !view.highlight, "starters are not auto-selected");
