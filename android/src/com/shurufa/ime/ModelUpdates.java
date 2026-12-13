@@ -2,7 +2,7 @@ package com.shurufa.ime;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.net.ConnectivityManager;
+import java.nio.charset.StandardCharsets;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -17,18 +17,28 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 重排模型更新（PreludeModel1）：与官方新词同一把密钥、同一种信封、同一个开关。
- * 时序：先词包后模型——模型的 wordsBaseline 高于本机已装的 v2 词包版本时，先补词包，补不上就挂起。
- * 生效状态（模型摘要、版本、wordsBaseline）一次提交；wordsBaseline 跟着当前模型走，回退模型时自动恢复。
- * APK 内置模型占 version 1、wordsBaseline 0。只下载，不上传。
- */
+/** 签名重排模型更新。下载许可独立于官方词包，生效版本必须满足本机的词包基线。 */
 final class ModelUpdates {
     static final String HOST = Endpoints.BASE + "/prelude/model/v1/";
     static final int BUILTIN_VERSION = 1, BUILTIN_BASELINE = 0;
     static final String ARCH = "tinylm-onnx-1";
     static final long MAX_MODEL = 32L * 1024 * 1024, MAX_VOCAB = 256 * 1024;
-    private static final long MINUTE = 60_000L;
+    static final String ON = "rerank_updates", AUTO = "rerank_auto", DAYS = "rerank_days",
+            CHANNEL = "rerank_beta", METERED = "rerank_metered";
+
+    private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE); }
+    static boolean enabled(Context c) { return prefs(c).getBoolean(ON, false); }
+    static String channel(Context c) { return prefs(c).getBoolean(CHANNEL, false) ? "beta" : "stable"; }
+
+    static void enable(Context c) {
+        prefs(c).edit().putBoolean(ON, true).apply();
+        state(c).edit().remove("tried").apply();
+    }
+
+    static void disable(Context c, boolean keep) {
+        prefs(c).edit().putBoolean(ON, false).apply();
+        if (!keep) reset(c);
+    }
 
     static SharedPreferences state(Context c) { return c.getSharedPreferences("official_model", Context.MODE_PRIVATE); }
     private static File dir(Context c) { File d = new File(c.getFilesDir(), "models"); d.mkdirs(); return d; }
@@ -52,30 +62,74 @@ final class ModelUpdates {
         return s.getString("sha", "").isEmpty() ? BUILTIN_BASELINE : s.getInt("baseline", BUILTIN_BASELINE);
     }
 
-    private static int appVersion(Context c) { return AppUpdate.installedVersion(c); }
+    private static Model stored(SharedPreferences s, boolean previous) {
+        String prefix = previous ? "prev_" : "";
+        Model m = new Model();
+        m.sha = s.getString(previous ? "prev" : "sha", "");
+        m.vocabSha = s.getString(prefix + "vocab", "");
+        m.version = s.getInt(prefix + "version", 0);
+        m.baseline = s.getInt(prefix + "baseline", 0);
+        m.minApp = s.getInt(previous ? "prev_min" : "minApp", 0);
+        m.maxApp = s.getInt(previous ? "prev_max" : "maxApp", 0);
+        m.notes = s.getString(prefix + "notes", "");
+        return m;
+    }
 
-    /** 冷启动：返回下载的模型 {onnx, vocab}，不可用（未下载、损坏、撤回、App 不兼容、内置更新）时返回 null 用内置 */
-    static synchronized byte[][] open(Context c) {
+    private static SharedPreferences.Editor store(SharedPreferences.Editor e, Model m, boolean previous) {
+        String prefix = previous ? "prev_" : "";
+        return e.putString(previous ? "prev" : "sha", m.sha).putString(prefix + "vocab", m.vocabSha)
+                .putInt(prefix + "version", m.version).putInt(prefix + "baseline", m.baseline)
+                .putInt(previous ? "prev_min" : "minApp", m.minApp).putInt(previous ? "prev_max" : "maxApp", m.maxApp)
+                .putString(prefix + "notes", m.notes);
+    }
+
+    private static boolean revoked(Model m, HashSet<String> rev) {
+        return rev.contains(m.sha) || rev.contains(m.vocabSha);
+    }
+
+    private static boolean compatible(Context c, Model m) {
+        int app = AppUpdate.installedVersion(c);
+        return m.version > BUILTIN_VERSION && !m.sha.isEmpty() && !m.vocabSha.isEmpty()
+                && m.minApp <= app && (m.maxApp == 0 || m.maxApp >= app)
+                && m.baseline <= OfficialWords.installedV2(c) && !revoked(m, UpdateChecks.revoked(state(c)));
+    }
+
+    /** 冷启动和回退都校验实际文件、声明的依赖和试算结果。仅限本地读取，不等待网络检查。 */
+    static synchronized Neural open(Context c) {
         SharedPreferences s = state(c);
-        String sha = s.getString("sha", "");
-        if (sha.isEmpty()) { WordPack.modelBaseline = BUILTIN_BASELINE; return null; }
-        int maxApp = s.getInt("maxApp", 0), version = s.getInt("version", 0);
-        boolean ok = revoked(s).isEmpty() || !revoked(s).contains(sha);
-        ok = ok && version > BUILTIN_VERSION && s.getInt("minApp", 0) <= appVersion(c) && (maxApp == 0 || maxApp >= appVersion(c));
-        if (ok) {
+        Model m = stored(s, false);
+        WordPack.modelBaseline = BUILTIN_BASELINE;
+        if (m.sha.isEmpty()) return null;
+        if (compatible(c, m)) {
             try {
-                byte[] m = read(onnx(c, sha), MAX_MODEL), v = read(vocab(c, s.getString("vocab", "")), MAX_VOCAB);
-                if (WordPack.sha256(m).equals(sha) && WordPack.sha256(v).equals(s.getString("vocab", ""))) {
-                    WordPack.modelBaseline = s.getInt("baseline", BUILTIN_BASELINE);
-                    return new byte[][]{m, v};
-                }
+                Neural n = smoke(c, m);
+                WordPack.modelBaseline = m.baseline;
+                return n;
             } catch (IOException ignored) { }
         }
-        // 不可用：退回内置，词包加权随之恢复
-        s.edit().remove("sha").remove("vocab").remove("version").remove("baseline").remove("maxApp").remove("minApp")
-                .putString("issue", "下载的模型不可用，已改用内置模型").apply();
-        WordPack.modelBaseline = BUILTIN_BASELINE;
+        Model prev = stored(s, true);
+        Neural n = previous(c, prev);
+        s.edit().remove("tried").remove("etag").apply();
+        restore(s, n == null ? new Model() : prev, "已下载的模型不可用，已恢复兼容版本", false);
+        if (n != null) WordPack.modelBaseline = prev.baseline;
+        return n;
+    }
+
+    private static Neural previous(Context c, Model prev) {
+        if (compatible(c, prev)) {
+            try { return smoke(c, prev); } catch (IOException ignored) { }
+        }
         return null;
+    }
+
+    static synchronized boolean wordsChanged(Context c, boolean urgent) {
+        SharedPreferences s = state(c);
+        int words = OfficialWords.installedV2(c);
+        if (!s.getString("wait", "").isEmpty() && s.getInt("wait_baseline", 0) <= words)
+            s.edit().remove("tried").apply();
+        if (activeBaseline(c) <= words) return false;
+        revert(c, false, urgent, "词包版本不足，已恢复兼容模型");
+        return true;
     }
 
     private static byte[] read(File f, long limit) throws IOException {
@@ -89,53 +143,12 @@ final class ModelUpdates {
         return b;
     }
 
-    private static HashSet<String> revoked(SharedPreferences s) {
-        HashSet<String> out = new HashSet<>();
-        for (String x : s.getString("revoked", "").split(",")) if (!x.isEmpty()) out.add(x);
-        return out;
-    }
-
-    private static boolean metered(Context c) {
-        try {
-            ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
-            return cm != null && cm.isActiveNetworkMetered();
-        } catch (RuntimeException e) { return false; }
-    }
-
-    private static final class Busy extends IOException { final long wait; Busy(long w) { super("服务器繁忙"); wait = w; } }
-
-    /** 检查并按需更新。force=手动。返回给用户看的结果；空串表示未到期或不检查 */
-    static synchronized String check(Context c, boolean force) {
-        if (!OfficialWords.enabled(c)) return "";
+    static String check(Context c, boolean force) {
+        if (!enabled(c)) return "模型更新未开启";
         SharedPreferences s = state(c);
-        SharedPreferences settings = c.getSharedPreferences("settings", Context.MODE_PRIVATE);
-        long now = System.currentTimeMillis();
-        if (!force) {
-            int days = settings.getInt(OfficialWords.DAYS, 7);
-            if (days <= 0 || !ReviewHistory.due(s.getLong("tried", 0L), days, now)) return "";
-            // 模型约 12 MB：自动更新只走不计费网络，除非允许移动数据
-            if (!settings.getBoolean(OfficialWords.METERED, false) && metered(c)) return "";
-        }
-        if (now < s.getLong("next_at", 0L)) return "服务器繁忙，请稍后再试";
-        SharedPreferences.Editor e = s.edit().putLong("tried", now);
-        String result;
-        try {
-            result = fetch(c, s, e);
-            e.putLong("ok", now).remove("issue").putInt("fails", 0).remove("next_at");
-        } catch (Busy b) {
-            int fails = s.getInt("fails", 0) + 1;
-            e.putInt("fails", fails).putLong("next_at", now + Math.max(b.wait, MINUTE << Math.min(fails, 6)));
-            result = "服务器繁忙，稍后自动重试";
-            e.putString("issue", result);
-        } catch (IOException failed) {
-            int fails = s.getInt("fails", 0) + 1;
-            long[] steps = {15 * MINUTE, 60 * MINUTE, 360 * MINUTE, 1440 * MINUTE};
-            e.putInt("fails", fails).putLong("next_at", now + steps[Math.min(fails, steps.length) - 1]);
-            result = "模型检查失败：" + failed.getMessage() + "，已保留当前模型";
-            e.putString("issue", result);
-        }
-        e.commit();
-        return result;
+        String ch = channel(c);
+        return UpdateChecks.check(c, s, force, prefs(c).getInt(DAYS, 7), prefs(c).getBoolean(METERED, false),
+                "模型", new UpdateChecks.Fetch() { public String run() throws IOException { return fetch(c, s, ch); } });
     }
 
     static Model parse(Map<String, Object> o, String ch, long now) throws IOException {
@@ -144,16 +157,17 @@ final class ModelUpdates {
         if (!"rerank".equals(OfficialWords.Manifest.str(o, "kind")) || !ARCH.equals(OfficialWords.Manifest.str(o, "arch")))
             throw new IOException("模型类型不受支持");
         Model m = new Model();
-        m.serial = (int) OfficialWords.Manifest.num(o, "serial");
-        m.version = (int) OfficialWords.Manifest.num(o, "version");
-        m.minApp = (int) OfficialWords.Manifest.num(o, "minApp");
-        m.maxApp = (int) OfficialWords.Manifest.num(o, "maxApp");
+        m.serial = OfficialWords.Manifest.integer(o, "serial");
+        m.version = OfficialWords.Manifest.integer(o, "version");
+        m.minApp = OfficialWords.Manifest.integer(o, "minApp");
+        m.maxApp = OfficialWords.Manifest.integer(o, "maxApp");
         m.expires = OfficialWords.Manifest.num(o, "expires");
-        if (m.expires * 1000 < now) throw new IOException("清单已过期");
+        if (m.version <= 0 || m.serial <= 0 || (m.maxApp > 0 && m.maxApp < m.minApp)) throw new IOException("模型版本范围无效");
+        if (m.expires <= now / 1000L) throw new IOException("清单已过期");
         Object wb = o.get("wordsBaseline");
         if (!(wb instanceof Map)) throw new IOException("清单缺少 wordsBaseline");
         @SuppressWarnings("unchecked") Map<String, Object> wbm = (Map<String, Object>) wb;
-        m.baseline = (int) OfficialWords.Manifest.num(wbm, "version");
+        m.baseline = OfficialWords.Manifest.integer(wbm, "version");
         Object fl = o.get("files");
         if (!(fl instanceof List) || ((List<?>) fl).size() != 2) throw new IOException("模型文件清单不符");
         for (Object x : (List<?>) fl) {
@@ -172,180 +186,204 @@ final class ModelUpdates {
         return m;
     }
 
-    private static String fetch(Context c, SharedPreferences s, SharedPreferences.Editor e) throws IOException {
-        String ch = OfficialWords.channel(c);
-        boolean same = ch.equals(s.getString("channel", ""));
-        long now = System.currentTimeMillis();
-        OfficialWords.Http h = OfficialWords.get(HOST + ch + "/manifest.json", same ? s.getString("etag", "") : "", OfficialWords.Manifest.MAX);
-        if (h.code == 304 && !s.getString("wait", "").isEmpty() && s.getInt("wait_baseline", 0) <= OfficialWords.installedV2(c))
-            h = OfficialWords.get(HOST + ch + "/manifest.json", "", OfficialWords.Manifest.MAX);   // 词包已补上，重新取清单
-        if (h.code == 429 || h.code == 503) throw new Busy(Math.max(60_000L, h.retryAfter));
-        if (h.code == 404) return "暂无可更新的模型";
-        if (h.code == 304) return applyPending(c, s, e, "模型已是最新");
-        if (h.code != 200 || h.body == null) throw new IOException("服务器返回 " + h.code);
-        Map<String, Object> o = OfficialWords.Manifest.payload(h.body, OfficialWords.KEYS);
-        Model m = parse(o, ch, now);
-        if (m.serial < (same ? s.getInt("serial", 0) : 0)) throw new IOException("清单序号回退，已拒绝");
-        HashSet<String> rev = revoked(s);
-        Object ro = o.get("revoked");
-        if (ro instanceof List) for (Object x : (List<?>) ro)
-            if (x instanceof String && ((String) x).matches("[0-9a-f]{64}")) rev.add((String) x);
-        e.putString("revoked", join(rev)).putInt("serial", m.serial).putString("channel", ch);
-        if (h.etag != null) e.putString("etag", h.etag);
+    private static String fetch(Context c, SharedPreferences s, String ch) throws IOException {
+        String base = HOST + ch + "/";
+        byte[] raw = UpdateChecks.manifest(s, base, "");
+        if (raw == null) return "此频道暂无可更新的模型";
+        requireSource(c, ch);
+        Map<String, Object> o = OfficialWords.Manifest.payload(raw, OfficialWords.KEYS);
+        Model m = parse(o, ch, System.currentTimeMillis());
+        HashSet<String> rev = UpdateChecks.accept(s, ch, "", m.serial, o);
         String note = "";
-        String cur = s.getString("sha", "");
-        if (!cur.isEmpty() && rev.contains(cur)) { note = "当前模型已被撤回，"; note += rollbackInto(c, s, e, rev); cur = ""; }
-        if (rev.contains(m.sha)) return note + "最新模型已被撤回";
-        if (m.sha.equals(cur)) return note + "模型已是最新（版本 " + m.version + "）";
-        if (m.minApp > appVersion(c)) return note + "新模型需要更新 App 后使用";
-        if (m.maxApp != 0 && m.maxApp < appVersion(c)) return note + "服务器上的模型不适用于当前 App 版本";
-        int active = cur.isEmpty() ? BUILTIN_VERSION : s.getInt("version", BUILTIN_VERSION);
-        if (m.version <= active) return note + "模型已是最新（版本 " + active + "）";
-        if (m.version <= s.getInt("highest_" + ch, 0) && m.sha.equals(s.getString("skip", ""))) return note + "已回退此版本，暂不自动应用";
-        // 先词包后模型
+        Model current = stored(s, false);
+        if (revoked(current, rev)) {
+            note = "原模型已撤回。" + revert(c, false, true, "原模型已撤回") + "。";
+            current = stored(s, false);
+        }
+        SharedPreferences.Editor e = s.edit().remove("wait").remove("wait_baseline");
+        if (!m.sha.equals(s.getString("pending", "")) || !m.vocabSha.equals(s.getString("pending_vocab", ""))
+                || !hasPending(c)) UpdateChecks.clearPending(e);
+        e.apply();
+        if (revoked(m, rev)) return note + "最新模型已撤回";
+        int app = AppUpdate.installedVersion(c);
+        if (m.minApp > app) return note + "新模型需要更新 App 后使用";
+        if (m.maxApp != 0 && m.maxApp < app) return note + "服务器上的模型不适用于当前 App 版本";
+        if (m.version <= BUILTIN_VERSION || m.version < activeVersion(c))
+            return note + "模型已是最新（版本 " + activeVersion(c) + "）";
+        if (m.sha.equals(s.getString("skip", "")) && m.version <= s.getInt("highest_" + ch, 0))
+            return note + "已回退此版本，暂不自动应用";
+        checkVersion(s, m, ch);
+        if (m.version == current.version && m.sha.equals(current.sha) && m.vocabSha.equals(current.vocabSha)
+                && m.baseline == current.baseline && filesIntact(c, m))
+            return note + "模型已是最新（版本 " + m.version + "）";
+        // 模型检查不得代替用户开启词库、越过词库的手动周期或计费网络限制。
         if (m.baseline > OfficialWords.installedV2(c)) {
-            OfficialWords.check(c, true);
+            if (OfficialWords.enabled(c)) OfficialWords.check(c, false);
             if (m.baseline > OfficialWords.installedV2(c)) {
-                e.putString("wait", m.sha).putInt("wait_baseline", m.baseline);
-                return note + "新模型（版本 " + m.version + "）等待词包更新到版本 " + m.baseline + " 后安装";
+                s.edit().putString("wait", m.sha).putInt("wait_baseline", m.baseline).apply();
+                return note + "模型版本 " + m.version + " 需要先更新官方新词到版本 " + m.baseline;
             }
         }
-        download(c, HOST + ch + "/files/" + m.sha, onnx(c, m.sha), m.sha, m.size);
-        download(c, HOST + ch + "/files/" + m.vocabSha, vocab(c, m.vocabSha), m.vocabSha, m.vocabSize);
-        Neural n = smoke(c, m.sha, m.vocabSha);
-        e.putString("pending", m.sha).putString("pending_vocab", m.vocabSha).putInt("pending_version", m.version)
-                .putInt("pending_baseline", m.baseline).putInt("pending_min", m.minApp).putInt("pending_max", m.maxApp)
-                .putString("pending_notes", m.notes).remove("wait").remove("wait_baseline");
-        if (c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(OfficialWords.AUTO, true)) {
-            activate(c, s, e, m.sha, m.vocabSha, m.version, m.baseline, m.minApp, m.maxApp, m.notes, n);
-            return note + "已更新重排模型到版本 " + m.version;
-        }
+        requireSource(c, ch);
+        download(c, base + "files/" + m.sha, onnx(c, m.sha), m.sha, m.size);
+        requireSource(c, ch);
+        download(c, base + "files/" + m.vocabSha, vocab(c, m.vocabSha), m.vocabSha, m.vocabSize);
+        requireSource(c, ch);
+        boolean auto = prefs(c).getBoolean(AUTO, true);
+        if (!auto) smoke(c, m).close();
+        UpdateChecks.save(s.edit().putString("pending", m.sha).putString("pending_vocab", m.vocabSha)
+                .putInt("pending_version", m.version).putInt("pending_baseline", m.baseline)
+                .putString("pending_channel", ch).putString("pending_manifest", new String(raw, StandardCharsets.UTF_8))
+                .putString("pending_notes", m.notes));
+        if (auto) return note + applyPendingNow(c);
+        cleanupUnused(c);
         return note + "发现新模型（版本 " + m.version + "），可在设置中应用";
     }
 
-    /** 加载并试算一次：能出有限分数才算可用 */
-    private static Neural smoke(Context c, String sha, String vocabSha) throws IOException {
+    private static void requireSource(Context c, String ch) throws IOException {
+        if (!enabled(c) || !ch.equals(channel(c))) throw new IOException("更新设置已改变，请重新检查");
+    }
+
+    private static void checkVersion(SharedPreferences s, Model m, String ch) throws IOException {
+        String key = "highest_" + ch;
+        int highest = s.getInt(key, 0);
+        String previous = s.getString(key + "_sha", "");
+        if (m.version < highest || (m.version == highest && !previous.isEmpty()
+                && !previous.equals(m.sha + m.vocabSha))) throw new IOException("模型版本回退或同版内容不同");
+    }
+
+    private static boolean filesIntact(Context c, Model m) {
         try {
-            Neural n = new Neural(read(onnx(c, sha), MAX_MODEL), new String(read(vocab(c, vocabSha), MAX_VOCAB), "UTF-8"));
+            File a = onnx(c, m.sha), b = vocab(c, m.vocabSha);
+            return a.length() == m.size && b.length() == m.vocabSize && m.sha.equals(fileSha(a)) && m.vocabSha.equals(fileSha(b));
+        } catch (IOException bad) { return false; }
+    }
+
+    private static Neural smoke(Context c, Model m) throws IOException {
+        if (!m.sha.matches("[0-9a-f]{64}") || !m.vocabSha.matches("[0-9a-f]{64}"))
+            throw new IOException("模型摘要无效");
+        byte[] model = read(onnx(c, m.sha), MAX_MODEL), vocab = read(vocab(c, m.vocabSha), MAX_VOCAB);
+        if ((m.size != 0 && model.length != m.size) || (m.vocabSize != 0 && vocab.length != m.vocabSize)
+                || !WordPack.sha256(model).equals(m.sha) || !WordPack.sha256(vocab).equals(m.vocabSha))
+            throw new IOException("模型文件已损坏");
+        Neural n = null;
+        try {
+            n = new Neural(model, new String(vocab, StandardCharsets.UTF_8));
             float[] sc = n.scoreBatch("今天", new String[]{"天气很好", "天器很好"});
-            if (sc == null || sc.length != 2 || Float.isNaN(sc[0]) || Float.isInfinite(sc[0]) || Float.isNaN(sc[1]))
+            if (sc == null || sc.length != 2 || Float.isNaN(sc[0]) || Float.isInfinite(sc[0])
+                    || Float.isNaN(sc[1]) || Float.isInfinite(sc[1]))
                 throw new IOException("模型试算失败");
             return n;
-        } catch (IOException bad) {
-            throw bad;
         } catch (Throwable bad) {
-            throw new IOException("模型无法加载");
+            if (n != null) n.close();
+            throw new IOException("模型无法加载或试算失败");
         }
     }
 
-    private static String applyPending(Context c, SharedPreferences s, SharedPreferences.Editor e, String fallback) throws IOException {
-        String p = s.getString("pending", "");
-        if (p.isEmpty() || p.equals(s.getString("sha", ""))) {
-            // 之前在等词包：词包补上后自动继续
-            if (!s.getString("wait", "").isEmpty() && s.getInt("wait_baseline", 0) <= OfficialWords.installedV2(c)) {
-                e.remove("etag");
-                return "词包已就绪，下次检查时安装新模型";
-            }
-            return fallback;
-        }
-        if (!c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean(OfficialWords.AUTO, true)) return fallback;
-        String v = s.getString("pending_vocab", "");
-        activate(c, s, e, p, v, s.getInt("pending_version", 0), s.getInt("pending_baseline", 0),
-                s.getInt("pending_min", 0), s.getInt("pending_max", 0), s.getString("pending_notes", ""), smoke(c, p, v));
-        return "已应用重排模型版本 " + s.getInt("pending_version", 0);
-    }
-
-    /** 手动应用已下载的新模型 */
+    /** 手动确认、自动应用和 304 共用。即使文件已经下载，应用前仍要验签、校验两个文件并复核依赖。 */
     static synchronized String applyPendingNow(Context c) throws IOException {
         SharedPreferences s = state(c);
-        String p = s.getString("pending", "");
-        if (p.isEmpty() || p.equals(s.getString("sha", ""))) return "没有待应用的模型";
-        if (s.getInt("pending_baseline", 0) > OfficialWords.installedV2(c)) return "需要先更新官方新词";
-        SharedPreferences.Editor e = s.edit();
-        String v = s.getString("pending_vocab", "");
-        activate(c, s, e, p, v, s.getInt("pending_version", 0), s.getInt("pending_baseline", 0),
-                s.getInt("pending_min", 0), s.getInt("pending_max", 0), s.getString("pending_notes", ""), smoke(c, p, v));
-        if (!e.commit()) throw new IOException("无法保存状态");
-        return "已应用重排模型版本 " + s.getInt("version", 0);
-    }
-
-    private static void activate(Context c, SharedPreferences s, SharedPreferences.Editor e, String sha, String vocabSha,
-                                 int version, int baseline, int minApp, int maxApp, String notes, Neural n) {
-        String ch = OfficialWords.channel(c);
-        e.putString("prev", s.getString("sha", "")).putString("prev_vocab", s.getString("vocab", ""))
-                .putInt("prev_version", s.getInt("version", 0)).putInt("prev_baseline", s.getInt("baseline", 0))
-                .putInt("prev_min", s.getInt("minApp", 0)).putInt("prev_max", s.getInt("maxApp", 0))
-                .putString("sha", sha).putString("vocab", vocabSha).putInt("version", version).putInt("baseline", baseline)
-                .putInt("minApp", minApp).putInt("maxApp", maxApp).putString("notes", notes)
-                .putInt("highest_" + ch, Math.max(s.getInt("highest_" + ch, 0), version))
-                .remove("pending").remove("pending_vocab").remove("skip").putLong("applied", System.currentTimeMillis());
-        install(c, n, baseline);
-        cleanup(c, sha, vocabSha, s.getString("sha", ""), s.getString("vocab", ""));
-    }
-
-    /** 引擎换模型 + 词包按新的 wordsBaseline 重新加权 */
-    private static void install(Context c, Neural n, int baseline) {
-        WordPack.modelBaseline = baseline;
-        Engine engine = ShurufaIME.engine();
-        if (engine != null) {
-            if (n == null) n = builtin(c);
-            if (n != null) engine.setNeural(n);
+        if (!hasPending(c)) return "没有可应用的模型，请重新检查";
+        String ch = channel(c);
+        Model m;
+        Neural n;
+        try {
+            byte[] raw = s.getString("pending_manifest", "").getBytes(StandardCharsets.UTF_8);
+            m = parse(OfficialWords.Manifest.payload(raw, OfficialWords.KEYS), ch, System.currentTimeMillis());
+            if (m.serial != UpdateChecks.lastSerial(s, ch, "") || !m.sha.equals(s.getString("pending", ""))
+                    || !m.vocabSha.equals(s.getString("pending_vocab", "")) || m.version < activeVersion(c))
+                throw new IOException("待应用模型已失效");
+            checkVersion(s, m, ch);
+            if (m.baseline > OfficialWords.installedV2(c)) return "需要先更新官方新词到版本 " + m.baseline;
+            if (!compatible(c, m)) throw new IOException("模型已撤回或不兼容");
+            n = smoke(c, m);
+        } catch (IOException bad) {
+            UpdateChecks.clearPending(s.edit()).remove("etag").remove("tried").apply();
+            throw bad;
         }
-        PredictionUpdates.reinstall(c);
+        Model old = stored(s, false);
+        String key = "highest_" + ch;
+        SharedPreferences.Editor e = store(UpdateChecks.clearPending(s.edit()), m, false);
+        if (!old.sha.equals(m.sha) || !old.vocabSha.equals(m.vocabSha)) store(e, old, true);
+        if (!ch.equals(channel(c)) || !e.putInt(key, m.version).putString(key + "_sha", m.sha + m.vocabSha)
+                .remove("skip").remove("wait").remove("wait_baseline").remove("issue")
+                .putLong("applied", System.currentTimeMillis()).commit()) {
+            n.close();
+            throw new IOException("频道已改变或无法保存模型状态");
+        }
+        install(c, n, m.baseline, false);
+        cleanupUnused(c);
+        return "已应用重排模型版本 " + m.version;
+    }
+
+    private static void install(Context c, Neural n, int baseline, boolean urgent) {
+        if (ShurufaIME.engine() == null) {
+            if (n != null) n.close(); // 冷启动将从已确认的本地状态加载
+            return;
+        }
+        if (n == null) n = builtin(c);
+        ShurufaIME.installUpdate(PredictionUpdates.merged(), n, baseline, urgent);
     }
 
     private static Neural builtin(Context c) {
         try (InputStream m = c.getAssets().open("model.onnx"); InputStream v = c.getAssets().open("vocab.txt")) {
-            return new Neural(ShurufaIME.readAll(m), new String(ShurufaIME.readAll(v), "UTF-8"));
+            return new Neural(ShurufaIME.readAll(m), new String(ShurufaIME.readAll(v), StandardCharsets.UTF_8));
         } catch (Throwable e) { return null; }
     }
 
-    /** 回退：上一版（未撤回）或内置；被回退的版本暂停自动应用 */
-    static synchronized String rollback(Context c) throws IOException {
-        SharedPreferences s = state(c);
-        SharedPreferences.Editor e = s.edit().putString("skip", s.getString("sha", "")).remove("pending");
-        String r = rollbackInto(c, s, e, revoked(s));
-        if (!e.commit()) throw new IOException("无法保存状态");
-        return r;
+    static String rollback(Context c) {
+        return revert(c, true, false, "");
     }
 
-    private static String rollbackInto(Context c, SharedPreferences s, SharedPreferences.Editor e, HashSet<String> rev) {
-        String prev = s.getString("prev", ""), pv = s.getString("prev_vocab", "");
-        int app = appVersion(c), pmax = s.getInt("prev_max", 0);
-        if (!prev.isEmpty() && !rev.contains(prev) && s.getInt("prev_version", 0) > BUILTIN_VERSION
-                && s.getInt("prev_min", 0) <= app && (pmax == 0 || pmax >= app)) {
-            try {
-                Neural n = smoke(c, prev, pv);
-                e.putString("sha", prev).putString("vocab", pv).putInt("version", s.getInt("prev_version", 0))
-                        .putInt("baseline", s.getInt("prev_baseline", 0)).putInt("minApp", s.getInt("prev_min", 0))
-                        .putInt("maxApp", pmax).remove("prev").remove("prev_vocab");
-                install(c, n, s.getInt("prev_baseline", 0));
-                return "已回退到模型版本 " + s.getInt("prev_version", 0);
-            } catch (IOException ignored) { }
-        }
-        e.remove("sha").remove("vocab").remove("version").remove("baseline").remove("minApp").remove("maxApp")
-                .remove("prev").remove("prev_vocab");
-        install(c, null, BUILTIN_BASELINE);
-        return "已改用内置模型（版本 " + BUILTIN_VERSION + "）";
+    private static void restore(SharedPreferences s, Model target, String issue, boolean manual) {
+        SharedPreferences.Editor e = store(store(s.edit(), target, false), new Model(), true);
+        if (manual) UpdateChecks.clearPending(e).putString("skip", s.getString("sha", ""))
+                .remove("wait").remove("wait_baseline");
+        if (issue.isEmpty()) e.remove("issue"); else e.putString("issue", issue);
+        e.apply();
+    }
+
+    private static synchronized String revert(Context c, boolean manual, boolean urgent, String issue) {
+        SharedPreferences s = state(c);
+        Model prev = stored(s, true);
+        Neural n = previous(c, prev);
+        if (n == null) prev = new Model();
+        restore(s, prev, issue, manual);
+        install(c, n, prev.baseline, urgent);
+        cleanupUnused(c);
+        return n == null ? "已改用内置模型（版本 " + BUILTIN_VERSION + "）" : "已回退到模型版本 " + prev.version;
     }
 
     static boolean canRollback(Context c) { return !state(c).getString("sha", "").isEmpty(); }
 
     static boolean hasPending(Context c) {
         SharedPreferences s = state(c);
-        String p = s.getString("pending", "");
-        return !p.isEmpty() && !p.equals(s.getString("sha", ""));
+        HashSet<String> rev = UpdateChecks.revoked(s);
+        String sha = s.getString("pending", "");
+        return !sha.isEmpty() && !rev.contains(sha) && !rev.contains(s.getString("pending_vocab", ""))
+                && channel(c).equals(s.getString("pending_channel", "")) && s.contains("pending_manifest");
     }
 
     static String status(Context c) {
         SharedPreferences s = state(c);
         StringBuilder b = new StringBuilder();
-        if (s.getString("sha", "").isEmpty()) b.append("内置模型 · 版本 ").append(BUILTIN_VERSION);
-        else b.append("版本 ").append(s.getInt("version", 0)).append(" · 含官方新词至版本 ").append(s.getInt("baseline", 0));
-        if (hasPending(c)) b.append("\n待应用：版本 ").append(s.getInt("pending_version", 0));
-        if (!s.getString("wait", "").isEmpty()) b.append("\n新模型等待词包版本 ").append(s.getInt("wait_baseline", 0));
+        if (!canRollback(c)) b.append("内置模型 · 版本 ").append(BUILTIN_VERSION);
+        else {
+            b.append("已下载 · 版本 ").append(activeVersion(c)).append(" · 词包基线 ").append(activeBaseline(c));
+            if (!s.getString("notes", "").isEmpty()) b.append("\n").append(s.getString("notes", ""));
+        }
+        if (hasPending(c)) b.append("\n待应用版本 ").append(s.getInt("pending_version", 0));
+        if (!s.getString("wait", "").isEmpty()) b.append("\n新模型等待官方新词版本 ").append(s.getInt("wait_baseline", 0));
+        long ok = s.getLong("ok", 0);
+        if (ok > 0) b.append("\n最近成功检查 ").append(PredictionSettings.date(ok));
         if (s.contains("issue")) b.append("\n").append(s.getString("issue", ""));
         return b.toString();
+    }
+
+    private static void cleanupUnused(Context c) {
+        SharedPreferences s = state(c);
+        cleanup(c, s.getString("sha", ""), s.getString("vocab", ""), s.getString("prev", ""),
+                s.getString("prev_vocab", ""), s.getString("pending", ""), s.getString("pending_vocab", ""));
     }
 
     private static void download(Context c, String url, File target, String sha, long size) throws IOException {
@@ -361,7 +399,7 @@ final class ModelUpdates {
             h.setUseCaches(false);
             if (have > 0) h.setRequestProperty("Range", "bytes=" + have + "-");
             int code = h.getResponseCode();
-            if (code == 429 || code == 503) throw new Busy(60_000L);
+            if (code == 429 || code == 503) throw new UpdateChecks.Busy(60_000L);
             if (code == 200) have = 0;
             else if (code != 206) throw new IOException(code == 404 ? "模型文件暂不可用，稍后重新检查" : "服务器返回 " + code);
             try (InputStream in = h.getInputStream(); OutputStream out = new FileOutputStream(part, have > 0)) {
@@ -394,22 +432,12 @@ final class ModelUpdates {
         for (String x : keep) if (!x.isEmpty()) { k.add(x + ".onnx"); k.add(x + ".vocab"); }
         File[] fs = dir(c).listFiles();
         if (fs == null) return;
-        for (File f : fs) if (!k.contains(f.getName()) && !f.getName().endsWith(".part")) f.delete();
+        for (File f : fs) if (!k.contains(f.getName())) f.delete();
     }
 
-    /** 关闭官方更新且不保留：删除下载的模型，改用内置 */
     static synchronized void reset(Context c) {
-        SharedPreferences s = state(c);
-        String revoked = s.getString("revoked", "");
-        int hs = s.getInt("highest_stable", 0), hb = s.getInt("highest_beta", 0);
-        s.edit().clear().putString("revoked", revoked).putInt("highest_stable", hs).putInt("highest_beta", hb).commit();
+        UpdateChecks.clearLocal(state(c));
         cleanup(c);
-        install(c, null, BUILTIN_BASELINE);
-    }
-
-    private static String join(HashSet<String> set) {
-        StringBuilder b = new StringBuilder();
-        for (String x : set) { if (b.length() > 0) b.append(','); b.append(x); }
-        return b.toString();
+        install(c, null, BUILTIN_BASELINE, true);
     }
 }

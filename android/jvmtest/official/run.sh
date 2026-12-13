@@ -24,5 +24,5 @@ PY
 sed "s|a3da1d16c37c0126|$KID|; s|../Prelude-official-1.tsv|$PACK|; s|m.count==94|m.count==w0|; s|w.terms.size()==94|w.terms.size()==m.count|; s|terms.size()==94|terms.size()==m.count|" $HERE/OfficialProbe.java > OfficialProbe.java
 sed -i 's|ok(m.channel.equals("beta")\&\&m.serial==1\&\&m.version==1\&\&m.count==w0|int w0=m.count; ok(m.channel.equals("beta")\&\&m.serial==1\&\&m.version==1|' OfficialProbe.java
 mkdir cls
-javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/OfficialWords.java $SRC/com/shurufa/ime/WordPack.java OfficialProbe.java 2>&1 | grep -v "Picked up\|^Note" || true
+javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/OfficialWords.java $SRC/com/shurufa/ime/WordPack.java OfficialProbe.java
 java -Dstdout.encoding=UTF-8 -cp cls com.shurufa.ime.OfficialProbe "$PUB"

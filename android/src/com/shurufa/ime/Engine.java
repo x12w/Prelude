@@ -40,6 +40,7 @@ public final class Engine {
     private PredictionModel general = PredictionModel.EMPTY, personal = PredictionModel.EMPTY;
     private ReviewHistory.Snapshot trained;
     private volatile WordPack installed = WordPack.EMPTY;
+    private volatile long installRevision;
     private WordPack queryPack = WordPack.EMPTY;
     private volatile long contextRevision;
 
@@ -48,17 +49,17 @@ public final class Engine {
     private static final class Origin {
         final WordPack pack;
         final ReviewHistory.Snapshot rows;
-        final long context;
+        final long context, revision;
         final boolean privacy;
         Origin(Engine e) {
             pack = e.queryPack; rows = e.trained;
-            context = e.contextRevision; privacy = e.privacy;
+            context = e.contextRevision; privacy = e.privacy; revision = e.installRevision;
         }
     }
 
     boolean current(Candidate c) {
         Origin o = c.origin;
-        return o != null && o.privacy == privacy
+        return o != null && o.privacy == privacy && o.revision == installRevision
                 && (privacy || (o.pack == installed && o.rows == user.reviewed()))
                 && (!c.prediction || (!privacy && o.context == contextRevision));
     }
@@ -79,7 +80,18 @@ public final class Engine {
         general = PredictionModel.read(links, words);
     }
 
-    void install(WordPack pack) { installed = pack; }
+    void install(WordPack pack) { installed = pack; installRevision++; }
+
+    /** Only the decoder thread may publish a new model and its matching term weights. */
+    void install(WordPack pack, Neural replacement, int baseline) {
+        if (baseline >= 0) {
+            Neural old = neural;
+            neural = replacement;
+            WordPack.modelBaseline = baseline;
+            if (old != null && old != replacement) old.close();
+        }
+        install(pack);
+    }
 
     void syncReviewed() {
         ReviewHistory.Snapshot current = user.reviewed();
@@ -226,7 +238,7 @@ public final class Engine {
             public void cleared() { clearUserEntries(); }
         };
     }
-    public Neural neural;
+    public volatile Neural neural;
 
     private String context = "";
     private String lastWord = null;
@@ -850,6 +862,7 @@ public final class Engine {
         }
         rerank(out);
         insertCompletions(out, completions);
+        demoteSuppressed(out);
         return out;
     }
 
@@ -892,6 +905,7 @@ public final class Engine {
             insertCompletions(result, completions(in, result));
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
         appendExact(result, in);
+        demoteSuppressed(result);
         return stamp(result);
     }
 
@@ -909,7 +923,7 @@ public final class Engine {
 
     /** 换重排模型：在引擎线程里替换，避免和查询并发 */
     public void setNeural(final Neural n) {
-        ops.add(new Runnable() { public void run() { neural = n; } });
+        ops.add(new Runnable() { public void run() { install(installed, n, WordPack.modelBaseline); } });
     }
 
     // ================= 完整拼音的全部匹配词 + 生僻词补充表 =================
@@ -1947,6 +1961,7 @@ public final class Engine {
             for (Map.Entry<String, Double> h : hints.entrySet())
                 out.add(new Candidate(h.getKey(), h.getKey(), 0, Math.log(h.getValue()), new int[0], 0, true));
             Collections.sort(out, BY_CAND);
+            demoteSuppressed(out);
             return stamp(out.subList(0, Math.min(k, out.size())));
         }
         String prev = prevWord();
@@ -1990,6 +2005,7 @@ public final class Engine {
             }
         }
         if (privacy) return new ArrayList<>();
+        demoteSuppressed(out);
         return stamp(out.subList(0, Math.min(out.size(), k)));
     }
 

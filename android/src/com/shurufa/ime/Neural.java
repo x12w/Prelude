@@ -21,14 +21,19 @@ public final class Neural {
 
     public Neural(byte[] model, String vocab) throws Exception {
         env = OrtEnvironment.getEnvironment();
-        OrtSession.SessionOptions o = new OrtSession.SessionOptions();
-        o.setIntraOpNumThreads(2);
-        o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
-        session = env.createSession(model, o);
+        try (OrtSession.SessionOptions o = new OrtSession.SessionOptions()) {
+            o.setIntraOpNumThreads(2);
+            o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
+            session = env.createSession(model, o);
+        }
         String[] lines = vocab.split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             if (lines[i].length() == 1) stoi.put(lines[i].charAt(0), (long) i);
         }
+    }
+
+    synchronized void close() {
+        try { session.close(); } catch (Exception ignored) { }
     }
 
     private long[] ids(String s) {

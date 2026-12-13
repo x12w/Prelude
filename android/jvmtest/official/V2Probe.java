@@ -52,9 +52,13 @@ public class V2Probe {
         long now = System.currentTimeMillis();
         ModelUpdates.Model m = ModelUpdates.parse(OfficialWords.Manifest.payload(Files.readAllBytes(Paths.get("model-good.json")), keys), "beta", now);
         ok(m.version == 2 && m.baseline == 3 && m.sha.length() == 64 && m.vocabSha.length() == 64 && m.maxApp == 0, "模型清单解析");
-        for (String bad : new String[]{"model-arch.json", "model-files.json", "model-expired.json", "model-chan.json"}) {
+        for (String bad : new String[]{"model-arch.json", "model-files.json", "model-expired.json", "model-chan.json",
+                "model-float-version.json", "model-large-version.json"}) {
             final byte[] b = Files.readAllBytes(Paths.get(bad));
             ok(fails(() -> ModelUpdates.parse(OfficialWords.Manifest.payload(b, keys), "beta", now)), "拒绝 " + bad);
+        }
+        for (String value : new String[]{"1.", ".5", "2e", "01", "-.1", "1e400", "null,\"x\":1"}) {
+            ok(fails(() -> OfficialWords.Json.parse("{\"x\":" + value + "}")), "拒绝非法值或重复键 " + value);
         }
         ok(fails(() -> OfficialWords.Manifest.payload(Files.readAllBytes(Paths.get("model-good.json")), OfficialWords.KEYS)), "正式公钥不接受测试签名");
         System.out.println((bad == 0 ? "PASS " : "FAIL ") + n + " assertions" + (bad == 0 ? "" : "，失败 " + bad));

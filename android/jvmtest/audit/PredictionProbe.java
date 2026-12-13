@@ -175,6 +175,66 @@ public final class PredictionProbe {
         System.out.println("IME assertions " + checks);
     }
 
+    static void publishing() throws Exception {
+        Engine e = ShurufaIME.engine();
+        Field habits = ShurufaIME.class.getDeclaredField("habits");
+        habits.setAccessible(true);
+        InputHabits h = (InputHabits) habits.get(null);
+        int count = h.events;
+        normal(); ime.editor.accepts=false;
+        enter("nihao"); enter("hello");
+        CountDownLatch gate = pause();
+        type("nihao"); ime.onKey("SPACE"); gate.countDown(); settled();
+        check(h.events == count, "rejected fast, settled and English commits must not train habits");
+        finish(); normal(); gate = pause();
+        type("nihao"); ime.onKey("SPACE"); gate.countDown(); settled();
+        check("你好".equals(ime.editor.fixed) && h.events == ++count, "accepted deferred commit counted once");
+        finish(); normal(); enter("nihao");
+        check(h.events == ++count, "accepted direct commit counted once");
+        finish(); normal(); gate = pause(); type("nihao"); ime.onKey("SPACE");
+        ime.prefs.putBoolean("habit_adapt",false).putBoolean("habit_adapt",true);
+        gate.countDown(); settled();
+        check(h.events == count, "temporary habit opt-out revokes in-flight edit");
+        finish();
+        e.user.clear();
+        byte[] full = "PreludeWords2\t1\t1\n班味\tban wei\t60\t1\n".getBytes(StandardCharsets.UTF_8);
+        WordPack pack = WordPack.fromRows2(1,WordPack.sha256(full),WordPack.rows2(full,null));
+        for (String op : new String[]{"tap","SPACE","，","deferred","switch","t9"}) {
+            boolean t9 = op.equals("t9");
+            ime.prefs.putString("mode", t9 ? "t9" : "qwerty");
+            ShurufaIME.installUpdate(WordPack.EMPTY,null,-1,false); settled();
+            normal();
+            if (t9) for (char digit:Engine.toT9("banwei").toCharArray()) ime.onKey("T"+digit);
+            else type("banwei");
+            settled();
+            String shown=first();
+            check(!shown.isEmpty() && !shown.equals("班味"), "fixture before install " + op + " " + shown);
+            if (op.equals("deferred")) {
+                ime.onKey("CLEAR");
+                gate=pause(); type("banwei"); ime.onKey("SPACE");
+            }
+            ShurufaIME.installUpdate(pack,null,-1,false); Handler.drain();
+            if (op.equals("switch")) {
+                finish();
+                check(ime.editor.fixed.isEmpty(), "no commit on field switch");
+            } else {
+                if (op.equals("deferred")) gate.countDown();
+                else if (op.equals("tap")) ime.onCandidate(0);
+                else ime.onKey(t9 ? "SPACE" : op);
+                settled();
+                check(ime.editor.fixed.equals(shown+(op.equals("，")?"，":"")),
+                        "installed mid-composition " + op + " shown " + shown + " committed " + ime.editor.fixed);
+                finish();
+            }
+            ime.prefs.putString("mode","qwerty");
+            normal(); type("banwei"); settled();
+            check(first().equals("班味"), "next composition uses latest snapshot " + op + " " + first());
+            ShurufaIME.installUpdate(WordPack.EMPTY,null,-1,true); settled();
+            check(!first().equals("班味"), "revoked pack invalidates active candidates");
+            finish(); e.user.clear();
+        }
+    }
+
     static void clips() throws Exception {
         normal(); ime.prefs.putBoolean("clip_record",true);
         ime.clipboardService.simulate(new ClipData("sample-public",false)); flush();
@@ -240,7 +300,7 @@ public final class PredictionProbe {
         Field f = ShurufaIME.class.getDeclaredField("worker");
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
-            imeTests(); clips();
+            imeTests(); publishing(); clips();
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));
             serviceSwitch();
             System.out.println("PASS " + checks + " assertions");
