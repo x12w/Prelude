@@ -9,6 +9,7 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 
 | 组件 | 版本 / 来源 | 许可 | 在本项目中的用途和修改 | 状态 |
 | --- | --- | --- | --- | --- |
+| 生僻词补充表 `prediction/rare.tsv` | [mozillazg/phrase-pinyin-data](https://github.com/mozillazg/phrase-pinyin-data) large_pinyin.txt v0.20.1（SHA-256 `6d88cd05…be3d2b`）+ [pypinyin](https://pypi.org/project/pypinyin/) 0.53.0 pinyin_dict | MIT（licenses/phrase-pinyin-data-MIT.txt、licenses/pypinyin-MIT.txt） | training/build_rare.py 去声调、只留基础词典没有的 (词, 拼音)，词限 2–6 字且字都在基础词典字集里；单字取基本区全部读音。只在完整拼音精确匹配时列在候选最后和展开选词表里 | 已附许可原文 |
 | ONNX Runtime（Android） | com.microsoft.onnxruntime:onnxruntime-android 1.22.0（Maven Central），AAR SHA-256 `04a4617a…7dbfe2` | MIT | 原生库原样打包；Java 层用同版本 sources.jar 以 Java 8 字节码重新编译，代码未改动 | 需在 APK 内附 MIT 许可原文 |
 | jieba 词典 dict.txt | github.com/fxsjy/jieba | MIT | 词表与词频，经 `training/build_data.py` 转为 `lexicon.tsv`（加注音、过滤） | 需记录所用提交号 |
 | pypinyin | PyPI | MIT | 构建期给词语注音，不随包分发代码 | — |

@@ -146,6 +146,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                  InputStream terms = getAssets().open("words.tsv")) {
                 e.loadPrediction(links, terms);
             } catch (java.io.IOException err) { loadError = "扩展预测词库未加载"; }
+            try (InputStream rare = getAssets().open("rare.tsv")) { e.loadRare(rare); }
+            catch (java.io.IOException ignored) { }   // 生僻词补充表缺失时只是找不到生僻词
             e.restorePhrases();
             try {
                 byte[] model = readAll(getAssets().open("model.onnx"));
@@ -1206,16 +1208,21 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (ic != null && candKind == KIND_EN && index < simple.size()) { enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind == KIND_EN_PRED && index < simple.size()) { enAutoSpace = true; enCommit(ic, simple.get(index), true); return; }
         if (ic != null && candKind != KIND_ENGINE) { commitSimple(ic, index, true); return; }
+        if (ic == null || index >= cands.size()) return;
+        pickEngine(ic, cands.get(index), candsFor);
+    }
+
+    /** 选一个引擎候选（候选栏或展开选词表）；forInput 是这批候选对应的输入 */
+    private void pickEngine(final InputConnection ic, final Engine.Candidate c, String forInput) {
         final Engine e = shared;
-        if (ic == null || e == null || index >= cands.size()) return;
-        final Engine.Candidate c = cands.get(index);
+        if (ic == null || e == null) return;
         if (c.prediction && (!input.isEmpty() || !chinese || privacyActive())) return;
         if (!e.current(c)) {
             if (input.isEmpty()) showPredictions(); else update(ic);
             return;
         }
-        if (!c.prediction && (candsFor.isEmpty() || !input.startsWith(candsFor))) return;
-        if ((c.completion || c.extra != null) && !candsFor.equals(input)) return;
+        if (!c.prediction && (forInput.isEmpty() || !input.startsWith(forInput))) return;
+        if ((c.completion || c.extra != null) && !forInput.equals(input)) return;
         final String in = input;
         String remaining = in.substring(Math.min(c.consumed, in.length()));
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
@@ -1533,6 +1540,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         for (Engine.Candidate item : cands) badges.add(item.completion ? "补" : "");
         if (emojiAt >= 0) for (int i = 0; i < emojiCands.size(); ++i) badges.add(emojiAt, "");
         view.setState(comp, labels, badges);
+        if (view.isMore()) requestMore();
         view.setComposeCursor(cur >= 0 && !input.isEmpty() ? pendingLocal.length() + cur : -1);
         view.setHighlightFirst(!cands.isEmpty() && !cands.get(0).prediction);
         view.setPrivacy(privacyActive());
@@ -1552,8 +1560,62 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     // ================= 顶栏工具 / 剪贴板 =================
 
+    // —— 展开选词表：按拼音分组的完整候选（"全部" + 开头 k 个音节恰好匹配的词） ——
+    private List<Engine.Group> moreGroups = new ArrayList<>();
+    private String moreFor = "";
+    private int moreGroup = 0;
+    private int moreSeq = 0;
+
+    private void requestMore() {
+        final Engine e = shared;
+        if (e == null || input.isEmpty() || candKind != KIND_ENGINE || secureField) { if (view.isMore()) view.hidePanel(); return; }
+        final String in = input;
+        final boolean t9 = isT9();
+        final int seq = ++moreSeq;
+        onEngine(new Runnable() { public void run() {
+            e.t9 = t9;
+            final List<Engine.Group> groups = e.expand(in);
+            main.post(new Runnable() { public void run() {
+                if (seq != moreSeq || !in.equals(input)) return;
+                moreGroups = groups;
+                moreFor = in;
+                if (!in.equals(moreShownFor)) moreGroup = 0;
+                moreShownFor = in;
+                if (moreGroup >= groups.size()) moreGroup = 0;
+                ArrayList<String> labels = new ArrayList<>();
+                ArrayList<List<String>> items = new ArrayList<>();
+                for (Engine.Group g : groups) {
+                    labels.add(g.label);
+                    ArrayList<String> t = new ArrayList<>();
+                    for (Engine.Candidate c : g.items) t.add(c.text);
+                    items.add(t);
+                }
+                view.showMore(labels, items, moreGroup);
+            } });
+        } });
+    }
+    private String moreShownFor = "";
+
     @Override
     public void onTool(String tool) {
+        if (tool.equals("expand")) {
+            if (view.isMore()) view.hidePanel(); else requestMore();
+            return;
+        }
+        if (tool.startsWith("more:")) {
+            String[] gi = tool.split(":");
+            int g = Integer.parseInt(gi[1]), i = Integer.parseInt(gi[2]);
+            InputConnection mic = getCurrentInputConnection();
+            if (mic == null || g >= moreGroups.size() || i >= moreGroups.get(g).items.size() || !moreFor.equals(input)) return;
+            moreGroup = g;
+            pickEngine(mic, moreGroups.get(g).items.get(i), moreFor);
+            if (input.isEmpty()) view.hidePanel();
+            return;
+        }
+        if (tool.startsWith("moretab:")) {
+            moreGroup = Integer.parseInt(tool.substring(8));
+            return;
+        }
         if (tool.startsWith("quick:")) {
             List<String> q = QuickText.list(this);
             int qi = Integer.parseInt(tool.substring(6));

@@ -213,6 +213,7 @@ public final class UserModel {
         return v;
     }
 
+    public synchronized boolean knows(String w) { return uni.containsKey(w); }
     public synchronized boolean isPhrase(String w) { return phrases.containsKey(w); }
 
     /** 忘掉一个词：删除它的计数、相关的二元/场景记录和自造词 */

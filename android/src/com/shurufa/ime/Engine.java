@@ -889,7 +889,167 @@ public final class Engine {
         if (offerCompletions && !privacy && !result.isEmpty() && in.length() >= 2 && in.indexOf('\'') < 0)
             insertCompletions(result, completions(in, result));
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
+        appendExact(result, in);
         return stamp(result);
+    }
+
+    // ================= 完整拼音的全部匹配词 + 生僻词补充表 =================
+    // 补充表（tools/build_rare.py 生成）：每行"拼音\t词 词 …"，按拼音排序。整份字节常驻，按行首偏移二分查找，
+    // 只有完整拼音精确命中时才把对应词按词频 1 加进词典（排在最后，可选、可学习）。
+    private byte[] rare;
+    private int[] rareOff = new int[0];
+    private final HashSet<String> rareDone = new HashSet<>();
+    private final java.util.BitSet rareIds = new java.util.BitSet();   // 补充表加进来的词：不参与整句解码，只列在最后和展开表里
+    /** 补充词被用户选过（有个人词频）后，像普通词一样参与解码 */
+    private boolean rareHidden(int id) { return id >= 0 && rareIds.get(id) && (privacy || reviewFirst || !user.knows(words.get(id))); }
+    static final int MAX_EXACT_TAIL = 300;
+
+    public void loadRare(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream(1 << 22);
+        byte[] buf = new byte[1 << 16]; int r;
+        while ((r = in.read(buf)) > 0) bo.write(buf, 0, r);
+        final byte[] b = bo.toByteArray();
+        int lines = 0;
+        for (byte x : b) if (x == '\n') lines++;
+        final int[] off = new int[lines];
+        int k = 0, start = 0;
+        for (int i = 0; i < b.length; i++) if (b[i] == '\n') { if (k < lines) off[k++] = start; start = i + 1; }
+        // 在引擎线程里替换，避免和查询并发
+        ops.add(new Runnable() { public void run() { rare = b; rareOff = off; rareDone.clear(); } });
+    }
+
+    private String rareLookup(String key) {
+        byte[] b = rare;
+        if (b == null) return null;
+        byte[] kb = key.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        int lo = 0, hi = rareOff.length - 1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1, p = rareOff[mid], c = 0, i = 0;
+            for (; i < kb.length; i++) {
+                int bc = b[p + i] == '\t' ? -1 : b[p + i];
+                if (bc != kb[i]) { c = bc < kb[i] ? -1 : 1; break; }
+            }
+            if (c == 0) c = b[p + i] == '\t' ? 0 : 1;   // 行里的拼音更长
+            if (c == 0) {
+                int e = p + i + 1, q = e;
+                while (q < b.length && b[q] != '\n') q++;
+                return new String(b, e, q - e, java.nio.charset.StandardCharsets.UTF_8);
+            }
+            if (c < 0) lo = mid + 1; else hi = mid - 1;
+        }
+        return null;
+    }
+
+    /** 从开头起连续的完整音节（按 segmentRaw 切分）；遇到不完整的或带分隔符的就停 */
+    private List<String> leadingSyllables(String in) {
+        ArrayList<String> out = new ArrayList<>();
+        if (t9 || in.isEmpty() || in.indexOf('\'') >= 0) return out;
+        for (String p : segmentRaw(in).split("'")) {
+            if (!sylId.containsKey(p)) break;
+            out.add(p);
+        }
+        return out;
+    }
+
+    private void materializeRare(String in) {
+        if (rare == null) return;
+        List<String> syl = leadingSyllables(in);
+        StringBuilder key = new StringBuilder();
+        for (int i = 0; i < Math.min(syl.size(), 8); i++) {
+            if (i > 0) key.append(' ');
+            key.append(syl.get(i));
+            String k = key.toString();
+            if (!rareDone.add(k)) continue;
+            String v = rareLookup(k);
+            if (v == null) continue;
+            String[] py = k.split(" ");
+            String pyKey = join(py);
+            for (String w : v.split(" ")) {
+                if (w.isEmpty() || w.length() != py.length || entryIndex.containsKey(w + "|" + pyKey)) continue;
+                long tf = totalFreq;
+                rareIds.set(addEntry(w, py, 1));
+                totalFreq = tf;   // 补充词不改变系统总词频
+            }
+        }
+    }
+
+    /** 恰好覆盖 [0, end) 的精确拼音词（不含简拼、容错、未打完的音节），按分数排序 */
+    private List<Candidate> exactCandidates(String in, int end) {
+        ArrayList<Candidate> out = new ArrayList<>();
+        if (in.isEmpty()) return out;
+        long now = System.currentTimeMillis() / 1000;
+        ArrayList<Seg>[] lat = lattice(in);
+        ArrayList<Edge> es = edgesFrom(in, 0, lat, new ArrayList<Seg>());
+        String prev = prevWord();
+        HashMap<String, Candidate> best = new HashMap<>();
+        for (Edge e : es) {
+            if (e.end != end || e.nAbbrev != 0 || e.cost != 0 || e.tail || e.entry < 0 || hidden(e.entry)) continue;
+            double[] ws = wordScore(prev, e, now);
+            String w = words.get(e.entry);
+            Candidate o = best.get(w);
+            if (o == null || o.score < ws[0]) best.put(w, new Candidate(w, w, end, ws[0], new int[]{e.entry}, ws[1], false));
+        }
+        out.addAll(best.values());
+        Collections.sort(out, BY_CAND);
+        return out;
+    }
+
+    /** 完整拼音：把所有精确匹配、还没出现的词接在最后（生僻词也能找到） */
+    private void appendExact(List<Candidate> result, String in) {
+        List<String> syl = leadingSyllables(in);
+        int len = 0;
+        for (String p : syl) len += p.length();
+        if (syl.isEmpty() || len != in.length()) return;
+        HashSet<String> seen = new HashSet<>();
+        for (Candidate c : result) seen.add(c.text);
+        int added = 0;
+        for (Candidate c : exactCandidates(in, in.length())) {
+            if (!seen.add(c.text)) continue;
+            result.add(c);
+            if (++added >= MAX_EXACT_TAIL) return;
+        }
+        // 补充表里的生僻词：不加进词典（加词会让词典缓存重建），以带读音的候选直接列在最后
+        StringBuilder key = new StringBuilder();
+        for (String p : syl) { if (key.length() > 0) key.append(' '); key.append(p); }
+        String v = syl.size() <= 8 ? rareLookup(key.toString()) : null;
+        if (v == null) return;
+        String reading = key.toString();
+        double floor = result.isEmpty() ? 0 : result.get(result.size() - 1).score;
+        for (String w : v.split(" ")) {
+            if (w.length() != syl.size() || !seen.add(w)) continue;
+            Candidate c = new Candidate(w, w, in.length(), floor - 1 - added * 1e-3, new int[0], 0, false);
+            c.extra = reading;
+            result.add(c);
+            if (++added >= MAX_EXACT_TAIL) return;
+        }
+    }
+
+    /** 展开选词表的一组：标签（"全部"或拼音）+ 候选 */
+    public static final class Group {
+        public final String label;
+        public final List<Candidate> items;
+        Group(String l, List<Candidate> i) { label = l; items = i; }
+    }
+
+    /** 展开选词表：第一组"全部"同候选栏；之后按开头的音节数从多到少分组，每组只放恰好覆盖这几个音节的词 */
+    public List<Group> expand(String raw) {
+        drainOps();
+        ArrayList<Group> out = new ArrayList<>();
+        materializeRare(norm(raw));   // 用户主动展开时才把补充词加进词典（之后可分段选）
+        List<Candidate> all = query(raw);
+        out.add(new Group("全部", all));
+        String in = norm(raw);
+        List<String> syl = leadingSyllables(in);
+        int[] bound = new int[syl.size() + 1];
+        for (int i = 0; i < syl.size(); i++) bound[i + 1] = bound[i] + syl.get(i).length();
+        for (int k = syl.size(); k >= 1; k--) {
+            List<Candidate> items = exactCandidates(in, bound[k]);
+            if (items.isEmpty()) continue;
+            StringBuilder label = new StringBuilder();
+            for (int i = 0; i < k; i++) { if (i > 0) label.append(' '); label.append(syl.get(i)); }
+            out.add(new Group(label.toString(), stamp(items)));
+        }
+        return out;
     }
 
     private void extraCandidates(List<Candidate> result, String in, WordPack pack, boolean approved) {
@@ -935,7 +1095,7 @@ public final class Engine {
         ArrayList<Integer> ids = byFirstSyllable.get(code);
         if (ids != null) for (int id : ids) {
             String word = words.get(id);
-            if (!seen.add(word)) continue;
+            if (rareHidden(id) || !seen.add(word)) continue;
             double lm = logpId(queryPrevious, id);
             double score = lm + readCache[id] + contextBonus(word, lm);
             next.add(new Candidate(word, word, code.length(), score, new int[]{id}, lm, false));
@@ -980,6 +1140,10 @@ public final class Engine {
                 : new WordPack[]{general.terms, queryPack, personal.terms};
         for (int s = 0; s < n; s++) if (in.charAt(s) != '\'') {
             edges[s] = edgesFrom(in, s, lat, segs);
+            if (!rareIds.isEmpty()) {
+                java.util.Iterator<Edge> it = edges[s].iterator();
+                while (it.hasNext()) if (rareHidden(it.next().entry)) it.remove();
+            }
             if (!curPure) addOverlayEdges(in, s, edges[s], packs);
         }
 

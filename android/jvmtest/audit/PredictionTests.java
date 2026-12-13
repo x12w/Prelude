@@ -59,7 +59,7 @@ final class PredictionTests {
         e.install(pack); e.setContext("");
         for (String key : new String[]{"xinghe","xing'he","woyongxinghe","xinghexinghexinghe"}) {
             List<Engine.Candidate> c = e.query(key,false);
-            check(!c.isEmpty() && c.size()<=e.maxCandidates, "bounded candidate set");
+            check(!c.isEmpty() && c.size()<=e.maxCandidates+Engine.MAX_EXACT_TAIL, "bounded candidate set (scored list + exact-pinyin tail)");
         }
         reject("over 5000",()->WordPack.parse(pack(body.toString()+"越界\tyue jie\t10\n")));
         e.install(WordPack.EMPTY);

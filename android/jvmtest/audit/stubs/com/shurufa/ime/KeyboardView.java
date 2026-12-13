@@ -41,6 +41,8 @@ public class KeyboardView extends android.view.View {
     public boolean undoStroke(){return false;}
     public boolean isClipboard(){return false;}
     public void setClipOff(boolean b){}
+    public void showMore(List<String> l, List<List<String>> i, int s){}
+    public boolean isMore(){return false;}
     public boolean isModes(){return false;}
     public boolean isSymbols(){return false;}
     public boolean isShift(){return false;}
