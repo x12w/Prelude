@@ -143,7 +143,12 @@ final class FullHand {
         int w = landscape() ? (int) Math.min(sw * .5f, 440 * d) : (int) (sw * .88f);
         int bh = kb.desiredHeight() + handle.getLayoutParams().height;
         String o = landscape() ? "land" : "port";
-        float fx = prefs().getFloat("float_x_" + o, .5f), fy = prefs().getFloat("float_y_" + o, 1f);
+        if (!o.equals(posKey)) {   // 只在方向变化时读设置；拖动中的位置以内存为准，避免布局刷新把小窗拉回原位
+            posKey = o;
+            posX = prefs().getFloat("float_x_" + o, .5f);
+            posY = prefs().getFloat("float_y_" + o, 1f);
+        }
+        float fx = posX, fy = posY;
         int left = Math.round((sw - w) * clamp(fx)), top = Math.round(Math.max(0, layerH - bh) * clamp(fy));
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
         if (lp.width != w || lp.leftMargin != left || lp.topMargin != top) {
@@ -151,6 +156,9 @@ final class FullHand {
             floatBox.setLayoutParams(lp);
         }
     }
+
+    private String posKey;
+    private float posX = .5f, posY = 1f;
 
     private static float clamp(float f) { return Math.max(0, Math.min(1, f)); }
 
@@ -161,11 +169,13 @@ final class FullHand {
         int maxY = Math.max(0, floatLayer.getHeight() - floatBox.getHeight());
         lp.leftMargin = (int) Math.max(0, Math.min(maxX, lp.leftMargin + dx));
         lp.topMargin = (int) Math.max(0, Math.min(maxY, lp.topMargin + dy));
+        posX = maxX == 0 ? .5f : lp.leftMargin / (float) maxX;
+        posY = maxY == 0 ? 1f : lp.topMargin / (float) maxY;
         floatBox.setLayoutParams(lp);
         if (save) {
             String o = landscape() ? "land" : "port";
-            prefs().edit().putFloat("float_x_" + o, maxX == 0 ? .5f : lp.leftMargin / (float) maxX)
-                    .putFloat("float_y_" + o, maxY == 0 ? 1f : lp.topMargin / (float) maxY).apply();
+            posKey = o;
+            prefs().edit().putFloat("float_x_" + o, posX).putFloat("float_y_" + o, posY).apply();
         }
     }
 

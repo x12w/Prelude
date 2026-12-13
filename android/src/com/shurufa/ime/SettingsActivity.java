@@ -915,7 +915,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         page.addView(header("隐私与数据"));
         LinearLayout d = card();
         switchRow(d, R.drawable.ic_shield, "隐私模式", "暂停学习和剪贴板记录，密码框自动开启", "privacy", false);
-        switchRow(d, R.drawable.ic_clip, "记录剪贴板", "只记录开启后的新复制，最多 30 条，1 小时过期", "clip_record", false);
+        switchRow(d, R.drawable.ic_clip, "记录剪贴板", "只记录开启后的新复制，密码等敏感内容不记录", "clip_record", false);
+        valueRow(d, R.drawable.ic_clip, "剪贴板容量", "超出后删除最早的记录",
+                new String[]{"10 条", "30 条", "50 条", "100 条"}, new int[]{10, 30, 50, 100}, "clip_max", 1);
+        valueRow(d, R.drawable.ic_delay, "过期时间", "到期自动删除",
+                new String[]{"10 分钟", "1 小时", "1 天", "7 天", "永不过期"}, new int[]{10, 60, 1440, 10080, 0}, "clip_ttl", 1);
         TextView learned = row(d, R.drawable.ic_delete, "清空学习数据", null, new View.OnClickListener() {
             public void onClick(View v) {
                 ui.dialog("清空学习数据？", "将删除常用词、自造词、输入历史和剪贴板记录。此操作无法撤销。", null,

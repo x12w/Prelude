@@ -1759,7 +1759,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onClip(int index) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || !fieldActive || privacyActive() || !clipEnabled() || index < 0 || index >= clips.size()) return;
-        if (System.currentTimeMillis() - clipTimes.get(index) >= CLIP_TTL_MS) {
+        if (System.currentTimeMillis() - clipTimes.get(index) >= clipTtl()) {
             expireClips();
             view.showClipboard(clips);
             return;
@@ -1771,7 +1771,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private final ArrayList<String> clips = new ArrayList<>();
     private final ArrayList<Long> clipTimes = new ArrayList<>();   // 与 clips 对应的记录时间（毫秒）
-    static final long CLIP_TTL_MS = 60 * 60 * 1000L;              // 剪贴板记录 1 小时后过期
+    static final long CLIP_TTL_MS = 60 * 60 * 1000L;              // 默认 1 小时后过期
+    /** 剪贴板过期时间（设置 clip_ttl，单位分钟，0 = 不过期） */
+    private long clipTtl() {
+        int m = getSharedPreferences("settings", MODE_PRIVATE).getInt("clip_ttl", 60);
+        return m <= 0 ? Long.MAX_VALUE : m * 60000L;
+    }
+    /** 剪贴板容量（设置 clip_max，默认 30 条） */
+    private int clipMax() {
+        return Math.max(1, Math.min(500, getSharedPreferences("settings", MODE_PRIVATE).getInt("clip_max", 30)));
+    }
     private ClipboardManager clipboard;
     private final ClipboardManager.OnPrimaryClipChangedListener clipListener = new ClipboardManager.OnPrimaryClipChangedListener() {
         public void onPrimaryClipChanged() { captureClip(false); }
@@ -1873,7 +1882,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (d == null || d.getItemCount() == 0 || isSensitiveClip(d)) return;
             long copied = clipDate(d.getDescription());
             if (copied <= 0 && !catchUp) copied = now;
-            else if (copied <= after || copied > now || now - copied >= CLIP_TTL_MS) return;
+            else if (copied <= after || copied > now || now - copied >= clipTtl()) return;
             prefs.edit().putLong("clip_after", copied).apply();
             CharSequence t = d.getItemAt(0).coerceToText(this);
             if (t == null) return;
@@ -1883,7 +1892,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (old >= 0) { clips.remove(old); clipTimes.remove(old); }
             clips.add(0, s);
             clipTimes.add(0, copied);
-            while (clips.size() > 30) { clips.remove(clips.size() - 1); clipTimes.remove(clipTimes.size() - 1); }
+            int max = clipMax();
+            while (clips.size() > max) { clips.remove(clips.size() - 1); clipTimes.remove(clipTimes.size() - 1); }
             saveClips();
         } catch (SecurityException ignored) {
             // 非当前输入法时系统不允许读剪贴板
@@ -1894,9 +1904,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void expireClips() {
         boolean changed = false;
         if (!clipEnabled()) { changed = !clips.isEmpty(); clips.clear(); clipTimes.clear(); }
-        long now = System.currentTimeMillis();
+        long now = System.currentTimeMillis(), ttl = clipTtl();
+        int max = clipMax();
+        while (clips.size() > max) { clips.remove(clips.size() - 1); clipTimes.remove(clipTimes.size() - 1); changed = true; }
         for (int i = clips.size() - 1; i >= 0; i--) {
-            if (now - clipTimes.get(i) >= CLIP_TTL_MS || clipTimes.get(i) > now + 60000) { clips.remove(i); clipTimes.remove(i); changed = true; }
+            if (now - clipTimes.get(i) >= ttl || clipTimes.get(i) > now + 60000) { clips.remove(i); clipTimes.remove(i); changed = true; }
         }
         if (changed) saveClips();
     }
