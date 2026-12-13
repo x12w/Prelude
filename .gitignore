@@ -7,3 +7,10 @@ __pycache__/
 /android/jvmtest/out/
 /android/jvmtest/*.jar
 /android/icon_preview.png
+/server/
+/release-signing/
+/signing-tools/
+*.jks
+*.keystore
+*.pem
+*.apk

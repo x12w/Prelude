@@ -1,0 +1,105 @@
+package com.shurufa.ime;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+/** 内置预设：每种按键样式一张卡（缩略图 + 一排配色圆点），同样式的不同配色不再平铺。设置页和首次引导共用。 */
+final class LookPicker {
+    interface OnPick { void pick(Skin.Profile p); }
+
+    private LookPicker() { }
+
+    static Bitmap thumbnail(Context c, Skin.Profile p, int width) {
+        KeyboardView v = new KeyboardView(c, new KeyboardView.Listener() {
+            public void onKey(String code) { }
+            public void onCandidate(int index) { }
+            public void onTool(String tool) { }
+            public void onClip(int index) { }
+            public void onStrokes(java.util.List<float[]> strokes, float side) { }
+            public float[] keyPrior() { return null; }
+            public void onComposeTap(int index) { }
+        });
+        v.setChinese(true);
+        v.setMode("qwerty");
+        java.util.ArrayList<String> demo = new java.util.ArrayList<>();
+        for (String s : "你好 您好 拟好 你 呢".split(" ")) demo.add(s);
+        v.setState("ni'hao", demo);
+        v.setPreview(p);
+        v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        v.layout(0, 0, v.getMeasuredWidth(), v.getMeasuredHeight());
+        Bitmap b = Bitmap.createBitmap(Math.max(1, v.getMeasuredWidth()), Math.max(1, v.getMeasuredHeight()), Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(b));
+        return b;
+    }
+
+    /** width：卡片内容宽度（像素） */
+    static LinearLayout styleCards(final Context c, final PreludeUi ui, String activeId, int width, final OnPick pick) {
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        Skin.Profile active = Skin.get(c, activeId);
+        for (int style = 0; style < Skin.STYLES.length; style++) {
+            boolean here = active != null && active.preset() && active.style == style;
+            int shownPalette = here ? active.palette : ui.palette;
+            final Skin.Profile rep = Skin.get(c, Skin.presetId(style, shownPalette));
+            LinearLayout card = new LinearLayout(c);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
+            GradientDrawable bg = ui.round(ui.card, 24);
+            if (here) bg.setStroke(ui.px(2), ui.accent);
+            card.setBackground(ui.ripple(bg));
+            ImageView img = new ImageView(c);
+            img.setImageBitmap(thumbnail(c, rep, width - ui.px(24)));
+            img.setAdjustViewBounds(true);
+            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            img.setBackground(ui.round(ui.card, 16));
+            img.setClipToOutline(true);
+            card.addView(img, new LinearLayout.LayoutParams(-1, -2));
+            LinearLayout head = new LinearLayout(c);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+            head.setPadding(ui.px(4), ui.px(10), 0, ui.px(6));
+            head.addView(ui.label(Skin.STYLES[style] + "样式", 16, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+            if (here) {
+                TextView cur = ui.label("使用中 · " + PreludeUi.COLORS[active.palette], 13, ui.onTonal, true);
+                cur.setBackground(ui.round(ui.tonal, 16));
+                cur.setPadding(ui.px(11), ui.px(5), ui.px(11), ui.px(5));
+                head.addView(cur);
+            }
+            card.addView(head);
+            LinearLayout dots = new LinearLayout(c);
+            dots.setGravity(Gravity.CENTER_VERTICAL);
+            for (final Skin.Profile p : Skin.presets(style)) {
+                boolean sel = here && p.palette == active.palette;
+                FrameLayout cell = new FrameLayout(c);
+                GradientDrawable ring = new GradientDrawable();
+                ring.setShape(GradientDrawable.OVAL);
+                ring.setColor(0);
+                if (sel) ring.setStroke(ui.px(2), ui.text);
+                cell.setBackground(ring);
+                View dot = new View(c);
+                GradientDrawable fill = new GradientDrawable();
+                fill.setShape(GradientDrawable.OVAL);
+                fill.setColor(new PreludeUi(c, p.palette).accent);
+                dot.setBackground(fill);
+                cell.addView(dot, new FrameLayout.LayoutParams(ui.px(24), ui.px(24), Gravity.CENTER));
+                cell.setContentDescription(p.name);
+                cell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(p); } });
+                dots.addView(cell, new LinearLayout.LayoutParams(0, ui.px(36), 1));
+            }
+            card.addView(dots, new LinearLayout.LayoutParams(-1, -2));
+            card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(rep); } });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+            lp.bottomMargin = ui.px(12);
+            list.addView(card, lp);
+        }
+        return list;
+    }
+}

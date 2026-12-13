@@ -6,7 +6,8 @@
 # ONNX Runtime 用 1.22.0：两份原生库都满足 16 KB 页面对齐（1.20 的 JNI 库只有 4 KB）。
 # 1.22 官方 classes.jar 是 Java 17 字节码，build-tools 29 的 dx 处理不了，所以用同版本的 sources.jar
 # 以 Java 8 字节码重新编译（同一版本的 Java 层与 JNI 库，接口一致）。
-# 签名：测试包用 android/debug.jks（不在仓库里，丢失时脚本报错而不是悄悄换新密钥，否则无法覆盖安装）。
+# 签名：正式包由发布者电脑上的 sign-release.sh 签名（UNSIGNED=1 ./build.sh 只出未签名包）；
+# 旧测试包用 android/debug.jks（不在仓库里，丢失时脚本报错而不是悄悄换新密钥，否则无法覆盖安装）。
 set -euo pipefail
 cd "$(dirname "$0")"
 DATA=${1:-../data}
@@ -19,7 +20,9 @@ JAR=$SDK/platforms/android-23/android.jar
 # 固定输入：版本和散列不对就停（换版本时同时改这里）
 source ./stage-assets.sh
 check_prelude_runtime "$AAR" "$SRCJAR"
-[ -f debug.jks ] || { echo "错误：缺少 android/debug.jks（测试签名）。不会自动生成新密钥，否则新包无法覆盖安装旧包。" >&2; exit 1; }
+# UNSIGNED=1：只生成对齐好的未签名包 build/aligned.apk，交给发布者电脑上的 sign-release.sh 用正式密钥签名
+UNSIGNED=${UNSIGNED:-0}
+[ "$UNSIGNED" = 1 ] || [ -f debug.jks ] || { echo "错误：缺少 android/debug.jks（测试签名）。不会自动生成新密钥，否则新包无法覆盖安装旧包。" >&2; exit 1; }
 
 # 每次从干净目录开始：assets 只放下面列出的文件（白名单），不会混进旧文件或用户数据
 rm -rf build assets && mkdir -p build/{gen,obj,ort,ortjava,apk/lib/arm64-v8a} assets
@@ -49,6 +52,12 @@ $BT/dx --dex --min-sdk-version=26 --output=build/apk/classes.dex build/obj build
 cp build/res.apk build/unsigned.apk
 (cd build/apk && zip -qr ../unsigned.apk classes.dex lib)
 $BT/zipalign -p -f 4 build/unsigned.apk build/aligned.apk
+if [ "$UNSIGNED" = 1 ]; then
+  { echo "commit: $(git rev-parse HEAD 2>/dev/null || echo unknown)$(git diff --quiet 2>/dev/null || echo ' (有未提交改动)')"
+    echo "unsigned: $(sha256sum build/aligned.apk | cut -d' ' -f1)"; } > build/build-info.txt
+  ls -lh build/aligned.apk
+  exit 0
+fi
 $BT/apksigner sign --ks debug.jks --ks-pass pass:android --key-pass pass:android \
   --out build/shurufa-test.apk build/aligned.apk
 $BT/apksigner verify build/shurufa-test.apk

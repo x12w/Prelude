@@ -110,6 +110,22 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private boolean privateComposition;
     private boolean allowLearning() { return learnOk && !privateComposition && !privacyActive(); }
 
+    // —— 输入习惯引擎（只存计数，见 InputHabits）——
+    private static volatile InputHabits habits = new InputHabits();
+    static File habitsFile(android.content.Context c) { return new File(c.getFilesDir(), "habits.txt"); }
+    private boolean habitAdapt() { return getSharedPreferences("settings", MODE_PRIVATE).getBoolean("habit_adapt", true); }
+    private boolean habitRecord() { return habitAdapt() && allowLearning() && !secureField; }
+
+    private void habitChanged() {
+        final InputHabits h = habits;
+        if (h.events % 10 == 0) {
+            final File f = habitsFile(this);
+            worker.execute(new Runnable() { public void run() { try { h.save(f); } catch (java.io.IOException ignored) { } } });
+            final Engine e = shared;
+            if (e != null) applyPrefs(e);
+        }
+    }
+
     /** 神经模型状态：正常返回 null，否则返回降级原因（设置页显示） */
     static String neuralStatus() {
         Engine e = shared;
@@ -125,6 +141,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         PredictionUpdates.onUse(this);
         getSharedPreferences("settings", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferenceListener);
         loadClips();
+        habits = InputHabits.load(habitsFile(this));
         mode = getSharedPreferences("settings", MODE_PRIVATE).getString("mode", "qwerty");
         clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         if (clipboard != null) clipboard.addPrimaryClipChangedListener(clipListener);
@@ -214,6 +231,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         optChinesePrediction = e.offerNext;
         e.alpha = p.getBoolean("neural", true) ? 0.3 : 0.0;
         e.correction = p.getBoolean("correction", true);
+        InputHabits h = p.getBoolean("habit_adapt", true) ? habits : new InputHabits();
+        double ad = h.abbrevDelta(), fd = h.fuzzyDelta();
+        e.abbrevPenalty = 2 + ad;
+        e.abbrevPenaltyPure = 1.5 + ad * 0.5;
+        e.fuzzyPenaltyParsable = 8.0 + fd;
+        e.fuzzyPenaltyBroken = 5.0 + fd * 0.6;
         EnglishEngine g = en;
         if (g != null) { g.privacy = e.privacy; g.correction = e.correction; }
     }
@@ -655,6 +678,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (out.isEmpty()) return;
         // 位置：像拼音时排在中文前三之后；不像拼音时，5 个字母以上的整词排首位，3–4 个字母排第二
         int at = full ? 3 : !exact ? 1 : in.length() >= 5 ? 0 : in.length() >= 3 ? 1 : 2;
+        if (habitAdapt()) {   // 输入习惯：常点英文候选前移一位、从不点后移一位（从不点的人空格不会上屏英文）
+            int shift = habits.englishShift();
+            if (shift > 0) at = at + 1;
+            else if (shift < 0 && at > 1) at = at - 1;
+        }
         zhEnCands = out; zhEnAt = Math.min(at, cands.size()); zhEnFor = in;
     }
 
@@ -676,6 +704,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final EnglishEngine g = en;
         final int epoch = learningEpoch;
         final boolean learn = g != null && allowLearning() && !g.privacy;
+        if (habitRecord()) { habits.pickedEnglish(); habitChanged(); }
         cur = -1; input = ""; pendingLocal = ""; candsFor = "";
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
@@ -755,7 +784,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             order[i] = i;
             double base = src[i] >= 0 && src[i] < cands.size() ? cands.get(src[i]).score : (cands.isEmpty() ? 0 : cands.get(0).score);
             int r = recent.indexOf(emo.get(i));
-            score[i] = base - EMOJI_PENALTY + (r >= 0 ? EMOJI_RECENT_BONUS * (1 - r / 32.0) : 0);
+            score[i] = base - (habitAdapt() ? habits.emojiPenalty(EMOJI_PENALTY) : EMOJI_PENALTY) + (r >= 0 ? EMOJI_RECENT_BONUS * (1 - r / 32.0) : 0);
         }
         final double[] sc = score;
         java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
@@ -792,6 +821,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         emitAccepted(emo, refreshContext);
         noteEmoji(emo);
+        if (habitRecord()) { habits.pickedEmoji(); habitChanged(); }
         lastCommit = null;
         ++querySeq;
         cands = new ArrayList<>();
@@ -1411,6 +1441,17 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
         final int epoch = learningEpoch;
         final boolean learn = allowLearning();
+        if (remaining.isEmpty() && !c.prediction && habitRecord()) {
+            boolean t9now = isT9();
+            String raw = forInput.replace("'", "");
+            int kind = t9now ? InputHabits.KIND_FULL : Engine.isPureInitials(raw) ? InputHabits.KIND_PURE
+                    : e.isFullPinyin(raw) ? InputHabits.KIND_FULL : InputHabits.KIND_MIXED;
+            String seg = t9now ? forInput : e.segmentRaw(raw);
+            int syl = 1;
+            for (int k = 0; k < seg.length(); k++) if (seg.charAt(k) == '\'') syl++;
+            habits.commit(kind, cands.indexOf(c), c.corrected, syl, t9now, emojiAt >= 0, zhEnAt >= 0);
+            habitChanged();
+        }
         if (remaining.isEmpty()) {
             final String selected = pendingLocal + c.text;
             cur = -1;
@@ -2005,6 +2046,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if ("privacy".equals(key)) privacyChanged();
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
             if ("key_upper".equals(key) && view != null) view.reloadKeys();
+            if ("habit_adapt".equals(key) && shared != null) applyPrefs(shared);
+            if ("habit_clear_epoch".equals(key)) {
+                habits = new InputHabits();
+                final File f = habitsFile(ShurufaIME.this);
+                worker.execute(new Runnable() { public void run() { f.delete(); } });
+                if (shared != null) applyPrefs(shared);
+            }
             if ("theme_mode".equals(key) && view != null) view.reloadTheme();
             if ("clip_max".equals(key) || "clip_ttl".equals(key)) expireClips();   // 设置页已确认，立即按新规则删除
             if ("float_on".equals(key) || "float_landscape".equals(key)) { floatOverride = null; applyFloating(); }

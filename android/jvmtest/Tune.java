@@ -21,6 +21,7 @@ final class Tune {
         if ((v = System.getProperty("pure")) != null) e.abbrevPenaltyPure = Double.parseDouble(v);
         if ((v = System.getProperty("interj")) != null) e.interjPenalty = Double.parseDouble(v);
         if ((v = System.getProperty("wp")) != null) e.pureWordPenalty = Double.parseDouble(v);
+        if ((v = System.getProperty("wb")) != null) e.multiWordBonus = Double.parseDouble(v);
         if ((v = System.getProperty("pool")) != null) e.predictPool = Integer.parseInt(v);
         if ((v = System.getProperty("finit")) != null) e.initialEditFactor = Double.parseDouble(v);
         if ((v = System.getProperty("ffinal")) != null) e.finalEditFactor = Double.parseDouble(v);

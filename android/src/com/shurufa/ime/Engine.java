@@ -771,6 +771,7 @@ public final class Engine {
         double reading = readCache[e.entry];
         double s = lm + reading - curAbbrevPenalty * e.nAbbrev - curFuzzyPenalty * e.cost;
         if (e.tail) s -= tailPenalty;
+        if (multiWordBonus != 0 && curFullSpelled && !curPure && w.length() >= 2 && e.nAbbrev == 0 && e.cost == 0) s += multiWordBonus;   // 完整拼出的多字词优先于单字拼凑
         if (curPure) s -= pureWordPenalty;   // 简拼：每多切一个词扣分，偏向完整的多字词
         s += userGain(prev, w, lm, now);
         if (prev != null && prev.equals(queryPrevious)) s += contextBonus(w, lm);
@@ -1131,7 +1132,9 @@ public final class Engine {
 
     private ArrayList<Candidate> queryCore(String in) {
         int n = in.length();
-        curFuzzyPenalty = fullParse(in, true) ? fuzzyPenaltyParsable : fuzzyPenaltyBroken;
+        boolean parsable = fullParse(in, true);
+        curFuzzyPenalty = parsable ? fuzzyPenaltyParsable : fuzzyPenaltyBroken;
+        curFullSpelled = parsable;
         // 整串只有声母（nh、bzd）：明显是有意简拼，降低简拼罚分，也不按"打错"去改
         curPure = !t9 && isPureInitials(in);
         curAbbrevPenalty = curPure ? abbrevPenaltyPure : abbrevPenalty;
@@ -1295,6 +1298,8 @@ public final class Engine {
     public int predictPool = 16;
     /** 含用户自造词的候选使用的神经分比例 */
     public double userWordNeuralFactor = 0.3;
+    public double multiWordBonus = 1.0;   // 完整拼出的多字词加分：EvalJvm 整句 70.5→71.0%，HabEval 全拼词 88.3→89.0%、缺省 39.8→41.5%，纯声母不变
+    private boolean curFullSpelled;
     public double abbrevPenaltyPure = 1.5, interjPenalty = 4.0, pureWordPenalty = .75;
     private double curAbbrevPenalty = 2;
     private boolean curPure = false;
@@ -1428,12 +1433,52 @@ public final class Engine {
     private final HashMap<String, Double> sylPrefixFreq = new HashMap<>();
     private double[] sylFreq = new double[0];
 
+    // 音节转移（词内相邻音节，按词频加权）与词首音节频率：让"下一个键"的概率看上一个音节
+    private float[][] sylNext = new float[0][];
+    private double[] sylStart = new double[0];
+    private final HashMap<String, int[]> sylByPrefix = new HashMap<>();
+    static boolean keyPriorContext = true;
+
     private void buildSylPrefixFreq() {
         double[] sf = new double[sylNames.size()];
         sylFreq = sf;
+        int ns = sylNames.size();
+        double[] start = new double[ns];
+        float[][] next = new float[ns][];
         for (int id = 0; id < words.size(); id++) {
             short[] sy = syls.get(id);
             if (sy.length == 1) sf[sy[0]] += freq[id];
+            if (sy.length == 0) continue;
+            start[sy[0]] += freq[id];
+            for (int k = 0; k + 1 < sy.length; k++) {
+                if (next[sy[k]] == null) next[sy[k]] = new float[ns];
+                next[sy[k]][sy[k + 1]] += freq[id];
+            }
+        }
+        for (float[] row : next) if (row != null) {
+            double t = 0;
+            for (float v : row) t += v;
+            if (t > 0) for (int i = 0; i < row.length; i++) row[i] /= t;
+        }
+        sylNext = next;
+        double st = 0;
+        for (double v : start) st += v;
+        for (int i = 0; i < ns; i++) start[i] = st > 0 ? start[i] / st : 0;
+        sylStart = start;
+        HashMap<String, ArrayList<Integer>> byPre = new HashMap<>();
+        for (int i = 0; i < ns; i++) {
+            String n = sylNames.get(i);
+            for (int k = 0; k < n.length(); k++) {
+                ArrayList<Integer> l = byPre.get(n.substring(0, k));
+                if (l == null) byPre.put(n.substring(0, k), l = new ArrayList<>());
+                l.add(i);
+            }
+        }
+        sylByPrefix.clear();
+        for (java.util.Map.Entry<String, ArrayList<Integer>> en : byPre.entrySet()) {
+            int[] a = new int[en.getValue().size()];
+            for (int i = 0; i < a.length; i++) a[i] = en.getValue().get(i);
+            sylByPrefix.put(en.getKey(), a);
         }
         for (int i = 0; i < sf.length; i++) {
             String s = sylNames.get(i);
@@ -1466,6 +1511,35 @@ public final class Engine {
         }
         double tot = 0;
         for (double x : w) tot += x;
+        if (keyPriorContext && sylNext.length > 0) {
+            // 上一个音节 → 下一个音节的转移：在每个可达切分点，按"上一个音节"给以 tail 开头的音节加权
+            double[] v = new double[26];
+            for (int p = 0; p <= n; p++) {
+                if (!reach[p]) continue;
+                String tail = in.substring(p);
+                int[] cand = sylByPrefix.get(tail);
+                if (cand == null) continue;
+                ArrayList<Integer> prevs = new ArrayList<>();
+                for (int j = Math.max(0, p - maxSylLen); j < p; j++) {
+                    if (!reach[j]) continue;
+                    Short id = sylId.get(in.substring(j, p));
+                    if (id != null) prevs.add((int) id);
+                }
+                for (int t : cand) {
+                    double pr = 0;
+                    int used = 0;
+                    for (int pv : prevs) if (sylNext[pv] != null) { pr += sylNext[pv][t]; used++; }
+                    pr = used > 0 ? pr / used : sylStart[t];
+                    v[sylNames.get(t).charAt(tail.length()) - 'a'] += pr;
+                }
+            }
+            double vt = 0;
+            for (double x : v) vt += x;
+            if (vt > 0 && tot > 0) {
+                for (int c = 0; c < 26; c++) w[c] = 0.5 * w[c] / tot + 0.5 * v[c] / vt;
+                tot = 1;
+            }
+        }
         float[] out = new float[26];
         for (int c = 0; c < 26; c++) out[c] = (float) (tot > 0 ? 0.85 * w[c] / tot + 0.15 / 26 : 1.0 / 26);
         return out;

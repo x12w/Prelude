@@ -356,41 +356,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         String active = Skin.activeId(this);
         int w = getResources().getDisplayMetrics().widthPixels - ui.px(64);
         page.addView(header("预设"));
-        android.widget.HorizontalScrollView strip = new android.widget.HorizontalScrollView(this);
-        strip.setHorizontalScrollBarEnabled(false);
-        strip.setClipToPadding(false);
-        LinearLayout presetRow = new LinearLayout(this);
-        int pw = Math.round(w * 0.46f);
-        for (final Skin.Profile p : Skin.presets()) {
-            final boolean on = p.id.equals(active);
-            LinearLayout c = new LinearLayout(this);
-            c.setOrientation(LinearLayout.VERTICAL);
-            c.setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(10));
-            c.setBackground(ui.ripple(ui.round(on ? ui.tonal : ui.card, 20)));
-            ImageView img = new ImageView(this);
-            img.setImageBitmap(thumbnail(p, pw));
-            img.setAdjustViewBounds(true);
-            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            img.setBackground(ui.round(ui.card, 14));
-            img.setClipToOutline(true);
-            c.addView(img, new LinearLayout.LayoutParams(pw, -2));
-            TextView name = ui.label(on ? p.name + " · 使用中" : p.name, 14, on ? ui.onTonal : ui.text, true);
-            name.setPadding(ui.px(4), ui.px(9), 0, 0);
-            c.addView(name);
-            c.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { if (!on) applyProfile(p.id); }
-            });
-            c.setOnLongClickListener(new View.OnLongClickListener() {
-                public boolean onLongClick(View v) { profileMenu(p, on); return true; }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.rightMargin = ui.px(10);
-            presetRow.addView(c, lp);
-        }
-        strip.addView(presetRow);
-        page.addView(strip, new LinearLayout.LayoutParams(-1, -2));
-        TextView tip = ui.label("长按预设可复制后自定义", 12, ui.dim, false);
-        tip.setPadding(ui.px(6), ui.px(8), 0, 0);
+        page.addView(LookPicker.styleCards(this, ui, active, w + ui.px(24), new LookPicker.OnPick() {
+            public void pick(Skin.Profile p) { if (!p.id.equals(Skin.activeId(SettingsActivity.this))) applyProfile(p.id); }
+        }));
+        TextView tip = ui.label("点圆点切换配色。想换背景图或改按键，在下方新建方案", 12, ui.dim, false);
+        tip.setPadding(ui.px(6), 0, 0, ui.px(4));
         page.addView(tip);
 
         page.addView(header("我的方案"));
@@ -630,35 +600,83 @@ public final class SettingsActivity extends Activity implements SharedPreference
         final boolean bio = has && prefs.getBoolean("lock_bio", true) && deviceSecure();
         LinearLayout c = card();
         c.setGravity(Gravity.CENTER_HORIZONTAL);
-        c.setPadding(ui.px(20), ui.px(28), ui.px(20), ui.px(22));
-        ImageView icon = ui.icon(R.drawable.ic_shield, ui.accent, 40);
-        c.addView(icon, new LinearLayout.LayoutParams(ui.px(56), ui.px(56)));
-        TextView t = ui.label(has ? "输入记录已加锁" : "先设置记录密码", 19, ui.text, true);
+        c.setPadding(ui.px(24), ui.px(36), ui.px(24), ui.px(24));
+        // 徽章：浅色调圆底 + 盾牌
+        android.widget.FrameLayout badge = new android.widget.FrameLayout(this);
+        android.graphics.drawable.GradientDrawable circle = new android.graphics.drawable.GradientDrawable();
+        circle.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        circle.setColor(ui.tonal);
+        badge.setBackground(circle);
+        badge.addView(ui.icon(R.drawable.ic_shield, ui.onTonal, 38),
+                new android.widget.FrameLayout.LayoutParams(ui.px(38), ui.px(38), Gravity.CENTER));
+        c.addView(badge, new LinearLayout.LayoutParams(ui.px(84), ui.px(84)));
+        TextView t = ui.label(has ? "输入记录已加锁" : "设置记录密码", 22, ui.text, true);
         t.setGravity(Gravity.CENTER);
-        t.setPadding(0, ui.px(12), 0, ui.px(6));
+        t.setPadding(0, ui.px(18), 0, ui.px(8));
         c.addView(t);
-        TextView sub = ui.label(has ? "验证后才能查看输入历史和词库" : "查看输入历史和词库前需要验证", 14, ui.dim, false);
+        TextView sub = ui.label(has ? "验证后查看输入历史和训练数据" : "查看输入历史和训练数据前需要验证", 14, ui.dim, false);
         sub.setGravity(Gravity.CENTER);
-        sub.setPadding(0, 0, 0, ui.px(18));
+        sub.setPadding(0, 0, 0, ui.px(24));
         c.addView(sub);
-        if (bio) {
-            c.addView(ui.pillButton("指纹 / 人脸解锁", 1, new View.OnClickListener() {
-                public void onClick(View v) { systemAuth(REQ_UNLOCK); }
-            }), new LinearLayout.LayoutParams(-1, -2));
+
+        final EditText a = pwField(has ? "记录密码" : "新密码（至少 4 位）");
+        a.setGravity(Gravity.CENTER);
+        c.addView(a, new LinearLayout.LayoutParams(-1, -2));
+        final EditText b = has ? null : pwField("再输一次");
+        if (b != null) {
+            b.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, -2);
+            bp.topMargin = ui.px(10);
+            c.addView(b, bp);
         }
+        final TextView err = ui.label("", 13, ui.danger, false);
+        err.setGravity(Gravity.CENTER);
+        err.setPadding(0, ui.px(8), 0, ui.px(4));
+        err.setVisibility(View.GONE);
+        c.addView(err);
+        final Runnable submit = new Runnable() {
+            public void run() {
+                String x = a.getText().toString();
+                if (has) {
+                    if (RecordLock.check(SettingsActivity.this, x)) { recordsUnlocked = true; showTab(2); return; }
+                    a.setText("");
+                    err.setText("密码不对，请重试");
+                } else {
+                    if (x.length() < 4) err.setText("密码至少 4 位");
+                    else if (!x.equals(b.getText().toString())) err.setText("两次输入不一致");
+                    else {
+                        RecordLock.setPassword(SettingsActivity.this, x);
+                        recordsUnlocked = true;
+                        toast("已设置记录密码");
+                        showTab(2);
+                        return;
+                    }
+                }
+                err.setVisibility(View.VISIBLE);
+            }
+        };
+        (b != null ? b : a).setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        (b != null ? b : a).setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            public boolean onEditorAction(TextView v, int id, android.view.KeyEvent e) { submit.run(); return true; }
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = ui.px(8);
-        c.addView(ui.pillButton(has ? "输入密码" : "设置密码", bio ? 0 : 1, new View.OnClickListener() {
-            public void onClick(View v) { if (has) unlockDialog(); else passwordDialog(false); }
+        lp.topMargin = ui.px(12);
+        c.addView(ui.pillButton(has ? "解锁" : "设置密码", 1, new View.OnClickListener() {
+            public void onClick(View v) { submit.run(); }
         }), lp);
+        if (bio) {
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
+            bl.topMargin = ui.px(10);
+            c.addView(ui.pillButton("使用指纹 / 人脸", 2, new View.OnClickListener() {
+                public void onClick(View v) { systemAuth(REQ_UNLOCK); }
+            }), bl);
+        }
         if (has) {
-            TextView forgot = ui.label("忘记密码", 14, ui.accent, false);
-            forgot.setGravity(Gravity.CENTER);
-            forgot.setPadding(0, ui.px(14), 0, 0);
-            forgot.setOnClickListener(new View.OnClickListener() {
+            LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(-2, -2);
+            fl.topMargin = ui.px(6);
+            c.addView(ui.pillButton("忘记密码", 0, new View.OnClickListener() {
                 public void onClick(View v) { forgotPassword(); }
-            });
-            c.addView(forgot);
+            }), fl);
         }
         page.addView(c);
         if (bio && !autoBioTried) { autoBioTried = true; systemAuth(REQ_UNLOCK); }
@@ -1074,7 +1092,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
         LinearLayout o = card();
         switch (id) {
             case "qwerty":
-                switchRow(o, R.drawable.ic_correct, "触摸纠错", "点在两个键之间时，根据拼音推测按键", "touch_prior", true);
+                switchRow(o, R.drawable.ic_correct, "智能按键识别", "预测下一个键，放大可能键的判定区，并学习你的按键偏移", "touch_prior", true);
+                row(o, R.drawable.ic_delete, "重置按键偏移", String.format(java.util.Locale.ROOT, "当前偏移：横向 %+.2f、纵向 %+.2f 键", prefs.getFloat("touch_ox", 0f), prefs.getFloat("touch_oy", 0f)), new View.OnClickListener() {
+                    public void onClick(View v) {
+                        TouchModel.offsetX = 0; TouchModel.offsetY = 0;
+                        prefs.edit().putFloat("touch_ox", 0f).putFloat("touch_oy", 0f).apply();
+                        toast("已重置");
+                        showTab(tab);
+                    }
+                });
                 switchRow(o, R.drawable.ic_text, "英文单词候选", "输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全", "zh_en_cand", true);
                 row(o, R.drawable.ic_keyboard, "大写", "轻点大写键输入一个大写字母，双击锁定", null);
                 row(o, R.drawable.ic_text, "分隔符", "默认自动分词。长按或上划大写键可插入分隔符", null);
@@ -1339,7 +1365,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private void buildAbout(LinearLayout page) {
         page.addView(header("关于"));
         LinearLayout c = card();
-        row(c, R.drawable.ic_about, "Prelude", "版本 " + versionText(), null);
+        long checked = getSharedPreferences("app_update", MODE_PRIVATE).getLong("checked", 0);
+        row(c, R.drawable.ic_about, "Prelude", "版本 " + versionText() + (checked > 0 ? "\n上次检查更新 " + PredictionSettings.date(checked) : ""), null);
+        info("从 Prelude 服务器检查新版本。安装包经过签名、摘要和证书三重校验，下载后由系统安装器请你确认安装。").row(c, R.drawable.ic_spark, "检查更新", null, new View.OnClickListener() {
+            public void onClick(View v) { checkAppUpdate(); }
+        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        info("提前收到测试版本，可能不稳定。").switchRow(c, R.drawable.ic_tune, "接收测试版", null, AppUpdate.BETA, false);
         row(c, R.drawable.ic_book, "开源组件与数据", null, new View.OnClickListener() {
             public void onClick(View v) {
                 ui.textDialog("开源组件与数据",
@@ -1367,6 +1398,72 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void onClick(View v) { feedbackDialog("", "", true); }
         }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         page.addView(c);
+    }
+
+    // —— 应用更新 ——
+    private boolean updateBusy;
+
+    private void checkAppUpdate() {
+        if (updateBusy) return;
+        updateBusy = true;
+        toast("正在检查更新…");
+        new Thread(new Runnable() { public void run() {
+            AppUpdate.Info found = null; String err = null;
+            try { found = AppUpdate.check(SettingsActivity.this); }
+            catch (java.io.IOException e) { err = e.getMessage(); }
+            catch (RuntimeException e) { err = "检查失败"; }
+            final AppUpdate.Info f = found; final String msg = err;
+            runOnUiThread(new Runnable() { public void run() {
+                updateBusy = false;
+                if (isFinishing()) return;
+                if (msg != null) { toast(msg); return; }
+                if (f == null) { toast("已是最新版本"); if (tab == 0) showTab(0); return; }
+                String body = "版本 " + f.versionName + " · " + String.format(java.util.Locale.ROOT, "%.1f MB", f.size / 1048576.0)
+                        + (f.notes.isEmpty() ? "" : "\n\n" + f.notes);
+                ui.dialog("发现新版本", body, null, new PreludeUi.Btn("稍后", 0, null),
+                        new PreludeUi.Btn("下载并安装", 1, new Runnable() { public void run() { downloadUpdate(f); } })).show();
+            } });
+        } }).start();
+    }
+
+    private void downloadUpdate(final AppUpdate.Info f) {
+        if (!AppUpdate.canInstall(this)) {
+            ui.dialog("允许安装更新", "需要在系统设置里允许 Prelude 安装应用，之后回到这里再点一次“检查更新”。", null,
+                    new PreludeUi.Btn("取消", 0, null),
+                    new PreludeUi.Btn("去设置", 1, new Runnable() { public void run() {
+                        try { startActivity(AppUpdate.unknownSourcesSettings(SettingsActivity.this)); } catch (RuntimeException e) { toast("无法打开系统设置"); }
+                    } })).show();
+            return;
+        }
+        if (updateBusy) return;
+        updateBusy = true;
+        final TextView progress = ui.label("准备下载…", 15, ui.dim, false);
+        final android.app.Dialog d = ui.dialog("正在下载更新", null, progress, new PreludeUi.Btn("后台下载", 0, null));
+        d.show();
+        new Thread(new Runnable() { public void run() {
+            String err = null;
+            try {
+                java.io.File apk = AppUpdate.download(SettingsActivity.this, f, new AppUpdate.Progress() {
+                    long last;
+                    public void update(final long done, final long total) {
+                        long now = System.currentTimeMillis();
+                        if (now - last < 200 && done < total) return;
+                        last = now;
+                        runOnUiThread(new Runnable() { public void run() {
+                            progress.setText(String.format(java.util.Locale.ROOT, "%.1f / %.1f MB（%d%%）", done / 1048576.0, total / 1048576.0, total > 0 ? done * 100 / total : 0));
+                        } });
+                    }
+                });
+                AppUpdate.install(SettingsActivity.this, apk);
+            } catch (java.io.IOException e) { err = e.getMessage(); }
+            catch (RuntimeException e) { err = "更新失败"; }
+            final String msg = err;
+            runOnUiThread(new Runnable() { public void run() {
+                updateBusy = false;
+                try { d.dismiss(); } catch (RuntimeException ignored) { }
+                if (msg != null) toast(msg); else toast("校验通过，请在系统安装界面确认");
+            } });
+        } }).start();
     }
 
     // —— 使用反馈：填写 → 确认上传清单 → 保存/发送 ——
@@ -1504,13 +1601,33 @@ public final class SettingsActivity extends Activity implements SharedPreference
         return row;
     }
 
-    private void startRow(LinearLayout row, int icon, String title, String summary) {
+    private String pendingInfo;
+
+    /** 下一个条目在标题后面加 ⓘ 提示按钮，点开显示说明（条目本身不放说明文字） */
+    SettingsActivity info(String text) { pendingInfo = text; return this; }
+
+    private void startRow(LinearLayout row, int icon, final String title, String summary) {
         if (icon != 0) {
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(ui.px(23), ui.px(23));
             size.rightMargin = ui.px(15);
             row.addView(ui.icon(icon, icon == R.drawable.ic_delete ? ui.danger : ui.accent, 23), size);
         }
-        row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, -2, 1));
+        final String tip = pendingInfo;
+        pendingInfo = null;
+        if (tip == null) { row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, -2, 1)); return; }
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        View text = textBlock(title, summary);
+        head.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+        ImageView i = ui.icon(R.drawable.ic_about, ui.dim, 18);
+        i.setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6));
+        i.setContentDescription(title + "说明");
+        i.setBackground(ui.ripple(null));
+        i.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { ui.textDialog(title, tip).show(); } });
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(ui.px(30), ui.px(30));
+        ip.leftMargin = ui.px(2);
+        head.addView(i, ip);
+        row.addView(head, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     TextView row(LinearLayout parent, int icon, String title, String summary, View.OnClickListener l) {

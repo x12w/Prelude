@@ -29,6 +29,8 @@ final class PredictionSettings {
     }
 
     void build(LinearLayout page) {
+        buildOfficial(page);
+
         page.addView(a.header("模型训练"));
         LinearLayout train = a.card();
         final UserModel user = ShurufaIME.userStore(a);
@@ -44,12 +46,12 @@ final class PredictionSettings {
             }
         }
         if (PredictionUpdates.status(a).getBoolean("history_error", false)) model += "\n上次训练结果未能保存，请检查存储空间";
-        a.row(train, R.drawable.ic_spark, "个人预测模型", model, null);
-        TextView link = a.row(train, R.drawable.ic_shield, "审阅训练数据", "逐条确认哪些输入记录用于训练，需验证身份", new View.OnClickListener() {
+        a.info("用你确认过的输入记录重建个人预测：常用词、搭配和句首更靠前。只在本机计算，不上传。").row(train, R.drawable.ic_spark, "个人预测模型", model, null);
+        TextView link = a.info("逐条勾选哪些输入记录可以用于训练，默认都不勾选。打开前需要验证记录锁密码或指纹。").row(train, R.drawable.ic_shield, "审阅训练数据", null, new View.OnClickListener() {
             public void onClick(View v) { a.openReview(); }
         });
         link.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 20), null);
-        a.row(train, R.drawable.ic_tune, "立即训练", "用当前已确认的记录重新训练", new View.OnClickListener() {
+        a.info("马上用当前已确认的记录重建个人预测，不用等自动周期。").row(train, R.drawable.ic_tune, "立即训练", null, new View.OnClickListener() {
             public void onClick(View v) { perform(new Work() {
                 public String run() throws IOException {
                     int n = user.reviewed().selected.size();
@@ -61,27 +63,43 @@ final class PredictionSettings {
                 }
             }); }
         });
-        a.valueRow(train, R.drawable.ic_delay, "自动训练", "按周期用已确认的记录重新训练，近期记录权重更高",
+        a.info("按周期自动重建个人预测，近期的记录权重更高（约 30 天减半）。系统可能把后台任务延后。").valueRow(train, R.drawable.ic_delay, "自动训练", null,
                 CYCLES, DAYS, PredictionUpdates.MODEL_DAYS, 2);
         page.addView(train);
 
         page.addView(a.header("个人学习"));
         LinearLayout learning = a.card();
-        a.switchRow(learning, R.drawable.ic_history, "保存中文历史", "保留最近 2 万条，作为可审阅的训练数据；关闭后停止新增", "record_chinese", true);
-        a.switchRow(learning, R.drawable.ic_tune, "即时调频", "选词后提高该词的排序，重复选择影响更大；上屏 5 秒内删除会撤回", "instant_learning", true);
+        a.info("保留最近 2 万条中文输入，作为可审阅的训练数据。密码框和隐私模式不记录。关闭后停止新增，已有记录保留。").switchRow(learning, R.drawable.ic_history, "保存中文历史", null, "record_chinese", true);
+        a.info("选词后提高这个词的排序，选一次不会直接变首选，重复选择影响更大。上屏 5 秒内删掉会撤回这次学习。").switchRow(learning, R.drawable.ic_tune, "即时调频", null, "instant_learning", true);
         page.addView(learning);
+
+        page.addView(a.header("输入习惯"));
+        LinearLayout habit = a.card();
+        a.info("统计你常用简拼还是全拼、是否常选纠错、表情和英文候选，相应调整排序。比如常打缺省拼音（nih、zhongg）时，简拼候选更靠前。只保存次数，不含输入内容；打满 30 次后开始生效。").switchRow(habit, R.drawable.ic_spark, "按输入习惯调整", null, "habit_adapt", true);
+        a.info("根据最近的输入统计出来的习惯，以及正在做的调整。").row(habit, R.drawable.ic_history, "当前习惯", InputHabits.load(ShurufaIME.habitsFile(a)).describe(), null);
+        a.info("清掉习惯统计，排序回到默认，之后重新统计。").row(habit, R.drawable.ic_delete, "清除习惯统计", null, new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.dialog("清除习惯统计？", "预测会回到默认排序，之后重新统计。", null, new PreludeUi.Btn("取消", 0, null),
+                        new PreludeUi.Btn("清除", 1, new Runnable() { public void run() {
+                            SharedPreferences s = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
+                            s.edit().putLong("habit_clear_epoch", System.currentTimeMillis()).apply();
+                            ShurufaIME.habitsFile(a).delete();
+                            a.toast("已清除");
+                            a.refreshPrediction();
+                        } })).show();
+            }
+        });
+        page.addView(habit);
 
         page.addView(a.header("中文候选"));
         LinearLayout options = a.card();
-        a.switchRow(options, R.drawable.ic_spark, "智能排序", "关闭后保留基础候选与联想", "neural", true);
+        a.info("用手机上的小型语言模型对整句候选重新排序，首选更准。关闭后只用词频和搭配统计，候选和联想仍然保留。").switchRow(options, R.drawable.ic_spark, "智能排序", null, "neural", true);
         String nnStatus = ShurufaIME.neuralStatus();
-        if (nnStatus != null) a.row(options, R.drawable.ic_about, "排序模型状态", nnStatus, null);
-        a.switchRow(options, R.drawable.ic_keyboard, "拼音补全", "打出首个音节即可点选完整词", "predict_complete", true);
-        a.switchRow(options, R.drawable.ic_text, "句首建议", "空白输入框或新句子显示常用开头", "predict_start", true);
-        a.switchRow(options, R.drawable.ic_spark, "下一个词", "根据光标前的文字联想", "predict_next", true);
+        if (nnStatus != null) a.info("智能排序模型是否加载成功；加载失败时只用统计排序。").row(options, R.drawable.ic_about, "排序模型状态", nnStatus, null);
+        a.info("只打出词的开头（比如 xiaoh），就能在候选里点选完整的词（小红书）。补全候选不会被空格自动上屏。").switchRow(options, R.drawable.ic_keyboard, "拼音补全", null, "predict_complete", true);
+        a.info("在空白输入框或句号之后，候选栏显示常用的句子开头。").switchRow(options, R.drawable.ic_text, "句首建议", null, "predict_start", true);
+        a.info("上屏、移动光标或删字之后，根据光标前的文字联想下一个词。").switchRow(options, R.drawable.ic_spark, "下一个词", null, "predict_next", true);
         page.addView(options);
-
-        buildOfficial(page);
 
         page.addView(a.header("我的词库"));
         LinearLayout packs = a.card();
@@ -97,9 +115,9 @@ final class PredictionSettings {
         if (loaded && checked > 0) detail += "\n最近检查 " + date(checked);
         if (pack.followed() && state.contains("issue")) detail += "\n" + state.getString("issue", "");
         if (PredictionUpdates.damaged()) detail = "扩展词库读取失败，请移除后重新导入";
-        a.row(packs, R.drawable.ic_book, label, detail, null);
-        TextView pick = a.row(packs, R.drawable.ic_edit, loaded ? "更换词库文件" : "选择词库文件",
-                "可一次导入，也可授权定期读取同一文件", new View.OnClickListener() {
+        a.info("导入自己的 Prelude 词库文件（PreludeWords1 格式，最多 5000 词），补充专业术语和读音。和官方新词分开管理，同一个词以我的词库为准。").row(packs, R.drawable.ic_book, label, detail, null);
+        TextView pick = a.info("选一个词库文件。可以只导入一次，也可以授权定期读取同一个文件，文件更新后自动换成新版本。").row(packs, R.drawable.ic_edit, loaded ? "更换词库文件" : "选择词库文件",
+                null, new View.OnClickListener() {
             public void onClick(View v) {
                 if (busy) return;
                 Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
@@ -111,8 +129,8 @@ final class PredictionSettings {
             }
         });
         pick.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 20), null);
-        TextView folder = a.row(packs, R.drawable.ic_book, "选择更新文件夹",
-                "适合同步工具替换文件的情况，仅读取顶层的 Prelude.tsv", new View.OnClickListener() {
+        TextView folder = a.info("适合用同步工具（网盘等）替换文件的情况。只读取所选文件夹顶层名为 Prelude.tsv 的文件，不打开其他文件。").row(packs, R.drawable.ic_book, "选择更新文件夹",
+                null, new View.OnClickListener() {
             public void onClick(View v) {
                 if (busy) return;
                 ui.dialog("选择专用文件夹？",
@@ -130,25 +148,25 @@ final class PredictionSettings {
         });
         folder.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 20), null);
         if (pack.followed()) {
-            a.valueRow(packs, R.drawable.ic_delay, "检查间隔", "自动替换为校验通过的更高版本",
+            a.info("按这个间隔重新读取跟踪的文件，版本号更高且校验通过时自动替换。").valueRow(packs, R.drawable.ic_delay, "检查间隔", null,
                     CYCLES, DAYS, PredictionUpdates.WORD_DAYS, 2);
-            a.row(packs, R.drawable.ic_spark, "立即检查更新", null, new View.OnClickListener() {
+            a.info("马上重新读取跟踪的文件。").row(packs, R.drawable.ic_spark, "立即检查更新", null, new View.OnClickListener() {
                 public void onClick(View v) { perform(new Work() {
                     public String run() { return PredictionUpdates.check(a, true, new PredictionUpdates.Stop()); }
                 }); }
             });
-            a.row(packs, R.drawable.ic_shield, "停止跟踪", "保留当前版本，释放文件授权", new View.OnClickListener() {
+            a.info("保留当前词条，不再读取这个文件，并释放文件读取授权。").row(packs, R.drawable.ic_shield, "停止跟踪", null, new View.OnClickListener() {
                 public void onClick(View v) { remove(true); }
             });
         }
         if (loaded || PredictionUpdates.damaged()) {
-            a.row(packs, R.drawable.ic_delete, "移除我的词库", "回到内置词库，官方新词和个人预测不变", new View.OnClickListener() {
+            a.info("删除本机的词库副本，回到内置词库。原文件、官方新词和个人预测不受影响。").row(packs, R.drawable.ic_delete, "移除我的词库", null, new View.OnClickListener() {
                 public void onClick(View v) { remove(false); }
             });
         }
         page.addView(packs);
-        String note = "定期任务由系统安排，可能延后。打开键盘服务或设置时也会检查到期任务。英文学习单独管理。";
-        if (state.getBoolean("job_unavailable", false)) note = "系统暂未允许后台任务，将在键盘服务或设置启动时检查。";
+        if (!state.getBoolean("job_unavailable", false)) return;
+        String note = "系统暂未允许后台任务，将在键盘服务或设置启动时检查。";
         TextView footer = ui.label(note, 13, ui.dim, false);
         footer.setPadding(ui.px(12), ui.px(12), ui.px(12), 0);
         page.addView(footer);
@@ -159,8 +177,7 @@ final class PredictionSettings {
         LinearLayout box = a.card();
         final boolean on = OfficialWords.enabled(a);
         final SharedPreferences settings = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
-        TextView head = a.row(box, R.drawable.ic_book, "官方新词", on ? OfficialWords.status(a)
-                : "从 Prelude 服务器下载新词、热词小词包，在 App 内一键更新", new View.OnClickListener() {
+        TextView head = a.info("从 Prelude 服务器下载签名的新词、热词小词包（每包最多 5000 词），不用更新 App 就能认识新词。只下载、不上传，请求里没有输入内容和设备标识；每个词包都验证签名和摘要，不通过就保留当前版本。官方词条排序略低于常用词，不会抢常用词首选。").row(box, R.drawable.ic_book, "官方新词", on ? OfficialWords.status(a) : null, new View.OnClickListener() {
             public void onClick(View v) {
                 if (on) offDialog();
                 else ui.dialog("开启官方新词？",
@@ -179,21 +196,21 @@ final class PredictionSettings {
         });
         head.setText(on ? "已开启" : "开启");
         if (on) {
-            a.row(box, R.drawable.ic_spark, "立即检查更新", null, new View.OnClickListener() {
+            a.info("马上联网检查新版本，不受检查间隔和移动数据设置限制。").row(box, R.drawable.ic_spark, "立即检查更新", null, new View.OnClickListener() {
                 public void onClick(View v) { perform(new Work() {
                     public String run() { return OfficialWords.check(a, true); }
                 }); }
             });
-            if (OfficialWords.hasPending(a)) a.row(box, R.drawable.ic_active, "应用新版本", null, new View.OnClickListener() {
+            if (OfficialWords.hasPending(a)) a.info("已下载、等待你确认的新版本，点一下立即生效。").row(box, R.drawable.ic_active, "应用新版本", null, new View.OnClickListener() {
                 public void onClick(View v) { perform(new Work() {
                     public String run() throws IOException { return OfficialWords.applyPending(a); }
                 }); }
             });
-            a.switchRow(box, R.drawable.ic_tune, "自动应用", "校验通过后直接生效，关闭则先下载、由你确认", OfficialWords.AUTO, true);
-            a.valueRow(box, R.drawable.ic_delay, "检查间隔", null, CYCLES, DAYS, OfficialWords.DAYS, 2);
-            a.switchRow(box, R.drawable.ic_shield, "允许使用移动数据", "关闭时只在不计费网络下自动检查", OfficialWords.METERED, false);
-            a.switchRow(box, R.drawable.ic_about, "测试频道", "提前收到未正式发布的词包，可能不稳定", OfficialWords.CHANNEL, false);
-            if (OfficialWords.canRollback(a)) a.row(box, R.drawable.ic_history, "回退上一版", "回退的版本不再自动应用，直到发布更高版本", new View.OnClickListener() {
+            a.info("开启时新版本校验通过后直接生效；关闭时只下载，在这里点“应用新版本”后才生效。").switchRow(box, R.drawable.ic_tune, "自动应用", null, OfficialWords.AUTO, true);
+            a.info("自动检查新版本的间隔。系统可能把后台任务延后，打开键盘或设置时也会补查。").valueRow(box, R.drawable.ic_delay, "检查间隔", null, CYCLES, DAYS, OfficialWords.DAYS, 2);
+            a.info("关闭时只在 Wi‑Fi 等不计费网络下自动检查。每个词包最多 512 KB。").switchRow(box, R.drawable.ic_shield, "允许使用移动数据", null, OfficialWords.METERED, false);
+            a.info("改为接收测试频道（beta）的词包，能提前用到新词，但可能还没经过完整检查。").switchRow(box, R.drawable.ic_about, "测试频道", null, OfficialWords.CHANNEL, false);
+            if (OfficialWords.canRollback(a)) a.info("换回上一个版本。被回退的版本不会再自动应用，直到服务器发布更高版本。").row(box, R.drawable.ic_history, "回退上一版", null, new View.OnClickListener() {
                 public void onClick(View v) { perform(new Work() {
                     public String run() throws IOException { return OfficialWords.rollback(a); }
                 }); }

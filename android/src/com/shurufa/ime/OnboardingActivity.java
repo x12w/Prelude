@@ -182,6 +182,8 @@ public class OnboardingActivity extends Activity {
         title("欢迎使用 Prelude", "离线运行的智能中文输入法。几步完成设置，之后都可以在设置里修改。");
         LinearLayout c = card();
         item(c, R.drawable.ic_spark, "智能预测", "整句预测和联想在手机上完成，越用越懂你的表达");
+        item(c, R.drawable.ic_book, "词库在线更新", "开启“官方新词”后，新词热词在 App 内下载更新，不用重装；只下载不上传，词包都经过签名校验");
+        item(c, R.drawable.ic_history, "习惯自适应", "识别你常打简拼还是全拼、爱不爱用表情和英文，自动调整候选顺序");
         item(c, R.drawable.ic_keyboard, "多种输入方式", "全键和九键拼音、五笔、手写、英文，表情随候选出现");
         item(c, R.drawable.ic_shield, "隐私优先", "密码框原样输入，隐私模式不记录，输入记录可以加锁");
         item(c, R.drawable.ic_palette, "外观随心", "浅色、深色、多套预设，也可以用自己的图片做皮肤");
@@ -239,80 +241,44 @@ public class OnboardingActivity extends Activity {
         mp.bottomMargin = ui.px(18);
         body.addView(modes, mp);
 
-        String active = Skin.activeId(this);
-        java.util.ArrayList<Skin.Profile> list = new java.util.ArrayList<>();
-        list.add(Skin.get(this, Skin.DEFAULT));
-        list.addAll(Skin.presets());
-        int w = (getResources().getDisplayMetrics().widthPixels - ui.px(48 + 12)) / 2;
-        LinearLayout row = null;
-        for (int i = 0; i < list.size(); i++) {
-            final Skin.Profile p = list.get(i);
-            if (i % 2 == 0) {
-                row = new LinearLayout(this);
-                LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
-                rp.bottomMargin = ui.px(12);
-                body.addView(row, rp);
+        int w = getResources().getDisplayMetrics().widthPixels - ui.px(48);
+        body.addView(LookPicker.styleCards(this, ui, Skin.activeId(this), w, new LookPicker.OnPick() {
+            public void pick(Skin.Profile p) {
+                int before = ui.palette;
+                Skin.activate(OnboardingActivity.this, p.id);
+                if (p.palette != before) recreate(); else go(2);
             }
-            boolean on = p.id.equals(active);
-            LinearLayout c = new LinearLayout(this);
-            c.setOrientation(LinearLayout.VERTICAL);
-            c.setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(8));
-            GradientDrawable bg = ui.round(on ? ui.tonal : ui.card, 18);
-            if (on) bg.setStroke(ui.px(2), ui.accent);
-            c.setBackground(ui.ripple(bg));
-            ImageView img = new ImageView(this);
-            img.setImageBitmap(thumbnail(p, w - ui.px(12)));
-            img.setAdjustViewBounds(true);
-            img.setBackground(ui.round(ui.card, 12));
-            img.setClipToOutline(true);
-            c.addView(img, new LinearLayout.LayoutParams(-1, -2));
-            TextView name = ui.label(p.name, 14, on ? ui.onTonal : ui.text, true);
-            name.setPadding(ui.px(4), ui.px(8), 0, 0);
-            c.addView(name);
-            c.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) {
-                    int before = ui.palette;
-                    Skin.activate(OnboardingActivity.this, p.id);
-                    if (p.palette != before) recreate(); else go(2);
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            if (i % 2 == 0) lp.rightMargin = ui.px(12);
-            row.addView(c, lp);
-        }
-        if (list.size() % 2 == 1 && row != null) row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        }));
     }
 
-    private Bitmap thumbnail(Skin.Profile p, int width) {
-        KeyboardView v = new KeyboardView(this, new KeyboardView.Listener() {
-            public void onKey(String code) { }
-            public void onCandidate(int index) { }
-            public void onTool(String tool) { }
-            public void onClip(int index) { }
-            public void onStrokes(java.util.List<float[]> strokes, float side) { }
-            public float[] keyPrior() { return null; }
-            public void onComposeTap(int index) { }
-        });
-        v.setChinese(true);
-        v.setMode("qwerty");
-        java.util.ArrayList<String> demo = new java.util.ArrayList<>();
-        for (String s : "你好 您好 拟好 你 呢".split(" ")) demo.add(s);
-        v.setState("ni'hao", demo);
-        v.setPreview(p);
-        v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
-        v.layout(0, 0, v.getMeasuredWidth(), v.getMeasuredHeight());
-        Bitmap b = Bitmap.createBitmap(Math.max(1, v.getMeasuredWidth()), Math.max(1, v.getMeasuredHeight()), Bitmap.Config.ARGB_8888);
-        v.draw(new Canvas(b));
-        return b;
+    // —— 4 输入记录锁 + 官方新词 ——
+    private void words() {
+        LinearLayout c = card();
+        final boolean on = OfficialWords.enabled(this);
+        LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? "官方新词已开启" : "开启官方新词",
+                "定期从 apps.example.com 下载签名词包，只下载不上传，请求不含输入内容和设备标识；默认只用 Wi‑Fi");
+        if (!on) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
+            public void onClick(View v) {
+                final Context app = getApplicationContext();
+                PredictionUpdates.IO.execute(new Runnable() { public void run() {
+                    OfficialWords.enable(app);
+                    PredictionUpdates.schedule(app);
+                    OfficialWords.check(app, true);
+                } });
+                prefs.edit().putBoolean(OfficialWords.ON, true).apply();
+                go(3);
+            }
+        }));
+        body.addView(c);
     }
 
-    // —— 4 输入记录锁 ——
     private void lock() {
-        title("保护输入记录", "输入记录和训练数据只保存在本机。设置密码后，查看记录和审阅训练数据前需要验证；也可以用指纹或人脸（系统锁屏验证）。");
+        title("隐私与词库", "输入记录和训练数据只保存在本机。设置密码后，查看记录和审阅训练数据前需要验证；也可以用指纹或人脸（系统锁屏验证）。");
         LinearLayout c = card();
         if (RecordLock.hasPassword(this)) {
             item(c, R.drawable.ic_ok, "已设置记录锁密码", "可以在“输入记录”页修改或关闭");
             body.addView(c);
+            words();
             return;
         }
         final EditText pw = ui.field("密码（至少 4 位）", "");
@@ -341,7 +307,8 @@ public class OnboardingActivity extends Activity {
         sp.bottomMargin = ui.px(8);
         c.addView(set, sp);
         body.addView(c);
-        TextView skip = ui.label("不想设置可以直接点“完成”，以后在“输入记录”页再开。", 13, ui.dim, false);
+        words();
+        TextView skip = ui.label("都可以先跳过，以后在设置里再开。", 13, ui.dim, false);
         skip.setPadding(ui.px(4), 0, 0, 0);
         body.addView(skip);
     }

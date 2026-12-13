@@ -331,6 +331,22 @@ public final class KeyboardView extends View {
         return last;
     }
 
+    private int touchLearned;
+    private static boolean touchLoaded;
+
+    private void loadTouchOffset() {
+        if (touchLoaded) return;
+        touchLoaded = true;
+        android.content.SharedPreferences p = getContext().getSharedPreferences("settings", Context.MODE_PRIVATE);
+        TouchModel.offsetX = p.getFloat("touch_ox", 0f);
+        TouchModel.offsetY = p.getFloat("touch_oy", 0f);
+    }
+
+    private void saveTouchOffset() {
+        getContext().getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
+                .putFloat("touch_ox", (float) TouchModel.offsetX).putFloat("touch_oy", (float) TouchModel.offsetY).apply();
+    }
+
     /** 设置"按键字母显示"：true 时字母键显示大写（输入仍按大写键状态） */
     private boolean upperLabels() {
         return getContext().getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("key_upper", false);
@@ -340,6 +356,7 @@ public final class KeyboardView extends View {
     public void reloadKeys() { buildRows(); requestLayout(); invalidate(); }
 
     private void buildRows() {
+        loadTouchOffset();
         rows.clear();
         String ln = layoutName();
         if (ln.equals("t9")) { buildT9(); layout(getWidth()); return; }
@@ -1416,7 +1433,10 @@ public final class KeyboardView extends View {
         float kx = (x - r0.get(0).rect.centerX()) / unit;
         float ky = (y - r0.get(0).rect.centerY()) / rowH;
         if (ky < -0.7f || ky > 2.7f) return nearest(x, y);
-        char ch = TouchModel.decode(kx, ky, ln.equals("qwerty") ? listener.keyPrior() : null);
+        float[] prior = ln.equals("qwerty") ? listener.keyPrior() : null;
+        char ch = TouchModel.decodeAdjusted(kx, ky, prior);
+        // 只在触摸纠错开启、非密码框/隐私时（prior 不为空）学习个人触点偏移
+        if (ch != 0 && prior != null && TouchModel.learn(kx, ky, ch) && ++touchLearned % 40 == 0) saveTouchOffset();
         if (ch == 0) return nearest(x, y);
         for (List<Key> row : rows) for (Key k : row) if (!k.func && k.label.equalsIgnoreCase(String.valueOf(ch))) return k;
         return nearest(x, y);

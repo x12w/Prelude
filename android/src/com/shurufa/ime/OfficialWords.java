@@ -78,9 +78,9 @@ final class OfficialWords {
         catch (Exception e) { return 0; }
     }
 
-    private static final class Http { int code; byte[] body; String etag; long retryAfter; }
+    static final class Http { int code; byte[] body; String etag; long retryAfter; }
 
-    private static Http get(String url, String etag, int limit) throws IOException {
+    static Http get(String url, String etag, int limit) throws IOException {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         try {
             h.setConnectTimeout(15000);
@@ -326,7 +326,8 @@ final class OfficialWords {
         long issued, expires, size;
         final java.util.ArrayList<String> revoked = new java.util.ArrayList<>();
 
-        static Manifest verify(byte[] raw, String[][] keys) throws IOException {
+        /** 验签信封，返回已验证的清单原文（App 更新也用这一套） */
+        static java.util.Map<String, Object> payload(byte[] raw, String[][] keys) throws IOException {
             if (raw.length > MAX) throw new IOException("清单过大");
             java.util.Map<String, Object> env = Json.parse(new String(raw, StandardCharsets.UTF_8));
             if (env.size() != 3 || !(env.get("keyId") instanceof String) || !(env.get("payload") instanceof String)
@@ -348,7 +349,11 @@ final class OfficialWords {
                 v.update(payload);
                 if (!v.verify(sig)) throw new IOException("清单签名无效");
             } catch (java.security.GeneralSecurityException bad) { throw new IOException("清单签名无效"); }
-            java.util.Map<String, Object> o = Json.parse(new String(payload, StandardCharsets.UTF_8));
+            return Json.parse(new String(payload, StandardCharsets.UTF_8));
+        }
+
+        static Manifest verify(byte[] raw, String[][] keys) throws IOException {
+            java.util.Map<String, Object> o = payload(raw, keys);
             Manifest m = new Manifest();
             m.channel = str(o, "channel"); m.format = str(o, "format"); m.sha256 = str(o, "sha256");
             Object n = o.get("notes"); m.notes = n instanceof String ? (String) n : "";
@@ -368,13 +373,13 @@ final class OfficialWords {
             return android.util.Base64.decode(v, android.util.Base64.NO_WRAP);
         }
 
-        private static String str(java.util.Map<String, Object> o, String k) throws IOException {
+        static String str(java.util.Map<String, Object> o, String k) throws IOException {
             Object v = o.get(k);
             if (!(v instanceof String)) throw new IOException("清单缺少 " + k);
             return (String) v;
         }
 
-        private static long num(java.util.Map<String, Object> o, String k) throws IOException {
+        static long num(java.util.Map<String, Object> o, String k) throws IOException {
             Object v = o.get(k);
             if (!(v instanceof Long)) throw new IOException("清单缺少 " + k);
             return (Long) v;

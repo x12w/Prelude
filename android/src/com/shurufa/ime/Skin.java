@@ -38,25 +38,37 @@ final class Skin {
 
     static final String[] STYLES = {"标准", "扁平", "圆润"};
     static final String PRESET = "preset_";
-    /** 内置预设：id 后缀、名称、配色（PreludeUi.COLORS 下标）、按键样式 */
-    private static final Object[][] PRESETS = {
-            {"bamboo", "青竹", 1, 0}, {"wisteria", "紫藤", 2, 0}, {"coral", "珊瑚", 3, 0},
-            {"graphite", "石墨", 4, 0}, {"sakura", "樱粉", 5, 2}, {"amber", "琥珀", 6, 0},
-            {"indigo", "靛青胶囊", 7, 2}, {"minimal", "极简扁平", 0, 1}, {"ink", "墨灰扁平", 4, 1},
+    /** 0.1.37 的预设 id → 样式、配色（已在用的不失效） */
+    private static final Object[][] LEGACY = {
+            {"bamboo", 0, 1}, {"wisteria", 0, 2}, {"coral", 0, 3}, {"graphite", 0, 4}, {"sakura", 2, 5},
+            {"amber", 0, 6}, {"indigo", 2, 7}, {"minimal", 1, 0}, {"ink", 1, 4},
     };
 
+    /** 内置预设 = 样式 × 配色，id 形如 preset_s1_p4 */
+    static String presetId(int style, int palette) { return PRESET + "s" + style + "_p" + palette; }
+
     private static Profile preset(String id) {
-        for (Object[] r : PRESETS) if ((PRESET + r[0]).equals(id)) {
-            Profile p = new Profile();
-            p.id = id; p.name = (String) r[1]; p.palette = (Integer) r[2]; p.style = (Integer) r[3];
-            return p;
-        }
-        return null;
+        int style = -1, palette = -1;
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("preset_s(\\d)_p(\\d+)").matcher(id);
+        if (m.matches()) { style = Integer.parseInt(m.group(1)); palette = Integer.parseInt(m.group(2)); }
+        else for (Object[] r : LEGACY) if ((PRESET + r[0]).equals(id)) { style = (Integer) r[1]; palette = (Integer) r[2]; }
+        if (style < 0 || style >= STYLES.length || palette < 0 || palette >= PreludeUi.COLORS.length) return null;
+        Profile p = new Profile();
+        p.id = id; p.style = style; p.palette = palette;
+        p.name = PreludeUi.COLORS[palette] + (style == 0 ? "" : " · " + STYLES[style]);
+        return p;
+    }
+
+    /** 某个样式下所有配色的预设 */
+    static List<Profile> presets(int style) {
+        ArrayList<Profile> out = new ArrayList<>();
+        for (int i = 0; i < PreludeUi.COLORS.length; i++) out.add(preset(presetId(style, i)));
+        return out;
     }
 
     static List<Profile> presets() {
         ArrayList<Profile> out = new ArrayList<>();
-        for (Object[] r : PRESETS) out.add(preset(PRESET + r[0]));
+        for (int s = 0; s < STYLES.length; s++) out.addAll(presets(s));
         return out;
     }
 
