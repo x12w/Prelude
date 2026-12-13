@@ -154,6 +154,11 @@ final class WordPack {
      * 例如 zhang 与 z + hang 的边界不能用贪心决定，按已消耗的按键数保留可行解。
      */
     static int initialCount(String code, String[] syllables) {
+        return initialCount(code, syllables, false);
+    }
+
+    // 排序可识别只打到韵母中间的最后一个音节，习惯统计始终使用上面的严格匹配。
+    static int initialCount(String code, String[] syllables, boolean allowTail) {
         int n = code.length();
         if (syllables.length == 0 || n < syllables.length || n > 7 * syllables.length) return -1;
         int[] reach = new int[n+1];
@@ -172,7 +177,8 @@ final class WordPack {
                 if (i == n || code.charAt(i) != s.charAt(0)) continue;
                 for (int len = 1; len <= s.length(); len++) {
                     boolean full = len == s.length();
-                    if (!full && !(initial && (len == 1 || (len == 2 && retroflex)))) continue;
+                    boolean tail = allowTail && k == syllables.length-1 && i+len == n && len >= 2;
+                    if (!full && !tail && !(initial && (len == 1 || (len == 2 && retroflex)))) continue;
                     if (!code.regionMatches(i, s, 0, len)) continue;
                     int end = i + len;
                     if (end < n && code.charAt(end) == '\'') end++;

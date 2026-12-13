@@ -40,6 +40,41 @@ public final class DeviceBenchmark extends Instrumentation {
         return ("PreludeWords1\t3\t5000\t" + digest + "\n" + body).getBytes(StandardCharsets.UTF_8);
     }
 
+    /** 同一输入交替先测开启或关闭，减少预热、缓存与执行顺序的影响。单位为毫秒。 */
+    private static void incomplete(Engine e, Bundle result) {
+        String[] codes = {"hj", "sj", "sji", "wshm", "nhao", "zhgr", "woxh", "zgr", "xuex", "n'ha", "qtia", "xg"};
+        String[] before = {"我想", "程序", "打开", "", "大家", "我是", "所以", "我是", "好好", "", "和世界上", ""};
+        long[][] first = new long[2][120], total = new long[2][120];
+        for (int trial = -24; trial < 120; trial++) {
+            int i = (trial + 24) % codes.length;
+            for (int step = 0; step < 2; step++) {
+                int mode = step ^ (((trial + 24) / codes.length) & 1);
+                e.enhanceIncomplete = mode == 1;
+                e.setContext(before[i]);
+                long start = System.nanoTime();
+                List<Engine.Candidate> raw = e.query(codes[i], false);
+                long middle = System.nanoTime();
+                List<Engine.Candidate> reranked = e.rerankCopy(raw);
+                long end = System.nanoTime();
+                if (reranked == null || reranked.isEmpty() || e.neural.lastError != null)
+                    throw new AssertionError("incomplete " + codes[i]);
+                if (trial >= 0) {
+                    first[mode][trial] = middle - start;
+                    total[mode][trial] = end - start;
+                }
+                if (trial == 0) result.putString("hj-" + mode, reranked.get(0).text);
+            }
+        }
+        e.enhanceIncomplete = true;
+        for (int m = 0; m < 2; m++) {
+            Arrays.sort(first[m]);
+            Arrays.sort(total[m]);
+            result.putString("incomplete-first-total-p50-p95-" + m,
+                    String.format(Locale.ROOT, "%.3f %.3f %.3f %.3f",
+                            first[m][59]/1e6, first[m][113]/1e6, total[m][59]/1e6, total[m][113]/1e6));
+        }
+    }
+
     private void bench(Bundle result) throws Exception {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
@@ -48,13 +83,17 @@ public final class DeviceBenchmark extends Instrumentation {
             e.load(lex, grams);
         }
         long t1 = System.nanoTime();
-        try (InputStream context = a.open("context.tsv"); InputStream words = a.open("words.tsv")) {
+        try (InputStream context = a.open("context.tsv"); InputStream words = a.open("words.tsv");
+             InputStream rules = a.open("spellings.tsv"); InputStream partial = a.open("incomplete.tsv")) {
             e.loadPrediction(context, words);
+            e.loadSpellings(rules);
+            e.incompleteRanker = IncompleteRanker.read(partial, false);
         }
         long t2 = System.nanoTime();
         e.neural = new Neural(read(a, "model.onnx"), new String(read(a, "vocab.txt"), StandardCharsets.UTF_8));
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);
+        incomplete(e, result);
         for (int mode = 0; mode < TASKS.length; ++mode) {
             if (mode == 4) {
                 byte[] pack = syntheticPack();

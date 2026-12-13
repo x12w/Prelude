@@ -10,6 +10,7 @@
 | 二元组 `bigram.tsv` | data/（不入库） | training/build_open_corpus.py |
 | 生僻词补充表 `rare.tsv` | prediction/ | training/build_rare.py |
 | 上下文联想 `context.tsv` | prediction/ | training/build_prediction.py model |
+| 简拼与混拼排序 `incomplete.tsv` | prediction/ | training/train_incomplete.py |
 | 常用拼写 `spellings.tsv` | prediction/ | [规则表与签名更新格式](word-pack-format.md#常用拼写-preludespellings1)，用 training/spellings.py 校验 |
 | 英文词频 / 二元组 | data/ | android/tools/build_english.py |
 | 表情触发表 `emoji.tsv` | android/emoji/ | android/tools/build_emoji.py |
@@ -65,3 +66,9 @@ a ba	阿八 阿坝
 
 - `en_words.tsv`：`单词<TAB>词频`；`en_bigram.tsv`：`前词<TAB>后词<TAB>次数`，全部小写。
 - `emoji.tsv`：`触发词<TAB>表情 表情 …`，`#` 开头为注释行，每个触发词最多 6 个表情。
+
+## 6. 非完整拼音排序参数 incomplete.tsv
+
+开发版内置的纯数字权重表，使用 ASCII 字符。共三行，首行为 `PreludeIncomplete1`，第二行由 `route` 和 11 个完整度分类系数组成，第三行由 `rank` 和 20 个排序系数组成。列以制表符分隔。数值必须有限且绝对值不超过 16。
+
+字段顺序、裁剪范围和特征含义由 [IncompleteRanker.java](../android/src/com/shurufa/ime/IncompleteRanker.java) 定义，训练与推理共用。格式错误或表缺失时只使用原有排序。它随应用构建，不属于个人词库、官方词包或通用模型下载格式。详见[复现步骤](incomplete-input-ranking.md)。

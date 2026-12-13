@@ -44,6 +44,21 @@ public final class PredictionEval {
                  InputStream terms = Files.newInputStream(Paths.get(args[2], "words.tsv"))) {
                 Engine.class.getMethod("loadPrediction", InputStream.class, InputStream.class).invoke(e, context, terms);
             }
+            // Keep the same harness usable against releases before the specialist existed.
+            Path partial = Paths.get(args[2], "incomplete.tsv");
+            String route = System.getProperty("incomplete", "blend");
+            if (!route.equals("off") && !route.equals("hard") && !route.equals("blend"))
+                throw new IllegalArgumentException("incomplete: off, hard or blend");
+            if (!route.equals("off") && System.getProperty("incomplete") != null && !Files.isRegularFile(partial))
+                throw new FileNotFoundException("requested specialist missing: " + partial);
+            if (!route.equals("off") && Files.isRegularFile(partial)) {
+                Class<?> cls = Class.forName("com.shurufa.ime.IncompleteRanker");
+                try (InputStream in = Files.newInputStream(partial)) {
+                    Object weights = cls.getDeclaredMethod("read", InputStream.class, boolean.class)
+                            .invoke(null, in, route.equals("hard"));
+                    Engine.class.getDeclaredField("incompleteRanker").set(e, weights);
+                }
+            }
             Path rules = Paths.get(args[2], "spellings.tsv");
             if (Files.isRegularFile(rules)) try (InputStream in = Files.newInputStream(rules)) {
                 Engine.class.getDeclaredMethod("loadSpellings", InputStream.class).invoke(e, in);
@@ -72,6 +87,7 @@ public final class PredictionEval {
         }
         Map<String, Stats> groups = new LinkedHashMap<>();
         e.query("jintian"); e.predictNext(12);
+        boolean deferred = Boolean.getBoolean("deferred");
         String outcomes = System.getProperty("outcomes");
         List<String> ranks = new ArrayList<>();
         int limit = Integer.getInteger("limit", Integer.MAX_VALUE);
@@ -88,7 +104,14 @@ public final class PredictionEval {
             e.t9 = p[1].equals("t9");
             String code = e.t9 ? Engine.toT9(p[3]) : p[3];
             long start = System.nanoTime();
-            List<Engine.Candidate> result = code.isEmpty() ? e.predictNext(12) : e.query(code);
+            List<Engine.Candidate> result;
+            if (code.isEmpty()) result = e.predictNext(12);
+            else if (deferred) {
+                // Match the two-stage keyboard path, including completion/symbol reinsertion.
+                List<Engine.Candidate> first = e.query(code, false);
+                List<Engine.Candidate> second = e.rerankCopy(first);
+                result = second == null ? first : second;
+            } else result = e.query(code);
             int rank = s.count(result, code, p[4], System.nanoTime() - start);
             if (outcomes != null) ranks.add(key + "\t" + rank + "\t" + (result.isEmpty() ? "0" : "1"));
         }

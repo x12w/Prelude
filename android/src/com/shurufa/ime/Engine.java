@@ -19,8 +19,7 @@ import java.util.Map;
 public final class Engine {
     // —— 配置（与 Rust Config 默认值一致）——
     public volatile double alpha = 0.3;
-    // The bundled neural model is review-heavy. Typed syllables provide much
-    // stronger constraints than empty input, so calibrate their mixture separately.
+    // Typed syllables constrain decoding more strongly than empty input.
     private static final double TYPED_NEURAL_SCALE = .42;
     private static final double TYPED_BACKOFF = 1000;
     double learnCap = 1.0;
@@ -52,7 +51,9 @@ public final class Engine {
         final ReviewHistory.Snapshot rows;
         final long context, revision;
         final boolean privacy;
-        Origin(Engine e) {
+        final IncompleteRanker.Input incomplete;
+        Origin(Engine e, IncompleteRanker.Input incomplete) {
+            this.incomplete = incomplete;
             pack = e.queryPack; rows = e.trained;
             context = e.contextRevision; privacy = e.privacy; revision = e.installRevision;
         }
@@ -66,7 +67,11 @@ public final class Engine {
     }
 
     private List<Candidate> stamp(List<Candidate> result) {
-        Origin o = new Origin(this);
+        return stamp(result, null);
+    }
+
+    private List<Candidate> stamp(List<Candidate> result, IncompleteRanker.Input incomplete) {
+        Origin o = new Origin(this, incomplete);
         for (Candidate c : result) c.origin = o;
         return result;
     }
@@ -74,6 +79,8 @@ public final class Engine {
     private final HashMap<String, Double> starters = new HashMap<>();
     // 只影响确实与声母对齐的整段候选，取值 0..1。基础词边缓存与个人习惯无关。
     volatile double initialPreference;
+    volatile boolean enhanceIncomplete = true;
+    IncompleteRanker incompleteRanker;
     private final HashMap<String, ArrayList<Integer>> byFirstSyllable = new HashMap<>();
     private final HashMap<String, String> singleReading = new HashMap<>();
     private final HashMap<String, Integer> exceptionalReading = new HashMap<>();
@@ -161,6 +168,7 @@ public final class Engine {
         public final boolean prediction;
         private Origin origin;
         public boolean corrected = false;
+        int omitted; // 正数为省略的韵母数，-1 仅表示未输完的尾音，0 不参与专用排序。
         public boolean completion = false;
         private boolean rare; // 展开分组中的补充词，选中时才为它分配词条。
         String symbolInput; // 精确匹配的原输入，仅点选生效，不进入字词学习或神经重排。
@@ -500,7 +508,7 @@ public final class Engine {
 
     // ================= 语言模型 =================
 
-    private double unigram(String w) {
+    double unigram(String w) {
         Long f = wordFreq.get(w);
         return Math.log((f == null ? 1 : f) / (double) Math.max(1, totalFreq));
     }
@@ -874,7 +882,7 @@ public final class Engine {
         return new double[]{s, lm};
     }
 
-    private double contextBonus(String w, double lm) {
+    double contextBonus(String w, double lm) {
         Double prob = hints.get(w);
         if (prob == null) return 0;
         return Math.min(5, .68 * Math.log1p(prob / Math.max(.00001, Math.exp(lm))));
@@ -944,9 +952,11 @@ public final class Engine {
             if (c.completion) { completions.add(c); continue; }
             Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
             d.corrected = c.corrected; d.extra = c.extra; d.entered = c.entered; d.origin = c.origin;
+            d.omitted = c.omitted;
             out.add(d);
         }
-        rerank(out);
+        Origin origin = src.get(0).origin;
+        rerank(out, origin != null && origin.context == contextRevision ? origin.incomplete : null);
         insertCompletions(out, completions);
         demoteSuppressed(out);
         if (symbol != null && offerSymbols) out.add(Math.min(symbolIndex, out.size()), symbol);
@@ -980,7 +990,7 @@ public final class Engine {
             Collections.sort(result, BY_CAND);
         }
         // 先保护可以完整切分的普通全拼。n/m/ng 是独立叹词，也可能是简拼的一部分。
-        boolean initials = !t9 && in.length() >= 2 && !fullParse(in, false, false);
+        boolean initials = mayBeIncomplete(in);
         if (in.length() >= 2 && (initials || in.indexOf('\'') < 0)) {
             extraCandidates(result, in, general.terms, false, initials);
             if (!privacy) {
@@ -989,7 +999,9 @@ public final class Engine {
             }
         }
         if (initials) preferInitials(in, result);
-        if (doRerank) rerank(result);
+        IncompleteRanker.Input profile = initials && enhanceIncomplete && incompleteRanker != null
+                && !privacy && neural != null && alpha > 0 ? incompleteInput(in, result) : null;
+        if (doRerank) rerank(result, profile);
         demoteSuppressed(result);
         if (offerCompletions && !privacy && !result.isEmpty() && in.length() >= 2 && in.indexOf('\'') < 0)
             insertCompletions(result, completions(in, result));
@@ -997,7 +1009,7 @@ public final class Engine {
         appendExact(result, in);
         demoteSuppressed(result);
         if (offerSymbols && in.length() == raw.length()) SymbolCandidates.insert(result, in, t9);
-        return stamp(result);
+        return stamp(result, profile);
     }
 
     /** 官方撤回的词条（词包 suppress）：无论来自词典、词包还是模型，都排到候选最后 */
@@ -1200,6 +1212,7 @@ public final class Engine {
             String[] syllables = pinyinOf(c).split("'");
             int omitted = WordPack.initialCount(in, syllables);
             if (omitted <= 0) continue;
+            c.omitted = omitted;
             double reward = Math.min(3.4, (0.75 + 1.5 * habit) * omitted);
             if (pure) {
                 // 纯简拼里保证多字整词参与竞争，zh/ch/sh 本身就是一个声母。
@@ -1876,33 +1889,92 @@ public final class Engine {
         return out;
     }
 
-    private void rerank(List<Candidate> cands) {
+    boolean mayBeIncomplete(String in) {
+        return !t9 && in.length() >= 2 && !fullParse(in, false, false);
+    }
+
+    /** 只处理无法按普通全拼切分的输入。仅扫描通用模型本来要打分的候选。 */
+    IncompleteRanker.Input incompleteInput(String in, List<Candidate> cands) {
+        if (privacy || t9 || cands.isEmpty() || in.length() < 2 || in.length() > 42
+                || in.equals("zh") || in.equals("ch") || in.equals("sh")) return null;
+        Candidate first = cands.get(0);
+        if (first.corrected || first.extra != null || (hasLiveCounts && user.knows(first.text))) return null;
+        int count = 0;
+        Candidate best = null;
+        for (int i = 0; i < Math.min(rerankTop, cands.size()); i++) {
+            Candidate c = cands.get(i);
+            if (c.consumed != in.length() || c.text.length() < 2 || c.corrected || c.completion
+                    || c.extra != null || c.entries.length == 0 || !c.evalText.equals(c.text)) {
+                c.omitted = 0;
+                continue;
+            }
+            if (c.omitted == 0 && WordPack.initialCount(in, pinyinOf(c).split("'"), true) > 0)
+                c.omitted = -1;
+            if (c.omitted == 0) continue;
+            if (best == null) best = c;
+            count++;
+        }
+        if (best == null) return null;
+        return new IncompleteRanker.Input(in, fullParse(in, true, false), PredictionModel.atStart(fullContext()),
+                count, first.omitted, first.score - best.score, best.omitted < 0, initialPreference);
+    }
+
+    private void rerank(List<Candidate> cands, IncompleteRanker.Input profile) {
         if (neural == null || alpha <= 0 || cands.isEmpty()) return;
         String full = fullContext();
         String ctx = full.length() > nnContextChars ? full.substring(full.length() - nnContextChars) : full;
         int k = Math.min(rerankTop, cands.size());
         String[] texts = new String[k];
         for (int i = 0; i < k; i++) texts[i] = cands.get(i).evalText;
-        float[] s = neural.scoreBatch(ctx, texts);
+        IncompleteRanker model = incompleteRanker;
+        double mix = profile == null || model == null || !enhanceIncomplete || privacy || t9
+                ? 0 : model.weight(profile);
+        Neural.BoundaryScores ends = mix > 0 ? new Neural.BoundaryScores(k, ctx.length()) : null;
+        float[] s = neural.scoreBatch(ctx, texts, ends);
         if (s == null) return;
         // For a complete sentence, use the lead path's normalized neural score as
         // a confidence signal. Apply one common mixture to all ordinary paths.
-        double scale = TYPED_NEURAL_SCALE;
-        if (texts[0].length() >= 4) {
-            double average = s[0] / (double) texts[0].length();
-            double confidence = Math.max(0, Math.min(1, (average + 6.5) / 2.0));
-            scale = .30 + .70 * confidence;
-        }
+        double scale = typedScale(texts[0].length(), s[0]);
+        // 句首只有两个声母时，同码歧义大。保留通用排序（含个人习惯）的首选，其余照常融合。
+        boolean keepFirst = mix > 0 && profile.keepFirst();
+        Candidate leader = null;
+        double high = Double.NEGATIVE_INFINITY;
         for (int i = 0; i < k; i++) {
             Candidate c = cands.get(i);
-            // 含用户自造词的候选：小模型没见过这些词，会系统性压低它们，所以只用一部分神经分
-            double a = alpha * (c.extra != null ? .09 : scale);
-            for (int id : c.entries) if (userOnly.get(id) && !dead.get(id)) { a = alpha * userWordNeuralFactor; break; }
-            double adjustment = a * (s[i] - c.lmPart);
-            if (c.extra != null) adjustment = Math.max(-.55, Math.min(.45, adjustment));
-            c.score += adjustment;
+            double adjusted = c.score + typedAdjustment(c, s[i], scale);
+            if (keepFirst && (leader == null || adjusted > high
+                    || (adjusted == high && c.text.compareTo(leader.text) < 0))) {
+                leader = c;
+                high = adjusted;
+            }
+            if (mix > 0 && c.omitted != 0 && c.extra == null) {
+                double[] features = IncompleteRanker.features(this, profile, c, s[i], ends, i);
+                double delta = model.adjustment(profile, c, features);
+                if (hasLiveCounts && delta < 0 && user.knows(c.text)) delta = 0;
+                adjusted += mix * delta;
+            }
+            c.score = adjusted;
         }
         Collections.sort(cands.subList(0, k), BY_CAND);
+        if (leader != null && leader != cands.get(0)) {
+            leader.score = Math.nextUp(cands.get(0).score);
+            cands.remove(leader);
+            cands.add(0, leader);
+        }
+    }
+
+    static double typedScale(int length, double neuralScore) {
+        if (length < 4) return TYPED_NEURAL_SCALE;
+        double confidence = Math.max(0, Math.min(1, (neuralScore / length + 6.5) / 2.0));
+        return .30 + .70 * confidence;
+    }
+
+    double typedAdjustment(Candidate c, double neuralScore, double scale) {
+        // 小模型没见过的自造词只使用一部分神经分。
+        double a = alpha * (c.extra != null ? .09 : scale);
+        for (int id : c.entries) if (userOnly.get(id) && !dead.get(id)) { a = alpha * userWordNeuralFactor; break; }
+        double change = a * (neuralScore - c.lmPart);
+        return c.extra == null ? change : Math.max(-.55, Math.min(.45, change));
     }
 
     // ================= 上屏 =================

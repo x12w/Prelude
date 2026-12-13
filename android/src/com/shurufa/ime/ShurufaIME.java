@@ -257,7 +257,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         Neural n = e.neural;
         if (n == null) return loadError != null ? loadError : "神经模型未加载";
         String err = n.lastError;
-        return err == null ? null : "推理出错，已退回基础候选：" + err;
+        if (err != null) return "推理出错，已退回基础候选：" + err;
+        if (e.enhanceIncomplete && e.incompleteRanker == null) return "简拼增强未加载，沿用通用排序";
+        return null;
     }
 
     @Override
@@ -293,6 +295,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                  InputStream terms = getAssets().open("words.tsv")) {
                 e.loadPrediction(links, terms);
             } catch (java.io.IOException err) { loadError = "扩展预测词库未加载"; }
+            try (InputStream partial = getAssets().open("incomplete.tsv")) {
+                e.incompleteRanker = IncompleteRanker.read(partial, false);
+            } catch (java.io.IOException ignored) { } // 可选增强损坏时沿用通用排序，不影响主词典与神经模型。
             try (InputStream rare = getAssets().open("rare.tsv")) { e.loadRare(rare); }
             catch (java.io.IOException ignored) { }   // 生僻词补充表缺失时只是找不到生僻词
             e.restorePhrases();
@@ -368,6 +373,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         e.offerSymbols = p.getBoolean("symbol_cand", true);
         optChinesePrediction = e.offerNext;
         e.alpha = p.getBoolean("neural", true) ? 0.3 : 0.0;
+        e.enhanceIncomplete = p.getBoolean("incomplete_rank", true);
         e.correction = p.getBoolean("correction", true);
         InputHabits h = !e.privacy && p.getBoolean("habit_adapt", true) ? habits : new InputHabits();
         double fd = h.fuzzyDelta();
@@ -2371,7 +2377,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 learningEpoch++;
                 if (shared != null) applyPrefs(shared);
             }
-            if ("predict_start".equals(key) || "predict_next".equals(key) || "predict_complete".equals(key) || "symbol_cand".equals(key)) {
+            if ("predict_start".equals(key) || "predict_next".equals(key) || "predict_complete".equals(key)
+                    || "symbol_cand".equals(key) || "neural".equals(key) || "incomplete_rank".equals(key)) {
                 if (shared != null) applyPrefs(shared);
                 if (fieldActive && chinese && candKind == KIND_ENGINE && !secureField) {
                     if (input.isEmpty()) refreshContext.run();

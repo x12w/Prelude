@@ -36,21 +36,48 @@ def spelling(parts):
     yield "t9", "".join(parts)
 
 
+def controls(source, context, word, parts):
+    """Paired ambiguity/error checks, sampled before looking at the decoder."""
+    if context:
+        yield "no_context", "", "".join(p[0] for p in parts), word
+    raw = "".join(parts)
+    onset = 2 if parts[-1].startswith(("zh", "ch", "sh")) else 1
+    if len(parts[-1]) > onset + 1:
+        yield "tail", context, raw[:-1], word
+    first = parts[0]
+    yield "single", context, first[:-1] if len(first) > 2 else first, word[0]
+    digest = pe.sha("\t".join((source, "full", context, raw, word)).encode())
+    k = int(digest[:2], 16) % (len(raw)-1)
+    if raw[k] != raw[k+1]:
+        yield "edit", context, raw[:k] + raw[k+1] + raw[k] + raw[k+2:], word
+    if len(parts) > 2:
+        yield "alternating", context, "".join(s if i % 2 else s[0] for i, s in enumerate(parts)), word
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--split", choices=("dev", "test"), default="test")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--limit", type=int, default=600)
+    parser.add_argument("--offset", type=int, default=0, help="skip previously evaluated targets")
+    parser.add_argument("--controls", action="store_true", help="empty context, truncated syllables and swaps")
     parser.add_argument("--fetch", action="store_true")
     args = parser.parse_args()
     args.cache.mkdir(exist_ok=True, parents=True)
     source = pe.ensure_source(args, "ud-" + args.split + ".conllu")
-    sample = cases(pe.ud(source))[:args.limit]
+    if args.offset < 0 or args.limit < 1:
+        parser.error("offset must be nonnegative and limit must be positive")
+    sample = cases(pe.ud(source))[args.offset:args.offset+args.limit]
+    name = "ud-" + args.split
     with args.out.open("w", encoding="utf-8") as out:
         for context, word, parts in sample:
-            for kind, code in spelling(parts):
-                print("ud-" + args.split, kind, context, code, word, sep="\t", file=out)
+            if args.controls:
+                for row in controls(name, context, word, parts):
+                    print(name, *row, sep="\t", file=out)
+            else:
+                for kind, code in spelling(parts):
+                    print(name, kind, context, code, word, sep="\t", file=out)
     print(len(sample), "targets", pe.sha(args.out.read_bytes()))
 
 

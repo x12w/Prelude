@@ -105,6 +105,9 @@ final class PredictionSettings {
         a.info("用手机上的小型语言模型对整句候选重新排序，首选更准。关闭后只用词频和搭配统计，候选和联想仍然保留。").switchRow(options, R.drawable.ic_spark, "智能排序", null, "neural", true);
         String nnStatus = ShurufaIME.neuralStatus();
         if (nnStatus != null) a.info("智能排序模型是否加载成功；加载失败时只用统计排序。").row(options, R.drawable.ic_about, "排序模型状态", nnStatus, null);
+        boolean smart = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("neural", true);
+        a.info("结合声母、已输入的韵母和上文调整候选顺序。例如在“我想”后打 hj，会优先显示“回家”。需开启智能排序。关闭后仍可使用普通简拼。")
+                .switchRow(options, R.drawable.ic_tune, "简拼与混拼增强", smart ? null : "已暂停，需开启智能排序", "incomplete_rank", true);
         a.info("只打出词的开头（比如 xiaoh），就能在候选里点选完整的词（小红书）。补全候选不会被空格自动上屏。").switchRow(options, R.drawable.ic_keyboard, "拼音补全", null, "predict_complete", true);
         a.info("在空白输入框或句号之后，候选栏显示常用的句子开头。").switchRow(options, R.drawable.ic_text, "句首建议", null, "predict_start", true);
         a.info("上屏、移动光标或删字之后，根据光标前的文字联想下一个词。").switchRow(options, R.drawable.ic_spark, "下一个词", null, "predict_next", true);

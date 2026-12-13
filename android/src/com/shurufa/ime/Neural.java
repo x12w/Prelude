@@ -65,7 +65,22 @@ public final class Neural {
     }
 
     /** 一次前向给一批候选打分：Σ log P(cand | context) */
-    public synchronized float[] scoreBatch(String context, String[] cands) {
+    public float[] scoreBatch(String context, String[] cands) {
+        return scoreBatch(context, cands, null);
+    }
+
+    /** 仅给非完整输入保留本批次首字和末字的条件分数，避免再次运行模型。 */
+    static final class BoundaryScores {
+        final float[] first, last;
+        final int contextChars;
+        BoundaryScores(int count, int contextChars) {
+            first = new float[count];
+            last = new float[count];
+            this.contextChars = contextChars;
+        }
+    }
+
+    synchronized float[] scoreBatch(String context, String[] cands, BoundaryScores ends) {
         long[] cx = ids(context);
         int b = cands.length;
         long[][] cs = new long[b][];
@@ -99,8 +114,14 @@ public final class Neural {
                 float s = 0;
                 for (int p = spans[r][0]; p < spans[r][1]; p++) {
                     int t = (int) rows[r * len + p];
-                    s += lp.get((r * len + (p - 1)) * v + t) - (t == UNK ? UNK_PENALTY : 0);
+                    float value = lp.get((r * len + (p - 1)) * v + t) - (t == UNK ? UNK_PENALTY : 0);
+                    if (ends != null) {
+                        if (p == spans[r][0]) ends.first[r] = value;
+                        if (p + 1 == spans[r][1]) ends.last[r] = value;
+                    }
+                    s += value;
                 }
+                if (!Float.isFinite(s)) throw new IllegalStateException("重排分数无效");
                 out[r] = s;
             }
             return out;

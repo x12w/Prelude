@@ -746,6 +746,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (model) ModelUpdates.check(app, false); else OfficialWords.check(app, false);
                 runOnUiThread(new Runnable() { public void run() { refreshPrediction(); } });
             } });
+        } else if ("neural".equals(key)) {
+            refreshPrediction();
         } else if (AppUpdate.BETA.equals(key)) {
             AppDownloadService.clearResult(this);
             refreshLastCheck();
@@ -1981,6 +1983,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (e != null) {
                     if (key.equals("instant_learning")) e.reviewFirst = !on;
                     if (key.equals("symbol_cand")) e.offerSymbols = on;
+                    if (key.equals("incomplete_rank")) e.enhanceIncomplete = on;
                     if (key.equals("predict_start")) e.offerStarters = on;
                     if (key.equals("predict_next")) e.offerNext = on;
                     if (key.equals("predict_complete")) e.offerCompletions = on;
