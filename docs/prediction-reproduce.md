@@ -1,12 +1,12 @@
-# 预测版的构建与复现
+# Prelude / 闻弦 · 0.1.21 预测实验的构建与复现
 
 [使用指南](prediction-updates.md) · [实测报告](prediction-evaluation.md) · [第三方组件](../THIRD_PARTY_NOTICES.md)
 
-以下命令在已经包含本次源码改动的项目根目录执行，使用 Linux、Bash、JDK 21、Python 3 和 Rust。Android 预览版使用 SDK Platform 35、Build Tools 35.0.0。请把缓存、密钥、原始文本与个人状态放在项目目录之外。运行期间保持同一个终端环境。
+以下记录对应 0.1.21 的实验环境。当前 Android 构建和回归入口见 [Android 说明](../android/README.md)。原实验在已经包含当时源码改动的项目根目录执行，使用 Linux、Bash、JDK 21、Python 3 和 Rust。Android 预览版使用 SDK Platform 35、Build Tools 35.0.0。请把缓存、密钥、原始文本与个人状态放在项目目录之外。运行期间保持同一个终端环境。
 
 ## 1. 原始基线和数据
 
-本工作区附带的 `shurufa.bundle` 保持为原始基线，`shurufa-data.tar.gz` 是原有基础数据包。已有改动的工作区无需再打补丁。若从原始 bundle 恢复，请对另一个干净副本使用 `git apply --check /绝对路径/Prelude-prediction.patch`，检查成功后再使用 `git apply`。不要把用于评测对照的 `$BASE` 改成新版。
+严格复现旧结果需要当时归档的 `shurufa.bundle` 和 `shurufa-data.tar.gz`。这里保留原始文件名与散列供核对。当前仓库的历史和数据已经变更，同名文件的最新版本不能直接作为实验基线。下方检查失败时请核对归档，不要把对照组 `$BASE` 换成新版。
 
 ```bash
 set -euo pipefail

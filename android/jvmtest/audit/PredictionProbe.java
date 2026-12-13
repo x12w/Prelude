@@ -175,6 +175,109 @@ public final class PredictionProbe {
         System.out.println("IME assertions " + checks);
     }
 
+    static void deletion() throws Exception {
+        normal();
+        check(!view.candidates.isEmpty(), "blank field has sentence starters");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty() && ime.editor.deletes==0,"fresh delete switches to tools");
+        ime.onUpdateSelection(1,1,0,0,-1,-1); settled();
+        check(view.candidates.isEmpty(),"late selection update does not undo dismissal");
+        type("ni"); settled();
+        check(!view.candidates.isEmpty(),"new input reopens candidates");
+        ime.onKey("DEL"); ime.onKey("DEL_REPEAT"); ime.onKey("DEL_REPEAT"); settled();
+        check(!view.candidates.isEmpty() && view.composing.isEmpty(),"held delete clears spelling but keeps starters");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty(),"separate delete after hold");
+        finish(); normal();
+        ime.editor.fixed="你好";
+        ime.onKey("DEL"); ime.onKey("DEL_REPEAT");
+        for (int i=0;i<5;i++) ime.onKey("DEL_REPEAT");
+        settled();
+        check(ime.editor.fixed.isEmpty() && !view.candidates.isEmpty() && ime.editor.deletes==2,
+                "repeat past last editor character never closes candidates");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty() && ime.editor.deletes==2,"next press consumes empty delete");
+        finish(); normal();
+        ime.editor.fixed="我"; ime.onKey("DEL"); settled();
+        check(!view.candidates.isEmpty(),"single last deletion leaves tools hidden");
+        ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty(),"fresh delete after last character");
+        finish(); normal(); ime.editor.after="文";
+        ime.onKey("DEL"); settled();
+        check(ime.editor.deletes==1,"cursor at start is not empty");
+        ime.editor.after=null; ime.onKey("DEL"); settled();
+        check(ime.editor.deletes==2,"unknown after cursor falls through");
+        ime.editor.after=""; ime.editor.selected="全选"; ime.onKey("DEL");
+        check(ime.editor.deletes==3 && ime.editor.selected.isEmpty(),"selected text is deleted normally");
+        finish(); normal(); type("n"); ime.onKey("DEL"); ime.onKey("DEL"); settled();
+        check(view.candidates.isEmpty(),"queued prediction cancelled after second delete");
+        finish(); start(PASSWORD,0); ime.onKey("DEL"); ime.onKey("DEL_REPEAT"); settled();
+        check(ime.editor.reads==0 && ime.editor.deletes==2,"password delete never reads context");
+        finish(); start(TYPE_CLASS_TEXT,PRIVATE); ime.onKey("DEL"); settled();
+        check(ime.editor.reads==0 && ime.editor.deletes==1,"private delete never reads context");
+        finish();
+    }
+
+    static void publishing() throws Exception {
+        Engine e = ShurufaIME.engine();
+        Field habits = ShurufaIME.class.getDeclaredField("habits");
+        habits.setAccessible(true);
+        InputHabits h = (InputHabits) habits.get(null);
+        int count = h.events;
+        normal(); ime.editor.accepts=false;
+        enter("nihao"); enter("hello");
+        CountDownLatch gate = pause();
+        type("nihao"); ime.onKey("SPACE"); gate.countDown(); settled();
+        check(h.events == count, "rejected fast, settled and English commits must not train habits");
+        finish(); normal(); gate = pause();
+        type("nihao"); ime.onKey("SPACE"); gate.countDown(); settled();
+        check("你好".equals(ime.editor.fixed) && h.events == ++count, "accepted deferred commit counted once");
+        finish(); normal(); enter("nihao");
+        check(h.events == ++count, "accepted direct commit counted once");
+        finish(); normal(); gate = pause(); type("nihao"); ime.onKey("SPACE");
+        ime.prefs.putBoolean("habit_adapt",false).putBoolean("habit_adapt",true);
+        gate.countDown(); settled();
+        check(h.events == count, "temporary habit opt-out revokes in-flight edit");
+        finish();
+        e.user.clear();
+        byte[] full = "PreludeWords2\t1\t1\n班味\tban wei\t60\t1\n".getBytes(StandardCharsets.UTF_8);
+        WordPack pack = WordPack.fromRows2(1,WordPack.sha256(full),WordPack.rows2(full,null));
+        for (String op : new String[]{"tap","SPACE","，","deferred","switch","t9"}) {
+            boolean t9 = op.equals("t9");
+            ime.prefs.putString("mode", t9 ? "t9" : "qwerty");
+            ShurufaIME.installUpdate(WordPack.EMPTY,null,-1,false); settled();
+            normal();
+            if (t9) for (char digit:Engine.toT9("banwei").toCharArray()) ime.onKey("T"+digit);
+            else type("banwei");
+            settled();
+            String shown=first();
+            check(!shown.isEmpty() && !shown.equals("班味"), "fixture before install " + op + " " + shown);
+            if (op.equals("deferred")) {
+                ime.onKey("CLEAR");
+                gate=pause(); type("banwei"); ime.onKey("SPACE");
+            }
+            ShurufaIME.installUpdate(pack,null,-1,false); Handler.drain();
+            if (op.equals("switch")) {
+                finish();
+                check(ime.editor.fixed.isEmpty(), "no commit on field switch");
+            } else {
+                if (op.equals("deferred")) gate.countDown();
+                else if (op.equals("tap")) ime.onCandidate(0);
+                else ime.onKey(t9 ? "SPACE" : op);
+                settled();
+                check(ime.editor.fixed.equals(shown+(op.equals("，")?"，":"")),
+                        "installed mid-composition " + op + " shown " + shown + " committed " + ime.editor.fixed);
+                finish();
+            }
+            ime.prefs.putString("mode","qwerty");
+            normal(); type("banwei"); settled();
+            check(first().equals("班味"), "next composition uses latest snapshot " + op + " " + first());
+            ShurufaIME.installUpdate(WordPack.EMPTY,null,-1,true); settled();
+            check(!first().equals("班味"), "revoked pack invalidates active candidates");
+            finish(); e.user.clear();
+        }
+    }
+
     static void clips() throws Exception {
         normal(); ime.prefs.putBoolean("clip_record",true);
         ime.clipboardService.simulate(new ClipData("sample-public",false)); flush();
@@ -240,7 +343,7 @@ public final class PredictionProbe {
         Field f = ShurufaIME.class.getDeclaredField("worker");
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
-            imeTests(); clips();
+            imeTests(); publishing(); deletion(); clips();
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));
             serviceSwitch();
             System.out.println("PASS " + checks + " assertions");

@@ -39,12 +39,6 @@ public class EngineProbe {
         engine=new Engine(); engine.reviewFirst=false; // Explicitly exercise legacy immediate learning.
         engine.load(Files.newInputStream(data.resolve("lexicon.tsv")),Files.newInputStream(data.resolve("bigram.tsv")));
         engine.neural=new Neural(Files.readAllBytes(data.resolve("lm/model.onnx")),new String(Files.readAllBytes(data.resolve("lm/vocab.txt")),"UTF-8"));
-        Set<String> corpus=new HashSet<>(Files.readAllLines(data.resolve("corpus.txt")));
-        List<String[]> items=new ArrayList<>();
-        for(String s:Files.readAllLines(data.resolve("test.tsv"))){
-            String[] r=s.split("\t",-1);
-            if(r.length==4&&r[2].length()>=4&&r[2].length()<=12)items.add(r);
-        }
         engine.t9=false;
         System.out.println("phrase fresh "+rank());
         Engine.SelectResult seg=engine.select(RAW,find(RAW,"小猫"));

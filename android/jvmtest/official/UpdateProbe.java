@@ -1,0 +1,335 @@
+package com.shurufa.ime;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.io.*;
+import java.lang.reflect.Field;
+import java.net.*;
+import java.nio.file.*;
+import java.security.*;
+import java.util.*;
+import java.util.concurrent.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+/** Real signature, parser, cache, files, model runtime and lifecycle. No request leaves this JVM. */
+public final class UpdateProbe {
+    static final String WORDS="/prelude/words/v2/stable/", V1="/prelude/words/v1/stable/",
+            MODEL="/prelude/model/v1/stable/";
+    static final String MANIFEST="manifest.json";
+    static final Map<String,byte[]> server = new HashMap<>();
+    static final List<String> requests = new ArrayList<>();
+    static final long EXPIRES = System.currentTimeMillis()/1000 + 86400;
+    static final String KEY = "temporary";
+    static int checks, notModified;
+    static KeyPair key;
+    static byte[] model, vocab;
+    static String modelSha, vocabSha, blocked="", busy="";
+    static CountDownLatch started, resume;
+    static Path root;
+    static Context c;
+    static SharedPreferences p, w, m;
+
+    static void check(boolean ok, String what) {
+        if (!ok) throw new AssertionError(what);
+        checks++;
+    }
+
+    static final class LocalHttp extends HttpURLConnection {
+        final String name;
+        LocalHttp(URL u) { super(u); name=u.getPath(); }
+        public void connect() {}
+        public void disconnect() {}
+        public boolean usingProxy(){return false;}
+        public String getHeaderField(String field) {
+            if (field.equalsIgnoreCase("ETag") && server.containsKey(name)) return WordPack.sha256(server.get(name));
+            return null;
+        }
+        public int getResponseCode() throws IOException {
+            requests.add(name);
+            if (name.equals(blocked)) {
+                started.countDown();
+                try { if (!resume.await(10,TimeUnit.SECONDS)) throw new IOException("test download timeout"); }
+                catch (InterruptedException e) { throw new IOException(e); }
+            }
+            if (name.equals(busy)) return 503;
+            if (!server.containsKey(name)) return 404;
+            if (getHeaderField("ETag").equals(getRequestProperty("If-None-Match"))) { notModified++; return 304; }
+            return 200;
+        }
+        public InputStream getInputStream(){return new ByteArrayInputStream(server.get(name));}
+    }
+
+    static void fresh(String name) throws Exception {
+        server.clear(); requests.clear(); blocked=busy="";
+        c=new Context(root.resolve(name).toFile());
+        p=c.getSharedPreferences("settings",0); w=OfficialWords.state(c); m=ModelUpdates.state(c);
+        p.edit().putBoolean(OfficialWords.ON,true).putBoolean(ModelUpdates.ON,true).apply();
+        ShurufaIME.engine=null;
+        cold();
+    }
+
+    static void cold() throws Exception {
+        Field loaded=OfficialWords.class.getDeclaredField("loaded");
+        loaded.setAccessible(true); loaded.setBoolean(null,false);
+        OfficialWords.attach(c);
+    }
+
+    static byte[] signed(String body) throws Exception {
+        byte[] payload=body.getBytes(UTF_8);
+        Signature sig=Signature.getInstance("SHA256withECDSA");
+        sig.initSign(key.getPrivate()); sig.update(payload);
+        return ("{\"keyId\":\""+KEY+"\",\"payload\":\""+Base64.getEncoder().encodeToString(payload)
+                +"\",\"signature\":\""+Base64.getEncoder().encodeToString(sig.sign())+"\"}").getBytes(UTF_8);
+    }
+
+    static String list(String item) { return item.isEmpty() ? "[]" : "[\""+item+"\"]"; }
+
+    static String words(int serial,int version,String revoked,boolean suppress) throws Exception {
+        byte[] body=("PreludeWords2\t"+version+"\t1\n班味\tban wei\t60\t1\n").getBytes(UTF_8);
+        String sha=WordPack.sha256(body);
+        server.put(WORDS+"full/"+sha+".tsv",body);
+        server.put(WORDS+MANIFEST,signed("{\"channel\":\"stable\",\"format\":\"PreludeWords2\",\"serial\":"+serial
+                +",\"version\":"+version+",\"issued\":1,\"expires\":"+EXPIRES+",\"minApp\":42,\"revoked\":"+list(revoked)
+                +",\"suppress\":"+list(suppress?"班味\\tban wei":"")+",\"notes\":\"测试\",\"full\":{\"sha256\":\""+sha
+                +"\",\"version\":"+version+",\"count\":1,\"size\":"+body.length+"},\"resultSha256\":\""+sha+"\"}"));
+        return sha;
+    }
+
+    static void model(int serial,int version,int baseline,String revoked) throws Exception {
+        server.put(MODEL+"files/"+modelSha,model);
+        server.put(MODEL+"files/"+vocabSha,vocab);
+        server.put(MODEL+MANIFEST,signed("{\"channel\":\"stable\",\"format\":\"PreludeModel1\",\"kind\":\"rerank\","
+                +"\"arch\":\"tinylm-onnx-1\",\"serial\":"+serial+",\"version\":"+version+",\"expires\":"+EXPIRES
+                +",\"minApp\":42,\"maxApp\":43,\"metrics\":{\"top1\":0.37},\"revoked\":"+list(revoked)
+                +",\"wordsBaseline\":{\"version\":"+baseline+"},\"files\":[{\"name\":\"model.onnx\",\"size\":"+model.length
+                +",\"sha256\":\""+modelSha+"\"},{\"name\":\"vocab.txt\",\"size\":"+vocab.length+",\"sha256\":\""+vocabSha+"\"}]}"));
+    }
+
+    static void race() throws Exception {
+        fresh("race");
+        String sha=words(1,1,"",false);
+        blocked=WORDS+"full/"+sha+".tsv";
+        started=new CountDownLatch(1); resume=new CountDownLatch(1);
+        ShurufaIME.engine=new Engine();
+        ExecutorService pool=Executors.newFixedThreadPool(2,r->{Thread t=new Thread(r); t.setDaemon(true);return t;});
+        try {
+            Future<String> fetch=pool.submit(()->OfficialWords.check(c,true));
+            check(started.await(3,TimeUnit.SECONDS),"download reached");
+            Future<?> attach=pool.submit(()->PredictionUpdates.attach(c,ShurufaIME.engine));
+            attach.get(2,TimeUnit.SECONDS);
+            check(OfficialWords.installedV2(c)==0,"cold attach completed with previous version while fetch blocked");
+            resume.countDown();
+            check(fetch.get(3,TimeUnit.SECONDS).contains("已应用"),"download finished after cold attach");
+            check(ShurufaIME.published.get()>0,"attached engine received update");
+        } finally { resume.countDown(); pool.shutdownNow(); }
+    }
+
+    static void wordsFlow() throws Exception {
+        fresh("words");
+        String first=words(1,1,"",false);
+        busy=WORDS+"full/"+first+".tsv";
+        check(OfficialWords.check(c,true).contains("失败") && !w.contains("etag2"),"failed download drops ETag");
+        int before=requests.size();
+        OfficialWords.check(c,false);
+        check(requests.size()==before,"retry delay respected");
+        w.edit().putLong("next_at",System.currentTimeMillis()-1).apply(); busy="";
+        String message=OfficialWords.check(c,false);
+        check(OfficialWords.installedV2(c)==1,"retry allowed despite weekly interval: "+message);
+        check(w.getString("notes","").equals("测试"),"installed notes are current");
+        check(PredictionUpdates.merged().byWord("班味")!=null,"word in merged index");
+        words(2,1,"",true); OfficialWords.check(c,true);
+        check(PredictionUpdates.merged().byWord("班味")==null,"suppression changes invalidate merged cache");
+        words(3,1,"",false); OfficialWords.check(c,true);
+        check(PredictionUpdates.merged().byWord("班味")!=null,"unsuppress without changing pack");
+        OfficialWords.disable(c,true); cold();
+        check(!OfficialWords.enabled(c) && OfficialWords.installedV2(c)==1,"offline retention survives restart");
+        Files.delete(c.getFilesDir().toPath().resolve("official/"+first+".tsv")); cold();
+        check(OfficialWords.installedV2(c)==0 && w.getInt("count",-1)==0 && !w.contains("etag2"),"missing snapshot clears baseline");
+        OfficialWords.enable(c); OfficialWords.check(c,true);
+        check(OfficialWords.installedV2(c)==1,"recover same content");
+        String second=words(4,2,"",false);
+        OfficialWords.check(c,true);
+        check(OfficialWords.installedV2(c)==2,"install second snapshot");
+        Files.write(c.getFilesDir().toPath().resolve("official/"+second+".tsv"),new byte[]{1}); cold();
+        check(OfficialWords.installedV2(c)==1 && w.getInt("version",0)==1 && w.getInt("count",0)==1,"damaged current falls back to first");
+        OfficialWords.disable(c,false);
+        check(OfficialWords.installedV2(c)==0 && WordPack.suppressed.isEmpty(),"deleting word copy");
+        OfficialWords.enable(c); OfficialWords.check(c,true);
+        check(OfficialWords.installedV2(c)==2,"can re-download after removal");
+    }
+
+    static void revoke() throws Exception {
+        fresh("revoke");
+        String a=words(1,1,"",false);
+        p.edit().putBoolean(OfficialWords.AUTO,false).apply();
+        OfficialWords.check(c,true);
+        check(OfficialWords.hasPending(c),"download for approval");
+        String b=words(2,2,a,false); busy=WORDS+"full/"+b+".tsv";
+        OfficialWords.check(c,true);
+        check(!OfficialWords.hasPending(c),"revoked pending removed before 503");
+        OfficialWords.applyPending(c);
+        check(OfficialWords.installedV2(c)==0,"revoked snapshot cannot be installed");
+        busy=""; w.edit().remove("next_at").apply();
+        OfficialWords.check(c,true);
+        p.edit().putBoolean(OfficialWords.CHANNEL,true).apply();
+        check(!OfficialWords.hasPending(c) && !OfficialWords.applyPending(c).contains("已应用"),"refuse wrong channel");
+        p.edit().putBoolean(OfficialWords.CHANNEL,false).apply();
+        Path path=c.getFilesDir().toPath().resolve("official/"+b+".tsv");
+        byte[] bytes=Files.readAllBytes(path); bytes[bytes.length-2]='0'; Files.write(path,bytes);
+        try { OfficialWords.applyPending(c); throw new AssertionError("bad pending digest accepted"); } catch (IOException expected) {}
+        check(OfficialWords.installedV2(c)==0 && !OfficialWords.hasPending(c),"reject same-length damaged snapshot");
+        OfficialWords.check(c,true);
+        p.edit().putBoolean(OfficialWords.AUTO,true).apply();
+        int old=notModified; OfficialWords.check(c,true);
+        check(notModified==old+1 && OfficialWords.installedV2(c)==2,"304 auto after re-validation");
+        words(3,3,b,false); OfficialWords.check(c,true);
+        check(OfficialWords.installedV2(c)==3 && w.getString("prev","").isEmpty(),"revoked current cannot become previous");
+        OfficialWords.rollback(c);
+        check(OfficialWords.installedV2(c)==0,"rollback refuses revoked previous");
+    }
+
+    static void legacyAndDelta() throws Exception {
+        fresh("legacy");
+        String body="班味\tban wei\t60\n";
+        byte[] bytes=("PreludeWords1\t1\t1\t"+WordPack.sha256(body.getBytes(UTF_8))+"\n"+body).getBytes(UTF_8);
+        String digest=WordPack.sha256(bytes);
+        server.put(V1+digest+".tsv",bytes);
+        String payload="{\"channel\":\"stable\",\"format\":\"PreludeWords1\",\"serial\":1,\"version\":1,"
+                +"\"issued\":1,\"expires\":"+EXPIRES+",\"minApp\":42,\"count\":1,\"size\":"+bytes.length
+                +",\"sha256\":\""+digest+"\",\"revoked\":[]}";
+        server.put(V1+MANIFEST,signed(payload));
+        p.edit().putBoolean(OfficialWords.AUTO,false).apply();
+        OfficialWords.check(c,true);
+        check(OfficialWords.hasPending(c),"legacy fallback when no v2 manifest");
+        w.edit().putString("pending_manifest",new String(signed(payload.replace(Long.toString(EXPIRES),"1")),UTF_8)).apply();
+        try { OfficialWords.applyPending(c); throw new AssertionError("expired legacy manifest accepted"); }
+        catch (IOException expected) {}
+        check(!OfficialWords.hasPending(c),"expired approval invalidated");
+        p.edit().putBoolean(OfficialWords.AUTO,true).apply();
+        OfficialWords.check(c,true);
+        check(OfficialWords.words().version==1 && OfficialWords.installedV2(c)==0,"v1 cannot satisfy a v2 dependency");
+        words(1,1,"",false); OfficialWords.check(c,true);
+        check(OfficialWords.installedV2(c)==1,"migrate v1 to v2");
+        for (int target : new int[]{2,3}) {
+            String sha=words(target,target,"",false);
+            String raw=new String(Base64.getDecoder().decode((String)OfficialWords.Json.parse(
+                    new String(server.get(WORDS+MANIFEST),UTF_8)).get("payload")),UTF_8);
+            byte[] delta=(target==2?"+班味\tban wei\t60\t1\n":"-不存在\tbu cun zai\n").getBytes(UTF_8);
+            String hash=WordPack.sha256(delta);
+            String path=WORDS+"delta/"+hash+".tsv";
+            server.put(path,delta);
+            server.put(WORDS+MANIFEST,signed(raw.substring(0,raw.length()-1)+",\"deltas\":[{\"base\":"+(target-1)
+                    +",\"version\":"+target+",\"size\":"+delta.length+",\"sha256\":\""+hash+"\"}]}"));
+            requests.clear();
+            OfficialWords.check(c,true);
+            check(OfficialWords.installedV2(c)==target && requests.contains(path),"delta attempted for "+target);
+            check(requests.contains(WORDS+"full/"+sha+".tsv") == (target==3),"full fallback only on invalid delta");
+        }
+    }
+    static void modelFlow() throws Exception {
+        fresh("model");
+        words(1,1,"",false); OfficialWords.check(c,true);
+        model(1,2,2,"");
+        p.edit().putBoolean(OfficialWords.ON,false).putBoolean(ModelUpdates.AUTO,false).apply();
+        requests.clear();
+        ModelUpdates.check(c,true);
+        check(requests.size()==1 && m.getInt("wait_baseline",0)==2,"wait for dependency without opting into words");
+        OfficialWords.enable(c); words(2,2,"",false); OfficialWords.check(c,true);
+        check(!m.contains("tried"),"dependency completion makes next check due");
+        busy=MODEL+"files/"+vocabSha;
+        check(ModelUpdates.check(c,true).contains("失败") && !m.contains("etag"),"failed vocab download retries");
+        busy=""; m.edit().putLong("next_at",1).apply();
+        ModelUpdates.check(c,false);
+        check(ModelUpdates.hasPending(c) && ModelUpdates.activeVersion(c)==1,"model pending for approval");
+        OfficialWords.rollback(c);
+        check(ModelUpdates.applyPendingNow(c).contains("需要先更新"),"manual check after words rollback");
+        p.edit().putBoolean(ModelUpdates.AUTO,true).apply();
+        int before=notModified;
+        ModelUpdates.check(c,true);
+        check(before<notModified && ModelUpdates.activeVersion(c)==1,"304 cannot bypass model baseline");
+        words(3,3,"",false); OfficialWords.check(c,true);
+        String message=ModelUpdates.check(c,true);
+        check(ModelUpdates.activeVersion(c)==2 && ModelUpdates.activeBaseline(c)==2,"auto after words recovery: "+message);
+        Neural n=ModelUpdates.open(c);
+        check(n!=null && WordPack.modelBaseline==2,"cold open matching model");
+        n.close();
+        OfficialWords.rollback(c);
+        check(ModelUpdates.activeVersion(c)==1 && ModelUpdates.open(c)==null && WordPack.modelBaseline==0,"active model rolled back with words");
+        words(4,4,"",false); OfficialWords.check(c,true); ModelUpdates.check(c,true);
+        check(ModelUpdates.activeVersion(c)==2,"same-version recovery after word upgrade");
+        AppUpdate.version=44;
+        check(ModelUpdates.open(c)==null && !ModelUpdates.canRollback(c),"maxApp checked at cold start");
+        AppUpdate.version=43;
+        ModelUpdates.check(c,true);
+        check(ModelUpdates.activeVersion(c)==2,"recover after compatibility restored");
+        ModelUpdates.disable(c,true);
+        check(!ModelUpdates.enabled(c) && ModelUpdates.canRollback(c) && OfficialWords.enabled(c),"independent offline model");
+        ModelUpdates.disable(c,false);
+        check(ModelUpdates.activeVersion(c)==1 && OfficialWords.installedV2(c)==4,"remove model only");
+    }
+
+    static void modelPending() throws Exception {
+        fresh("pending");
+        model(1,2,0,"");
+        p.edit().putBoolean(ModelUpdates.AUTO,false).apply();
+        ModelUpdates.check(c,true);
+        Path path=c.getFilesDir().toPath().resolve("models/"+vocabSha+".vocab");
+        byte[] data=Files.readAllBytes(path); data[0]^=1; Files.write(path,data);
+        try { ModelUpdates.applyPendingNow(c); throw new AssertionError("bad vocabulary accepted"); } catch (IOException ok) {}
+        check(ModelUpdates.activeVersion(c)==1 && !ModelUpdates.hasPending(c),"recheck vocabulary digest");
+        ModelUpdates.check(c,true);
+        AppUpdate.version=44;
+        try { ModelUpdates.applyPendingNow(c); throw new AssertionError("incompatible model accepted"); } catch (IOException ok) {}
+        check(ModelUpdates.activeVersion(c)==1,"pending maxApp enforced");
+        AppUpdate.version=43;
+        ModelUpdates.check(c,true);
+        check(ModelUpdates.hasPending(c),"fresh pending");
+        model(2,3,0,vocabSha); ModelUpdates.check(c,true); ModelUpdates.applyPendingNow(c);
+        check(!ModelUpdates.hasPending(c) && ModelUpdates.activeVersion(c)==1,"revoked pending vocabulary refused");
+        fresh("metered"); model(1,2,0,"");
+        c.connectivity.metered=true;
+        ModelUpdates.check(c,false); OfficialWords.check(c,false);
+        check(requests.isEmpty(),"automatic metered checks off");
+        p.edit().putBoolean(ModelUpdates.METERED,true).putInt(ModelUpdates.DAYS,0).apply();
+        ModelUpdates.check(c,false);
+        check(requests.isEmpty(),"manual-only respected");
+        p.edit().putInt(ModelUpdates.DAYS,7).apply();
+        ModelUpdates.check(c,false); OfficialWords.check(c,false);
+        check(ModelUpdates.activeVersion(c)==2 && requests.size()==3,"model permission does not permit word download");
+        ModelUpdates.rollback(c); ModelUpdates.check(c,true);
+        check(ModelUpdates.activeVersion(c)==1,"manual rollback is sticky");
+    }
+
+    static void mismatchedModel() throws Exception {
+        byte[] good=vocab;
+        String text=new String(good, UTF_8).trim();
+        String[] bad={text+"\n㐀", text.replaceFirst("<bos>", "<bad>"), text.substring(0,text.lastIndexOf('\n'))};
+        for(int i=0;i<bad.length;i++) {
+            fresh("vocab"+i);
+            vocab=bad[i].getBytes(UTF_8); vocabSha=WordPack.sha256(vocab);
+            model(1,2,0,"");  // 签名、长度和摘要均有效，但与网络的输出维数或保留字不匹配
+            p.edit().putBoolean(ModelUpdates.AUTO,i!=1).apply();
+            String outcome=ModelUpdates.check(c,true);
+            check(outcome.contains("失败") && ModelUpdates.activeVersion(c)==1 && !ModelUpdates.hasPending(c),
+                    "reject incompatible vocabulary "+i+": "+outcome);
+        }
+        vocab=good; vocabSha=WordPack.sha256(vocab);
+    }
+
+    public static void main(String[] args) throws Exception {
+        root=Paths.get(args[0]);
+        model=Files.readAllBytes(Paths.get(args[1],"lm/model.onnx"));
+        vocab=Files.readAllBytes(Paths.get(args[1],"lm/vocab.txt"));
+        modelSha=WordPack.sha256(model); vocabSha=WordPack.sha256(vocab);
+        KeyPairGenerator g=KeyPairGenerator.getInstance("EC"); g.initialize(256); key=g.generateKeyPair();
+        OfficialWords.KEYS[0]=new String[]{KEY,Base64.getEncoder().encodeToString(key.getPublic().getEncoded())};
+        URL.setURLStreamHandlerFactory(protocol->"https".equals(protocol) ? new URLStreamHandler(){
+            protected URLConnection openConnection(URL u){
+                if (!"updates.invalid".equals(u.getHost())) throw new AssertionError("external request");
+                return new LocalHttp(u);
+            }
+        }:null);
+        race(); wordsFlow(); revoke(); legacyAndDelta(); modelFlow(); modelPending(); mismatchedModel();
+        System.out.println("PASS "+checks+" update assertions ("+notModified+" cached responses)");
+    }
+}

@@ -68,16 +68,28 @@ final class AppUpdate {
         SharedPreferences s = state(c);
         String ch = channel(c);
         OfficialWords.Http m = OfficialWords.get(HOST + ch + "/manifest.json", null, OfficialWords.Manifest.MAX);
+        if (!ch.equals(channel(c))) throw new IOException("更新频道已改变，请重新检查");
         if (m.code == 404) { s.edit().putLong("checked", System.currentTimeMillis()).apply(); return null; }
         if (m.code == 429 || m.code == 503) throw new IOException("服务器繁忙，请稍后再试");
         if (m.code != 200 || m.body == null) throw new IOException("服务器返回 " + m.code);
         Map<String, Object> o = OfficialWords.Manifest.payload(m.body, OfficialWords.KEYS);
+        Info i = parse(o, ch, c.getPackageName(), Build.VERSION.SDK_INT, System.currentTimeMillis());
+        if (UpdateChecks.accept(s, ch, "", i.serial, o).contains(i.sha256))
+            throw new IOException("该版本已被撤回");
+        s.edit().putLong("checked", System.currentTimeMillis()).apply();
+        if (i.versionCode <= installedVersion(c)) return null;
+        if (!i.cert.equals(installedCert(c))) throw new IOException("新版本签名与当前安装不一致，已拒绝");
+        return i;
+    }
+
+    static Info parse(Map<String, Object> o, String ch, String packageName, int sdk, long now) throws IOException {
         Info i = new Info();
         if (!"PreludeApp1".equals(OfficialWords.Manifest.str(o, "format"))) throw new IOException("清单格式不符");
         if (!ch.equals(OfficialWords.Manifest.str(o, "channel"))) throw new IOException("清单频道不符");
-        if (!c.getPackageName().equals(OfficialWords.Manifest.str(o, "package"))) throw new IOException("清单包名不符");
-        i.versionCode = (int) OfficialWords.Manifest.num(o, "versionCode");
-        i.serial = (int) OfficialWords.Manifest.num(o, "serial");
+        if (!packageName.equals(OfficialWords.Manifest.str(o, "package"))) throw new IOException("清单包名不符");
+        i.versionCode = OfficialWords.Manifest.integer(o, "versionCode");
+        i.serial = OfficialWords.Manifest.integer(o, "serial");
+        if (i.versionCode == 0 || i.serial == 0) throw new IOException("版本或清单序号无效");
         i.expires = OfficialWords.Manifest.num(o, "expires");
         i.size = OfficialWords.Manifest.num(o, "size");
         i.versionName = OfficialWords.Manifest.str(o, "versionName");
@@ -86,18 +98,11 @@ final class AppUpdate {
         Object n = o.get("notes");
         i.notes = n instanceof String ? (String) n : "";
         if (i.notes.length() > 500) i.notes = i.notes.substring(0, 500);
-        Object minSdk = o.get("minSdk");
-        if (minSdk instanceof Long && (Long) minSdk > Build.VERSION.SDK_INT) throw new IOException("新版本需要更高的 Android 版本");
-        if (i.expires * 1000 < System.currentTimeMillis()) throw new IOException("清单已过期");
+        if (o.containsKey("minSdk") && OfficialWords.Manifest.integer(o, "minSdk") > sdk)
+            throw new IOException("新版本需要更高的 Android 版本");
+        if (i.expires <= now / 1000L) throw new IOException("清单已过期");
         if (!i.sha256.matches("[0-9a-f]{64}") || !i.cert.matches("[0-9a-f]{64}")) throw new IOException("清单摘要格式错误");
         if (i.size <= 0 || i.size > MAX_APK) throw new IOException("安装包大小超出范围");
-        int last = ch.equals(s.getString("channel", "")) ? s.getInt("serial", 0) : 0;
-        if (i.serial < last) throw new IOException("清单序号回退，已拒绝");
-        Object rev = o.get("revoked");
-        if (rev instanceof java.util.List && ((java.util.List<?>) rev).contains(i.sha256)) throw new IOException("该版本已被撤回");
-        s.edit().putInt("serial", i.serial).putString("channel", ch).putLong("checked", System.currentTimeMillis()).apply();
-        if (i.versionCode <= installedVersion(c)) return null;
-        if (!i.cert.equals(installedCert(c))) throw new IOException("新版本签名与当前安装不一致，已拒绝");
         return i;
     }
 

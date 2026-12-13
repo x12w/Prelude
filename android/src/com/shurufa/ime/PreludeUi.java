@@ -11,11 +11,15 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -26,7 +30,7 @@ public final class PreludeUi {
     static final String[] COLORS = {"海洋蓝", "青竹绿", "紫藤", "珊瑚橙", "石墨灰", "樱粉", "琥珀", "靛青"};
     private static final int[] DAY = {0xFF195FA8, 0xFF006B60, 0xFF6850A5, 0xFFA74725, 0xFF4A5563, 0xFFA8406A, 0xFF8A5A00, 0xFF3949AB};
     private static final int[] NIGHT = {0xFF9BCCFF, 0xFF78DCC8, 0xFFCFB9FF, 0xFFFFB79C, 0xFFB9C3CF, 0xFFFFB0CC, 0xFFF5BF5A, 0xFFB8C3FF};
-    static final String[] THEME_MODES = {"跟随系统", "浅色", "深色"};
+    static final String[] THEME_MODES = {"系统", "浅色", "深色"};
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     final Context ctx;
@@ -89,6 +93,19 @@ public final class PreludeUi {
     }
 
     int px(float v) { return Math.round(v * dp); }
+
+    /** 新页面量好高度后、第一帧绘制前恢复，不把旧页面的位置套用到新标签上。 */
+    static void restoreScroll(final ScrollView scroll, final int y) {
+        if (y <= 0) { scroll.scrollTo(0, 0); return; }
+        final View page = scroll.getChildAt(0);
+        scroll.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            public boolean onPreDraw() {
+                scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                if (scroll.getChildAt(0) == page) scroll.scrollTo(0, y);
+                return true;
+            }
+        });
+    }
 
     GradientDrawable corners(int color, float topDp, float bottomDp) {
         GradientDrawable g = new GradientDrawable();
@@ -155,6 +172,15 @@ public final class PreludeUi {
         return e;
     }
 
+    EditText passwordField(String hint) {
+        EditText e = field(hint, "");
+        // setSingleLine 会替换 TransformationMethod，须先设置单行再启用密码遮挡。
+        e.setSingleLine(true);
+        e.setSaveEnabled(false);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        return e;
+    }
+
     static final class Btn {
         final String text;
         final int style;
@@ -168,6 +194,69 @@ public final class PreludeUi {
         sensitive.clear();
     }
 
+    /** 手势仅从顶部开始。使用屏幕坐标，避免随面板移动的局部坐标造成跳动。 */
+    private View dragHandle(final Dialog dialog, final View sheet) {
+        FrameLayout target = new FrameLayout(ctx);
+        View grip = new View(ctx);
+        grip.setBackground(round(blend(surface, dim, .58f), 4));
+        target.addView(grip, new FrameLayout.LayoutParams(px(36), px(4), Gravity.CENTER));
+        target.setContentDescription("向下拖动或点按关闭");
+        target.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { dialog.cancel(); }
+        });
+        final int slop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+        target.setOnTouchListener(new View.OnTouchListener() {
+            private float startY, offset;
+            private boolean moved;
+            private VelocityTracker velocity;
+
+            private void track(MotionEvent event) {
+                MotionEvent raw = MotionEvent.obtain(event);
+                raw.offsetLocation(0, event.getRawY() - event.getY());
+                velocity.addMovement(raw);
+                raw.recycle();
+            }
+
+            public boolean onTouch(View v, MotionEvent event) {
+                int action = event.getActionMasked();
+                if (action == MotionEvent.ACTION_DOWN) {
+                    sheet.animate().cancel();
+                    if (velocity != null) velocity.recycle();
+                    velocity = VelocityTracker.obtain();
+                    track(event);
+                    startY = event.getRawY();
+                    offset = sheet.getTranslationY();
+                    moved = false;
+                    return true;
+                }
+                if (velocity == null) return true;
+                float dy = event.getRawY() - startY;
+                if (Math.abs(dy) > slop) moved = true;
+                track(event);
+                if (action == MotionEvent.ACTION_MOVE) {
+                    if (moved) sheet.setTranslationY(Math.max(0, offset + dy));
+                    return true;
+                }
+                if (action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL
+                        && action != MotionEvent.ACTION_POINTER_DOWN) return true;
+                velocity.computeCurrentVelocity(1000);
+                float speed = velocity.getYVelocity();
+                velocity.recycle();
+                velocity = null;
+                if (!moved && action == MotionEvent.ACTION_UP) { v.performClick(); return true; }
+                float distance = Math.max(0, offset + dy);
+                float threshold = Math.min(px(112), Math.max(px(48), sheet.getHeight() * .25f));
+                if (action == MotionEvent.ACTION_UP && (distance >= threshold || (dy > px(14) && speed > px(850)))) {
+                    sheet.animate().translationY(sheet.getHeight()).setDuration(150).withEndAction(new Runnable() {
+                        public void run() { if (dialog.isShowing()) dialog.cancel(); }
+                    }).start();
+                } else sheet.animate().translationY(0).setDuration(160).start();
+                return true;
+            }
+        });
+        return target;
+    }
+
     /** 内容可滚动，底部操作在横屏或键盘弹出时仍可触达。 */
     Dialog dialog(String title, String message, View body, Btn... buttons) {
         final Dialog d = new Dialog(ctx);
@@ -175,13 +264,8 @@ public final class PreludeUi {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(corners(surface, 30, 0));
-        box.setPadding(px(22), px(12), px(22), px(18));
-        View handle = new View(ctx);
-        handle.setBackground(round(blend(surface, dim, .58f), 4));
-        LinearLayout.LayoutParams grip = new LinearLayout.LayoutParams(px(36), px(4));
-        grip.gravity = Gravity.CENTER_HORIZONTAL;
-        grip.bottomMargin = px(20);
-        box.addView(handle, grip);
+        box.setPadding(px(22), 0, px(22), px(18));
+        box.addView(dragHandle(d, box), new LinearLayout.LayoutParams(-1, px(48)));
         LinearLayout inner = new LinearLayout(ctx);
         inner.setOrientation(LinearLayout.VERTICAL);
         TextView t = label(title, 22, text, true);

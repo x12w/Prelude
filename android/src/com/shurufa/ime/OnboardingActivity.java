@@ -4,12 +4,9 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Bitmap;
-import android.graphics.Canvas;
-import android.graphics.drawable.GradientDrawable;
+import android.graphics.Typeface;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
@@ -32,6 +29,7 @@ public class OnboardingActivity extends Activity {
     private InputMethodManager imm;
     private int page;
     private LinearLayout body, dots;
+    private ScrollView scroll;
     private TextView back, next;
 
     static boolean needed(Context c) {
@@ -45,30 +43,42 @@ public class OnboardingActivity extends Activity {
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (b != null) page = b.getInt("page", 0);
+        render(b == null ? 0 : b.getInt("lookY", 0));
+    }
+
+    private void refreshLook() {
+        ui = new PreludeUi(this);
+        setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        render(scroll.getScrollY());
+    }
+
+    private void render(int y) {
         getWindow().setStatusBarColor(ui.bg);
         getWindow().setNavigationBarColor(ui.bg);
-        if (!ui.dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
+        getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(ui.bg);
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        top.setPadding(ui.px(16), ui.px(12), ui.px(12), 0);
+        int inset = Math.max(ui.px(24), (getResources().getDisplayMetrics().widthPixels - ui.px(600)) / 2);
+        top.setPadding(inset, ui.px(8), inset - ui.px(12), 0);
         top.addView(ui.pillButton("跳过", 0, new View.OnClickListener() { public void onClick(View v) { finishGuide(); } }));
         root.addView(top);
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(ui.px(24), ui.px(4), ui.px(24), ui.px(24));
+        body.setPadding(inset, ui.px(4), inset, ui.px(20));
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(ui.px(16), ui.px(8), ui.px(16), ui.px(16));
+        bar.setPadding(inset - ui.px(8), ui.px(8), inset - ui.px(8), ui.px(16));
         back = ui.pillButton("上一步", 0, new View.OnClickListener() { public void onClick(View v) { go(page - 1); } });
+        back.setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8));
         bar.addView(back, new LinearLayout.LayoutParams(ui.px(96), -2));
         dots = new LinearLayout(this);
         dots.setGravity(Gravity.CENTER);
@@ -76,15 +86,18 @@ public class OnboardingActivity extends Activity {
         next = ui.pillButton("下一步", 1, new View.OnClickListener() {
             public void onClick(View v) { if (page == PAGES - 1) finishGuide(); else go(page + 1); }
         });
+        next.setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8));
         bar.addView(next, new LinearLayout.LayoutParams(ui.px(96), -2));
         root.addView(bar);
         setContentView(root);
         go(page);
+        PreludeUi.restoreScroll(scroll, y);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("page", page);
+        if (page == 2) out.putInt("lookY", scroll.getScrollY());
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -97,7 +110,10 @@ public class OnboardingActivity extends Activity {
     }
 
     private void go(int p) {
+        if (page != p) scroll.scrollTo(0, 0);
         page = Math.max(0, Math.min(PAGES - 1, p));
+        if (page == 3) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         body.removeAllViews();
         switch (page) {
             case 0: welcome(); break;
@@ -126,12 +142,12 @@ public class OnboardingActivity extends Activity {
     // —— 通用块 ——
     private void title(String t, String sub) {
         TextView a = ui.label(t, 28, ui.text, true);
-        a.setPadding(0, ui.px(16), 0, ui.px(8));
+        a.setPadding(0, ui.px(12), 0, ui.px(4));
         body.addView(a);
         if (sub != null) {
             TextView s = ui.label(sub, 15, ui.dim, false);
             s.setLineSpacing(0, 1.25f);
-            s.setPadding(0, 0, 0, ui.px(20));
+            s.setPadding(0, 0, 0, ui.px(12));
             body.addView(s);
         }
     }
@@ -159,7 +175,7 @@ public class OnboardingActivity extends Activity {
         row.addView(badge, new LinearLayout.LayoutParams(ui.px(44), ui.px(44)));
         LinearLayout text = new LinearLayout(this);
         text.setOrientation(LinearLayout.VERTICAL);
-        text.setPadding(ui.px(14), 0, 0, 0);
+        text.setPadding(ui.px(12), 0, ui.px(4), 0);
         text.addView(ui.label(t, 16, ui.text, true));
         if (sub != null) {
             TextView s = ui.label(sub, 13, ui.dim, false);
@@ -174,19 +190,29 @@ public class OnboardingActivity extends Activity {
 
     // —— 1 功能介绍 ——
     private void welcome() {
+        LinearLayout brand = new LinearLayout(this);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        brand.setPadding(0, ui.px(12), 0, ui.px(24));
         ImageView logo = new ImageView(this);
         logo.setImageDrawable(getDrawable(R.mipmap.ic_launcher));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ui.px(72), ui.px(72));
-        lp.topMargin = ui.px(12);
-        body.addView(logo, lp);
-        title("欢迎使用 Prelude", "离线运行的智能中文输入法。几步完成设置，之后都可以在设置里修改。");
+        brand.addView(logo, new LinearLayout.LayoutParams(ui.px(58), ui.px(58)));
+        LinearLayout names = new LinearLayout(this);
+        names.setOrientation(LinearLayout.VERTICAL);
+        names.setPadding(ui.px(16), 0, 0, 0);
+        TextView name = ui.label("Prelude", 28, ui.text, true);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setLetterSpacing(-.025f);
+        names.addView(name);
+        names.addView(ui.label("闻弦输入法", 15, ui.dim, false));
+        brand.addView(names);
+        body.addView(brand);
         LinearLayout c = card();
-        item(c, R.drawable.ic_spark, "智能预测", "整句预测和联想在手机上完成，越用越懂你的表达");
-        item(c, R.drawable.ic_book, "词库在线更新", "开启“官方新词”后，新词热词在 App 内下载更新，不用重装；只下载不上传，词包都经过签名校验");
-        item(c, R.drawable.ic_history, "习惯自适应", "识别你常打简拼还是全拼、爱不爱用表情和英文，自动调整候选顺序");
-        item(c, R.drawable.ic_keyboard, "多种输入方式", "全键和九键拼音、五笔、手写、英文，表情随候选出现");
-        item(c, R.drawable.ic_shield, "隐私优先", "密码框原样输入，隐私模式不记录，输入记录可以加锁");
-        item(c, R.drawable.ic_palette, "外观随心", "浅色、深色、多套预设，也可以用自己的图片做皮肤");
+        item(c, R.drawable.ic_keyboard, "多种输入方式", "全键、九键、五笔、手写和英文");
+        item(c, R.drawable.ic_spark, "离线预测", "整句候选和下一词联想都在本机完成");
+        item(c, R.drawable.ic_history, "个人预测", "选择哪些输入记录用于训练");
+        item(c, R.drawable.ic_shield, "隐私保护", "隐私模式暂停学习，输入记录可加锁");
+        item(c, R.drawable.ic_book, "词库与模型", "可分别开启更新，不上传输入记录");
+        item(c, R.drawable.ic_palette, "键盘外观", "选择配色、按键样式或自定义背景");
         body.addView(c);
     }
 
@@ -201,27 +227,23 @@ public class OnboardingActivity extends Activity {
 
     private void enable() {
         int s = status();
-        title("启用 Prelude", "Android 要求在系统设置里手动启用第三方输入法。系统会提示输入法可能收集输入内容；Prelude 的学习数据只保存在本机。");
+        title("启用 Prelude", s == 2 ? "已完成设置，可以开始输入。" :
+                "请先在 Android 设置中启用，再切换到 Prelude。系统会提示输入法可能收集内容，学习数据只保存在本机。");
         LinearLayout c = card();
-        LinearLayout a = item(c, s >= 1 ? R.drawable.ic_ok : R.drawable.ic_switch_ime, s >= 1 ? "已启用" : "第 1 步：在系统设置中启用", null);
-        if (s < 1) a.addView(ui.pillButton("去启用", 1, new View.OnClickListener() {
+        LinearLayout a = item(c, s >= 1 ? R.drawable.ic_ok : R.drawable.ic_switch_ime, s >= 1 ? "已启用" : "启用键盘", null);
+        if (s < 1) a.addView(ui.pillButton("去设置", 1, new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
         }));
-        LinearLayout b = item(c, s == 2 ? R.drawable.ic_ok : R.drawable.ic_keyboard, s == 2 ? "已设为当前输入法" : "第 2 步：切换为 Prelude", null);
+        LinearLayout b = item(c, s == 2 ? R.drawable.ic_ok : R.drawable.ic_keyboard, s == 2 ? "已设为当前输入法" : "选择输入法", null);
         if (s < 2) b.addView(ui.pillButton("切换", s >= 1 ? 1 : 0, new View.OnClickListener() {
             public void onClick(View v) { imm.showInputMethodPicker(); }
         }));
         body.addView(c);
-        if (s == 2) {
-            TextView ok = ui.label("设置完成，可以开始使用了。", 14, ui.dim, false);
-            ok.setPadding(ui.px(4), 0, 0, 0);
-            body.addView(ok);
-        }
     }
 
     // —— 3 外观 ——
     private void look() {
-        title("选择外观", "之后可以在“外观”页细调，或者用自己的图片。");
+        title("选择外观", "点选颜色预览键盘效果。");
         LinearLayout modes = new LinearLayout(this);
         int mode = PreludeUi.themeMode(this);
         for (int i = 0; i < PreludeUi.THEME_MODES.length; i++) {
@@ -230,23 +252,25 @@ public class OnboardingActivity extends Activity {
                 public void onClick(View v) {
                     if (m == PreludeUi.themeMode(OnboardingActivity.this)) return;
                     prefs.edit().putInt("theme_mode", m).apply();
-                    recreate();
+                    refreshLook();
                 }
             });
+            chip.setSelected(i == mode);
+            chip.setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8));
+            chip.setMinWidth(0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
-            lp.rightMargin = i < 2 ? ui.px(8) : 0;
+            lp.rightMargin = i + 1 < PreludeUi.THEME_MODES.length ? ui.px(8) : 0;
             modes.addView(chip, lp);
         }
         LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(-1, -2);
-        mp.bottomMargin = ui.px(18);
+        mp.bottomMargin = ui.px(12);
         body.addView(modes, mp);
 
-        int w = getResources().getDisplayMetrics().widthPixels - ui.px(48);
+        int w = getResources().getDisplayMetrics().widthPixels - body.getPaddingLeft() - body.getPaddingRight();
         body.addView(LookPicker.styleCards(this, ui, Skin.activeId(this), w, new LookPicker.OnPick() {
             public void pick(Skin.Profile p) {
-                int before = ui.palette;
                 Skin.activate(OnboardingActivity.this, p.id);
-                if (p.palette != before) recreate(); else go(2);
+                refreshLook();
             }
         }));
     }
@@ -254,26 +278,35 @@ public class OnboardingActivity extends Activity {
     // —— 4 输入记录锁 + 官方新词 ——
     private void words() {
         LinearLayout c = card();
-        final boolean on = OfficialWords.enabled(this);
-        LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? "官方新词已开启" : "开启官方新词",
-                "定期从 " + Endpoints.HOST + " 下载签名词包，只下载不上传，请求不含输入内容和设备标识；默认只用 Wi‑Fi");
-        if (!on) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
-            public void onClick(View v) {
-                final Context app = getApplicationContext();
-                PredictionUpdates.IO.execute(new Runnable() { public void run() {
-                    OfficialWords.enable(app);
-                    PredictionUpdates.schedule(app);
-                    OfficialWords.check(app, true);
-                } });
-                prefs.edit().putBoolean(OfficialWords.ON, true).apply();
-                go(3);
-            }
-        }));
+        fillWords(c);
         body.addView(c);
     }
 
+    private void fillWords(final LinearLayout c) {
+        c.removeAllViews();
+        final boolean on = OfficialWords.enabled(this);
+        LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? "官方新词已开启" : "官方新词", null);
+        if (!on && !Endpoints.HOST.isEmpty()) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
+            public void onClick(View v) {
+                if (Endpoints.HOST.isEmpty()) return;
+                final Context app = getApplicationContext();
+                OfficialWords.enable(app);
+                PredictionUpdates.IO.execute(new Runnable() { public void run() {
+                    PredictionUpdates.schedule(app);
+                    OfficialWords.check(app, false);
+                } });
+                fillWords(c);  // 只刷新词库卡片，保留已填的记录锁密码和滚动位置
+            }
+        }));
+        TextView note = ui.label(Endpoints.HOST.isEmpty() ? "离线预览版未配置更新服务" :
+                "从 " + Endpoints.HOST + " 下载签名词包（≤512 KB）。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", 13, ui.dim, false);
+        note.setPadding(0, 0, 0, ui.px(10));
+        note.setLineSpacing(0, 1.18f);
+        c.addView(note);
+    }
+
     private void lock() {
-        title("隐私与词库", "输入记录和训练数据只保存在本机。设置密码后，查看记录和审阅训练数据前需要验证；也可以用指纹或人脸（系统锁屏验证）。");
+        title("隐私与词库", "输入记录和个人训练数据保存在本机。设置记录锁后，查看和审阅前需要验证身份。");
         LinearLayout c = card();
         if (RecordLock.hasPassword(this)) {
             item(c, R.drawable.ic_ok, "已设置记录锁密码", "可以在“输入记录”页修改或关闭");
@@ -281,21 +314,21 @@ public class OnboardingActivity extends Activity {
             words();
             return;
         }
-        final EditText pw = ui.field("密码（至少 4 位）", "");
-        final EditText again = ui.field("再输入一次", "");
+        final EditText pw = ui.passwordField("密码（至少 4 位）");
+        final EditText again = ui.passwordField("再输入一次");
         for (EditText e : new EditText[]{pw, again}) {
-            e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-            e.setSingleLine(true);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = ui.px(8);
             c.addView(e, lp);
         }
         final TextView hint = ui.label("", 13, ui.danger, false);
+        hint.setVisibility(View.GONE);
         hint.setPadding(ui.px(4), ui.px(8), 0, ui.px(4));
         c.addView(hint);
-        TextView set = ui.pillButton("设置密码", 1, new View.OnClickListener() {
+        TextView set = ui.pillButton("设置记录锁", 2, new View.OnClickListener() {
             public void onClick(View v) {
                 String a = pw.getText().toString(), b = again.getText().toString();
+                hint.setVisibility(View.VISIBLE);
                 if (a.length() < 4) { hint.setText("密码至少 4 位"); return; }
                 if (!a.equals(b)) { hint.setText("两次输入不一致"); return; }
                 RecordLock.setPassword(OnboardingActivity.this, a);
@@ -303,12 +336,12 @@ public class OnboardingActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);
-        sp.topMargin = ui.px(4);
+        sp.topMargin = ui.px(12);
         sp.bottomMargin = ui.px(8);
         c.addView(set, sp);
         body.addView(c);
         words();
-        TextView skip = ui.label("都可以先跳过，以后在设置里再开。", 13, ui.dim, false);
+        TextView skip = ui.label("这两项都可以稍后在设置中开启。", 13, ui.dim, false);
         skip.setPadding(ui.px(4), 0, 0, 0);
         body.addView(skip);
     }

@@ -260,7 +260,7 @@ public final class KeyboardView extends View {
     private final Runnable repeat = new Runnable() {
         public void run() {
             if (pressed != null && pressed.code.equals("DEL")) {
-                listener.onKey("DEL");
+                listener.onKey("DEL_REPEAT");
                 handler.postDelayed(this, 60);
             }
         }
@@ -999,8 +999,12 @@ public final class KeyboardView extends View {
             float w = !anim ? wN : hasNew && hasOld ? wO + (wN - wO) * t : hasNew ? wN * t : wO * (1 - t);
             boolean same = !anim || (hasNew && hasOld && sN.equals(sO) && hN.equals(hO) && firstN == firstO);
             RectF target = new RectF(x, drawTop, x + w, barH);
-            if (hasNew) candRects.add(new RectF(x, top, x + w, barH));
-            if (w > 0.5f && target.right > 0 && target.left < getWidth()) {
+            // 分隔线旁不足以显示一个字的窄缝留空，避免半笔残字和对应的误触。
+            // 保留每个候选的序号和完整行宽，左右滑动后仍可看到并点选。
+            float visible = Math.min(x + w, candListRight) - Math.max(0, x);
+            boolean drawable = visible >= Math.min(w, 26 * dp) && w > .5f;
+            if (hasNew) candRects.add(drawable ? new RectF(x, top, x + w, barH) : new RectF());
+            if (drawable) {
                 boolean touching = hasNew && activePointer >= 0 && touchArea == 1 && !dragging && downX >= x && downX < x + w && downX < candListRight && downY >= top && downY <= barH;
                 float pillA = firstN && (firstO || same) ? 1 : firstN ? t : firstO ? 1 - t : 0;
                 if (pillA > 0.01f || touching) {

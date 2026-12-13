@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.shurufa.ime"
-    android:versionCode="42"
-    android:versionName="0.1.41">
+    android:versionCode="43"
+    android:versionName="0.1.42">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- 只连 Prelude 服务器（构建时由 endpoints.properties 指定）：用户确认后发送"使用反馈"；用户开启"官方新词"后下载签名词包；用户点"检查更新"时下载签名安装包（只下载不上传） -->
+    <!-- 只连构建时配置的 Prelude 服务器。按用户授权发送反馈、下载签名词包或模型，点检查更新后可下载安装包。 -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- 官方新词默认只在不计费网络下自动检查 -->
+    <!-- 词包和模型分别授权，默认只在不计费网络下自动检查 -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 关于 > 检查更新：下载经签名校验的新版本后交给系统安装器（每次都要用户确认） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

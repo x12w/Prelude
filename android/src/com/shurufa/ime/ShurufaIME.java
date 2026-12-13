@@ -48,6 +48,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private long lastCommitAt = 0, lastOwnEdit = 0;
     static final long UNDO_LEARN_MS = 5000;
     private boolean wantPredRefresh = false;
+    private boolean emptyTools, hasSelection, repeatReachedEnd;
     private final Runnable predFromEditor = new Runnable() { public void run() { predictFromEditor(); } };
     private boolean dirty = false;
     private volatile int querySeq = 0;
@@ -94,6 +95,51 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     static Engine engine() { return shared; }
 
+    // 仅主线程拥有正在输入的拼音、已选分段和上屏队列。普通更新等这一段结束后一次切换。
+    private static ShurufaIME live;
+    private WordPack nextPack;
+    private Neural nextNeural;
+    private int nextBaseline = -1; // -1 表示只换词表，不替换排队中的模型
+
+    static void installUpdate(final WordPack pack, final Neural model, final int baseline, final boolean urgent) {
+        new Handler(Looper.getMainLooper()).post(new Runnable() { public void run() {
+            ShurufaIME ime = live;
+            if (ime == null) {
+                worker.execute(new Runnable() { public void run() {
+                    if (shared != null) shared.install(pack, model, baseline);
+                    else if (model != null) model.close();
+                } });
+                return;
+            }
+            ime.nextPack = pack;
+            if (baseline >= 0) {
+                Neural replaced = ime.nextNeural;
+                if (replaced != null && replaced != model) worker.execute(new Runnable() { public void run() { replaced.close(); } });
+                ime.nextNeural = model;
+                ime.nextBaseline = baseline;
+            }
+            ime.applyUpdateIfReady(urgent);
+        } });
+    }
+
+    private void applyUpdateIfReady(boolean urgent) {
+        if (nextPack == null || (!urgent && fieldActive && (!input.isEmpty() || !pendingLocal.isEmpty()
+                || !outQ.isEmpty() || flushing || afterQuery != null))) return;
+        WordPack pack = nextPack;
+        Neural model = nextNeural;
+        int baseline = nextBaseline;
+        nextPack = null; nextNeural = null; nextBaseline = -1;
+        worker.execute(new Runnable() { public void run() { shared.install(pack, model, baseline); } });
+        if (!fieldActive || secureField || !chinese || candKind != KIND_ENGINE || view == null) return;
+        boolean refreshPredictions = !cands.isEmpty() || view.showingCandidatesNow();
+        ++querySeq;
+        cands = new ArrayList<>();
+        candsFor = "";
+        if (!input.isEmpty()) update(getCurrentInputConnection());
+        else if (refreshPredictions && outQ.isEmpty()) showPredictions();
+        else refresh("");
+    }
+
     // Settings, scheduled maintenance and the IME must not overwrite each other's snapshots.
     private static UserModel store;
     static synchronized UserModel userStore(android.content.Context context) {
@@ -113,8 +159,32 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // —— 输入习惯引擎（只存计数，见 InputHabits）——
     private static volatile InputHabits habits = new InputHabits();
     static File habitsFile(android.content.Context c) { return new File(c.getFilesDir(), "habits.txt"); }
-    private boolean habitAdapt() { return getSharedPreferences("settings", MODE_PRIVATE).getBoolean("habit_adapt", true); }
+    private int habitEpoch;
+    private boolean habitAdapt() { return learnOk && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("habit_adapt", true); }
     private boolean habitRecord() { return habitAdapt() && allowLearning() && !secureField; }
+
+    /** 入队时只记本次选择和权限，编辑器接受上屏后才累计。关闭、清空、切换输入框都会让旧回执失效。 */
+    private final class HabitReceipt {
+        final int field = session, learning = learningEpoch, epoch = habitEpoch;
+        final boolean allowed = habitRecord(), t9 = isT9(), emoji = emojiAt >= 0, english = zhEnAt >= 0;
+
+        boolean valid() {
+            return allowed && fieldActive && field == session && learning == learningEpoch
+                    && epoch == habitEpoch && habitRecord();
+        }
+
+        void spelling(Engine e, String in, int rank, boolean corrected) {
+            if (!valid()) return;
+            String raw = in.replace("'", "");
+            int kind = t9 ? InputHabits.KIND_FULL : Engine.isPureInitials(raw) ? InputHabits.KIND_PURE
+                    : e.isFullPinyin(raw) ? InputHabits.KIND_FULL : InputHabits.KIND_MIXED;
+            String seg = t9 ? in : e.segmentRaw(raw);
+            int syl = 1;
+            for (int k = 0; k < seg.length(); k++) if (seg.charAt(k) == '\'') syl++;
+            habits.commit(kind, rank, corrected, syl, t9, emoji, english);
+            habitChanged();
+        }
+    }
 
     private void habitChanged() {
         final InputHabits h = habits;
@@ -130,14 +200,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     static String neuralStatus() {
         Engine e = shared;
         if (e == null) return null;
-        if (e.neural == null) return loadError != null ? loadError : "神经模型未加载";
-        String err = e.neural.lastError;
+        Neural n = e.neural;
+        if (n == null) return loadError != null ? loadError : "神经模型未加载";
+        String err = n.lastError;
         return err == null ? null : "推理出错，已退回基础候选：" + err;
     }
 
     @Override
     public void onCreate() {
         super.onCreate();
+        live = this;
         PredictionUpdates.onUse(this);
         getSharedPreferences("settings", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(preferenceListener);
         loadClips();
@@ -168,24 +240,23 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             try (InputStream rare = getAssets().open("rare.tsv")) { e.loadRare(rare); }
             catch (java.io.IOException ignored) { }   // 生僻词补充表缺失时只是找不到生僻词
             e.restorePhrases();
-            try {
-                byte[][] dl = ModelUpdates.open(this);   // 下载的新模型（校验过）；不可用时用内置
-                Neural n = null;
-                if (dl != null) {
-                    try { n = new Neural(dl[0], new String(dl[1], "UTF-8")); }
-                    catch (Throwable bad) { WordPack.modelBaseline = ModelUpdates.BUILTIN_BASELINE; }
+            PredictionUpdates.attach(this, null);
+            // 冷加载和本地模型发布共用短临界区，避免加载中漏掉一次切换。联网不持此锁。
+            synchronized (ModelUpdates.class) {
+                try {
+                    Neural n = ModelUpdates.open(this);
+                    if (n == null) {
+                        byte[] model = readAll(getAssets().open("model.onnx"));
+                        String vocab = new String(readAll(getAssets().open("vocab.txt")), "UTF-8");
+                        n = new Neural(model, vocab);
+                    }
+                    e.neural = n;
+                } catch (Throwable nnErr) {
+                    loadError = "神经模型未加载：" + nnErr.getMessage();
                 }
-                if (n == null) {
-                    byte[] model = readAll(getAssets().open("model.onnx"));
-                    String vocab = new String(readAll(getAssets().open("vocab.txt")), "UTF-8");
-                    n = new Neural(model, vocab);
-                }
-                e.neural = n;
-            } catch (Throwable nnErr) {
-                loadError = "神经模型未加载：" + nnErr.getMessage();
+                applyPrefs(e);
+                shared = e;
             }
-            applyPrefs(e);
-            shared = e;
             PredictionUpdates.attach(this, e);
             e.syncReviewed();
             try {
@@ -240,7 +311,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         optChinesePrediction = e.offerNext;
         e.alpha = p.getBoolean("neural", true) ? 0.3 : 0.0;
         e.correction = p.getBoolean("correction", true);
-        InputHabits h = p.getBoolean("habit_adapt", true) ? habits : new InputHabits();
+        InputHabits h = !e.privacy && p.getBoolean("habit_adapt", true) ? habits : new InputHabits();
         double ad = h.abbrevDelta(), fd = h.fuzzyDelta();
         e.abbrevPenalty = 2 + ad;
         e.abbrevPenaltyPure = 1.5 + ad * 0.5;
@@ -314,6 +385,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         fieldActive = true;
         learningEpoch++;
         lastOwnEdit = -1000; wantPredRefresh = false;
+        emptyTools = false;
+        repeatReachedEnd = false;
+        hasSelection = info.initialSelStart != info.initialSelEnd;
         privateComposition = false;
         int cls = info.inputType & InputType.TYPE_MASK_CLASS;
         int var = info.inputType & InputType.TYPE_MASK_VARIATION;
@@ -389,6 +463,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         afterQuery = null;
         ++querySeq;
         cands = new ArrayList<>();
+        applyUpdateIfReady(false);
         saveIfDirty();
     }
 
@@ -411,6 +486,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onKey(String code) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        final boolean repeatDelete = "DEL_REPEAT".equals(code);
+        if (!repeatDelete) repeatReachedEnd = false;
+        else if (repeatReachedEnd) return;
+        if (repeatDelete) code = "DEL";
+        if (!"DEL".equals(code)) emptyTools = false;
         Engine e = shared;
         if (code.startsWith("EMO:")) { emojiKey(ic, code.substring(4)); return; }
         if (secureField) { secureKey(ic, code); return; }
@@ -457,6 +537,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 return;
             case "DEL":
                 if (isHand() && view.undoStroke()) return;
+                // 先检查按下前的状态。删掉最后一字的那次按键以及同一手势的连发都不收起候选。
+                if (input.isEmpty() && pendingLocal.isEmpty() && enWord.isEmpty()
+                        && outQ.isEmpty() && !flushing && editorEmpty(ic)) {
+                    if (!repeatDelete) {
+                        emptyTools = true;
+                        onTool("tools");
+                    }
+                    repeatReachedEnd = true;
+                    return;
+                }
                 if (isT9() && input.endsWith("'") && input.length() >= 2 && Character.isLetter(input.charAt(input.length() - 2))) {
                     // 删除已选定的拼音：还原成数字
                     int st = input.length() - 1;
@@ -480,9 +570,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     emitAction(new Runnable() { public void run() {
                         InputConnection c2 = getCurrentInputConnection();
                         if (c2 != null) maybeUndoLearn(c2);
+                        wantPredRefresh = true;
                         sendDel();
+                        refreshContext.run(); // 有些编辑器不会回调 onUpdateSelection
                     } });
-                    wantPredRefresh = true;   // 删完按新的光标前文字刷新联想
                 }
                 return;
             case "SPACE":
@@ -713,7 +804,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final EnglishEngine g = en;
         final int epoch = learningEpoch;
         final boolean learn = g != null && allowLearning() && !g.privacy;
-        if (habitRecord()) { habits.pickedEnglish(); habitChanged(); }
+        final HabitReceipt habit = new HabitReceipt();
         cur = -1; input = ""; pendingLocal = ""; candsFor = "";
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
@@ -721,6 +812,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         emitAccepted(w, new Runnable() {
             public void run() {
                 refreshContext.run();
+                if (habit.valid()) { habits.pickedEnglish(); habitChanged(); }
                 if (!learn || epoch != learningEpoch || !allowLearning() || g.privacy) return;
                 synchronized (g) { g.learn(null, w); }
                 dirty = true;
@@ -828,9 +920,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             simple = new ArrayList<>();
             candKind = KIND_ENGINE;
         }
-        emitAccepted(emo, refreshContext);
-        noteEmoji(emo);
-        if (habitRecord()) { habits.pickedEmoji(); habitChanged(); }
+        final HabitReceipt habit = new HabitReceipt();
+        final boolean learn = allowLearning();
+        emitAccepted(emo, new Runnable() { public void run() {
+            if (learn && habit.learning == learningEpoch && allowLearning()) noteEmoji(emo);
+            if (habit.valid()) { habits.pickedEmoji(); habitChanged(); }
+            refreshContext.run();
+        } });
         lastCommit = null;
         ++querySeq;
         cands = new ArrayList<>();
@@ -1077,7 +1173,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (t != null && !input.isEmpty()) for (WubiTable.Item it : t.lookup(input, 40)) { simple.add(it.text); simpleHints.add(it.rest); }
         if (!optWubiHint) simpleHints = new ArrayList<>();
         candKind = KIND_WUBI;
-        if (input.isEmpty()) ic.finishComposingText();
+        if (input.isEmpty()) {
+            ic.finishComposingText();
+            resetComposing();
+            update(ic);
+            return;
+        }
         refresh("");
     }
 
@@ -1097,6 +1198,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         simpleHints = new ArrayList<>();
         if (isHand() && view != null) view.clearInk();
         candKind = KIND_ENGINE;
+        applyUpdateIfReady(false);
         if (predict && e != null) showPredictions();
         else { cands = new ArrayList<>(); refresh(""); }
     }
@@ -1305,6 +1407,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         ++querySeq;
         final Engine e = shared;
         if (e != null) worker.execute(new Runnable() { public void run() { e.cancelPending(); } });
+        applyUpdateIfReady(false);
     }
 
     /** 读取光标前文本，在引擎线程上设为上文（extra：刚上屏、可能还没反映到编辑框里的文字） */
@@ -1450,23 +1553,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
         final int epoch = learningEpoch;
         final boolean learn = allowLearning();
-        if (remaining.isEmpty() && !c.prediction && habitRecord()) {
-            boolean t9now = isT9();
-            String raw = forInput.replace("'", "");
-            int kind = t9now ? InputHabits.KIND_FULL : Engine.isPureInitials(raw) ? InputHabits.KIND_PURE
-                    : e.isFullPinyin(raw) ? InputHabits.KIND_FULL : InputHabits.KIND_MIXED;
-            String seg = t9now ? forInput : e.segmentRaw(raw);
-            int syl = 1;
-            for (int k = 0; k < seg.length(); k++) if (seg.charAt(k) == '\'') syl++;
-            habits.commit(kind, cands.indexOf(c), c.corrected, syl, t9now, emojiAt >= 0, zhEnAt >= 0);
-            habitChanged();
-        }
         if (remaining.isEmpty()) {
+            final HabitReceipt habit = new HabitReceipt();
+            final int rank = cands.indexOf(c);
             final String selected = pendingLocal + c.text;
             cur = -1;
             input = ""; pendingLocal = ""; candsFor = "";
             privateComposition = false;
             emitAccepted(selected, new Runnable() { public void run() {
+                if (!c.prediction) habit.spelling(e, forInput, rank, c.corrected);
                 if (learn && epoch == learningEpoch) { noteCommit(selected); dirty = true; }
                 onEngine(new Runnable() { public void run() { e.select(in, c, learn && epoch == learningEpoch); } });
             } });
@@ -1513,7 +1608,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd, int candStart, int candEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd);
         if (!fieldActive || secureField) return;
-        if (newSelStart != newSelEnd) {
+        hasSelection = newSelStart != newSelEnd;
+        if (newSelStart > 0 || newSelEnd > 0) emptyTools = false;
+        if (hasSelection) {
             main.removeCallbacks(predFromEditor);
             if (input.isEmpty() && candKind == KIND_ENGINE) {
                 ++querySeq; cands = new ArrayList<>(); refresh("");
@@ -1529,7 +1626,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private void predictFromEditor() {
         InputConnection ic = getCurrentInputConnection();
-        if (!fieldActive || ic == null || privacyActive() || !input.isEmpty() || !enWord.isEmpty() || !outQ.isEmpty() || view == null) return;
+        if (!fieldActive || emptyTools || hasSelection || ic == null || privacyActive() || !input.isEmpty() || !enWord.isEmpty() || !outQ.isEmpty() || view == null) return;
         if (candKind == KIND_HAND_DONE || (candKind == KIND_HAND && !simple.isEmpty())) return;
         CharSequence b = ic.getTextBeforeCursor(48, 0);
         String t = b == null ? "" : b.toString();
@@ -1608,7 +1705,21 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 if (o.action != null) o.action.run();
             }
             if (ic != null && outQ.isEmpty() && !enWord.isEmpty()) ic.setComposingText(enWord, 1);
-        } finally { flushing = false; }
+        } finally {
+            flushing = false;
+            applyUpdateIfReady(false);
+        }
+    }
+
+    private boolean editorEmpty(InputConnection ic) {
+        if (privacyActive() || hasSelection || !fieldActive) return false;
+        // 光标在开头、选中整段和编辑器不提供上下文时，保留原生删除行为。
+        CharSequence before = ic.getTextBeforeCursor(1, 0);
+        if (before == null || before.length() != 0) return false;
+        CharSequence after = ic.getTextAfterCursor(1, 0);
+        if (after == null || after.length() != 0) return false;
+        CharSequence selection = ic.getSelectedText(0);
+        return selection == null || selection.length() == 0;
     }
 
     private void sendDel() {
@@ -1646,6 +1757,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
         }
         final String in = input, pre = pendingLocal;
+        final HabitReceipt habit = new HabitReceipt();
         final int epoch = learningEpoch;
         final boolean learn = allowLearning(), t9 = isT9();
         privateComposition = false;
@@ -1665,11 +1777,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 StringBuilder out = new StringBuilder(pre);
                 String rem = in;
                 Engine.SelectResult selected = null;
+                boolean corrected = false;
                 if (e != null) e.t9 = t9;
                 for (int guard = 0; e != null && !rem.isEmpty() && guard < 32; guard++) {
                     List<Engine.Candidate> r = e.query(rem, true);
                     if (r.isEmpty() || r.get(0).consumed == 0) { e.cancelPending(); break; }
                     Engine.Candidate c = r.get(0);
+                    corrected |= c.corrected;
                     Engine.SelectResult sr = e.selectDeferred(rem, c, learn && epoch == learningEpoch);
                     if (sr.commit != null) selected = sr;
                     out.append(c.text);
@@ -1680,6 +1794,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     if (e != null) e.cancelPending();
                 }
                 final Engine.SelectResult receipt = selected;
+                final boolean correctedInput = corrected;
                 final String text = out.toString();
                 main.post(new Runnable() {
                     public void run() {
@@ -1688,6 +1803,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                         o.ready = true;
                         o.accepted = new Runnable() { public void run() {
                             if (receipt == null || !learn || epoch != learningEpoch || !learnOk) return;
+                            habit.spelling(e, in, 0, correctedInput);
                             dirty = true;
                             noteCommit(text);
                             onEngine(new Runnable() { public void run() { if (epoch == learningEpoch) e.acknowledge(receipt); } });
@@ -1710,7 +1826,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final int seq = ++querySeq;
         cands = new ArrayList<>();
         candsFor = "";
-        boolean willQuery = e != null && fieldActive && chinese && !privacyActive();
+        boolean willQuery = e != null && fieldActive && !emptyTools && chinese && !privacyActive();
         if (willQuery && view != null && view.showingCandidatesNow()) {
             // 重新联想期间先保留旧候选的显示（不可点），结果到了再换；避免中间闪一下工具栏
             emojiAt = -1; emojiCands = new ArrayList<>(); zhEnAt = -1; zhEnCands = new ArrayList<>();
@@ -1926,13 +2042,19 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 if (tic != null && candKind == KIND_HAND && !simple.isEmpty()) commitSimple(tic, 0, false);
                 if (!input.isEmpty() || (!chinese && !enWord.isEmpty())) break;
                 ++querySeq;
+                wantPredRefresh = false;
+                candsFor = "";
+                afterQuery = null;
                 main.removeCallbacks(predFromEditor);
                 main.removeCallbacks(hwTimeout);
                 cands = new ArrayList<>();
                 simple = new ArrayList<>();
                 simpleHints = new ArrayList<>();
                 candKind = KIND_ENGINE;
-                if (view != null) view.clearInk();
+                if (view != null) {
+                    view.clearInk();
+                    if (view.isMore()) view.hidePanel();
+                }
                 refresh("");
                 if (view != null) view.showToolsNow();   // 用户主动要工具栏：不延后
                 break;
@@ -2055,8 +2177,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if ("privacy".equals(key)) privacyChanged();
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
             if ("key_upper".equals(key) && view != null) view.reloadKeys();
-            if ("habit_adapt".equals(key) && shared != null) applyPrefs(shared);
+            if ("habit_adapt".equals(key)) {
+                habitEpoch++;
+                if (shared != null) applyPrefs(shared);
+            }
             if ("habit_clear_epoch".equals(key)) {
+                habitEpoch++;
                 habits = new InputHabits();
                 final File f = habitsFile(ShurufaIME.this);
                 worker.execute(new Runnable() { public void run() { f.delete(); } });
@@ -2224,6 +2350,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public void onDestroy() {
         fieldActive = false; ++session; ++querySeq;
+        if (live == this) live = null;
+        applyUpdateIfReady(false);
         main.removeCallbacks(predFromEditor); main.removeCallbacks(hwTimeout);
         getSharedPreferences("settings", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(preferenceListener);
         if (clipboard != null) clipboard.removePrimaryClipChangedListener(clipListener);

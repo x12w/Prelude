@@ -1,22 +1,44 @@
 package com.shurufa.ime;
-import java.nio.file.*;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+
 public class OfficialProbe {
-  static int n=0, bad=0;
-  static void ok(boolean c,String m){n++; if(!c){bad++;System.out.println("FAIL "+m);}}
-  public static void main(String[] a) throws Exception {
-    String[][] keys={{"a3da1d16c37c0126", a[0]}};
-    OfficialWords.Manifest m=OfficialWords.Manifest.verify(Files.readAllBytes(Paths.get("good.json")),keys);
-    ok(m.channel.equals("beta")&&m.serial==1&&m.version==1&&m.count==94&&m.sha256.length()==64,"good fields");
-    ok(m.notes.startsWith("首个"),"notes utf8");
-    for(String f:new String[]{"tamper.json","unknown.json","dup.json"}){
-      try{OfficialWords.Manifest.verify(Files.readAllBytes(Paths.get(f)),keys);ok(false,f+" accepted");}catch(java.io.IOException e){ok(true,f);System.out.println(f+" -> "+e.getMessage());}
+    static int assertions;
+
+    static void ok(boolean condition, String message) {
+        ++assertions;
+        if (!condition) throw new AssertionError(message);
     }
-    try{OfficialWords.Manifest.verify(Files.readAllBytes(Paths.get("good.json")),OfficialWords.KEYS);ok(false,"test key accepted by release keys");}catch(java.io.IOException e){ok(true,"release");}
-    byte[] pack=Files.readAllBytes(Paths.get("../Prelude-official-1.tsv"));
-    WordPack w=WordPack.parse(pack);
-    ok(w.terms.size()==94 && WordPack.sha256(pack).equals(m.sha256),"pack parse+sha");
-    WordPack local=WordPack.parse(pack);
-    ok(WordPack.merge(WordPack.EMPTY,w)==w && WordPack.merge(local,w).terms.size()==94,"merge");
-    System.out.println((bad==0?"PASS ":"FAIL ")+n+" assertions");
-  }
+
+    static OfficialWords.Manifest parse(String name, String[][] keys) throws IOException {
+        byte[] raw = Files.readAllBytes(Paths.get(name));
+        return OfficialWords.parse(OfficialWords.Manifest.payload(raw, keys), "beta", false);
+    }
+
+    static void reject(String name, String[][] keys) throws IOException {
+        try { parse(name, keys); }
+        catch (IOException rejected) {
+            ok(true, name);
+            return;
+        }
+        throw new AssertionError(name + " accepted");
+    }
+
+    public static void main(String[] args) throws Exception {
+        String[][] keys = {{args[1], args[0]}};
+        byte[] bytes = Files.readAllBytes(Paths.get(args[2]));
+        WordPack pack = WordPack.parse(bytes);
+        OfficialWords.Manifest m = parse("good.json", keys);
+        ok(m.channel.equals("beta") && m.serial == 1 && m.version == pack.version
+                && m.count == pack.terms.size() && m.size == bytes.length, "good fields");
+        ok(m.notes.startsWith("首个"), "notes utf8");
+        for (String name : new String[]{"tamper.json", "unknown.json", "dup.json"}) reject(name, keys);
+        reject("good.json", OfficialWords.KEYS);
+        ok(WordPack.sha256(bytes).equals(m.sha256), "whole pack digest");
+        WordPack local = WordPack.parse(bytes);
+        ok(WordPack.merge(WordPack.EMPTY, pack) == pack && WordPack.merge(local, pack).terms.size() == m.count, "merge");
+        System.out.println("PASS " + assertions + " assertions");
+    }
 }

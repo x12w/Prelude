@@ -50,11 +50,30 @@ public class V2Probe {
         // 模型清单
         String[][] keys = {{a[1], pub}};
         long now = System.currentTimeMillis();
+        Map<String,Object> app = OfficialWords.Manifest.payload(Files.readAllBytes(Paths.get("app-good.json")), keys);
+        String pkg = "com.shurufa.ime";
+        AppUpdate.Info release = AppUpdate.parse(app, "beta", pkg, 26, now);
+        ok(release.versionCode == 43 && release.serial == 3, "应用更新清单");
+        ok(fails(() -> AppUpdate.parse(app, "stable", pkg, 26, now)), "应用频道不匹配");
+        ok(fails(() -> AppUpdate.parse(app, "beta", pkg, 25, now)), "应用系统版本过低");
+        ok(fails(() -> AppUpdate.parse(app, "beta", pkg + ".prediction", 26, now)), "应用包名不兼容");
+        ok(fails(() -> AppUpdate.parse(app, "beta", pkg, 26, release.expires * 1000)), "应用清单恰好过期");
+        for (String field : new String[]{"serial", "versionCode", "minSdk"}) {
+            Map<String,Object> invalid = new HashMap<>(app);
+            invalid.put(field, 26.0);
+            ok(fails(() -> AppUpdate.parse(invalid, "beta", pkg, 26, now)), "拒绝小数 " + field);
+            invalid.put(field, (1L << 32) + 1);
+            ok(fails(() -> AppUpdate.parse(invalid, "beta", pkg, 26, now)), "拒绝溢出 " + field);
+        }
         ModelUpdates.Model m = ModelUpdates.parse(OfficialWords.Manifest.payload(Files.readAllBytes(Paths.get("model-good.json")), keys), "beta", now);
         ok(m.version == 2 && m.baseline == 3 && m.sha.length() == 64 && m.vocabSha.length() == 64 && m.maxApp == 0, "模型清单解析");
-        for (String bad : new String[]{"model-arch.json", "model-files.json", "model-expired.json", "model-chan.json"}) {
+        for (String bad : new String[]{"model-arch.json", "model-files.json", "model-expired.json", "model-chan.json",
+                "model-float-version.json", "model-large-version.json"}) {
             final byte[] b = Files.readAllBytes(Paths.get(bad));
             ok(fails(() -> ModelUpdates.parse(OfficialWords.Manifest.payload(b, keys), "beta", now)), "拒绝 " + bad);
+        }
+        for (String value : new String[]{"1.", ".5", "2e", "01", "-.1", "1e400", "null,\"x\":1"}) {
+            ok(fails(() -> OfficialWords.Json.parse("{\"x\":" + value + "}")), "拒绝非法值或重复键 " + value);
         }
         ok(fails(() -> OfficialWords.Manifest.payload(Files.readAllBytes(Paths.get("model-good.json")), OfficialWords.KEYS)), "正式公钥不接受测试签名");
         System.out.println((bad == 0 ? "PASS " : "FAIL ") + n + " assertions" + (bad == 0 ? "" : "，失败 " + bad));

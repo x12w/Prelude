@@ -1,6 +1,6 @@
-# 跨平台智能输入法 · 第一阶段架构设计
+# Prelude / 闻弦 · 跨平台输入法架构草案
 
-> 2026-12-13 实现进度见 [0.1.21 预测说明](prediction-updates.md) 和 [验证报告](prediction-evaluation.md)。目前 Android 使用 Java 和 ONNX Runtime，Rust 为独立原型。两端共享静态预测表。Android 通过授权快照在本机更新词频和搭配，通过用户选择的文件更新扩展词库。后文的联网方案、统一 Rust 核心和自动微调仍是规划。
+> 截至 0.1.42，Android 使用 Java 和 ONNX Runtime，Rust 仍为独立原型。两端共享静态预测表。Android 已支持本机个人训练、文件跟踪、官方新词和通用重排模型的独立更新。后文保留初期设计假设，实际行为参见[当前使用说明](prediction-updates.md)、[词库格式](word-pack-format.md)和 [Android 版本记录](../android/README.md)。
 
 > 状态：草案 v0.1（2026-12-12）。标注【假设】的条目需要你确认；标注【待验证】的条目尚未实测。
 

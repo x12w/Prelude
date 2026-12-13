@@ -59,6 +59,7 @@ final class WordPack {
 
     final int version;
     final String digest;
+    final boolean v2;
     final List<Term> terms;
     private final Map<String, Term> words = new HashMap<>();
     private final Map<String, List<Term>> leading = new HashMap<>();
@@ -67,8 +68,13 @@ final class WordPack {
     private final Map<String, List<Term>> continuations = new HashMap<>();
 
     WordPack(int version, String digest, List<Term> terms) {
+        this(version, digest, terms, false);
+    }
+
+    private WordPack(int version, String digest, List<Term> terms, boolean v2) {
         this.version = version;
         this.digest = digest;
+        this.v2 = v2;
         this.terms = Collections.unmodifiableList(new ArrayList<>(terms));
         List<Term> ordered = new ArrayList<>(terms);
         Collections.sort(ordered, new java.util.Comparator<Term>() {
@@ -319,7 +325,7 @@ final class WordPack {
             t.since = e.getValue()[1];
             terms.add(t);
         }
-        return new WordPack(version, digest, terms);
+        return new WordPack(version, digest, terms, true);
     }
 
     static boolean validReading(String text, String reading) {
