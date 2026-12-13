@@ -12,7 +12,7 @@
 数据来源（仅用于原型，不随仓库分发）：
   - jieba dict.txt（MIT）：词表与词频
   - pypinyin（MIT）：词语注音（带词组多音字消歧）
-  - SophonPlus/ChineseNlpCorpus 的评论数据：口语化语料，用于 bigram 与 LM
+  - （已弃用）SophonPlus 评论数据无许可，现由 training/build_open_corpus.py 用 CC0 语料生成 bigram 与 LM 语料
 """
 import argparse
 import csv

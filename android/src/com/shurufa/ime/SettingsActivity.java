@@ -1362,24 +1362,71 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
 
+    static final String REPO_URL = "https://github.com/x12w/Prelude";
+
     private void buildAbout(LinearLayout page) {
         page.addView(header("关于"));
-        LinearLayout c = card();
         long checked = getSharedPreferences("app_update", MODE_PRIVATE).getLong("checked", 0);
-        row(c, R.drawable.ic_about, "Prelude", "版本 " + versionText() + (checked > 0 ? "\n上次检查更新 " + PredictionSettings.date(checked) : ""), null);
-        info("从 Prelude 服务器检查新版本。安装包经过签名、摘要和证书三重校验，下载后由系统安装器请你确认安装。").row(c, R.drawable.ic_spark, "检查更新", null, new View.OnClickListener() {
+
+        // 应用信息：图标 + 名称 + 版本（不可点）
+        LinearLayout id = card();
+        LinearLayout hero = new LinearLayout(this);
+        hero.setOrientation(LinearLayout.HORIZONTAL);
+        hero.setGravity(Gravity.CENTER_VERTICAL);
+        hero.setPadding(ui.px(18), ui.px(18), ui.px(18), ui.px(18));
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(getApplicationInfo().icon);
+        hero.addView(icon, new LinearLayout.LayoutParams(ui.px(52), ui.px(52)));
+        LinearLayout names = column();
+        names.setPadding(ui.px(16), 0, 0, 0);
+        names.addView(ui.label("Prelude", 20, ui.text, true));
+        TextView ver = ui.label("版本 " + versionText(), 13, ui.dim, false);
+        ver.setPadding(0, ui.px(3), 0, 0);
+        names.addView(ver);
+        if (checked > 0) names.addView(ui.label("上次检查更新 " + PredictionSettings.date(checked), 12, ui.dim, false));
+        hero.addView(names, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        id.addView(hero);
+        page.addView(id);
+
+        page.addView(header("更新"));
+        LinearLayout up = card();
+        info("从 Prelude 服务器检查新版本。安装包经过签名、摘要和证书三重校验，下载后由系统安装器请你确认安装。").row(up, R.drawable.ic_spark, "检查更新", null, new View.OnClickListener() {
             public void onClick(View v) { checkAppUpdate(); }
         }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        info("提前收到测试版本，可能不稳定。").switchRow(c, R.drawable.ic_tune, "接收测试版", null, AppUpdate.BETA, false);
-        row(c, R.drawable.ic_book, "开源组件与数据", null, new View.OnClickListener() {
+        info("提前收到测试版本，可能不稳定。").switchRow(up, R.drawable.ic_tune, "接收测试版", null, AppUpdate.BETA, false);
+        page.addView(up);
+
+        page.addView(header("帮助与反馈"));
+        LinearLayout help = card();
+        row(help, R.drawable.ic_book, "功能介绍与初始设置", null, new View.OnClickListener() {
+            public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, OnboardingActivity.class)); }
+        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        int waiting = Feedback.pending(this);
+        row(help, R.drawable.ic_edit, "使用反馈", waiting > 0 ? waiting + " 条反馈待发送" : null, new View.OnClickListener() {
+            public void onClick(View v) { feedbackDialog("", "", true); }
+        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        page.addView(help);
+
+        page.addView(header("开源"));
+        LinearLayout os = card();
+        row(os, R.drawable.ic_link, "项目仓库", "github.com/x12w/Prelude", new View.OnClickListener() {
+            public void onClick(View v) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(REPO_URL)));
+                } catch (Exception ex) {
+                    toast("没有可打开链接的应用");
+                }
+            }
+        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        row(os, R.drawable.ic_about, "开源组件与数据", "Apache-2.0", new View.OnClickListener() {
             public void onClick(View v) {
                 ui.textDialog("开源组件与数据",
-                        "Prelude 引擎与安卓应用：Apache-2.0\n\n"
+                        "Prelude 引擎与安卓应用：Apache-2.0\n" + REPO_URL + "\n\n"
                         + "ONNX Runtime 1.22：MIT\n"
                         + "万象词库 amzxyz/rime-wanxiang-data：CC BY 4.0\n"
                         + "THUOCL 清华大学开放中文词库：MIT\n"
                         + "jieba 词典、pypinyin 注音：MIT\n"
-                        + "中文评论语料（训练用）：SophonPlus/ChineseNlpCorpus，授权待核实\n"
+                        + "二元组与重排模型训练语料：Common Voice 中文句子、cc0-sentences：CC0\n"
                         + "五笔 86 码表 rime-wubi：LGPL-3.0\n"
                         + "Zinnia 手写识别算法：BSD\n"
                         + "Tegaki 手写模型 handwriting-zh_CN：LGPL-2.1+\n"
@@ -1390,14 +1437,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         + "所有输入数据只保存在本机，不上传。").show();
             }
         }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        row(c, R.drawable.ic_spark, "功能介绍与初始设置", "重新查看首次启动引导", new View.OnClickListener() {
-            public void onClick(View v) { startActivity(new Intent(SettingsActivity.this, OnboardingActivity.class)); }
-        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        int waiting = Feedback.pending(this);
-        row(c, R.drawable.ic_edit, "使用反馈", waiting > 0 ? waiting + " 条反馈待发送" : "问题、建议都可以告诉我们", new View.OnClickListener() {
-            public void onClick(View v) { feedbackDialog("", "", true); }
-        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        page.addView(c);
+        page.addView(os);
     }
 
     // —— 应用更新 ——

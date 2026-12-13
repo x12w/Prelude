@@ -13,13 +13,11 @@ Prelude 的 Android 键盘使用 Java 引擎，Rust 提供跨平台原型、命�
 ## 快速开始
 
 ```bash
-# 1. 准备数据（jieba 词典 + 评论语料，仅用于原型，不随仓库分发）
-pip install pypinyin torch onnx
-pip download jieba --no-deps --no-binary :all: -d /tmp/jieba && tar xzf /tmp/jieba/jieba-*.tar.gz -C /tmp/jieba
-curl -LO https://raw.githubusercontent.com/SophonPlus/ChineseNlpCorpus/master/datasets/waimai_10k/waimai_10k.csv
-curl -LO https://raw.githubusercontent.com/SophonPlus/ChineseNlpCorpus/master/datasets/ChnSentiCorp_htl_all/ChnSentiCorp_htl_all.csv
-python3 training/build_data.py --jieba-dict /tmp/jieba/jieba-0.42.1/jieba/dict.txt \
-    --corpus waimai_10k.csv ChnSentiCorp_htl_all.csv --out data
+# 1. 准备数据：词典见 training/build_lexicon.py；二元组与 LM 语料只用 CC0 句子
+pip install pypinyin torch onnx jieba opencc-python-reimplemented
+python3 training/build_prediction.py model --cache /tmp/cc0 --fetch   # 下载并校验 12 份 CC0 文本
+python3 training/build_open_corpus.py --cache /tmp/cc0 --lexicon data/lexicon.tsv --out data
+# 早期原型用过 SophonPlus 评论语料，因无许可已于 2026-12-13 移除（见 THIRD_PARTY_NOTICES.md）
 
 # 2. 训练小型 Transformer（CPU 约 15–30 分钟，可选；没有模型时引擎自动退回纯 n-gram）
 python3 training/tiny_lm.py train --corpus data/corpus.txt --out data/lm --steps 4000

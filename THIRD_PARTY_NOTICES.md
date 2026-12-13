@@ -15,7 +15,8 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | THUOCL 清华开放中文词库 | [thunlp/THUOCL](https://github.com/thunlp/THUOCL) 提交 `a30ce79d895d01ab5132a5c74c29703ff7efb4cc`（IT、财经、汽车、成语、饮食、法律、医学、动物、历史名人、地名） | MIT（licenses/THUOCL-MIT.txt） | 万象没有的领域词按文档频率换算后取前 1 万，降一档且不高于同音主表词 | 已附许可原文 |
 | jieba 词典 dict.txt | [fxsjy/jieba](https://github.com/fxsjy/jieba) 提交 `67fa2e36e72f69d9134b8a1037b83fbb070b9775` | MIT（licenses/jieba-MIT.txt） | 单字的独立成词频率排序；修补万象偏低的词（几何平均）；万象没有的词取前 3000 作回退。旧版 `training/build_data.py` 的"评论语料 ×50"不再用于词频 | 已附许可原文 |
 | pypinyin | PyPI | MIT | 构建期给词语注音，不随包分发代码 | — |
-| 评论语料 | SophonPlus/ChineseNlpCorpus（酒店、外卖评论） | 上游未给出明确许可 | 构建 `bigram.tsv` 和训练小 Transformer（`model.onnx`）；不再用于基础词典词频 | **待核实授权**；正式发布前应换成许可清晰的语料 |
+| 中文二元组与重排模型训练语料 | 同上一行的 12 份 CC0 文本（Common Voice zh-CN/zh-TW 句子、irvin/cc0-sentences zh-TW），逐文件 SHA-256 固定在 training/build_prediction.py | CC0 | training/build_open_corpus.py 转简、按标点切句、去重、过滤含隐私字样的句子（每 20 句留 1 句做测试），用 data/lexicon.tsv 最大概率切分统计 `bigram.tsv`（次数≥2），并用 training/tiny_lm.py 训练字级小 Transformer `model.onnx`（2.60M 参数，词表 4264 字） | 2026-12-13 起替换原评论语料，原始文本不随包分发 |
+| （已移除）评论语料 | SophonPlus/ChineseNlpCorpus（ChnSentiCorp_htl_all、waimai_10k） | 上游仓库无 LICENSE，数据爬自携程和外卖平台用户评论，没有再分发或商用授权 | 0.1.40 之前用于 `bigram.tsv` 和 `model.onnx`；现已不进 APK、不参与任何随包数据的训练 | 只在开发机上保留旧评测集 `data/test.tsv` 作内部对照，不分发 |
 | 五笔 86 码表 | rime/rime-wubi wubi86 | LGPL-3.0（全文见 [licenses/LGPL-3.0.txt](licenses/LGPL-3.0.txt)） | `android/tools/build_wubi.py` 转为 `wubi.tsv`，单独的资源文件，可替换 | 需记录提交号；分发时附许可并说明获取方式 |
 | Zinnia 手写识别算法 | taku910/zinnia | BSD-3-Clause | 识别算法的 Java 移植（`Handwriting.java`） | 需在 APK 内附 BSD 许可原文 |
 | Tegaki 手写模型 handwriting-zh_CN | Tegaki 项目 | LGPL-2.1+（全文见 [licenses/LGPL-2.1.txt](licenses/LGPL-2.1.txt)） | `android/tools/convert_zinnia.py` 转为 `hw.bin`，单独的资源文件，可替换 | 需记录版本；分发时附许可并说明获取方式 |
@@ -43,7 +44,7 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 
 ## 还没完成的核查
 
-1. 评论语料的授权：未确认，正式发布前要替换或取得许可。
+1. 评论语料：已核实无许可（上游无 LICENSE，内容爬自商业平台），2026-12-13 已用 CC0 语料重建二元组和重排模型替换。
 2. 继续补全旧资源的上游提交号、版本和散列。ONNX Runtime 与新增预测语料已有固定散列。
 3. APK 内的许可原文：关于页列出了组件和许可名称，正式版要附上全文。
 
