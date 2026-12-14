@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.prelude.imefixture">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
+    <application android:allowBackup="false" android:label="Prelude IME test"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <activity android:name=".Fixture" android:exported="true"
+            android:windowSoftInputMode="adjustResize|stateAlwaysVisible" />
+    </application>
+</manifest>
