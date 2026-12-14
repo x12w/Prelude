@@ -69,7 +69,7 @@ final class KeyboardGuideState {
 
     int check(String text, boolean composing) {
         if (composing) return WAITING;
-        if (text.isEmpty()) return done(task) ? MATCH : WAITING;
+        if (text.isEmpty()) return WAITING;
         if (task == SYMBOLS) text = text.replace('?', '？').replace('!', '！');
         if (task == ENGLISH) text = text.toLowerCase(java.util.Locale.ROOT);
         String target = TARGETS[task];

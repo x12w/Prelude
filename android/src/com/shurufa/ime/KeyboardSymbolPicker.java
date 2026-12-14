@@ -177,7 +177,7 @@ final class KeyboardSymbolPicker {
             LinearLayout text = new LinearLayout(ui.ctx);
             text.setOrientation(LinearLayout.VERTICAL);
             text.addView(ui.label(KeyboardSymbols.NAMES[index], 16, active ? ui.onTonal : ui.text, true));
-            TextView details = ui.label(KeyboardSymbols.description(page.mode, index), 13, active ? ui.onTonal : ui.dim, false);
+            TextView details = ui.label(page.symbols.description(index), 13, active ? ui.onTonal : ui.dim, false);
             details.setPadding(0, ui.px(5), 0, 0);
             text.addView(details);
             row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
@@ -192,7 +192,8 @@ final class KeyboardSymbolPicker {
             lp.bottomMargin = ui.px(4);
             box.addView(row, lp);
         }
-        picker[0] = ui.dialog("符号预设", "只换" + page.name() + "的符号位置，手势仍为“" + KeyboardSymbols.BATCH[page.symbols.gestures()] + "”。", box,
+        String hint = page.symbols.gestures() == 0 ? "长按和上滑已关闭，可稍后开启。" : "保留当前手势。";
+        picker[0] = ui.dialog("符号预设", "只换" + page.name() + "的符号位置。" + hint, box,
                 new PreludeUi.Btn("取消", 0, null));
         picker[0].show();
     }

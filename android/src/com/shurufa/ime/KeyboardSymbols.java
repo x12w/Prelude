@@ -67,27 +67,35 @@ final class KeyboardSymbols {
         overrides.clear();
     }
 
-    static String description(String mode, int index) {
-        boolean hand = "hand".equals(mode) || "fullhand".equals(mode);
-        boolean t9 = "t9".equals(mode);
-        switch (index) {
-            case WECHAT: return hand ? "上滑逗号、句号输入顿号、省略号" :
-                    t9 ? "左栏先放 ，。？！和 @ #，上滑输数字" : "上滑 A S D 输入 - / :，Z 键输入 @";
-            case SOGOU: return hand ? "上滑逗号、句号输入冒号、分号" :
-                    t9 ? "左栏先放 ，。？！和 、…，上滑输数字" : "上滑 A S D 输入 ~ ! @，Z X 输入括号";
-            case BAIDU: return hand ? "逗号和句号上滑分别输入叹号、问号" :
-                    t9 ? "左栏保留 ，。？！，长按或上滑输入数字" : "上滑 A S D 输入 ~ @ #，M 键输入顿号";
-            case GBOARD: return hand ? "半角逗号和句点，上滑输入 @ 和 /" :
-                    t9 ? "左栏先放半角标点和 @ #，上滑输数字" : "长按 A S D 输入 @ # $，F 键输入下划线";
-            case CHINESE: return hand ? "长按逗号、句号输入问号、叹号" :
-                    t9 ? "长按输入中文标点，上滑保留数字" : "中排放常用标点，下排放引号、书名号";
-            case LATIN: return hand ? "半角逗号和句点，上滑输入 @ 和 /" :
-                    t9 ? "长按输入半角标点，上滑保留数字" : "首排数字，中排 @ # $，下排英文标点";
-            case SPLIT: return hand ? "长按输入尖括号，上滑输入下划线和连字符" :
-                    t9 ? "上滑输数字，长按输对应的 ! @ # 等符号" : "首排上滑输入数字，长按输入 ! @ # 等符号";
-            default: return hand ? "底栏保留中文逗号和句号" : t9 ? "长按和上滑均输数字，左栏为中文标点" :
-                    "长按和上滑相同，保留原来的键位";
+    /** 用预设本身生成示例，不向仅启用了长按的用户推荐上滑（反之亦然）。 */
+    String description(int index) {
+        KeyboardSymbols sample = new KeyboardSymbols(mode);
+        sample.apply(index);
+        boolean t9 = "t9".equals(mode), letters = KeyboardLayout.alphabetic(mode);
+        String[] ids = t9 ? new String[]{"T1", "T2", "T3"} : !letters ? new String[]{"COMMA", "DOT"} :
+                index == SPLIT ? new String[]{"q", "w", "e"} : new String[]{"a", "s", "d"};
+        String keys = t9 ? "1 2 3" : !letters ? "底栏" : index == SPLIT ? "Q W E" : "A S D";
+        String base = t9 ? "左栏 " + RAIL[index].substring(0,6) : !letters ?
+                "轻点 " + sample.examples(ids, TAP) : "";
+        if (gestures == 0) return letters ? keys + " 预设 " + sample.examples(ids, HOLD) : base;
+        String hold = sample.examples(ids, HOLD), up = sample.examples(ids, UP);
+        if (hold.isEmpty() && up.isEmpty()) return base;
+        String action;
+        if (gestures == BOTH && !hold.equals(up)) action = "长按 " + hold + "，上滑 " + up;
+        else action = (gestures == BOTH ? "长按或上滑 " : BATCH[gestures] + " ") + (gestures == UP ? up : hold);
+        if (t9) return base + "，" + keys + " " + action;
+        return (letters ? keys : base) + "  " + action;
+    }
+
+    private String examples(String[] ids, int gesture) {
+        StringBuilder out = new StringBuilder();
+        for (String id : ids) {
+            String symbol = get(id, gesture);
+            if (symbol.isEmpty()) continue;
+            if (out.length() > 0) out.append(' ');
+            out.append(symbol);
         }
+        return out.toString();
     }
 
     static boolean rail(String id) { return numbered(id, 'R', '0', '9'); }

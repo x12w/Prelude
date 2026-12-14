@@ -703,6 +703,10 @@ public final class KeyboardView extends View {
         if (symTab == 1 && keyboard != null && keyboard.cells.containsKey("NUM")) symTab = 0;
         openSymbolPanel();
     }
+    void showCommonSymbols() {
+        symTab = 0;
+        openSymbolPanel();
+    }
     public void showNumbers() {
         panel = PANEL_NUMBERS;
         layoutNumbers(getWidth());

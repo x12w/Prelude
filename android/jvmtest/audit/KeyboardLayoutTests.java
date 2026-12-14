@@ -299,6 +299,14 @@ final class KeyboardLayoutTests {
                     check(copy.gestures()==g && decoded.preset()==preset, "preset never enables a gesture");
                 }
             }
+            for (int gesture = 0; gesture <= BOTH; gesture++) {
+                base.symbols.gestures(gesture);
+                for (int scheme=0; scheme<KeyboardSymbols.NAMES.length; scheme++) {
+                    String line=base.symbols.description(scheme);
+                    check(!line.isEmpty() && ((gesture&HOLD)!=0 || !line.contains("长按"))
+                            && ((gesture&UP)!=0 || !line.contains("上滑")), "only advertise active gestures");
+                }
+            }
             KeyboardLayout removed=remove(base,Collections.singletonList("NUM"));
             SharedPreferences prefs=new SharedPreferences();
             prefs.putString(key(mode),removed.encode());
@@ -550,6 +558,8 @@ final class KeyboardLayoutTests {
                     trial.done(i), "mark a finished exercise");
             check(trial.check(KeyboardGuideState.TARGETS[i],false)==KeyboardGuideState.MATCH &&
                     trial.passed()==(2<<i)-1, "do not double count");
+            check(trial.check("",false)==KeyboardGuideState.WAITING && trial.done(i),
+                    "clear or rotate preserves the badge without reporting a blank input as correct");
         }
         check(trial.allDone() && trial.next()<0 && prefs.getString("mode","").equals("t9"),
                 "all exercises leave settings alone");

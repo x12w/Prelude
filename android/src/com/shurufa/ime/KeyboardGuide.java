@@ -80,7 +80,10 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         clear.setBackground(ui.ripple(ui.round(ui.field, 22)));
         clear.setContentDescription("清空试打内容");
         clear.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { trial.clear(); }
+            public void onClick(View v) {
+                if (practice) exercise(state.task());
+                else trial.clear();
+            }
         });
         field.addView(clear, new LinearLayout.LayoutParams(ui.px(44), ui.px(44)));
         LinearLayout group = row();
@@ -330,7 +333,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         card.addView(sample);
         show(state.trialMode());
         if (index == KeyboardGuideState.DIGITS) trial.keys.showNumbers();
-        else if (index == KeyboardGuideState.SYMBOLS) trial.keys.showSymbols();
+        else if (index == KeyboardGuideState.SYMBOLS) trial.keys.showCommonSymbols();
         help = ui.label(instruction(), compact ? 13 : 14, ui.text, false);
         help.setLineSpacing(0, 1.16f);
         if (compact) {
@@ -384,6 +387,8 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         if (ok && !state.allDone() && state.next() < 0) tip = "输入正确，还可以点上方标签试试其他项目。";
         if (compact && (result == KeyboardGuideState.WAITING || result == KeyboardGuideState.MORE))
             tip = instruction();
+        if (!compact && text.isEmpty() && !composing && state.done(state.task()))
+            tip = state.allDone() ? "四项都已完成，可以继续试打。" : "本项已完成，可以重试或试试下一项。";
         feedback.setTextColor(ok ? ui.accent : ui.dim);
         if (!tip.contentEquals(feedback.getText())) feedback.setText(tip);
     }

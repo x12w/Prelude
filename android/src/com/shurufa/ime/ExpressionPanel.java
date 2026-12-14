@@ -21,6 +21,7 @@ final class ExpressionPanel {
     private PreludeUi ui;
     private float width, height, header, tabWidth, gridTop, gridBottom, cellW, cellH, segment;
     private int cols, rows, pressed = NONE, pointer = -1;
+    private float visibleOffset;
     private float startX, startY, drag, animationFrom;
     private long animationStart = -1;
     private boolean gridTouch, moved, canHide;
@@ -44,7 +45,7 @@ final class ExpressionPanel {
         view.removeCallbacks(repeat);
         pressed = NONE;
         pointer = -1;
-        drag = animationFrom = 0;
+        drag = animationFrom = visibleOffset = 0;
         animationStart = -1;
         moved = gridTouch = false;
     }
@@ -96,6 +97,7 @@ final class ExpressionPanel {
         c.clipRect(0,gridTop,width,gridBottom);
         float remaining=KeyboardMotion.remaining(SystemClock.uptimeMillis(),animationStart,154,scale);
         float offset=drag + remaining*animationFrom;
+        visibleOffset=offset;
         paintPage(c,pages.page(),offset);
         if (offset!=0) {
             int neighbor=offset<0 ? 1 : -1;
@@ -172,8 +174,8 @@ final class ExpressionPanel {
     private int hit(float x,float y) {
         if (x<0 || y<0 || x>=width || y>=height) return NONE;
         if (y<header) {
-            if (x<width/2-segment) return SYMBOL;
-            if (x>width/2+segment) return canHide ? HIDE : NONE;
+            if (x<width/2-segment) return x<58*dp ? SYMBOL : NONE;
+            if (x>width/2+segment) return canHide && x>=width-48*dp ? HIDE : NONE;
             return x<width/2 ? EMOJI : KAOMOJI;
         }
         if (y<gridTop) return TAB + Math.max(0,Math.min(pages.tabs().length-1,(int)((x-4*dp)/tabWidth)));
@@ -220,12 +222,15 @@ final class ExpressionPanel {
         }
         float x=event.getX(),y=event.getY();
         if (action==MotionEvent.ACTION_DOWN) {
+            // 翻页没停稳时可继续滑动，但不能点中即将滑入手指下方的另一个表情。
+            float before=visibleOffset;
             cancel();
             geometry();
             pointer=event.getPointerId(0);
             startX=x; startY=y;
             gridTouch=y>=gridTop && y<gridBottom;
             pressed=hit(x,y);
+            if (gridTouch && before!=0 && pressed!=hit(x-before,y)) pressed=NONE;
             if (pressed==DELETE) {
                 view.feedback("DEL");
                 view.expressionKey("DEL");
