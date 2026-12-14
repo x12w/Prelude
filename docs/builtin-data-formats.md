@@ -12,7 +12,7 @@
 | 上下文联想 `context.tsv` | prediction/ | training/build_prediction.py model |
 | 简拼与混拼排序 `incomplete.tsv` | prediction/ | training/train_incomplete.py |
 | 聊天词频 `chat.tsv` | prediction/ | training/chat_prior.py |
-| 官方词表 [official.tsv](../prediction/official.tsv) | prediction/ | 开发版内置 [PreludeWords2 第 3 版完整快照](word-pack-format.md#应用内置版本)，206 条词与读音组合 |
+| 官方词表 [official.tsv](../prediction/official.tsv) | prediction/ | 0.1.50 起内置 [PreludeWords2 第 3 版完整快照](word-pack-format.md#应用内置版本)，206 条词与读音组合 |
 | 常用拼写 `spellings.tsv` | prediction/ | [规则表与签名更新格式](word-pack-format.md#常用拼写-preludespellings1)，用 training/spellings.py 校验 |
 | 英文词频 / 二元组 | data/ | android/tools/build_english.py |
 | 表情触发表 `emoji.tsv` | android/emoji/ | android/tools/build_emoji.py |
