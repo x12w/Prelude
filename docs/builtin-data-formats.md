@@ -11,6 +11,7 @@
 | 生僻词补充表 `rare.tsv` | prediction/ | training/build_rare.py |
 | 上下文联想 `context.tsv` | prediction/ | training/build_prediction.py model |
 | 简拼与混拼排序 `incomplete.tsv` | prediction/ | training/train_incomplete.py |
+| 聊天词频 `chat.tsv` | prediction/ | training/chat_prior.py |
 | 常用拼写 `spellings.tsv` | prediction/ | [规则表与签名更新格式](word-pack-format.md#常用拼写-preludespellings1)，用 training/spellings.py 校验 |
 | 英文词频 / 二元组 | data/ | android/tools/build_english.py |
 | 表情触发表 `emoji.tsv` | android/emoji/ | android/tools/build_emoji.py |
@@ -72,3 +73,13 @@ a ba	阿八 阿坝
 从 Android 0.1.48 起内置的数字权重表，使用 ASCII 字符。共三行，首行为 `PreludeIncomplete1`，第二行由 `route` 和 11 个完整度分类系数组成，第三行由 `rank` 和 20 个排序系数组成。列以制表符分隔。数值必须有限且绝对值不超过 16。
 
 字段顺序、裁剪范围和特征含义由 [IncompleteRanker.java](../android/src/com/shurufa/ime/IncompleteRanker.java) 定义，训练与推理共用。格式错误或表缺失时只使用原有排序。它随应用构建，不属于个人词库、官方词包或通用模型下载格式。详见[复现步骤](incomplete-input-ranking.md)。
+
+## 7. 聊天词频 chat.tsv
+
+Android 0.1.49 起随应用内置。表头依次为 `PreludeChat1`、基础词条总数、词频记录数和短回复记录数。列以制表符分隔。
+
+- 词频行依次记录主词典的零起点索引、词的 Java 字符串校验值、总频次档位和句首频次档位。索引严格递增。
+- 短回复行依次记录用空格分隔的多个词条索引、组合后的字符串校验值、整条回复的频次档位。
+- 档位表示正整数计数的二进制位数。低于阈值的句首计数记为 0。索引依赖基础词典的顺序，词典改变时应重建并核验。文件损坏或不兼容时停用聊天词频，保留通用排序。
+
+[生成脚本和数据来源](conversation-prediction.md#词频表来自哪里) · [格式检查](../android/src/com/shurufa/ime/ChatPrior.java)
