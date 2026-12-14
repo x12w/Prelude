@@ -1,0 +1,115 @@
+package com.shurufa.ime;
+
+import android.content.Context;
+import java.io.IOException;
+import java.net.*;
+import java.nio.file.*;
+import java.security.*;
+import java.util.Base64;
+import java.util.Arrays;
+import static com.shurufa.ime.UpdateProbe.*;
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+public final class InstallTest {
+    private static final String ROOT="/prelude/languages/v1/beta/", INDEX=ROOT+"manifest.json";
+    interface Operation { void run() throws Exception; }
+    static void reject(Operation op) throws Exception {
+        try { op.run(); } catch (IOException expected) { checks++; return; }
+        throw new AssertionError("operation must be rejected");
+    }
+    static void coldLanguages() throws Exception {
+        java.lang.reflect.Field attached = LanguagePacks.class.getDeclaredField("attached");
+        attached.setAccessible(true); attached.setBoolean(null,false);
+        for (String code : LanguageProfile.FIRST) {
+            LanguagePacks.invalidate(code);
+            LanguageProfile.register(code,java.util.Collections.emptyList());
+        }
+        LanguagePacks.attach(c);
+    }
+    public static void main(String[] args) throws Exception {
+        Path source=Paths.get(args[0]);
+        root=Paths.get(args[1]);
+        KeyPairGenerator g=KeyPairGenerator.getInstance("EC"); g.initialize(256); key=g.generateKeyPair();
+        OfficialWords.KEYS[0]=new String[]{KEY,Base64.getEncoder().encodeToString(key.getPublic().getEncoded())};
+        URL.setURLStreamHandlerFactory(protocol->"https".equals(protocol) ? new URLStreamHandler() {
+            protected URLConnection openConnection(URL u) {
+                if (!"updates.invalid".equals(u.getHost()) || !u.getPath().startsWith(ROOT))
+                    throw new AssertionError("wrong endpoint");
+                return new LocalHttp(u);
+            }
+        } : null);
+        fresh("languages");
+        LanguagePacks.attach(c);
+        check(LanguageProfile.all().isEmpty() && requests.isEmpty(),"no default requests");
+        String catalog=new String(Files.readAllBytes(source.resolve("UNSIGNED.json")),UTF_8);
+        byte[] clean=signed(catalog);
+        reject(()->LanguagePacks.check(c));
+        for (String bad:new String[]{
+                catalog.replace("\"beta\"","\"stable\""),
+                catalog.replace("PreludeLanguages1","PreludeModel1"),
+                catalog.replace("\"ja\"","\"zh\""),catalog.replace("\"ja\"","\"ko\""),
+                catalog.replace("\"ja\"","\"../\""),
+                catalog.replaceFirst("\"expires\":[0-9]+","\"expires\":2"),
+                catalog.replaceFirst("\"size\":[0-9]+","\"size\":999999999"),
+                catalog.replaceFirst("\"version\":1","\"version\":0"),
+                catalog.replaceFirst("\"serial\":1","\"serial\":0")}) {
+            server.put(INDEX,signed(bad));
+            reject(()->LanguagePacks.check(c));
+        }
+        byte[] tampered=clean.clone(); tampered[clean.length-10]^=1;
+        server.put(INDEX,tampered);
+        reject(()->LanguagePacks.check(c));
+        server.put(INDEX,clean);
+        LanguagePacks.Index index=LanguagePacks.check(c);
+        check(index.packs.size()==7,"catalog");
+        reject(()->LanguagePacks.install(c,"ja")); // minimum app version
+        AppUpdate.version=53;
+        for (LanguagePacks.Item it:index.packs.values()) {
+            String name=it.sha+".plp";
+            byte[] data=Files.readAllBytes(source.resolve(name));
+            server.put(ROOT+name,Arrays.copyOf(data,data.length/2));
+            reject(()->LanguagePacks.install(c,it.code));
+            check(LanguagePacks.version(c,it.code)==0,"partial file");
+            server.put(ROOT+name,data);
+            LanguagePacks.install(c,it.code);
+            check(LanguagePacks.version(c,it.code)==1,"active");
+            int before=requests.size();
+            check(LanguagePacks.engine(c,it.code).code.equals(it.code) && requests.size()==before,"offline inference");
+            server.put(ROOT+name,new byte[data.length]);
+            reject(()->LanguagePacks.install(c,it.code));
+            LanguagePacks.invalidate(it.code);
+            check(LanguagePacks.engine(c,it.code).code.equals(it.code),"bad download keeps active version");
+            server.put(ROOT+name,data);
+        }
+        check(LanguageProfile.all().size()==15,"connected layouts");
+        LanguageProfile current=LanguageProfile.forCode("ja").get(1);
+        LanguagePacks.select(c,current);
+        int before=requests.size();
+        server.remove(INDEX);
+        coldLanguages();
+        check(LanguageProfile.all().size()==15 && LanguagePacks.mode(c).equals(current.mode),"offline cold restart");
+        check(LanguagePacks.engine(c,"ja").code.equals("ja") && requests.size()==before,"offline cold load");
+        String newer=catalog.replace("\"serial\":1","\"serial\":2");
+        LanguagePacks.Item ja=index.packs.get("ja");
+        server.put(INDEX,signed(newer.replace(ja.sha,index.packs.get("ko").sha)));
+        reject(()->LanguagePacks.check(c)); // same version cannot point to different bytes
+        server.put(INDEX,signed(newer));
+        LanguagePacks.check(c);
+        server.put(INDEX,clean);
+        reject(()->LanguagePacks.check(c));
+        server.put(INDEX,signed(newer.replace("\"serial\":2","\"serial\":3")
+                .replaceFirst("\\{\"code\":\"ja\"[^}]+\\},","")
+                .replace("\"revoked\":[]","\"revoked\":[\""+ja.sha+"\"]")));
+        LanguagePacks.check(c);
+        check(LanguagePacks.mode(c).equals("qwerty") && LanguageProfile.forCode("ja").isEmpty(),"fallback");
+        reject(()->LanguagePacks.engine(c,"ja"));
+        String sha=index.packs.get("es").sha;
+        LanguagePacks.invalidate("es");
+        Files.write(c.getFilesDir().toPath().resolve("languages/"+sha+".plp"),new byte[12]);
+        reject(()->LanguagePacks.engine(c,"es"));
+        for (String code:LanguageProfile.FIRST) LanguagePacks.remove(c,code);
+        check(LanguageProfile.all().isEmpty(),"remove");
+        check(c.getFilesDir().toPath().resolve("languages").toFile().list().length==0,"no temp files");
+        System.out.println("PASS "+checks+" language installation checks");
+    }
+}

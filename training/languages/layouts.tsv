@@ -1,0 +1,16 @@
+# locale, profile id, script, preset name, slash-separated letter rows, space, long-press accents (base then choices)
+ja	romaji	romaji	ローマ字	qwertyuiop/asdfghjkl/zxcvbnm	空白	lー
+ja	kana	kana	かな 12キー	aks/tnh/myr/zwp	空白	-
+ko	standard	hangul	두벌식	qwertyuiop/asdfghjkl/zxcvbnm	스페이스	-
+ko	extended	hangul	두벌식 + 쌍자음	QWERTOP/qwertyuiop/asdfghjkl/zxcvbnm	스페이스	-
+es	es	latin	QWERTY · Ñ	qwertyuiop/asdfghjklñ/zxcvbnm	espacio	aáàä eéèë iíìï oóòö uúüù nñ
+es	intl	latin	QWERTY	qwertyuiop/asdfghjkl/zxcvbnm	espacio	aáàä eéèë iíìï oóòö uúüù nñ
+fr	azerty	latin	AZERTY	azertyuiop/qsdfghjklm/wxcvbn	espace	aàâäæ eéèêë iîï oôœö uùûü cç yÿ
+fr	qwerty	latin	QWERTY	qwertyuiop/asdfghjkl/zxcvbnm	espace	aàâäæ eéèêë iîï oôœö uùûü cç yÿ
+de	qwertz	latin	QWERTZ	qwertzuiopü/asdfghjklöä/yxcvbnm	Leerzeichen	aäàá oöó uüú sß eéè ií
+de	compact	latin	QWERTZ · kompakt	qwertzuiop/asdfghjkl/yxcvbnm	Leerzeichen	aäàá oöó uüú sß eéè ií
+de	qwerty	latin	QWERTY	qwertyuiop/asdfghjkl/zxcvbnm	Leerzeichen	aäàá oöó uüú sß eéè ií
+pt	pt	latin	QWERTY · Ç	qwertyuiop/asdfghjklç/zxcvbnm	espaço	aáãâàä eéêè iíì oóõôò uúü cç
+pt	intl	latin	QWERTY	qwertyuiop/asdfghjkl/zxcvbnm	espaço	aáãâàä eéêè iíì oóõôò uúü cç
+ru	regular	cyrillic	ЙЦУКЕН	йцукенгшщзхъ/фывапролджэ/ячсмитьбю	пробел	её
+ru	full	cyrillic	ЙЦУКЕН · Ё	ёйцукенгшщзхъ/фывапролджэ/ячсмитьбю	пробел	её

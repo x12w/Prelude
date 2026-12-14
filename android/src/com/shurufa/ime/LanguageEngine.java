@@ -1,0 +1,393 @@
+package com.shurufa.ime;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/** Worker-only language model. No Android dependencies, editor access or storage. */
+final class LanguageEngine {
+    static final int LIMIT = 28;
+    static final class Entry implements Comparable<Entry> {
+        final int id, count;
+        final String word, key, reading, initials;
+        Entry(int id, String code, String word, String reading, int count) {
+            this.id = id;
+            this.word = word;
+            this.reading = reading;
+            this.count = count;
+            String key = ScriptInput.fold(code,reading);
+            this.key = key.equals(reading) ? reading : key;
+            initials = code.equals("ko") ? ScriptInput.initials(word) : "";
+        }
+        public int compareTo(Entry other) {
+            int cmp = key.compareTo(other.key);
+            return cmp == 0 ? Integer.compare(id, other.id) : cmp;
+        }
+    }
+
+    final String code, alphabet;
+    final LanguageNetwork candidates, keyNet;
+    final Entry[] entries;
+    private final Entry[] order;
+    private final Map<String,Integer> lookup = new HashMap<>();
+    private final Map<String,Entry> shortReadings = new HashMap<>();
+    private final Map<String,List<String>> emoji = new HashMap<>();
+    private final int[][] pairs;
+    private final int[] mass;
+    private final long total;
+    private int[] lastContext;
+    private float[] probs;
+
+    LanguageEngine(LanguageArchive a) throws IOException {
+        code = a.code; alphabet = a.alphabet;
+        ArrayList<Entry> words = new ArrayList<>();
+        words.add(null);
+        words.add(null);
+        long count = 0;
+        try (BufferedReader in = rows(a.words)) {
+            String line;
+            int prev = Integer.MAX_VALUE;
+            while ((line=in.readLine()) != null) {
+                int l = line.indexOf('\t'), r = line.lastIndexOf('\t');
+                if (l <= 0 || r <= l || words.size() >= 60002) throw new IOException("word fields");
+                String w = line.substring(0,l), k = line.substring(l+1,r);
+                int n = number(line,r+1,line.length());
+                if (!LanguageProfile.safe(w,32) || !LanguageProfile.safe(k,32) || n > prev || n < 1)
+                    throw new IOException("word");
+                prev = n;
+                count += n;
+                int id = words.size();
+                Entry entry = new Entry(id,code,w,k,n);
+                if (entry.key.isEmpty()) throw new IOException("reading");
+                words.add(entry);
+                if (code.equals("ja") && entry.key.length() >= 5 && !w.equals(k)) {
+                    String shortKey = entry.key.replace("ou","o").replace("oo","o")
+                            .replace("uu","u").replace("aa","a");
+                    if (!shortKey.equals(entry.key) && !shortReadings.containsKey(shortKey))
+                        shortReadings.put(shortKey,entry);
+                }
+                String lower = w.toLowerCase(Locale.ROOT);
+                if (!lookup.containsKey(lower)) lookup.put(lower, id);
+            }
+        }
+        total = count;
+        entries = words.toArray(new Entry[0]);
+        order = Arrays.copyOfRange(entries,2,entries.length);
+        Arrays.sort(order);
+        candidates = new LanguageNetwork(a.candidates, order.length, false);
+        keyNet = new LanguageNetwork(a.keys,alphabet.length(),true);
+        pairs = new int[entries.length][];
+        mass = new int[entries.length];
+        try (BufferedReader in = rows(a.pairs)) {
+            String line;
+            int last = 0, used = 0, records = 0;
+            int[] row = new int[40];
+            while ((line = in.readLine()) != null) {
+                int l = line.indexOf('\t'), r = line.lastIndexOf('\t');
+                if (l <= 0 || r <= l || ++records > 130000) throw new IOException("pair fields");
+                int x = number(line,0,l), y = number(line,l+1,r), n = number(line,r+1,line.length());
+                if (x < Math.max(2,last) || y < 2 || x >= entries.length || y >= entries.length
+                        || n < 1 || n > 10000000) throw new IOException("pair id");
+                if (x != last) {
+                    if (last > 0) pairs[last] = Arrays.copyOf(row,used);
+                    last = x;
+                    used = 0;
+                }
+                if (used >= row.length || (used > 0 && y <= row[used-2])) throw new IOException("pair order");
+                row[used++] = y;
+                row[used++] = n;
+                mass[x] += n;
+            }
+            if (last > 0) pairs[last] = Arrays.copyOf(row,used);
+        }
+        try (BufferedReader in = rows(a.emoji)) {
+            String line;
+            while ((line = in.readLine()) != null) {
+                int l = line.indexOf('\t');
+                if (l < 1 || l > 32 || line.length() > 80 || emoji.size() > 40000) throw new IOException("emoji");
+                String k = ScriptInput.fold(code,line.substring(0,l)), g = line.substring(l+1);
+                if (g.isEmpty() || g.indexOf('\t') >= 0) throw new IOException("emoji value");
+                List<String> values = emoji.get(k);
+                if (values == null) emoji.put(k,values = new ArrayList<>());
+                if (values.size() < 6 && !values.contains(g)) values.add(g);
+            }
+        }
+    }
+
+    private static int number(String s, int i, int end) throws IOException {
+        int n = 0;
+        if (i >= end || end-i > 9) throw new IOException("integer");
+        for (; i < end; i++) {
+            int d = s.charAt(i)-'0';
+            if (d < 0 || d > 9) throw new IOException("digit");
+            n = n*10+d;
+        }
+        return n;
+    }
+
+    private static BufferedReader rows(byte[] data) {
+        return new BufferedReader(new InputStreamReader(new ByteArrayInputStream(data),
+                StandardCharsets.UTF_8.newDecoder()),32768);
+    }
+
+    int wordId(String word) {
+        Integer i = lookup.get(word.toLowerCase(Locale.ROOT));
+        return i == null ? 1 : i;
+    }
+
+    int[] context(String[] previous) {
+        int[] ids = new int[Math.min(8,previous.length)];
+        for (int i=0; i<ids.length; i++) ids[i] = wordId(previous[previous.length-ids.length+i]);
+        return ids;
+    }
+
+    private int lower(String prefix) {
+        int lo=0, hi=order.length;
+        while (lo<hi) {
+            int mid = (lo+hi) >>> 1;
+            if (order[mid].key.compareTo(prefix) < 0) lo = mid+1; else hi = mid;
+        }
+        return lo;
+    }
+
+    private int pair(int last, int id) {
+        int[] row = pairs[last];
+        if (row != null) for (int j=0; j<row.length && row[j]<=id; j+=2)
+            if (row[j] == id) return row[j+1];
+        return 0;
+    }
+
+    private double chance(Entry e, int last, boolean typed) {
+        double unigram = (double)e.count / total;
+        double neural = e.id < candidates.size ? probs[e.id-2] : 0;
+        int count = pair(last,e.id);
+        double linked = count > 0 ? count / (80. + mass[last]) : 0;
+        if (last == 0 && typed) return .88 * unigram + .12 * neural;
+        return .16 * unigram + .65 * neural + .19 * linked;
+    }
+
+    static final class Result {
+        final ArrayList<String> words = new ArrayList<>();
+        final List<String> emojis = new ArrayList<>();
+        float[] prior;
+    }
+
+    private static final class Top {
+        final double[] scores = new double[LIMIT];
+        final Entry[] best = new Entry[LIMIT];
+        int count;
+        void add(Entry e, double v) {
+            if (count == LIMIT && v <= scores[LIMIT-1]) return;
+            int pos = count;
+            while (pos > 0 && scores[pos-1] < v) pos--;
+            if (count < LIMIT) count++;
+            if (pos < count-1) {
+                System.arraycopy(scores,pos,scores,pos+1,count-1-pos);
+                System.arraycopy(best,pos,best,pos+1,count-1-pos);
+            }
+            scores[pos] = v;
+            best[pos] = e;
+        }
+    }
+
+    private static String casing(String word, String raw) {
+        if (raw.isEmpty() || !Character.isUpperCase(raw.charAt(0))) return word;
+        if (raw.length() > 1 && raw.toUpperCase(Locale.ROOT).equals(raw)) return word.toUpperCase(Locale.ROOT);
+        return word.substring(0,1).toUpperCase(Locale.ROOT) + word.substring(1);
+    }
+
+    private static boolean near(String a, String b) {
+        int diff = a.length()-b.length();
+        if (Math.abs(diff)>1) return false;
+        if (diff>0) return near(b,a);
+        int j=0;
+        while (j<a.length() && a.charAt(j)==b.charAt(j)) j++;
+        if (j==a.length()) return diff<0;
+        if (diff<0) return a.regionMatches(j,b,j+1,a.length()-j);
+        return a.regionMatches(j+1,b,j+1,a.length()-j-1)
+                || (j+1<a.length() && a.charAt(j+1)==b.charAt(j) && a.charAt(j)==b.charAt(j+1)
+                && a.regionMatches(j+2,b,j+2,a.length()-j-2));
+    }
+
+    private static void insert(List<String> words, String value, int at) {
+        if (value.isEmpty()) return;
+        int i = words.indexOf(value);
+        if (i >= 0 && i <= at) return;
+        if (i >= 0) words.remove(i);
+        words.add(Math.min(words.size(), at),value);
+    }
+
+    /** Complete spans only. Keeping the kana fallback prevents loss of an unrecognized tail. */
+    private String convert(String kana) {
+        int n = kana.length();
+        if (n < 2 || n > 36) return "";
+        String[] paths = new String[n+1];
+        double[] score = new double[n+1];
+        int[] end = new int[n+1];
+        Arrays.fill(score, Double.NEGATIVE_INFINITY);
+        paths[0] = "";
+        score[0] = 0;
+        for (int i=0; i<n; i++) {
+            if (score[i]-12 > score[i+1]) {
+                score[i+1] = score[i]-12;
+                paths[i+1] = paths[i] + kana.charAt(i);
+                end[i+1] = 0;
+            }
+            for (int j=i+1; j<=Math.min(i+16,n); j++) {
+                String r = kana.substring(i,j), k = ScriptInput.roma(r);
+                for (int id=lower(k); id<order.length && order[id].key.equals(k); id++) {
+                    Entry e = order[id];
+                    if (!e.reading.equals(r)) continue;
+                    double v = score[i]+Math.log((double)e.count/total)+.6*Math.log1p(pair(end[i],e.id));
+                    if (v > score[j]) {
+                        score[j] = v;
+                        paths[j] = paths[i] + e.word;
+                        end[j] = e.id;
+                    }
+                }
+            }
+        }
+        return paths[n];
+    }
+
+    private static double boost(String word, Map<String,Integer> learned) {
+        if (learned.isEmpty()) return 1;
+        Integer count = learned.get(word);
+        return count == null ? 1 : 1 + Math.min(90, count*12);
+    }
+
+    /** Both language-model and keystroke history contain only words selected in this field. */
+    synchronized Result predict(LanguageProfile profile, String raw, String[] previous, Map<String,Integer> learned,
+                   boolean correction, boolean allowEmoji, boolean wantKeys) {
+        if (!profile.code.equals(code)) throw new IllegalArgumentException("profile mismatch");
+        int[] ids = context(previous);
+        int last = ids.length == 0 ? 0 : ids[ids.length-1];
+        if (!Arrays.equals(lastContext,ids)) {
+            probs = candidates.next(ids);
+            lastContext = ids;
+        }
+        Result result = new Result();
+        Top top = new Top();
+        String typed = ScriptInput.compose(code, raw), prefix = ScriptInput.strokes(code,raw);
+        boolean japanese = profile.japanese(), ko = profile.korean(), latin = !ko && !japanese;
+        boolean exact = false;
+        int length = prefix.length();
+        if (length == 0) {
+            for (int i=2; i<candidates.size; i++) {
+                Entry e = entries[i];
+                top.add(e,chance(e,last,false)*boost(e.word,learned));
+            }
+            int[] next = pairs[last];
+            if (next != null) for (int j=0; j<next.length; j+=2) {
+                if (next[j] < candidates.size) continue;
+                Entry e = entries[next[j]];
+                top.add(e,chance(e,last,false)*boost(e.word,learned));
+            }
+            for (String w : learned.keySet()) {
+                int i = wordId(w);
+                if (i >= candidates.size && pair(last,i)==0)
+                    top.add(entries[i],chance(entries[i],last,false)*boost(w,learned));
+            }
+        } else {
+            boolean closedN = japanese && (profile.kana() || raw.endsWith("nn") || raw.endsWith("n'"));
+            for (int i=lower(prefix); i<order.length && order[i].key.startsWith(prefix); i++) {
+                Entry e = order[i];
+                if (closedN && !e.reading.startsWith(typed)) continue;
+                boolean full = e.key.length()==length;
+                double value = chance(e,last,true)*boost(e.word,learned);
+                // Prefer exactly matching accents. A short prefix still allows useful completions.
+                if (full) {
+                    exact = true;
+                    value += .00013;
+                    value *= japanese ? 48 : length < 2 ? 1.6 : 14;
+                    if (latin && e.word.equalsIgnoreCase(typed)) value *= 1.45;
+                } else if (latin && e.word.regionMatches(true,0,typed,0,typed.length())) value *= 1.3;
+                top.add(e,value);
+            }
+            if (ko && length >= 2 && length <= 9 && !prefix.matches(".*[koiOjpuPhynbml].*")) {
+                for (int i=2; i<entries.length; i++) {
+                    Entry e = entries[i];
+                    if (e.initials.startsWith(prefix) && !e.key.startsWith(prefix))
+                        top.add(e, chance(e,last,true)*boost(e.word,learned)
+                                * (e.initials.length()==length ? 3 : 1));
+                }
+            }
+            if (correction && latin && !exact && length >= 3 && length <= 25 && top.count < 8) {
+                for (int i=2; i<entries.length; i++) {
+                    Entry e = entries[i];
+                    if (near(prefix,e.key) && !e.key.startsWith(prefix))
+                        top.add(e,Math.min(.00065,chance(e,last,true)*.22)*boost(e.word,learned));
+                }
+            }
+        }
+        for (int j=0; j<top.count; j++) {
+            Entry e = top.best[j];
+            String w = latin ? casing(e.word, raw) : e.word;
+            if (!result.words.contains(w)) result.words.add(w);
+        }
+        if (japanese) {
+            if (!exact && length > 1) {
+                Entry abbreviated = length >= 4 ? shortReadings.get(prefix) : null;
+                String converted = abbreviated == null ? convert(typed) : abbreviated.word;
+                if (!converted.equals(typed)) insert(result.words,converted,0);
+            }
+            insert(result.words,typed,1);
+            insert(result.words,ScriptInput.kana(typed,true),3);
+        } else insert(result.words,typed,1);
+        if (allowEmoji && length > 0) {
+            List<String> values = emoji.get(prefix);
+            if (values != null) {
+                result.emojis.addAll(values);
+                Collections.sort(result.emojis, new java.util.Comparator<String>() {
+                    public int compare(String a,String b) {
+                        return Double.compare(boost(b,learned),boost(a,learned));
+                    }
+                });
+                int pos = boost(result.emojis.get(0),learned)>1 ? 1 : 2;
+                for (int i=0; i<Math.min(2,result.emojis.size()); i++) {
+                    if (i > 0 && pos > result.words.size()) break;
+                    insert(result.words,result.emojis.get(i),pos);
+                    pos = result.words.indexOf(result.emojis.get(i)) + 4;
+                }
+            }
+        }
+        if (wantKeys) result.prior = profile.priors(alphabet,keyProbabilities(ids,prefix,top));
+        return result;
+    }
+
+    private float[] keyProbabilities(int[] ids, String prefix, Top top) {
+        StringBuilder history = new StringBuilder();
+        for (int i=0; i<ids.length; i++) {
+            if (ids[i] >= 2) history.append(entries[ids[i]].key);
+            if (!code.equals("ja")) history.append(' ');
+        }
+        String strokes = history.append(prefix).toString().toLowerCase(Locale.ROOT);
+        int[] codes = new int[Math.min(strokes.length(),keyNet.window)];
+        for (int i=0; i<codes.length; i++)
+            codes[i] = alphabet.indexOf(strokes.charAt(strokes.length()-codes.length+i)) + 2;
+        float[] p = keyNet.next(codes);
+        if (prefix.isEmpty()) return p;
+        float[] lex = new float[p.length];
+        double sum = 0;
+        for (int i=0; i<top.count; i++) {
+            Entry e = top.best[i];
+            if (e.key.length() <= prefix.length() || !e.key.startsWith(prefix)) continue;
+            int k = alphabet.indexOf(Character.toLowerCase(e.key.charAt(prefix.length())));
+            if (k < 0) continue;
+            double v = top.scores[i];
+            lex[k] += v;
+            sum += v;
+        }
+        if (sum>0) for (int j=0; j<p.length; j++) p[j] = (float)(.76*p[j]+.24*lex[j]/sum);
+        return p;
+    }
+}
