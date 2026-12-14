@@ -36,6 +36,22 @@ final class EmojiTests {
         pool = new EmojiSuggestions();
         pool.suffix("那个我", 0);
         check(pool.empty(), "no arbitrary last syllable");
+        for (String text : new String[]{"猪", "一头猪", "一只猪", "小猪", "猪猪"}) {
+            pool = new EmojiSuggestions();
+            pool.suffix(text, 0);
+            EmojiSuggestions.Ranked animals = pool.rank(Collections.<String>emptyList(), 12, 2);
+            check(animals.all.get(0).equals("🐖") && animals.all.contains("🐷"), "pig and pig face " + text);
+            check(animals.inline.size()==2 && animals.positions[1]-animals.positions[0]>=4, "spread out " + text);
+        }
+        pool = new EmojiSuggestions();
+        pool.simple("猪");
+        List<String> lastUsed = Arrays.asList("🐷", "🐖");
+        check(pool.rank(lastUsed, 12, 2).inline.get(0).equals("🐷"), "recent choice beats keyword default");
+        check(pool.rank(Collections.<String>emptyList(), 12, 2).inline.get(0).equals("🐖"), "no stale bonus");
+        check(pool.rank(lastUsed, 3, 2).inline.size() == 1, "short strip never crowds");
+        pool = new EmojiSuggestions();
+        pool.suffix("程序猿要写代码",0);
+        check(!pool.rank(Collections.<String>emptyList(),20,2).all.contains("🐴"), "no arbitrary homophone suffix");
         check(Emoji.keywords("zhenzhunaicha").contains("珍珠奶茶")
                 && Emoji.keywords(Engine.toT9("zhenzhunaicha")).contains("珍珠奶茶"), "exact keyword in both layouts");
         check(Emoji.keywords("zhenzhunai").isEmpty(), "no partial keyword");
@@ -58,7 +74,23 @@ final class EmojiTests {
 
     private static void editor() throws Exception {
         ime.prefs.putString("mode", "qwerty").putBoolean("emoji_cand", true);
-        for (String[] row : new String[][]{{"bixin","🫶"}, {"zhenzhunaicha", "🧋"}, {"gongji","🐓"}, {"haha", "😂"}}) {
+        for (String layout : new String[]{"qwerty", "t9"}) {
+            ime.prefs.putString("mode",layout);
+            for (String raw : new String[]{"zhu","xiaozhu","zhuzhu"}) {
+                normal();
+                if (layout.equals("t9")) for (char digit : Engine.toT9(raw).toCharArray()) ime.onKey("T"+digit);
+                else type(raw);
+                flush();
+                int pig=view.candidates.indexOf("🐖");
+                check(pig>=2 && pig<7, "pig trigger " + layout + raw + " " + view.candidates);
+                ime.onCandidate(pig); settled();
+                check(ime.editor.fixed.equals("🐖"),"commit pig without prefix");
+                finish();
+            }
+        }
+        ime.prefs.putString("mode","qwerty");
+        for (String[] row : new String[][]{{"bixin","🫶"}, {"zhenzhunaicha", "🧋"}, {"gongji","🐓"}, {"haha", "😂"},
+                {"wangchai","🐶"}, {"feiwen", "😘"}, {"liulei","😢"}, {"wulian","🤦"}}) {
             normal(); type(row[0]); flush();
             int index = view.candidates.indexOf(row[1]);
             check(index >= 2 && index <= 7, row[0] + " expected " + row[1] + " in " + view.candidates);

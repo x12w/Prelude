@@ -1224,7 +1224,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private int emojiPosition(EmojiSuggestions pool) {
         if (pool.empty()) return 2;
         final double penalty = habitAdapt() ? habits.emojiPenalty(1.6) : 1.6;
-        double score = pool.strongest() - penalty;
+        double score = pool.strongest(recentEmoji()) - penalty;
         int ahead = 0;
         for (int i = 0; i < Math.min(4, cands.size()); i++)
             if (cands.get(i).score >= score) ahead++;

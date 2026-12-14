@@ -34,7 +34,51 @@ final class Emoji {
             if (!l.contains(emoji)) l.add(emoji);
         }
     }
+    // Only explicit object names qualify for a single-syllable shortcut. Reading
+    // the general homophone list here would also match pronouns, particles etc.
+    private static final Map<String,String> animalCodes = new HashMap<>();
+    private static final HashSet<String> animalNames = new HashSet<>();
+
+    private static void animal(String code, String aliases, String glyphs) {
+        String noun = aliases.split(" ")[0];
+        animalNames.add(noun);
+        animalCodes.put(code, noun);
+        if (code.length() >= 3) {
+            String digits = Engine.toT9(code);
+            // Never choose between two unrelated animals sharing a nine-key code.
+            animalCodes.put(digits, animalCodes.containsKey(digits) ? "" : noun);
+        }
+        for (String g : glyphs.split(" ")) put(g, aliases);
+    }
+
+    static String animalKeyword(String code) { return animalCodes.get(code); }
+    static boolean animalName(String text) { return animalNames.contains(text); }
+
     static {
+        animal("zhu", "猪 小猪 猪猪 猪仔 小猪仔 一头猪 一只猪", "🐖 🐷");
+        animal("gou", "狗 小狗 狗狗 小狗狗 狗子 小狗子", "🐶 🐕");
+        animal("mao", "猫 小猫 猫咪 猫猫 小猫咪 喵星人", "🐱 🐈");
+        animal("tu", "兔 兔子 小兔 小兔子 兔兔", "🐰 🐇");
+        animal("niu", "牛 小牛 牛牛", "🐮 🐂 🐄");
+        animal("ma", "马 小马 马儿", "🐴 🐎");
+        animal("ji", "鸡", "🐔 🐓");
+        animal("hou", "猴 猴子 小猴 小猴子", "🐵 🐒");
+        animal("hu", "虎 老虎 小老虎 老虎头", "🐯 🐅");
+        animal("shu", "鼠 老鼠 小老鼠", "🐭 🐁");
+        animal("she", "蛇 小蛇", "🐍");
+        animal("long", "龙 小龙 神龙", "🐉 🐲");
+        animal("yang", "羊 小羊 羊羊 小绵羊", "🐑 🐏");
+        animal("yu", "鱼 小鱼 鱼儿", "🐟 🐠");
+        animal("niao", "鸟 小鸟 鸟儿", "🐦");
+        animal("xiong", "熊 小熊 熊熊", "🐻 🧸");
+        animal("ya", "鸭 鸭子 小鸭 小鸭子 鸭鸭", "🦆");
+        put("🐷", "猪头 猪脸 小猪头");
+        put("🐽", "猪鼻 猪鼻子");
+        put("🐤", "小鸡 小鸡仔 小黄鸡");
+        put("🐄", "奶牛 大奶牛");
+        put("🐕", "一只狗 小狗仔");
+        put("🐈", "一只猫 小猫仔");
+        put("🐾", "爪印 猫爪 狗爪 脚印");
         put("😂", "哈哈 哈哈哈 笑死 笑哭 哈哈哈哈 太好笑 笑死我了 笑死了 笑不活了");
         put("🫶", "比心 双手比心 爱心 爱你哟 给你比心");
         put("🫰", "比心 手指比心 比个心");
@@ -45,8 +89,8 @@ final class Emoji {
         put("🫣", "偷看 捂眼 偷瞄");
         put("🥱", "打哈欠 哈欠 困死了");
         put("🫠", "融化了 热化了 热死了");
-        put("🐶", "狗头 狗狗 小狗 柴犬");
-        put("🐱", "小猫 猫猫 猫咪 喵喵");
+        put("🐶", "狗头 旺柴 柴犬 汪 汪汪");
+        put("🐱", "喵 喵喵");
         put("🎂", "生日快乐 生快 生日蛋糕");
         put("🎉", "恭喜 恭喜恭喜 撒花 生日快乐 庆祝");
         put("🤝", "握手 合作愉快");
@@ -58,13 +102,13 @@ final class Emoji {
         put("🐸", "蛙"); put("🐝", "蜂"); put("🌿", "草"); put("☀️", "日"); put("🌊", "海 浪");
         put("⚽", "球"); put("✋", "手"); put("🦷", "牙"); put("🌸", "樱"); put("🌼", "菊");
         put("🌙", "月"); put("🌬️", "风"); put("👀", "眼"); put("💡", "灯"); put("💧", "水");
-        put("🦴", "骨"); put("🐮", "牛"); put("🐷", "猪"); put("🐔", "鸡"); put("🐭", "鼠");
-        put("🎋", "竹"); put("🌺", "梅"); put("🐦", "鸟"); put("🐑", "羊"); put("🐰", "兔");
+        put("🦴", "骨"); put("🐮", "黄牛");
+        put("🎋", "竹"); put("🌺", "梅");
         put("😄", "开心 高兴 快乐 嘻嘻 愉快");
         put("😊", "微笑 害羞 嘿嘿");
         put("🥰", "喜欢 好喜欢");
         put("😍", "好看 漂亮 美 色 心动");
-        put("😘", "亲亲 么么哒 么么 亲一个 啵");
+        put("😘", "亲亲 么么哒 么么 亲一个 啵 飞吻 亲一口");
         put("😋", "好吃 馋 美味 真香");
         put("😜", "调皮 略略略");
         put("🤔", "思考 想想 让我想想 嗯 疑问 怀疑");
@@ -85,7 +129,7 @@ final class Emoji {
         put("😮", "哇 惊讶 天哪");
         put("😳", "尴尬 脸红");
         put("🥺", "可怜 拜托 求求 求求你了 委屈");
-        put("😢", "难过 伤心 悲伤 呜呜");
+        put("😢", "难过 伤心 悲伤 呜呜 流泪");
         put("😭", "哭 大哭 呜呜呜 泪目 哭了");
         put("😱", "害怕 恐怖 吓死 惊恐 可怕");
         put("😩", "累 好累 疲惫 心累");
@@ -101,13 +145,13 @@ final class Emoji {
         put("👎", "差评 踩 不行");
         put("👌", "好嘞 嗯嗯 妥 OK 没毛病");
         put("✌️", "耶 胜利 剪刀手");
-        put("👏", "鼓掌 拍手 太棒了");
-        put("🙏", "谢谢 感谢 拜托了 祈祷 多谢 感恩 谢谢你");
+        put("👏", "鼓掌 拍手 太棒了 棒棒哒");
+        put("🙏", "谢谢 感谢 拜托了 祈祷 多谢 感恩 谢谢你 谢啦 谢了 辛苦啦");
         put("💪", "加油 努力 坚持 奋斗 力量");
         put("🤝", "合作 握手 成交");
         put("👋", "你好 再见 拜拜 嗨 哈喽");
         put("🙈", "不看 害羞死了");
-        put("🤦", "捂脸 无奈");
+        put("🤦", "捂脸 无奈 捂脸哭");
         put("🤷", "不知道 摊手 随便");
         put("👀", "看看 围观 吃瓜");
         put("❤️", "爱 爱你 我爱你 爱心 心 喜欢你");
@@ -131,31 +175,16 @@ final class Emoji {
         put("❗", "感叹号 注意 重要");
         put("⚠️", "警告 小心");
         put("🎵", "音乐 唱歌 歌");
-        put("🐶", "狗 小狗 狗狗 汪");
-        put("🐱", "猫 小猫 猫咪 喵");
-        put("🐭", "老鼠");
-        put("🐰", "兔子 小兔");
         put("🦊", "狐狸");
-        put("🐻", "熊");
         put("🐼", "熊猫");
-        put("🐯", "老虎");
         put("🦁", "狮子");
-        put("🐮", "牛 奶牛");
-        put("🐷", "猪 小猪 猪猪");
         put("🐸", "青蛙");
-        put("🐵", "猴子");
-        put("🐔", "鸡");
         put("🐧", "企鹅");
-        put("🐦", "鸟 小鸟");
-        put("🐴", "马");
         put("🦄", "独角兽");
         put("🐝", "蜜蜂");
         put("🦋", "蝴蝶");
         put("🐢", "乌龟");
-        put("🐍", "蛇");
-        put("🐟", "鱼");
         put("🐳", "鲸鱼");
-        put("🐉", "龙");
         put("🌹", "玫瑰");
         put("🌸", "花 樱花 鲜花");
         put("🌻", "向日葵");

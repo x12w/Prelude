@@ -37,7 +37,10 @@ final class EmojiSuggestions {
     }
 
     private void word(String text, double score) {
-        for (String e : Emoji.forWord(text)) add(e, score);
+        // A primary synonym outranks more distant CLDR associations by default.
+        // A recent explicit selection can still bring a secondary variant forward.
+        int order = 0;
+        for (String e : Emoji.forWord(text)) add(e, score - Math.min(.92, .23 * order++));
     }
 
     // 一个字只在主词或明确的量词之后兜底，避免把任意句尾的“好”“我”映成表情。
@@ -47,8 +50,12 @@ final class EmojiSuggestions {
             if (!hits.isEmpty()) return;
         }
         int len = text.length();
-        if (len > 1 && "只杯朵条颗匹束辆块碗瓶棵".indexOf(text.charAt(len - 2)) >= 0)
-            add(Emoji.homophone(text.substring(len - 1)), score);
+        if (len == 0) return;
+        String last = text.substring(len - 1);
+        boolean counted = len > 1 && "只杯朵条颗匹束辆块碗瓶棵头".indexOf(text.charAt(len - 2)) >= 0;
+        if (Emoji.animalName(last) && (len == 1 || counted || "，。！？、；\n ".indexOf(text.charAt(len - 2)) >= 0))
+            word(last, score);
+        else if (counted) add(Emoji.homophone(last), score);
     }
 
     void simple(String text) { word(text, 0); }
@@ -61,8 +68,14 @@ final class EmojiSuggestions {
             if (c.consumed == code.length() && !c.isSymbol() && !c.completion && !c.prediction)
                 word(c.text, Math.min(lead - .45 * k, c.score));
         }
+        // An exact noun can be far down the same-sound character list ("住", "主", "猪").
+        // Only look up the small curated set and keep related variants together in the pool.
+        String noun = Emoji.animalKeyword(code);
+        if (noun != null && !noun.isEmpty() && (single || Character.isDigit(code.charAt(0))))
+            word(noun, lead - .55);
         // 精确的多音节关键词即使未进入首屏文字候选，也有机会出现。九键仅接收唯一的整词读音。
-        for (String w : Emoji.keywords(code)) word(w, lead - .85);
+        int alternative = 0;
+        for (String w : Emoji.keywords(code)) word(w, lead - .85 - Math.min(1, .25 * alternative++));
         if (hits.isEmpty() && words.get(0).consumed == code.length() && !words.get(0).completion)
             suffix(words.get(0).text, lead - 1);
         if (single) {
@@ -70,7 +83,9 @@ final class EmojiSuggestions {
                 Engine.Candidate c = words.get(k);
                 if (c.consumed != code.length() || c.text.length() != 1 || c.prediction
                         || c.corrected || c.completion || c.isSymbol()) continue;
-                add(Emoji.homophone(c.text), lead - 1.25 - .10 * k);
+                double score = lead - 1.25 - .10 * k;
+                if (Emoji.animalName(c.text)) word(c.text, score);
+                else add(Emoji.homophone(c.text), score);
             }
         }
     }
@@ -84,11 +99,7 @@ final class EmojiSuggestions {
     Ranked rank(List<String> recent, int textCount, int firstPosition) {
         Ranked out = new Ranked();
         List<Hit> sorted = new ArrayList<>(hits.values());
-        for (Hit h : sorted) h.boost = 0;
-        for (int i = 0; i < Math.min(32, recent.size()); i++) {
-            Hit hit = hits.get(Emoji.key(recent.get(i)));
-            if (hit != null && hit.boost == 0) hit.boost = 1.2 * (1 - i / 32.0);
-        }
+        weighRecent(recent);
         Collections.sort(sorted, new Comparator<Hit>() {
             public int compare(Hit a, Hit b) { return Double.compare(b.score + b.boost, a.score + a.boost); }
         });
@@ -97,7 +108,15 @@ final class EmojiSuggestions {
             if (out.all.size() >= MAX_EXPANDED) break;
         }
         int p = Math.max(afterLiteral, Math.min(textCount, firstPosition));
-        for (int i = 0; i < Math.min(MAX_INLINE, out.all.size()) && p <= textCount + i; i++, p += GAP) {
+        for (int i = 0; i < Math.min(MAX_INLINE, out.all.size()); i++) {
+            // Never promote a weak homophone just because there is a second slot.
+            if (i > 0) {
+                Hit lead = sorted.get(0), next = sorted.get(i);
+                double behind = lead.score + lead.boost - next.score - next.boost;
+                if (behind > 2.5) break;
+                p += GAP + (behind > 1.2 ? 2 : 0);
+            }
+            if (p > textCount + i) break;
             out.inline.add(out.all.get(i));
             out.positions[i] = p;
         }
@@ -106,9 +125,18 @@ final class EmojiSuggestions {
 
     boolean empty() { return hits.isEmpty(); }
 
-    double strongest() {
+    private void weighRecent(List<String> recent) {
+        for (Hit h : hits.values()) h.boost = 0;
+        for (int i = 0; i < Math.min(32, recent.size()); i++) {
+            Hit hit = hits.get(Emoji.key(recent.get(i)));
+            if (hit != null && hit.boost == 0) hit.boost = 1.4 / (1 + 3 * i);
+        }
+    }
+
+    double strongest(List<String> recent) {
+        weighRecent(recent);
         double best = Double.NEGATIVE_INFINITY;
-        for (Hit h : hits.values()) best = Math.max(best, h.score);
+        for (Hit h : hits.values()) best = Math.max(best, h.score + h.boost);
         return best;
     }
 }
