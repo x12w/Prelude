@@ -9,7 +9,7 @@ W=$(mktemp -d)
 trap 'rm -rf "$W"' EXIT
 mkdir "$W/classes"
 javac --release 8 -nowarn -encoding UTF-8 -d "$W/classes" -cp "$AJ:$2" \
-  -sourcepath "$HERE/local:$HERE/stub:$SRC" "$HERE"/local/android/{content/Context,net/ConnectivityManager,util/AtomicFile}.java \
+  -sourcepath "$HERE/local:$HERE/stub:$SRC" "$HERE"/local/android/{content/Context,content/res/AssetManager,net/ConnectivityManager,util/AtomicFile}.java \
   "$HERE"/local/com/shurufa/ime/LocalPlatform.java "$HERE"/stub/android/util/Base64.java \
   "$SRC"/com/shurufa/ime/{UpdateChecks,OfficialWords,ModelUpdates,PredictionUpdates}.java "$HERE/UpdateProbe.java"
-java -Xmx768m -cp "$W/classes:$2:$AJ" com.shurufa.ime.UpdateProbe "$W" "$1"
+java -Xmx768m -cp "$W/classes:$2:$AJ" com.shurufa.ime.UpdateProbe "$W" "$1" "$HERE/../../../prediction"

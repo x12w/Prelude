@@ -300,6 +300,75 @@ public final class UpdateProbe {
             check(requests.contains(WORDS+"full/"+sha+".tsv") == (target==3),"full fallback only on invalid delta");
         }
     }
+    static void bundleManifest(Path assets,int serial,int version,String revoked,String rules) throws Exception {
+        byte[] bytes=Files.readAllBytes(assets.resolve("official.tsv"));
+        byte[] body=WordPack.canonical2(version, WordPack.rows2(bytes,null));
+        String sha=WordPack.sha256(body);
+        String table=rules.replace("\t","\\t").replace("\n","\\n");
+        server.put(WORDS+MANIFEST,signed("{\"channel\":\"stable\",\"format\":\"PreludeWords2\",\"serial\":"+serial
+                +",\"version\":"+version+",\"issued\":1,\"expires\":"+EXPIRES+",\"minApp\":42,\"revoked\":"+list(revoked)
+                +",\"spellings\":\""+table+"\",\"full\":{\"sha256\":\""+sha+"\",\"version\":"+version
+                +",\"count\":206,\"size\":"+body.length+"},\"resultSha256\":\""+sha+"\",\"deltas\":[{\"base\":3,"
+                +"\"version\":"+version+",\"size\":0,\"sha256\":\""+WordPack.sha256(new byte[0])+"\"}]}"));
+    }
+
+    static void bundled(Path assets) throws Exception {
+        fresh("bundle");
+        String rules=new String(Files.readAllBytes(assets.resolve("spellings.tsv")),UTF_8);
+        String other="PreludeSpellings1\t0\n";
+        String base=WordPack.sha256(Files.readAllBytes(assets.resolve("official.tsv")));
+        p.edit().putBoolean(OfficialWords.ON,false).apply();
+        c.getAssets().root=assets.toFile(); cold();
+        check(OfficialWords.installedV2(c)==3 && OfficialWords.words().terms.size()==206
+                && OfficialWords.words().spellings.count==50 && OfficialWords.status(c).contains("内置版本 3")
+                && !OfficialWords.canRollback(c) && !OfficialWords.enabled(c),"offline bundled v3 on fresh install");
+        check(OfficialWords.check(c,true).contains("未开启") && requests.isEmpty(),"no network without opt-in");
+        OfficialWords.enable(c); OfficialWords.check(c,true);
+        check(requests.equals(Collections.singletonList(WORDS+MANIFEST)),"404 never downgrades bundle to legacy");
+        requests.clear(); bundleManifest(assets,1,3,"",rules);
+        check(OfficialWords.check(c,true).contains("内置版本") && !OfficialWords.hasPending(c)
+                && requests.size()==1,"same version reuses assets without full download");
+        int cached=notModified;
+        check(OfficialWords.check(c,true).contains("内置版本") && notModified==cached+1,"304 also checks bundle");
+        bundleManifest(assets,2,3,"",other);
+        check(OfficialWords.check(c,true).contains("失败") && OfficialWords.words().spellings.count==50,
+                "same bundle must not swap spelling table");
+        w.edit().remove("next_at").apply();
+        words(3,2,"",false);
+        check(OfficialWords.check(c,true).contains("早于") && OfficialWords.installedV2(c)==3,"ignore older channel");
+        p.edit().putBoolean(OfficialWords.AUTO,false).apply();
+        requests.clear(); bundleManifest(assets,4,4,"",other);
+        OfficialWords.check(c,true); cold();
+        check(OfficialWords.installedV2(c)==3 && OfficialWords.hasPending(c) && requests.size()==1,
+                "rule-only delta from assets waits for approval without full download");
+        OfficialWords.applyPending(c); cold();
+        check(OfficialWords.installedV2(c)==4 && OfficialWords.words().spellings.count==0 && OfficialWords.canRollback(c),
+                "newer signed snapshot replaces and overrides built-in");
+        OfficialWords.rollback(c); cold();
+        check(OfficialWords.installedV2(c)==3 && !OfficialWords.canRollback(c) && OfficialWords.words().spellings.count==50,
+                "rollback restores bundle and spelling rules");
+        p.edit().putBoolean(OfficialWords.AUTO,true).apply();
+        words(5,5,"",false); OfficialWords.check(c,true); cold();
+        check(OfficialWords.installedV2(c)==5,"full update outranks bundle");
+        OfficialWords.disable(c,false); cold();
+        check(OfficialWords.installedV2(c)==3 && !OfficialWords.enabled(c),"clear downloads keeps offline pack");
+        OfficialWords.enable(c);
+        bundleManifest(assets,6,3,base,rules); OfficialWords.check(c,true); cold();
+        check(OfficialWords.installedV2(c)==0 && OfficialWords.status(c).contains("已撤回"),"withdrawn bundle stays disabled");
+        words(7,6,base,false); OfficialWords.check(c,true); cold();
+        check(OfficialWords.installedV2(c)==6,"accept later version after bundle revocation");
+        OfficialWords.rollback(c);
+        check(OfficialWords.installedV2(c)==0,"rollback cannot restore withdrawn asset");
+        fresh("upgrade-bundle"); words(1,1,"",false); OfficialWords.check(c,true);
+        p.edit().putBoolean(OfficialWords.AUTO,false).apply();
+        words(2,2,"",false); OfficialWords.check(c,true);
+        check(OfficialWords.hasPending(c) && OfficialWords.installedV2(c)==1,"old installed and pending snapshots");
+        c.getAssets().root=assets.toFile(); cold();
+        check(!OfficialWords.hasPending(c) && !OfficialWords.canRollback(c) && OfficialWords.installedV2(c)==3
+                && !w.contains("tried") && !w.contains("etag2") && !p.getBoolean(OfficialWords.AUTO,true),
+                "APK upgrade retires older copies and refreshes check without changing consent");
+    }
+
     static void modelFlow() throws Exception {
         fresh("model");
         words(1,1,"",false); OfficialWords.check(c,true);
@@ -403,7 +472,7 @@ public final class UpdateProbe {
                 return new LocalHttp(u);
             }
         }:null);
-        race(); wordsFlow(); rulesFlow(); revoke(); legacyAndDelta(); modelFlow(); modelPending(); mismatchedModel();
+        race(); wordsFlow(); rulesFlow(); revoke(); legacyAndDelta(); modelFlow(); modelPending(); mismatchedModel(); bundled(Paths.get(args[2]));
         System.out.println("PASS "+checks+" update assertions ("+notModified+" cached responses)");
     }
 }

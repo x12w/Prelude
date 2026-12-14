@@ -29,6 +29,10 @@ final class OfficialWords {
     };
     static final String ON = "official_on", AUTO = "official_auto", DAYS = "official_days",
             CHANNEL = "official_beta", METERED = "official_metered";
+    // 从已验签的 v2 第 3 版固定到 APK。订阅控制联网，不把内置基线冒充为下载记录。
+    private static final String BASE_SHA = "99997221abc4a56494a0bd642e230d2637f9417ad17ec97ad09357caf3cfa8a0";
+    private static final String BASE_RULES = "b702b9e961c6465d99eba76f38cab6124b99777d13079127af3310305ee2cd54";
+    private static volatile WordPack bundled = WordPack.EMPTY;
     private static volatile WordPack active = WordPack.EMPTY;
     private static volatile boolean loaded;
 
@@ -41,10 +45,29 @@ final class OfficialWords {
     static String channel(Context c) { return prefs(c).getBoolean(CHANNEL, false) ? "beta" : "stable"; }
     static WordPack words() { return active; }
 
+    private static WordPack readBundled(Context c) {
+        try (InputStream words = c.getAssets().open("official.tsv");
+             InputStream rules = c.getAssets().open("spellings.tsv")) {
+            WordPack pack = decode(WordPack.readBytes(words), BASE_SHA);
+            SpellingRules table = SpellingRules.read(rules);
+            if (!pack.v2 || !BASE_RULES.equals(table.digest)) return WordPack.EMPTY;
+            return pack.withSpellings(table);
+        } catch (IOException unavailable) { return WordPack.EMPTY; }
+    }
+
+    private static WordPack fallback(SharedPreferences s) {
+        return UpdateChecks.revoked(s).contains(bundled.digest) ? WordPack.EMPTY : bundled;
+    }
+
+    private static boolean newerThanBundle(boolean v2, int version) {
+        return !bundled.v2 || (v2 && version > bundled.version);
+    }
+
     /** 只串行化本地初始化。订阅开关只控制下载，保留的已安装副本可以离线使用。 */
     static synchronized void attach(Context c) {
         if (loaded) return;
         SharedPreferences s = state(c);
+        bundled = readBundled(c);
         WordPack.setSuppressed(lines(s.getString("suppress", "")));
         HashSet<String> rev = UpdateChecks.revoked(s);
         String sha = s.getString("sha", "");
@@ -59,7 +82,15 @@ final class OfficialWords {
             }
             sha = w == null ? "" : prev;
         }
-        if (w == null) w = WordPack.EMPTY;
+        if (w == null || !newerThanBundle(w.v2, w.version)) {
+            // 从旧 APK 升级时自动采用较新的基线。保留用户的订阅、回退选择和撤回记录。
+            sha = "";
+            w = fallback(s);
+            e.remove("prev").remove("prev_notes").remove("notes");
+        }
+        if (!bundled.digest.equals(s.getString("bundle", ""))) {
+            e.putString("bundle", bundled.digest).remove("tried").remove("etag2").remove("etag");
+        }
         if (!validPending(s, channel(c))) UpdateChecks.clearPending(e);
         installed(e, sha, w).apply();
         active = w;
@@ -96,6 +127,10 @@ final class OfficialWords {
         if (!sha.matches("[0-9a-f]{64}")) throw new IOException("词包摘要无效");
         byte[] bytes;
         try (InputStream in = new FileInputStream(file(c, sha))) { bytes = WordPack.readBytes(in); }
+        return decode(bytes, sha);
+    }
+
+    private static WordPack decode(byte[] bytes, String sha) throws IOException {
         if (!WordPack.sha256(bytes).equals(sha)) throw new IOException("本机词包已损坏");
         if (WordPack.isV2(bytes)) {
             int[] v = new int[1];
@@ -197,7 +232,7 @@ final class OfficialWords {
         byte[] raw = UpdateChecks.manifest(s, base, "2");
         boolean v2 = raw != null;
         if (!v2) {
-            if (active.v2) return "此频道暂无新版官方词包";
+            if (active.v2 || bundled.v2) return "此频道暂无新版官方词包";
             base = HOST + ch + "/";
             raw = UpdateChecks.manifest(s, base, "");
             if (raw == null) return "暂无官方词包";
@@ -207,7 +242,7 @@ final class OfficialWords {
         Manifest m = parse(o, ch, v2);
         HashSet<String> rev = UpdateChecks.accept(s, ch, v2 ? "2" : "", m.serial, o);
         String note = "";
-        if (rev.contains(s.getString("sha", ""))) {
+        if (rev.contains(active.digest) || rev.contains(s.getString("sha", ""))) {
             revert(c, s, false, true);
             note = "原词包已撤回。";
         }
@@ -215,8 +250,18 @@ final class OfficialWords {
             UpdateChecks.clearPending(s.edit()).apply();
         if (rev.contains(m.sha256)) return note + "最新词包已撤回";
         if (m.minApp > AppUpdate.installedVersion(c)) return note + "新词包需要更新 App 后使用";
+        if (v2 && bundled.v2 && m.version < bundled.version)
+            return note + "此频道词包早于内置版本，无需下载";
         checkVersion(s, m, v2);
+        boolean sameBundle = v2 && bundled.v2 && m.version == bundled.version;
+        if (sameBundle) {
+            verifyFile(bundled, m, true);
+            if (m.spellings == null || !bundled.spellings.digest.equals(m.spellings.digest))
+                throw new IOException("同版拼音规则与内置版本不一致");
+        }
         if (v2) updateSuppression(c, s, o.get("suppress"));
+        if (sameBundle)
+            return note + "官方新词已是最新（内置版本 " + bundled.version + "）";
         String cur = s.getString("sha", "");
         if (m.sha256.equals(s.getString("skip", ""))) return note + "已回退此版本，暂不自动应用";
         WordPack w = tryLoad(c, m.sha256, rev);
@@ -224,7 +269,7 @@ final class OfficialWords {
         if (w == null || f.length() != m.size) {
             byte[] body = null;
             if (v2 && active.v2 && !cur.equals(m.sha256)) {
-                try { body = viaDeltas(c, base, o, cur, active.version, m.version, m.sha256); }
+                try { body = viaDeltas(c, base, o, active.digest, active.version, m.version, m.sha256); }
                 catch (UpdateChecks.Busy busy) { throw busy; }
                 catch (IOException badChain) { /* 无法合并时使用完整快照 */ }
             }
@@ -307,7 +352,10 @@ final class OfficialWords {
         java.util.TreeMap<String, int[]> rows;
         try {
             byte[] mine;
-            try (InputStream in = new FileInputStream(file(c, curSha))) { mine = WordPack.readBytes(in); }
+            try (InputStream in = bundled.v2 && bundled.digest.equals(curSha)
+                    ? c.getAssets().open("official.tsv") : new FileInputStream(file(c, curSha))) {
+                mine = WordPack.readBytes(in);
+            }
             if (!WordPack.isV2(mine) || !WordPack.sha256(mine).equals(curSha)) return null;
             rows = WordPack.rows2(mine, null);
         } catch (IOException damaged) { return null; }
@@ -337,7 +385,8 @@ final class OfficialWords {
     private static boolean validPending(SharedPreferences s, String ch) {
         String p = s.getString("pending", "");
         boolean upgrade = s.getInt("pending_rule_count", -1) >= 0 && !s.contains("rules_" + p);
-        return !p.isEmpty() && (upgrade || !p.equals(s.getString("sha", ""))) && !UpdateChecks.revoked(s).contains(p)
+        return !p.isEmpty() && newerThanBundle(s.getBoolean("pending_v2", false), s.getInt("pending_version", 0))
+                && (upgrade || !p.equals(s.getString("sha", ""))) && !UpdateChecks.revoked(s).contains(p)
                 && ch.equals(s.getString("pending_channel", "")) && s.contains("pending_manifest");
     }
 
@@ -356,7 +405,7 @@ final class OfficialWords {
             m = parse(Manifest.payload(raw, KEYS), ch, v2);
             if (m.serial != UpdateChecks.lastSerial(s, ch, v2 ? "2" : "") || !m.sha256.equals(sha)
                     || m.minApp > AppUpdate.installedVersion(c) || m.size != file(c, sha).length()
-                    || (!v2 && active.v2) || sha.equals(s.getString("skip", ""))) throw new IOException("待应用词包已失效");
+                    || !newerThanBundle(v2, m.version) || (!v2 && active.v2) || sha.equals(s.getString("skip", ""))) throw new IOException("待应用词包已失效");
             checkVersion(s, m, v2);
             w = load(c, sha).withSpellings(m.spellings);
             verifyFile(w, m, v2);
@@ -385,13 +434,14 @@ final class OfficialWords {
     private static String revert(Context c, SharedPreferences s, boolean manual, boolean urgent) throws IOException {
         String cur = s.getString("sha", ""), prev = s.getString("prev", "");
         WordPack w = tryLoad(c, prev, UpdateChecks.revoked(s));
-        if (w == null) { prev = ""; w = WordPack.EMPTY; }
+        if (w == null || !newerThanBundle(w.v2, w.version)) { prev = ""; w = fallback(s); }
         SharedPreferences.Editor e = installed(s.edit(), prev, w).remove("prev").remove("prev_notes")
                 .putString("notes", prev.isEmpty() ? "" : s.getString("prev_notes", ""));
         if (manual) UpdateChecks.clearPending(e).putString("skip", cur);
         UpdateChecks.save(e);
         install(c, w, urgent);
         cleanup(c, prev, s.getString("pending", ""), "");
+        if (w == bundled && w.v2) return "已回退到内置词包版本 " + w.version;
         return prev.isEmpty() ? "已停用官方新词（没有更早的版本）" : "已回退到版本 " + w.version;
     }
 
@@ -401,7 +451,7 @@ final class OfficialWords {
         if (keep) return;
         UpdateChecks.clearLocal(state(c));
         WordPack.setSuppressed(java.util.Collections.<String>emptyList());
-        install(c, WordPack.EMPTY, true);
+        install(c, fallback(state(c)), true);
         cleanup(c, "", "", "");
     }
 
@@ -437,10 +487,14 @@ final class OfficialWords {
     }
 
     static String status(Context c) {
+        attach(c);
         SharedPreferences s = state(c);
         StringBuilder b = new StringBuilder();
         int v = s.getInt("version", 0);
-        if (active.version > 0) b.append("版本 ").append(active.version).append(" · ").append(active.terms.size()).append(" 词").append(ruleCount(active));
+        WordPack current = active;
+        if (current.version > 0) b.append(current == bundled ? "内置版本 " : "已下载 · 版本 ").append(current.version)
+                .append(" · ").append(current.terms.size()).append(" 词").append(ruleCount(current));
+        else if (bundled.v2 && UpdateChecks.revoked(s).contains(bundled.digest)) b.append("内置词包已撤回，等待新版本");
         else b.append(v > 0 ? "版本 " + v : "尚未下载");
         String notes = s.getString("notes", "");
         if (!notes.isEmpty() && active.version > 0) b.append("\n").append(notes);

@@ -13,7 +13,8 @@ public final class Context {
     public Context(File root) { this.root=root; root.mkdirs(); }
     public File getFilesDir() { return root; }
     public Object getSystemService(String name) { return connectivity; }
-    public android.content.res.AssetManager getAssets() { throw new AssertionError(); }
+    private final android.content.res.AssetManager assets = new android.content.res.AssetManager();
+    public android.content.res.AssetManager getAssets() { return assets; }
     public Context getApplicationContext() { return this; }
     public android.content.ContentResolver getContentResolver() { throw new AssertionError(); }
     public synchronized SharedPreferences getSharedPreferences(String name, int mode) {

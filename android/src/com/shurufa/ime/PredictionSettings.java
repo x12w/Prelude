@@ -199,7 +199,7 @@ final class PredictionSettings {
         LinearLayout box = a.card();
         String about = model
                 ? "通用重排模型用来调整候选顺序，与本机的个人训练分开管理。模型和字表会先校验再试算。若需要更高版本的官方新词，会等待词包就绪。关闭更新不会关闭智能排序。"
-                : "签名词包可同时更新新词、热词和常用拼写。每包最多 5000 词，同名词优先使用我的词库。拼写适配受“自动纠错”控制，随词包一起应用和回退。";
+                : "随应用提供的词包离线可用。开启后只下载更新版本，包含新词和常用拼写。同名词优先使用我的词库，拼写适配受“自动纠错”控制。";
         String summary = model ? ModelUpdates.status(a) : OfficialWords.status(a);
         if (model) shownModel = summary; else shownWords = summary;
         TextView head = a.info(about).updateRow(box, model ? R.drawable.ic_spark : R.drawable.ic_book,
@@ -303,7 +303,7 @@ final class PredictionSettings {
     private void offDialog(final boolean model) {
         final String noun = model ? "模型" : "词包";
         final boolean on = model ? ModelUpdates.enabled(a) : OfficialWords.enabled(a);
-        String detail = model ? "移除后使用内置模型，个人训练记录不受影响。" : "移除后将使用内置拼音规则，依赖此词包的模型会回退到兼容版本。";
+        String detail = model ? "移除后使用内置模型，个人训练记录不受影响。" : "移除下载的副本后使用内置词包和拼音规则，依赖更高词包版本的模型会回退到兼容版本。";
         PreludeUi.Btn remove = new PreludeUi.Btn("移除" + noun, 0, new Runnable() {
             public void run() { disable(model, false); }
         });

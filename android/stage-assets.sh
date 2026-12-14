@@ -7,7 +7,7 @@ stage_prelude_assets() {
     cp "$data/$name" "$dest/"
   done
   cp ../licenses/CDial-GPT-MIT.txt "$dest/"
-  cp ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
+  cp ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
 }
 
 check_prelude_runtime() {
