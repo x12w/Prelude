@@ -1,9 +1,12 @@
 """Synthetic test cases for the public-text builders. No downloads or device data."""
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
 import chat_links
 import dual_eval
+import dual_report
 
 
 class DualSampleTests(unittest.TestCase):
@@ -44,6 +47,33 @@ class DualSampleTests(unittest.TestCase):
         self.assertTrue(rows[0][1].isascii())
         self.assertEqual(rows[0][2], "cy")
         self.assertEqual(rows[1], ("start", "", "laoshi"))
+
+
+class ReportTests(unittest.TestCase):
+    def test_pairing_uses_task_and_count(self):
+        a = {("start", "last"): (4, 1, 2, 3), ("inside", "last"): (5, 1, 2, 4)}
+        b = {("inside", "last"): (5, 2, 4, 5), ("start", "last"): (4, 2, 2, 4)}
+        self.assertEqual(list(dual_report.compare("dual", a, b)), [
+            ("dual", "start", "last", 4, 1, 2, 2, 2, 3, 4),
+            ("dual", "inside", "last", 5, 1, 2, 2, 4, 4, 5)])
+        b["start", "last"] = (5, 2, 2, 4)
+        with self.assertRaises(ValueError):
+            list(dual_report.compare("dual", a, b))
+        b.pop(("start", "last"))
+        with self.assertRaises(ValueError):
+            list(dual_report.compare("dual", a, b))
+
+    def test_reject_malformed_summary(self):
+        header = "data\ttask\tn\ttop1\ttop3\ttop5\tshown\n"
+        line = "start\tlast\t6\t1\t3\t4\t6\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stats.tsv"
+            path.write_text(header + line, encoding="utf-8")
+            self.assertEqual(dual_report.read(path), {("start", "last"): (6, 1, 3, 4)})
+            for text in ("", line * 2, "start\tlast\t6\t1\t4\t3\t6\n", "start\tlast\t6\t1\t3\t4\t3\n"):
+                path.write_text(header + text, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    dual_report.read(path)
 
 
 class LinkTests(unittest.TestCase):

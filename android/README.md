@@ -2,6 +2,13 @@
 
 面向 Android 8.0 及以上版本，使用 Java 预测引擎和 ONNX Runtime Android 1.22.0。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
 
+## 开发预览
+
+- [双模型、混拼和诗文](../docs/dual-prediction.md)已在本地预览中提供。进入“预测引擎 → 中文候选”调整候选选项。在各键盘输入方式页面可开关“智能按键识别”。
+- 中文全键拼音下用 `u` 拆字、用 `v` 计算或转换数字，`rq`、`sj`、`xq` 调出日期、时间和星期。符号面板的入口显示“符号”。
+- “设置 → 隐私与数据 → 快捷粘贴”提供两分钟内的一次性普通文本入口，与剪贴板历史分开。系统敏感标记和密码等提示会阻止快捷展示。四至八位短数字隐藏预览值，并排除在新增历史之外。
+- [验证码辅助填入调研](../docs/verification-code-research.md)包含独立实验和局限。产品未添加获取验证码的权限或服务。
+
 ## 0.1.50（versionCode 51）
 
 本次发布到应用 Beta 频道。已有用户可以在“设置 → 帮助与反馈 → 功能介绍与初始设置”重新调整键盘并试打。
@@ -76,7 +83,7 @@
 
 ## 构建与测试
 
-在仓库根目录运行，准备 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的资源，包括 `lm/model.onnx` 与 `lm/vocab.txt`。构建脚本会校验运行库、源码包、[内置词表和常用拼写](../docs/word-pack-format.md#应用内置版本)的 SHA-256。
+在仓库根目录运行，准备 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的基础词表、二元组、手写数据、五笔和英文数据，以及 `lm/vocab.txt`。Android 构建从仓库读取 [候选模型](../prediction/candidates.onnx)和[按键模型](models/keys.onnx)。`data/lm/model.onnx` 仍供基础引擎和旧版本对照使用。构建校验运行库、源码包、[预测资源](models/prediction.sha256)以及[内置词表和常用拼写](../docs/word-pack-format.md#应用内置版本)的 SHA-256。
 
 ```bash
 M=https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0

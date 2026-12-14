@@ -2,7 +2,7 @@
 
 随 APK 打包的基础引擎数据，构建时由 `android/stage-assets.sh` 复制进 assets。它们不能从“我的词库”导入；可导入的词库和官方词包格式见 [词库格式说明](word-pack-format.md)。
 
-所有文件都是 UTF-8、LF 换行、制表符（TAB）分隔，不带 BOM。拼音为无声调小写音节，音节之间一个空格，ü 写作 `v`，合法音节见 [prediction/syllables.txt](../prediction/syllables.txt)，一个汉字对应一个音节。
+下列 TSV 文件使用 UTF-8、LF 换行、制表符（TAB）分隔，不带 BOM。二进制索引与 ONNX 文件的格式单列在文末。拼音为无声调小写音节，音节之间一个空格，ü 写作 `v`，合法音节见 [prediction/syllables.txt](../prediction/syllables.txt)，一个汉字对应一个音节。
 
 | 文件 | 位置 | 生成工具 |
 | --- | --- | --- |
@@ -12,6 +12,11 @@
 | 上下文联想 `context.tsv` | prediction/ | training/build_prediction.py model |
 | 简拼与混拼排序 `incomplete.tsv` | prediction/ | training/train_incomplete.py |
 | 聊天词频 `chat.tsv` | prediction/ | training/chat_prior.py |
+| 聊天接续 `chat-links.tsv` | prediction/ | training/chat_links.py |
+| 成语与诗文 `classics.bin` | prediction/ | training/build_classics.py |
+| 拆字与笔画 `shapes.tsv` | prediction/ | training/build_shapes.py |
+| Android 候选模型 `candidates.onnx` | prediction/ | training/adapt_candidates.py |
+| 按键模型 `keys.onnx` | android/models/ | training/train_keys.py --heads |
 | 官方词表 [official.tsv](../prediction/official.tsv) | prediction/ | 0.1.50 起内置 [PreludeWords2 第 3 版完整快照](word-pack-format.md#应用内置版本)，206 条词与读音组合 |
 | 常用拼写 `spellings.tsv` | prediction/ | [规则表与签名更新格式](word-pack-format.md#常用拼写-preludespellings1)，用 training/spellings.py 校验 |
 | 英文词频 / 二元组 | data/ | android/tools/build_english.py |
@@ -84,3 +89,25 @@ Android 0.1.49 起随应用内置。表头依次为 `PreludeChat1`、基础词�
 - 档位表示正整数计数的二进制位数。低于阈值的句首计数记为 0。索引依赖基础词典的顺序，词典改变时应重建并核验。文件损坏或不兼容时停用聊天词频，保留通用排序。
 
 [生成脚本和数据来源](conversation-prediction.md#词频表来自哪里) · [格式检查](../android/src/com/shurufa/ime/ChatPrior.java)
+
+## 8. 聊天接续 chat-links.tsv
+
+首行为 `PreludeLinks1`、基础词条总数及记录数。正文每行五列，依次为前项索引、前项字符串校验值、后项索引、后项字符串校验值和对话数的二进制位数。句首用前项 `-1` 和校验值 `0` 表示。索引从零开始，校验值取 Java 的 `String.hashCode()`。同一个对话对同一接续组合只计一次，不保留对话文本。
+
+按前项索引升序排列，组内按支持次数降序、后项索引升序。每组分别保留最多 10 个单字和 10 个词，句首分别为 32 项。至少 32 个对话支持才能入表。读取时复核词表大小、索引范围、重复、组长、档位和词条校验值。[生成规则](../training/chat_links.py)和[读取实现](../android/src/com/shurufa/ime/PredictionModel.java)
+
+## 9. 成语与诗文 classics.bin
+
+整数使用大端序。头部为四个 ASCII 字节 `PCL1`、4 字节记录数和 2 字节音节数。音节表按字母序排列，每项为一个长度字节和相应数量的 ASCII 字节。
+
+每条记录前三个字节分别为类型（0 成语、1 分句、2 篇名）、优先级和字数。其后为 4 字节有符号的下一句记录号，无链接用 `-1`。再按顺序为每个字保存两个 2 字节无符号值，分别是基本汉字码位和从零开始的音节号。多音字可保留不同读音的记录。篇名指向首句，分句只能链接到同一篇中的下句。装载时建立全键、九键和文字前缀索引。[生成规则](../training/build_classics.py)和[读取实现](../android/src/com/shurufa/ime/Classics.java)
+
+## 10. 拆字与笔画 shapes.tsv
+
+无表头，按第一列升序排列。第一列是种类前缀和查询码，第二列为去重后的候选汉字串。前缀 `c` 表示拼音部件，`s` 表示完整笔画，`p` 表示笔画前缀。笔画字母为 `hspnz`。完整查询最多留 32 个字，前缀最多留 12 个字。用户输入的起始字母 `u` 不存入表中。[署名与改编说明](../licenses/shapes-NOTICE.txt)
+
+## 11. Android 预测模型
+
+- `prediction/candidates.onnx` 作为 `assets/model.onnx` 打包。输入为 `ids`，按批次提供不超过 32 个标记的整型序列。输出是每个位置的下一字对数概率。与 `data/lm/vocab.txt` 顺序严格对应。
+- `android/models/keys.onnx` 作为 `assets/keys.onnx` 打包。输入 `ids` 为 1 行 1 至 24 个 int64 标记。1、2、3 标识拼音、英文和九键，4 至 29 表示 a 到 z，30 至 37 表示 2 到 9。输出为最后位置的 34 项概率，按布局选择前 26 个字母或后 8 个数字。五笔使用码表。
+- [构建校验表](../android/models/prediction.sha256)固定最终入包的权重、基础词典、字表和关联索引。更新任一文件时先按[复现实验](dual-prediction.md)检查兼容性。应用内的通用重排更新仍只替换中文候选模型及对应字表。按键模型和这些新索引随应用更新。
