@@ -20,6 +20,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
+import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -46,6 +47,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private int tab;
     private LinearLayout top, tabBar;
     private ScrollView content;
+    private EditText homeTrial;
+    private boolean keyboardVisible;
     private int setupState = -1;
     private TextView modeTitle;
     private TextView lastUpdateCheck;
@@ -108,18 +111,40 @@ public final class SettingsActivity extends Activity implements SharedPreference
         tabBar.setGravity(Gravity.CENTER_VERTICAL);
         tabBar.setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(10));
         root.addView(tabBar);
-        // 试打和搜索时让出底栏，收起键盘后恢复导航。
-        root.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
-            final Rect visible = new Rect();
-            public void onGlobalLayout() {
-                root.getWindowVisibleDisplayFrame(visible);
-                boolean editing = root.getRootView().getHeight() - visible.bottom > ui.px(140);
-                tabBar.setVisibility(editing ? View.GONE : View.VISIBLE);
-            }
-        });
+        watchKeyboard(root);
         setContentView(root);
         prefs.registerOnSharedPreferenceChangeListener(this);
         showTab(tab, b == null || tab == 2 ? 0 : b.getInt("scrollY", 0));
+    }
+
+    private void watchKeyboard(final View root) {
+        // 在系统分发最终边距时就决定底栏的占位，避免收起动画中途再改变 ScrollView 的高度。
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            // adjustResize 可能在 DecorView 消耗 IME 边距，内容视图拿到的高度已经扣除了键盘。
+            getWindow().getDecorView().setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    keyboardChanged(root, insets.isVisible(WindowInsets.Type.ime()));
+                    return v.onApplyWindowInsets(insets);
+                }
+            });
+        } else {
+            root.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {
+                final Rect visible = new Rect();
+                public void onGlobalLayout() {
+                    root.getWindowVisibleDisplayFrame(visible);
+                    keyboardChanged(root, root.getRootView().getHeight() - visible.bottom > ui.px(140));
+                }
+            });
+        }
+    }
+
+    private void keyboardChanged(View root, boolean shown) {
+        if (keyboardVisible == shown) return;
+        keyboardVisible = shown;
+        // 不重建输入框或重置选区。软键盘退出后停止试打光标闪烁，搜索框不受影响。
+        if (homeTrial != null && (shown || (homeTrial.hasFocus() && root.isInTouchMode())))
+            homeTrial.setCursorVisible(shown);
+        tabBar.setVisibility(shown ? View.GONE : View.VISIBLE);
     }
 
     @Override protected void onNewIntent(Intent i) {
@@ -346,6 +371,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }
         page.addView(header("显示"));
         LinearLayout disp = card();
+        KeyboardLayout keys = KeyboardLayout.read(prefs, prefs.getString("mode", "qwerty"));
+        TextView schemes = row(disp, R.drawable.ic_spark, "键盘方案", "微信、搜狗、百度、Gboard", new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class)
+                        .putExtra(KeyboardSizeActivity.OPEN_SCHEMES, true), REQ_SIZE);
+            }
+        });
+        schemes.setText(KeyboardSizeActivity.activeScheme(Skin.get(this, Skin.activeId(this)), keys));
+        schemes.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         TextView dimensions = row(disp, R.drawable.ic_keyboard, "键盘自定义", "尺寸、布局、符号与试打", new View.OnClickListener() {
             public void onClick(View v) {
                 startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class), REQ_SIZE);
@@ -746,7 +780,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (model) ModelUpdates.check(app, false); else OfficialWords.check(app, false);
                 runOnUiThread(new Runnable() { public void run() { refreshPrediction(); } });
             } });
-        } else if ("neural".equals(key)) {
+        } else if ("neural".equals(key) || "incomplete_rank".equals(key)) {
             refreshPrediction();
         } else if (AppUpdate.BETA.equals(key)) {
             AppDownloadService.clearResult(this);
@@ -776,6 +810,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (t == 2) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
         tab = t;
+        homeTrial = null;
         modeTitle = null;
         lastUpdateCheck = null;
         privacySwitch = null;
@@ -962,7 +997,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
         intro.setBackground(ui.ripple(null));
         panel.addView(intro);
         if (ready) {
-            EditText edit = ui.field("点此试打", "");
+            final EditText edit = homeTrial = ui.field("点此试打", "");
+            edit.setOnKeyListener(new View.OnKeyListener() {
+                @Override public boolean onKey(View v, int key, android.view.KeyEvent e) {
+                    if (e.getAction() == android.view.KeyEvent.ACTION_DOWN
+                            && key != android.view.KeyEvent.KEYCODE_BACK) edit.setCursorVisible(true);
+                    return false;
+                }
+            });
             edit.setCompoundDrawables(ui.glyph(R.drawable.ic_edit, ui.accent, 21), null, null, null);
             edit.setCompoundDrawablePadding(ui.px(12));
             edit.setMaxLines(3);
@@ -1483,6 +1525,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         + "THUOCL 清华大学开放中文词库：MIT\n"
                         + "jieba 词典、pypinyin 注音：MIT\n"
                         + "二元组与重排模型训练语料：Common Voice 中文句子、cc0-sentences：CC0\n"
+                        + "聊天用语频次统计取自清华 CoAI LCCC-base（Wang 等，2020），仅含分档权重和内置词索引。\n"
                         + "五笔 86 码表 rime-wubi：LGPL-3.0\n"
                         + "Zinnia 手写识别算法：BSD\n"
                         + "Tegaki 手写模型 handwriting-zh_CN：LGPL-2.1+\n"
@@ -1984,6 +2027,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     if (key.equals("instant_learning")) e.reviewFirst = !on;
                     if (key.equals("symbol_cand")) e.offerSymbols = on;
                     if (key.equals("incomplete_rank")) e.enhanceIncomplete = on;
+                    if (key.equals("prefer_chat")) e.preferChat = on;
                     if (key.equals("predict_start")) e.offerStarters = on;
                     if (key.equals("predict_next")) e.offerNext = on;
                     if (key.equals("predict_complete")) e.offerCompletions = on;

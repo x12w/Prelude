@@ -121,6 +121,38 @@ final class KeyboardLayout {
         }
     }
 
+    /** 经典底栏有独立数字入口。只更换几何，保留当前尺寸和符号设置。 */
+    boolean supportsClassic() { return alphabetic(mode) || mode.equals("t9"); }
+
+    void classicCells() {
+        if (!supportsClassic()) return;
+        resetCells();
+        if (mode.equals("t9")) {
+            // 左侧标点，三列等宽音节，右侧删除、清空和回车。底行给 123 留一个独立键位。
+            cells.put(RAIL, new Box(0, 0, 198, 300));
+            for (int i = 0; i < 9; i++)
+                cells.put("T" + (i + 1), new Box(198 + 228 * (i % 3), i / 3 * ROW, 228, ROW));
+            cells.put("DEL", new Box(882, 0, 198, ROW));
+            cells.put("CLEAR", new Box(882, ROW, 198, ROW));
+            cells.put("ENTER", new Box(882, 200, 198, 200));
+            cells.put("SYM", new Box(0, 300, 198, ROW));
+            cells.put("LANG", new Box(198, 300, 170, ROW));
+            cells.put("SPACE", new Box(368, 300, 344, ROW));
+            cells.put("NUM", new Box(712, 300, 170, ROW));
+        } else {
+            for (String id : BOTTOM) cells.remove(id);
+            bottom(new String[]{"NUM", "LANG", "COMMA", "SPACE", "DOT", "SYM", "ENTER"},
+                    new int[]{13, 12, 10, 28, 10, 12, 15});
+        }
+    }
+
+    boolean classic() {
+        if (!supportsClassic() || rows != baseRows() || !cells.containsKey("NUM")) return false;
+        KeyboardLayout template = new KeyboardLayout(mode);
+        template.classicCells();
+        return cells.equals(template.cells);
+    }
+
     boolean standard() { return rows == baseRows() && cells.equals(new KeyboardLayout(mode).cells); }
 
     String at(int x, int y) {
@@ -161,6 +193,7 @@ final class KeyboardLayout {
             case "SHIFT": return "大写";
             case "SPACE": return "空格";
             case "SYM": return "符号";
+            case "NUM": return "数字面板";
             case "CLEAR": return mode.equals("hand") || mode.equals("fullhand") ? "重写" : "重输";
             case PAD: return "手写板";
             case RAIL: return "拼音栏";
@@ -188,13 +221,13 @@ final class KeyboardLayout {
         if (KeyboardSymbols.t9(id) || id.equals(RAIL)) return mode.equals("t9");
         if (id.equals(PAD)) return mode.equals("hand");
         if (id.equals("CLEAR")) return !mode.equals("english");
-        if (id.equals("DEL")) return true;
+        if (id.equals("DEL") || id.equals("NUM")) return true;
         for (String key : BOTTOM) if (id.equals(key)) return true;
         return false;
     }
 
     static boolean optional(String id) {
-        return "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id)
+        return "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
                 || KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id);
     }
 

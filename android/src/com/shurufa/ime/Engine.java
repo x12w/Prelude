@@ -52,8 +52,15 @@ public final class Engine {
         final long context, revision;
         final boolean privacy;
         final IncompleteRanker.Input incomplete;
-        Origin(Engine e, IncompleteRanker.Input incomplete) {
+        final String pending;
+        final boolean enhanced, chatEnabled, corrections, completions;
+        Origin(Engine e, IncompleteRanker.Input incomplete, String pending) {
             this.incomplete = incomplete;
+            this.pending = pending;
+            enhanced = e.enhanceIncomplete;
+            chatEnabled = e.preferChat;
+            corrections = e.correction;
+            completions = e.offerCompletions;
             pack = e.queryPack; rows = e.trained;
             context = e.contextRevision; privacy = e.privacy; revision = e.installRevision;
         }
@@ -67,20 +74,32 @@ public final class Engine {
     }
 
     private List<Candidate> stamp(List<Candidate> result) {
-        return stamp(result, null);
+        return stamp(result, null, null);
     }
 
-    private List<Candidate> stamp(List<Candidate> result, IncompleteRanker.Input incomplete) {
-        Origin o = new Origin(this, incomplete);
-        for (Candidate c : result) c.origin = o;
+    private List<Candidate> stamp(List<Candidate> result, IncompleteRanker.Input incomplete, String pending) {
+        Origin o = new Origin(this, incomplete, pending);
+        for (Candidate c : result) { c.origin = o; c.alternative = c != result.get(0); }
         return result;
     }
     private final HashMap<String, Double> hints = new HashMap<>();
     private final HashMap<String, Double> starters = new HashMap<>();
     // 只影响确实与声母对齐的整段候选，取值 0..1。基础词边缓存与个人习惯无关。
     volatile double initialPreference;
-    volatile boolean enhanceIncomplete = true;
+    volatile boolean enhanceIncomplete = true, preferChat = true;
     IncompleteRanker incompleteRanker;
+    private ChatPrior chat = ChatPrior.EMPTY;
+    private WordRepair repairs;
+
+    void loadChat(InputStream in) throws IOException {
+        chat = ChatPrior.EMPTY;
+        if (repairs == null) repairs = new WordRepair(syls, sylNames, baseEntries);
+        chat = ChatPrior.read(in, words, baseEntries, syls, sylNames);
+    }
+
+    private boolean assistTyping() {
+        return !t9 && !privacy && enhanceIncomplete && incompleteRanker != null && neural != null && alpha > 0;
+    }
     private final HashMap<String, ArrayList<Integer>> byFirstSyllable = new HashMap<>();
     private final HashMap<String, String> singleReading = new HashMap<>();
     private final HashMap<String, Integer> exceptionalReading = new HashMap<>();
@@ -167,6 +186,7 @@ public final class Engine {
         final double lmPart;
         public final boolean prediction;
         private Origin origin;
+        private boolean alternative;
         public boolean corrected = false;
         int omitted; // 正数为省略的韵母数，-1 仅表示未输完的尾音，0 不参与专用排序。
         public boolean completion = false;
@@ -311,6 +331,9 @@ public final class Engine {
             addEntry(line.substring(0, a), py.split(" "), f);
         }
         baseEntries = words.size();
+        // 较旧的主表混用了 nu/nv、lu/lv。即便试打小词表没有独立的 v 音节也能正常分词。
+        if (sylId.containsKey("nu")) syl("nv");
+        if (sylId.containsKey("lu")) syl("lv");
         finishIndex();
         for (String s : sylNames) {
             for (int k = 1; k < s.length(); k++) prefixes.add(s.substring(0, k));
@@ -428,6 +451,7 @@ public final class Engine {
     }
 
     private void clearUserEntriesNow() {
+        if (userOnly.isEmpty() && userWords.isEmpty()) return;
         for (int id = userOnly.nextSetBit(0); id >= 0; id = userOnly.nextSetBit(id + 1)) dead.set(id);
         for (String w : userWords) wordFreq.remove(w);
         userWords.clear();
@@ -554,6 +578,7 @@ public final class Engine {
         Seg(int e, String t, boolean f) { this(e, t, f, false, 0); }
         Seg(int e, String t, boolean f, boolean d) { this(e, t, f, d, 0); }
         short sid = -1;             // 完整音节的 id（字母段）
+        short legacyU = -1;         // 仅 nv/lv 接受指定汉字的旧读音
         boolean[] match;            // 未打完/简拼：哪些音节以它开头
         Seg(int e, String t, boolean f, boolean d, double c) { end = e; text = t; full = f; digits = d; cost = c; }
     }
@@ -616,7 +641,14 @@ public final class Engine {
     /** 给字母段预先算好匹配表，dfs 里只做数组查询（原来逐个字符串比较是长串卡顿的主要来源） */
     private Seg prep(Seg g) {
         if (g.digits || g.text.isEmpty()) return g;
-        if (g.full) { Short id = sylId.get(g.text); g.sid = id == null ? -1 : id; }
+        if (g.full) {
+            Short id = sylId.get(g.text);
+            g.sid = id == null ? -1 : id;
+            if (g.text.equals("nv") || g.text.equals("lv")) {
+                Short old = sylId.get(g.text.equals("nv") ? "nu" : "lu");
+                if (old != null) g.legacyU = old;
+            }
+        }
         else {
             boolean[] m = prefixMatch.get(g.text);
             if (m == null) {
@@ -627,6 +659,12 @@ public final class Engine {
             g.match = m;
         }
         return g;
+    }
+
+    // 只兼容主表确实以 u 标注的 ü 字。不能全局替换，否则 lv 会误命中“路”，nv 会误命中“怒”。
+    static boolean usesUmlaut(char ch, char initial) {
+        if (initial == 'n') return "女衄钕釹籹恧朒衂".indexOf(ch) >= 0;
+        return initial == 'l' && "率旅律绿虑吕滤履侣铝氯屡驴捋缕榈闾褛葎閭垏嵂膂箻繂櫚鋁菉慺馿侶梠呂屢慮濾稆絽綠緑縷藘褸郘鑢驢".indexOf(ch) >= 0;
     }
 
     private boolean segMatches(Seg s, short sid) {
@@ -666,7 +704,7 @@ public final class Engine {
             } else {
                 // 全是完整音节时按音节序列直接查（最常见），否则按首字母索引过滤
                 boolean allFull = true;
-                for (Seg s : segs) if (!s.full || s.sid < 0) { allFull = false; break; }
+                for (Seg s : segs) if (!s.full || s.sid < 0 || s.legacyU >= 0) { allFull = false; break; }
                 if (allFull) {
                     char[] ck = new char[segs.size()];
                     for (int q = 0; q < ck.length; q++) ck[q] = (char) segs.get(q).sid;
@@ -678,7 +716,12 @@ public final class Engine {
                     short[] sy = syls.get(id);
                     if (sy.length != segs.size()) continue;
                     boolean ok = true;
-                    for (int k = 0; k < sy.length && ok; k++) ok = segMatches(segs.get(k), sy[k]);
+                    for (int k = 0; k < sy.length && ok; k++) {
+                        Seg part = segs.get(k);
+                        ok = segMatches(part, sy[k]) || (part.legacyU == sy[k] && id < baseEntries
+                                && words.get(id).length() == sy.length
+                                && usesUmlaut(words.get(id).charAt(k), part.text.charAt(0)));
+                    }
                     if (ok && !hidden(id)) out.add(new Edge(seg.end, id, nAbbrev, tail, cost));
                 }
             }
@@ -944,6 +987,12 @@ public final class Engine {
     /** 神经重排的副本（不改动传入的列表，便于界面先显示 n-gram 结果） */
     public List<Candidate> rerankCopy(List<Candidate> src) {
         if (neural == null || alpha <= 0 || src.isEmpty() || src.get(0).prediction) return null;
+        Origin origin = src.get(0).origin;
+        // 设置在首屏和重排之间改变时，旧列表中可能已经混入了新词。只为这一次切换重新解码。
+        if (origin != null && origin.pending != null && origin.context == contextRevision && !t9
+                && current(src.get(0)) && (origin.enhanced != enhanceIncomplete
+                || origin.chatEnabled != preferChat || origin.corrections != correction || origin.completions != offerCompletions))
+            return query(origin.pending);
         ArrayList<Candidate> out = new ArrayList<>(), completions = new ArrayList<>();
         Candidate symbol = null;
         int symbolIndex = 0;
@@ -955,11 +1004,11 @@ public final class Engine {
             d.omitted = c.omitted;
             out.add(d);
         }
-        Origin origin = src.get(0).origin;
         rerank(out, origin != null && origin.context == contextRevision ? origin.incomplete : null);
         insertCompletions(out, completions);
         demoteSuppressed(out);
         if (symbol != null && offerSymbols) out.add(Math.min(symbolIndex, out.size()), symbol);
+        for (Candidate c : out) if (!c.isSymbol() && !c.completion) c.alternative = c != out.get(0);
         return out;
     }
 
@@ -999,8 +1048,9 @@ public final class Engine {
             }
         }
         if (initials) preferInitials(in, result);
-        IncompleteRanker.Input profile = initials && enhanceIncomplete && incompleteRanker != null
-                && !privacy && neural != null && alpha > 0 ? incompleteInput(in, result) : null;
+        if (assistTyping()) repairWords(in, result, initials);
+        preferChoices(choiceKind(in, initials), in.length(), result);
+        IncompleteRanker.Input profile = initials && assistTyping() ? incompleteInput(in, result) : null;
         if (doRerank) rerank(result, profile);
         demoteSuppressed(result);
         if (offerCompletions && !privacy && !result.isEmpty() && in.length() >= 2 && in.indexOf('\'') < 0)
@@ -1009,7 +1059,7 @@ public final class Engine {
         appendExact(result, in);
         demoteSuppressed(result);
         if (offerSymbols && in.length() == raw.length()) SymbolCandidates.insert(result, in, t9);
-        return stamp(result, profile);
+        return stamp(result, profile, doRerank || t9 || privacy ? null : raw);
     }
 
     /** 官方撤回的词条（词包 suppress）：无论来自词典、词包还是模型，都排到候选最后 */
@@ -1198,6 +1248,178 @@ public final class Engine {
         return out;
     }
 
+    // 先解析左侧完整音节或声母，最后一个音节允许本身也是合法拼音的前缀，如 ni ha(o)。
+    // 只从原串起点查整词，复用首字母索引，不给长句里每个音节都增加分叉。
+    private final class TailSearch {
+        final String in;
+        final String[] parts = new String[maxWordSyl];
+        final char[] key = new char[maxWordSyl];
+        final ArrayList<WordRepair.Match> out;
+        int budget = 64;
+
+        TailSearch(String in, ArrayList<WordRepair.Match> out) { this.in = in; this.out = out; }
+
+        void visit(int pos, int depth) {
+            if (depth >= parts.length || --budget < 0) return;
+            key[depth] = in.charAt(pos);
+            if (depth > 0 && in.length() - pos < maxSylLen) {
+                String tail = in.substring(pos);
+                if (prefixes.contains(tail) && !INITIALS.contains(tail)) match(tail, depth);
+            }
+            if (depth + 1 == parts.length) return;
+            for (int end = Math.min(in.length() - 2, pos + maxSylLen); end > pos; end--) {
+                String part = in.substring(pos, end);
+                if (!sylId.containsKey(part) && !INITIALS.contains(part)) continue;
+                parts[depth] = part;
+                visit(end, depth + 1);
+            }
+        }
+
+        void match(String tail, int depth) {
+            int[] bucket = byInit.get(new String(key, 0, depth + 1));
+            if (bucket == null) return;
+            wordsLoop: for (int id : bucket) {
+                short[] reading = syls.get(id);
+                String end = sylNames.get(reading[depth]);
+                if (end.length() <= tail.length() || !end.startsWith(tail)) continue;
+                int omitted = 0;
+                for (int j = 0; j < depth; j++) {
+                    String name = sylNames.get(reading[j]);
+                    if (name.equals(parts[j])) continue;
+                    if (!INITIALS.contains(parts[j]) || !name.startsWith(parts[j])) continue wordsLoop;
+                    omitted++;
+                }
+                double cost = .65 + .55 * (end.length() - tail.length()) + 1.15 * omitted;
+                out.add(new WordRepair.Match(id, cost, true));
+            }
+        }
+    }
+
+    private void repairWords(String in, List<Candidate> result, boolean initials) {
+        if (in.length() < 3 || in.length() > WordRepair.MAX_LENGTH || isPureInitials(in)
+                || in.indexOf('\'') >= 0 || sylId.containsKey(in)) return;
+        Candidate first = result.isEmpty() ? null : result.get(0);
+        boolean exact = false, spelled = false, mixed = false;
+        if (first != null && first.consumed == in.length()) {
+            if (first.entered != null || first.extra != null || first.isSymbol()) return;
+            if (!initials && in.equals(pinyinOf(first).replace("'", ""))) {
+                spelled = true;
+                exact = first.entries.length == 1;
+                if (!exact && first.text.length() > 1 && "呢呀嘛么吗吧啦哇啊哦喔呐撒".indexOf(
+                        first.text.charAt(first.text.length() - 1)) >= 0) return;
+            }
+        }
+        if (initials) for (int i = 0; i < Math.min(5, result.size()); i++) {
+            Candidate c = result.get(i);
+            if (c.omitted <= 0 || c.entries.length != 1) continue;
+            short[] py = syls.get(c.entries[0]);
+            if (in.endsWith(sylNames.get(py[py.length-1]))) { mixed = true; break; }
+        }
+        ArrayList<WordRepair.Match> matches = new ArrayList<>();
+        if (offerCompletions) new TailSearch(in, matches).visit(0, 0);
+        if (!exact && correction && fuzzyLattice && repairs != null) repairs.find(in, matches);
+        if (matches.isEmpty()) return;
+        boolean start = offerStarters && PredictionModel.atStart(fullContext());
+        long now = System.currentTimeMillis() / 1000;
+        HashMap<String, Integer> slots = new HashMap<>();
+        for (int k = 0; k < result.size(); k++) slots.put(result.get(k).text, k);
+        ensureCaches();
+        boolean changed = false;
+        for (WordRepair.Match m : matches) {
+            int id = m.id;
+            if (hidden(id) || rareHidden(id)) continue;
+            String w = words.get(id);
+            double lm = logpId(queryPrevious, id);
+            double score = lm + readCache[id] + userGain(queryPrevious, w, lm, now)
+                    + contextBonus(w, lm) + .8 - m.cost + (preferChat ? .70 * chat.bonus(w, lm, start) : 0);
+            // 合法的混拼末音比修改过的读音更可靠。已拼对的词不能因另有一条漏键路径而变成纠错词。
+            if (mixed) score -= m.tail ? 2.25 : 1.75;
+            if (!initials && !m.tail) score -= 2.1;
+            // 完整拼音争议很小时保留原词。弱读音和罕见尾音不抢位，niha、zaosha 等仍可匹配高频词。
+            if (spelled && ((exact && first.score > -14.5) || (hasLiveCounts && user.knows(first.text))
+                    || (m.tail && lm < -14 && score < first.score + 3)
+                    || (!m.tail && first.score > -16 && score < first.score + .5))) {
+                if (score < first.score - 3.5) continue;
+                score = Math.min(score, first.score - 1.75);
+            }
+            Integer slot = slots.get(w);
+            if (slot != null) {
+                Candidate old = result.get(slot);
+                if (old.score >= score || old.extra != null || old.entered != null || old.omitted > 0) continue;
+            }
+            Candidate c = new Candidate(w, w, in.length(), score, new int[]{id}, lm, false);
+            c.corrected = !m.tail;
+            if (m.tail) c.omitted = -1;
+            if (slot != null) result.set(slot, c);
+            else { slots.put(w, result.size()); result.add(c); }
+            changed = true;
+        }
+        if (changed) Collections.sort(result, BY_CAND);
+    }
+
+    // 仅限句首、三个以上声母逐字对齐。按整条常用回复计分，避免每次切词都重复扣分。
+    private void recallReplies(String in, List<Candidate> result) {
+        if (in.length() < 3 || in.length() > 5) return;
+        List<ChatPrior.Reply> matches = chat.replies(in);
+        if (matches == null) return;
+        boolean any = false;
+        for (ChatPrior.Reply phrase : matches) {
+            double prior = -12.4 - 1.65 * (in.length() - 3) + .52 * (phrase.level - 8);
+            double score = prior - .92 * in.length() + .4 + .8 * initialPreference;
+            // zsh 也能切成 z + sh。保留强简拼的首选，给常见逐字回复留出同屏竞争的机会。
+            if (phrase.level >= 10 && !result.isEmpty() && (in.contains("zh") || in.contains("ch") || in.contains("sh")))
+                score = Math.max(score, Math.min(-9.35, result.get(0).score - .42));
+            int at = -1;
+            for (int i = 0; i < result.size(); i++)
+                if (result.get(i).text.equals(phrase.text)) { at = i; break; }
+            if (at >= 0) {
+                Candidate existing = result.get(at);
+                if (existing.entered != null || existing.score >= score) continue;
+                // 词包里已有这个短语时沿用其来源和读音。不能用另一个读音的频次给同形词提分。
+                if (existing.extra != null) {
+                    if (existing.consumed == in.length() && WordPack.initialCount(in,
+                            pinyinOf(existing).split("'")) == in.length()) {
+                        existing.score = score;
+                        any = true;
+                    }
+                    continue;
+                }
+            }
+            Candidate c = new Candidate(phrase.text, phrase.text, in.length(), score, phrase.ids, prior, false);
+            c.omitted = in.length();
+            if (at < 0) result.add(c); else result.set(at, c);
+            any = true;
+        }
+        if (any) Collections.sort(result, BY_CAND);
+    }
+
+    // 通用词频裁剪每个终点只留 20 个近似词。简拼还要检查同声母的口语词和已学词。
+    private void recallInitials(String in, List<Candidate> result, long now) {
+        if (in.length() > maxWordSyl || in.indexOf('\'') >= 0) return;
+        int[] ids = byInit.get(in);
+        if (ids == null || ids.length <= keepApprox || (!preferChat && !hasLiveCounts)) return;
+        HashSet<String> known = hasLiveCounts ? user.knownAmong(ids, words) : null;
+        HashSet<String> seen = new HashSet<>();
+        for (Candidate c : result) seen.add(c.text);
+        entries: for (int id : ids) {
+            String w = words.get(id);
+            if (!(preferChat && chat.contains(w)) && (known == null || !known.contains(w))) continue;
+            if (hidden(id) || rareHidden(id) || seen.contains(w)) continue;
+            int count = 0;
+            for (short sid : syls.get(id)) {
+                String s = sylNames.get(sid);
+                if (s.length() == 1) continue;
+                if ("bpmfdtnlgkhjqxzcsrwy".indexOf(s.charAt(0)) < 0) continue entries;
+                count++;
+            }
+            if (count == 0) continue;
+            seen.add(w);
+            Edge edge = new Edge(in.length(), id, in.length() - 1, true, 0);
+            double[] score = wordScore(queryPrevious, edge, now);
+            result.add(new Candidate(w, w, in.length(), score[0], new int[]{id}, score[1], false));
+        }
+    }
+
     /** 先核对读音再加分，含末尾只输声母的情形。纠错、补全和只覆盖开头的词不借用简拼权重。 */
     private void preferInitials(String in, List<Candidate> result) {
         double habit = privacy ? 0 : initialPreference;
@@ -1206,6 +1428,8 @@ public final class Engine {
         int letters = in.replace("'", "").length();
         boolean explicit = letters < in.length();
         long now = System.currentTimeMillis() / 1000;
+        boolean assist = assistTyping() && !explicit && !INITIALS.contains(in);
+        if (assist && pure) recallInitials(in, result, now);
         boolean changed = false;
         for (Candidate c : result) {
             if (c.consumed != in.length() || c.text.length() < 2 || c.corrected || c.completion) continue;
@@ -1218,6 +1442,8 @@ public final class Engine {
                 // 纯简拼里保证多字整词参与竞争，zh/ch/sh 本身就是一个声母。
                 reward = 0.4 + 0.8 * habit + Math.min(1.4, 0.7 * Math.max(0, letters - syllables.length));
             }
+            if (assist && preferChat && c.entries.length == 1 && c.extra == null)
+                reward += (pure ? 1 : .60) * chat.bonus(c.text, c.lmPart, start);
             Double prior = start && !explicit ? starters.get(c.text) : null;
             if (prior != null) reward += Math.min(1.6, Math.log1p(30 * prior));
             if (habit > 0 && hasLiveCounts && c.entries.length == 1) {
@@ -1228,6 +1454,29 @@ public final class Engine {
             changed = true;
         }
         if (changed) Collections.sort(result, BY_CAND);
+        if (assist && pure && start && preferChat) recallReplies(in, result);
+    }
+
+    // 格式写入个人模型，1 全拼，2 简拼，3 混拼/未打完，4 九键，5 空码联想。
+    private int choiceKind(String code, boolean initials) {
+        if (code.isEmpty()) return 5;
+        if (t9) return 4;
+        return !initials ? 1 : isPureInitials(code) ? 2 : 3;
+    }
+
+    private void preferChoices(int kind, int length, List<Candidate> list) {
+        if (!hasLiveCounts || privacy || reviewFirst || list.isEmpty()) return;
+        Map<String, Double> boosts = user.choiceBoost(kind, System.currentTimeMillis()/1000);
+        if (boosts.isEmpty()) return;
+        boolean changed = false;
+        for (Candidate c : list) {
+            if (c.consumed != length || c.completion || c.isSymbol()) continue;
+            Double amount = boosts.get(c.text);
+            if (amount == null) continue;
+            c.score += amount * (c.prediction ? .50 : c.corrected ? .60 : 1.0);
+            changed = true;
+        }
+        if (changed) Collections.sort(list, BY_CAND);
     }
 
     private void extraCandidates(List<Candidate> result, String in, WordPack pack, boolean approved, boolean initials) {
@@ -1987,6 +2236,7 @@ public final class Engine {
         final String previous, scene, text, reading;
         final List<String> selected;
         final boolean makePhrase;
+        int choiceKind;
         Receipt(String context, String previous, String scene, String text, String reading, List<String> selected, boolean makePhrase) {
             left = context.substring(Math.max(0, context.length()-16));
             this.previous = previous; this.scene = scene; this.text = text; this.reading = reading;
@@ -1995,7 +2245,16 @@ public final class Engine {
     }
 
     public SelectResult select(String raw, Candidate c, boolean learn) {
+        return select(raw, c, learn, c.alternative);
+    }
+
+    SelectResult select(String raw, Candidate c, boolean learn, boolean alternative) {
+        boolean adjust = learn && alternative && !privacy && !reviewFirst && !c.isSymbol() && !c.completion;
         SelectResult result = selectDeferred(raw, c, learn);
+        if (adjust && result.receipt != null) {
+            String code = norm(raw);
+            result.receipt.choiceKind = choiceKind(code, mayBeIncomplete(code));
+        }
         acknowledge(result);
         return result;
     }
@@ -2084,6 +2343,8 @@ public final class Engine {
                 rec.pairs.add(new String[]{p0, r.text});
                 if (isNew) rec.phrase = r.text;
             }
+            if (r.choiceKind > 0 && learnable(r.text) && (r.makePhrase || r.selected.size() == 1))
+                rec.choice = user.chose(r.text, r.choiceKind, now);
         }
         rec.sentence = recordHistory && r.text.length() >= 2 && learnable(r.text);
         if (rec.sentence) {
@@ -2110,6 +2371,7 @@ public final class Engine {
     private static final class Learned {
         String text, scene, phrase; final ArrayList<String[]> pairs = new ArrayList<>(); boolean sentence;
         ReviewHistory.Row row; long at;
+        UserModel.Choice choice;
     }
     private Learned lastLearn;
 
@@ -2120,6 +2382,7 @@ public final class Engine {
         if (l == null || text == null || !text.equals(l.text)) return false;
         lastLearn = null;
         long now = System.currentTimeMillis() / 1000;
+        user.undoChoice(l.choice);
         for (String[] pw : l.pairs) user.unlearnWord(pw[0], pw[1], l.scene, now);
         if (l.phrase != null) user.removePhrase(l.phrase);   // 只删这次新造的词条（经回调删用户层），不清旧词频和授权
         if (l.sentence) user.removeLastHistory(l.text);
@@ -2200,6 +2463,7 @@ public final class Engine {
             for (Map.Entry<String, Double> h : hints.entrySet())
                 out.add(new Candidate(h.getKey(), h.getKey(), 0, Math.log(h.getValue()), new int[0], 0, true));
             Collections.sort(out, BY_CAND);
+            preferChoices(5, 0, out);
             demoteSuppressed(out);
             return stamp(out.subList(0, Math.min(k, out.size())));
         }
@@ -2244,6 +2508,7 @@ public final class Engine {
             }
         }
         if (privacy) return new ArrayList<>();
+        preferChoices(5, 0, out);
         demoteSuppressed(out);
         return stamp(out.subList(0, Math.min(out.size(), k)));
     }

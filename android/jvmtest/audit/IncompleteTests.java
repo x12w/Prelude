@@ -62,7 +62,13 @@ final class IncompleteTests {
 
     private static void ranking(Engine e) {
         e.setContext("");
-        for (String code : new String[]{"sq", "xg", "tc", "xl", "lq", "n'h", "shj"}) {
+        // 改为口语首选时，原来常见的书面候选仍应留在前三。
+        for (String[] row : new String[][]{{"sq", "事情", "时期"}, {"xl", "心里", "下来"},
+                {"hh", "哈哈", "好好"}, {"jw", "今晚", "较为"}, {"mt", "明天", "每天"}}) {
+            List<String> words = PredictionTests.text(e.query(row[0]));
+            check(words.get(0).equals(row[1]) && words.subList(0, 3).contains(row[2]), "spoken lead " + row[0]);
+        }
+        for (String code : new String[]{"xg", "tc", "lq", "n'h", "shj"}) {
             e.enhanceIncomplete = false;
             String top = e.query(code).get(0).text;
             e.enhanceIncomplete = true;
@@ -85,7 +91,20 @@ final class IncompleteTests {
         check(ordinary.equals(snapshot(e.rerankCopy(raw))), "disable between decoding and neural ranking");
         e.enhanceIncomplete = true;
 
-        for (String code : new String[]{"nihao", "niha", "shi", "xian", "xi'an", "shenmo", "en",
+        e.setContext("");
+        e.enhanceIncomplete = false;
+        List<String> beforeTail = snapshot(e.query("niha"));
+        e.enhanceIncomplete = true;
+        List<Engine.Candidate> tail = e.query("niha");
+        check("你好".equals(tail.get(0).text) && tail.get(0).omitted < 0
+                && !tail.get(0).corrected, "valid final syllable can also be unfinished");
+        check(!beforeTail.equals(snapshot(tail)), "ambiguous tail uses enhancement");
+        e.offerCompletions = false;
+        check(!"你好".equals(e.query("niha").get(0).text) || e.query("niha").get(0).corrected,
+                "tail respects the completion setting");
+        e.offerCompletions = true;
+        e.setContext("我想");
+        for (String code : new String[]{"nihao", "shi", "xian", "xi'an", "shenmo", "en",
                 "zh", "sh", "ch", "zhongguo", "jia", "baifenbi", "dengyu"}) {
             for (boolean t9 : new boolean[]{false, true}) {
                 e.t9 = t9;

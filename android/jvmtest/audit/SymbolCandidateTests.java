@@ -138,7 +138,16 @@ final class SymbolCandidateTests {
         check(equal>0,"nine locked reading");
         ime.onCandidate(equal); settled(); check(ime.editor.fixed.equals("="),"nine selection");
         finish(); ime.prefs.putString("mode","qwerty");
-        start(PASSWORD,0); type("jia"); settled();
+        normal(); type("ni"); settled();
+        String beforePad = view.composing;
+        ime.onKey("NUM"); settled();
+        check(view.numeric && beforePad.equals(view.composing) && ime.editor.fixed.isEmpty(), "open num without committing");
+        ime.onKey("SYM"); settled();
+        check(!view.numeric && ime.editor.fixed.isEmpty(), "symbol panel after numbers");
+        finish();
+        start(PASSWORD,0); ime.onKey("NUM"); settled();
+        check(view.numeric && ime.editor.fixed.isEmpty(), "number key never commits NUM in password field");
+        ime.onKey("SYM"); type("jia"); settled();
         check(view.candidates.isEmpty() && ime.editor.fixed.equals("jia"),"password no symbol");
         finish();
         ime.prefs.putBoolean("instant_learning",false);
@@ -162,6 +171,22 @@ final class SymbolCandidateTests {
 
     private static void transitions() throws Exception {
         normal();
+        for (String input : new String[]{"haha", "ha"}) {
+            List<String> labels = new java.util.ArrayList<>(view.candidates);
+            int transitions = view.toolTransitions;
+            CountDownLatch wait = pause();
+            try {
+                type(input);
+                Handler.expire();
+                check(!labels.isEmpty() && view.holding() && view.candidates.equals(labels)
+                        && view.toolTransitions==transitions, "keep entire last row during query, including emoji");
+                ime.onCandidate(0);
+                check(ime.editor.fixed.isEmpty(), "cannot select a held row");
+            } finally { wait.countDown(); }
+            settled();
+            check(!view.holding() && !view.candidates.isEmpty() && view.toolTransitions==transitions, "replace held row");
+        }
+        finish(); normal();
         for(String k : new String[]{"。","！","EMO:😄","？","LIT:'","。"}) {
             int count=view.toolTransitions;
             CountDownLatch gate=pause();

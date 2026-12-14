@@ -31,7 +31,7 @@ public final class PredictionEval {
         }
     }
 
-    public static void main(String[] args) throws Exception {
+    static Engine load(String[] args) throws Exception {
         Path data = Paths.get(args[0]);
         Engine e = new Engine();
         try (InputStream lex = Files.newInputStream(data.resolve("lexicon.tsv"));
@@ -59,6 +59,11 @@ public final class PredictionEval {
                     Engine.class.getDeclaredField("incompleteRanker").set(e, weights);
                 }
             }
+            Path chat = Paths.get(args[2], "chat.tsv");
+            if (Files.isRegularFile(chat)) try (InputStream in = Files.newInputStream(chat)) {
+                Engine.class.getDeclaredMethod("loadChat", InputStream.class).invoke(e, in);
+                Engine.class.getDeclaredField("preferChat").setBoolean(e, !Boolean.getBoolean("formal"));
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path rules = Paths.get(args[2], "spellings.tsv");
             if (Files.isRegularFile(rules)) try (InputStream in = Files.newInputStream(rules)) {
                 Engine.class.getDeclaredMethod("loadSpellings", InputStream.class).invoke(e, in);
@@ -85,6 +90,11 @@ public final class PredictionEval {
                 Engine.class.getField("abbrevPenaltyPure").setDouble(e, 1.1);
             }
         }
+        return e;
+    }
+
+    public static void main(String[] args) throws Exception {
+        Engine e = load(args);
         Map<String, Stats> groups = new LinkedHashMap<>();
         e.query("jintian"); e.predictNext(12);
         boolean deferred = Boolean.getBoolean("deferred");

@@ -23,8 +23,11 @@ import java.util.List;
 
 /** 外观页的键盘编辑器。输入法只读取已经验证并保存的布局。 */
 public final class KeyboardSizeActivity extends Activity implements KeyboardTrial.Host, KeyboardCanvas.Host {
-    private static final int SIZE = 0, LAYOUT = 1, SYMBOL = 2, STYLE = 3;
-    private static final String[] TABS = {"尺寸", "布局", "符号", "样式"};
+    static final String OPEN_SCHEMES = "keyboard_schemes";
+    private static final int SCHEME = 0, SIZE = 1, LAYOUT = 2, SYMBOL = 3, STYLE = 4;
+    private static final String[] TABS = {"方案", "尺寸", "布局", "符号", "样式"};
+    private static final String[] SCOPES = {"整套方案", "只改符号", "只改样式"};
+    private static final String[] SHORT_SCOPES = {"整套", "符号", "样式"};
     private static final String[] POSITIONS = {"靠左", "居中", "靠右"};
     private static final String[] ITEMS = {"按键行高", "键盘宽度", "底部留白"};
     private static final int ROW = 0, WIDTH = 1, BOTTOM = 2;
@@ -37,13 +40,15 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     private KeyboardTrial trial;
     private KeyboardCanvas canvas;
     private HandOverlay paper;
-    private LinearLayout header, tabs, controls, alignment, editBar, field;
+    private LinearLayout header, tabs, controls, alignment, editBar, field, schemeBar;
     private ScrollView scroll;
     private TextView restore, output;
-    private int tab, minimumWidth, widthDp, heightDp;
-    private boolean compact, dense, testing, modules, multiple, inline;
+    private int tab, scope, minimumWidth, widthDp, heightDp;
+    private boolean compact, dense, testing, modules, multiple, inline, shortScheme;
     private View spacer;
     private Dialog inspector;
+    // 套用、切换范围和撤销时复用同一组触控目标，保留滚动位置和无障碍焦点。
+    private final ArrayList<Runnable> schemeBindings = new ArrayList<>();
 
     private KeyboardLayout page() { return current.page; }
     private boolean editTab() { return tab == LAYOUT || tab == SYMBOL; }
@@ -57,9 +62,11 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         drafts = new KeyboardDrafts(prefs);
         String mode = prefs.getString("mode", "qwerty");
         String id = Skin.activeId(this);
+        tab = getIntent().getBooleanExtra(OPEN_SCHEMES, false) ? SCHEME : SIZE;
         if (saved != null) {
             mode = saved.getString("mode", mode);
             tab = saved.getInt("tab");
+            scope = saved.getInt("scope");
             testing = saved.getBoolean("testing");
             modules = saved.getBoolean("modules");
             multiple = saved.getBoolean("multiple");
@@ -84,7 +91,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         minimumWidth = KeyboardSize.minWidth(widthDp);
         compact = heightDp < 520;
         dense = heightDp < 760;
-        inline = compact && widthDp >= 600;
+        inline = compact && widthDp >= 556;
+        shortScheme = widthDp < 336 || getResources().getConfiguration().fontScale > 1.15f;
         getWindow().setStatusBarColor(ui.bg);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
         LinearLayout page = column();
@@ -98,6 +106,9 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         header = line();
         header.setPadding(ui.px(3), ui.px(compact ? 1 : 5), ui.px(12), ui.px(compact ? 1 : 5));
         page.addView(header, contentWidth(widthDp));
+        schemeBar = line();
+        schemeBar.setPadding(ui.px(8), 0, ui.px(8), ui.px(4));
+        page.addView(schemeBar, new LinearLayout.LayoutParams(-1, -2));
         field = field(output);
         if (!inline) {
             tabs = choices(TABS, tab, new PreludeUi.OnPick() {
@@ -238,7 +249,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             });
             drop(mode, ui.accent);
             header.addView(mode);
-            header.addView(adjustButton());
+            if (tab != SCHEME) header.addView(adjustButton());
             header.addView(editing() ? new View(this) : field, new LinearLayout.LayoutParams(0, editing() ? 0 : -2, 1));
         }
         if (editTab()) {
@@ -254,6 +265,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     private void render() {
+        schemeBindings.clear();
         if (inspector != null && inspector.isShowing()) inspector.dismiss();
         size = page().size;
         ensureSelection();
@@ -266,7 +278,10 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         spacer.setVisibility(compact && !writing ? View.VISIBLE : View.GONE);
         editBar.setVisibility(editing() ? View.VISIBLE : View.GONE);
         scroll.setVisibility(compact ? View.GONE : View.VISIBLE);
-        int reserve = compact ? 52 + (inline ? 0 : editing() ? 52 : 100) :
+        boolean strip = inline && tab == SCHEME;
+        schemeBar.setVisibility(strip ? View.VISIBLE : View.GONE);
+        int reserve = compact ? 52 + (strip ? 52 : inline ? 0 : editing() ? 52 : 100) :
+                tab == SCHEME ? Math.min(426, heightDp - 185) :
                 editing() && tab == LAYOUT ? 310 : editing() ? 190 : 242;
         trial.dock.setPreviewLimit(ui.px(Math.max(150, heightDp - reserve)));
         if (!inline) choose(tabs, tab);
@@ -289,7 +304,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             canvas.bind(page(), current.selection, modules, tab == SYMBOL, tab == LAYOUT && multiple ? selection() : null);
             drawEditBar();
         }
-        if (!compact || inspector != null && inspector.isShowing()) drawControls();
+        if (inline && tab == SCHEME) drawSchemeBar();
+        else if (!compact || inspector != null && inspector.isShowing()) drawControls();
         trial.keys.invalidate();
     }
 
@@ -340,7 +356,23 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     private void refreshDraft() {
         ensureSelection();
         trial.show(page());
-        updateEditor();
+        if (tab == SCHEME && !schemeBindings.isEmpty()) { trial.keys.hidePanel(); refreshSchemes(); }
+        else updateEditor();
+    }
+
+    private void bindScheme(Runnable update) {
+        schemeBindings.add(update);
+        update.run();
+    }
+
+    private void refreshSchemes() {
+        for (Runnable update : schemeBindings) update.run();
+    }
+
+    private void changeScope(int value) {
+        if (scope == value) return;
+        scope = value;
+        refreshSchemes();
     }
 
     private List<String> selection() {
@@ -387,16 +419,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         FrameLayout slot = new FrameLayout(this);
         slot.addView(selected, new FrameLayout.LayoutParams(-2, -2));
         editBar.addView(slot, new LinearLayout.LayoutParams(0, -2, 1));
-        for (int i = 0; i < 2; i++) {
-            final boolean redo = i == 1;
-            ImageView undo = action(redo ? R.drawable.ic_layout_redo : R.drawable.ic_layout_undo,
-                    redo ? "重做" : "撤销", new View.OnClickListener() {
-                public void onClick(View v) { current.step(redo); refreshDraft(); }
-            });
-            undo.setEnabled(!(redo ? current.redo : current.undo).isEmpty());
-            if (!undo.isEnabled()) undo.setAlpha(.35f);
-            editBar.addView(undo);
-        }
+        drawHistory(editBar);
         if (tab == LAYOUT) {
             editBar.addView(action(R.drawable.ic_layout_add, "添加按键或模块", new View.OnClickListener() {
                 public void onClick(View v) { addMenu(); }
@@ -477,7 +500,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             actions.add(new Runnable() { public void run() { addKeys(required); } });
         }
         final ArrayList<String> ids = new ArrayList<>(new KeyboardLayout(page().mode).cells.keySet());
-        ids.addAll(Arrays.asList("COMMA", "DOT", "CLEAR"));
+        ids.addAll(Arrays.asList("COMMA", "DOT", "CLEAR", "NUM"));
         for (int i = 1; i <= 10; i++) ids.add("D" + (i % 10));
         for (int i = 1; i <= 8; i++) ids.add("K" + i);
         final ArrayList<String> missing = new ArrayList<>(), labels = new ArrayList<>();
@@ -523,6 +546,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     private void drawControls() {
+        schemeBindings.clear();
         controls.removeAllViews();
         restore = null;
         alignment = null;
@@ -530,7 +554,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         card.setBackground(ui.round(ui.card, 24));
         card.setPadding(ui.px(16), ui.px(dense ? 4 : 8), ui.px(16), ui.px(dense ? 6 : 12));
         controls.addView(card, new LinearLayout.LayoutParams(-1, -2));
-        if (tab == SIZE) {
+        if (tab == SCHEME) drawSchemes(card);
+        else if (tab == SIZE) {
             for (int item = ROW; item <= BOTTOM; item++) card.addView(slider(item));
             LinearLayout position = line();
             position.setMinimumHeight(ui.px(dense ? 44 : 52));
@@ -565,11 +590,12 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         controls.addView(row);
     }
 
-    private void tip(String text) {
+    private TextView tip(String text) {
         TextView desc = ui.label(text, 13, ui.dim, false);
-        desc.setPadding(ui.px(7), ui.px(11), ui.px(7), ui.px(4));
+        desc.setPadding(ui.px(7), ui.px(tab == SCHEME ? 6 : 11), ui.px(7), ui.px(4));
         desc.setLineSpacing(0, 1.18f);
         controls.addView(desc);
+        return desc;
     }
 
     private void selectRange(int action) {
@@ -718,6 +744,222 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         slider.setThumbTintList(ColorStateList.valueOf(ui.accent));
         slider.setContentDescription(name);
         return slider;
+    }
+
+    // 沿用原有的配色、键形与映射编号。仅在整套应用且布局允许时切换经典版面。
+    private static final class Scheme {
+        final String name;
+        final int style, palette, symbols;
+        Scheme(String name, int style, int palette, int symbols) {
+            this.name = name; this.style = style; this.palette = palette; this.symbols = symbols;
+        }
+    }
+
+    private static final Scheme[] SCHEMES = {
+            new Scheme("微信键盘", 0, 1, KeyboardSymbols.WECHAT),
+            new Scheme("搜狗", 3, 3, KeyboardSymbols.SOGOU),
+            new Scheme("百度输入法", Skin.CLASSIC, 7, KeyboardSymbols.BAIDU),
+            new Scheme("Gboard", 2, 0, KeyboardSymbols.GBOARD),
+            new Scheme("闻弦", 0, 0, KeyboardSymbols.DEFAULT)
+    };
+
+    private static final Scheme DEFAULT_SCHEME = SCHEMES[SCHEMES.length-1];
+
+    private static boolean matches(Scheme scheme, Skin.Profile skin, KeyboardLayout page, int scope) {
+        KeyboardSymbols symbols = page.symbols;
+        if (scope == 0 && page.supportsClassic() && page.classic() != (scheme.symbols == KeyboardSymbols.BAIDU))
+            return false;
+        return (scope == 2 || scheme.symbols == symbols.preset() && !symbols.customized())
+                && (scope == 1 || skin != null && skin.builtin()
+                && scheme.style == skin.style && scheme.palette == skin.palette);
+    }
+
+    // 从当前样式和键盘实际映射推导，避免切换键盘或覆盖单键后仍显示上次点过的名称。
+    static String activeScheme(Skin.Profile skin, KeyboardLayout page) {
+        if (page.symbols.customized() || skin == null || !skin.builtin()) return "自定";
+        for (Scheme scheme : SCHEMES) if (matches(scheme, skin, page, 0)) return scheme.name;
+        return "混搭";
+    }
+
+    private void applyScheme(final Scheme scheme) {
+        boolean classic = scope == 0 && scheme.symbols == KeyboardSymbols.BAIDU && page().supportsClassic();
+        if (classic && !page().standard() && !page().classic()) {
+            ui.dialog("保留自定义布局？", "百度版面会重排按键并移除额外模块，保留键盘尺寸。选“保留布局”只换样式和符号。保存前均可撤销。", null,
+                    new PreludeUi.Btn("保留布局", 2, new Runnable() {
+                        public void run() { applyScheme(scheme, false); }
+                    }), new PreludeUi.Btn("用百度版面", 1, new Runnable() {
+                        public void run() { applyScheme(scheme, true); }
+                    })).show();
+            return;
+        }
+        applyScheme(scheme, classic);
+    }
+
+    private void applyScheme(Scheme scheme, boolean classic) {
+        KeyboardLayout next = new KeyboardLayout(page());
+        if (classic) next.classicCells();
+        else if (scope == 0 && next.classic()) next.resetCells();
+        if (scope != 2) next.symbols.apply(scheme.symbols);
+        Skin.Profile chosen = scope == 1 ? profile : Skin.get(this, Skin.presetId(scheme.style, scheme.palette));
+        if (chosen == null) return;
+        current.edit(next, profile.id, chosen.id);
+        if (!profile.id.equals(chosen.id)) useProfile(chosen, true);
+        refreshDraft();
+    }
+
+    private void drawHistory(LinearLayout row) {
+        for (int i = 0; i < 2; i++) {
+            final boolean redo = i == 1;
+            ImageView undo = action(redo ? R.drawable.ic_layout_redo : R.drawable.ic_layout_undo,
+                    redo ? "重做" : "撤销", new View.OnClickListener() {
+                public void onClick(View v) {
+                    String id = current.step(redo, profile.id);
+                    if (!profile.id.equals(id)) useProfile(Skin.get(KeyboardSizeActivity.this, id), true);
+                    refreshDraft();
+                }
+            });
+            Runnable update = new Runnable() { public void run() {
+                boolean enabled = !(redo ? current.redo : current.undo).isEmpty();
+                undo.setEnabled(enabled);
+                undo.setAlpha(enabled ? 1 : .35f);
+            } };
+            if (tab == SCHEME) bindScheme(update); else update.run();
+            row.addView(undo);
+        }
+    }
+
+    private String schemeHint(Scheme scheme) {
+        if (scope == 2) return shortScheme ? Skin.STYLES[scheme.style] :
+                PreludeUi.COLORS[scheme.palette] + " · " + Skin.STYLES[scheme.style];
+        KeyboardSymbols map = new KeyboardSymbols(page().mode);
+        map.apply(scheme.symbols);
+        if (KeyboardLayout.alphabetic(page().mode)) {
+            String gap = shortScheme ? "" : " ", space = shortScheme ? "  " : "    ";
+            return "A" + gap + map.get("a", KeyboardSymbols.UP) + space + "S" + gap + map.get("s", KeyboardSymbols.UP)
+                    + space + "D" + gap + map.get("d", KeyboardSymbols.UP);
+        }
+        StringBuilder s = new StringBuilder();
+        if ("t9".equals(page().mode)) {
+            for (int i = 0; i < 6; i++) s.append(map.get("R"+i, KeyboardSymbols.TAP));
+        } else {
+            for (String id : new String[]{"COMMA", "DOT"}) s.append(map.get(id, KeyboardSymbols.TAP));
+            for (String id : new String[]{"COMMA", "DOT"}) s.append(map.get(id, KeyboardSymbols.UP));
+        }
+        return s.toString();
+    }
+
+    private TextView scopeButton() {
+        TextView range = button(SCOPES[scope], 2, new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice("套用范围", SCOPES, scope, new PreludeUi.OnPick() {
+                    public void pick(int i) { changeScope(i); }
+                }).show();
+            }
+        });
+        bindScheme(new Runnable() { public void run() {
+            range.setText(shortScheme || inline && widthDp < 620 ? SHORT_SCOPES[scope] : SCOPES[scope]);
+            range.setContentDescription("套用范围，" + SCOPES[scope]);
+        } });
+        drop(range, ui.accent);
+        return range;
+    }
+
+    // 矮而宽的横屏保留一行可直接操作的方案，不用在遮住键盘的底部面板中反复滚动。
+    private void drawSchemeBar() {
+        schemeBindings.clear();
+        schemeBar.removeAllViews();
+        schemeBar.addView(scopeButton());
+        for (Scheme scheme : SCHEMES) {
+            LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(0, ui.px(48), 1);
+            slot.leftMargin = ui.px(4);
+            schemeBar.addView(schemeTile(scheme, true), slot);
+        }
+        drawHistory(schemeBar);
+    }
+
+    private View schemeTile(final Scheme scheme, boolean strip) {
+        PreludeUi sample = new PreludeUi(this, scheme.palette);
+        LinearLayout tile = column();
+        if (strip) tile.setGravity(Gravity.CENTER);
+        else if (shortScheme) tile.setPadding(ui.px(8), ui.px(5), ui.px(6), ui.px(5));
+        else tile.setPadding(ui.px(12), ui.px(8), ui.px(10), ui.px(8));
+        LinearLayout title = line();
+        int badge = strip ? 14 : 18;
+        ImageView dot = ui.icon(R.drawable.ic_ok, sample.onAccent, badge);
+        dot.setBackground(ui.round(sample.accent, 10));
+        title.addView(dot);
+        String titleText = scheme.name;
+        if (strip || shortScheme) {
+            if (scheme.symbols == KeyboardSymbols.BAIDU) titleText = "百度";
+            else if (scheme.symbols == KeyboardSymbols.WECHAT) titleText = "微信";
+        }
+        if (scheme == DEFAULT_SCHEME && !inline && widthDp >= 356
+                && getResources().getConfiguration().fontScale <= 1.15f) titleText = "闻弦默认";
+        TextView name = ui.label(titleText, strip ? 13 : 15, ui.text, true);
+        name.setPadding(ui.px(strip ? 4 : 7), 0, 0, 0);
+        title.addView(name);
+        if (strip) title.setGravity(Gravity.CENTER);
+        tile.addView(title);
+        TextView hint = strip ? null : ui.label("", 13, ui.dim, false);
+        if (hint != null) {
+            hint.setPadding(0, ui.px(shortScheme ? 2 : 4), 0, 0);
+            tile.addView(hint);
+        }
+        bindScheme(new Runnable() { public void run() {
+            boolean selected = matches(scheme, profile, page(), scope);
+            if (tile.getBackground() == null || selected != tile.isSelected()) {
+                tile.setSelected(selected);
+                tile.setBackground(ui.ripple(ui.round(selected ? sample.tonal : ui.surface, 17)));
+                dot.setImageAlpha(selected ? 255 : 0);
+                name.setTextColor(selected ? sample.onTonal : ui.text);
+                if (hint != null) hint.setTextColor(selected ? sample.onTonal : ui.dim);
+            }
+            String caption = schemeHint(scheme);
+            if (hint != null && !caption.contentEquals(hint.getText())) hint.setText(caption);
+            tile.setContentDescription(scheme.name + "，" + (scope == 2 ? "" : "符号 ") + caption);
+        } });
+        tile.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { applyScheme(scheme); }
+        });
+        return tile;
+    }
+
+    private void drawSchemes(LinearLayout card) {
+        LinearLayout header = line();
+        boolean dropdown = heightDp < 650 || shortScheme;
+        boolean shortLabel = widthDp < 356 || shortScheme;
+        header.addView(dropdown ? scopeButton() : ui.label("套用范围", 15, ui.text, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        header.addView(schemeTile(DEFAULT_SCHEME, true), new LinearLayout.LayoutParams(ui.px(shortLabel ? 56 : 92), ui.px(38)));
+        drawHistory(header);
+        card.addView(header);
+        if (!dropdown) {
+            LinearLayout picker = choices(SCOPES, scope, new PreludeUi.OnPick() {
+                public void pick(int i) { changeScope(i); }
+            });
+            bindScheme(new Runnable() { public void run() { choose(picker, scope); } });
+            card.addView(picker);
+        }
+        for (int i = 0; i + 1 < SCHEMES.length; i += 2) {
+            LinearLayout row = line();
+            row.setPadding(0, ui.px(8), 0, 0);
+            for (int j = 0; j < 2; j++) {
+                LinearLayout.LayoutParams slot = new LinearLayout.LayoutParams(0, -2, 1);
+                slot.setMargins(j == 1 ? ui.px(4) : 0, 0, j == 0 ? ui.px(4) : 0, 0);
+                row.addView(schemeTile(SCHEMES[i+j], false), slot);
+            }
+            card.addView(row);
+        }
+        TextView message = tip("");
+        bindScheme(new Runnable() { public void run() {
+            String target = scope == 2 ? "共用样式，保留各键盘的符号" : scope == 1 ? "只替换" + page().name() + "的符号"
+                    : "共用样式，符号只改" + page().name();
+            if (shortScheme) target = scope == 2 ? "共用样式" : scope == 1 ? "只换本键盘符号" : "共用样式，分开设符号";
+            if (scope == 0 && page().classic()) target = shortScheme ? "123 打开数字面板" : "经典底栏，123 直达数字面板";
+            else if (scope == 0 && page().symbols.preset() == KeyboardSymbols.BAIDU && page().supportsClassic()
+                    && !page().standard()) target = "保留自定义布局";
+            message.setText(target + "。保存后生效。");
+        } });
     }
 
     private void drawSymbols(LinearLayout card) {
@@ -948,6 +1190,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         b.putString("mode", page().mode);
         b.putString("profile", profile.id);
         b.putInt("tab", tab);
+        b.putInt("scope", scope);
         b.putBoolean("modules", modules);
         b.putBoolean("multiple", multiple);
         b.putBoolean("testing", testing);

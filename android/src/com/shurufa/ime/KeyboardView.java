@@ -117,7 +117,8 @@ public final class KeyboardView extends View {
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility != VISIBLE) return;
+        if (visibility != VISIBLE) { cancelTouch(); resetMotion(); return; }
+        refreshMotionScale();
         Context ctx = getContext();
         if (previewProfile != null) return;
         if (skin == null || skin.version != Skin.version(ctx)) reloadSkin();
@@ -268,7 +269,7 @@ public final class KeyboardView extends View {
     private float candScroll = 0, candContentWidth = 0;
     private boolean chinese = true, privacyOn = false;
 
-    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3, PANEL_EMOJI = 4, PANEL_QUICK = 5, PANEL_MORE = 6;
+    private static final int PANEL_KEYS = 0, PANEL_CLIP = 1, PANEL_SYM = 2, PANEL_MODE = 3, PANEL_EMOJI = 4, PANEL_QUICK = 5, PANEL_MORE = 6, PANEL_NUMBERS = 7;
     private int panel = PANEL_KEYS;
     private List<String> clips = new ArrayList<>();
     private final ArrayList<RectF> clipRects = new ArrayList<>();
@@ -278,6 +279,13 @@ public final class KeyboardView extends View {
     private final ArrayList<RectF> symTabRects = new ArrayList<>();
     private final ArrayList<RectF> symRects = new ArrayList<>();
     private final ArrayList<Key> symBottom = new ArrayList<>();
+    private final ArrayList<Key> numberPad = new ArrayList<>();
+    private static final String[] NUMBER_KEYS = {
+            "+", "1", "2", "3", "DEL",
+            "-", "4", "5", "6", "*",
+            "/", "7", "8", "9", "SPACE",
+            "BACK", "SYM", "0", ".", "ENTER"
+    };
 
     private Key pressed = null;
     private int pressedTool = -1, pressedSym = -1;
@@ -311,7 +319,7 @@ public final class KeyboardView extends View {
         super(ctx);
         final Paint glyphPaint = new Paint();
         Emoji.glyph = new Emoji.Glyph() { public boolean has(String e) { return glyphPaint.hasGlyph(e); } };
-        try { animScale = android.provider.Settings.Global.getFloat(ctx.getContentResolver(), android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f); } catch (Throwable ignored) { }   // 系统关闭动画时不做过渡
+        refreshMotionScale();
         listener = l;
         dp = ctx.getResources().getDisplayMetrics().density;
         barH = KeyboardSize.BAR * dp; rowH = KeyboardSize.BASE_ROW * dp; pad = KeyboardSize.PAD * dp;
@@ -449,6 +457,8 @@ public final class KeyboardView extends View {
             case "DEL": label = "⌫"; break;
             case "LANG": label = chinese ? "中" : "En"; break;
             case "SYM": label = "符"; break;
+            case "NUM": label = "123"; break;
+            case "BACK": label = "返回"; break;
             default: label = keyboard.label(id);
         }
         return new Key(label, id, 1, !id.equals("SPACE"));
@@ -475,7 +485,7 @@ public final class KeyboardView extends View {
 
     private boolean highlightFirst = true;
     /** 第一个候选是否高亮（空格会上屏它）；联想词不高亮 */
-    public void setHighlightFirst(boolean h) { if (h != highlightFirst) { highlightFirst = h; invalidate(); } }
+    public void setHighlightFirst(boolean h) { if (h != highlightFirst) { highlightFirst = h; widthsDirty = true; invalidate(); } }
 
     public void setT9Syllables(List<String> s) { t9Syl = s == null ? new ArrayList<String>() : s; t9Scroll = 0; invalidate(); }
 
@@ -578,12 +588,13 @@ public final class KeyboardView extends View {
     private boolean secure = false;
     /** 密码框：不显示按键气泡、输入行和候选 */
     public void setSecure(boolean on) {
+        cancelTouch();
         secure = on;
         // 新输入框不能沿用前一个输入框的候选、动画或延时操作。
         showToolsNow();
         composing = ""; composeCursor = -1;
         candidates = new ArrayList<>(); hints = new ArrayList<>();
-        oldCands = new ArrayList<>(); oldHints = new ArrayList<>(); candAnimStart = 0; candScroll = 0;
+        resetMotion(); candScroll = 0;
         invalidate();
     }
 
@@ -606,7 +617,7 @@ public final class KeyboardView extends View {
     private final Runnable releaseHold = new Runnable() { public void run() {
         if (!holdingCands) return;
         holdingCands = waitingForResult = false;
-        candidates = new ArrayList<>(); hints = new ArrayList<>(); candAnimStart = 0; candScroll = 0;
+        candidates = new ArrayList<>(); hints = new ArrayList<>(); motion.reset(); widthsDirty = true; candScroll = 0;
         invalidate();
     } };
     /** 立即切到工具栏（用户主动点"更多"、换输入框等，不需要延后） */
@@ -621,7 +632,8 @@ public final class KeyboardView extends View {
         if (secure) { composing = null; cands = null; hints = null; }
         List<String> next = cands == null ? new ArrayList<String>() : cands;
         boolean toTools = (composing == null || composing.isEmpty()) && next.isEmpty();
-        if (toTools && !secure && showingCandidates() && isAttachedToWindow()) {
+        boolean typing = !toTools && awaiting && next.isEmpty() && !candidates.isEmpty();
+        if ((toTools || typing) && !secure && showingCandidates() && isAttachedToWindow()) {
             // 空刷新不能无限重置短暂保留计时。引擎接手或取消时才改变等待方式。
             if (!holdingCands || awaiting != waitingForResult) {
                 removeCallbacks(releaseHold);
@@ -629,25 +641,45 @@ public final class KeyboardView extends View {
             }
             holdingCands = true;
             waitingForResult = awaiting;
-            this.composing = ""; composeCursor = -1;
+            this.composing = typing ? composing : "";
+            candidatePress = null;
+            composeCursor = -1;
             invalidate();
             return;
         }
         if (holdingCands) { holdingCands = waitingForResult = false; removeCallbacks(releaseHold); }
-        // 有旧候选、也有新候选且内容变了：做一次淡入淡出过渡（滚动过的候选栏不做，避免错位）
-        if (!candidates.isEmpty() && !next.isEmpty() && !next.equals(candidates) && candScroll == 0 && panel == PANEL_KEYS) {
-            oldCands = candidates; oldHints = this.hints; oldHighlight = highlightFirst;
-            candAnimStart = android.os.SystemClock.uptimeMillis();
-        } else candAnimStart = 0;
+        boolean changed = !next.equals(candidates);
+        if (changed) {
+            motion.changed(android.os.SystemClock.uptimeMillis(), !candidates.isEmpty() && !next.isEmpty()
+                    && candScroll == 0 && panel == PANEL_KEYS && !secure && animScale > 0);
+        }
+        widthsDirty |= changed || (hints == null ? !this.hints.isEmpty() : !hints.equals(this.hints));
+        boolean resetScroll = changed || !this.composing.equals(composing);
         this.composing = composing == null ? "" : composing;
         this.candidates = next;
         this.hints = hints == null ? new ArrayList<String>() : hints;
-        candScroll = 0;
+        if (resetScroll) candScroll = 0;
         invalidate();
     }
 
     public void showClipboard(List<String> items) { clips = items; panel = PANEL_CLIP; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
-    public void showSymbols() { panel = PANEL_SYM; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
+    public void showSymbols() {
+        // 有独立 123 键时，“符”不能再次停在数字页。
+        if (symTab == 1 && keyboard != null && keyboard.cells.containsKey("NUM")) symTab = 0;
+        openSymbolPanel();
+    }
+    public void showNumbers() {
+        panel = PANEL_NUMBERS;
+        layoutNumbers(getWidth());
+        invalidate();
+        if (isFullHand()) shapeChanged();
+    }
+    private void openSymbolPanel() {
+        panel = PANEL_SYM;
+        panelScroll = 0;
+        invalidate();
+        if (isFullHand()) shapeChanged();
+    }
     public void hidePanel() {
         boolean was = panel != PANEL_KEYS;
         if (isMore()) {
@@ -839,7 +871,7 @@ public final class KeyboardView extends View {
     private void drawCenter(Canvas c, String s, RectF r) {
         c.drawText(s, r.centerX() - textPaint.measureText(s) / 2, centerY(r), textPaint);
     }
-    public boolean isSymbols() { return panel == PANEL_SYM; }
+    public boolean isSymbols() { return panel == PANEL_SYM || panel == PANEL_NUMBERS; }
 
     private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty() || holdingCands; }
     /** 候选栏正显示候选（重新联想时据此决定是否先保留旧显示） */
@@ -900,6 +932,23 @@ public final class KeyboardView extends View {
             x += key.weight * unit;
             symBottom.add(key);
         }
+        if (panel == PANEL_NUMBERS) layoutNumbers(w);
+    }
+
+    /** 独立的 123 面板使用九宫数字。符号页内的横排数字分类保持原样。 */
+    private void layoutNumbers(int w) {
+        if (numberPad.isEmpty()) {
+            for (String code : NUMBER_KEYS) {
+                Key key = code.length() == 1 ? new Key(code, code, 1, !Character.isDigit(code.charAt(0))) :
+                        makeKey(code, false);
+                numberPad.add(key);
+            }
+        }
+        float unit = (w - 2 * pad) / 5f, height = rowH * keyRows() / 4;
+        for (int i = 0; i < numberPad.size(); i++) {
+            float left = pad + (i % 5) * unit, top = barH + pad + (i / 5) * height;
+            numberPad.get(i).rect.set(left + pad, top + pad, left + unit - pad, top + height - pad);
+        }
     }
 
     private float centerY(RectF r) { return r.centerY() - (textPaint.descent() + textPaint.ascent()) / 2f; }
@@ -913,12 +962,91 @@ public final class KeyboardView extends View {
             editor.draw(c);
             return;
         }
-        if (showingCandidates()) drawCandidates(c); else drawToolbar(c);
+        drawSurface(c);
+    }
+
+    private final KeyboardMotion motion = new KeyboardMotion();
+    private float animScale = 1;
+    private long barStart = -1, panelStart = -1, releasedAt = -1;
+    private boolean hadCandidates, wasChinese;
+    private int lastPanel = -1, lastTab;
+    private String lastMode;
+    private Key releasedKey;
+    private List<String> paintedLabels, paintedHints;
+    private String paintedCode;
+    private final RectF pressedBounds = new RectF();
+    private KeyboardMotion.Press candidatePress;
+    private float[] measuredWidths = new float[48];
+    private boolean widthsDirty = true;
+
+    private void refreshMotionScale() {
+        try {
+            animScale = android.animation.ValueAnimator.areAnimatorsEnabled()
+                    ? Math.min(1.5f, android.provider.Settings.Global.getFloat(getContext().getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f)) : 0;
+        } catch (RuntimeException ignored) { animScale = 1; }
+    }
+
+    private void resetMotion() {
+        motion.reset();
+        barStart = panelStart = releasedAt = -1;
+        lastPanel = -1;
+        candidatePress = null;
+        releasedKey = null;
+        paintedLabels = paintedHints = null;
+        paintedCode = null;
+        widthsDirty = true;
+        candRects.clear();
+    }
+
+    private void rememberCandidate(float x, float y) {
+        candidatePress = null;
+        if (holdingCands || paintedLabels == null || x >= candListRight) return;
+        for (int i = 0; i < candRects.size() && i < paintedLabels.size(); i++) {
+            if (!candRects.get(i).contains(x, y)) continue;
+            pressedBounds.set(candRects.get(i));
+            candidatePress = new KeyboardMotion.Press(paintedLabels, paintedHints, paintedCode, i);
+            break;
+        }
+    }
+
+    private void drawSurface(Canvas c) {
+        boolean bar = showingCandidates();
+        int tab = gridPanel() ? gridTab() : panel == PANEL_MORE ? moreSel : 0;
+        long now = android.os.SystemClock.uptimeMillis();
+        boolean animate = animScale > 0 && !secure && activePointer < 0 && lastPanel >= 0;
+        if (animate && bar != hadCandidates) barStart = now;
+        if (animate && (panel != lastPanel || tab != lastTab || !mode.equals(lastMode) || chinese != wasChinese))
+            panelStart = now;
+        lastPanel = panel; lastTab = tab; lastMode = mode;
+        wasChinese = chinese; hadCandidates = bar;
+        float barLeft = KeyboardMotion.remaining(now, barStart, KeyboardMotion.ROW_MS, animScale);
+        float panelLeft = KeyboardMotion.remaining(now, panelStart, KeyboardMotion.PANEL_MS, animScale);
+        if (barLeft > 0) {
+            c.save();
+            c.clipRect(0, 0, getWidth(), barH);
+            c.translate(0, barLeft * 3 * dp);
+        }
+        if (bar) drawCandidates(c);
+        else {
+            paintedLabels = paintedHints = null;
+            paintedCode = null;
+            drawToolbar(c);
+        }
+        if (barLeft > 0) c.restore();
+        // 不淡出整个画布。背景与按键范围保持稳定，同一时刻只画当前面板。
+        if (panelLeft > 0) {
+            c.save();
+            c.clipRect(0, barH, getWidth(), getHeight());
+            c.translate(0, panelLeft * 5 * dp);
+        }
         if (listPanel()) drawClipboard(c);
         else if (gridPanel()) drawSymbols(c);
         else if (panel == PANEL_MODE) drawModes(c);
         else if (panel == PANEL_MORE) drawMore(c);
         else drawKeys(c);
+        if (panelLeft > 0) c.restore();
+        if (barLeft > 0 || panelLeft > 0) postInvalidateOnAnimation();
     }
 
     private String modeLabel() {
@@ -1107,26 +1235,9 @@ public final class KeyboardView extends View {
             c.restore();
         }
         float top = composeBottom;
-        float t = candAnimProgress();
-        // 过渡动画只做横向伸缩：每个位置的宽度从旧候选过渡到新候选，文字在原位交叉淡变，没有竖向移动
-        float x = drawCandMorph(c, top, t);
-        candContentWidth = x + candScroll;
-        if (t < 1) postInvalidateOnAnimation();
-    }
-
-    // —— 候选栏过渡动画：减轻每次按键时候选整体跳变的闪烁感 ——
-    private static final long CAND_ANIM_MS = 170;
-    private List<String> oldCands = new ArrayList<>(), oldHints = new ArrayList<>();
-    private boolean oldHighlight;
-    private long candAnimStart = 0;
-    private float animScale = 1f;
-
-    private float candAnimProgress() {
-        if (candAnimStart == 0 || animScale <= 0) return 1;
-        float t = (android.os.SystemClock.uptimeMillis() - candAnimStart) / (CAND_ANIM_MS * animScale);
-        if (t >= 1) { candAnimStart = 0; return 1; }
-        float u = 1 - t;
-        return 1 - u * u * u;   // ease-out cubic
+        float left = motion.row(android.os.SystemClock.uptimeMillis(), animScale);
+        candContentWidth = drawCandidateRow(c, top, left) + candScroll;
+        if (left > 0) postInvalidateOnAnimation();
     }
 
     private static String hintAt(List<String> h, int i) { return i < h.size() ? h.get(i) : ""; }
@@ -1139,65 +1250,47 @@ public final class KeyboardView extends View {
         return Math.max(43 * dp, w + 24 * dp);
     }
 
-    /** 画一行候选。t<1 时按位置把旧候选宽度插值到新候选宽度（多出来的位置从 0 展开或收到 0）。返回行末 x */
-    private float drawCandMorph(Canvas c, float top, float t) {
-        boolean anim = t < 1;
-        List<String> list = candidates, olds = anim ? oldCands : candidates;
-        int n = Math.max(list.size(), olds.size());
+    /** 从第一帧就显示可点击的新词。仅对留白做短过渡，不把两个不同汉字叠在一起。 */
+    private float drawCandidateRow(Canvas c, float top, float left) {
+        paintedLabels = candidates;
+        paintedHints = hints;
+        paintedCode = composing;
+        int n = candidates.size();
+        if (n > measuredWidths.length) measuredWidths = new float[n + 16];
         float x = 7 * dp + toolsW() - candScroll;
-        float cy = candMidY();
-        float halfH = 15 * dp;
-        float drawTop = CAND_TOP_DP * dp;   // 文字中线按固定的上沿算；点击区域从 top 开始
+        float cy = candMidY(), halfH = 15 * dp;
+        float drawTop = CAND_TOP_DP * dp;
         for (int i = 0; i < n; i++) {
-            boolean hasNew = i < list.size(), hasOld = anim && i < olds.size();
-            String sN = hasNew ? list.get(i) : "", hN = hasNew ? hintAt(hints, i) : "";
-            String sO = hasOld ? olds.get(i) : "", hO = hasOld ? hintAt(oldHints, i) : "";
-            boolean firstN = hasNew && i == 0 && highlightFirst, firstO = hasOld && i == 0 && oldHighlight;
-            float wN = hasNew ? itemWidth(sN, hN, firstN) : 0, wO = hasOld ? itemWidth(sO, hO, firstO) : 0;
-            float w = !anim ? wN : hasNew && hasOld ? wO + (wN - wO) * t : hasNew ? wN * t : wO * (1 - t);
-            boolean same = !anim || (hasNew && hasOld && sN.equals(sO) && hN.equals(hO) && firstN == firstO);
-            RectF target = new RectF(x, drawTop, x + w, barH);
-            // 短候选的文字应完整可见（左右各有 12dp 内边距），长词可滑动阅读。
-            // 保留每个候选的序号和完整行宽，左右滑动后仍可看到并点选。
+            String text = candidates.get(i), hint = hintAt(hints, i);
+            boolean first = i == 0 && highlightFirst;
+            if (widthsDirty) measuredWidths[i] = itemWidth(text, hint, first);
+            float w = motion.width(i, measuredWidths[i], dp, left);
+            if (x >= candListRight) { x += w; continue; }
             float visible = Math.min(x + w, candListRight) - Math.max(0, x);
             boolean drawable = visible >= Math.min(w - 6 * dp, 54 * dp) && visible > .5f;
-            if (hasNew) candRects.add(drawable ? new RectF(x, top, x + w, barH) : new RectF());
+            RectF rect = new RectF();
+            candRects.add(rect);
             if (drawable) {
-                boolean touching = hasNew && activePointer >= 0 && touchArea == 1 && !dragging && downX >= x && downX < x + w && downX < candListRight && downY >= top && downY <= barH;
-                float pillA = firstN && (firstO || same) ? 1 : firstN ? t : firstO ? 1 - t : 0;
-                if (pillA > 0.01f || touching) {
-                    paint.setColor(firstN ? touching ? theme.accentPressed : theme.accent : firstO ? theme.accent : theme.keyPressed);
-                    paint.setAlpha((int) (android.graphics.Color.alpha(paint.getColor()) * (touching ? 1 : pillA)));
-                    c.drawRoundRect(x, cy - halfH, x + w, cy + halfH, Math.min(halfH, w / 2), Math.min(halfH, w / 2), paint);
-                    paint.setAlpha(255);
+                rect.set(x, top, x + w, barH);
+                boolean touching = activePointer >= 0 && touchArea == 1 && !dragging && candidatePress != null
+                        && candidatePress.label.equals(text) && candidatePress.hint.equals(hint);
+                if (first || touching) {
+                    paint.setColor(first ? touching ? theme.accentPressed : theme.accent : theme.keyPressed);
+                    c.drawRoundRect(x, cy - halfH, x + w, cy + halfH, halfH, halfH, paint);
                 }
                 c.save();
                 c.clipRect(x, top, x + w, barH);
-                // 文字切换：旧字淡出并逐渐模糊，新字由模糊变清晰淡入（API 28 以下只交叉淡变）
-                if (hasNew) drawCandText(c, sN, hN, firstN, x, w, target, same ? 1 : t, same ? 0 : 1 - t);
-                if (hasOld && !same) drawCandText(c, sO, hO, firstO, x, w, target, 1 - t, t);
+                drawCandText(c, text, hint, first, x, w, (barH + drawTop) * .5f);
                 c.restore();
             }
             x += w;
         }
+        motion.finishRow(n);
+        widthsDirty = false;
         return x;
     }
 
-    private static final int BLUR_STEPS = 6;
-    private final android.graphics.MaskFilter[] blurs = new android.graphics.MaskFilter[BLUR_STEPS + 1];
-
-    /** blur 0..1 → 量化后的模糊滤镜（最大 3.5dp）；硬件加速下 BlurMaskFilter 需 API 28+ */
-    private android.graphics.MaskFilter blurFor(float blur) {
-        if (android.os.Build.VERSION.SDK_INT < 28 || blur <= 0.05f) return null;
-        int k = Math.min(BLUR_STEPS, Math.round(blur * BLUR_STEPS));
-        if (k == 0) return null;
-        if (blurs[k] == null) blurs[k] = new android.graphics.BlurMaskFilter(3.5f * dp * k / BLUR_STEPS, android.graphics.BlurMaskFilter.Blur.NORMAL);
-        return blurs[k];
-    }
-
-    private void drawCandText(Canvas c, String s, String hint, boolean first, float x, float w, RectF target, float a, float blur) {
-        if (a <= 0.01f) return;
-        textPaint.setMaskFilter(blurFor(blur));
+    private void drawCandText(Canvas c, String s, String hint, boolean first, float x, float w, float cy) {
         textPaint.setTextSize(18 * dp);
         textPaint.setTypeface(first ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
         float labelW = textPaint.measureText(s), hintW = 0;
@@ -1207,20 +1300,17 @@ public final class KeyboardView extends View {
             textPaint.setTextSize(18 * dp);
         }
         float start = x + (w - labelW - hintW) / 2;
-        float base = centerY(target) + dp;
+        float base = cy - (textPaint.descent() + textPaint.ascent()) * .5f + dp;
         textPaint.setColor(first ? theme.onAccent : barFg());
-        textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
         c.drawText(s, start, base, textPaint);
         if (!hint.isEmpty()) {
             textPaint.setTextSize(11 * dp);
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setColor(first ? theme.onAccent : barDim());
-            textPaint.setAlpha((int) (android.graphics.Color.alpha(textPaint.getColor()) * a));
             c.drawText(hint, start + labelW + 4 * dp, base, textPaint);
             textPaint.setTextSize(18 * dp);
         }
         textPaint.setAlpha(255);
-        textPaint.setMaskFilter(null);
     }
 
     /** 中文标点自带排版留白，按实际字形居中，保留原始上屏字符。 */
@@ -1244,7 +1334,11 @@ public final class KeyboardView extends View {
         if (isPressed) surface = highlighted ? theme.accentPressed : theme.keyPressed;
         int keyStyle = skin != null ? skin.style : 0;
         if (keyStyle == 2) rad = Math.min(k.rect.height() / 2f, rad * 1.9f);   // 圆润：大圆角
-        else if (keyStyle == 1 && !highlighted && !isPressed) {
+        else if (keyStyle == 3) rad = Math.min(k.rect.height() / 3f, (k.func || space ? 9 : 5) * dp);
+        else if (keyStyle == Skin.CLASSIC) {
+            rad = Math.min(k.rect.height() / 4f, 6 * dp);
+            if (k.func && !highlighted && !isPressed) surface = PreludeUi.blend(theme.keyFunc, theme.accent, theme.dark ? .07f : .16f);
+        } else if (keyStyle == 1 && !highlighted && !isPressed) {
             // 扁平：字母键无底色，功能键只留浅色底
             surface = k.func || space ? (theme.keyFunc & 0x00FFFFFF) | 0x66000000 : 0;
         }
@@ -1289,6 +1383,10 @@ public final class KeyboardView extends View {
             if (isPressed) { paint.setColor((theme.keyPressed & 0x00FFFFFF) | 0x80000000); c.drawRect(k.rect, paint); }
             c.restore();
         } else if ((surface >>> 24) != 0) {
+            if (keyStyle == Skin.CLASSIC && !isPressed && (surface >>> 24) == 255) {
+                paint.setColor(theme.dark ? 0x77000000 : 0x57415070);
+                c.drawRoundRect(k.rect.left, k.rect.top + dp, k.rect.right, k.rect.bottom + 1.2f * dp, rad, rad, paint);
+            }
             paint.setColor(surface);
             c.drawRoundRect(k.rect, rad, rad, paint);
         }
@@ -1297,7 +1395,17 @@ public final class KeyboardView extends View {
             stroke.setStrokeWidth(1.5f * dp);
             c.drawRoundRect(k.rect.left + dp, k.rect.top + dp, k.rect.right - dp, k.rect.bottom - dp, rad, rad, stroke);
         }
-        String ic = keyIcon(k);
+        if (keyStyle == Skin.CLASSIC && space) {
+            float x = k.rect.centerX(), y = k.rect.centerY() + k.rect.height() * .12f;
+            float r = Math.min(19 * dp, k.rect.width() * .28f);
+            stroke.setColor(fg);
+            stroke.setStrokeWidth(2 * dp);
+            c.drawLine(x - r, y, x + r, y, stroke);
+            c.drawLine(x - r, y - 3 * dp, x - r, y, stroke);
+            c.drawLine(x + r, y - 3 * dp, x + r, y, stroke);
+            return;
+        }
+        String ic = keyStyle == Skin.CLASSIC && k.code.equals("SYM") ? null : keyIcon(k);
         float iconDp = Math.min(enter ? 26 : 23, Math.min(k.rect.width(), k.rect.height()) * .85f / dp);
         if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), iconDp, iconColor)) return;
         if (k.code.equals("BACK")) {
@@ -1361,14 +1469,31 @@ public final class KeyboardView extends View {
             textPaint.setTextSize(Math.min(10.5f * dp, h * .26f));
             textPaint.setColor(fgDim);
             fitLabel(k.alt, w - 3 * dp);
-            drawSymbol(c, k.alt, cx, k.rect.top + Math.min(9 * dp, h * .20f));
+            float hintX = cx;
+            if (keyStyle == 3 && !small && k.alt.length() == 1 && w >= 24 * dp)
+                hintX = k.rect.right - Math.max(7 * dp, textPaint.measureText(k.alt) * .5f + 3 * dp);
+            drawSymbol(c, k.alt, hintX, k.rect.top + Math.min(9 * dp, h * .20f));
         }
     }
 
     private void drawKeys(Canvas c) {
-        if (!t9Col.isEmpty()) drawT9Column(c);
-        if (!padRect.isEmpty()) drawPad(c);
-        for (Key k : keys.values()) drawKey(c, k, k == pressed);
+        boolean numeric = panel == PANEL_NUMBERS;
+        if (!numeric && !t9Col.isEmpty()) drawT9Column(c);
+        if (!numeric && !padRect.isEmpty()) drawPad(c);
+        float release = KeyboardMotion.remaining(android.os.SystemClock.uptimeMillis(), releasedAt,
+                KeyboardMotion.KEY_MS, animScale);
+        if (release <= 0) releasedKey = null;
+        for (Key k : numeric ? numberPad : keys.values()) {
+            float depth = k == pressed ? 1 : k == releasedKey ? release : 0;
+            if (depth > 0 && !secure && animScale > 0 && editor == null) {
+                c.save();
+                float scale = 1 - .035f * depth;
+                c.scale(scale, scale, k.rect.centerX(), k.rect.centerY());
+                drawKey(c, k, k == pressed);
+                c.restore();
+            } else drawKey(c, k, k == pressed);
+        }
+        if (release > 0) postInvalidateOnAnimation();
         if (pressed != null && !secure && (alternate != null ||
                 !pressed.func && pressed.label.codePointCount(0, pressed.label.length()) == 1)) {
             boolean altShown = alternate != null;
@@ -1633,6 +1758,11 @@ public final class KeyboardView extends View {
 
     /** 字母键用触摸模型判定（位置 + 拼音先验），功能键按矩形判定 */
     private Key keyAt(float x, float y) {
+        if (panel == PANEL_NUMBERS) {
+            int column = KeyboardEdit.clamp((int)((x - pad) * 5 / Math.max(1, getWidth() - 2 * pad)), 0, 4);
+            int row = KeyboardEdit.clamp((int)((y - barH - pad) * 4 / (rowH * keyRows())), 0, 3);
+            return numberPad.get(row * 5 + column);
+        }
         // 自定义布局按实际边界纠错，禁止用原 QWERTY 坐标学习个人偏移。
         if (!standard) {
             int px = KeyboardEdit.clamp(canvasX(x), 0, KeyboardLayout.WIDTH - 1);
@@ -1741,25 +1871,40 @@ public final class KeyboardView extends View {
         handler.removeCallbacks(repeat);
         handler.removeCallbacks(longPress);
         Key k = pressed;
+        if (k != null && !secure && (panel == PANEL_KEYS || panel == PANEL_NUMBERS) && animScale > 0) {
+            releasedKey = k;
+            releasedAt = android.os.SystemClock.uptimeMillis();
+        }
         pressed = null;
         if (k != null) {
             if (alternate != null) listener.onKey(k.code.equals("SHIFT") ? alternate : KeyboardSymbols.literal(alternate));
+            else if (k.code.equals("BACK")) hidePanel();
             else if (!k.code.equals("DEL")) listener.onKey(k.code);
         }
         alternate = null;
     }
 
-    @Override protected void onDetachedFromWindow() {
+    private void cancelTouch() {
+        activePointer = -1;
+        candidatePress = null;
+        pressedMore = pressedT9 = pressedTool = pressedSym = -1;
+        touchArea = 0;
+        curStroke.clear();
         handler.removeCallbacks(repeat);
         handler.removeCallbacks(longPress);
-        showToolsNow();
-        activePointer = -1;
         pressed = null;
         alternate = null;
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelTouch();
+        showToolsNow();
+        resetMotion();
         super.onDetachedFromWindow();
     }
 
     private boolean inKeyArea(float x, float y) {
+        if (panel == PANEL_NUMBERS) return y >= barH;
         if (y < barH || panel != PANEL_KEYS) return false;
         String ln = layoutName();
         if (ln.equals("t9") && t9Col.contains(x, y)) return false;
@@ -1805,9 +1950,12 @@ public final class KeyboardView extends View {
         switch (am) {
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x; downY = lastY = y; dragging = false; alternate = null;
-                touchArea = y < barH ? 1 : (panel == PANEL_KEYS ? 2 : 3);
-                if (touchArea == 2 && layoutName().equals("t9") && t9Col.contains(x, y)) touchArea = 4;
-                if (touchArea == 2 && layoutName().equals("hand") && padRect.contains(x, y)) touchArea = 5;
+                barStart = panelStart = -1;
+                touchArea = y < barH ? 1 : (panel == PANEL_KEYS || panel == PANEL_NUMBERS ? 2 : 3);
+                if (touchArea == 1) rememberCandidate(x, y);
+                else candidatePress = null;
+                if (touchArea == 2 && panel == PANEL_KEYS && layoutName().equals("t9") && t9Col.contains(x, y)) touchArea = 4;
+                if (touchArea == 2 && panel == PANEL_KEYS && layoutName().equals("hand") && padRect.contains(x, y)) touchArea = 5;
                 if (touchArea == 4) {
                     pressedT9 = -1;
                     for (int i = 0; i < t9Rects.size(); i++) if (t9Rects.get(i).contains(x, y)) pressedT9 = i;
@@ -1925,8 +2073,9 @@ public final class KeyboardView extends View {
                     } else if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom && x < candListRight) {
                         listener.onComposeTap(composeIndexAt(x));
                     } else if (showingCandidates()) {
-                        if (!dragging) for (int i = 0; i < candRects.size(); i++) {
-                            if (!holdingCands && x < candListRight && candRects.get(i).contains(x, y)) { listener.onCandidate(i); break; }
+                        if (!dragging && !holdingCands && candidatePress != null && pressedBounds.contains(x, y)) {
+                            int hit = candidatePress.resolve(candidates, hints, composing);
+                            if (hit >= 0) listener.onCandidate(hit);
                         }
                     } else {
                         int t = toolAt(x, y);
@@ -1970,6 +2119,7 @@ public final class KeyboardView extends View {
                     releaseKey();
                 }
                 activePointer = -1;
+                candidatePress = null;
                 pressed = null;
                 pressedTool = -1;
                 pressedSym = -1;
@@ -1977,14 +2127,7 @@ public final class KeyboardView extends View {
                 invalidate();
                 return true;
             case MotionEvent.ACTION_CANCEL:
-                curStroke.clear();
-                pressedT9 = -1;
-                handler.removeCallbacks(repeat);
-                handler.removeCallbacks(longPress);
-                pressed = null;
-                pressedTool = -1;
-                pressedSym = -1;
-                alternate = null;
+                cancelTouch();
                 invalidate();
                 return true;
         }

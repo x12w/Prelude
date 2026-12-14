@@ -1,8 +1,13 @@
 package com.shurufa.ime;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 
-/** emoji 面板分类与"词 → emoji"候选表（自编，仅用 Emoji 11 及以前的字符，Android 8 起都能显示）。 */
+/** 表情面板分类和口语别名。候选按设备字体实际支持的字形过滤。 */
 final class Emoji {
     static final String[] TABS = {"最近", "😀", "👋", "❤️", "🐱", "🍎", "⚽", "🚗", "💡"};
     static final String[][] CATS = {
@@ -30,7 +35,24 @@ final class Emoji {
         }
     }
     static {
-        put("😂", "哈哈 哈哈哈 笑死 笑哭 哈哈哈哈 太好笑 笑死我了");
+        put("😂", "哈哈 哈哈哈 笑死 笑哭 哈哈哈哈 太好笑 笑死我了 笑死了 笑不活了");
+        put("🫶", "比心 双手比心 爱心 爱你哟 给你比心");
+        put("🫰", "比心 手指比心 比个心");
+        put("🧋", "奶茶 珍珠奶茶 喝奶茶 一杯奶茶");
+        put("🥹", "感动 泪目 感动哭了 忍住眼泪");
+        put("🫂", "抱抱 拥抱 安慰 给你抱抱");
+        put("🫡", "敬礼 遵命 收到啦 收到了");
+        put("🫣", "偷看 捂眼 偷瞄");
+        put("🥱", "打哈欠 哈欠 困死了");
+        put("🫠", "融化了 热化了 热死了");
+        put("🐶", "狗头 狗狗 小狗 柴犬");
+        put("🐱", "小猫 猫猫 猫咪 喵喵");
+        put("🎂", "生日快乐 生快 生日蛋糕");
+        put("🎉", "恭喜 恭喜恭喜 撒花 生日快乐 庆祝");
+        put("🤝", "握手 合作愉快");
+        put("🌹", "玫瑰花 送花");
+        put("☕", "喝咖啡 咖啡 咖啡杯");
+        put("🥛", "牛奶 喝牛奶 一杯牛奶");
         put("🆗", "可以 没问题 行");
         // 常见单字（同音单字也会参与表情匹配，CLDR 的单字对应有些偏，这里给出更直观的首选）
         put("🐸", "蛙"); put("🐝", "蜂"); put("🌿", "草"); put("☀️", "日"); put("🌊", "海 浪");
@@ -287,7 +309,63 @@ final class Emoji {
         } catch (Exception ignored) { }
     }
 
-    /** 词对应的表情：自编常用表在前，CLDR（每个表情的标准名称和关键词）接在后面，去重；没有返回空表 */
+    // 仅为内置公开关键词建立读音索引。不能依赖对应汉字恰好排在首屏。
+    private static volatile Map<String, List<String>> byCode = Collections.emptyMap();
+
+    static void indexReadings(Engine e) {
+        HashSet<String> terms = new HashSet<>(WORD.keySet());
+        synchronized (CLDR) { terms.addAll(CLDR.keySet()); }
+        ArrayList<String> order = new ArrayList<>(terms);
+        Collections.sort(order, new java.util.Comparator<String>() {
+            public int compare(String a, String b) {
+                int preferred = Boolean.compare(WORD.containsKey(b), WORD.containsKey(a));
+                return preferred == 0 ? a.compareTo(b) : preferred;
+            }
+        });
+        HashMap<String, List<String>> index = new HashMap<>();
+        terms: for (String w : order) {
+            if (w.length() < 2 || w.length() > 6) continue;
+            for (int i = 0; i < w.length(); i++)
+                if (w.charAt(i) < '一' || w.charAt(i) > '鿿') continue terms;
+            String reading = e.inferReading(w).replace('/', ' ');
+            // “镐”作工具读 gǎo，旧词典的单字默认 hǎo 常用于地名。只校正表情词表内的工具名。
+            if ((w.equals("铁镐") || w.equals("锤子与镐")) && reading.endsWith(" hao"))
+                reading = reading.substring(0, reading.length() - 3) + "gao";
+            String code = reading.replace(" ", "");
+            if (code.length() < 4) continue;
+            indexTerm(index, code, w);
+            if (code.length() >= 6) indexTerm(index, Engine.toT9(code), w);
+            // u 与 v 在九键上同码，字母索引需要同时保留标准读音和旧词表读音。
+            if (code.contains("nu") || code.contains("lu")) {
+                String[] syllables = reading.split(" ");
+                if (syllables.length != w.length()) continue;
+                StringBuilder canonical = new StringBuilder();
+                for (int i = 0; i < syllables.length; i++) {
+                    String s = syllables[i];
+                    if (s.length() == 2 && s.charAt(1) == 'u' && Engine.usesUmlaut(w.charAt(i), s.charAt(0)))
+                        canonical.append(s.charAt(0)).append('v');
+                    else canonical.append(s);
+                }
+                if (!code.contentEquals(canonical)) indexTerm(index, canonical.toString(), w);
+            }
+        }
+        byCode = index;
+    }
+
+    private static void indexTerm(Map<String, List<String>> index, String code, String w) {
+        List<String> list = index.get(code);
+        if (list == null) index.put(code, list = new ArrayList<>());
+        list.add(w);
+    }
+
+    static List<String> keywords(String input) {
+        List<String> hits = byCode.get(input);
+        if (hits == null || (input.charAt(0) < 'a' && hits.size() != 1)) return Collections.emptyList();
+        return hits;
+    }
+
+    static String key(String emoji) { return emoji.replace("\uFE0F", "").replace("\uFE0E", ""); }
+
     private static java.util.HashSet<String> concrete;
     /** 同音的非首选词只用"具体事物"表情：自编表里的，或面板动物植物、食物两类里的（避免"乘→✖️""南→⬇️"之类） */
     static String homophone(String w) {
@@ -311,10 +389,10 @@ final class Emoji {
         if (mine != null) out.addAll(mine);
         String[] c;
         synchronized (CLDR) { c = CLDR.get(w); }
-        if (c != null) for (String e : c) {
-            boolean dup = false;
-            for (String o : out) if (o.replace("\uFE0F", "").equals(e.replace("\uFE0F", ""))) { dup = true; break; }
-            if (!dup) out.add(e);
+        if (c != null) {
+            HashSet<String> seen = new HashSet<>();
+            for (String s : out) seen.add(key(s));
+            for (String s : c) if (seen.add(key(s))) out.add(s);
         }
         return out;
     }

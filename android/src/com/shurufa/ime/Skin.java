@@ -30,13 +30,14 @@ final class Skin {
     static final class Profile {
         String id, name;
         int palette, keyAlpha = 80, textColor;   // keyAlpha 0–100；textColor 0 跟随主题 1 白 2 黑
-        int style;                                // 按键样式：0 标准 1 扁平 2 圆润
+        int style;                                // 按键样式的持久化编号见 STYLES
         long created;
         boolean builtin() { return DEFAULT.equals(id) || preset(); }
         boolean preset() { return id != null && id.startsWith(PRESET); }
     }
 
-    static final String[] STYLES = {"标准", "扁平", "圆润"};
+    static final int CLASSIC = 4;
+    static final String[] STYLES = {"标准", "扁平", "圆润", "小圆角", "经典"};
     static final String PRESET = "preset_";
     /** 0.1.37 的预设 id → 样式、配色（已在用的不失效） */
     private static final Object[][] LEGACY = {

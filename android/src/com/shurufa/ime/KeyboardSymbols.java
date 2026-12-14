@@ -7,7 +7,9 @@ import java.util.TreeMap;
 final class KeyboardSymbols {
     static final int TAP = 0, HOLD = 1, UP = 2;
     static final int DEFAULT = 0, CHINESE = 1, LATIN = 2, SPLIT = 3;
-    static final String[] NAMES = {"闻弦默认", "中文标点", "英文符号", "数字分层"};
+    // 已保存的编号保持不变。新增方案以常见的上滑位置为参照，长按也能打同一符号。
+    static final int WECHAT = 4, SOGOU = 5, GBOARD = 6, BAIDU = 7;
+    static final String[] NAMES = {"闻弦默认", "中文标点", "英文符号", "数字分层", "微信键盘习惯", "搜狗习惯", "Gboard 习惯", "百度输入法习惯"};
     static final String[] GESTURES = {"轻点", "长按", "上滑"};
     static final String LETTERS = "qwertyuiopasdfghjklzxcvbnm";
     static final String DIGITS = "1234567890";
@@ -16,13 +18,17 @@ final class KeyboardSymbols {
             "@#¥%&*（）“、…：；？！～",
             "，。？！、：；（）“”《》…—～",
             "@#$%&-+()*\"':;!?",
-            "@#$_-+={}[]<>/\\|"
+            "@#$_-+={}[]<>/\\|",
+            "-/:;()~“”@.#,?!…",
+            "~!@#%“”*?()-~:;/",
+            "@#$_&-+()*\"':;!?",
+            "~@#$%&*()'/-_:;、"
     };
-    private static final String[] RAIL = {"，。？！…：；、～@", "，。？！、：；…～—", ",.?!:;@#/-", "@#/\\_-+=*%"};
-    private static final String[] SHORTCUTS = {"？！、：；…～@", "“”《》（）？！", "?!@#_-/:", "[]{}<>/="};
-    private static final String[] BOTTOM = {"，。", "，。", ",.", ",."};
-    private static final String[] BOTTOM_HOLD = {"", "？！", "?!", "<>"};
-    private static final String[] BOTTOM_UP = {"", "、…", "@/", "_-"};
+    private static final String[] RAIL = {"，。？！…：；、～@", "，。？！、：；…～—", ",.?!:;@#/-", "@#/\\_-+=*%", "，。？！@#、…：；", "，。？！、…~@#%", ",.?!@#_&-+", "，。？！：/@…；～"};
+    private static final String[] SHORTCUTS = {"？！、：；…～@", "“”《》（）？！", "?!@#_-/:", "[]{}<>/=", "@/：；（）？！", "~!@#%*?/", "@#$_&-+?", "，。？！：/@…"};
+    private static final String[] BOTTOM = {"，。", "，。", ",.", ",.", "，。", "，。", ",.", "，。"};
+    private static final String[] BOTTOM_HOLD = {"", "？！", "?!", "<>", "？！", "？！", "?!", "！？"};
+    private static final String[] BOTTOM_UP = {"", "、…", "@/", "_-", "、…", "：；", "@/", "！？"};
 
     final String mode;
     private int preset;
@@ -49,6 +55,14 @@ final class KeyboardSymbols {
         boolean hand = "hand".equals(mode) || "fullhand".equals(mode);
         boolean t9 = "t9".equals(mode);
         switch (index) {
+            case WECHAT: return hand ? "上滑逗号、句号输入顿号、省略号" :
+                    t9 ? "左栏先放 ，。？！和 @ #，上滑输数字" : "上滑 A S D 输入 - / :，Z 键输入 @";
+            case SOGOU: return hand ? "上滑逗号、句号输入冒号、分号" :
+                    t9 ? "左栏先放 ，。？！和 、…，上滑输数字" : "上滑 A S D 输入 ~ ! @，Z X 输入括号";
+            case BAIDU: return hand ? "逗号和句号上滑分别输入叹号、问号" :
+                    t9 ? "左栏保留 ，。？！，长按或上滑输入数字" : "上滑 A S D 输入 ~ @ #，M 键输入顿号";
+            case GBOARD: return hand ? "半角逗号和句点，上滑输入 @ 和 /" :
+                    t9 ? "左栏先放半角标点和 @ #，上滑输数字" : "长按 A S D 输入 @ # $，F 键输入下划线";
             case CHINESE: return hand ? "长按逗号、句号输入问号、叹号" :
                     t9 ? "长按输入中文标点，上滑保留数字" : "中排放常用标点，下排放引号、书名号";
             case LATIN: return hand ? "半角逗号和句点，上滑输入 @ 和 /" :
@@ -98,7 +112,7 @@ final class KeyboardSymbols {
         if (digit(id)) return at(SHIFTED, DIGITS.indexOf(id.charAt(1)));
         if (t9(id)) {
             int i = id.charAt(1) - '1';
-            if (gesture == UP || preset == DEFAULT) return at(DIGITS, i);
+            if (gesture == UP || preset == DEFAULT || preset == BAIDU) return at(DIGITS, i);
             return at(preset == SPLIT ? SHIFTED : RAIL[preset], i);
         }
         int i = LETTERS.indexOf(id);

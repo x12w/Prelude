@@ -77,7 +77,7 @@ final class PredictionSettings {
         page.addView(a.header("个人学习"));
         LinearLayout learning = a.card();
         a.info("保留最近 2 万条中文输入，作为可审阅的训练数据。密码框和隐私模式不记录。关闭后停止新增，已有记录保留。").switchRow(learning, R.drawable.ic_history, "保存中文历史", null, "record_chinese", true);
-        a.info("选词后提高这个词的排序，选一次不会直接变首选，重复选择影响更大。上屏 5 秒内删掉会撤回这次学习。").switchRow(learning, R.drawable.ic_tune, "即时调频", null, "instant_learning", true);
+        a.info("主动改选其他候选时，近期在同类输入中的排序会更快提高。简拼、混拼、全拼、九键和联想分别调整。上屏 5 秒内马上删掉可撤回这次学习。").switchRow(learning, R.drawable.ic_tune, "即时调频", null, "instant_learning", true);
         page.addView(learning);
 
         page.addView(a.header("输入习惯"));
@@ -105,10 +105,15 @@ final class PredictionSettings {
         a.info("用手机上的小型语言模型对整句候选重新排序，首选更准。关闭后只用词频和搭配统计，候选和联想仍然保留。").switchRow(options, R.drawable.ic_spark, "智能排序", null, "neural", true);
         String nnStatus = ShurufaIME.neuralStatus();
         if (nnStatus != null) a.info("智能排序模型是否加载成功；加载失败时只用统计排序。").row(options, R.drawable.ic_about, "排序模型状态", nnStatus, null);
-        boolean smart = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("neural", true);
+        SharedPreferences preferences = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
+        boolean smart = preferences.getBoolean("neural", true);
         a.info("结合声母、已输入的韵母和上文调整候选顺序。例如在“我想”后打 hj，会优先显示“回家”。需开启智能排序。关闭后仍可使用普通简拼。")
                 .switchRow(options, R.drawable.ic_tune, "简拼与混拼增强", smart ? null : "已暂停，需开启智能排序", "incomplete_rank", true);
-        a.info("只打出词的开头（比如 xiaoh），就能在候选里点选完整的词（小红书）。补全候选不会被空格自动上屏。").switchRow(options, R.drawable.ic_keyboard, "拼音补全", null, "predict_complete", true);
+        String paused = !smart ? "已暂停，需开启智能排序" : !preferences.getBoolean("incomplete_rank", true) ?
+                "已暂停，需开启简拼与混拼增强" : null;
+        a.info("全键拼音输入不完整时，优先推荐日常对话中常见的说法。写正式文本时可以关闭，保留纠错和尾音匹配。只用内置统计，不读取你的聊天记录。")
+                .switchRow(options, R.drawable.ic_text, "聊天用语优先", paused, "prefer_chat", true);
+        a.info("尾音没打完时，niha 可以匹配“你好”。另有标“补”的后续词，如 xiaoh 补全为“小红书”，只能手动点选。").switchRow(options, R.drawable.ic_keyboard, "拼音补全", null, "predict_complete", true);
         a.info("在空白输入框或句号之后，候选栏显示常用的句子开头。").switchRow(options, R.drawable.ic_text, "句首建议", null, "predict_start", true);
         a.info("上屏、移动光标或删字之后，根据光标前的文字联想下一个词。").switchRow(options, R.drawable.ic_spark, "下一个词", null, "predict_next", true);
         page.addView(options);

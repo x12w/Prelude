@@ -128,6 +128,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
         if (code.equals("SHIFT")) { keys.toggleShift(); return; }
         if (code.equals("HW_DOWN")) return;
         if (code.equals("SYM")) { keys.showSymbols(); return; }
+        if (code.equals("NUM")) { keys.showNumbers(); return; }
         if (code.equals("LANG")) {
             host.switchKeyboard(active.equals("english") ? lastChinese : "english");
             return;

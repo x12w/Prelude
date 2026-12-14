@@ -53,7 +53,7 @@ final class KeyboardDrafts {
         /** 补回时优先使用删除前的自定义位置，其他编辑与符号映射保持不变。 */
         KeyboardLayout restoreOrAdd(List<String> keys) {
             for (Iterator<String> it = undo.descendingIterator(); it.hasNext();) {
-                KeyboardLayout prior = KeyboardLayout.decode(page.mode, it.next(), true);
+                KeyboardLayout prior = KeyboardLayout.decode(page.mode, layoutOf(it.next()), true);
                 if (prior == null || prior.rows != page.rows || !prior.cells.keySet().containsAll(keys)) continue;
                 KeyboardLayout out = new KeyboardLayout(page);
                 for (String id : keys) if (!out.cells.containsKey(id)) out.cells.put(id, prior.cells.get(id));
@@ -72,23 +72,43 @@ final class KeyboardDrafts {
 
         boolean dirty() { return !original.equals(page.encode()); }
 
-        void edit(KeyboardLayout next) {
+        void edit(KeyboardLayout next) { edit(next, null, null); }
+
+        // 方案可同时改当前键盘的映射和共用样式，合并成一次撤销。元数据仅随草稿保存。
+        void edit(KeyboardLayout next, String before, String after) {
             String current = page.encode();
-            if (next == null || current.equals(next.encode())) return;
+            boolean style = before != null && after != null && !before.equals(after);
+            if (next == null || (!style && current.equals(next.encode()))) return;
             if (undo.size() >= HISTORY) undo.removeFirst();
-            undo.addLast(current);
+            undo.addLast(style ? current + "\n" + after + "\n" + before : current);
             redo.clear();
             page = next;
         }
 
-        void step(boolean forward) {
+        private static String layoutOf(String state) {
+            int end = state.indexOf('\n');
+            return end < 0 ? state : state.substring(0, end);
+        }
+
+        void step(boolean forward) { step(forward, null); }
+
+        String step(boolean forward, String active) {
             ArrayDeque<String> source = forward ? redo : undo;
-            if (source.isEmpty()) return;
-            KeyboardLayout next = KeyboardLayout.decode(page.mode, source.removeLast(), true);
-            if (next == null) return;
-            (forward ? undo : redo).addLast(page.encode());
+            if (source.isEmpty()) return active;
+            String state = source.removeLast();
+            KeyboardLayout next = KeyboardLayout.decode(page.mode, layoutOf(state), true);
+            if (next == null) return active;
+            String reverse = page.encode();
+            String[] parts = state.split("\n", -1);
+            // 另一个键盘或样式页已经换过样式时，不能覆盖后来选的样式。
+            if (parts.length == 3 && parts[1].equals(active)) {
+                reverse += "\n" + parts[2] + "\n" + active;
+                active = parts[2];
+            }
+            (forward ? undo : redo).addLast(reverse);
             next.size = page.size;
             page = next;
+            return active;
         }
     }
 

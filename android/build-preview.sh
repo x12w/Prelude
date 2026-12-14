@@ -22,7 +22,7 @@ stage_prelude_assets "$DATA" "$TMP/assets"
 cp -R res "$TMP/res"
 sed -i 's/>Prelude</>Prelude 预测版</g' "$TMP/res/values/strings.xml"
 sed -e 's/package="com.shurufa.ime"/package="com.shurufa.ime.prediction"/' \
-    -e 's/android:name="\./android:name="com.shurufa.ime./g' -e 's/-test"/-predict"/' \
+    -e 's/android:name="\./android:name="com.shurufa.ime./g' -e 's/android:versionName="\([^"]*\)"/android:versionName="\1-preview"/' \
     AndroidManifest.xml > "$TMP/AndroidManifest.xml"
 if [[ -z "${PREVIEW_ENDPOINTS:-}" ]]; then
   sed -i '/android.permission.INTERNET"/d' "$TMP/AndroidManifest.xml"

@@ -42,8 +42,10 @@ public final class DeviceBenchmark extends Instrumentation {
 
     /** 同一输入交替先测开启或关闭，减少预热、缓存与执行顺序的影响。单位为毫秒。 */
     private static void incomplete(Engine e, Bundle result) {
-        String[] codes = {"hj", "sj", "sji", "wshm", "nhao", "zhgr", "woxh", "zgr", "xuex", "n'ha", "qtia", "xg"};
-        String[] before = {"我想", "程序", "打开", "", "大家", "我是", "所以", "我是", "好好", "", "和世界上", ""};
+        String[] codes = {"hj", "sj", "sji", "wshm", "nhao", "zhgr", "woxh", "zgr", "xuex", "n'ha", "qtia", "xg",
+                "zsh", "wsh", "hh", "njh", "niha", "wansha", "mingtia", "zaosha", "nihoa", "zaijain", "shennme", "qinglv"};
+        String[] before = {"我想", "程序", "打开", "", "大家", "我是", "所以", "我是", "好好", "", "和世界上", "",
+                "", "", "", "", "", "", "", "", "", "", "", ""};
         long[][] first = new long[2][120], total = new long[2][120];
         for (int trial = -24; trial < 120; trial++) {
             int i = (trial + 24) % codes.length;
@@ -88,6 +90,7 @@ public final class DeviceBenchmark extends Instrumentation {
             e.loadPrediction(context, words);
             e.loadSpellings(rules);
             e.incompleteRanker = IncompleteRanker.read(partial, false);
+            try (InputStream chat = a.open("chat.tsv")) { e.loadChat(chat); }
         }
         long t2 = System.nanoTime();
         e.neural = new Neural(read(a, "model.onnx"), new String(read(a, "vocab.txt"), StandardCharsets.UTF_8));

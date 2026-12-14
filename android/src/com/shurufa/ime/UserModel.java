@@ -13,12 +13,83 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** 本地用户模型（与 engine/src/user.rs 一致）：衰减计数、场景、造词、历史。数据只存在本机。 */
+/** 本地用户模型。Android 在基本词频、场景、造词、历史上另加同类输入的改选权重。 */
 public final class UserModel {
     static final class Stat {
         double count; long last;
         double eff(long now, double hl) { return count * Math.pow(0.5, Math.max(0, now - last) / hl); }
         void bump(long now, double hl) { count = eff(now, hl) + 1; last = now; }
+    }
+
+    // 每个已学词和输入类型只保留一个衰减分数。落盘按快照时间折算，不保存按键、改选顺序和次数。
+    private static final int MAX_CHOICES = 192;
+    private static final double CHOICE_HALF_LIFE = 2 * 86400.0, MAX_BOOST = 4.5, MIN_BOOST = .007;
+    private final HashMap<String, Preference> recent = new HashMap<>();
+    private long choiceStep;
+
+    private static final class Preference {
+        final String word;
+        final int kind;
+        final long time, step;
+        final double score;
+
+        Preference(String word, int kind, long time, long step, double score) {
+            this.word = word; this.kind = kind; this.time = time; this.step = step; this.score = score;
+        }
+
+        String key() { return kind + word; }
+
+        double value(long now, long currentStep) {
+            double age = Math.max(0, now-time) / CHOICE_HALF_LIFE + (currentStep-step) / 32.0;
+            return score * Math.pow(.5, age);
+        }
+    }
+
+    /** 短时撤销只需恢复刚写入的分数和可能腾出的位置。 */
+    static final class Choice {
+        final Preference added, replaced;
+        Choice(Preference added, Preference replaced) { this.added = added; this.replaced = replaced; }
+    }
+
+    private boolean validChoice(String word, int kind) {
+        return kind >= 1 && kind <= 5 && !word.isEmpty() && word.length() <= 12 && uni.containsKey(word)
+                && !ReviewHistory.sensitive(word);
+    }
+
+    synchronized Choice chose(String word, int kind, long now) {
+        if (now <= 0 || !validChoice(word, kind)) return null;
+        Preference previous = recent.get(kind + word);
+        double extra = previous == null ? 0 : previous.value(now, choiceStep + 1);
+        if (previous == null && recent.size() >= MAX_CHOICES) {
+            double low = Double.POSITIVE_INFINITY;
+            for (Preference item : recent.values()) {
+                double value = item.value(now, choiceStep);
+                if (value < low) { previous = item; low = value; }
+            }
+            recent.remove(previous.key());
+        }
+        Preference next = new Preference(word, kind, now, ++choiceStep, Math.min(MAX_BOOST, 1.75 + extra));
+        recent.put(next.key(), next);
+        return new Choice(next, previous);
+    }
+
+    synchronized void undoChoice(Choice item) {
+        if (item == null || item.added.step != choiceStep || recent.get(item.added.key()) != item.added) return;
+        recent.remove(item.added.key());
+        if (item.replaced != null && uni.containsKey(item.replaced.word))
+            recent.put(item.replaced.key(), item.replaced);
+        choiceStep--;
+    }
+
+    /** 每次查询只取一次快照。两天或 32 次改选后证据减半，只提升同种输入的整词。 */
+    synchronized Map<String, Double> choiceBoost(int kind, long now) {
+        if (recent.isEmpty()) return java.util.Collections.emptyMap();
+        HashMap<String, Double> boosts = new HashMap<>();
+        for (Preference item : recent.values()) if (item.kind == kind) {
+            double value = item.value(now, choiceStep);
+            if (value >= MIN_BOOST) boosts.put(item.word, value);
+        }
+        return boosts;
     }
 
     double halfLife = 30 * 86400.0;
@@ -177,6 +248,7 @@ public final class UserModel {
     }
 
     synchronized void clear() {
+        recent.clear(); choiceStep = 0;
         uni.clear(); bi.clear(); sceneMap.clear(); leftTotal.clear(); sceneTotal.clear();
         phrases.clear(); history.clear(); total = new Stat();
         if (listener != null) listener.cleared();
@@ -214,11 +286,18 @@ public final class UserModel {
     }
 
     public synchronized boolean knows(String w) { return uni.containsKey(w); }
+
+    synchronized java.util.HashSet<String> knownAmong(int[] ids, java.util.List<String> words) {
+        java.util.HashSet<String> known = new java.util.HashSet<>();
+        for (int id : ids) if (uni.containsKey(words.get(id))) known.add(words.get(id));
+        return known;
+    }
     public synchronized boolean isPhrase(String w) { return phrases.containsKey(w); }
 
     /** 忘掉一个词：删除它的计数、相关的二元/场景记录和自造词 */
     public synchronized void forgetWord(String w) {
         history.forget(w);
+        for (int kind = 1; kind <= 5; kind++) recent.remove(kind + w);
         Stat s = uni.remove(w);
         if (s != null) subtract(total, s);
         String tail = "\u0001" + w;
@@ -283,6 +362,12 @@ public final class UserModel {
                 for (Map.Entry<String, Stat> e : bi.entrySet()) w.write("B\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
                 for (Map.Entry<String, Stat> e : sceneMap.entrySet()) w.write("S\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
                 for (Map.Entry<String, String> e : phrases.entrySet()) w.write("P\t" + e.getKey() + "\t" + e.getValue() + "\n");
+                long savedAt = System.currentTimeMillis() / 1000;
+                for (Preference item : recent.values()) {
+                    double value = item.value(savedAt, choiceStep);
+                    if (value >= MIN_BOOST && uni.containsKey(item.word))
+                        w.write("C\t" + item.kind + "\t" + item.word + "\t" + value + "\t" + savedAt + "\n");
+                }
                 for (ReviewHistory.Row r : history.rows) {
                     String h = r.text;
                     boolean escaped = h.indexOf('\t') >= 0 || h.indexOf('\n') >= 0 || h.indexOf('\r') >= 0;
@@ -304,6 +389,7 @@ public final class UserModel {
     /** 载入快照：替换当前内容（不是增量合并），重复载入同一文件结果不变 */
     synchronized void load(File f) throws IOException {
         if (!f.exists()) return;
+        recent.clear(); choiceStep = 0;
         uni.clear(); bi.clear(); sceneMap.clear(); leftTotal.clear(); sceneTotal.clear();
         phrases.clear(); history.clear(); total = new Stat();
         BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
@@ -322,6 +408,15 @@ public final class UserModel {
                         Stat s = st(p[3], p[4]); bi.put(p[1] + "\u0001" + p[2], s); merge(get(leftTotal, p[1]), s);
                     } else if (p[0].equals("S") && p.length == 5) {
                         Stat s = st(p[3], p[4]); sceneMap.put(p[1] + "\u0001" + p[2], s); merge(get(sceneTotal, p[1]), s);
+                    } else if (p[0].equals("C") && p.length == 5 && recent.size() < MAX_CHOICES) {
+                        int kind = Integer.parseInt(p[1]);
+                        long at = Long.parseLong(p[4]);
+                        double value = Double.parseDouble(p[3]);
+                        if (validChoice(p[2], kind) && value >= MIN_BOOST && value <= MAX_BOOST
+                                && at > 0 && at <= System.currentTimeMillis()/1000 + 86400) {
+                            Preference item = new Preference(p[2], kind, at, 0, value);
+                            recent.put(item.key(), item);
+                        }
                     } else if (p[0].equals("P") && p.length == 3) {
                         phrases.put(p[1], p[2]);
                     } else if ((p[0].equals("H") || p[0].equals("X")) && p.length == 2) {

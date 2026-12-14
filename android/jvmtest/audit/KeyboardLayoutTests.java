@@ -181,6 +181,121 @@ final class KeyboardLayoutTests {
         check(q.page.symbols.preset()==DEFAULT && !customized(p), "undo preset without persistence");
     }
 
+    private static void schemes() {
+        KeyboardDrafts drafts = new KeyboardDrafts(new SharedPreferences());
+        KeyboardDrafts.Draft q = drafts.get("qwerty"), t = drafts.get("t9");
+        KeyboardLayout initial = swap(q.page, select(q.page,"q",false), select(q.page,"p",false));
+        initial.symbols.set("a", HOLD, "≈");
+        q.edit(initial);
+        KeyboardLayout wx = new KeyboardLayout(q.page);
+        wx.symbols.apply(WECHAT);
+        q.edit(wx, "custom", "green");
+        check(q.page.cells.equals(initial.cells) && q.page.symbols.get("a",UP).equals("-")
+                && q.page.symbols.get("s",UP).equals("/") && q.page.symbols.get("d",UP).equals(":")
+                && q.page.symbols.get("z",HOLD).equals("@"), "WeChat-inspired mapping keeps geometry");
+        q.page.size = new KeyboardSize(58, 94, 12, 0);
+        check(q.step(false,"green").equals("custom") && q.page.symbols.get("a",HOLD).equals("≈")
+                && q.page.size.row==58 && q.page.cells.equals(initial.cells), "undo scheme restores overrides and style only");
+        check(q.step(true,"custom").equals("green") && q.page.symbols.preset()==WECHAT, "redo compound scheme");
+        q.edit(new KeyboardLayout(q.page), "green", "blue");
+        check(q.step(false,"blue").equals("green") && q.page.symbols.preset()==WECHAT, "style alone");
+        KeyboardLayout nine = new KeyboardLayout(t.page);
+        nine.symbols.apply(SOGOU);
+        t.edit(nine, "green", "orange");
+        check(q.step(false,"orange").equals("orange") && q.page.symbols.get("a",HOLD).equals("≈")
+                && t.page.symbols.get("R4",TAP).equals("、"), "later style on other keyboard preserved");
+        check(q.step(true,"orange").equals("orange") && q.page.symbols.preset()==WECHAT, "independent redo");
+        check(t.step(false,"orange").equals("green") && t.page.symbols.preset()==DEFAULT, "other layout history");
+        KeyboardSymbols sg = new KeyboardSymbols("english");
+        sg.apply(SOGOU);
+        check(sg.get("a",UP).equals("~") && sg.get("s",UP).equals("!") && sg.get("d",HOLD).equals("@")
+                && sg.get("x",UP).equals(")"), "Sogou-inspired mapping");
+        sg.apply(GBOARD);
+        check(sg.get("f",UP).equals("_") && sg.get("f",HOLD).equals("_")
+                && sg.get("z",UP).equals("*") && sg.get("h",HOLD).equals("-"), "Gboard-inspired mapping");
+        sg.apply(LATIN);
+        check(sg.get("f",UP).equals("%"), "saved Latin mapping unchanged");
+        for (int id = 0; id < KeyboardSymbols.NAMES.length; id++) {
+            sg.apply(id);
+            for (int i = 0; i < LETTERS.length(); i++)
+                check(valid(sg.get(LETTERS.substring(i, i+1),UP)), "valid letter in every scheme");
+        }
+    }
+
+    private static void classic() {
+        for (String mode : MODES) {
+            KeyboardLayout base = new KeyboardLayout(mode);
+            base.size = new KeyboardSize(60, 92, 16, 0);
+            KeyboardLayout layout = new KeyboardLayout(base);
+            layout.symbols.apply(BAIDU);
+            layout.classicCells();
+            sanity(layout);
+            check(layout.classic() == (alphabetic(mode) || mode.equals("t9")), "classic scope " + mode);
+            check(layout.size == base.size && layout.symbols.preset() == BAIDU, "template respects size and symbols");
+            if (!layout.supportsClassic()) {
+                check(layout.standard(), "handwriting keeps original canvas");
+                continue;
+            }
+            KeyboardLayout reloaded = decode(mode, layout.encode(), false);
+            check(reloaded.classic() && reloaded.size.row == 60 && reloaded.size.width == 92
+                    && reloaded.size.bottom == 16, "classic round trip");
+            check(optional("NUM") && !layout.symbols.supports("NUM", HOLD), "number opener is an optional function");
+            KeyboardLayout cut = remove(layout, Collections.singletonList("NUM"));
+            check(cut.problem() == null && !cut.classic() && !cut.cells.containsKey("NUM"), "optional num key");
+            sanity(add(cut, Collections.singletonList("NUM")));
+            KeyboardDrafts.Draft draft = new KeyboardDrafts.Draft(base);
+            draft.edit(layout, "before", "after");
+            check(draft.step(false, "after").equals("before") && draft.page.standard()
+                    && draft.page.symbols.preset() == DEFAULT && !draft.dirty(), "one tap undoes all three properties");
+            check(draft.step(true, "before").equals("after") && draft.page.classic()
+                    && draft.page.symbols.preset() == BAIDU, "restore classic selection");
+            if (mode.equals("t9")) {
+                check(layout.at(800, 350).equals("NUM") && layout.at(1030, 340).equals("ENTER")
+                        && layout.at(526, 148).equals("T5"), "nine-key digit position");
+                for (int i = 1; i <= 9; i++)
+                    check(layout.symbols.get("T"+i, UP).equals("" + i)
+                            && layout.symbols.get("T"+i, HOLD).equals("" + i), "nine key shortcuts");
+            } else {
+                check(layout.at(55, 350).equals("NUM") && layout.at(828, 350).equals("SYM"), "full keyboard bottom");
+                String expected = "1234567890~@#$%&*()'/-_:;、";
+                for (int i = 0; i < LETTERS.length(); ++i) for (int gesture : new int[]{HOLD, UP}) {
+                    check(layout.symbols.get(LETTERS.substring(i,i+1), gesture).equals(expected.substring(i,i+1)),
+                            "classic alternate key " + i);
+                }
+                check(layout.symbols.get("COMMA", UP).equals("！") && layout.symbols.get("DOT", UP).equals("？"),
+                        "bottom punctuation");
+            }
+            layout.resetCells();
+            check(layout.standard() && layout.size.row == 60 && layout.symbols.preset() == BAIDU,
+                    "reset layout only");
+        }
+    }
+
+    private static void motion() {
+        KeyboardMotion m = new KeyboardMotion();
+        m.changed(10, false);
+        check(m.row(10, 1)==0 && m.width(0,80,1,1)==80, "first paint without movement");
+        m.changed(110, true);
+        check(m.row(110,1)==1 && m.width(0,40,1,m.row(110,1))==49, "bounded compression");
+        m.changed(125, true);
+        check(m.row(157,1)==.125f && m.width(0,95,1,m.row(157,1))==94.5f, "second pass keeps clock and readable padding");
+        m.changed(170, true);
+        check(m.row(170,1)==0 && m.width(0,60,1,0)==60, "typing cancels repeating transitions");
+        m.changed(300, true);
+        check(m.row(300,0)==0 && m.row(394,1)==0 && m.row(299,1)==0, "zero scale, completion and clock reset");
+        check(m.width(0,57,1,1)==60 && m.width(99,12,1,1)==12, "last painted width, bounded array");
+        m.finishRow(0);
+        m.changed(500,true);
+        check(m.width(0,20,1,1)==20, "removed slot forgotten");
+        m.reset();
+        check(m.row(501,1)==0, "reset across windows");
+        KeyboardMotion.Press p = new KeyboardMotion.Press(Arrays.asList("你","你好"), Arrays.asList("","补"), "ni'hao", 1);
+        check(p.resolve(Arrays.asList("你好","你"),Arrays.asList("补",""),"nihao")==0, "track word across reranking");
+        check(p.resolve(Arrays.asList("你好","你"),null,"nihao")==-1, "reject badge change");
+        check(p.resolve(Arrays.asList("你好","你"),Arrays.asList("补",""),"niha")==-1, "reject new input");
+        check(p.resolve(Collections.singletonList("你"),null,"nihao")==-1, "reject disappeared word");
+    }
+
     private static void touch() {
         KeyboardLayout q = new KeyboardLayout("qwerty");
         q = swap(q, select(q,"q",false),select(q,"p",false));
@@ -218,7 +333,7 @@ final class KeyboardLayoutTests {
                 case 3: next = move(page, keys, random.nextInt(901)-450, random.nextInt(401)-200); break;
                 case 4: next = swap(page,keys,select(page,ids[random.nextInt(ids.length)],grouped)); break;
                 case 5: next = resizeToFit(page,keys,random.nextInt(1200),random.nextInt(700)); break;
-                default: next = new KeyboardLayout(page); next.symbols.apply(random.nextInt(4));
+                default: next = new KeyboardLayout(page); next.symbols.apply(random.nextInt(KeyboardSymbols.NAMES.length));
             }
             check(before.equals(page.encode()),"no in-place partial mutation "+mode);
             if (next != null) page=next;
@@ -230,7 +345,7 @@ final class KeyboardLayoutTests {
 
     static void run() throws Exception {
         int before = PredictionProbe.checks;
-        shift(); input(); invalid(); migration(); drafts(); touch();
+        shift(); input(); invalid(); migration(); drafts(); schemes(); classic(); motion(); touch();
         for (String mode : MODES) {
             KeyboardLayout page = new KeyboardLayout(mode);
             sanity(page);

@@ -21,7 +21,7 @@ public class KeyboardView extends android.view.View {
     public int toolTransitions;
     public void setState(String s,List<String> list,List<String> hints,boolean waiting){
         boolean was=showingCandidatesNow();
-        if (was && waiting && s.isEmpty() && list.isEmpty()) { held=true; composing=""; return; }
+        if (was && waiting && list.isEmpty() && (s.isEmpty() || !candidates.isEmpty())) { held=true; composing=s; return; }
         held=false;
         setState(s,list,hints);
         if(was && !showingCandidatesNow()) toolTransitions++;
@@ -49,7 +49,9 @@ public class KeyboardView extends android.view.View {
     public void showToolsNow(){if(held){held=false;toolTransitions++;composing="";candidates=new ArrayList<>();hints=new ArrayList<>();}}
     public void reloadKeys() { }
     public void reloadTheme() { }
-    public void showSymbols(){}
+    public boolean numeric;
+    public void showNumbers(){numeric=true;}
+    public void showSymbols(){numeric=false;}
     public void showModes(){}
     public void clearInk(){}
     public void toggleShift(){}
