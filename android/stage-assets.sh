@@ -8,6 +8,18 @@ stage_prelude_assets() {
   done
   cp ../licenses/CDial-GPT-MIT.txt "$dest/"
   cp ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
+  # Verify the staged bytes against the same pinned hashes the offline loader uses.
+  check_prelude_word_asset "$dest/official.tsv" BASE_SHA
+  check_prelude_word_asset "$dest/spellings.tsv" BASE_RULES
+}
+
+check_prelude_word_asset() {
+  local file="$1" pin="$2" sum
+  sum=$(sha256sum < "$file")
+  if ! grep -Eq "[[:space:]]${pin}[[:space:]]*=[[:space:]]*\"${sum%% *}\"[[:space:]]*;" src/com/shurufa/ime/OfficialWords.java; then
+    echo "$(basename "$file") 与 OfficialWords.$pin 的校验值不一致，请核对词包和规则来源。" >&2
+    return 1
+  fi
 }
 
 check_prelude_runtime() {
