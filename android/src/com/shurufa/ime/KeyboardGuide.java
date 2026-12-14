@@ -23,7 +23,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     private final Host host;
     private final KeyboardGuideState state;
     private final KeyboardTrial trial;
-    private final boolean practice, compact, narrow;
+    private final boolean practice, compact, narrow, split, tight;
     private final LinearLayout controls;
     private final ScrollView scroll;
     private final FrameLayout paper;
@@ -53,13 +53,15 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         trial = new KeyboardTrial(ui, output, this);
         trial.setPrimary(state.primary());
         if (practice) trial.observe(this);
-        int screen = ui.ctx.getResources().getConfiguration().screenHeightDp;
+        android.content.res.Configuration config = ui.ctx.getResources().getConfiguration();
+        int screen = config.screenHeightDp;
+        this.split = split;
+        tight = split && config.screenWidthDp < 660;
         // 优先保证最后一排完整可点。高度不足时只滚动选项，横屏左右分栏。
-        compact = screen < 640 || split;
-        narrow = ui.ctx.getResources().getConfiguration().screenWidthDp < 350 ||
-                ui.ctx.getResources().getConfiguration().fontScale > 1.15f;
-        int limit = Math.max(134, screen - (split ? 56 : 298));
-        trial.dock.setPreviewLimit(ui.px(limit));
+        KeyboardLayout primary = state.drafts.get(state.primary()).page;
+        int expected = primary.size.row * primary.rows + primary.size.bottom + KeyboardSize.BAR + KeyboardSize.PAD * 2;
+        compact = screen < 660 || split || (practice && screen < 400 + expected);
+        narrow = tight || config.screenWidthDp < 350 || config.fontScale > 1.15f;
         paper = touchSurface();
         HandOverlay writing = new HandOverlay(ui.ctx, trial.keys);
         writing.setHint("在这里试写");
@@ -67,9 +69,10 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         paper.setBackground(ui.round(ui.card, 20));
         trial.keys.setInkListener(new Runnable() { public void run() { writing.invalidate(); } });
         trial.keys.setShapeListener(new Runnable() { public void run() { updatePaper(); } });
-        LinearLayout.LayoutParams inset = new LinearLayout.LayoutParams(-1, ui.px(Math.min(138, Math.max(36, limit-128))));
+        LinearLayout.LayoutParams inset = new LinearLayout.LayoutParams(-1, ui.px(138));
         inset.setMargins(side, ui.px(2), side, ui.px(6));
         keyboard.addView(paper, inset);
+        fitHeight(ui.px(screen));
 
         LinearLayout field = row();
         field.setBackground(ui.round(ui.field, 22));
@@ -111,6 +114,17 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         else refresh();
     }
 
+    void fitHeight(int available) {
+        int limit = Math.max(ui.px(134), available - ui.px(split ? 56 : 298));
+        trial.dock.setPreviewLimit(limit);
+        int height = Math.min(ui.px(138), Math.max(ui.px(36), limit - ui.px(128)));
+        LinearLayout.LayoutParams inset = (LinearLayout.LayoutParams) paper.getLayoutParams();
+        if (inset.height != height) {
+            inset.height = height;
+            paper.setLayoutParams(inset);
+        }
+    }
+
     private FrameLayout touchSurface() {
         // 矮窗口可上下滚动整页。仅在键盘、书写区内部让上滑符号和笔画获得完整事件序列。
         return new FrameLayout(ui.ctx) {
@@ -143,10 +157,16 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     }
 
     private TextView option(String text, boolean selected, View.OnClickListener click) {
-        TextView t = ui.label(text, 14, selected ? ui.onAccent : ui.text, true);
+        TextView t = ui.label(text, tight ? 12 : 14, selected ? ui.onAccent : ui.text, true);
         t.setBackground(ui.ripple(ui.round(selected ? ui.accent : ui.card, 20)));
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(ui.px(42));
+        if (tight) {
+            t.setMaxLines(1);
+            t.setPadding(ui.px(3), 0, ui.px(3), 0);
+            t.setAutoSizeTextTypeUniformWithConfiguration(ui.px(10), ui.px(14), 1,
+                    android.util.TypedValue.COMPLEX_UNIT_PX);
+        }
         t.setSelected(selected);
         t.setOnClickListener(click);
         return t;
@@ -195,12 +215,13 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
             chip.setSelected(selected);
             chip.setBackground(ui.ripple(ui.round(selected ? ui.tonal : ui.card, 18)));
             chip.setContentDescription(i == 2 ? (selected ? page.name() + "，" : "") + "更多键盘" : KeyboardLayout.NAMES[i]);
-            if (i < 2) {
+            if (i < 2 && !tight) {
                 LinearLayout.LayoutParams icon = new LinearLayout.LayoutParams(ui.px(31), ui.px(24));
                 icon.rightMargin = ui.px(5);
                 chip.addView(new KeyboardArt(ui, KeyboardLayout.MODES[i], false), icon);
             }
-            TextView label = ui.label(name, 15, selected ? ui.onTonal : ui.text, true);
+            if (tight && selected && i == 2 && name.equals("全屏手写")) name = "全屏";
+            TextView label = ui.label(name, tight ? 13 : 15, selected ? ui.onTonal : ui.text, true);
             if (i == 2) label.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_layout_down, ui.dim, 17), null);
             chip.addView(label);
             chip.setOnClickListener(new View.OnClickListener() {
@@ -267,9 +288,9 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         height.addView(value);
         card.addView(height);
         LinearLayout gestures = row();
-        TextView gesture = ui.label("手势", 14, ui.text, true);
-        gesture.setPadding(0, 0, ui.px(8), 0);
-        gestures.addView(gesture);
+        TextView gesture = ui.label(tight ? "符号手势" : "手势", 14, ui.text, true);
+        gesture.setPadding(0, 0, ui.px(8), tight ? ui.px(5) : 0);
+        if (tight) card.addView(gesture); else gestures.addView(gesture);
         for (int i = 0; i < KeyboardSymbols.BATCH.length; i++) {
             final int index = i;
             boolean active = i == page.symbols.gestures();
@@ -285,11 +306,12 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
 
     private LinearLayout picker(String title, String name, View.OnClickListener click) {
         LinearLayout box = row();
-        box.setPadding(ui.px(13), ui.px(9), ui.px(10), ui.px(10));
+        box.setPadding(ui.px(tight ? 7 : 13), ui.px(9), ui.px(tight ? 4 : 10), ui.px(10));
         box.setBackground(ui.ripple(ui.round(ui.card, 18)));
         LinearLayout labels = column();
-        labels.addView(ui.label(title, 12, ui.dim, false));
-        TextView label = ui.label(name, 16, ui.text, true);
+        labels.addView(ui.label(tight ? title.substring(0,2) : title, 12, ui.dim, false));
+        String display = tight ? name.replace("输入法","").replace("键盘","").replace("闻弦默认","闻弦") : name;
+        TextView label = ui.label(display, tight ? 13 : 16, ui.text, true);
         label.setPadding(0, ui.px(3), 0, 0);
         labels.addView(label);
         share(box, labels, 0);
@@ -375,7 +397,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         if (before != state.passed() || text.isEmpty()) {
             for (int i = 0; i < tasks.length; i++) {
                 String name = KeyboardGuideState.TASKS[i];
-                tasks[i].setText(state.done(i) ? name + " ✓" : name);
+                tasks[i].setText(state.done(i) ? name + (tight ? "✓" : " ✓") : name);
                 tasks[i].setContentDescription(name + (state.done(i) ? "，已完成" : "，待试打"));
             }
             host.practiceProgress();

@@ -67,7 +67,14 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         getWindow().setNavigationBarColor(ui.bg);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
 
-        stage = new LinearLayout(this);
+        stage = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // 刚旋转或切换系统栏时，Configuration 可能还包含导航栏的高度。
+                if (guide != null && MeasureSpec.getMode(heightSpec) != MeasureSpec.UNSPECIFIED)
+                    guide.fitHeight(MeasureSpec.getSize(heightSpec));
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         stage.setBackgroundColor(ui.bg);
         main = new LinearLayout(this);
         main.setOrientation(LinearLayout.VERTICAL);
@@ -187,16 +194,24 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         skip.setText(page == SETUP ? "跳过这步" : page == PRACTICE ? "结束试打" : "跳过");
         keyboard.removeAllViews();
         android.content.res.Configuration size = getResources().getConfiguration();
-        boolean split = typing && size.screenHeightDp < 540 && size.screenWidthDp >= 590;
+        boolean split = typing && KeyboardGuideState.split(size.screenWidthDp, size.screenHeightDp);
+        boolean shortPage = typing && size.screenHeightDp < 580;
+        boolean tight = split && size.screenWidthDp < 660;
+        title.setTextSize(tight ? 17 : 23);
+        skip.setTextSize(tight ? 13 : 15);
+        int pad = ui.px(tight ? 6 : 16);
+        skip.setPadding(pad, ui.px(10), pad, ui.px(10));
         // 横屏把导航放到选项一侧，给试打区留出足够行高。
         if (keyboard.getParent() != null) ((LinearLayout) keyboard.getParent()).removeView(keyboard);
         if (split) stage.addView(keyboard, new LinearLayout.LayoutParams(0, -1, 6));
         else if (typing) main.addView(keyboard, 2, new LinearLayout.LayoutParams(-1, -2));
         int margin = split ? ui.px(12) : inset;
-        top.setPadding(margin, ui.px(split ? 2 : 8), margin - ui.px(12), 0);
-        bar.setPadding(margin - ui.px(8), ui.px(split ? 2 : 8), margin - ui.px(8), ui.px(split ? 4 : 16));
+        top.setPadding(margin, ui.px(shortPage ? 2 : 8), margin - ui.px(12), 0);
+        bar.setPadding(margin - ui.px(8), ui.px(shortPage ? 2 : 8), margin - ui.px(8), ui.px(shortPage ? 4 : 16));
         int width = split ? size.screenWidthDp*4/10-8 : size.screenWidthDp-32;
-        int button = ui.px(Math.max(64, Math.min(96, (width - 96) / 2)));
+        int button = ui.px(Math.max(64, Math.min(96, (width - (tight ? 44 : 96)) / 2)));
+        next.setTextSize(tight ? 13 : 15);
+        back.setTextSize(tight ? 13 : 15);
         next.getLayoutParams().width = back.getLayoutParams().width = button;
         scroll.setVerticalFadingEdgeEnabled(typing);
         scroll.setFadingEdgeLength(ui.px(8));
@@ -215,6 +230,10 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         }
         back.setVisibility(page == 0 ? View.INVISIBLE : View.VISIBLE);
         dots.removeAllViews();
+        if (tight) {
+            dots.addView(ui.label((page+1) + " / " + PAGES, 12, ui.dim, true));
+            return;
+        }
         for (int i = 0; i < PAGES; i++) {
             View d = new View(this);
             d.setBackground(ui.round(i == page ? ui.accent : ui.field, 4));

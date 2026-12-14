@@ -507,6 +507,8 @@ final class KeyboardLayoutTests {
     }
 
     private static void guide() {
+        check(KeyboardGuideState.split(512,296) && KeyboardGuideState.split(732,336), "landscape keeps trial and tabs side by side");
+        check(!KeyboardGuideState.split(320,488) && !KeyboardGuideState.split(360,708), "portrait keeps full keyboard width");
         SharedPreferences prefs = new SharedPreferences();
         prefs.putString("mode","wubi");
         prefs.putInt("theme_mode",2);

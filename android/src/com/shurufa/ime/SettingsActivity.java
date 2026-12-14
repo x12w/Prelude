@@ -1879,7 +1879,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     /** 版本和检查时间允许独占一行，避开右侧说明按钮和开关。 */
     TextView updateRow(LinearLayout parent, int icon, String title, String summary, View.OnClickListener action) {
-        if (!compactRows() && summary.indexOf('\n') < 0) return row(parent, icon, title, summary, action);
+        // 词包的版本、词数和拼写规则数在常见手机宽度上需要完整一行。
+        if (!compactRows() && getResources().getConfiguration().screenWidthDp >= 412 && summary.indexOf('\n') < 0)
+            return row(parent, icon, title, summary, action);
         LinearLayout block = rowContainer(action);
         block.setOrientation(LinearLayout.VERTICAL);
         LinearLayout line = new LinearLayout(this);

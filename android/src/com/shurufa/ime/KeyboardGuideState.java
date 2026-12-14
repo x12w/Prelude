@@ -19,6 +19,11 @@ final class KeyboardGuideState {
         active = primary;
     }
 
+    static boolean split(int width, int height) {
+        // 小屏横放时单列没有空间同时显示题目、试打区和底栏。
+        return height < 540 && (width >= 590 || width >= 456 && width > height);
+    }
+
     String primary() { return primary; }
     KeyboardLayout page() { return drafts.get(active).page; }
 
