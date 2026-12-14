@@ -14,6 +14,10 @@ final class LanguageKey {
     }
 
     static KeyboardLayout align(KeyboardLayout source, KeyboardLayout target, int available, float dp) {
+        return align(source, target, available, dp, Integer.MAX_VALUE);
+    }
+
+    static KeyboardLayout align(KeyboardLayout source, KeyboardLayout target, int available, float dp, int limit) {
         if (source == null || source.mode.equals(target.mode)) return target;
         Box a = source.cells.get(ID), b = target.cells.get(ID);
         if (a == null || b == null) return target;
@@ -31,34 +35,125 @@ final class LanguageKey {
             } else x = logical;
         }
         int row = to.row;
-        float bottom = from.bottom + from.row * fromBottom(source, a);
+        // 与 KeyboardDock 共用可见行高和留白。横屏下偏好值可能已超过窗口高度。
+        int used = KeyboardSize.BAR + 2 * KeyboardSize.PAD;
+        float startRow = from.rowPixels(source.rows, dp, limit);
+        float bottom = (from.bottomPixels((int)(used * dp + startRow * source.rows), dp, limit)
+                + startRow * fromBottom(source, a)) / dp;
+        float cap = Math.max(20, (limit / dp - used) / target.rows);
+        float visible = Math.min(cap, row);
         float offset = fromBottom(target, b);
-        // 高度不同也按屏幕下边缘对齐。其余键仍按目标行高绘制。
-        int gap = KeyboardEdit.clamp(Math.round(bottom - row * offset), 0, KeyboardSize.MAX_BOTTOM);
-        if (bottom - gap < row * minH(ID) / (2f * ROW)) row = from.row;
-        int y = Math.round(target.height() - (bottom - gap) * ROW / row);
+        if (bottom < visible * minH(ID) / (2f * ROW)) {
+            row = from.row;
+            visible = Math.min(cap, row);
+        }
+        int room = KeyboardEdit.clamp((int)(limit / dp - used - visible * target.rows), 0, KeyboardSize.MAX_BOTTOM);
+        int gap = KeyboardEdit.clamp(Math.round(bottom - visible * offset), 0, room);
+        int y = Math.round(target.height() - (bottom - gap) * ROW / visible);
         if (fromBottom(source, a) > target.rows) y = minH(ID)/2;
         int dx = x - Math.round(centerX(b)), dy = y - b.y - b.h/2;
         if (dx == 0 && dy == 0 && width == to.width && align == to.align && gap == to.bottom && row == to.row)
             return target;
-        KeyboardLayout out = new KeyboardLayout(target);
+        KeyboardLayout out = place(target, x, y);
+        // 目标行可能容不下原触点右边的所有键。仍然放不下时，仅这次切换沿用起始宽度。
+        if (error(out, false, x) > .5f && (width != from.width || align != from.align)) {
+            int original = Math.round(centerX(a));
+            KeyboardLayout alternative = place(target, original, y);
+            if (error(alternative, false, original) <= .5f) {
+                out = alternative;
+                width = from.width;
+                align = from.align;
+            }
+        }
+        float pinned = fromBottom(out, out.cells.get(ID));
+        gap = KeyboardEdit.clamp(Math.round(bottom - visible * pinned), 0, room);
+        if (Math.abs(bottom - gap - visible * pinned) > .5f) {
+            // 当留白不足以弥补极端行高差时，选一个能放下按键且最接近原中心的行高。
+            int adjusted = KeyboardEdit.clamp(Math.round((bottom - gap) / pinned),
+                    KeyboardSize.MIN_ROW, KeyboardSize.MAX_ROW);
+            if (Math.abs(bottom - gap - Math.min(cap, adjusted)*pinned) < Math.abs(bottom - gap - visible*pinned)) {
+                row = adjusted;
+                visible = Math.min(cap, row);
+                room = KeyboardEdit.clamp((int)(limit / dp - used - visible * target.rows), 0, KeyboardSize.MAX_BOTTOM);
+                gap = KeyboardEdit.clamp(Math.round(bottom - visible * pinned), 0, room);
+            }
+        }
         out.size = new KeyboardSize(row, width, gap, align);
-        // 大跨度拖动过的切换键优先与落点交换。不能交换手写区、大空格等模块时只调整同一行。
+        return out;
+    }
+
+    private static KeyboardLayout place(KeyboardLayout target, int x, int y) {
+        // 跨行、跨列时先尝试与该位置的按键交换。手写区和侧栏只能通过共享空间调整。
+        KeyboardLayout out = new KeyboardLayout(target);
         String hit = out.at(x, y);
         if (hit != null && !ID.equals(hit) && !PAD.equals(hit) && !RAIL.equals(hit)) {
             KeyboardLayout swap = KeyboardEdit.swap(out, Collections.singletonList(ID), Collections.singletonList(hit));
             if (swap != null) out = swap;
         }
-        out = pin(out, false, x);
-        return pin(out, true, y);
+        out = pin(pin(out, false, x), true, y);
+        if (error(out, false, x) > .5f || error(out, true, y) > .5f) {
+            KeyboardLayout alternative = pin(pin(new KeyboardLayout(target), false, x), true, y);
+            if (error(alternative, false, x) + error(alternative, true, y)
+                    < error(out, false, x) + error(out, true, y)) out = alternative;
+        }
+        return out;
+    }
+
+    static KeyboardLayout floating(KeyboardLayout source, KeyboardLayout target) {
+        if (source == null || source.mode.equals(target.mode)) return target;
+        Box b = source.cells.get(ID);
+        if (b == null || !target.cells.containsKey(ID)) return target;
+        return place(target, Math.round(centerX(b)),
+                Math.max(minH(ID)/2, Math.round(target.height()-fromBottom(source,b)*ROW)));
+    }
+
+    /** 悬浮窗口可以平移。只在边缘容不下目标尺寸时限制宽高，用户再次拖动即解除。 */
+    static final class Floating {
+        private float x = -1, y;
+        int left, top, width;
+        float row;
+
+        void capture(float cx, float cy) { x = cx; y = cy; }
+        void clear() { x = -1; }
+        boolean available() { return x >= 0; }
+
+        void fit(Box key, int rows, int screenW, int screenH, int handle, float dp, int requestedW, float requestedRow) {
+            float pad = KeyboardSize.PAD*dp;
+            float fraction = centerX(key) / WIDTH;
+            float horizontal = Math.min((x-pad)/fraction, (screenW-x-pad)/(1-fraction));
+            int minWidth = Math.round(requestedW * KeyboardSize.MIN_WIDTH / 100f);
+            width = Math.max(minWidth, Math.min(requestedW, Math.round(2*pad + horizontal)));
+            left = KeyboardEdit.clamp(Math.round(x-pad-fraction*(width-2*pad)), 0, Math.max(0,screenW-width));
+
+            float header = handle + KeyboardSize.BAR*dp;
+            float before = (key.y+key.h/2f)/ROW;
+            float vertical = Math.min((y-header-pad)/before, (screenH-y-pad)/(rows-before));
+            row = Math.max(20*dp,Math.min(requestedRow,vertical));
+            int height = (int)(header+2*pad+rows*row);
+            top = KeyboardEdit.clamp(Math.round(y-header-pad-before*row),0,Math.max(0,screenH-height));
+        }
+    }
+
+    private static float error(KeyboardLayout page, boolean vertical, int center) {
+        Box b = page.cells.get(ID);
+        return Math.abs(center - (vertical ? b.y + b.h / 2f : centerX(b)));
     }
 
     private static KeyboardLayout pin(KeyboardLayout page, boolean vertical, int center) {
         Box b = page.cells.get(ID);
         int size = vertical ? b.h : b.w;
-        if (Math.abs(center - ((vertical ? b.y : b.x) + size / 2f)) <= 1) return page;
+        if (error(page, vertical, center) <= .5f) return page;
         int edge = Math.min(center, (vertical ? page.height() : WIDTH) - center);
-        size = Math.max(vertical ? minH(ID) : minW(ID), Math.min(size, 2 * edge));
+        int min = vertical ? minH(ID) : minW(ID);
+        size = Math.max(min, Math.min(size, 2 * edge));
+        KeyboardLayout out = pinAtSize(page, vertical, center, size);
+        float off = error(out, vertical, center);
+        if (off <= .5f || size == min) return out;
+        KeyboardLayout compact = pinAtSize(page, vertical, center, Math.max(min, size - Math.round(2 * off)));
+        return error(compact, vertical, center) < off ? compact : out;
+    }
+
+    private static KeyboardLayout pinAtSize(KeyboardLayout page, boolean vertical, int center, int size) {
         KeyboardLayout out = new KeyboardLayout(page);
         KeyboardFlow flow = new KeyboardFlow(out, vertical, Collections.singletonMap(ID, size));
         if (!flow.pin(Collections.singletonMap(ID, 0), center - size/2)

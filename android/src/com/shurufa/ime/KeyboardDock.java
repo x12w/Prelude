@@ -23,6 +23,7 @@ final class KeyboardDock extends ViewGroup {
 
     void refreshBackground() { setBackgroundColor(keys.keyboardColor()); }
     boolean constrained() { return constrained; }
+    int heightLimit() { return limit; }
 
     void setSize(KeyboardSize next) {
         if (size.row == next.row && size.width == next.width && size.bottom == next.bottom && size.align == next.align) return;

@@ -237,6 +237,7 @@ public final class KeyboardView extends View {
     private KeyboardLayout keyboard;
     private boolean standard;
     private KeyboardLayout switchFrom;
+    final LanguageKey.Floating floatKey = new LanguageKey.Floating();
     private final java.util.LinkedHashMap<String, Key> keys = new java.util.LinkedHashMap<>();
     private final ShiftState capitals = new ShiftState();
 
@@ -341,6 +342,7 @@ public final class KeyboardView extends View {
     public boolean isFullHand() { return chinese && "fullhand".equals(mode); }
     int keyRows() { return isFullHand() && panel != PANEL_KEYS ? 4 : keyboard.rows; }
     KeyboardSize sizePreference() { return keyboard.size; }
+    KeyboardLayout.Box languageBox() { return keyboard.cells.get("LANG"); }
 
     private void shapeChanged() { requestLayout(); if (shapeListener != null) shapeListener.run(); }
     int keyboardColor() { return theme.keyboard; }
@@ -361,6 +363,7 @@ public final class KeyboardView extends View {
     void setFloating(boolean on, float nh) {
         if (on == floatingOn && Math.abs(nh - rowH) < 0.5f) return;
         floatingOn = on;
+        if (!on) floatKey.clear();
         rowH = nh;
         layout(getWidth());
         requestLayout();
@@ -392,6 +395,7 @@ public final class KeyboardView extends View {
     public void reloadKeys() { buildRows(); requestLayout(); invalidate(); }
 
     void reloadLayout() {
+        floatKey.clear();
         switchFrom = null;
         keyboard = null;
         clearInk();
@@ -560,14 +564,22 @@ public final class KeyboardView extends View {
 
     void rememberSwitchKey() {
         if (switchFrom == null) switchFrom = keyboard;
+        if (floatingOn && getParent() instanceof View && keys.containsKey("LANG")) {
+            RectF key = keys.get("LANG").rect;
+            View window = (View)getParent();
+            floatKey.capture(window.getLeft()+getLeft()+key.centerX(), window.getTop()+getTop()+key.centerY());
+        }
     }
 
     KeyboardLayout alignedLayout(KeyboardLayout target) {
-        int w = getParent() instanceof KeyboardDock ? ((KeyboardDock) getParent()).getWidth() : getWidth();
-        return LanguageKey.align(switchFrom, target, w, dp);
+        if (floatingOn) return LanguageKey.floating(switchFrom, target);
+        KeyboardDock dock = getParent() instanceof KeyboardDock ? (KeyboardDock)getParent() : null;
+        return LanguageKey.align(switchFrom, target, dock == null ? getWidth() : dock.getWidth(), dp,
+                dock == null ? Integer.MAX_VALUE : dock.heightLimit());
     }
 
     void clearSwitchKey() {
+        floatKey.clear();
         if (switchFrom != null) { switchFrom = null; keyboard = null; }
     }
 

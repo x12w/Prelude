@@ -155,16 +155,27 @@ final class FullHand {
         int w = size.pixelsWide(base, d);
         int topBar = handle.getLayoutParams().height;
         float row = size.row * d * (landscape() ? .78f : .88f);
-        kb.setFloating(true, Math.min(row, size.rowPixels(kb.keyRows(), d, layerH - topBar)));
-        int bh = kb.desiredHeight() + topBar;
+        row = Math.min(row, size.rowPixels(kb.keyRows(), d, layerH - topBar));
         String o = landscape() ? "land" : "port";
         if (!o.equals(posKey)) {   // 只在方向变化时读设置；拖动中的位置以内存为准，避免布局刷新把小窗拉回原位
             posKey = o;
+            kb.floatKey.clear();
             posX = prefs().getFloat("float_x_" + o, .5f);
             posY = prefs().getFloat("float_y_" + o, 1f);
         }
-        float fx = posX, fy = posY;
-        int left = Math.round((sw - w) * clamp(fx)), top = Math.round(Math.max(0, layerH - bh) * clamp(fy));
+        int left, top;
+        LanguageKey.Floating anchor = kb.floatKey;
+        if (anchor.available() && kb.languageBox() != null) {
+            anchor.fit(kb.languageBox(), kb.keyRows(), sw, layerH, topBar, d, w, row);
+            w = anchor.width;
+            kb.setFloating(true, anchor.row);
+            left = anchor.left;
+            top = anchor.top;
+        } else {
+            kb.setFloating(true, row);
+            left = Math.round((sw-w)*clamp(posX));
+            top = Math.round(Math.max(0,layerH-kb.desiredHeight()-topBar)*clamp(posY));
+        }
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
         if (lp.width != w || lp.leftMargin != left || lp.topMargin != top) {
             lp.width = w; lp.leftMargin = left; lp.topMargin = top;
@@ -179,6 +190,7 @@ final class FullHand {
 
     /** 拖动小窗：直接改边距，抬起时按比例保存 */
     private void moveBy(float dx, float dy, boolean save) {
+        kb.floatKey.clear();
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
         int maxX = Math.max(0, floatLayer.getWidth() - floatBox.getWidth());
         int maxY = Math.max(0, floatLayer.getHeight() - floatBox.getHeight());

@@ -329,6 +329,47 @@ final class KeyboardLayoutTests {
         return Math.round(2*page.size.bottom + 2*page.size.row*(page.height()-b.y-b.h/2f)/ROW);
     }
 
+    private static float limitedY(KeyboardLayout keyboard, int limit) {
+        float row = keyboard.size.rowPixels(keyboard.rows,2,limit);
+        int height = (int)(2*(KeyboardSize.BAR+2*KeyboardSize.PAD)+row*keyboard.rows);
+        Box key = keyboard.cells.get("LANG");
+        return keyboard.size.bottomPixels(height,2,limit) + row*(keyboard.height()-key.y-key.h/2f)/ROW;
+    }
+
+    private static void constrained(KeyboardLayout a, KeyboardLayout b, int width, int limit) {
+        String original = b.encode();
+        KeyboardLayout next = LanguageKey.align(a,b,width,2,limit);
+        check(next.problem()==null && Math.abs(switchX(a,width)-switchX(next,width))<=2
+                && Math.abs(limitedY(a,limit)-limitedY(next,limit))<=2 && original.equals(b.encode()),
+                "switch in limited viewport " + width + "/" + limit);
+    }
+
+    private static void floating(KeyboardLayout a, KeyboardLayout b, int width, float x, float y) {
+        if (a.mode.equals("fullhand") || b.mode.equals("fullhand")) return;
+        int height = width > 1200 ? 658 : 1296;
+        int base = width > 1200 ? Math.min(width/2,880) : (int)(width*.88f);
+        float scale = width > 1200 ? 1.56f : 1.76f;
+        int w = a.size.pixelsWide(base,2);
+        float row = Math.min(scale*a.size.row, a.size.rowPixels(a.rows,2,height-52));
+        Box k = a.cells.get("LANG");
+        float anchorX = (width-w)*x+6+(w-12)*(k.x+k.w/2f)/WIDTH;
+        float anchorY = (height-(int)(row*a.rows+160))*y+154+row*(k.y+k.h/2f)/ROW;
+        LanguageKey.Floating pos = new LanguageKey.Floating();
+        pos.capture(anchorX,anchorY);
+        String original = b.encode();
+        KeyboardLayout next = LanguageKey.floating(a,b);
+        k=next.cells.get("LANG");
+        pos.fit(k,next.rows,width,height,52,2,b.size.pixelsWide(base,2),
+                Math.min(b.size.row*scale,b.size.rowPixels(b.rows,2,height-52)));
+        float dx = pos.left+6+(pos.width-12)*(k.x+k.w/2f)/WIDTH-anchorX;
+        float dy = pos.top+154+pos.row*(k.y+k.h/2f)/ROW-anchorY;
+        check(pos.available() && next.problem()==null && original.equals(b.encode()) && Math.abs(dx)<=2 && Math.abs(dy)<=2
+                && pos.top>=0 && pos.left>=0 && pos.width+pos.left<=width && pos.top+(int)(160+pos.row*next.rows)<=height,
+                "keep floating window in bounds and return key fixed");
+        pos.clear();
+        check(!pos.available(),"drag frees temporary placement");
+    }
+
     private static void languagePositions() {
         for(String mode : MODES) {
             if (mode.equals("english")) continue;
@@ -350,6 +391,32 @@ final class KeyboardLayoutTests {
                     }
                 }
             }
+        }
+        Random combos = new Random(1214);
+        int[] screens = {600, 642, 720, 784, 1080, 1440, 2220};
+        for (int j = 0; j < 768; j++) {
+            KeyboardLayout a = new KeyboardLayout(MODES[combos.nextInt(5)]), b = new KeyboardLayout("english");
+            a.presetCells(combos.nextInt(5));
+            b.presetCells(combos.nextInt(5));
+            for (KeyboardLayout layout : new KeyboardLayout[]{a,b})
+                layout.size = new KeyboardSize(44+combos.nextInt(29), 75+combos.nextInt(26), combos.nextInt(65), combos.nextInt(3));
+            if (combos.nextBoolean()) { KeyboardLayout tmp = a; a = b; b = tmp; }
+            int width = screens[combos.nextInt(screens.length)];
+            String saved = b.encode();
+            KeyboardLayout current = LanguageKey.align(a,b,width,2);
+            check(Math.abs(switchX(current,width)-switchX(a,width))<=2 &&
+                    Math.abs(switchY(current)-switchY(a))<=2 && current.problem()==null && saved.equals(b.encode()),
+                    "switch between unequal sizes " + j + "/" + width);
+            constrained(a,b,width,360 + (j*67)%394);
+            floating(a,b,width,(j%3)*.5f,(j/3%3)*.5f);
+        }
+        {
+            KeyboardLayout a = new KeyboardLayout("fullhand"), b = new KeyboardLayout("english");
+            a.presetCells(WECHAT_KEYS);
+            b.presetCells(GBOARD_KEYS);
+            a.size = new KeyboardSize(47,100,64,KeyboardSize.CENTER);
+            b.size = new KeyboardSize(44,80,53,KeyboardSize.RIGHT);
+            constrained(a,b,642,370);
         }
         KeyboardLayout base=new KeyboardLayout("qwerty");
         KeyboardLayout custom=swap(base,Collections.singletonList("LANG"),Collections.singletonList("DOT"));
