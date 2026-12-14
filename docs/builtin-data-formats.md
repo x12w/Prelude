@@ -69,6 +69,6 @@ a ba	阿八 阿坝
 
 ## 6. 非完整拼音排序参数 incomplete.tsv
 
-开发版内置的纯数字权重表，使用 ASCII 字符。共三行，首行为 `PreludeIncomplete1`，第二行由 `route` 和 11 个完整度分类系数组成，第三行由 `rank` 和 20 个排序系数组成。列以制表符分隔。数值必须有限且绝对值不超过 16。
+从 Android 0.1.48 起内置的数字权重表，使用 ASCII 字符。共三行，首行为 `PreludeIncomplete1`，第二行由 `route` 和 11 个完整度分类系数组成，第三行由 `rank` 和 20 个排序系数组成。列以制表符分隔。数值必须有限且绝对值不超过 16。
 
 字段顺序、裁剪范围和特征含义由 [IncompleteRanker.java](../android/src/com/shurufa/ime/IncompleteRanker.java) 定义，训练与推理共用。格式错误或表缺失时只使用原有排序。它随应用构建，不属于个人词库、官方词包或通用模型下载格式。详见[复现步骤](incomplete-input-ranking.md)。
