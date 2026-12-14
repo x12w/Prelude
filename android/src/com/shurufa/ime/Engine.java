@@ -1555,7 +1555,14 @@ public final class Engine {
         // Preserve close direct homophones when their scores are comparable with
         // a proposed expansion. Otherwise provide two short-tap choices in slots 4–5.
         double close = result.get(0).score - 2.5;
-        if (result.size() >= 5 && result.get(4).score > close
+        // 只差一个尾音的直接匹配也可能排在第 4、5 位。若与首选接近，
+        // 不让需要补出整段新音节的词把它挤出前五，首屏和重排使用同一规则。
+        boolean nearTail = false;
+        for (int i = 3; i < Math.min(5, result.size()); i++) {
+            Candidate item = result.get(i);
+            if (item.omitted == -1 && item.score > close) nearTail = true;
+        }
+        if (nearTail || result.size() >= 5 && result.get(4).score > close
                 && result.get(4).score > completions.get(0).score - 1) slot = 5;
         else if (result.size() >= 4 && completions.size() >= 2 && result.get(3).score > close
                 && result.get(3).score > completions.get(1).score - 1) slot = 4;
