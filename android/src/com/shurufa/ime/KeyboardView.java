@@ -34,8 +34,9 @@ public final class KeyboardView extends View {
         void onClip(int index);
         /** 手写：一笔写完后回调，坐标相对书写板左上角，side 为书写板高度 */
         void onStrokes(List<float[]> strokes, float side);
-        /** 下一个字母的概率（26 维），没有时返回 null */
+        /** 下一键概率。全键 26 维，九键 2 至 9 共 8 维，不可用时返回 null。 */
         float[] keyPrior();
+        default boolean learnOffset() { return false; }
         /** 点了输入行：index 为点到的字符边界（0..输入行长度） */
         void onComposeTap(int index);
     }
@@ -194,7 +195,6 @@ public final class KeyboardView extends View {
             case "ENTER": return "enter";
             case "SHIFT": return isCapsLock() ? "capslock" : isShift() ? "shift_on" : "shift";
             case "LANG": return chinese ? "lang_zh" : "lang_en";
-            case "SYM": return "symbols";
             default: return null;
         }
     }
@@ -283,6 +283,7 @@ public final class KeyboardView extends View {
     private final ArrayList<RectF> symRects = new ArrayList<>();
     private final ArrayList<Key> symBottom = new ArrayList<>();
     private final ArrayList<Key> numberPad = new ArrayList<>();
+    private String utility = "";
     private static final String[] NUMBER_KEYS = {
             "+", "1", "2", "3", "DEL",
             "-", "4", "5", "6", "*",
@@ -468,7 +469,7 @@ public final class KeyboardView extends View {
             case "ENTER": label = "⏎"; break;
             case "DEL": label = "⌫"; break;
             case "LANG": label = chinese ? "中" : "En"; break;
-            case "SYM": label = "符"; break;
+            case "SYM": label = "符号"; break;
             case "NUM": label = "123"; break;
             case "BACK": label = "返回"; break;
             default: label = keyboard.label(id);
@@ -624,6 +625,7 @@ public final class KeyboardView extends View {
     public void setSecure(boolean on) {
         cancelTouch();
         secure = on;
+        setUtility("");
         clearSwitchKey();
         // 新输入框不能沿用前一个输入框的候选、动画或延时操作。
         showToolsNow();
@@ -706,6 +708,13 @@ public final class KeyboardView extends View {
     void showCommonSymbols() {
         symTab = 0;
         openSymbolPanel();
+    }
+    void setUtility(String mode) {
+        if (mode.equals(utility)) return;
+        utility = mode;
+        numberPad.clear();
+        if (panel == PANEL_NUMBERS) layoutNumbers(getWidth());
+        invalidate();
     }
     public void showNumbers() {
         panel = PANEL_NUMBERS;
@@ -914,7 +923,25 @@ public final class KeyboardView extends View {
     }
     public boolean isSymbols() { return panel == PANEL_SYM || panel == PANEL_NUMBERS; }
 
-    private boolean showingCandidates() { return !composing.isEmpty() || !candidates.isEmpty() || holdingCands; }
+    private FreshPaste pasteOffer, paintedPaste, pressedPaste;
+    private static final int PASTE_NOW = TOOLS.length, PASTE_CLOSE = TOOLS.length+1;
+    private final RectF pasteRect = new RectF(), pasteClose = new RectF();
+
+    void setPaste(FreshPaste item) {
+        if (pasteOffer==item) return;
+        pasteOffer = item;
+        paintedPaste = null;
+        invalidate();
+    }
+
+    private boolean showingPaste() {
+        return pasteOffer!=null && !secure && !privacyOn && !trial && composing.isEmpty() && utility.isEmpty()
+                && (panel==PANEL_KEYS || panel==PANEL_NUMBERS);
+    }
+
+    private boolean showingCandidates() {
+        return !showingPaste() && (!composing.isEmpty() || !candidates.isEmpty() || holdingCands);
+    }
     /** 候选栏正显示候选（重新联想时据此决定是否先保留旧显示） */
     public boolean showingCandidatesNow() { return showingCandidates(); }
 
@@ -986,8 +1013,18 @@ public final class KeyboardView extends View {
     private void layoutNumbers(int w) {
         if (numberPad.isEmpty()) {
             for (String code : NUMBER_KEYS) {
-                Key key = code.length() == 1 ? new Key(code, code, 1, !Character.isDigit(code.charAt(0))) :
+                boolean calc = utility.equals("v");
+                if (calc && code.equals("SPACE")) code = "=";
+                String label = !calc ? code : code.equals("*") ? "×" : code.equals("/") ? "÷" :
+                        code.equals("-") ? "−" : code;
+                Key key = code.length() == 1 ? new Key(label, code, 1, !Character.isDigit(code.charAt(0))) :
                         makeKey(code, false);
+                if (calc && code.equals("ENTER")) key = new Key("确定","ACCEPT_TOOL",1,true);
+                if (calc && code.equals("SYM")) key = new Key(":",":",1,true);
+                if (calc && code.equals("+")) key.symbols("(", "(");
+                if (calc && code.equals("-")) key.symbols(")", ")");
+                if (calc && code.equals("*")) key.symbols("%", "%");
+                if (!calc && code.equals(".")) key.symbols(":",":");
                 numberPad.add(key);
             }
         }
@@ -1113,6 +1150,45 @@ public final class KeyboardView extends View {
         }
     }
 
+    private void drawPaste(Canvas c) {
+        float left = toolRects[0].right + 3*dp, right = toolRects[TOOLS.length-2].left - 3*dp;
+        float cy = barH/2+dp, r = 17*dp;
+        if (right <= left) return;
+        float close = Math.min(37*dp, (right-left)*.30f);
+        pasteRect.set(left,cy-r,right,cy+r);
+        pasteClose.set(right-close,0,right,barH);
+        boolean down = pressedPaste==pasteOffer;
+        paint.setColor(down && pressedTool==PASTE_NOW ? theme.keyPressed : theme.tonal);
+        c.drawRoundRect(pasteRect,r,r,paint);
+        float start = left + 12*dp, end = pasteClose.left - 4*dp;
+        int tint = theme.onTonal;
+        if (end-start >= 72*dp) {
+            drawBrandIcon(c,"clipboard",start+7*dp,cy,18,tint);
+            start += 22*dp;
+        }
+        textPaint.setColor(tint);
+        textPaint.setTextSize(14*dp);
+        textPaint.setTypeface(PreludeUi.MEDIUM);
+        if (end-start >= 110*dp) {
+            c.drawText("粘贴",start,centerY(pasteRect),textPaint);
+            start += textPaint.measureText("粘贴")+8*dp;
+            textPaint.setTypeface(Typeface.DEFAULT);
+        }
+        CharSequence label=TextUtils.ellipsize(pasteOffer.preview,new TextPaint(textPaint),
+                Math.max(0,end-start),TextUtils.TruncateAt.END);
+        c.save();
+        c.clipRect(start,0,end,barH);
+        c.drawText(label.toString(),start,centerY(pasteRect),textPaint);
+        c.restore();
+        float x=pasteClose.centerX(), hit=4.5f*dp;
+        stroke.setColor(down && pressedTool==PASTE_CLOSE ? theme.accent : tint);
+        stroke.setStrokeWidth(1.8f*dp);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        c.drawLine(x-hit,cy-hit,x+hit,cy+hit,stroke);
+        c.drawLine(x-hit,cy+hit,x+hit,cy-hit,stroke);
+        paintedPaste=pasteOffer;
+    }
+
     private void drawToolbar(Canvas c) {
         if (secure) {
             // 密码框：顶栏明确提示已自动进入隐私保护，只保留收起按钮
@@ -1140,7 +1216,10 @@ public final class KeyboardView extends View {
             if (textPaint.measureText(hint) <= room)
                 c.drawText(hint, left + (room - textPaint.measureText(hint)) / 2, centerY(toolRects[0]), textPaint);
         }
+        boolean paste = showingPaste();
+        if (paste) drawPaste(c);
         for (int i = 0; i < TOOLS.length; i++) {
+            if (paste && i>0 && i<TOOLS.length-2) continue;
             RectF r = toolRects[i];
             if (r.isEmpty()) continue;
             float x = r.centerX(), y = r.centerY() + dp;
@@ -1212,13 +1291,13 @@ public final class KeyboardView extends View {
     }
     private float hideW() { return showHideKey || composing.isEmpty() ? 46 * dp : 0; }
     /** 正在输入且有候选时，收起按钮左边放"展开选词表"按钮 */
-    private float moreW() { return !composing.isEmpty() && (!candidates.isEmpty() || panel == PANEL_MORE) && !secure ? 42 * dp : 0; }
+    private float moreW() { return utility.isEmpty() && !composing.isEmpty() && (!candidates.isEmpty() || panel == PANEL_MORE) && !secure ? 42 * dp : 0; }
     private float composeBottomFor() { return composing.isEmpty() ? 0 : 18 * dp; }
 
     /** 不在组合时（联想、手写改选），收起按钮左边放"更多"按钮（与打字时的展开按钮同一位置），点了回到工具栏。
      *  候选从同一个起点、同一条中线排列，有无输入切换时候选位置不跳动 */
     private final RectF toolsRect = new RectF();
-    private boolean toolsOn() { return composing.isEmpty(); }
+    private boolean toolsOn() { return composing.isEmpty() || !utility.isEmpty(); }
     private float candListRight = Float.MAX_VALUE;   // 候选可见区域右边界（右侧按钮的独立区域不属于候选）
     private float toolsW() { return 0; }
     private static final float CAND_TOP_DP = 18;   // 候选行上沿：始终给输入行留位置
@@ -1281,6 +1360,7 @@ public final class KeyboardView extends View {
             float caret = editing ? textPaint.measureText(composing, 0, Math.min(composeCursor, composing.length())) : 0;
             // 展开按钮出现后，可见区域比收起按钮左侧再窄 42dp。滚动和裁剪使用同一右边界。
             float width = Math.max(dp, candListRight - 20 * dp);
+            if (!utility.isEmpty() && composing.startsWith(utility+" ")) fitLabel(composing,width);
             float overflow = Math.max(0, textPaint.measureText(composing) - width);
             float scroll = editing ? Math.min(overflow, Math.max(0, caret - width * .55f)) : overflow;
             composeOrigin = 15 * dp - scroll;
@@ -1387,7 +1467,7 @@ public final class KeyboardView extends View {
     }
 
     private void drawKey(Canvas c, Key k, boolean isPressed) {
-        boolean enter = k.code.equals("ENTER");
+        boolean enter = k.code.equals("ENTER") || k.code.equals("ACCEPT_TOOL");
         boolean space = k.code.equals("SPACE");
         boolean shiftKey = k.code.equals("SHIFT");
         boolean highlighted = enter || shiftKey && isCapsLock();
@@ -1467,7 +1547,7 @@ public final class KeyboardView extends View {
             c.drawLine(x + r, y - 3 * dp, x + r, y, stroke);
             return;
         }
-        String ic = keyStyle == Skin.CLASSIC && k.code.equals("SYM") ? null : keyIcon(k);
+        String ic = keyIcon(k);
         float iconDp = Math.min(enter ? 26 : 23, Math.min(k.rect.width(), k.rect.height()) * .85f / dp);
         if (ic != null && drawBrandIcon(c, ic, k.rect.centerX(), k.rect.centerY(), iconDp, iconColor)) return;
         if (k.code.equals("BACK")) {
@@ -1514,7 +1594,8 @@ public final class KeyboardView extends View {
             }
             return;
         }
-        boolean small = k.func || space;
+        boolean mathSign = panel == PANEL_NUMBERS && k.func && k.label.length() == 1 && "+−×÷=:".contains(k.label);
+        boolean small = !mathSign && (k.func || space);
         textPaint.setTextSize(small ? Math.min(14 * dp, h * .48f)
                 : Math.min(22 * dp, Math.min(h * .51f, w * .86f)));
         textPaint.setTypeface(small ? PreludeUi.MEDIUM : Typeface.DEFAULT);
@@ -1809,55 +1890,35 @@ public final class KeyboardView extends View {
 
     // ================= 触摸 =================
 
-    /** 字母键用触摸模型判定（位置 + 拼音先验），功能键按矩形判定 */
+    /** 长按和上划始终取按下的实体按键，只有点按结算时使用概率。 */
     private Key keyAt(float x, float y) {
         if (panel == PANEL_NUMBERS) {
             int column = KeyboardEdit.clamp((int)((x - pad) * 5 / Math.max(1, getWidth() - 2 * pad)), 0, 4);
             int row = KeyboardEdit.clamp((int)((y - barH - pad) * 4 / (rowH * keyRows())), 0, 3);
             return numberPad.get(row * 5 + column);
         }
-        // 自定义布局按实际边界纠错，禁止用原 QWERTY 坐标学习个人偏移。
-        if (!standard) {
-            int px = KeyboardEdit.clamp(canvasX(x), 0, KeyboardLayout.WIDTH - 1);
-            int py = KeyboardEdit.clamp(canvasY(y), 0, keyboard.height() - 1);
-            String hit = keyboard.at(px, py);
-            if (hit != null && KeyboardSymbols.letter(hit) && !secure)
-                hit = keyboard.correctEdge(hit, px, py, listener.keyPrior());
-            return keys.get(hit);
-        }
-        String ln = layoutName();
-        if (ln.equals("t9") || ln.equals("hand")) {
-            for (Key k : keys.values()) if (k.rect.contains(x, y)) return k;
-            return nearest(x, y);
-        }
-        for (Key k : keys.values()) {
-            if (k.func || k.label.length() != 1 || !Character.isLetter(k.label.charAt(0))) {
-                if (k.rect.contains(x, y)) return k;
-            }
-        }
-        RectF q = keys.get("q").rect;
-        float unit = keys.get("w").rect.centerX() - q.centerX();
-        float kx = (x - q.centerX()) / unit;
-        float ky = (y - q.centerY()) / rowH;
-        if (ky < -0.7f || ky > 2.7f) return nearest(x, y);
-        float[] prior = ln.equals("qwerty") ? listener.keyPrior() : null;
-        char ch = TouchModel.decodeAdjusted(kx, ky, prior);
-        // 只在触摸纠错开启、非密码框/隐私时（prior 不为空）学习个人触点偏移
-        if (ch != 0 && prior != null && TouchModel.learn(kx, ky, ch) && ++touchLearned % 40 == 0) saveTouchOffset();
-        if (ch == 0) return nearest(x, y);
-        for (Key k : keys.values()) if (!k.func && k.label.equalsIgnoreCase(String.valueOf(ch))) return k;
-        return nearest(x, y);
+        int px = KeyboardEdit.clamp(canvasX(x), 0, KeyboardLayout.WIDTH - 1);
+        int py = KeyboardEdit.clamp(canvasY(y), 0, keyboard.height() - 1);
+        return keys.get(keyboard.touchAt(px, py, standard));
     }
 
-    private Key nearest(float x, float y) {
-        Key best = null;
-        float bd = Float.MAX_VALUE;
-        for (Key k : keys.values()) {
-            float dx = k.rect.centerX() - x, dy = k.rect.centerY() - y;
-            float d = dx * dx + dy * dy;
-            if (d < bd) { bd = d; best = k; }
+    private Key tapKey(Key original) {
+        if (secure || panel != PANEL_KEYS || original.func) return original;
+        int x = KeyboardEdit.clamp(canvasX(downX), 0, KeyboardLayout.WIDTH - 1);
+        int y = KeyboardEdit.clamp(canvasY(downY), 0, keyboard.height() - 1);
+        String hit = keyboard.at(x, y);
+        if (hit == null || original != keys.get(hit)) return original;
+        float[] prior = listener.keyPrior();
+        if (prior == null) return original;
+        boolean calibrate = standard && KeyboardSymbols.letter(hit) && listener.learnOffset();
+        String id = keyboard.correctEdge(hit, x, y, prior,
+                calibrate ? TouchModel.offsetX : 0, calibrate ? TouchModel.offsetY : 0);
+        if (calibrate && hit.equals(id)) {
+            KeyboardLayout.Box b = keyboard.cells.get(id);
+            if (TouchModel.learnRelative((x-b.x)/(double)b.w-.5, (y-b.y)/(double)b.h-.5)
+                    && ++touchLearned % 40 == 0) saveTouchOffset();
         }
-        return best;
+        return keys.get(id);
     }
 
     /** 悬浮键盘图标：屏幕框 + 里面一块浮起的小键盘 */
@@ -1871,6 +1932,10 @@ public final class KeyboardView extends View {
     }
 
     private int toolAt(float x, float y) {
+        if (showingPaste() && x>=toolRects[0].right && x<toolRects[TOOLS.length-2].left) {
+            if (paintedPaste!=pasteOffer || y<0 || y>=barH) return -1;
+            return x>=pasteClose.left ? PASTE_CLOSE : PASTE_NOW;
+        }
         for (int i = 0; i < toolRects.length; i++) if (toolRects[i].contains(x, y)) return secure && i != toolRects.length - 1 ? -1 : i;
         return -1;
     }
@@ -1924,6 +1989,7 @@ public final class KeyboardView extends View {
         handler.removeCallbacks(repeat);
         handler.removeCallbacks(longPress);
         Key k = pressed;
+        if (k != null && alternate == null) k = tapKey(k);
         if (k != null && !secure && (panel == PANEL_KEYS || panel == PANEL_NUMBERS) && animScale > 0) {
             releasedKey = k;
             releasedAt = android.os.SystemClock.uptimeMillis();
@@ -1941,6 +2007,7 @@ public final class KeyboardView extends View {
         expressions.cancel();
         activePointer = -1;
         candidatePress = null;
+        pressedPaste = null;
         pressedMore = pressedT9 = pressedTool = pressedSym = -1;
         touchArea = 0;
         curStroke.clear();
@@ -2020,6 +2087,7 @@ public final class KeyboardView extends View {
                     curStroke.add(x); curStroke.add(y);
                 } else if (touchArea == 1 && !showingCandidates()) {
                     pressedTool = toolAt(x, y);
+                    pressedPaste = pressedTool>=PASTE_NOW ? pasteOffer : null;
                 } else if (touchArea == 2) {
                     pressKey(x, y);
                 } else if (touchArea == 3 && panel == PANEL_MORE) {
@@ -2119,7 +2187,12 @@ public final class KeyboardView extends View {
                         break;
                     }
                 } else if (touchArea == 1) {
-                    if (showingCandidates() && hideRect.contains(downX, downY)) {
+                    if (pressedPaste!=null) {
+                        if (!dragging && showingPaste() && pressedPaste==pasteOffer && pressedTool==toolAt(x,y)) {
+                            feedback(null);
+                            listener.onTool(pressedTool==PASTE_CLOSE ? "paste_dismiss" : "paste_now");
+                        }
+                    } else if (showingCandidates() && hideRect.contains(downX, downY)) {
                         if (hideRect.contains(x, y)) { feedback(null); listener.onTool("hide"); }
                     } else if (showingCandidates() && moreW() > 0 && moreRect.contains(downX, downY)) {
                         if (moreRect.contains(x, y)) { feedback(null); listener.onTool("expand"); }
@@ -2134,7 +2207,7 @@ public final class KeyboardView extends View {
                         }
                     } else {
                         int t = toolAt(x, y);
-                        if (t >= 0 && t == pressedTool) {
+                        if (t >= 0 && t < TOOLS.length && t == pressedTool) {
                             feedback(null);
                             listener.onTool(TOOLS[t]);
                         }
@@ -2176,6 +2249,7 @@ public final class KeyboardView extends View {
                 candidatePress = null;
                 pressed = null;
                 pressedTool = -1;
+                pressedPaste = null;
                 pressedSym = -1;
                 alternate = null;
                 invalidate();

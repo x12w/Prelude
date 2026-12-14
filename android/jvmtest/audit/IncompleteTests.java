@@ -112,7 +112,18 @@ final class IncompleteTests {
                 e.enhanceIncomplete = false;
                 List<String> before = snapshot(e.query(input));
                 e.enhanceIncomplete = true;
-                check(before.equals(snapshot(e.query(input))), "untouched " + input);
+                if (!t9) {
+                    check(before.equals(snapshot(e.query(input))), "untouched " + input);
+                } else {
+                    // One nine-key code may be both full and abbreviated.
+                    // Explicit syllable locks remain authoritative, and toggling
+                    // while the deferred pass is queued must re-decode in that mode.
+                    List<Engine.Candidate> quick=e.query(input,false);
+                    check(snapshot(e.rerankCopy(quick)).equals(snapshot(e.query(input))),"T9 two passes "+input);
+                    e.enhanceIncomplete=false;
+                    check(before.equals(snapshot(e.rerankCopy(quick))), "T9 cannot show stale specialist "+input);
+                    e.enhanceIncomplete=true;
+                }
             }
         }
         e.t9 = false;

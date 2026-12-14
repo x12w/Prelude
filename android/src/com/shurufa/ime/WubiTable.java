@@ -55,6 +55,28 @@ public final class WubiTable {
         return lo;
     }
 
+    /**
+     * 五笔编码与拼音没有对应的键序。只在已有编码后用同一张 86 码表
+     * 估计下一个字母，按平方根平滑权重。空码、四码均不调整。
+     */
+    float[] nextLetterPrior(String prefix) {
+        if (!ready() || prefix.isEmpty() || prefix.length()>=4) return null;
+        int at=prefix.length();
+        float[] p=new float[26];
+        double total=0;
+        for (int i=lowerBound(prefix);i<codes.length && codes[i].startsWith(prefix);i++) {
+            if (codes[i].length()<=at) continue;
+            int letter=codes[i].charAt(at)-'a';
+            if (letter<0 || letter>=26) continue;
+            double value=Math.sqrt(Math.max(1,weights[i]));
+            p[letter]+=value;
+            total+=value;
+        }
+        if (total<=0) return null;
+        for (int i=0;i<26;i++) p[i]=(float)(.88*p[i]/total+.12/26);
+        return p;
+    }
+
     /** 精确匹配数 */
     public int exactCount(String code) {
         int i = lowerBound(code), n = 0;

@@ -392,9 +392,27 @@ public final class UpdateProbe {
     }
 
     static void modelFlow() throws Exception {
+        fresh("upgrade-model");
+        int bundled=ModelUpdates.BUILTIN_VERSION;
+        p.edit().putBoolean(ModelUpdates.AUTO,false).apply();
+        m.edit().putString("sha","old").putInt("version",bundled).putInt("baseline",5)
+                .putString("prev","older").putInt("prev_version",bundled-1)
+                .putString("pending","old").putInt("pending_version",bundled)
+                .putString("pending_manifest","stale").putString("pending_channel","stable")
+                .putString("revoked","other").putInt("serial_stable",9).putInt("highest_stable",bundled)
+                .putString("etag","old").putLong("tried",1L).apply();
+        check(!ModelUpdates.canRollback(c) && !ModelUpdates.hasPending(c)
+                && ModelUpdates.activeVersion(c)==bundled && ModelUpdates.activeBaseline(c)==0,
+                "new builtin takes priority before initialization");
+        check(ModelUpdates.open(c)==null && m.getString("sha","").isEmpty() && m.getString("prev","").isEmpty()
+                && !m.contains("pending_manifest") && !m.contains("etag") && !m.contains("tried"),
+                "upgrade clears stale model snapshots and cached update checks");
+        check(!p.getBoolean(ModelUpdates.AUTO,true) && ModelUpdates.enabled(c) && m.getInt("serial_stable",0)==9
+                && m.getInt("highest_stable",0)==bundled && m.getString("revoked","").equals("other"),
+                "upgrade preserves update consent and anti-rollback checks");
         fresh("model");
         words(1,1,"",false); OfficialWords.check(c,true);
-        model(1,2,2,"");
+        model(1,ModelUpdates.BUILTIN_VERSION+1,2,"");
         p.edit().putBoolean(OfficialWords.ON,false).putBoolean(ModelUpdates.AUTO,false).apply();
         requests.clear();
         ModelUpdates.check(c,true);
@@ -405,53 +423,53 @@ public final class UpdateProbe {
         check(ModelUpdates.check(c,true).contains("失败") && !m.contains("etag"),"failed vocab download retries");
         busy=""; m.edit().putLong("next_at",1).apply();
         ModelUpdates.check(c,false);
-        check(ModelUpdates.hasPending(c) && ModelUpdates.activeVersion(c)==1,"model pending for approval");
+        check(ModelUpdates.hasPending(c) && ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION,"model pending for approval");
         OfficialWords.rollback(c);
         check(ModelUpdates.applyPendingNow(c).contains("需要先更新"),"manual check after words rollback");
         p.edit().putBoolean(ModelUpdates.AUTO,true).apply();
         int before=notModified;
         ModelUpdates.check(c,true);
-        check(before<notModified && ModelUpdates.activeVersion(c)==1,"304 cannot bypass model baseline");
+        check(before<notModified && ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION,"304 cannot bypass model baseline");
         words(3,3,"",false); OfficialWords.check(c,true);
         String message=ModelUpdates.check(c,true);
-        check(ModelUpdates.activeVersion(c)==2 && ModelUpdates.activeBaseline(c)==2,"auto after words recovery: "+message);
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION+1 && ModelUpdates.activeBaseline(c)==2,"auto after words recovery: "+message);
         Neural n=ModelUpdates.open(c);
         check(n!=null && WordPack.modelBaseline==2,"cold open matching model");
         n.close();
         OfficialWords.rollback(c);
-        check(ModelUpdates.activeVersion(c)==1 && ModelUpdates.open(c)==null && WordPack.modelBaseline==0,"active model rolled back with words");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION && ModelUpdates.open(c)==null && WordPack.modelBaseline==0,"active model rolled back with words");
         words(4,4,"",false); OfficialWords.check(c,true); ModelUpdates.check(c,true);
-        check(ModelUpdates.activeVersion(c)==2,"same-version recovery after word upgrade");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION+1,"same-version recovery after word upgrade");
         AppUpdate.version=44;
         check(ModelUpdates.open(c)==null && !ModelUpdates.canRollback(c),"maxApp checked at cold start");
         AppUpdate.version=43;
         ModelUpdates.check(c,true);
-        check(ModelUpdates.activeVersion(c)==2,"recover after compatibility restored");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION+1,"recover after compatibility restored");
         ModelUpdates.disable(c,true);
         check(!ModelUpdates.enabled(c) && ModelUpdates.canRollback(c) && OfficialWords.enabled(c),"independent offline model");
         ModelUpdates.disable(c,false);
-        check(ModelUpdates.activeVersion(c)==1 && OfficialWords.installedV2(c)==4,"remove model only");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION && OfficialWords.installedV2(c)==4,"remove model only");
     }
 
     static void modelPending() throws Exception {
         fresh("pending");
-        model(1,2,0,"");
+        model(1,ModelUpdates.BUILTIN_VERSION+1,0,"");
         p.edit().putBoolean(ModelUpdates.AUTO,false).apply();
         ModelUpdates.check(c,true);
         Path path=c.getFilesDir().toPath().resolve("models/"+vocabSha+".vocab");
         byte[] data=Files.readAllBytes(path); data[0]^=1; Files.write(path,data);
         try { ModelUpdates.applyPendingNow(c); throw new AssertionError("bad vocabulary accepted"); } catch (IOException ok) {}
-        check(ModelUpdates.activeVersion(c)==1 && !ModelUpdates.hasPending(c),"recheck vocabulary digest");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION && !ModelUpdates.hasPending(c),"recheck vocabulary digest");
         ModelUpdates.check(c,true);
         AppUpdate.version=44;
         try { ModelUpdates.applyPendingNow(c); throw new AssertionError("incompatible model accepted"); } catch (IOException ok) {}
-        check(ModelUpdates.activeVersion(c)==1,"pending maxApp enforced");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION,"pending maxApp enforced");
         AppUpdate.version=43;
         ModelUpdates.check(c,true);
         check(ModelUpdates.hasPending(c),"fresh pending");
-        model(2,3,0,vocabSha); ModelUpdates.check(c,true); ModelUpdates.applyPendingNow(c);
-        check(!ModelUpdates.hasPending(c) && ModelUpdates.activeVersion(c)==1,"revoked pending vocabulary refused");
-        fresh("metered"); model(1,2,0,"");
+        model(2,ModelUpdates.BUILTIN_VERSION+2,0,vocabSha); ModelUpdates.check(c,true); ModelUpdates.applyPendingNow(c);
+        check(!ModelUpdates.hasPending(c) && ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION,"revoked pending vocabulary refused");
+        fresh("metered"); model(1,ModelUpdates.BUILTIN_VERSION+1,0,"");
         c.connectivity.metered=true;
         ModelUpdates.check(c,false); OfficialWords.check(c,false);
         check(requests.isEmpty(),"automatic metered checks off");
@@ -460,9 +478,9 @@ public final class UpdateProbe {
         check(requests.isEmpty(),"manual-only respected");
         p.edit().putInt(ModelUpdates.DAYS,7).apply();
         ModelUpdates.check(c,false); OfficialWords.check(c,false);
-        check(ModelUpdates.activeVersion(c)==2 && requests.size()==3,"model permission does not permit word download");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION+1 && requests.size()==3,"model permission does not permit word download");
         ModelUpdates.rollback(c); ModelUpdates.check(c,true);
-        check(ModelUpdates.activeVersion(c)==1,"manual rollback is sticky");
+        check(ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION,"manual rollback is sticky");
     }
 
     static void mismatchedModel() throws Exception {
@@ -472,10 +490,10 @@ public final class UpdateProbe {
         for(int i=0;i<bad.length;i++) {
             fresh("vocab"+i);
             vocab=bad[i].getBytes(UTF_8); vocabSha=WordPack.sha256(vocab);
-            model(1,2,0,"");  // 签名、长度和摘要均有效，但与网络的输出维数或保留字不匹配
+            model(1,ModelUpdates.BUILTIN_VERSION+1,0,"");  // 签名、长度和摘要均有效，但与网络的输出维数或保留字不匹配
             p.edit().putBoolean(ModelUpdates.AUTO,i!=1).apply();
             String outcome=ModelUpdates.check(c,true);
-            check(outcome.contains("失败") && ModelUpdates.activeVersion(c)==1 && !ModelUpdates.hasPending(c),
+            check(outcome.contains("失败") && ModelUpdates.activeVersion(c)==ModelUpdates.BUILTIN_VERSION && !ModelUpdates.hasPending(c),
                     "reject incompatible vocabulary "+i+": "+outcome);
         }
         vocab=good; vocabSha=WordPack.sha256(vocab);

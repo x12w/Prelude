@@ -159,6 +159,10 @@ final class WordPack {
 
     // 排序可识别只打到韵母中间的最后一个音节，习惯统计始终使用上面的严格匹配。
     static int initialCount(String code, String[] syllables, boolean allowTail) {
+        return initialCount(code,syllables,allowTail,false);
+    }
+
+    static int initialCount(String code, String[] syllables, boolean allowTail, boolean nine) {
         int n = code.length();
         if (syllables.length == 0 || n < syllables.length || n > 7 * syllables.length) return -1;
         int[] reach = new int[n+1];
@@ -174,14 +178,17 @@ final class WordPack {
                 int value = reach[i];
                 if (value == 0) continue;
                 reach[i] = 0;
-                if (i == n || code.charAt(i) != s.charAt(0)) continue;
+                if (i == n) continue;
+                // A nine-key code can contain a locked text syllable followed by digits.
+                String segment = nine && Character.isDigit(code.charAt(i)) ? Engine.toT9(s) : s;
+                if (code.charAt(i) != segment.charAt(0)) continue;
                 for (int len = 1; len <= s.length(); len++) {
                     boolean full = len == s.length();
                     boolean tail = allowTail && k == syllables.length-1 && i+len == n && len >= 2;
                     if (!full && !tail && !(initial && (len == 1 || (len == 2 && retroflex)))) continue;
-                    if (!code.regionMatches(i, s, 0, len)) continue;
+                    if (!code.regionMatches(i, segment, 0, len)) continue;
                     int end = i + len;
-                    if (end < n && code.charAt(end) == '\'') end++;
+                    if (end < n && (code.charAt(end) == '\'' || nine && code.charAt(end) == '1')) end++;
                     int v = full ? value : value + 1;
                     if (reach[end] == 0 || v < reach[end]) reach[end] = v;
                     next = Math.max(next, end);

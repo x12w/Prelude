@@ -80,7 +80,14 @@ public final class Neural {
         }
     }
 
+    private static boolean samePrefix(long[] left, long[] right) {
+        if (left.length != right.length) return false;
+        for (int i=0; i+1<left.length; ++i) if (left[i]!=right[i]) return false;
+        return true;
+    }
+
     synchronized float[] scoreBatch(String context, String[] cands, BoundaryScores ends) {
+        if (cands.length==0) return new float[0];
         long[] cx = ids(context);
         int b = cands.length;
         long[][] cs = new long[b][];
@@ -90,34 +97,45 @@ public final class Neural {
             if (cs[r].length > ctx - 1) cs[r] = java.util.Arrays.copyOf(cs[r], ctx - 1);
             len = Math.max(len, 1 + Math.min(ctx - 1, cs[r].length + cx.length));
         }
+        // A causal decoder predicts each token from the tokens before it.
+        // 你好吗 / 你好呀 can therefore read two final logits from one row.
+        int[] row = new int[b], start = new int[b];
+        int unique = 0;
         long[] rows = new long[b * len];
-        int[][] spans = new int[b][2];
         for (int r = 0; r < b; r++) {
+            int shared = -1;
+            for (int j=0; j<r; ++j) {
+                if (samePrefix(cs[j],cs[r])) { shared=j; break; }
+            }
+            if (shared >= 0) {
+                row[r] = row[shared];
+                start[r] = start[shared];
+                continue;
+            }
+            row[r] = unique++;
             int room = len - 1 - cs[r].length;
             int cxStart = Math.max(0, cx.length - room);
-            int p = r * len;
+            int p = row[r] * len;
             rows[p++] = BOS;
             for (int i = cxStart; i < cx.length; i++) rows[p++] = cx[i];
-            int start = p - r * len;
+            start[r] = p - row[r] * len;
             for (long t : cs[r]) rows[p++] = t;
-            while (p < (r + 1) * len) rows[p++] = PAD;
-            spans[r][0] = start;
-            spans[r][1] = start + cs[r].length;
         }
-        try (OnnxTensor in = OnnxTensor.createTensor(env, LongBuffer.wrap(rows), new long[]{b, len});
+        try (OnnxTensor in = OnnxTensor.createTensor(env, LongBuffer.wrap(rows, 0, unique*len), new long[]{unique, len});
              OrtSession.Result res = session.run(Collections.singletonMap("ids", in))) {
             OnnxTensor t0 = (OnnxTensor) res.get(0);
-            int v = outputSize(t0, b, len);
+            int v = outputSize(t0, unique, len);
             java.nio.FloatBuffer lp = t0.getFloatBuffer(); // 直接读缓冲区，避免分配三维数组
             float[] out = new float[b];
             for (int r = 0; r < b; r++) {
                 float s = 0;
-                for (int p = spans[r][0]; p < spans[r][1]; p++) {
-                    int t = (int) rows[r * len + p];
-                    float value = lp.get((r * len + (p - 1)) * v + t) - (t == UNK ? UNK_PENALTY : 0);
+                int offset = row[r] * len + start[r] - 1;
+                for (int k=0; k<cs[r].length; ++k) {
+                    int t = (int) cs[r][k];
+                    float value = lp.get((offset + k) * v + t) - (t == UNK ? UNK_PENALTY : 0);
                     if (ends != null) {
-                        if (p == spans[r][0]) ends.first[r] = value;
-                        if (p + 1 == spans[r][1]) ends.last[r] = value;
+                        if (k == 0) ends.first[r] = value;
+                        if (k + 1 == cs[r].length) ends.last[r] = value;
                     }
                     s += value;
                 }
@@ -149,6 +167,7 @@ public final class Neural {
             float[] out = new float[v];
             lp.position(n * v);
             lp.get(out);
+            for (float score : out) if (!Float.isFinite(score)) throw new IllegalStateException("下一字分数无效");
             return out;
         } catch (Exception e) {
             lastError = String.valueOf(e);

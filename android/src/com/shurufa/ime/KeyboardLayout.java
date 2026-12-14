@@ -206,25 +206,54 @@ final class KeyboardLayout {
         return null;
     }
 
-    /** 自定义键盘只在相邻字母的交界处使用语言先验。留白、功能键、键中心不参与改判。 */
+    /** 默认字母键盘的第二排两侧各有半个键宽，沿用贴边输入 A / L 的手感。
+     * 编辑画布和用户留白仍用严格的矩形命中。 */
+    String touchAt(int x, int y, boolean standard) {
+        if (standard && alphabetic(mode) && y >= ROW && y < 2*ROW && x >= 0 && x < WIDTH) {
+            if (x < 54) return "a";
+            if (x >= WIDTH-54) return "l";
+        }
+        return at(x,y);
+    }
+
+    /** 只移动相邻输入键的判定边界。自定义空隙、对角相接的角点、键中心和功能键都保留。 */
     String correctEdge(String hit, int x, int y, float[] prior) {
-        if (prior == null || hit == null || !KeyboardSymbols.letter(hit)) return hit;
+        return correctEdge(hit, x, y, prior, 0, 0);
+    }
+
+    private static int index(String id, int size) {
+        if (id == null) return -1;
+        if (size == 26 && KeyboardSymbols.letter(id)) return id.charAt(0)-'a';
+        if (size == 8 && KeyboardSymbols.t9(id)) return id.charAt(1)-'2';
+        return -1;
+    }
+
+    String correctEdge(String hit, int x, int y, float[] prior, double ox, double oy) {
+        if (prior == null || index(hit, prior.length) < 0) return hit;
         Box source = cells.get(hit);
+        if (source == null || !source.contains(x, y)) return hit;
         double dx = Math.abs((x - source.x) / (double) source.w - .5);
         double dy = Math.abs((y - source.y) / (double) source.h - .5);
-        if (dx < .38 && dy < .38) return hit;
+        boolean english = mode.equals("english"), nine = mode.equals("t9");
+        // The wider T9 keys need a smaller adjustment. Even a strong prefix
+        // cannot change the middle of a key or jump across a custom gap.
+        double edge = nine ? .18 : english ? .26 : .22;
+        if (dx < .5-edge && dy < .5-edge) return hit;
         double best = Double.NEGATIVE_INFINITY;
         String result = hit;
         for (Map.Entry<String, Box> entry : cells.entrySet()) {
             String id = entry.getKey();
-            if (!KeyboardSymbols.letter(id)) continue;
+            int key = index(id, prior.length);
+            if (key < 0) continue;
             Box b = entry.getValue();
-            if (b.x > source.right() || b.right() < source.x || b.y > source.bottom() || b.bottom() < source.y) continue;
+            int sharedX = Math.min(b.right(), source.right()) - Math.max(b.x, source.x);
+            int sharedY = Math.min(b.bottom(), source.bottom()) - Math.max(b.y, source.y);
+            if (sharedX < 0 || sharedY < 0 || sharedX + sharedY == 0) continue;
             dx = (x - b.x) / (double) b.w - .5;
             dy = (y - b.y) / (double) b.h - .5;
-            if (Math.abs(dx) > .72 || Math.abs(dy) > .72) continue;
-            double score = -(dx * dx + dy * dy) / (2 * TouchModel.SIGMA * TouchModel.SIGMA)
-                    + TouchModel.LAMBDA * Math.log(Math.max(.0001, prior[id.charAt(0) - 'a']));
+            if (Math.abs(dx) > .5+edge || Math.abs(dy) > .5+edge) continue;
+            double score = TouchModel.edgeScore(dx-ox, dy-oy, prior[key], english, nine);
+            if (id.equals(hit)) score += english ? .12 : .17; // 弱先验不足以推翻实际落点。
             if (score > best) { best = score; result = id; }
         }
         return result;

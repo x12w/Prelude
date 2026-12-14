@@ -20,7 +20,7 @@ import java.util.Map;
 /** 签名重排模型更新。下载许可独立于官方词包，生效版本必须满足本机的词包基线。 */
 final class ModelUpdates {
     static final String HOST = Endpoints.BASE + "/prelude/model/v1/";
-    static final int BUILTIN_VERSION = 1, BUILTIN_BASELINE = 0;
+    static final int BUILTIN_VERSION = 2, BUILTIN_BASELINE = 0;
     static final String ARCH = "tinylm-onnx-1";
     static final long MAX_MODEL = 32L * 1024 * 1024, MAX_VOCAB = 256 * 1024;
     static final String ON = "rerank_updates", AUTO = "rerank_auto", DAYS = "rerank_days",
@@ -54,12 +54,12 @@ final class ModelUpdates {
     /** 当前生效模型的版本（未下载过则为内置） */
     static int activeVersion(Context c) {
         SharedPreferences s = state(c);
-        return s.getString("sha", "").isEmpty() ? BUILTIN_VERSION : s.getInt("version", BUILTIN_VERSION);
+        return canRollback(c) ? s.getInt("version", BUILTIN_VERSION) : BUILTIN_VERSION;
     }
 
     static int activeBaseline(Context c) {
         SharedPreferences s = state(c);
-        return s.getString("sha", "").isEmpty() ? BUILTIN_BASELINE : s.getInt("baseline", BUILTIN_BASELINE);
+        return canRollback(c) ? s.getInt("baseline", BUILTIN_BASELINE) : BUILTIN_BASELINE;
     }
 
     private static Model stored(SharedPreferences s, boolean previous) {
@@ -94,9 +94,24 @@ final class ModelUpdates {
                 && m.baseline <= OfficialWords.installedV2(c) && !revoked(m, UpdateChecks.revoked(state(c)));
     }
 
+    /** APK 更新后清理不再比内置版本新的快照，保留防回退记录、撤回清单和更新授权。 */
+    private static void retireBundled(Context c, SharedPreferences s) {
+        boolean old = !s.getString("sha","").isEmpty() && s.getInt("version",0)<=BUILTIN_VERSION;
+        boolean prev = !s.getString("prev","").isEmpty() && s.getInt("prev_version",0)<=BUILTIN_VERSION;
+        boolean pending = !s.getString("pending","").isEmpty() && s.getInt("pending_version",0)<=BUILTIN_VERSION;
+        if (!old && !prev && !pending) return;
+        SharedPreferences.Editor e = s.edit().remove("etag").remove("tried");
+        if (old) store(e,new Model(),false).remove("wait").remove("wait_baseline").remove("issue");
+        if (old || prev) store(e,new Model(),true);
+        if (pending) UpdateChecks.clearPending(e);
+        e.apply();
+        cleanupUnused(c);
+    }
+
     /** 冷启动和回退都校验实际文件、声明的依赖和试算结果。仅限本地读取，不等待网络检查。 */
     static synchronized Neural open(Context c) {
         SharedPreferences s = state(c);
+        retireBundled(c,s);
         Model m = stored(s, false);
         WordPack.modelBaseline = BUILTIN_BASELINE;
         if (m.sha.isEmpty()) return null;
@@ -356,13 +371,16 @@ final class ModelUpdates {
         return n == null ? "已改用内置模型（版本 " + BUILTIN_VERSION + "）" : "已回退到模型版本 " + prev.version;
     }
 
-    static boolean canRollback(Context c) { return !state(c).getString("sha", "").isEmpty(); }
+    static boolean canRollback(Context c) {
+        SharedPreferences s = state(c);
+        return s.getInt("version",0)>BUILTIN_VERSION && !s.getString("sha","").isEmpty();
+    }
 
     static boolean hasPending(Context c) {
         SharedPreferences s = state(c);
         HashSet<String> rev = UpdateChecks.revoked(s);
         String sha = s.getString("pending", "");
-        return !sha.isEmpty() && !rev.contains(sha) && !rev.contains(s.getString("pending_vocab", ""))
+        return s.getInt("pending_version",0)>BUILTIN_VERSION && !sha.isEmpty() && !rev.contains(sha) && !rev.contains(s.getString("pending_vocab", ""))
                 && channel(c).equals(s.getString("pending_channel", "")) && s.contains("pending_manifest");
     }
 

@@ -77,7 +77,7 @@ final class WordRepair {
             if (n > 4 && (i == 0 || buf[i - 1] != c)) {
                 boolean repeat = i + 1 < n && buf[i + 1] == c;
                 System.arraycopy(buf, i + 1, buf, i, n - i - 1);
-                lookup(buf, n - 1, i, repeat ? 1.35 : 4.2, out);
+                lookup(buf, n - 1, i, repeat ? 1.35 : 4.2, out, repeat);
                 System.arraycopy(buf, i, buf, i + 1, n - i - 1);
                 buf[i] = c;
             }
@@ -92,6 +92,10 @@ final class WordRepair {
     }
 
     private void lookup(char[] letters, int n, int edit, double cost, ArrayList<Match> out) {
+        lookup(letters,n,edit,cost,out,false);
+    }
+
+    private void lookup(char[] letters, int n, int edit, double cost, ArrayList<Match> out, boolean repeat) {
         int h = 0;
         for (int i = 0; i < n; i++) h = 31 * h + letters[i];
         // 哈希仅用于定位，逐字母复核。改变声母的路径需要更强的语言证据。
@@ -104,7 +108,16 @@ final class WordRepair {
                 if (edit == pos) penalty += pos == 0 ? .75 : .35;
                 for (int k = 0; k < s.length(); k++) if (letters[pos++] != s.charAt(k)) continue entries;
             }
-            if (pos == n) out.add(new Match(p - 1, penalty, false));
+            if (pos != n) continue;
+            // Inside a reduplication, a bounced key is more likely than an
+            // extra syllable. Retain the longer mixed reading as an alternative.
+            if (repeat && edit<n-1) {
+                short[] sy=readings.get(p-1);
+                boolean same=sy.length>=2;
+                for (int j=1;j<sy.length;j++) if (sy[j]!=sy[0]) same=false;
+                if (same) penalty=.25;
+            }
+            out.add(new Match(p - 1, penalty, false));
         }
     }
 }

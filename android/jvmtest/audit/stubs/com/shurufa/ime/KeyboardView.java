@@ -57,6 +57,8 @@ public class KeyboardView extends android.view.View {
     public void reloadKeys() { }
     public void reloadTheme() { }
     public boolean numeric;
+    public String utility="";
+    public void setUtility(String m){utility=m;}
     public void showNumbers(){numeric=true;}
     public void showSymbols(){numeric=false;}
     public void showModes(){}
@@ -64,6 +66,8 @@ public class KeyboardView extends android.view.View {
     public void toggleShift(){}
     public boolean undoStroke(){return false;}
     public boolean isClipboard(){return false;}
+    FreshPaste paste;
+    void setPaste(FreshPaste item){paste=item;}
     public void setClipOff(boolean b){}
     public List<List<String>> groups=new ArrayList<>();
     public List<String> groupLabels = new ArrayList<>();

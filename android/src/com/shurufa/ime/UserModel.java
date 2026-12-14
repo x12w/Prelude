@@ -233,6 +233,15 @@ public final class UserModel {
         return new double[][]{{pu, tu}, {pb, tb}, {ps, ts}};
     }
 
+    /** Only reweight words that are already proposed at the beginning of a
+     * sentence. A name picked in a conversation cannot create a new starter. */
+    synchronized double openingPreference(String word, long now) {
+        double uses = eff(bi.get(PredictionModel.START + "\u0001" + word), now);
+        // A single accepted word is weak evidence, especially after an
+        // editor change. Require repetition before a starter moves.
+        return Math.min(1.55, .65 * Math.log1p(1.5 * Math.max(0, uses-1.25)));
+    }
+
     synchronized List<String> followers(String prev, long now) {
         final ArrayList<Object[]> v = new ArrayList<>();
         String p = prev + "\u0001";

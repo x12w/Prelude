@@ -50,6 +50,62 @@ final class PredictionModel {
         b.add(word, n);
     }
 
+    /** Binned transitions of public dictionary entries. No source sentences. */
+    static PredictionModel readLinks(InputStream in, List<String> lex, int base) throws IOException {
+        PredictionModel model = new PredictionModel();
+        BufferedReader lines = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+        try {
+            String header = lines.readLine();
+            String[] head = header == null ? new String[0] : header.split("\t", -1);
+            if (head.length != 3 || !"PreludeLinks1".equals(head[0]) || Integer.parseInt(head[1]) != base)
+                throw new IOException("聊天联想与词典不匹配");
+            int n = Integer.parseInt(head[2]);
+            if (n < 1 || n > 64000 || base > lex.size()) throw new IOException("聊天联想条数异常");
+            int previous = -1;
+            for (int i=0; i<n; i++) {
+                String line = lines.readLine();
+                if (line == null || line.length() > 64) throw new IOException("聊天联想记录异常");
+                String[] p = line.split("\t", -1);
+                if (p.length != 5) throw new IOException("聊天联想字段数异常");
+                int from = Integer.parseInt(p[0]), to = Integer.parseInt(p[2]), level = Integer.parseInt(p[4]);
+                if (from < previous || from >= base || to < 0 || to >= base || level < 6 || level > 21
+                        || (from < 0 ? 0 : lex.get(from).hashCode()) != Integer.parseInt(p[1])
+                        || lex.get(to).hashCode() != Integer.parseInt(p[3]))
+                    throw new IOException("聊天联想校验失败");
+                String key = from < 0 ? START : lex.get(from), word = lex.get(to);
+                Bucket b = model.links.get(key);
+                if (b != null && (b.count(word) > 0 || b.size >= (from < 0 ? 64 : 20)))
+                    throw new IOException("聊天联想重复或超限");
+                model.add(key, word, 1 << (level-1));
+                previous = from;
+            }
+            if (lines.readLine() != null) throw new IOException("聊天联想有多余记录");
+            return model;
+        } catch (NumberFormatException ex) { throw new IOException("聊天联想格式错误", ex); }
+    }
+
+    void dialogue(String context, Map<String, Double> scores) {
+        boolean start = atStart(context);
+        String text = context.trim();
+        for (int n = start ? 0 : Math.min(4, text.length()); n >= (start ? 0 : 1); --n) {
+            Bucket b = links.get(start ? START : text.substring(text.length()-n));
+            if (b != null) {
+                double scale = n == 1 ? .054 : .14;
+                for (int i=0; i<b.size; i++) {
+                    // The start bucket is ordered by distinct-dialogue support.
+                    // Compress the two leading pronouns so that other common
+                    // openings can compete with the built-in greetings.
+                    double p = start
+                            ? Math.min(.11, Math.sqrt((double)b.counts[i] / b.total
+                                    / (3 + .5 * Math.max(0,i-2))))
+                            : scale * b.counts[i] / (b.total + 560);
+                    boost(scores, b.words[i], p);
+                }
+                break;
+            }
+        }
+    }
+
     static PredictionModel read(InputStream in, InputStream words) throws IOException {
         PredictionModel m = new PredictionModel();
         BufferedReader lines = new BufferedReader(new InputStreamReader(in, "UTF-8"));

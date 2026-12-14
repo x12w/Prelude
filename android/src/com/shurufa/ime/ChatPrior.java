@@ -13,6 +13,16 @@ final class ChatPrior {
     static final ChatPrior EMPTY = new ChatPrior();
     private final HashMap<String, Integer> bins = new HashMap<>();
 
+    private final HashMap<String, List<String>> byHead = new HashMap<>();
+
+    void expand(java.util.Set<String> words, List<String> heads) {
+        for (int j=0; j<Math.min(8, heads.size()); j++) {
+            List<String> list = byHead.get(heads.get(j));
+            if (list == null) continue;
+            words.addAll(list.subList(0, Math.min(j < 3 ? 6 : 3, list.size())));
+        }
+    }
+
     static final class Reply {
         final String text;
         final int[] ids;
@@ -48,8 +58,19 @@ final class ChatPrior {
                         || all < 7 || all > 21 || start > all || (start != 0 && start < 4)
                         || data.bins.put(words.get(id), (all << 5) | start) != null)
                     throw new IOException("聊天词频校验失败");
+                String word = words.get(id);
+                if (word.length() >= 2 && word.length() <= 4) {
+                    String key = word.substring(0,1);
+                    List<String> group = data.byHead.get(key);
+                    if (group == null) data.byHead.put(key, group = new ArrayList<>());
+                    group.add(word);
+                }
                 previous = id;
             }
+            java.util.Comparator<String> byFrequency = new java.util.Comparator<String>() {
+                public int compare(String a, String b) { return Integer.compare(data.bins.get(b), data.bins.get(a)); }
+            };
+            for (List<String> group : data.byHead.values()) java.util.Collections.sort(group, byFrequency);
             String last = "";
             for (int i = 0; i < m; i++) {
                 String[] row = fields(r, 3);
@@ -74,9 +95,9 @@ final class ChatPrior {
                 if (s.length() != code.length() || s.length() < 3 || s.length() > 5
                         || s.hashCode() != hash || s.compareTo(last) <= 0 || !ReviewHistory.eligible(s))
                     throw new IOException("短语校验失败");
-                List<Reply> bucket = data.phrases.get(code);
-                if (bucket == null) data.phrases.put(code, bucket = new ArrayList<>());
-                bucket.add(new Reply(s, ids, level));
+                Reply reply = new Reply(s,ids,level);
+                data.addReply(code,reply);
+                data.addReply(Engine.toT9(code),reply);
                 last = s;
             }
             if (r.readLine() != null) throw new IOException("聊天词频有多余记录");
@@ -86,12 +107,23 @@ final class ChatPrior {
         }
     }
 
+    private void addReply(String code, Reply reply) {
+        List<Reply> group=phrases.get(code);
+        if (group==null) phrases.put(code,group=new ArrayList<>());
+        group.add(reply);
+    }
+
     private static String[] fields(BufferedReader r, int size) throws IOException {
         String line = r.readLine();
         if (line == null || line.length() > 64) throw new IOException("聊天词频记录异常");
         String[] fields = line.split("\t", -1);
         if (fields.length != size) throw new IOException("聊天词频字段数错误");
         return fields;
+    }
+
+    boolean frequent(String word) {
+        Integer code = bins.get(word);
+        return code != null && (code >> 5) >= 13;
     }
 
     boolean contains(String word) { return bins.containsKey(word); }

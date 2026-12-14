@@ -427,6 +427,7 @@ public final class PredictionProbe {
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
             imeTests(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions(); numberPad();
+            ToolsTests.run(); DualPredictionTests.run(); FreshPasteTests.run();
             KeyboardLayoutTests.run(); KeyboardBatchTests.run();
             CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));

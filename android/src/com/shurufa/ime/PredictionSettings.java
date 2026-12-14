@@ -82,7 +82,7 @@ final class PredictionSettings {
 
         page.addView(a.header("输入习惯"));
         LinearLayout habit = a.card();
-        a.info("根据成功上屏的选词调整排序。常打 nh、nih、nhao 时，优先显示声母匹配的候选。全拼和九键保留原有排序。只保存次数，累计 30 次且全键样本充足后开始调整简拼。").switchRow(habit, R.drawable.ic_spark, "按输入习惯调整", null, "habit_adapt", true);
+        a.info("根据成功上屏的选词调整排序。常打 nh、nih、nhao 时，优先显示声母匹配的候选。全拼和九键保留原有排序。累计 30 次且全键样本充足后开始调整简拼。开启智能按键和即时调频时，也会保存相邻按键的次数。清除统计会一起清除这些次数。").switchRow(habit, R.drawable.ic_spark, "按输入习惯调整", null, "habit_adapt", true);
         boolean adapt = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("habit_adapt", true);
         a.info("根据最近的输入统计出来的习惯，以及正在做的调整。").row(habit, R.drawable.ic_history, "当前习惯",
                 adapt ? InputHabits.load(ShurufaIME.habitsFile(a)).describe() : "已暂停统计和调整，保留此前的计数", null);
@@ -102,18 +102,25 @@ final class PredictionSettings {
 
         page.addView(a.header("中文候选"));
         LinearLayout options = a.card();
-        a.info("用手机上的小型语言模型对整句候选重新排序，首选更准。关闭后只用词频和搭配统计，候选和联想仍然保留。").switchRow(options, R.drawable.ic_spark, "智能排序", null, "neural", true);
+        a.info("用手机上的候选模型结合拼音与上文，对当前输入和空码联想进行排序。关闭后只用词频和搭配统计，候选和联想仍然保留。").switchRow(options, R.drawable.ic_spark, "智能排序", null, "neural", true);
         String nnStatus = ShurufaIME.neuralStatus();
         if (nnStatus != null) a.info("智能排序模型是否加载成功；加载失败时只用统计排序。").row(options, R.drawable.ic_about, "排序模型状态", nnStatus, null);
         SharedPreferences preferences = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
         boolean smart = preferences.getBoolean("neural", true);
-        a.info("结合声母、已输入的韵母和上文调整候选顺序。例如在“我想”后打 hj，会优先显示“回家”。需开启智能排序。关闭后仍可使用普通简拼。")
+        a.info("按键预测独立于候选排序。可在输入方式的“智能按键识别”里单独关闭。")
+                .row(options,R.drawable.ic_keyboard,"按键预测",preferences.getBoolean("touch_prior",true)
+                        ? ShurufaIME.keyModelStatus() : "已关闭",null);
+        a.info("全键和九键按各自的读音与省略习惯排序。例如在“我想”后打 hj，会优先显示“回家”。九键输入 644266 时也能匹配“你好吗”。需开启智能排序。")
                 .switchRow(options, R.drawable.ic_tune, "简拼与混拼增强", smart ? null : "已暂停，需开启智能排序", "incomplete_rank", true);
         String paused = !smart ? "已暂停，需开启智能排序" : !preferences.getBoolean("incomplete_rank", true) ?
                 "已暂停，需开启简拼与混拼增强" : null;
-        a.info("全键拼音输入不完整时，优先推荐日常对话中常见的说法。写正式文本时可以关闭，保留纠错和尾音匹配。只用内置统计，不读取你的聊天记录。")
+        a.info("用全键或九键打字时，优先推荐日常对话中常见的说法。写正式文本时可以关闭，保留纠错和尾音匹配。只用内置统计，不读取你的聊天记录。")
                 .switchRow(options, R.drawable.ic_text, "聊天用语优先", paused, "prefer_chat", true);
         a.info("尾音没打完时，niha 可以匹配“你好”。另有标“补”的后续词，如 xiaoh 补全为“小红书”，只能手动点选。").switchRow(options, R.drawable.ic_keyboard, "拼音补全", null, "predict_complete", true);
+        a.info("支持全拼、简拼和九键。输入 hstz 找到“画蛇添足”，输入“床前明月光”后可接“疑是地上霜”。半句补全和下句联想也受对应开关控制。")
+                .switchRow(options, R.drawable.ic_text, "成语与古诗文", null, "predict_classics", true);
+        a.info("全键中文下，输入 u 后按部件拼音或 h、s、p、n、z 查字，例如 umumu 得到林。输入 v 可计算、转大写金额，或输入 2026-12-15、12:30 转换日期和时间。输入 rq、sj、xq 也能查看当前日期、时间和星期。")
+                .switchRow(options, R.drawable.ic_keyboard, "拆字、日期与计算", "u 拆字  ·  v 数字工具", "typing_tools", true);
         a.info("只控制空白时的联想。关闭后，输入拼音、选词或句末的联想仍按各自设置生效。").switchRow(options, R.drawable.ic_keyboard, "空白输入框预测", null, "predict_empty", true);
         a.info("在句号、问号或换行之后提供开头常用语。").switchRow(options, R.drawable.ic_text, "句首建议", null, "predict_start", true);
         a.info("上屏、移动光标或删字之后，根据光标前的文字联想下一个词。").switchRow(options, R.drawable.ic_spark, "下一个词", null, "predict_next", true);

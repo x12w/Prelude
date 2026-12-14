@@ -77,6 +77,55 @@ public final class DeviceBenchmark extends Instrumentation {
         }
     }
 
+    private static String timing(long[] nanos) {
+        Arrays.sort(nanos);
+        return String.format(Locale.ROOT, "%.3f %.3f", nanos[nanos.length / 2 - 1]/1e6,
+                nanos[nanos.length * 95 / 100 - 1]/1e6);
+    }
+
+    private static void extended(Engine e, KeyPredictor keys, Bundle result) {
+        String[] codes = {"nihaom", "zhongguor", "woxihuann", "xiexien", "nihaosh", "jintianw",
+                "huashetz", "hstz", "cqmyg", "chuangqianmingyueguang", "myg", "yisdss"};
+        long[] keyTime = new long[360], raw = new long[120], total = new long[120];
+        for (int i=-24; i<keyTime.length; i++) {
+            int mode = 1+(i+24)%3;
+            String prefix = mode==1 ? "woxihua" : mode==2 ? "morn" : "964454";
+            long now = System.nanoTime();
+            float[] values = keys.next(mode, mode==3 ? "64426" : "hello", prefix);
+            if (i>=0) keyTime[i]=System.nanoTime()-now;
+            if (values==null || values.length!=(mode==3 ? 8 : 26)) throw new AssertionError("key model");
+        }
+        result.putString("p50-p95-keys",timing(keyTime));
+        for (int round=0; round<3; round++) {
+            e.t9 = round==2;
+            for (int i=-24; i<raw.length; i++) {
+                int j=e.t9 ? (i+24)%codes.length : round*6+(i+24)%6;
+                String input=e.t9 ? Engine.toT9(codes[j]) : codes[j];
+                e.setContext(j==10 ? "床前" : j==11 ? "床前明月光，" : "");
+                long now = System.nanoTime();
+                List<Engine.Candidate> first = e.query(input,false);
+                long next = System.nanoTime();
+                List<Engine.Candidate> last = e.rerankCopy(first);
+                if (i>=0) {
+                    raw[i]=next-now;
+                    total[i]=System.nanoTime()-now;
+                }
+                if (last==null || last.isEmpty() || e.neural.lastError!=null)
+                    throw new AssertionError(codes[j]);
+                if (i>=0 && i<(e.t9 ? codes.length : 6)) {
+                    String winner = last.get(0).text;
+                    result.putString("first-"+input,winner);
+                    if (j==0 && !"你好吗".equals(winner) || j==7 && !"画蛇添足".equals(winner)
+                            || j==8 && !"床前明月光".equals(winner))
+                        throw new AssertionError(input+" -> "+winner);
+                }
+            }
+            String name = round==0 ? "last-initial" : round==1 ? "classic" : "t9";
+            result.putString(name+"-first-total",timing(raw)+" "+timing(total));
+        }
+        e.t9=false;
+    }
+
     private void bench(Bundle result) throws Exception {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
@@ -91,11 +140,18 @@ public final class DeviceBenchmark extends Instrumentation {
             e.loadSpellings(rules);
             e.incompleteRanker = IncompleteRanker.read(partial, false);
             try (InputStream chat = a.open("chat.tsv")) { e.loadChat(chat); }
+            try (InputStream pairs = a.open("chat-links.tsv")) { e.loadLinks(pairs); }
+            try (InputStream text = a.open("classics.bin")) { e.loadClassics(text); }
+            try (InputStream shapes = a.open("shapes.tsv")) { ShapeIndex.load(shapes); }
         }
         long t2 = System.nanoTime();
         e.neural = new Neural(read(a, "model.onnx"), new String(read(a, "vocab.txt"), StandardCharsets.UTF_8));
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);
+        try (KeyPredictor keys = new KeyPredictor(read(a,"keys.onnx"))) {
+            result.putLong("load-keys-ms",(System.nanoTime()-t3)/1000000);
+            extended(e, keys, result);
+        }
         incomplete(e, result);
         for (int mode = 0; mode < TASKS.length; ++mode) {
             if (mode == 4) {

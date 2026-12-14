@@ -28,6 +28,11 @@ final class InitialsTests {
                 {"en","ng","-1"}, {"944","zhi","-1"}, {"a","ai","-1"}, {"n","n","0"}
         }) check(WordPack.initialCount(p[0],p[1].split("'")) == Integer.parseInt(p[2]), "initials " + Arrays.toString(p));
 
+        for (String[] pair : new String[][] {
+                {"64","2"}, {"64426","0"}, {"6426","1"}, {"ni'426","0"},
+                {"mi'426","-1"}, {"6414","1"}, {"6442","-1"}})
+            check(WordPack.initialCount(pair[0],new String[]{"ni","hao"},false,true)==Integer.parseInt(pair[1]),
+                    "nine-key abbreviation count "+pair[0]);
         Spelling span = new Spelling();
         span.add("zh", "zhong", false, false, 0);
         span.add("g", "guo", false, false, 0);
@@ -63,6 +68,13 @@ final class InitialsTests {
         for (int i=0; i<100; ++i) other.commit(KIND_UNKNOWN,0,false,2,i%2==0,false,false);
         for (int i=0; i<10; ++i) other.commit(KIND_PURE,0,false,2,false,false,false);
         check(other.initialPreference()==0 && other.full==0 && other.mixed==0, "T9 and uncertain inputs do not satisfy sample threshold");
+        check(other.ninePreference()==0,"nine-key uncertain inputs do not train initials");
+        for (int i=0;i<40;i++) other.commit(KIND_PURE,0,false,2,true,false,false);
+        check(other.ninePreference()==1 && other.initialPreference()==0,"separate mode preference");
+        other.save(path); other=InputHabits.load(path);
+        check(other.ninePreference()==1 && other.initialPreference()==0,"separate mode persisted");
+        for (int i=0;i<250;i++) other.commit(KIND_FULL,0,false,2,true,false,false);
+        check(other.ninePreference()==0,"nine-key preference decays");
     }
 
     private static Engine.Candidate match(List<Engine.Candidate> list, String word, String code) {

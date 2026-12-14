@@ -1094,7 +1094,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         page.addView(header("隐私与数据"));
         LinearLayout d = card();
         switchRow(d, R.drawable.ic_shield, "隐私模式", "暂停学习和剪贴板记录，密码框自动开启", "privacy", false);
-        switchRow(d, R.drawable.ic_clip, "记录剪贴板", "只记录开启后的新复制，密码等敏感内容不记录", "clip_record", false);
+        info("键盘打开时，在顶栏预览两分钟内刚复制的普通文本，轻点粘贴。关闭记录也能用，快捷项本身不会写入历史。密码框、隐私模式和标为敏感的内容不显示。")
+                .switchRow(d, R.drawable.ic_clip, "快捷粘贴", "在顶栏显示刚复制的文本", "clip_quick", true);
+        switchRow(d, R.drawable.ic_clip, "记录剪贴板", "只记录开启后的新复制，跳过敏感内容和 4 至 8 位短数字", "clip_record", false);
         valueRow(d, R.drawable.ic_clip, "剪贴板容量", "超出后删除最早的记录",
                 new String[]{"10 条", "30 条", "50 条", "100 条"}, new int[]{10, 30, 50, 100}, "clip_max", 1, new Guard() {
                     public String warn(int max) {
@@ -1187,17 +1189,19 @@ public final class SettingsActivity extends Activity implements SharedPreference
             page.addView(c);
         }
         LinearLayout o = card();
+        if (id.equals("qwerty") || id.equals("t9") || id.equals("en") || id.equals("wubi")) {
+            switchRow(o, R.drawable.ic_correct, "智能按键识别", "全键、九键、英文和五笔共用此开关。根据当前键盘的输入内容微调相邻按键的触发范围。开启习惯自适应和即时学习后，还会参考已确认的按键组合与触点偏移", "touch_prior", true);
+            row(o, R.drawable.ic_delete, "重置按键偏移", String.format(java.util.Locale.ROOT, "当前偏移：横向 %+.2f、纵向 %+.2f 键", prefs.getFloat("touch_ox", 0f), prefs.getFloat("touch_oy", 0f)), new View.OnClickListener() {
+                public void onClick(View v) {
+                    TouchModel.offsetX = 0; TouchModel.offsetY = 0;
+                    prefs.edit().putFloat("touch_ox", 0f).putFloat("touch_oy", 0f).apply();
+                    toast("已重置");
+                    showTab(tab);
+                }
+            });
+        }
         switch (id) {
             case "qwerty":
-                switchRow(o, R.drawable.ic_correct, "智能按键识别", "预测下一个键，放大可能键的判定区，并学习你的按键偏移", "touch_prior", true);
-                row(o, R.drawable.ic_delete, "重置按键偏移", String.format(java.util.Locale.ROOT, "当前偏移：横向 %+.2f、纵向 %+.2f 键", prefs.getFloat("touch_ox", 0f), prefs.getFloat("touch_oy", 0f)), new View.OnClickListener() {
-                    public void onClick(View v) {
-                        TouchModel.offsetX = 0; TouchModel.offsetY = 0;
-                        prefs.edit().putFloat("touch_ox", 0f).putFloat("touch_oy", 0f).apply();
-                        toast("已重置");
-                        showTab(tab);
-                    }
-                });
                 switchRow(o, R.drawable.ic_text, "英文单词候选", "输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全", "zh_en_cand", true);
                 row(o, R.drawable.ic_keyboard, "大写", "点一次大写一个字母，连点两次锁定，再点解除", null);
                 row(o, R.drawable.ic_text, "分隔符", "默认自动分词。长按或上划大写键可插入分隔符", null);
@@ -1547,8 +1551,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         + "万象词库 amzxyz/rime-wanxiang-data：CC BY 4.0\n"
                         + "THUOCL 清华大学开放中文词库：MIT\n"
                         + "jieba 词典、pypinyin 注音：MIT\n"
-                        + "二元组与重排模型训练语料：Common Voice 中文句子、cc0-sentences：CC0\n"
-                        + "聊天用语频次统计取自清华 CoAI LCCC-base（Wang 等，2020），仅含分档权重和内置词索引。\n"
+                        + "基础训练语料 Common Voice 中文句子、cc0-sentences（CC0）\n"
+                        + "候选与按键模型、聊天词频和接续统计使用清华 CoAI LCCC-base 训练集（Wang 等，2020）。原始对话未随包分发。\n"
+                        + "成语与古诗文来自码谱 chinese-dictionary、JackeyGao 等维护的 chinese-poetry（MIT）\n"
+                        + "拆字数据改编自 © 2015 開放詞典《漢語拆字字典》。部件已转拼音并增加别名。\n"
+                        + "https://github.com/kfcd/chaizi\nhttps://creativecommons.org/licenses/by/3.0/\n"
+                        + "笔顺数据来自 takushun-wu/han-ideographs-stroke-order（CC0）\n"
                         + "五笔 86 码表 rime-wubi：LGPL-3.0\n"
                         + "Zinnia 手写识别算法：BSD\n"
                         + "Tegaki 手写模型 handwriting-zh_CN：LGPL-2.1+\n"

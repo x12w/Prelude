@@ -796,7 +796,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         for (int x = 0; x < KeyboardLayout.WIDTH; ) {
             String key = sample.at(x, sample.height() - 1);
             KeyboardLayout.Box box = sample.cells.get(key);
-            String label = key.equals("LANG") ? "中" : key.equals("NUM") ? "123" : key.equals("SYM") ? "符"
+            String label = key.equals("LANG") ? "中" : key.equals("NUM") ? "123" : key.equals("SYM") ? "符号"
                     : key.equals("SPACE") ? "␣" : key.equals("COMMA") ? "，" : key.equals("DOT") ? "。"
                     : key.equals("DEL") ? "⌫" : key.equals("CLEAR") ? "×" : "↵";
             boolean number = key.equals("NUM");

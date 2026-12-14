@@ -16,7 +16,10 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | jieba 词典 dict.txt | [fxsjy/jieba](https://github.com/fxsjy/jieba) 提交 `67fa2e36e72f69d9134b8a1037b83fbb070b9775` | MIT（licenses/jieba-MIT.txt） | 单字的独立成词频率排序；修补万象偏低的词（几何平均）；万象没有的词取前 3000 作回退。旧版 `training/build_data.py` 的"评论语料 ×50"不再用于词频 | 已附许可原文 |
 | pypinyin | PyPI | MIT | 构建期给词语注音，不随包分发代码 | — |
 | 聊天候选权重 `prediction/chat.tsv` | [清华 CoAI LCCC-base](https://coai.cs.tsinghua.edu.cn/index.php/tools/6)，Wang 等，2020。[数据镜像](https://huggingface.co/datasets/silver/lccc/tree/5bd582fa28cd7143f2f9c852e08e23089d677c44)的训练分区 | 镜像标注 MIT，原始对话的授权说明有限。[项目说明](https://github.com/thu-coai/CDial-GPT#disclaimer)和 [MIT 文本](licenses/CDial-GPT-MIT.txt) | [构建与评测方法](docs/conversation-prediction.md)。仅保留内置词索引、词校验值、频次档位与手写短语模板的统计。验证集和测试集只在本地评估 | 原始对话、注音和测试任务不随包分发。上游代码许可不代表原始社交文本的再分发授权 |
-| 中文二元组、通用重排与简拼排序模型训练语料 | 12 份 CC0 文本（Common Voice zh-CN/zh-TW 句子、irvin/cc0-sentences zh-TW），逐文件 SHA-256 固定在 training/build_prediction.py | CC0 | training/build_open_corpus.py 转简、按标点切句、去重、过滤含隐私字样的句子（每 20 句留 1 句做测试），用 data/lexicon.tsv 最大概率切分统计 `bigram.tsv`（次数≥2），并用 training/tiny_lm.py 训练字级小 Transformer `model.onnx`（2.60M 参数，词表 4264 字）。训练集另用于 [非完整输入排序](docs/incomplete-input-ranking.md)，随包仅发布数值权重 | 2026-12-13 起替换原评论语料，原始文本不随包分发 |
+| Android 双模型与对话接续统计 `prediction/candidates.onnx`、`android/models/keys.onnx`、`prediction/chat-links.tsv` | 上行 LCCC-base 训练分区、下行 CC0 语料、英文二元组（Gutenberg） | 各来源按对应说明处理。没有将原始对话重新授权 | [训练和验证记录](docs/dual-prediction.md)。在 CC0 底模上微调候选模型，另训按键模型。接续表只保存词典索引、校验值和频次档位 | 本地预览，不含原始对话。镜像标注和仓库 MIT 不能代替原始文本及模型分发权利的核实 |
+| 成语与古诗文 `prediction/classics.bin` | [码谱 chinese-dictionary](https://github.com/mapull/chinese-dictionary/tree/e804ada333b68afddfdccbe8dcc938a72da157a7)、[JackeyGao 等 chinese-poetry](https://github.com/chinese-poetry/chinese-poetry/tree/b8594f81a89752241442f2ce267d6f66f96704ee) | MIT | 转简、分句、注音，增补常用成语和诗文例句，编译为离线索引 | 已附[成语许可](licenses/dictionary-MIT.txt)和[诗文许可](licenses/poetry-MIT.txt) |
+| 拼音拆字与笔画查字 `prediction/shapes.tsv` | [© 2015 開放詞典《漢語拆字字典》](https://github.com/kfcd/chaizi/tree/e177ab54ce4edf255315a60593ffecbd8167e96b)、[takushun-wu 笔画排序数据库](https://github.com/takushun-wu/han-ideographs-stroke-order/tree/9fda75e04642ea9aec17afa0434c91b2fd6a90df) | 拆字 [CC BY 3.0](licenses/chaizi-CC-BY-3.0.txt)，笔顺 [CC0](licenses/han-ideographs-CC0.txt) | 部件转拼音、补充别称、转换笔画代码并按词频归并 | [署名与改编说明](licenses/shapes-NOTICE.txt)和许可文件随包提供 |
+| 中文二元组、基础重排与简拼排序模型训练语料 | 12 份 CC0 文本（Common Voice zh-CN/zh-TW 句子、irvin/cc0-sentences zh-TW），逐文件 SHA-256 固定在 training/build_prediction.py | CC0 | training/build_open_corpus.py 转简、按标点切句、去重、过滤含隐私字样的句子（每 20 句留 1 句做测试），用 data/lexicon.tsv 最大概率切分统计 `bigram.tsv`（次数≥2），并用 training/tiny_lm.py 训练字级小 Transformer `model.onnx`（2.60M 参数，词表 4264 字）。训练集另用于 [非完整输入排序](docs/incomplete-input-ranking.md)，随包仅发布数值权重 | 2026-12-13 起替换原评论语料，原始文本不随包分发 |
 | （已移除）评论语料 | SophonPlus/ChineseNlpCorpus（ChnSentiCorp_htl_all、waimai_10k） | 上游仓库无 LICENSE，数据爬自携程和外卖平台用户评论，没有再分发或商用授权 | 0.1.40 之前用于 `bigram.tsv` 和 `model.onnx`；现已不进 APK、不参与任何随包数据的训练 | 只在开发机上保留旧评测集 `data/test.tsv` 作内部对照，不分发 |
 | 五笔 86 码表 | rime/rime-wubi wubi86 | LGPL-3.0（全文见 [licenses/LGPL-3.0.txt](licenses/LGPL-3.0.txt)） | `android/tools/build_wubi.py` 转为 `wubi.tsv`，单独的资源文件，可替换 | 需记录提交号；分发时附许可并说明获取方式 |
 | Zinnia 手写识别算法 | taku910/zinnia | BSD-3-Clause | 识别算法的 Java 移植（`Handwriting.java`） | 需在 APK 内附 BSD 许可原文 |
@@ -33,6 +36,7 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | --- | --- | --- |
 | tract-onnx（Rust） | MIT / Apache-2.0 | Rust 引擎的端侧推理 |
 | PyTorch | BSD-3-Clause | 训练小 Transformer |
+| [opencc-python-reimplemented](https://github.com/yichen0831/opencc-python) | Apache-2.0 | 制作古诗文简体索引，应用不包含该工具 |
 | Make Me a Hanzi | LGPL-3.0（数据为 Arphic Public License 衍生） | 只用于手写识别的离线评测 |
 | ONNX Runtime 桌面版 1.20.0 | MIT | JVM 上跑评测 |
 | [UD Chinese GSDSimp](https://universaldependencies.org/treebanks/zh_gsdsimp/index.html) r2.17 | CC BY-SA 4.0 | 只用于通用测试，使用分词标注与读音，保留汇总结果 |

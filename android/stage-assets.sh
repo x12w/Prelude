@@ -3,14 +3,21 @@
 stage_prelude_assets() {
   local data="$1" dest="$2" name
   mkdir -p "$dest"
-  for name in lexicon.tsv bigram.tsv lm/model.onnx lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
+  for name in lexicon.tsv bigram.tsv lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
     cp "$data/$name" "$dest/"
   done
-  cp ../licenses/CDial-GPT-MIT.txt "$dest/"
-  cp ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
+  cp ../prediction/candidates.onnx "$dest/model.onnx"
+  cp ../prediction/shapes.tsv ../licenses/{shapes-NOTICE,han-ideographs-CC0,chaizi-CC-BY-3.0}.txt "$dest/"
+  cp ../prediction/classics.bin ../licenses/dictionary-MIT.txt ../licenses/poetry-MIT.txt ../licenses/CDial-GPT-MIT.txt "$dest/"
+  cp ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/chat-links.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/keys.onnx models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
   # Verify the staged bytes against the same pinned hashes the offline loader uses.
-  check_prelude_word_asset "$dest/official.tsv" BASE_SHA
-  check_prelude_word_asset "$dest/spellings.tsv" BASE_RULES
+  check_prelude_word_asset "$dest/official.tsv" BASE_SHA || return 1
+  check_prelude_word_asset "$dest/spellings.tsv" BASE_RULES || return 1
+  # Vocab order, lexicon ids, and their derived tables are a single data contract.
+  (cd "$dest" && sha256sum --quiet -c -) <models/prediction.sha256 || {
+    echo "预测资源校验失败，请核对模型、字表、词典和索引版本。" >&2
+    return 1
+  }
 }
 
 check_prelude_word_asset() {

@@ -1,0 +1,12 @@
+闻弦输入法字形查询数据
+
+拆字数据来自 © 2015 開放詞典《漢語拆字字典》（简体版）。
+http://www.kaifangcidian.com/
+https://github.com/kfcd/chaizi/tree/e177ab54ce4edf255315a60593ffecbd8167e96b
+许可为 CC BY 3.0 Unported
+https://creativecommons.org/licenses/by/3.0/
+闻弦将部件转为拼音，补充偏旁别称，按常用程度归并并截取候选。
+
+笔画顺序来自 takushun-wu 的简体中文汉字笔画排序数据库。
+https://github.com/takushun-wu/han-ideographs-stroke-order/tree/9fda75e04642ea9aec17afa0434c91b2fd6a90df
+该项目采用 CC0 1.0 Universal。闻弦将笔画映射为 h、s、p、n、z 并增加前缀索引。

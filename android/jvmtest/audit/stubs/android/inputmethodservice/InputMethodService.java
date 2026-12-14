@@ -6,6 +6,7 @@ public class InputMethodService extends android.content.Context {
     public void onCreate(){}
     public android.view.View onCreateInputView(){return null;}
     public void onWindowShown(){}
+    public void onWindowHidden(){}
     public void onStartInputView(EditorInfo info,boolean restart){this.info=info;}
     public void onFinishInput(){}
     public void onUpdateSelection(int a,int b,int c,int d,int e,int f){}

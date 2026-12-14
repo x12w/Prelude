@@ -6,6 +6,7 @@ public class ClipData {
     public ClipData(String text,boolean sensitive){this.text=text;this.sensitive=sensitive;}
     public int getItemCount(){return 1;}
     public ClipData getItemAt(int i){return this;}
+    public CharSequence getText(){return text;}
     public CharSequence coerceToText(Context c){return text;}
     public Desc getDescription(){return new Desc();}
     public class Desc { public long getTimestamp(){return copied;} public Extras getExtras(){return new Extras();} }

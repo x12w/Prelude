@@ -59,10 +59,18 @@ public final class PredictionEval {
                     Engine.class.getDeclaredField("incompleteRanker").set(e, weights);
                 }
             }
+            Path links = Paths.get(args[2], "chat-links.tsv");
+            if (Files.isRegularFile(links)) try (InputStream in = Files.newInputStream(links)) {
+                Engine.class.getDeclaredMethod("loadLinks", InputStream.class).invoke(e, in);
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path chat = Paths.get(args[2], "chat.tsv");
             if (Files.isRegularFile(chat)) try (InputStream in = Files.newInputStream(chat)) {
                 Engine.class.getDeclaredMethod("loadChat", InputStream.class).invoke(e, in);
                 Engine.class.getDeclaredField("preferChat").setBoolean(e, !Boolean.getBoolean("formal"));
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+            Path classics = Paths.get(args[2], "classics.bin");
+            if (Files.isRegularFile(classics)) try (InputStream in = Files.newInputStream(classics)) {
+                Engine.class.getDeclaredMethod("loadClassics", InputStream.class).invoke(e, in);
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             // 固定到 APK 的官方 v2 快照也属于离线默认配置。旧版源码仍可用同一入口对比。
             Path official = Paths.get(args[2], "official.tsv");
@@ -89,7 +97,9 @@ public final class PredictionEval {
             Engine.class.getDeclaredMethod("install", pack).invoke(e, parsed);
         }
         if (!Boolean.getBoolean("basic")) {
-            e.neural = new Neural(Files.readAllBytes(data.resolve("lm/model.onnx")),
+            Path model = Paths.get(args[2], "candidates.onnx");
+            if (!Files.isRegularFile(model)) model = data.resolve("lm/model.onnx");
+            e.neural = new Neural(Files.readAllBytes(model),
                 new String(Files.readAllBytes(data.resolve("lm/vocab.txt")), "UTF-8"));
         }
         // 同一份任务分别模拟冷启动和常用简拼。旧版在覆盖足够的简拼样本后
@@ -123,7 +133,7 @@ public final class PredictionEval {
             Stats s = groups.computeIfAbsent(key, unused -> new Stats());
             if (s.total >= limit) continue;
             e.setContext(p[2]);
-            e.t9 = p[1].equals("t9");
+            e.t9 = p[1].equals("t9") || p[1].startsWith("t9_");
             String code = e.t9 ? Engine.toT9(p[3]) : p[3];
             long start = System.nanoTime();
             List<Engine.Candidate> result;
