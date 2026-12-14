@@ -20,7 +20,7 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** 首次启动引导。用户也可以从“关于”重新试键盘。 */
+/** 首次启动引导。用户也可以从“帮助与反馈”重新试键盘。 */
 public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     static final String DONE = "onboarded";
     private static final int SETUP = 3, PRACTICE = 4, LOCK = 5, PAGES = LOCK + 1;
@@ -302,7 +302,8 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         item(c, R.drawable.ic_spark, "离线预测", "整句候选和下一词联想都在本机完成");
         item(c, R.drawable.ic_history, "个人预测", "选择哪些输入记录用于训练");
         item(c, R.drawable.ic_shield, "隐私保护", "隐私模式暂停学习，输入记录可加锁");
-        item(c, R.drawable.ic_book, "词库与模型", "可分别开启更新，不上传输入记录");
+        item(c, R.drawable.ic_book, "词库与模型", Endpoints.HOST.isEmpty() ?
+                "使用内置词库与模型，预览版离线运行" : "可分别开启更新，不上传输入记录");
         item(c, R.drawable.ic_palette, "键盘外观", "自选配色、键位和符号，边试打边调整");
         body.addView(c);
     }
@@ -390,7 +391,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
             }
         }));
         TextView note = ui.label(Endpoints.HOST.isEmpty() ? "已随应用内置官方词库和拼音适配规则。离线预览版不联网更新。" :
-                "从 " + Endpoints.HOST + " 下载签名词包（≤512 KB）和拼音适配规则。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", 13, ui.dim, false);
+                "已内置词库和拼音适配规则。开启后从 " + Endpoints.HOST + " 下载新版签名词包（≤512 KB）。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", 13, ui.dim, false);
         note.setPadding(0, 0, 0, ui.px(10));
         note.setLineSpacing(0, 1.18f);
         c.addView(note);
@@ -432,7 +433,9 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         c.addView(set, sp);
         body.addView(c);
         words();
-        TextView skip = ui.label("这两项都可以稍后在设置中开启。", 13, ui.dim, false);
+        TextView skip = ui.label(Endpoints.HOST.isEmpty() || OfficialWords.enabled(this)
+                ? "稍后也可以在“输入记录”中设置记录锁。"
+                : "可稍后在“输入记录”中设置记录锁，在“预测引擎”中管理词库更新。", 13, ui.dim, false);
         skip.setPadding(ui.px(4), 0, 0, 0);
         body.addView(skip);
     }

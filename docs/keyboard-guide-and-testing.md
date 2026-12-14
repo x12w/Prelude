@@ -58,7 +58,7 @@ Android 14 隔离模拟器上，用[测试编辑器](../android/devicetest/edito
 
 测试编辑器模拟引用和带标记的文本，未直接验证 QQ 客户端。引用如何响应、专有表情如何渲染由宿主决定。已丢失前缀的旧记录需要从原消息重新复制。纯图片和专有贴纸不属于文本剪贴板的测试范围。
 
-复测时先按照 [Android 构建说明](../android/README.md#构建与测试)准备独立预览密钥与 SDK。在**隔离模拟器**上安装预览输入法并启用，再构建测试编辑器。下列命令使用测试机的序列号变量 `ANDROID_SERIAL`。
+复测时先按照 [Android 构建说明](../android/README.md#构建与测试)准备独立预览密钥与 SDK。在**隔离模拟器**上安装预览输入法并启用，打开闻弦的剪贴板记录开关，再构建测试编辑器。下列命令使用测试机的序列号变量 `ANDROID_SERIAL`。
 
 ```bash
 bash android/devicetest/editor/build.sh "$work/editor.apk"

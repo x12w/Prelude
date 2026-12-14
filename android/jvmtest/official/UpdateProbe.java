@@ -323,7 +323,17 @@ public final class UpdateProbe {
                 && OfficialWords.words().spellings.count==50 && OfficialWords.status(c).contains("内置版本 3")
                 && !OfficialWords.canRollback(c) && !OfficialWords.enabled(c),"offline bundled v3 on fresh install");
         check(OfficialWords.check(c,true).contains("未开启") && requests.isEmpty(),"no network without opt-in");
-        OfficialWords.enable(c); OfficialWords.check(c,true);
+        OfficialWords.enable(c);
+        String host=Endpoints.BASE;
+        try {
+            // 覆盖联网预览版后，保留设置但暂停两种更新，离线数据依然可用。
+            Endpoints.BASE="";
+            check(!OfficialWords.enabled(c) && !ModelUpdates.enabled(c),"offline build pauses subscriptions");
+            check(OfficialWords.check(c,true).contains("未开启") && ModelUpdates.check(c,true).contains("未开启")
+                    && requests.isEmpty() && OfficialWords.installedV2(c)==3,"offline build keeps baseline, no request");
+        } finally { Endpoints.BASE=host; }
+        check(OfficialWords.enabled(c) && ModelUpdates.enabled(c),"configured build retains opt-in");
+        OfficialWords.check(c,true);
         check(requests.equals(Collections.singletonList(WORDS+MANIFEST)),"404 never downgrades bundle to legacy");
         requests.clear(); bundleManifest(assets,1,3,"",rules);
         check(OfficialWords.check(c,true).contains("内置版本") && !OfficialWords.hasPending(c)

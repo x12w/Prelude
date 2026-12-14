@@ -27,7 +27,7 @@ final class ModelUpdates {
             CHANNEL = "rerank_beta", METERED = "rerank_metered";
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences("settings", Context.MODE_PRIVATE); }
-    static boolean enabled(Context c) { return prefs(c).getBoolean(ON, false); }
+    static boolean enabled(Context c) { return !Endpoints.BASE.isEmpty() && prefs(c).getBoolean(ON, false); }
     static String channel(Context c) { return prefs(c).getBoolean(CHANNEL, false) ? "beta" : "stable"; }
 
     static void enable(Context c) {

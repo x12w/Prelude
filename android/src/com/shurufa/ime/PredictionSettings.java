@@ -203,16 +203,19 @@ final class PredictionSettings {
                 : "随应用提供的词包离线可用。开启后只下载更新版本，包含新词和常用拼写。同名词优先使用我的词库，拼写适配受“自动纠错”控制。";
         String summary = model ? ModelUpdates.status(a) : OfficialWords.status(a);
         if (model) shownModel = summary; else shownWords = summary;
+        boolean offline = Endpoints.HOST.isEmpty();
+        if (offline) about = "本地预览版不联网检查更新。" + (model ? "内置模型可用于智能排序。" :
+                "已内置官方词表和拼音适配规则，仍可导入个人词库。");
         TextView head = a.info(about).updateRow(box, model ? R.drawable.ic_spark : R.drawable.ic_book,
-                label, summary, new View.OnClickListener() {
+                label, summary, offline ? null : new View.OnClickListener() {
             public void onClick(View v) {
                 if (on) offDialog(model);
                 else enableDialog(model);
             }
         });
-        head.setText(on ? "已开启" : "开启");
-        head.setTextColor(ui.onTonal);
-        head.setBackground(ui.round(ui.tonal, 18));
+        head.setText(offline ? "离线" : on ? "已开启" : "开启");
+        head.setTextColor(offline ? ui.dim : ui.onTonal);
+        head.setBackground(ui.round(offline ? ui.field : ui.tonal, 18));
         head.setPadding(ui.px(9), ui.px(6), ui.px(9), ui.px(6));
         if (on) {
             a.info("手动检查会立即联网。如果需要使用计费网络，将再次征求确认。").row(box, R.drawable.ic_spark,

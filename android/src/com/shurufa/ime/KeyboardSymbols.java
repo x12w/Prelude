@@ -74,7 +74,7 @@ final class KeyboardSymbols {
         boolean t9 = "t9".equals(mode), letters = KeyboardLayout.alphabetic(mode);
         String[] ids = t9 ? new String[]{"T1", "T2", "T3"} : !letters ? new String[]{"COMMA", "DOT"} :
                 index == SPLIT ? new String[]{"q", "w", "e"} : new String[]{"a", "s", "d"};
-        String keys = t9 ? "1 2 3" : !letters ? "底栏" : index == SPLIT ? "Q W E" : "A S D";
+        String keys = index == SPLIT ? "Q W E" : "A S D";
         String base = t9 ? "左栏 " + RAIL[index].substring(0,6) : !letters ?
                 "轻点 " + sample.examples(ids, TAP) : "";
         if (gestures == 0) return letters ? keys + " 预设 " + sample.examples(ids, HOLD) : base;
@@ -83,7 +83,7 @@ final class KeyboardSymbols {
         String action;
         if (gestures == BOTH && !hold.equals(up)) action = "长按 " + hold + "，上滑 " + up;
         else action = (gestures == BOTH ? "长按或上滑 " : BATCH[gestures] + " ") + (gestures == UP ? up : hold);
-        if (t9) return base + "，" + keys + " " + action;
+        if (t9) return base + "   ·   首排" + action;
         return (letters ? keys : base) + "  " + action;
     }
 

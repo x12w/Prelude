@@ -1463,6 +1463,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void refreshLastCheck() {
         if (lastUpdateCheck == null) return;
+        if (Endpoints.HOST.isEmpty()) {
+            lastUpdateCheck.setText("离线预览版，不联网检查更新");
+            return;
+        }
         if (AppDownloadService.running()) {
             lastUpdateCheck.setText(AppDownloadService.progress());
             return;
@@ -1503,13 +1507,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
         id.addView(hero);
         page.addView(id);
 
-        page.addView(header("更新"));
-        LinearLayout up = card();
-        info("从 Prelude 服务器检查新版本。选择后台下载后可在通知栏查看进度，或再点这里返回下载。安装包经过签名、摘要和证书校验后，由系统请你确认安装。").row(up, R.drawable.ic_spark, "检查更新", null, new View.OnClickListener() {
-            public void onClick(View v) { checkAppUpdate(); }
-        }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        info("提前收到测试版本，可能不稳定。").switchRow(up, R.drawable.ic_tune, "接收测试版", null, AppUpdate.BETA, false);
-        page.addView(up);
+        if (!Endpoints.HOST.isEmpty()) {
+            page.addView(header("更新"));
+            LinearLayout up = card();
+            info("从 Prelude 服务器检查新版本。选择后台下载后可在通知栏查看进度，或再点这里返回下载。安装包经过签名、摘要和证书校验后，由系统请你确认安装。").row(up, R.drawable.ic_spark, "检查更新", null, new View.OnClickListener() {
+                public void onClick(View v) { checkAppUpdate(); }
+            }).setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+            info("提前收到测试版本，可能不稳定。").switchRow(up, R.drawable.ic_tune, "接收测试版", null, AppUpdate.BETA, false);
+            page.addView(up);
+        }
 
         page.addView(header("帮助与反馈"));
         LinearLayout help = card();
