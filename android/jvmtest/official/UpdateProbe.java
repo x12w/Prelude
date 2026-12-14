@@ -359,6 +359,18 @@ public final class UpdateProbe {
         check(OfficialWords.installedV2(c)==6,"accept later version after bundle revocation");
         OfficialWords.rollback(c);
         check(OfficialWords.installedV2(c)==0,"rollback cannot restore withdrawn asset");
+        fresh("bundle-size");
+        c.getAssets().root = assets.toFile(); cold();
+        bundleManifest(assets,1,3,"",rules);
+        String raw=new String(Base64.getDecoder().decode((String)OfficialWords.Json.parse(
+                new String(server.get(WORDS+MANIFEST),UTF_8)).get("payload")),UTF_8);
+        String size="\"size\":"+Files.size(assets.resolve("official.tsv"));
+        check(raw.contains(size),"signed bundle length present");
+        server.put(WORDS+MANIFEST,signed(raw.replace(size,"\"size\":13")));
+        check(OfficialWords.check(c,true).contains("失败") && requests.size()==1
+                && OfficialWords.installedV2(c)==3 && !OfficialWords.hasPending(c),
+                "an identical digest is insufficient if the signed length disagrees");
+
         fresh("upgrade-bundle"); words(1,1,"",false); OfficialWords.check(c,true);
         p.edit().putBoolean(OfficialWords.AUTO,false).apply();
         words(2,2,"",false); OfficialWords.check(c,true);

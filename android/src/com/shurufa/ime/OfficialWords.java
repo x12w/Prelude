@@ -32,6 +32,7 @@ final class OfficialWords {
     // 从已验签的 v2 第 3 版固定到 APK。订阅控制联网，不把内置基线冒充为下载记录。
     private static final String BASE_SHA = "99997221abc4a56494a0bd642e230d2637f9417ad17ec97ad09357caf3cfa8a0";
     private static final String BASE_RULES = "b702b9e961c6465d99eba76f38cab6124b99777d13079127af3310305ee2cd54";
+    private static int bundledBytes;
     private static volatile WordPack bundled = WordPack.EMPTY;
     private static volatile WordPack active = WordPack.EMPTY;
     private static volatile boolean loaded;
@@ -48,9 +49,11 @@ final class OfficialWords {
     private static WordPack readBundled(Context c) {
         try (InputStream words = c.getAssets().open("official.tsv");
              InputStream rules = c.getAssets().open("spellings.tsv")) {
-            WordPack pack = decode(WordPack.readBytes(words), BASE_SHA);
+            byte[] bytes = WordPack.readBytes(words);
+            WordPack pack = decode(bytes, BASE_SHA);
             SpellingRules table = SpellingRules.read(rules);
             if (!pack.v2 || !BASE_RULES.equals(table.digest)) return WordPack.EMPTY;
+            bundledBytes = bytes.length;
             return pack.withSpellings(table);
         } catch (IOException unavailable) { return WordPack.EMPTY; }
     }
@@ -256,6 +259,7 @@ final class OfficialWords {
         boolean sameBundle = v2 && bundled.v2 && m.version == bundled.version;
         if (sameBundle) {
             verifyFile(bundled, m, true);
+            if (m.size != bundledBytes) throw new IOException("同版词包长度与内置版本不一致");
             if (m.spellings == null || !bundled.spellings.digest.equals(m.spellings.digest))
                 throw new IOException("同版拼音规则与内置版本不一致");
         }
@@ -338,7 +342,8 @@ final class OfficialWords {
     }
 
     private static void verifyFile(WordPack w, Manifest m, boolean v2) throws IOException {
-        if (w.version != m.version || w.v2 != v2 || w.terms.size() != m.count)
+        if (w.version != m.version || w.v2 != v2 || w.terms.size() != m.count
+                || (v2 && !w.digest.equals(m.sha256)))
             throw new IOException("词包与清单不符");
     }
 

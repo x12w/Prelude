@@ -83,6 +83,26 @@ final class CustomizationTests {
         check(!e.current(old) && !text(e.query("nihau")).contains("龘龘"),"never invent a missing base term");
         e.install(WordPack.EMPTY);
         check(typed(e,"en").text.equals("嗯"),"removed rules restore defaults");
+
+        // 随包词“樊振东”的补全得分高，但不应把只差一个尾音的“反正”挤到第五名以后。
+        byte[] data = Files.readAllBytes(dir.resolve("official.tsv"));
+        int[] version = new int[1];
+        java.util.TreeMap<String,int[]> terms = WordPack.rows2(data, version);
+        WordPack official = WordPack.fromRows2(version[0], WordPack.sha256(data), terms)
+                .withSpellings(SpellingRules.parse(String.join("\n",lines)+"\n"));
+        e.install(official);
+        e.setContext("");
+        boolean previous = e.offerCompletions;
+        e.offerCompletions = true;
+        List<Engine.Candidate> fast = e.query("fanzhen",false);
+        for (List<Engine.Candidate> candidates : java.util.Arrays.asList(fast, e.rerankCopy(fast))) {
+            List<String> out = text(candidates);
+            int tail = out.indexOf("反正"), extension = out.indexOf("樊振东");
+            check(tail>=0 && tail<5 && extension>tail && candidates.get(tail).omitted==-1
+                    && candidates.get(extension).completion, "prefer similar direct tail before a full completion " + out);
+        }
+        e.offerCompletions = previous;
+        e.install(WordPack.EMPTY);
     }
 
     private void typing(Engine real) throws Exception {
