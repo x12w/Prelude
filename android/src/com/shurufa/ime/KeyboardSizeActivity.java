@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -86,22 +87,47 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         current = drafts.get(mode);
         profile = Skin.get(this, id);
         if (profile == null) profile = Skin.get(this, Skin.DEFAULT);
-        widthDp = getResources().getConfiguration().screenWidthDp;
-        heightDp = getResources().getConfiguration().screenHeightDp;
+        readWindow(getResources().getConfiguration());
+        setupEditor();
+    }
+
+    private void readWindow(Configuration config) {
+        widthDp = config.screenWidthDp;
+        heightDp = config.screenHeightDp;
         minimumWidth = KeyboardSize.minWidth(widthDp);
         compact = heightDp < 520;
         dense = heightDp < 760;
         inline = compact && widthDp >= 556;
-        shortScheme = widthDp < 336 || getResources().getConfiguration().fontScale > 1.15f;
+        shortScheme = widthDp < 336 || config.fontScale > 1.15f;
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (trial == null || config.screenWidthDp == widthDp && config.screenHeightDp == heightDp) return;
+        // 多窗口仅改变可用高度时，系统不一定会重建 Activity。沿用试打会话和所有草稿。
+        boolean oldCompact = compact, oldInline = inline, oldDense = dense, wide = widthDp > 640;
+        readWindow(config);
+        if (oldCompact != compact || oldInline != inline || oldDense != dense || wide != (widthDp > 640)) {
+            ((LinearLayout) output.getParent()).removeView(output);
+            ((FrameLayout) trial.dock.getParent()).removeView(trial.dock);
+            setupEditor();
+        } else {
+            render();
+        }
+    }
+
+    private void setupEditor() {
         getWindow().setStatusBarColor(ui.bg);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
         LinearLayout page = column();
         page.setBackgroundColor(ui.bg);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
-        output = ui.label("", 17, ui.text, false);
-        trial = new KeyboardTrial(ui, output, this, profile);
-        canvas = new KeyboardCanvas(trial.keys, ui, this);
-        useProfile(profile, false);
+        if (trial == null) {
+            output = ui.label("", 17, ui.text, false);
+            trial = new KeyboardTrial(ui, output, this, profile);
+            canvas = new KeyboardCanvas(trial.keys, ui, this);
+            useProfile(profile, false);
+        }
         header = line();
         header.setPadding(ui.px(3), ui.px(compact ? 1 : 5), ui.px(12), ui.px(compact ? 1 : 5));
         page.addView(header, contentWidth(widthDp));
@@ -272,7 +298,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         trial.keys.setEditor(editing() ? canvas : null);
         drawHeader();
         boolean writing = !editing() && page().mode.equals("fullhand");
-        output.setHint(compact ? "试打" : tab == SCHEME && shortSchemeTip() ? "试打，保存后生效" : "在下方键盘试打");
+        trial.setHint(compact ? "试打" : tab == SCHEME && shortSchemeTip() ? "试打，保存后生效" : "在下方键盘试打");
         field.setVisibility(editing() ? View.GONE : View.VISIBLE);
         paper.setVisibility(writing ? View.VISIBLE : View.GONE);
         spacer.setVisibility(compact && !writing ? View.VISIBLE : View.GONE);

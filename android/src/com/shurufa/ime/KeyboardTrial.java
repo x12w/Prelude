@@ -31,6 +31,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private String active, lastChinese = "qwerty";
     private volatile boolean closed;
     private int sequence;
+    private String hint;
 
     KeyboardTrial(PreludeUi ui, TextView output, Host host, Skin.Profile profile) {
         this.host = host;
@@ -48,10 +49,14 @@ final class KeyboardTrial implements KeyboardView.Listener {
         keys.setPreview(profile);
         dock = new KeyboardDock(c, keys, KeyboardSize.DEFAULT);
         lastChinese = prefs.getString("mode", "qwerty");
-        final CharSequence hint = output.getHint();
         output.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dock.setVisibility(View.VISIBLE); output.setHint(hint); }
         });
+    }
+
+    void setHint(String next) {
+        hint = next;
+        output.setHint(next);
     }
 
     void preview(Skin.Profile profile) { keys.setPreview(profile); }
@@ -72,7 +77,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     void show(KeyboardLayout page) {
         boolean changed = !page.mode.equals(active);
-        dock.setVisibility(View.VISIBLE);
+        if (dock.getVisibility() != View.VISIBLE) {
+            dock.setVisibility(View.VISIBLE);
+            output.setHint(hint);
+        }
         if (changed) {
             keys.hidePanel();
             keys.clearInk();
