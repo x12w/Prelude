@@ -88,7 +88,10 @@ fi
   echo "apk: $(sha256sum build/shurufa-test.apk | cut -d' ' -f1)"
   echo "ort aar: $(sha256sum "$AAR" | cut -d" " -f1)"
   echo "ort sources: $(sha256sum "$SRCJAR" | cut -d" " -f1)"
-  for f in assets/*; do echo "asset $(basename "$f"): $(sha256sum "$f" | cut -d' ' -f1)"; done
+  for f in assets/* assets/licenses/*; do
+    [[ -f "$f" ]] || continue
+    echo "asset ${f#assets/}: $(sha256sum "$f" | cut -d' ' -f1)"
+  done
   "${SIGNER[@]}" verify --print-certs build/shurufa-test.apk | grep -i 'SHA-256'
 } > build/build-info.txt
 ls -lh build/shurufa-test.apk
