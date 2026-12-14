@@ -29,6 +29,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private TrialTyping.Result shown = new TrialTyping.Result();
     private String active, lastChinese = "qwerty";
+    private boolean viaLanguageKey;
     private volatile boolean closed;
     private int sequence;
     private String hint;
@@ -86,6 +87,9 @@ final class KeyboardTrial implements KeyboardView.Listener {
             active = page.mode;
             send("MODE:" + active, null);
         }
+        if (viaLanguageKey) page = keys.alignedLayout(page);
+        else keys.clearSwitchKey();
+        viaLanguageKey = false;
         keys.showDraft(page);
         dock.setSize(page.size);
     }
@@ -136,6 +140,8 @@ final class KeyboardTrial implements KeyboardView.Listener {
         if (code.equals("SYM")) { keys.showSymbols(); return; }
         if (code.equals("NUM")) { keys.showNumbers(); return; }
         if (code.equals("LANG")) {
+            keys.rememberSwitchKey();
+            viaLanguageKey = true;
             host.switchKeyboard(active.equals("english") ? lastChinese : "english");
             return;
         }

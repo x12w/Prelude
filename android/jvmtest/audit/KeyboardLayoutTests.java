@@ -318,6 +318,47 @@ final class KeyboardLayoutTests {
         check(!read(p,"t9").cells.containsKey("NUM"), "never replace edited legacy canvas");
     }
 
+    private static int switchX(KeyboardLayout page, int screen) {
+        Box b = page.cells.get("LANG");
+        int w = page.size.pixelsWide(screen, 2);
+        return page.size.leftInset(screen-w)+6+Math.round((w-12)*(b.x+b.w/2f)/WIDTH);
+    }
+
+    private static int switchY(KeyboardLayout page) {
+        Box b = page.cells.get("LANG");
+        return Math.round(2*page.size.bottom + 2*page.size.row*(page.height()-b.y-b.h/2f)/ROW);
+    }
+
+    private static void languagePositions() {
+        for(String mode : MODES) {
+            if (mode.equals("english")) continue;
+            KeyboardLayout a = new KeyboardLayout(mode), b = new KeyboardLayout("english");
+            for(int i=0;i<PRESETS.length;i++) {
+                a.presetCells(i); b.presetCells((i+1)%PRESETS.length);
+                b.symbols.apply(WECHAT);
+                for(int width : new int[]{600,720,1440}) {
+                    for(int config : new int[]{0,1,2,3}) {
+                        a.size=config==0?KeyboardSize.DEFAULT:new KeyboardSize(48,86,5,config%3);
+                        b.size=config==0?KeyboardSize.DEFAULT:new KeyboardSize(60,92,26,(config+1)%3);
+                        String initial=b.encode();
+                        KeyboardLayout next=LanguageKey.align(a,b,width,2);
+                        check(next.problem()==null && next.symbols.preset()==WECHAT && b.encode().equals(initial),
+                                "temporary layout never rewrites English settings");
+                        check(Math.abs(switchX(a,width)-switchX(next,width))<=2 && Math.abs(switchY(a)-switchY(next))<=2,
+                                "switch center "+mode+"/"+i+" at "+width+" config "+config+": "
+                                +switchX(a,width)+","+switchY(a)+" vs "+switchX(next,width)+","+switchY(next));
+                    }
+                }
+            }
+        }
+        KeyboardLayout base=new KeyboardLayout("qwerty");
+        KeyboardLayout custom=swap(base,Collections.singletonList("LANG"),Collections.singletonList("DOT"));
+        KeyboardLayout en=new KeyboardLayout("english");
+        KeyboardLayout temporary=LanguageKey.align(custom,en,720,2);
+        check(temporary.problem()==null && temporary.cells.get("LANG").equals(custom.cells.get("LANG"))
+                && en.standard() && LanguageKey.align(custom,custom,720,2)==custom,"round trip of custom language slot");
+    }
+
     private static void motion() {
         KeyboardMotion m = new KeyboardMotion();
         m.changed(10, false);
@@ -392,7 +433,7 @@ final class KeyboardLayoutTests {
 
     static void run() throws Exception {
         int before = PredictionProbe.checks;
-        shift(); input(); invalid(); migration(); drafts(); schemes(); classic(); independentPresets(); motion(); touch();
+        shift(); input(); invalid(); migration(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch();
         for (String mode : MODES) {
             KeyboardLayout page = new KeyboardLayout(mode);
             sanity(page);

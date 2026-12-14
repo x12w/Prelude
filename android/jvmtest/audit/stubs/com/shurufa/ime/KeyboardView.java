@@ -38,6 +38,8 @@ public class KeyboardView extends android.view.View {
     public void showEmoji(){}
     public boolean isEmoji(){return false;}
     public boolean isFullHand(){return false;}
+    void rememberSwitchKey(){}
+    void clearSwitchKey(){}
     public void setChinese(boolean b){}
     public void setHighlightFirst(boolean b){highlight=b;}
     public void setT9Syllables(List<String> l){}

@@ -603,6 +603,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 cands = new ArrayList<>();
                 candsFor = "";
                 cancelEditorPrediction();
+                view.rememberSwitchKey();
                 view.setChinese(chinese);
                 applyFloating();
                 simple = new ArrayList<>();
@@ -2157,7 +2158,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             mode = tool.substring(5);
             getSharedPreferences("settings", MODE_PRIVATE).edit().putString("mode", mode).apply();
             ensureModeData();
+            view.clearSwitchKey();
             if (!chinese) { chinese = true; view.setChinese(true); }
+            else view.reloadKeys();
             view.setMode(mode);
             applyFloating();
             view.hidePanel();

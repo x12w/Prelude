@@ -235,6 +235,7 @@ public final class KeyboardView extends View {
     };
     private KeyboardLayout keyboard;
     private boolean standard;
+    private KeyboardLayout switchFrom;
     private final java.util.LinkedHashMap<String, Key> keys = new java.util.LinkedHashMap<>();
     private final ShiftState capitals = new ShiftState();
 
@@ -389,6 +390,7 @@ public final class KeyboardView extends View {
     public void reloadKeys() { buildRows(); requestLayout(); invalidate(); }
 
     void reloadLayout() {
+        switchFrom = null;
         keyboard = null;
         clearInk();
         reloadKeys();
@@ -413,7 +415,8 @@ public final class KeyboardView extends View {
         loadTouchOffset();
         String active = chinese ? mode : "english";
         if (keyboard == null || !keyboard.mode.equals(active)) {
-            keyboard = KeyboardLayout.read(getContext().getSharedPreferences("settings", Context.MODE_PRIVATE), active);
+            KeyboardLayout target = KeyboardLayout.read(getContext().getSharedPreferences("settings", Context.MODE_PRIVATE), active);
+            keyboard = alignedLayout(target);
             standard = keyboard.standard();
         }
         keys.clear();
@@ -557,6 +560,19 @@ public final class KeyboardView extends View {
     }
     public boolean isModes() { return panel == PANEL_MODE; }
 
+    void rememberSwitchKey() {
+        if (switchFrom == null) switchFrom = keyboard;
+    }
+
+    KeyboardLayout alignedLayout(KeyboardLayout target) {
+        int w = getParent() instanceof KeyboardDock ? ((KeyboardDock) getParent()).getWidth() : getWidth();
+        return LanguageKey.align(switchFrom, target, w, dp);
+    }
+
+    void clearSwitchKey() {
+        if (switchFrom != null) { switchFrom = null; keyboard = null; }
+    }
+
     public void setChinese(boolean c) {
         chinese = c;
         capitals.reset();
@@ -591,6 +607,7 @@ public final class KeyboardView extends View {
     public void setSecure(boolean on) {
         cancelTouch();
         secure = on;
+        clearSwitchKey();
         // 新输入框不能沿用前一个输入框的候选、动画或延时操作。
         showToolsNow();
         composing = ""; composeCursor = -1;
