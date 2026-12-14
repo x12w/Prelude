@@ -7,6 +7,10 @@ public class InputMethodService extends android.content.Context {
     public android.view.View onCreateInputView(){return null;}
     public void onWindowShown(){}
     public void onWindowHidden(){}
+    public void onStartInput(EditorInfo info,boolean restart){this.info=info;}
+    public void onFinishInputView(boolean finishing){}
+    public InlineSuggestionsRequest onCreateInlineSuggestionsRequest(android.os.Bundle extras){return null;}
+    public boolean onInlineSuggestionsResponse(InlineSuggestionsResponse response){return false;}
     public void onStartInputView(EditorInfo info,boolean restart){this.info=info;}
     public void onFinishInput(){}
     public void onUpdateSelection(int a,int b,int c,int d,int e,int f){}

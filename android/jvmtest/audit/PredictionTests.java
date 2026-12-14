@@ -83,10 +83,13 @@ final class PredictionTests {
         byte[] valid=Files.readAllBytes(p.resolve("examples/v2.tsv"));
         valid[valid.length-2]='1';
         reject("checksum",()->WordPack.parse(valid));
-        e.setContext(""); e.install(v1);
-        for (String code : new String[]{"xinghegongfang","xhgf","xinghgf","xinghegf","xing'he'gong'fang"}) {
-            Engine.Candidate first=typed(e,code);
-            check(first.text.equals("星河工坊") && first.consumed==code.length(),"extension " + code+" "+first.text);
+        e.setContext("");
+        String code="woxiangquxinghegongfang";
+        List<String> withoutPack=text(e.query(code));
+        e.install(v1);
+        for (String form : new String[]{"xinghegongfang","xhgf","xinghgf","xinghegf","xing'he'gong'fang"}) {
+            Engine.Candidate first=typed(e,form);
+            check(first.text.equals("星河工坊") && first.consumed==form.length(),"extension " + form+" "+first.text);
             check(e.pinyinOf(first).equals("xing'he'gong'fang"), "preview reading");
         }
         check(text(e.query("xinghe")).subList(0,5).contains("星河工坊"),"extension prefix");
@@ -102,7 +105,6 @@ final class PredictionTests {
         e.install(v2);
         check(!e.current(stale),"active keyboard pack invalidation");
         check(typed(e,"jiansuozengqiangshengcheng").text.equals("检索增强生成"), "new term after upgrade");
-        String code="woxiangquxinghegongfang";
         Engine.Candidate combined=typed(e,code);
         check(combined.text.equals("我想去星河工坊") && e.wordsOf(combined).contains("星河工坊"), "sentence with overlay");
         check(e.select(code,combined).commit.equals(combined.text), "combined commit text");
@@ -111,7 +113,10 @@ final class PredictionTests {
         check(!text(e.query("xhgf")).contains("星河工坊") && next(e,"星河").isEmpty(), "private overlay disabled");
         e.privacy=false; e.install(WordPack.EMPTY); e.setContext("");
         check(!text(e.query("xhgf")).contains("星河工坊"), "removed extension left a cache entry");
-        check(!typed(e,code).text.equals(combined.text), "removed extension changed sentence back");
+        // The character model can independently compose 星河 + 工坊. Verify the
+        // original rankings and actual segment boundaries, not just surface text.
+        check(text(e.query(code)).equals(withoutPack), "removed pack restores the original candidate list");
+        check(!e.wordsOf(typed(e,code)).contains("星河工坊"), "removed extension is not a word edge");
         e.user.clear();
     }
 

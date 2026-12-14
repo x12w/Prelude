@@ -20,7 +20,8 @@ final class KeyboardEdit {
         if (id.equals(PAD) || id.equals(RAIL)) return page.label(id);
         if (KeyboardSymbols.t9(id)) return "九宫格";
         if (alphabetic(page.mode)) {
-            if (id.equals("SHIFT") || id.equals("DEL")) return "字母下行";
+            if (id.equals("SHIFT") || id.equals("DEL") || id.equals("SEP") && SeparatorKey.position(page)==3)
+                return "字母下行";
             if (KeyboardSymbols.letter(id)) {
                 if (LINES[0].contains(id)) return "字母上行";
                 if (LINES[1].contains(id)) return "字母中行";
@@ -301,7 +302,8 @@ final class KeyboardEdit {
 
     static KeyboardLayout remove(KeyboardLayout page, List<String> keys) {
         KeyboardLayout out = new KeyboardLayout(page);
-        for (String key : keys) out.cells.remove(key);
+        if (keys.size()==1 && keys.contains("SEP")) SeparatorKey.remove(out);
+        else for (String key : keys) out.cells.remove(key);
         // 删除整条附加行后收回空白。经过混排的画布只折叠完全空出的行。
         for (int y = 0; y < out.height() && out.rows > out.baseRows();) {
             Box row = new Box(0, y, WIDTH, ROW);
@@ -355,6 +357,7 @@ final class KeyboardEdit {
         for (String id : keys) {
             if (!page.allowed(id)) return null;
             if (out.cells.containsKey(id)) continue;
+            if (id.equals("SEP") && SeparatorKey.place(out,1)) continue;
             Box original = template.cells.get(id);
             if (original != null) original = original.offset(0, (out.rows - out.baseRows()) * ROW);
             else if (KeyboardSymbols.shortcut(id) || KeyboardSymbols.digit(id)) {

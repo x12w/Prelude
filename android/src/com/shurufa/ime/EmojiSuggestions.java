@@ -61,11 +61,14 @@ final class EmojiSuggestions {
     void simple(String text) { word(text, 0); }
 
     void typed(List<Engine.Candidate> words, String code, boolean single) {
-        if (words.isEmpty() || code.isEmpty()) return;
-        double lead = words.get(0).score;
+        if (code.isEmpty()) return;
+        int length=code.length();
+        code=code.replace("'","");
+        if (code.isEmpty()) return;
+        double lead = words.isEmpty() ? 0 : words.get(0).score;
         for (int k = 0; k < Math.min(2, words.size()); k++) {
             Engine.Candidate c = words.get(k);
-            if (c.consumed == code.length() && !c.isSymbol() && !c.completion && !c.prediction)
+            if (c.consumed == length && !c.isSymbol() && !c.completion && !c.prediction)
                 word(c.text, Math.min(lead - .45 * k, c.score));
         }
         // An exact noun can be far down the same-sound character list ("住", "主", "猪").
@@ -73,15 +76,22 @@ final class EmojiSuggestions {
         String noun = Emoji.animalKeyword(code);
         if (noun != null && !noun.isEmpty() && (single || Character.isDigit(code.charAt(0))))
             word(noun, lead - .55);
+        // 同一读音的不同含义先于同一动物的第二种画法。个人近期点选仍能改变顺序。
+        if (code.equals("zhu") || code.equals("948")) word("祝",lead-.66);
+        List<String> named=Emoji.named(code);
+        if (!Character.isDigit(code.charAt(0)) || named.size()==1) {
+            int n=0;
+            for (String glyph : named) add(glyph,lead-.81-.18*Math.min(6,n++));
+        }
         // 精确的多音节关键词即使未进入首屏文字候选，也有机会出现。九键仅接收唯一的整词读音。
         int alternative = 0;
         for (String w : Emoji.keywords(code)) word(w, lead - .85 - Math.min(1, .25 * alternative++));
-        if (hits.isEmpty() && words.get(0).consumed == code.length() && !words.get(0).completion)
+        if (!words.isEmpty() && hits.isEmpty() && words.get(0).consumed == length && !words.get(0).completion)
             suffix(words.get(0).text, lead - 1);
         if (single) {
             for (int k = 2; k < Math.min(24, words.size()); k++) {
                 Engine.Candidate c = words.get(k);
-                if (c.consumed != code.length() || c.text.length() != 1 || c.prediction
+                if (c.consumed != length || c.text.length() != 1 || c.prediction
                         || c.corrected || c.completion || c.isSymbol()) continue;
                 double score = lead - 1.25 - .10 * k;
                 if (Emoji.animalName(c.text)) word(c.text, score);

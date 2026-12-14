@@ -22,6 +22,7 @@ public final class Fixture extends Activity implements View.OnClickListener {
         "[拥抱][拥抱][拥抱]", "\u0014-\u0014-\u0014-", "\u0014-[拥抱][拥抱]",
         " \t[拥抱]\r\n\\[拥抱]\t🤗 "
     };
+    private static final String SMS="【演示】您的登录验证码为 002654，5 分钟内有效。";
     private final int[] types = {InputType.TYPE_CLASS_TEXT, InputType.TYPE_CLASS_NUMBER,
             InputType.TYPE_CLASS_PHONE, InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_VARIATION_PASSWORD};
     private TextView status;
@@ -65,6 +66,7 @@ public final class Fixture extends Activity implements View.OnClickListener {
             public void afterTextChanged(Editable s) { update(); }
         });
         box.addView(editor);
+        row(box,9,new String[]{"验证码框","复制短信","双码短信","敏感剪贴板"});
         setContentView(box);
         reset(0,false);
     }
@@ -87,6 +89,8 @@ public final class Fixture extends Activity implements View.OnClickListener {
         type = input;
         downs = ups = dismissed = 0;
         soft = false;
+        editor.setHint("输入测试");
+        editor.setAutofillHints((String[])null);
         editor.setInputType(types[input]);
         editor.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         editor.setText(text ? "字" : "");
@@ -100,6 +104,25 @@ public final class Fixture extends Activity implements View.OnClickListener {
 
     @Override public void onClick(View v) {
         int id = (Integer)v.getTag();
+        if (id==9) {
+            reset(1,false);
+            editor.setHint("请输入验证码");
+            editor.setAutofillHints("smsOTPCode");
+            getSystemService(InputMethodManager.class).restartInput(editor);
+            return;
+        }
+        if (id>=10) {
+            editor.setText("");
+            sample=-1;
+            ClipData data=ClipData.newPlainText("fixture",id==11 ? SMS+" 或 654321" : SMS);
+            if (id==12) {
+                android.os.PersistableBundle extras=new android.os.PersistableBundle();
+                extras.putBoolean("android.content.extra.IS_SENSITIVE",true);
+                data.getDescription().setExtras(extras);
+            }
+            getSystemService(ClipboardManager.class).setPrimaryClip(data);
+            return;
+        }
         if (id >= 4) { reset(Math.max(0,id-5),id==5); return; }
         editor.setText("");
         sample = id;

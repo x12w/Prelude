@@ -72,6 +72,43 @@ final class EmojiTests {
         } finally { Emoji.glyph = old; }
     }
 
+    private static void catalog() throws Exception {
+        java.nio.file.Path dir=java.nio.file.Paths.get(System.getProperty("emoji"));
+        HashSet<String> primary=new HashSet<>(), all=new HashSet<>();
+        for (String[] group : Emoji.CATS) for (String g : group) check(primary.add(g),"unique primary "+g);
+        for (String line : java.nio.file.Files.readAllLines(dir.resolve("emoji-catalog.tsv"))) {
+            if (line.startsWith("#")) continue;
+            String[] fields=line.split("\t");
+            String glyph=fields[1], base=fields[2];
+            check(all.add(glyph) && primary.contains(base),"primary for "+glyph);
+            check(base.equals(glyph) || Emoji.tones(base).contains(glyph),"tone for "+glyph);
+            check(Emoji.forWord(fields[3]).contains(glyph),"Chinese name "+fields[3]);
+            check(Emoji.named(fields[4]).contains(glyph),"exact spelling "+fields[4]);
+        }
+        check(primary.size()==1923 && all.size()==3963,"Emoji 18 complete");
+        ExpressionPages pages=new ExpressionPages();
+        pages.open(); pages.category(2); pages.capacity(4);
+        boolean opened=false;
+        do {
+            for (int i=0; i<4 && !opened; i++) if ("👍".equals(pages.item(pages.page(),i))) {
+                int old=pages.page();
+                check(pages.showVariants(i) && pages.variantsOpen() && pages.count()==2,"thumb and five tones");
+                check("👍🏿".equals(pages.item(1,1)) && pages.leaveVariants() && pages.page()==old,"restore exact page");
+                opened=true;
+            }
+        } while (!opened && pages.turn(1));
+        check(opened,"thumb in panel");
+        for (String code : new String[]{"zhu","948"}) {
+            EmojiSuggestions pool=new EmojiSuggestions();
+            Engine.Candidate top=new Engine.Candidate("住","住",3,-5,new int[0],-5,false);
+            pool.typed(Collections.singletonList(top),code,code.equals("zhu"));
+            EmojiSuggestions.Ranked ranking=pool.rank(Collections.<String>emptyList(),18,2);
+            check(ranking.inline.contains("🐖") && ranking.inline.contains("㊗️") && ranking.all.contains("🐷"),
+                    "different meanings before duplicate pictures "+ranking.inline);
+            check(ranking.positions[1]-ranking.positions[0]>=4,"keep variants apart");
+        }
+    }
+
     private static void editor() throws Exception {
         ime.prefs.putString("mode", "qwerty").putBoolean("emoji_cand", true);
         for (String layout : new String[]{"qwerty", "t9"}) {
@@ -89,6 +126,20 @@ final class EmojiTests {
             }
         }
         ime.prefs.putString("mode","qwerty");
+        for (String code : new String[]{"zhu","zhuhe","zhufu","zhunihaoyun"}) {
+            normal(); type(code); flush();
+            int i=view.candidates.indexOf("㊗️");
+            if (i<0) {
+                ime.onTool("expand"); settled();
+                int group=view.groupLabels.indexOf("表情");
+                check(group>=0 && view.groups.get(group).contains("㊗️"),"blessing trigger "+code+" "+view.candidates);
+                ime.onTool("moretab:"+group);
+                ime.onTool("more:"+group+":"+view.groups.get(group).indexOf("㊗️"));
+            } else ime.onCandidate(i);
+            settled();
+            check(ime.editor.fixed.equals("㊗️"),"exact qualified commit "+code);
+            finish();
+        }
         for (String[] row : new String[][]{{"bixin","🫶"}, {"zhenzhunaicha", "🧋"}, {"gongji","🐓"}, {"haha", "😂"},
                 {"wangchai","🐶"}, {"feiwen", "😘"}, {"liulei","😢"}, {"wulian","🤦"}}) {
             normal(); type(row[0]); flush();
@@ -243,7 +294,7 @@ final class EmojiTests {
 
     static void run() throws Exception {
         int old = checks;
-        pool(); editor(); pages(); expressions();
+        pool(); catalog(); editor(); pages(); expressions();
         System.out.println("Emoji recall and positions " + (checks - old) + " assertions");
     }
 }

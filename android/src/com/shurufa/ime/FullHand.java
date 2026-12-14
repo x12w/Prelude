@@ -26,6 +26,8 @@ final class FullHand {
     private final InputMethodService ims;
     private final KeyboardView kb;
     private final LinearLayout root;
+    private final FrameLayout window;
+    private final FrameLayout inline;
     private final KeyboardDock dock;
     private final HandOverlay overlay;
     private final FrameLayout floatLayer;
@@ -38,6 +40,26 @@ final class FullHand {
         this.kb = kb;
         root = new LinearLayout(ims);
         root.setOrientation(LinearLayout.VERTICAL);
+        // Attach the platform view above the existing header. The keyboard keeps
+        // its direct parent, so touch, resizing and language-key anchoring stay intact.
+        inline = new FrameLayout(ims);
+        inline.setVisibility(View.GONE);
+        inline.setClickable(true);
+        window = new FrameLayout(ims) {
+            private final android.graphics.Rect bounds = new android.graphics.Rect();
+            @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+                super.onLayout(changed,l,t,r,b);
+                if (inline.getVisibility()==GONE || kb.getWidth()==0) return;
+                int h=Math.min(kb.getHeight(),Math.round(KeyboardSize.BAR*density()));
+                bounds.set(0,0,kb.getWidth(),h);
+                offsetDescendantRectToMyCoords(kb,bounds);
+                inline.measure(MeasureSpec.makeMeasureSpec(kb.getWidth(),MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
+                inline.layout(bounds.left,bounds.top,bounds.right,bounds.bottom);
+            }
+        };
+        window.addView(root,new FrameLayout.LayoutParams(-1,-2));
+        window.addView(inline,new FrameLayout.LayoutParams(-1,Math.round(KeyboardSize.BAR*density())));
         overlay = new HandOverlay(ims, kb);
         overlay.setVisibility(View.GONE);
         root.addView(overlay, new LinearLayout.LayoutParams(-1, 0));
@@ -73,7 +95,14 @@ final class FullHand {
     private boolean floating = false;
     private final android.graphics.Rect visible = new android.graphics.Rect();
 
-    View root() { return root; }
+    View root() { return window; }
+    FrameLayout inlineBar() { return inline; }
+    void clearInline() {
+        if (inline.getVisibility()!=View.GONE) {
+            inline.setVisibility(View.GONE);
+            inline.removeAllViews();
+        }
+    }
     boolean isFloating() { return floating; }
 
     private float density() { return ims.getResources().getDisplayMetrics().density; }

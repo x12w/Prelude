@@ -516,7 +516,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             actions.add(new Runnable() { public void run() { addKeys(required); } });
         }
         final ArrayList<String> ids = new ArrayList<>(new KeyboardLayout(page().mode).cells.keySet());
-        ids.addAll(Arrays.asList("COMMA", "DOT", "CLEAR", "NUM"));
+        ids.addAll(Arrays.asList("SEP", "COMMA", "DOT", "CLEAR", "NUM"));
         for (int i = 1; i <= 10; i++) ids.add("D" + (i % 10));
         for (int i = 1; i <= 8; i++) ids.add("K" + i);
         final ArrayList<String> missing = new ArrayList<>(), labels = new ArrayList<>();
@@ -642,6 +642,40 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         KeyboardAlignment.show(ui, page(), keys, this);
     }
 
+    private void separatorRow(LinearLayout card) {
+        if (!SeparatorKey.supported(page().mode)) return;
+        LinearLayout row=line();
+        row.setMinimumHeight(ui.px(44));
+        row.addView(ui.label("分词键",15,ui.text,true),new LinearLayout.LayoutParams(0,-2,1));
+        final TextView location=button("",0,new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice("分词键", SeparatorKey.choices(page()), SeparatorKey.position(page()), new PreludeUi.OnPick() {
+                    public void pick(int position) {
+                        KeyboardLayout next=new KeyboardLayout(page());
+                        if (!SeparatorKey.place(next,position)) {
+                            hint("预设位置空间不足，可在布局中添加并拖动分词键");
+                            return;
+                        }
+                        if (position!=0 && tab==LAYOUT) {
+                            multiple=modules=false;
+                            current.selection=next.mode.equals("t9") ? "T1" : "SEP";
+                        }
+                        commitEdit(next);
+                    }
+                }).show();
+            }
+        });
+        location.setTextColor(ui.accent);
+        Runnable update=new Runnable() { public void run() {
+            String choice=SeparatorKey.summary(page());
+            location.setText(choice+"  ⌄");
+            location.setContentDescription("分词键，"+choice);
+        } };
+        if (tab==SCHEME) bindScheme(update); else update.run();
+        row.addView(location);
+        card.addView(row);
+    }
+
     private void drawLayout(LinearLayout card) {
         LinearLayout top = line();
         top.setPadding(0, ui.px(4), 0, ui.px(5));
@@ -659,6 +693,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         reset.setTextColor(ui.accent);
         top.addView(reset);
         card.addView(top);
+        separatorRow(card);
         List<String> keys = selection();
         if (multiple) card.addView(batchActions(keys.size()));
         KeyboardLayout.Box box = KeyboardEdit.bounds(page(), keys);
@@ -880,7 +915,10 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             }
             card.addView(row);
         }
-        if (!shortSchemeTip()) tip("只换键位，保留配色、尺寸和符号映射。");
+        separatorRow(card);
+        if (!shortSchemeTip()) tip(SeparatorKey.supported(page().mode)
+                ? "分词键可在布局中拖动。切换键位会保留配色、尺寸和符号映射。"
+                : "只换键位，保留配色、尺寸和符号映射。");
     }
 
     private void drawSymbols(LinearLayout card) {

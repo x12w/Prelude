@@ -19,12 +19,26 @@ final class ExpressionPanel {
     private final RectF rect = new RectF();
     private final float dp;
     private PreludeUi ui;
-    private float width, height, header, tabWidth, gridTop, gridBottom, cellW, cellH, segment;
+    private float width, height, header, gridTop, gridBottom, cellW, cellH, segment;
+    private float[] tabEdges;
+    private String[] tabLabels;
+    private float tabOffset, tabDown, tabViewport;
+    private boolean tabTouch;
     private int cols, rows, pressed = NONE, pointer = -1;
     private float visibleOffset;
     private float startX, startY, drag, animationFrom;
     private long animationStart = -1;
     private boolean gridTouch, moved, canHide;
+    private final Runnable variants = new Runnable() {
+        public void run() {
+            if (pressed<0 || pressed>=TAB || moved || !gridTouch || !view.isEmoji() || !pages.showVariants(pressed)) return;
+            pressed=NONE;
+            pointer=-1;
+            view.feedback(null);
+            view.announceForAccessibility("选择肤色");
+            view.invalidate();
+        }
+    };
     private final Runnable repeat = new Runnable() {
         public void run() {
             if (pressed != DELETE || !view.isEmoji()) return;
@@ -38,16 +52,19 @@ final class ExpressionPanel {
     void open() {
         cancel();
         pages.open();
+        tabLabels=null;
+        tabOffset=0;
         view.invalidate();
     }
 
     void cancel() {
+        view.removeCallbacks(variants);
         view.removeCallbacks(repeat);
         pressed = NONE;
         pointer = -1;
         drag = animationFrom = visibleOffset = 0;
         animationStart = -1;
-        moved = gridTouch = false;
+        moved = gridTouch = tabTouch = false;
     }
 
     private void geometry() {
@@ -55,7 +72,7 @@ final class ExpressionPanel {
         height = view.getHeight();
         header = Math.min(KeyboardSize.BAR * dp, height * .3f);
         segment = Math.min(88 * dp, width * .27f);
-        tabWidth = (width - 8 * dp) / pages.tabs().length;
+        measureTabs();
         float available = Math.max(dp, height - header);
         gridTop = header + Math.min(38 * dp, available * .27f);
         gridBottom = height - Math.min(48 * dp, available * .31f);
@@ -66,6 +83,32 @@ final class ExpressionPanel {
         cellW = (width - 8 * dp) / cols;
         cellH = (gridBottom-gridTop) / rows;
         pages.capacity(rows * cols);
+    }
+
+    // Keep labels readable in narrow, floating and translated layouts. Screen
+    // coordinates for painting and hit testing use the exact same scroll offset.
+    private void measureTabs() {
+        String[] labels=pages.tabs();
+        if (labels==tabLabels && tabViewport==width) return;
+        if (labels!=tabLabels) tabOffset=0;
+        tabViewport=width;
+        tabLabels=labels;
+        tabEdges=new float[labels.length+1];
+        brush.setTypeface(PreludeUi.MEDIUM);
+        brush.setTextSize(14*dp);
+        for (int i=0;i<labels.length;i++)
+            tabEdges[i+1]=tabEdges[i]+Math.max(50*dp,brush.measureText(labels[i])+22*dp);
+        float extra=Math.max(0,width-8*dp-tabEdges[labels.length])/labels.length;
+        for (int i=1;i<=labels.length;i++) tabEdges[i]+=i*extra;
+        revealTab();
+    }
+
+    private float tabRange() { return Math.max(0,tabEdges[tabLabels.length]+8*dp-width); }
+
+    private void revealTab() {
+        int i=pages.category();
+        float left=tabEdges[i]-12*dp, right=tabEdges[i+1]+20*dp-width;
+        tabOffset=Math.max(0,Math.min(tabRange(),Math.max(right,Math.min(left,tabOffset))));
     }
 
     void draw(Canvas c, PreludeUi theme, boolean showHide, float scale) {
@@ -86,12 +129,24 @@ final class ExpressionPanel {
         label(c, "符号", 14, pressed==SYMBOL ? ui.accent : ui.dim, true);
         if (canHide) view.drawBrandIcon(c, "collapse", width-24*dp, header/2, 22, pressed==HIDE ? ui.accent : ui.dim);
         String[] tabs = pages.tabs();
-        for (int i=0; i<tabs.length; i++) {
+        if (pages.variantsOpen()) {
+            rect.set(4*dp,header,width-4*dp,gridTop);
+            label(c,"选择肤色  ·  点此返回",14,ui.accent,true);
+        }
+        for (int i=0; !pages.variantsOpen() && i<tabs.length; i++) {
             boolean active = i==pages.category();
-            float l=4*dp + i*tabWidth;
-            rect.set(l+dp, header+3*dp, l+tabWidth-dp, gridTop-4*dp);
-            if (active) fill(c, ui.tonal, 12);
-            label(c, tabs[i], 13, active ? ui.onTonal : ui.dim, active);
+            float l=4*dp+tabEdges[i]-tabOffset, r=4*dp+tabEdges[i+1]-tabOffset;
+            if (r<=0 || l>=width) continue;
+            rect.set(l+2*dp,header+2*dp,r-2*dp,gridTop-5*dp);
+            if (active || pressed==TAB+i) fill(c,ui.tonal,16);
+            label(c,tabs[i],14,active ? ui.onTonal : ui.dim,active);
+        }
+        if (!pages.variantsOpen() && tabRange()>dp) {
+            float track=width-24*dp;
+            float thumb=Math.max(24*dp,track*width/(width+tabRange()));
+            float start=12*dp+(track-thumb)*tabOffset/tabRange();
+            rect.set(start,gridTop-2*dp,start+thumb,gridTop);
+            fill(c,PreludeUi.blend(ui.keyboard,ui.dim,.28f),1);
         }
         c.save();
         c.clipRect(0,gridTop,width,gridBottom);
@@ -142,6 +197,10 @@ final class ExpressionPanel {
             if (face || down) fill(c,down ? ui.keyPressed : ui.key,12);
             if (face) rect.inset(4*dp,0);
             label(c,text,face ? 16 : 25,ui.text,false);
+            if (!face && !pages.variantsOpen() && !Emoji.tones(text).isEmpty()) {
+                brush.setColor(ui.dim);
+                c.drawCircle(rect.right-2*dp,rect.bottom-2*dp,1.6f*dp,brush);
+            }
         }
     }
 
@@ -178,7 +237,12 @@ final class ExpressionPanel {
             if (x>width/2+segment) return canHide && x>=width-48*dp ? HIDE : NONE;
             return x<width/2 ? EMOJI : KAOMOJI;
         }
-        if (y<gridTop) return TAB + Math.max(0,Math.min(pages.tabs().length-1,(int)((x-4*dp)/tabWidth)));
+        if (y<gridTop) {
+            float point=x+tabOffset-4*dp;
+            int tab=0;
+            while (tab+1<tabLabels.length && point>=tabEdges[tab+1]) tab++;
+            return TAB+tab;
+        }
         if (y>=gridBottom) {
             for (int i=0; i<ACTIONS.length;i++) if (x<width*EDGES[i+1]) return ACTIONS[i];
             return NONE;
@@ -197,16 +261,25 @@ final class ExpressionPanel {
     }
 
     private void tap(int key) {
-        if (key>=TAB) pages.category(key-TAB);
+        if (key>=TAB) {
+            if (!pages.leaveVariants()) {
+                pages.category(key-TAB);
+                revealTab();
+                view.announceForAccessibility(pages.tabs()[key-TAB]);
+            }
+        }
         else if (key>=0) {
             String item=pages.item(pages.page(),key);
-            if (item!=null) view.expressionKey((pages.kind()==ExpressionPages.EMOJI ? "EMO:" : "KAO:")+item);
+            if (item!=null) {
+                pages.leaveVariants();
+                view.expressionKey((pages.kind()==ExpressionPages.EMOJI ? "EMO:" : "KAO:")+item);
+            }
         } else switch (key) {
             case SYMBOL: view.showSymbols(); break;
             case HIDE: view.hideKeyboard(); break;
             case EMOJI: pages.select(ExpressionPages.EMOJI); break;
             case KAOMOJI: pages.select(ExpressionPages.KAOMOJI); break;
-            case BACK: view.hidePanel(); break;
+            case BACK: if (!pages.leaveVariants()) view.hidePanel(); break;
             case PREV: case NEXT: turn(key==PREV ? -1 : 1); break;
             case SPACE: view.expressionKey("SPACE"); break;
             case ENTER: view.expressionKey("ENTER"); break;
@@ -229,8 +302,12 @@ final class ExpressionPanel {
             pointer=event.getPointerId(0);
             startX=x; startY=y;
             gridTouch=y>=gridTop && y<gridBottom;
+            tabTouch=y>=header && y<gridTop && !pages.variantsOpen();
+            tabDown=tabOffset;
             pressed=hit(x,y);
             if (gridTouch && before!=0 && pressed!=hit(x-before,y)) pressed=NONE;
+            if (gridTouch && pressed>=0 && pages.kind()==ExpressionPages.EMOJI && !pages.variantsOpen())
+                view.postDelayed(variants,400);
             if (pressed==DELETE) {
                 view.feedback("DEL");
                 view.expressionKey("DEL");
@@ -240,14 +317,17 @@ final class ExpressionPanel {
             float dx=x-startX,dy=y-startY;
             if (Math.max(Math.abs(dx),Math.abs(dy))>8*dp) {
                 moved=true;
+                view.removeCallbacks(variants);
                 pressed=NONE;
                 view.removeCallbacks(repeat);
+                if (tabTouch && Math.abs(dx)>Math.abs(dy)) tabOffset=Math.max(0,Math.min(tabRange(),tabDown-dx));
                 if (gridTouch && Math.abs(dx)>Math.abs(dy)) {
                     boolean edge=dx>0 ? pages.page()==0 : pages.page()+1==pages.count();
                     drag=edge ? dx*.16f : dx;
                 }
             }
             if (action==MotionEvent.ACTION_UP) {
+                view.removeCallbacks(variants);
                 view.removeCallbacks(repeat);
                 if (Math.abs(drag)>Math.min(48*dp,width*.18f)) turn(drag<0 ? 1 : -1);
                 else if (drag!=0) turn(0);

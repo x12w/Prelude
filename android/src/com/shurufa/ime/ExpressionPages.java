@@ -12,6 +12,8 @@ final class ExpressionPages {
     private final String[][] recent = {EMPTY, EMPTY};
     private final int[] category = {1, 1}, page = {0, 0};
     private int kind;
+    private int returnPage=-1;
+    private String[][] catalog;
     private final int[] capacity = {1, 1};
     private String[] items = EMPTY;
 
@@ -29,6 +31,11 @@ final class ExpressionPages {
     }
 
     void open() {
+        returnPage=-1;
+        if (catalog!=Emoji.CATS) {
+            catalog=Emoji.CATS;
+            java.util.Arrays.fill(visible,null);
+        }
         for (int type = 0; type < 2; type++) {
             category[type] = recent[type].length > 0 ? 0 : 1;
             page[type] = 0;
@@ -39,18 +46,44 @@ final class ExpressionPages {
 
     void select(int type) {
         if (type != EMOJI && type != KAOMOJI || type == kind) return;
+        leaveVariants();
         kind = type;
         load();
     }
 
     void category(int tab) {
         if (tab < 0 || tab >= tabs().length) return;
+        returnPage=-1;
         category[kind] = tab;
         page[kind] = 0;
         load();
     }
 
+    boolean variantsOpen() { return returnPage>=0; }
+
+    boolean showVariants(int slot) {
+        if (kind!=EMOJI || variantsOpen()) return false;
+        String base=item(page(),slot);
+        if (base==null) return false;
+        List<String> options=new ArrayList<>();
+        for (String e : Emoji.tones(base)) if (Emoji.canShow(e)) options.add(e);
+        if (options.size()<2) return false;
+        returnPage=page();
+        page[kind]=0;
+        items=options.toArray(new String[0]);
+        return true;
+    }
+
+    boolean leaveVariants() {
+        if (!variantsOpen()) return false;
+        page[kind]=returnPage;
+        returnPage=-1;
+        load();
+        return true;
+    }
+
     private void load() {
+        returnPage=-1;
         int tab = category();
         if (tab == 0) items = recent[kind];
         else if (kind == KAOMOJI) items = Kaomoji.CATS[tab];

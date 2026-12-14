@@ -9,6 +9,7 @@ final class FullHand {
     boolean isFloating(){return false;}
     void applyAlpha(){}
     void refreshSize(){}
+    void clearInline(){InlineAutofill.visible=false;}
     void update(boolean secure){}
     void insets(android.inputmethodservice.InputMethodService.Insets out){}
 }

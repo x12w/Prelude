@@ -80,73 +80,84 @@ public final class Neural {
         }
     }
 
-    private static boolean samePrefix(long[] left, long[] right) {
-        if (left.length != right.length) return false;
-        for (int i=0; i+1<left.length; ++i) if (left[i]!=right[i]) return false;
+    private static boolean samePrefix(long[] rows, int a, int b, int count) {
+        for (int i=0; i<count; i++) if (rows[a+i]!=rows[b+i]) return false;
         return true;
     }
 
     synchronized float[] scoreBatch(String context, String[] cands, BoundaryScores ends) {
-        if (cands.length==0) return new float[0];
-        long[] cx = ids(context);
-        int b = cands.length;
-        long[][] cs = new long[b][];
-        int len = 2;
-        for (int r = 0; r < b; r++) {
-            cs[r] = ids(cands[r]);
-            if (cs[r].length > ctx - 1) cs[r] = java.util.Arrays.copyOf(cs[r], ctx - 1);
-            len = Math.max(len, 1 + Math.min(ctx - 1, cs[r].length + cx.length));
+        int b=cands.length;
+        float[] out=new float[b];
+        if (b==0) return out;
+        long[] cx=ids(context);
+        long[][] cs=new long[b][];
+        int longest=0;
+        for (int r=0; r<b; r++) {
+            cs[r]=ids(cands[r]);
+            longest=Math.max(longest,cs[r].length);
         }
-        // A causal decoder predicts each token from the tokens before it.
-        // 你好吗 / 你好呀 can therefore read two final logits from one row.
-        int[] row = new int[b], start = new int[b];
-        int unique = 0;
-        long[] rows = new long[b * len];
-        for (int r = 0; r < b; r++) {
-            int shared = -1;
-            for (int j=0; j<r; ++j) {
-                if (samePrefix(cs[j],cs[r])) { shared=j; break; }
-            }
-            if (shared >= 0) {
-                row[r] = row[shared];
-                start[r] = start[shared];
-                continue;
-            }
-            row[r] = unique++;
-            int room = len - 1 - cs[r].length;
-            int cxStart = Math.max(0, cx.length - room);
-            int p = row[r] * len;
-            rows[p++] = BOS;
-            for (int i = cxStart; i < cx.length; i++) rows[p++] = cx[i];
-            start[r] = p - row[r] * len;
-            for (long t : cs[r]) rows[p++] = t;
-        }
-        try (OnnxTensor in = OnnxTensor.createTensor(env, LongBuffer.wrap(rows, 0, unique*len), new long[]{unique, len});
-             OrtSession.Result res = session.run(Collections.singletonMap("ids", in))) {
-            OnnxTensor t0 = (OnnxTensor) res.get(0);
-            int v = outputSize(t0, unique, len);
-            java.nio.FloatBuffer lp = t0.getFloatBuffer(); // 直接读缓冲区，避免分配三维数组
-            float[] out = new float[b];
-            for (int r = 0; r < b; r++) {
-                float s = 0;
-                int offset = row[r] * len + start[r] - 1;
-                for (int k=0; k<cs[r].length; ++k) {
-                    int t = (int) cs[r][k];
-                    float value = lp.get((offset + k) * v + t) - (t == UNK ? UNK_PENALTY : 0);
-                    if (ends != null) {
-                        if (k == 0) ends.first[r] = value;
-                        if (k + 1 == cs[r].length) ends.last[r] = value;
+        if (longest==0) return out;
+        int len=Math.max(2,1+Math.min(ctx-1,longest+cx.length));
+        int[] row=new int[b], start=new int[b], end=new int[b];
+        long[] rows=new long[b*len];
+        // The first 31 tokens use the original batch. A longer path advances
+        // 16 tokens per pass, retaining the previous 15–30 as context. Overlap
+        // is never added to the score twice. Short paths leave the batch.
+        for (int from=0; from<longest; ) {
+            int limit=from==0 ? ctx-1 : from+ctx/2;
+            int unique=0;
+            for (int r=0; r<b; r++) {
+                if (cs[r].length<=from) continue;
+                end[r]=Math.min(limit,cs[r].length);
+                int offset=unique*len, p=offset;
+                rows[p++]=BOS;
+                int first=Math.max(0,end[r]-(len-1));
+                int room=len-1-end[r]+first;
+                for (int i=Math.max(0,cx.length-room); i<cx.length; i++) rows[p++]=cx[i];
+                start[r]=p-offset+from-first;
+                for (int i=first; i<end[r]; i++) rows[p++]=cs[r][i];
+                int used=p-offset;
+                // The causal decoder never reads the final input token for
+                // these scores, so variants of just that token share a row.
+                row[r]=unique;
+                for (int j=0; j<r; j++) {
+                    if (cs[j].length>from && start[j]==start[r] && end[j]==end[r]
+                            && samePrefix(rows,row[j]*len,offset,used-1)) {
+                        row[r]=row[j];
+                        break;
                     }
-                    s += value;
                 }
-                if (!Float.isFinite(s)) throw new IllegalStateException("重排分数无效");
-                out[r] = s;
+                if (row[r]==unique) {
+                    java.util.Arrays.fill(rows,p,offset+len,PAD);
+                    unique++;
+                }
             }
-            return out;
-        } catch (Exception e) {
-            lastError = e.toString();   // 推理失败时退回 n-gram 结果，原因留给界面显示
-            return null;
+            try (OnnxTensor in=OnnxTensor.createTensor(env,LongBuffer.wrap(rows,0,unique*len),new long[]{unique,len});
+                 OrtSession.Result res=session.run(Collections.singletonMap("ids",in))) {
+                OnnxTensor t0=(OnnxTensor)res.get(0);
+                int v=outputSize(t0,unique,len);
+                java.nio.FloatBuffer lp=t0.getFloatBuffer();
+                for (int r=0; r<b; r++) {
+                    if (cs[r].length<=from) continue;
+                    int offset=row[r]*len+start[r]-1;
+                    for (int k=from; k<end[r]; k++) {
+                        int t=(int)cs[r][k];
+                        float value=lp.get((offset+k-from)*v+t)-(t==UNK ? UNK_PENALTY : 0);
+                        if (ends!=null) {
+                            if (k==0) ends.first[r]=value;
+                            if (k+1==cs[r].length) ends.last[r]=value;
+                        }
+                        out[r]+=value;
+                    }
+                    if (!Float.isFinite(out[r])) throw new IllegalStateException("重排分数无效");
+                }
+            } catch (Exception e) {
+                lastError=e.toString();
+                return null;
+            }
+            from=limit;
         }
+        return out;
     }
 
     /**

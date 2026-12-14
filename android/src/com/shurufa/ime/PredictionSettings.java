@@ -78,6 +78,10 @@ final class PredictionSettings {
         LinearLayout learning = a.card();
         a.info("保留最近 2 万条中文输入，作为可审阅的训练数据。密码框和隐私模式不记录。关闭后停止新增，已有记录保留。").switchRow(learning, R.drawable.ic_history, "保存中文历史", null, "record_chinese", true);
         a.info("主动改选其他候选时，近期在同类输入中的排序会更快提高。简拼、混拼、全拼、九键和联想分别调整。上屏 5 秒内马上删掉可撤回这次学习。").switchRow(learning, R.drawable.ic_tune, "即时调频", null, "instant_learning", true);
+        a.info("开启保存中文历史和即时调频后，同一输入框内最近选过的词及搭配会优先推荐，越近影响越大。最多保留 48 个词，切换输入框或进入隐私模式即清空，不另存记录。")
+                .valueRow(learning, R.drawable.ic_delay, "近期对话联想", null,
+                        new String[]{"关闭","1 分钟","5 分钟","15 分钟","30 分钟","1 小时"},
+                        new int[]{0,1,5,15,30,60}, ConversationWindow.PREF, 0);
         page.addView(learning);
 
         page.addView(a.header("输入习惯"));

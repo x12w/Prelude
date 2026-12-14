@@ -139,11 +139,54 @@ final class ExpandedCandidateTests {
                 "private field rejects stale rare selection");
     }
 
+    private static void newPhrase() throws Exception {
+        Engine e=ShurufaIME.engine();
+        ime.prefs.putString("mode","qwerty").putBoolean("instant_learning",true)
+                .putBoolean("record_chinese",true);
+        e.user.clear();
+        normal();
+        type("shunen"); settled(); ime.onTool("expand"); settled();
+        check(view.groupLabels.contains("shu") && view.groupLabels.contains("shun"),
+                "both initial readings accessible before learning "+view.groupLabels);
+        int shu=view.groupLabels.indexOf("shu");
+        ime.onTool("moretab:"+shu);
+        ime.onTool("more:"+shu+":"+at(shu,"舒")); settled();
+        check(view.composing.equals("舒nen"),"selecting shu preserves nen: "+view.composing);
+        ime.onTool("more:0:"+at(0,"嫩")); settled();
+        check(ime.editor.fixed.equals("舒嫩") && "shu nen".equals(e.user.phraseSnapshot().get("舒嫩")),
+                "approved segmentation follows selected words");
+        finish();
+        normal(); type("shunen"); settled();
+        check(first().equals("舒嫩") && view.composing.equals("shu'nen"),"learned first + display "+first()+" "+view.composing);
+        ime.onTool("expand"); settled();
+        check(view.groupLabels.indexOf("shu nen")==1 && view.groups.get(1).contains("舒嫩")
+                && view.groupLabels.indexOf("shu")<view.groupLabels.indexOf("shun"),"learned tabs "+view.groupLabels);
+        check(!view.groupLabels.contains("shun en"),"no label from a competing reading");
+        finish();
+        normal(); type("shu"); ime.onKey("SEP"); ime.onKey("SEP"); type("nen"); settled();
+        check(view.composing.equals("shu'nen"),"no double manual separators");
+        ime.onTool("expand"); settled();
+        check(view.groupLabels.contains("shu") && view.groupLabels.contains("shu nen")
+                && !view.groupLabels.contains("shun"),"explicit boundary in expanded view "+view.groupLabels);
+        shu=view.groupLabels.indexOf("shu");
+        ime.onTool("moretab:"+shu); ime.onTool("more:"+shu+":"+at(shu,"舒")); settled();
+        check(view.composing.equals("舒nen"),"separator consumed once");
+        finish();
+        normal(); type("shun"); ime.onKey("SEP"); type("en"); settled();
+        ime.onTool("expand"); settled();
+        check(!view.groupLabels.contains("shu nen") && !view.groups.get(0).contains("舒嫩")
+                && view.composing.equals("shun'en"),"manual split beats learned one");
+        finish();
+        e.user.clear();
+        ime.prefs.putBoolean("instant_learning",false);
+    }
+
     static void run() throws Exception {
         int before = checks;
         repeatedInitials();
         delayedGroups();
         rarePrefixes();
+        newPhrase();
         ShurufaIME.engine().user.clear();
         System.out.println("Expanded candidates " + (checks-before) + " assertions");
     }

@@ -33,6 +33,8 @@ public final class Engine {
     /** false：选词即时适度调频（默认，设置里可关）；true：只用逐条确认过的记录学习 */
     public volatile boolean reviewFirst = false;
     public volatile boolean recordHistory = true;
+    final ConversationWindow conversation=new ConversationWindow();
+    private ConversationWindow.Evidence recent=ConversationWindow.Evidence.EMPTY;
     public volatile boolean offerCompletions = true, offerClassics = true;
     public volatile boolean offerSymbols = true;
     public volatile boolean offerEmpty = true, offerStarters = true;
@@ -103,6 +105,14 @@ public final class Engine {
         dialogue = PredictionModel.readLinks(in, words, baseEntries);
     }
     private WordRepair repairs;
+    private SentencePrior sentence;
+    void loadSentencePrior(InputStream in) throws IOException {
+        sentence = new SentencePrior(in);
+    }
+    private static final double SENTENCE = .63;
+    // A mixed spelling can be much shorter than its reading. Avoid biasing
+    // towards deleting a syllable just because every log probability is negative.
+    private static final double MIXED_CHAR = 1.65, FULL_CHAR = .18;
 
     void loadChat(InputStream in) throws IOException {
         chat = ChatPrior.EMPTY;
@@ -154,15 +164,19 @@ public final class Engine {
         queryPack = privacy ? WordPack.EMPTY : installed;
         queryPrevious = prevWord();
         hasLiveCounts = !privacy && !reviewFirst && user.wordCount() > 0;
+        recent=ConversationWindow.Evidence.EMPTY;
         if (privacy) return;
         syncReviewed();
         String text = fullContext();
         boolean initial = PredictionModel.atStart(text);
+        if (hasLiveCounts && recordHistory)
+            recent=conversation.read(queryPrevious,initial,System.nanoTime());
         if (initial && !next) return;
         general.hints(text, hints, false, next);
         if (next && preferChat && smartInput()) dialogue.dialogue(text, hints);
         if (next && offerClassics && offerNext && classics != null) classics.predict(text,hints);
         personal.hints(text, hints, true, next);
+        if (next) recent.suggest(hints);
         if (next && !initial) {
             PredictionModel.addEndings(general.terms, text, hints, false);
             PredictionModel.addEndings(queryPack, text, hints, true);
@@ -273,7 +287,9 @@ public final class Engine {
     private final ArrayList<short[]> syls = new ArrayList<>();
     private long[] freq = new long[1 << 18];
     private final HashMap<String, int[]> byInit = new HashMap<>();
-    private final HashMap<String, Integer> byInitCount = new HashMap<>();
+    // A negative test is exact. Hash collisions only cost an extra dictionary lookup.
+    private final java.util.BitSet longerPrefix = new java.util.BitSet(1<<20);
+    private static int prefixBit(int h) { return (h * 0x9e3779b9) >>> 12; }
     private final HashMap<String, Long> wordFreq = new HashMap<>();
     private final HashMap<String, Integer> entryIndex = new HashMap<>();
     private long totalFreq = 0;
@@ -463,6 +479,7 @@ public final class Engine {
     public void clearUserEntries() { ops.add(new Runnable() { public void run() { clearUserEntriesNow(); } }); }
 
     private void forgetUserEntryNow(String word) {
+        conversation.forget(word);
         boolean any = false;
         for (int id = userOnly.nextSetBit(0); id >= 0; id = userOnly.nextSetBit(id + 1)) {
             if (words.get(id).equals(word) && !dead.get(id)) { dead.set(id); any = true; }
@@ -472,6 +489,7 @@ public final class Engine {
     }
 
     private void clearUserEntriesNow() {
+        conversation.clear();
         if (userOnly.isEmpty() && userWords.isEmpty()) return;
         for (int id = userOnly.nextSetBit(0); id >= 0; id = userOnly.nextSetBit(id + 1)) dead.set(id);
         for (String w : userWords) wordFreq.remove(w);
@@ -496,6 +514,13 @@ public final class Engine {
             short[] s = new short[py.length];
             StringBuilder ik = new StringBuilder();
             for (int i = 0; i < py.length; i++) { s[i] = syl(py[i]); ik.append(py[i].charAt(0)); }
+            int fullHash=1, initialsHash=7;
+            for (int j=0; j+1<s.length; j++) {
+                fullHash=fullHash*521+s[j];
+                initialsHash=initialsHash*31+ik.charAt(j);
+                longerPrefix.set(prefixBit(fullHash));
+                longerPrefix.set(prefixBit(initialsHash));
+            }
             words.add(word);
             syls.add(s);
             if (id >= freq.length) freq = java.util.Arrays.copyOf(freq, freq.length * 2);
@@ -596,7 +621,7 @@ public final class Engine {
         // final syllable of a phrase. Preserve confirmed transitions and the
         // separate, whole-candidate boost from an explicit user choice.
         if (unresolvedTail && gain > 0 && p[1][0] == 0) gain = Math.min(.32, .12 * gain);
-        return gain;
+        return gain + recent.gain(w,unresolvedTail);
     }
 
     // ================= 切分与词边 =================
@@ -756,9 +781,21 @@ public final class Engine {
                     if (ok && !hidden(id)) out.add(new Edge(seg.end, id, nAbbrev, tail, cost));
                 }
             }
-            if (seg.end < n) dfs(lat, seg.end, n, segs, out);
+            if (seg.end < n && (t9 || canExtend(segs))) dfs(lat, seg.end, n, segs, out);
             segs.remove(segs.size() - 1);
         }
+    }
+
+    private boolean canExtend(ArrayList<Seg> segs) {
+        boolean full=true;
+        int fullHash=1, initialsHash=7;
+        for (int i=0; i<segs.size(); i++) {
+            Seg s=segs.get(i);
+            full &= s.full && s.sid>=0 && s.legacyU<0;
+            fullHash=fullHash*521+s.sid;
+            initialsHash=initialsHash*31+s.text.charAt(0);
+        }
+        return longerPrefix.get(prefixBit(full ? fullHash : initialsHash));
     }
 
     // —— 词边缓存：从位置 s 出发的词只取决于 in[s, s+窗口)，以及窗口是否到达串尾。
@@ -1003,6 +1040,7 @@ public final class Engine {
 
     private static final class St {
         final double score, lm; final int bi, bk; final Edge via;
+        int history;
         St(double s, double l, int bi, int bk, Edge e) { score = s; lm = l; this.bi = bi; this.bk = bk; via = e; }
     }
 
@@ -1015,6 +1053,18 @@ public final class Engine {
             return score != 0 ? score : a.text.compareTo(b.text);
         }
     };
+
+    // Intermediate states are only consumed after all earlier positions were visited.
+    // Keep the same stable top-k while inserting, instead of sorting thousands of losers.
+    private void push(ArrayList<St> row, boolean end, double score, double lm, int bi, int bk, Edge via) {
+        if (end) { row.add(new St(score,lm,bi,bk,via)); return; }
+        int n=row.size();
+        if (n>=beam && score<=row.get(n-1).score) return;
+        int at=n;
+        while (at>0 && row.get(at-1).score<score) at--;
+        row.add(at,new St(score,lm,bi,bk,via));
+        if (n>=beam) row.remove(n);
+    }
 
     // ================= 主查询 =================
 
@@ -1215,11 +1265,45 @@ public final class Engine {
         return true;
     }
 
-    /** 从开头起连续的完整音节（按 segmentRaw 切分）；遇到不完整的或带分隔符的就停 */
-    private List<String> leadingSyllables(String in) {
+    /** Use the exact same spelling for the composing line and the expanded tabs.
+     * The user's apostrophes are hard boundaries. A correction can change the
+     * selected text but never the letters used to derive the displayed split.
+     */
+    String segmentation(String in, List<Candidate> ranked) {
+        String prefix=null;
+        for (int i=0; i<Math.min(12,ranked.size()); i++) {
+            Candidate c=ranked.get(i);
+            if (c.isSymbol() || c.completion || c.prediction || c.consumed<=0 || c.consumed>in.length()) continue;
+            String reading=c.entered!=null ? c.entered : pinyinOf(c);
+            if (reading.isEmpty()) continue;
+            int p=0;
+            boolean aligned=true;
+            for (int j=0; j<reading.length(); j++) {
+                char ch=reading.charAt(j);
+                if (ch=='\'') {
+                    if (p<c.consumed && in.charAt(p)=='\'') p++;
+                } else if (p>=c.consumed || in.charAt(p++)!=ch) {
+                    aligned=false;
+                    break;
+                }
+            }
+            if (!aligned) continue;
+            if (p<c.consumed && in.charAt(p)=='\'') p++;
+            if (p!=c.consumed) continue;
+            if (p==in.length()) return reading+(in.endsWith("'") ? "'" : "");
+            if (prefix==null) {
+                String tail=in.substring(p);
+                prefix=reading+(tail.startsWith("'") ? "" : "'")+segmentRaw(tail);
+                if (i==0) return prefix;
+            }
+        }
+        return prefix==null ? segmentRaw(in) : prefix;
+    }
+
+    private List<String> leadingSyllables(String in, List<Candidate> ranked) {
         ArrayList<String> out = new ArrayList<>();
-        if (t9 || in.isEmpty() || in.indexOf('\'') >= 0) return out;
-        for (String p : segmentRaw(in).split("'")) {
+        if (t9 || in.isEmpty()) return out;
+        for (String p : segmentation(in,ranked).split("'")) {
             if (!sylId.containsKey(p)) break;
             out.add(p);
         }
@@ -1280,7 +1364,8 @@ public final class Engine {
 
     /** 完整拼音：把所有精确匹配、还没出现的词接在最后（生僻词也能找到） */
     private void appendExact(List<Candidate> result, String in) {
-        List<String> syl = leadingSyllables(in);
+        if (in.indexOf('\'')>=0) return;
+        List<String> syl = leadingSyllables(in,result);
         int len = 0;
         for (String p : syl) len += p.length();
         if (syl.isEmpty() || len != in.length()) return;
@@ -1306,38 +1391,75 @@ public final class Engine {
     /** 展开选词表：第一组"全部"同候选栏；之后按开头的音节数从多到少分组，每组只放恰好覆盖这几个音节的词 */
     public List<Group> expand(String raw) {
         ArrayList<Group> out = new ArrayList<>();
-        out.add(new Group("全部", query(raw)));
-        out.addAll(expandPrefixes(raw));
+        List<Candidate> ranked = query(raw);
+        out.add(new Group("全部", ranked));
+        out.addAll(expandPrefixes(raw,ranked));
         return out;
     }
 
     /** 界面已拿到“全部”，这里只补分组，不再做一遍整句解码或神经重排。 */
-    List<Group> expandPrefixes(String raw) {
+    List<Group> expandPrefixes(String raw, List<Candidate> ranked) {
         drainOps();
         List<Group> out = new ArrayList<>();
         String in = norm(raw);
-        List<String> syl = leadingSyllables(in);
+        List<String> syl = leadingSyllables(in,ranked);
         if (syl.isEmpty()) return out;
         prepareHints(false);
         List<Edge> edges = edgesFrom(in, 0, lattice(in), new ArrayList<Seg>());
-        // 按音节浏览也须包含整条匹配的适配读音，不能只在“全部”里找得到。
         if (correction && in.length() >= 2) addSpellingEdges(in, 0, in.substring(0, 2), edges);
         int end = 0;
         StringBuilder label = new StringBuilder();
-        for (int i = 0; i < Math.min(syl.size(), 8); i++) {
-            if (i > 0) label.append(' ');
+        for (int i=0; i<Math.min(syl.size(),8); i++) {
+            if (i>0) {
+                label.append(' ');
+                if (end<in.length() && in.charAt(end)=='\'') end++;
+            }
+            if (!in.startsWith(syl.get(i),end)) break;
             label.append(syl.get(i));
             end += syl.get(i).length();
-            List<Candidate> items = exactCandidates(edges, end);
-            HashSet<String> seen = new HashSet<>();
-            for (Candidate c : items) seen.add(c.text);
-            String reading = label.toString();
-            appendRare(items, reading, i+1, end, seen, Integer.MAX_VALUE, true);
-            demoteSuppressed(items);
-            if (!items.isEmpty()) out.add(new Group(reading, stamp(items)));
+            addGroup(out,edges,ranked,label.toString(),i+1,end);
         }
         Collections.reverse(out);
+        // A new term need not exist yet. Keep other *complete* first readings
+        // reachable (shu + nen / shun + en), without crossing a manual break.
+        int first=in.indexOf('\'');
+        int limit=first<0 ? in.length() : first;
+        for (int i=Math.min(limit-1,maxSylLen); i>=1; i--) {
+            String other=in.substring(0,i);
+            if (other.equals(syl.get(0)) || !sylId.containsKey(other) || isVowelless(other)
+                    || !fullParse(in.substring(i,limit),false,false)) continue;
+            addGroup(out,edges,ranked,other,1,i);
+        }
         return out;
+    }
+
+    private void addGroup(List<Group> groups, List<Edge> edges, List<Candidate> ranked,
+                          String reading, int syllables, int end) {
+        List<Candidate> items = new ArrayList<>();
+        HashSet<String> seen = new HashSet<>();
+        String spelling=reading.replace(' ','\'');
+        // Keep the actual ranking of exact words, including installed and reviewed
+        // terms. Equal key lengths alone cannot distinguish xi'an from xian.
+        for (Candidate c : ranked) {
+            if (c.consumed!=end || c.isSymbol() || c.prediction || c.completion
+                    || c.entries.length!=1 && (c.extra==null || c.extra.contains("/"))) continue;
+            if (spelling.equals(c.entered!=null ? c.entered : pinyinOf(c)) && seen.add(c.text)) items.add(c);
+        }
+        for (Candidate c : exactCandidates(edges,end)) {
+            if (spelling.equals(c.entered!=null ? c.entered : pinyinOf(c)) && seen.add(c.text)) items.add(c);
+        }
+        appendRare(items,reading,syllables,end,seen,Integer.MAX_VALUE,true);
+        demoteSuppressed(items);
+        if (!items.isEmpty()) {
+            // Some cells already belong to the live, possibly deferred query.
+            // Do not mutate its selection metadata when opening a group.
+            Origin origin = new Origin(this,null,null,null);
+            for (Candidate c : items) if (c.origin==null) {
+                c.origin=origin;
+                c.alternative=c!=items.get(0);
+            }
+            groups.add(new Group(reading,items));
+        }
     }
 
     // 先解析左侧完整音节或声母，最后一个音节允许本身也是合法拼音的前缀，如 ni ha(o)。
@@ -1994,6 +2116,101 @@ public final class Engine {
         return word.length()==1 && dialogue.transition(last.text,word,unigram(word))>0;
     }
 
+    /** A four-syllable idiom may have 12 or more keystrokes. Decide by
+     * the shortest uncorrected alignment before using sentence-length bonuses. */
+    private boolean shortAlignment(ArrayList<Seg>[] lat) {
+        int n=lat.length-1;
+        if (n>maxSylLen*4+3) return false;
+        int[] steps=new int[n+1];
+        java.util.Arrays.fill(steps,5);
+        steps[0]=0;
+        for (int i=0; i<n; i++) if (steps[i]<=4)
+            for (Seg part : lat[i]) if (part.cost==0)
+                steps[part.end]=Math.min(steps[part.end],steps[i]+(part.text.isEmpty() ? 0 : 1));
+        return steps[n]<=4;
+    }
+
+    // A single omitted final inside a two-syllable word often cannot
+    // be recovered by guessing one isolated character (y + zhi, mei + n).
+    // Match one complete reading on either side of that initial and bound
+    // the fan-out for each endpoint. This path is never used by full inputs.
+    private void mixedPairs(String in, int i, ArrayList<Edge> out, double[] suffix) {
+        int n=in.length();
+        if (i+2>=n || !isDigit(in.charAt(i))) return;
+        int before=out.size();
+        for (int cut=i+1; cut<=i+maxSylLen && cut<n && isDigit(in.charAt(cut)); cut++) {
+            if (cut>i+1 && (!t9Codes.contains(in.substring(i,cut)) || !Double.isFinite(suffix[cut+1]))) continue;
+            int[] bucket=byInitT9.get(in.substring(i,i+1)+in.charAt(cut));
+            if (bucket==null) continue;
+            for (int id : bucket) {
+                short[] pair=syls.get(id);
+                if (pair.length!=2) continue;
+                String left=sylDigits.get(pair[0]), right=sylDigits.get(pair[1]);
+                int end=cut+1;
+                if (cut==i+1) {
+                    end=cut+right.length();
+                    if (left.length()<2 || right.length()<2 || end>n || !Double.isFinite(suffix[end])
+                            || !in.startsWith(right,cut)) continue;
+                } else if (right.length()<2 || left.length()!=cut-i || !in.startsWith(left,i)) continue;
+                if (hidden(id) || rareHidden(id)) continue;
+                out.add(new Edge(end,id,1,false,0));
+            }
+        }
+        if (out.size()-before>36) {
+            List<Edge> extra=out.subList(before,out.size());
+            Collections.sort(extra,new Comparator<Edge>() {
+                public int compare(Edge a, Edge b) { return Double.compare(prior(b),prior(a)); }
+            });
+            int[] counts=new int[maxSylLen+2];
+            int keep=before;
+            for (int k=before;k<out.size();k++) {
+                Edge e=out.get(k);
+                if (counts[e.end-i]++<16) out.set(keep++,e);
+            }
+            out.subList(keep,out.size()).clear();
+        }
+    }
+
+    /** A long nine-key sequence with an abbreviated word in the middle
+     * can have no path through the complete syllables. Only in that case
+     * bridge the gap from the word-initial index. No recursive expansion. */
+    private void bridgeNine(String input, ArrayList<Edge>[] edges, double[] suffix, long now) {
+        int n=input.length();
+        ensureCaches();
+        int[] best=new int[24];
+        double[] weight=new double[best.length];
+        for (int i=n-1; i>=0; i--) {
+            if (input.charAt(i)=='\'') { suffix[i]=suffix[i+1]; continue; }
+            if (Double.isFinite(suffix[i])) {
+                mixedPairs(input,i,edges[i],suffix);
+                continue;
+            }
+            for (int j=i+1; j<=n && j<=i+4 && isDigit(input.charAt(j-1)); j++) {
+                if (!Double.isFinite(suffix[j])) continue;
+                int[] ids=byInitT9.get(input.substring(i,j));
+                if (ids==null) continue;
+                int size=0;
+                for (int id : ids) {
+                    if (hidden(id) || rareHidden(id) || syls.get(id).length!=j-i) continue;
+                    double score=uniCache[id]+readCache[id]+(preferChat ? chat.bonus(words.get(id),uniCache[id],i==0) : 0);
+                    if (size==best.length && score<=weight[size-1]) continue;
+                    int p=Math.min(best.length-1,size);
+                    while (p>0 && weight[p-1]<score) {
+                        weight[p]=weight[p-1]; best[p]=best[p-1]; p--;
+                    }
+                    weight[p]=score;
+                    best[p]=id;
+                    size=Math.min(size+1,best.length);
+                }
+                for (int k=0; k<size; k++)
+                    edges[i].add(new Edge(j,best[k],j-i,false,0));
+            }
+            mixedPairs(input,i,edges[i],suffix);
+            for (Edge edge : edges[i]) if (Double.isFinite(suffix[edge.end]))
+                suffix[i]=Math.max(suffix[i],wordScore(null,edge,now)[0]+suffix[edge.end]);
+        }
+    }
+
     private ArrayList<Candidate> queryCore(String in, LastInitial last) {
         int n = in.length();
         boolean parsable = fullParse(in, true);
@@ -2032,35 +2249,71 @@ public final class Engine {
             }
         }
 
+        boolean mixedNine=t9 && n>maxWordSyl && n<=160 && !Double.isFinite(suf[0]) && smartInput();
+        if (mixedNine) {
+            curAbbrevPenalty=1.5-.5*ninePreference;
+            bridgeNine(in,edges,suf,now);
+        }
         String prev0 = prevWord();
+        double blend = (n>=12 || mixedNine) && !curPure && preferChat && !privacy && sentence!=null
+                && (t9 || parsable || !shortAlignment(lat)) ? (mixedNine ? .67 : SENTENCE) : 0;
+        double lengthBonus=mixedNine ? .90 : !parsable && !t9 ? MIXED_CHAR : FULL_CHAR;
         @SuppressWarnings("unchecked") ArrayList<St>[] dp = new ArrayList[n + 1];
         for (int i = 0; i <= n; i++) dp[i] = new ArrayList<>();
         dp[0].add(new St(0, 0, -1, -1, null));
+        String[] previous = new String[beam];
+        int[] same = new int[beam];
+        double[][] step = new double[beam][];
         for (int i = 0; i < n; i++) {
             if (dp[i].isEmpty()) continue;
-            Collections.sort(dp[i], BY_ST);
-            while (dp[i].size() > beam) dp[i].remove(dp[i].size() - 1);
+            if (blend>0) for (St st : dp[i]) {
+                if (st.bi<0) st.history=sentence.advance(0,fullContext());
+                else {
+                    int prev=dp[st.bi].get(st.bk).history;
+                    st.history=st.via==null ? prev : sentence.advance(prev,word(st.via));
+                }
+            }
             if (in.charAt(i) == '\'') {
                 for (int k = 0; k < dp[i].size(); k++) {
                     St st = dp[i].get(k);
-                    dp[i + 1].add(new St(st.score, st.lm, i, k, null));
+                    push(dp[i+1],i+1==n,st.score,st.lm,i,k,null);
                 }
                 continue;
             }
+            // Many paths differ earlier in the sentence but share both the preceding
+            // word and the last two characters. Score each distinct context just once.
+            for (int k=0; k<dp[i].size(); k++) {
+                St st=dp[i].get(k), at=st;
+                while (at.via==null && at.bi>=0) at=dp[at.bi].get(at.bk);
+                previous[k]=at.via==null ? prev0 : word(at.via);
+                same[k]=k;
+                for (int j=0; j<k; j++) if (previous[k]==previous[j] && st.history==dp[i].get(j).history) {
+                    same[k]=j;
+                    break;
+                }
+            }
             for (Edge e : edges[i]) {
                 if (Double.isInfinite(suf[e.end])) continue;
-                for (int k = 0; k < dp[i].size(); k++) {
-                    St st = dp[i].get(k);
-                    int pi = i, pk = k;
-                    String prev = prev0;
-                    while (true) {
-                        St s = dp[pi].get(pk);
-                        if (s.via != null) { prev = word(s.via); break; }
-                        if (s.bi < 0) break;
-                        int a = s.bi, b = s.bk; pi = a; pk = b;
+                for (int k=0; k<dp[i].size(); k++) {
+                    St st=dp[i].get(k);
+                    if (same[k]==k) {
+                        double[] ws=step[k]=wordScore(previous[k], e, now);
+                        if (blend>0 && e.overlay==null) {
+                            String term=words.get(e.entry);
+                            // Compare an aligned whole word with a competing
+                            // full syllable. Charging every omitted ending
+                            // separately systematically favors the shorter cut.
+                            if (mixedNine && i==0 && queryPrevious==null && offerStarters && e.nAbbrev>=2) {
+                                ws[0]+=Math.min(2.0,.85*e.nAbbrev)
+                                        +.50*chat.bonus(term,uniCache[e.entry],true);
+                            }
+                            double change=blend*(sentence.score(st.history,term)-ws[1]);
+                            ws[0]+=change+lengthBonus*term.length();
+                            ws[1]+=change;
+                        }
                     }
-                    double[] ws = wordScore(prev, e, now);
-                    dp[e.end].add(new St(st.score + ws[0], st.lm + ws[1], i, k, e));
+                    double[] ws=step[same[k]];
+                    push(dp[e.end], e.end==n, st.score+ws[0], st.lm+ws[1], i,k,e);
                 }
             }
         }
@@ -2713,7 +2966,9 @@ public final class Engine {
         final List<String> selected;
         final boolean makePhrase, opening;
         int choiceKind;
-        Receipt(String context, String previous, String scene, String text, String reading, List<String> selected, boolean makePhrase) {
+        final int window;
+        Receipt(int window, String context, String previous, String scene, String text, String reading, List<String> selected, boolean makePhrase) {
+            this.window=window;
             left = context.substring(Math.max(0, context.length()-16));
             opening = PredictionModel.atStart(context);
             this.previous = previous; this.scene = scene; this.text = text; this.reading = reading;
@@ -2754,7 +3009,7 @@ public final class Engine {
                 return new SelectResult(null, in);
             SelectResult result = new SelectResult(c.text, "");
             if (learn && !privacy)
-                result.receipt = new Receipt(context, learnPrev(), scene, c.text, inferReading(c.text),
+                result.receipt = new Receipt(conversation.generation(),context, learnPrev(), scene, c.text, inferReading(c.text),
                         Collections.singletonList(c.text), false);
             sessionWord = c.text;
             setContext(context + c.text);
@@ -2762,7 +3017,8 @@ public final class Engine {
         }
         if (in.isEmpty()) return new SelectResult(null, in);
         if (c.rare) {
-            if (!current(c) || !in.startsWith(c.extra.replace(" ", ""))) return new SelectResult(null, in);
+            if (!current(c) || new WordPack.Term(c.text,c.extra,1).matchFull(in,0,t9)<0)
+                return new SelectResult(null, in);
             pending.add(selectedRare(c));
         } else {
             if ((c.extra != null || c.completion) && c.consumed != in.length()) return new SelectResult(null, in);
@@ -2790,7 +3046,7 @@ public final class Engine {
         cancelPending();
         SelectResult result = new SelectResult(text.toString(), "");
         if (learn && !privacy && !selected.isEmpty())
-            result.receipt = new Receipt(context, learnPrev(), scene, result.commit, reading.toString(), selected, phrase);
+            result.receipt = new Receipt(conversation.generation(),context, learnPrev(), scene, result.commit, reading.toString(), selected, phrase);
         pushContext(result.commit, selected.isEmpty() ? null : selected.get(selected.size()-1));
         return result;
     }
@@ -2826,6 +3082,8 @@ public final class Engine {
             if (r.choiceKind > 0 && learnable(r.text) && (r.makePhrase || r.selected.size() == 1))
                 rec.choice = user.chose(r.text, r.choiceKind, now);
         }
+        if (!reviewFirst && recordHistory && !privacy && r.scene.equals(scene))
+            rec.conversation=conversation.record(r.window,r.text,r.selected,r.previous,r.opening,System.nanoTime());
         rec.sentence = recordHistory && r.text.length() >= 2 && learnable(r.text);
         if (rec.sentence) {
             rec.at = System.nanoTime();
@@ -2839,6 +3097,8 @@ public final class Engine {
 
     /** A field or privacy boundary invalidates all pending choices and undo context. */
     public void resetSession(String packageName) {
+        conversation.clear();
+        recent=ConversationWindow.Evidence.EMPTY;
         sessionWord = null;
         setContext("");
         setScene(packageName);
@@ -2852,6 +3112,7 @@ public final class Engine {
         String text, scene, phrase; final ArrayList<String[]> pairs = new ArrayList<>(); boolean sentence;
         ReviewHistory.Row row; long at;
         UserModel.Choice choice;
+        Object conversation;
     }
     private Learned lastLearn;
 
@@ -2862,6 +3123,7 @@ public final class Engine {
         if (l == null || text == null || !text.equals(l.text)) return false;
         lastLearn = null;
         long now = System.currentTimeMillis() / 1000;
+        conversation.undo(l.conversation);
         user.undoChoice(l.choice);
         for (String[] pw : l.pairs) user.unlearnWord(pw[0], pw[1], l.scene, now);
         if (l.phrase != null) user.removePhrase(l.phrase);   // 只删这次新造的词条（经回调删用户层），不清旧词频和授权
@@ -2898,7 +3160,11 @@ public final class Engine {
         prevLearnable = last != null;
     }
 
-    public void setScene(String s) { scene = s == null ? "" : s; }
+    public void setScene(String s) {
+        String value=s==null ? "" : s;
+        if (!value.equals(scene)) conversation.clear();
+        scene=value;
+    }
 
     /** 光标前文本（前缀文本），最长词典词匹配末尾作为 bigram 前词 */
     public void setContext(String text) {

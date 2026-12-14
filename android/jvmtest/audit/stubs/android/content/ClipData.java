@@ -7,6 +7,8 @@ public class ClipData {
     public int getItemCount(){return 1;}
     public ClipData getItemAt(int i){return this;}
     public CharSequence getText(){return text;}
+    public Object getUri(){return null;}
+    public Object getIntent(){return null;}
     public CharSequence coerceToText(Context c){return text;}
     public Desc getDescription(){return new Desc();}
     public class Desc { public long getTimestamp(){return copied;} public Extras getExtras(){return new Extras();} }

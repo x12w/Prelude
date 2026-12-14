@@ -12,6 +12,8 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InlineSuggestionsRequest;
+import android.view.inputmethod.InlineSuggestionsResponse;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -41,6 +43,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private List<Engine.Candidate> cands = new ArrayList<>();
     private boolean chinese = true;
     private boolean fieldPrivacy = false;
+    private EditorInfo assistEditor;
+    private InputConnection assistConnection;
+    private boolean verificationHint, assistBlocked, assistAtStart;
+    private int verificationSession;
     private boolean secureField = false;   // 密码框：原样输入，不出候选、不纠错、不读上文、不学习
     private volatile boolean learnOk = true;        // 当前输入框是否允许学习（切换输入框时在主线程立即确定）
     // Learning is permitted only if it was enabled throughout the queued edit.
@@ -328,6 +334,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             catch (java.io.IOException ignored) { } // 词表不匹配时使用普通词频。
             try (InputStream pairs = getAssets().open("chat-links.tsv")) { e.loadLinks(pairs); }
             catch (java.io.IOException ignored) { } // 缺失时仍有通用联想。
+            try (InputStream prior = getAssets().open("sentence.bin")) { e.loadSentencePrior(prior); }
+            catch (java.io.IOException ignored) { } // 缺少统计表时沿用原词频和整句重排。
             try (InputStream classics = getAssets().open("classics.bin")) { e.loadClassics(classics); }
             catch (java.io.IOException ignored) { } // 成语诗词属于独立补充资源。
             try (InputStream rare = getAssets().open("rare.tsv")) { e.loadRare(rare); }
@@ -364,7 +372,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 applyPrefs(e);
             } catch (Throwable enErr) { loadError = "英文词库未加载：" + enErr.getMessage(); }
             try { Emoji.loadCldr(getAssets().open("emoji.tsv")); } catch (java.io.IOException ignored) { }
-            Emoji.indexReadings(e);
+            try { Emoji.loadCatalog(getAssets().open("emoji-catalog.tsv")); } catch (java.io.IOException ignored) { }
+            InputStream aliases=null;
+            try { aliases=getAssets().open("emoji-readings.tsv"); } catch (java.io.IOException ignored) { }
+            Emoji.indexReadings(e,aliases);
             final long ms = System.currentTimeMillis() - t0;
             loaded(loadError != null ? loadError : "词库已加载（" + ms + "ms）");
         } catch (Throwable err) {
@@ -405,6 +416,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         e.privacy = !learnOk;
         e.reviewFirst = !p.getBoolean("instant_learning", true);
         e.recordHistory = p.getBoolean("record_chinese", true);
+        e.conversation.configure(e.privacy || e.reviewFirst || !e.recordHistory ? 0
+                : p.getInt(ConversationWindow.PREF,0));
         e.offerStarters = p.getBoolean("predict_start", true);
         e.offerEmpty = p.getBoolean("predict_empty", e.offerStarters);
         e.offerNext = p.getBoolean("predict_next", true);
@@ -428,6 +441,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public View onCreateInputView() {
+        clearInline();
         view = new KeyboardView(this, this);
         view.setPaste(freshPaste);
         view.setChinese(chinese);
@@ -485,9 +499,94 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         updateOverlay();
     }
 
+    // Android can call for a spec before onStartInputView. Keep only the editor
+    // identity, never the suggestion contents. The provider owns the actual fill.
+    private EditorInfo inlineEditor;
+    private InputConnection inlineConnection;
+    private int inlineGeneration;
+    private boolean inlineOffered;
+
+    private void clearInline() {
+        ++inlineGeneration;
+        if (fullHand!=null) fullHand.clearInline();
+    }
+
+    private void stopInline() {
+        inlineEditor=null;
+        inlineConnection=null;
+        inlineOffered=false;
+        clearInline();
+    }
+
+    private static boolean password(EditorInfo info) {
+        int cls=info.inputType & InputType.TYPE_MASK_CLASS;
+        int var=info.inputType & InputType.TYPE_MASK_VARIATION;
+        return cls==InputType.TYPE_CLASS_TEXT && (var==InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || var==InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || var==InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
+                || cls==InputType.TYPE_CLASS_NUMBER && var==InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+    }
+
+    private boolean inlineAllowed(EditorInfo editor) {
+        if (editor==null || password(editor) || (editor.imeOptions & 0x1000000)!=0) return false;
+        String hint=editor.hintText==null ? "" : editor.hintText.toString();
+        if (VerificationCode.protectedHint(hint) || FreshPaste.secret(hint) && !VerificationCode.marked(hint))
+            return false;
+        SharedPreferences p=getSharedPreferences("settings",MODE_PRIVATE);
+        return p.getBoolean("inline_autofill",true) && !p.getBoolean("privacy",false);
+    }
+
+    @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        super.onStartInput(info,restarting);
+        if (inlineEditor!=info) stopInline();
+        else clearInline();
+    }
+
+    @Override public void onFinishInputView(boolean finishingInput) {
+        stopInline();
+        pasteWindow=false;
+        hidePaste(false);
+        super.onFinishInputView(finishingInput);
+    }
+
+    @Override public InlineSuggestionsRequest onCreateInlineSuggestionsRequest(android.os.Bundle extras) {
+        stopInline();
+        EditorInfo field=getCurrentInputEditorInfo();
+        if (android.os.Build.VERSION.SDK_INT<30 || !inlineAllowed(field)) return null;
+        try {
+            InlineSuggestionsRequest spec=InlineAutofill.request(this);
+            inlineEditor=field;
+            inlineConnection=getCurrentInputConnection();
+            return spec;
+        } catch (RuntimeException unavailable) { return null; }
+    }
+
+    private boolean currentInline(int generation, int epoch) {
+        return generation==inlineGeneration && session==epoch && inlineEditor!=null && inlineEditor==assistEditor
+                && inlineEditor==getCurrentInputEditorInfo() && inlineConnection!=null
+                && inlineConnection==getCurrentInputConnection() && !assistBlocked && !hasSelection
+                && fullHand!=null && pasteIdle() && inlineAllowed(inlineEditor);
+    }
+
+    @Override public boolean onInlineSuggestionsResponse(InlineSuggestionsResponse response) {
+        clearInline();
+        if (android.os.Build.VERSION.SDK_INT<30) return false;
+        if (InlineAutofill.empty(response)) return true;
+        final int generation=inlineGeneration, epoch=session;
+        if (!currentInline(generation,epoch)) return false;
+        try {
+            inlineOffered=InlineAutofill.show(fullHand,view,response,
+                    new java.util.function.BooleanSupplier() {
+                        public boolean getAsBoolean() { return currentInline(generation,epoch); }
+                    },new Runnable() { public void run() { stopInline(); } });
+            return inlineOffered;
+        } catch (RuntimeException unavailable) { clearInline(); return false; }
+    }
+
     @Override
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        if (inlineEditor!=info) stopInline();
+        else clearInline();
         clearTool();
         resetKeys();
         hidePaste(false);
@@ -501,9 +600,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         privateComposition = false;
         int cls = info.inputType & InputType.TYPE_MASK_CLASS;
         int var = info.inputType & InputType.TYPE_MASK_VARIATION;
-        boolean password = (cls == InputType.TYPE_CLASS_TEXT && (var == InputType.TYPE_TEXT_VARIATION_PASSWORD
-                || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
-                || (cls == InputType.TYPE_CLASS_NUMBER && var == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        boolean password = password(info);
         // 有些应用的密码框没有声明密码类型：提示文字像密码/验证码时也按隐私处理（不学习、不记录），但仍显示候选
         CharSequence hint = info.hintText;
         String hs = hint == null ? "" : hint.toString().toLowerCase();
@@ -512,6 +609,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         // 隐私：密码框、应用要求不学习（如无痕模式）时自动开启
         fieldPrivacy = password || hintSecret || (info.imeOptions & 0x1000000 /* IME_FLAG_NO_PERSONALIZED_LEARNING (API 26) */) != 0;
         secureField = password;
+        verificationHint = VerificationCode.marked(hs);
+        assistBlocked = password || (info.imeOptions & 0x1000000)!=0
+                || hintSecret && !verificationHint || VerificationCode.protectedHint(hs);
+        assistEditor = info;
+        assistConnection=getCurrentInputConnection();
+        assistAtStart=info.initialSelStart<=0 && info.initialSelEnd<=0;
+        if (assistBlocked) verificationBoundary();
         textKeys = cls == InputType.TYPE_CLASS_TEXT && var != InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 && var != InputType.TYPE_TEXT_VARIATION_URI;
         if (clipEnabled()) {
@@ -570,7 +674,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onFinishInput() {
+        stopInline();
         super.onFinishInput();
+        assistEditor = null;
+        assistConnection=null;
+        if (assistBlocked) verificationBoundary();
         pasteWindow = false;
         if (privacyActive()) pasteBoundary(false);
         else hidePaste(false);
@@ -798,6 +906,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onKey(String code) {
+        if (inlineEditor!=null) stopInline();
         try { handleKey(code); }
         finally { prepareKeys(); }
     }
@@ -927,8 +1036,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 emitAction(new Runnable() { public void run() { editorEnter(); } });
                 return;
             case "SEP":
-                if (cur >= 0 && !input.isEmpty()) { insertAtCursor("'"); update(ic); return; }
-                if (!input.isEmpty() && !input.endsWith("'")) { input += "'"; update(ic); }
+                if (!chinese || isWubi()) return;
+                if (cur >= 0) {
+                    if (cur>0 && cur<=input.length() && input.charAt(cur-1)!='\''
+                            && (cur==input.length() || input.charAt(cur)!='\'')) {
+                        insertAtCursor("'"); update(ic);
+                    }
+                } else if (!input.isEmpty() && !input.endsWith("'")) { input += "'"; update(ic); }
                 return;
         }
         if (code.length() == 1 && Character.isLetter(code.charAt(0)) && code.charAt(0) < 128) {
@@ -1865,12 +1979,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
      *  九键：按键是数字，显示首选对应的拼音 */
     static String displayOf(Engine e, List<Engine.Candidate> r, String in, boolean t9) {
         if (r.isEmpty()) return in;
+        if (!t9) return e.segmentation(in,r);
         Engine.Candidate top = r.get(0);
         String disp = top.entered != null ? top.entered : e.pinyinOf(top);
         if (top.consumed < in.length()) disp += "'" + in.substring(top.consumed).replaceAll("^'+", "");
-        if (t9) return disp;
-        if (disp.replace("'", "").equals(in.replace("'", ""))) return disp;
-        return e.segmentRaw(in);   // 首选是纠错/简拼结果时，按用户实际字母自行分词显示
+        return disp;
     }
 
     /** 输入行显示位置 → 输入串位置（跳过自动插入的分隔符） */
@@ -1899,6 +2012,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onCandidate(int index) {
+        if (inlineEditor!=null) stopInline();
         final InputConnection ic = getCurrentInputConnection();
         if (secureField || index < 0 || !fieldActive) return;
         if (view != null && (view.holding() || view.isMore() && !input.equals(candsFor))) return;
@@ -2009,8 +2123,21 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd, int candStart, int candEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candStart, candEnd);
+        if (inlineOffered && (newSelStart!=oldSelStart || newSelEnd!=oldSelEnd)) {
+            // Also covers a provider sending an empty response before the editor
+            // acknowledges the fill. Never let that value enter learned context.
+            stopInline();
+            if (fieldActive && newSelEnd>0 && candStart<0) {
+                if (freshPaste!=null && freshPaste.verification) hidePaste(true);
+                fieldPrivacy=true;
+                assistBlocked=true;
+                privacyChanged();
+            }
+        }
         if (!fieldActive || secureField) return;
         hasSelection = newSelStart != newSelEnd;
+        assistAtStart=newSelStart==0 && newSelEnd==0;
+        if (freshPaste!=null && freshPaste.verification && (hasSelection || newSelStart>0)) hidePaste(false);
         if (hasSelection || (android.os.SystemClock.uptimeMillis() - lastOwnEdit >= 200
                 && input.isEmpty() && enWord.isEmpty() && oldSelStart != newSelStart)) {
             resetKeys();
@@ -2302,8 +2429,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         labels = new ArrayList<>(withZhEn(labels));
         EmojiSuggestions pool = new EmojiSuggestions();
         int at = 2;
-        if (!cands.isEmpty() && suggestEmoji()) {
-            if (cands.get(0).prediction) emojiForContext(pool);
+        if (suggestEmoji()) {
+            if (!cands.isEmpty() && cands.get(0).prediction) emojiForContext(pool);
             else if (pendingLocal.isEmpty() && input.equals(candsFor)) {
                 Engine engine = shared;
                 boolean single = !isT9() && engine != null && engine.isFullPinyin(input)
@@ -2402,7 +2529,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final ArrayList<String> labels = new ArrayList<>();
         final ArrayList<List<String>> items = new ArrayList<>();
         int selected, emojiGroup = -1;
-        boolean requested;
+        List<Engine.Candidate> requested;
 
         MorePage() {
             append(new Engine.Group("全部", new ArrayList<Engine.Candidate>()));
@@ -2448,17 +2575,22 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 }
             }
             host.showMore(labels, items, selected, reset, !ready);
-            if (!ready || requested || nine) return;
-            requested = true;
+            final List<Engine.Candidate> snapshot=groups.get(0).items;
+            if (!ready || requested==snapshot || nine || snapshot.isEmpty()) return;
+            requested = snapshot;
             onEngine(new Runnable() { public void run() {
                 if (morePage != MorePage.this || seq != querySeq) return;
                 e.t9 = nine;
-                final List<Engine.Group> extra = e.expandPrefixes(raw);
-                if (extra.isEmpty()) return;
+                final List<Engine.Group> extra = e.expandPrefixes(raw,snapshot);
                 main.post(new Runnable() { public void run() {
-                    if (!active() || shared != e) return;
+                    if (!active() || shared != e || requested!=snapshot || groups.get(0).items!=snapshot) return;
                     for (Engine.Group group : extra)
                         if (group.items.isEmpty() || !e.current(group.items.get(0))) return;
+                    if (selected!=0 && selected!=emojiGroup || host.browsingMore() && groups.size()>(emojiGroup<0?1:2)) return;
+                    for (int i=groups.size()-1; i>=1; i--) if (i!=emojiGroup) {
+                        groups.remove(i); labels.remove(i); items.remove(i);
+                        if (i<emojiGroup) emojiGroup--;
+                    }
                     for (Engine.Group group : extra) append(group);
                     host.showMore(labels, items, selected, false, false);
                 } });
@@ -2484,8 +2616,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onTool(String tool) {
+        if (inlineEditor!=null) stopInline();
         if (tool.equals("paste_now")) { pasteNow(); return; }
         if (tool.equals("paste_dismiss")) { hidePaste(true); return; }
+        if (freshPaste!=null && freshPaste.verification) hidePaste(true);
         if (tool.equals("tools") || tool.startsWith("mode:")) { clearTool(); resetKeys(); }
         if (tool.equals("expand")) {
             if (view.isMore()) {
@@ -2668,6 +2802,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     };
 
     private void privacyChanged() {
+        stopInline();
         pasteBoundary(privacyActive());
         clearTool();
         resetKeys();
@@ -2699,6 +2834,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
             if (KeyboardSize.setting(key) && fullHand != null) fullHand.refreshSize();
             if ("privacy".equals(key)) privacyChanged();
+            if ("inline_autofill".equals(key)) stopInline();
+            if ("privacy".equals(key) || "clip_verification".equals(key) || "clip_clear_epoch".equals(key))
+                verificationBoundary();
             if ("clip_quick".equals(key) || "clip_clear_epoch".equals(key)) pasteBoundary(privacyActive());
             if ("typing_tools".equals(key)) {
                 optTools = p.getBoolean(key,true);
@@ -2741,11 +2879,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if ("theme_mode".equals(key) && view != null) view.reloadTheme();
             if ("clip_max".equals(key) || "clip_ttl".equals(key)) expireClips();   // 设置页已确认，立即按新规则删除
             if ("float_on".equals(key) || "float_landscape".equals(key)) { floatOverride = null; applyFloating(); }
-            if ("record_chinese".equals(key) || "instant_learning".equals(key)) {
-                learningEpoch++;
-                if (shared != null) applyPrefs(shared);
-            }
-            if ("predict_empty".equals(key) || "predict_start".equals(key)
+            boolean learningChanged="record_chinese".equals(key) || "instant_learning".equals(key)
+                    || ConversationWindow.PREF.equals(key);
+            if (learningChanged) learningEpoch++;
+            if (learningChanged || "predict_empty".equals(key) || "predict_start".equals(key)
                     || "predict_next".equals(key) || "predict_complete".equals(key)
                     || "predict_classics".equals(key) || "symbol_cand".equals(key) || "neural".equals(key) || "incomplete_rank".equals(key)
                     || "prefer_chat".equals(key) || "correction".equals(key)) {
@@ -2821,6 +2958,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     @Override public void onWindowHidden() {
+        stopInline();
         pasteWindow = false;
         hidePaste(false);
         super.onWindowHidden();
@@ -2835,17 +2973,39 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
     };
 
-    private boolean pasteAllowed() {
-        return pasteWindow && fieldActive && !secureField && !privacyActive() && view!=null
+    private boolean pasteIdle() {
+        return pasteWindow && fieldActive && !secureField && view!=null
                 && input.isEmpty() && enWord.isEmpty() && toolCode.isEmpty() && numberRun.isEmpty()
-                && pendingLocal.isEmpty() && outQ.isEmpty() && candKind==KIND_ENGINE
+                && pendingLocal.isEmpty() && outQ.isEmpty() && candKind==KIND_ENGINE;
+    }
+
+    private boolean pasteAllowed() {
+        return pasteIdle() && !privacyActive()
                 && getSharedPreferences("settings", MODE_PRIVATE).getBoolean("clip_quick",true);
+    }
+
+    private boolean verificationAllowed() {
+        EditorInfo editor=assistEditor;
+        if (!pasteIdle() || editor==null || editor!=getCurrentInputEditorInfo() || assistBlocked
+                || assistConnection==null || assistConnection!=getCurrentInputConnection()
+                || hasSelection || !assistAtStart || (fieldPrivacy && !verificationHint)) return false;
+        if (!textKeys && (editor.inputType & InputType.TYPE_MASK_CLASS)!=InputType.TYPE_CLASS_NUMBER) return false;
+        SharedPreferences p=getSharedPreferences("settings",MODE_PRIVATE);
+        return p.getBoolean("clip_verification",false) && !p.getBoolean("privacy",false);
+    }
+
+    private void verificationBoundary() {
+        if (freshPaste!=null && freshPaste.verification) hidePaste(false);
+        SharedPreferences p=getSharedPreferences("settings",MODE_PRIVATE);
+        if (p.getBoolean("clip_verification",false))
+            p.edit().putLong("verification_after",System.currentTimeMillis()).apply();
     }
 
     private void setPaste(FreshPaste item) {
         if (item==freshPaste) return;
         main.removeCallbacks(pasteTimeout);
         freshPaste=item;
+        if (item!=null && item.verification) verificationSession=session;
         if (view!=null) view.setPaste(item);
         if (item!=null) main.postDelayed(pasteTimeout,
                 Math.max(1,item.copied + FreshPaste.LIFETIME + 1 - System.currentTimeMillis()));
@@ -2853,7 +3013,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private void hidePaste(boolean dismissed) {
         if (dismissed && freshPaste!=null) getSharedPreferences("settings",MODE_PRIVATE).edit()
-                .putLong("paste_after",freshPaste.copied).apply();
+                .putLong(freshPaste.verification ? "verification_after" : "paste_after",freshPaste.copied).apply();
         setPaste(null);
     }
 
@@ -2866,7 +3026,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void pasteNow() {
         InputConnection ic=getCurrentInputConnection();
         final FreshPaste offer=freshPaste;
-        if (offer==null || clipboard==null || ic==null || !pasteAllowed()) return;
+        if (offer==null || clipboard==null || ic==null) return;
+        if (offer.verification) {
+            fillVerification(offer,ic);
+            return;
+        }
+        if (!pasteAllowed()) return;
         try {
             // Recheck both the timestamp and the exact contents. A clipboard
             // replacement during a tap must never paste either value silently.
@@ -2886,6 +3051,35 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         } });
     }
 
+    private static CharSequence plainClip(ClipData clip) {
+        return clip.getItemCount()==1 && clip.getItemAt(0).getUri()==null && clip.getItemAt(0).getIntent()==null
+                ? clip.getItemAt(0).getText() : null;
+    }
+
+    private void fillVerification(FreshPaste offer, InputConnection ic) {
+        try {
+            if (verificationSession!=session || !verificationAllowed()
+                    || sensitiveDescription(clipboard.getPrimaryClipDescription())) { hidePaste(false); return; }
+            ClipData latest=clipboard.getPrimaryClip();
+            if (latest==null || sensitiveDescription(latest.getDescription())
+                    || clipDate(latest.getDescription())!=offer.copied
+                    || !FreshPaste.recent(offer.copied,System.currentTimeMillis(),
+                    getSharedPreferences("settings",MODE_PRIVATE).getLong("verification_after",0L))
+                    || !offer.text.equals(VerificationCode.extract(plainClip(latest),verificationHint))
+                    || ic!=getCurrentInputConnection() || offer!=freshPaste) {
+                hidePaste(false);
+                return;
+            }
+            // Bypass ordinary output queues, predictions and learning. Keep the
+            // rest of this editor private even if it had no identifying hint.
+            if (!ic.commitText(offer.text,1)) return;
+            hidePaste(true);
+            fieldPrivacy=true;
+            assistBlocked=true;
+            privacyChanged();
+        } catch (RuntimeException refused) { hidePaste(false); }
+    }
+
     // 只替换面板上的不可见表情编码，不猜测应用专有的表情编号，也不改写粘贴原文。
     static String clipPreview(String text) {
         if (text.indexOf('\u0014') < 0) return text;
@@ -2901,29 +3095,34 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void captureClip(boolean catchUp) {
-        if (!pasteWindow || !fieldActive || clipboard == null || privacyActive() || secureField) return;
-        boolean history = clipEnabled(), quick = pasteAllowed();
-        if (!history && !quick) return;
+        if (!pasteWindow || !fieldActive || clipboard == null || secureField) return;
+        boolean history = !privacyActive() && clipEnabled(), quick = pasteAllowed(), code=verificationAllowed();
+        if (!history && !quick && !code) { hidePaste(false); return; }
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
         long now = System.currentTimeMillis(), after = prefs.getLong("clip_after", 0L);
         long pasteAfter = prefs.getLong("paste_after",0L);
+        long codeAfter = prefs.getLong("verification_after",0L);
         if (history && (after==0 || after>now)) { clipBoundary(false); after=now; }
         try {
             Object description = clipboard.getPrimaryClipDescription();
             if (sensitiveDescription(description)) { hidePaste(false); return; }
             long stamp = clipDate(description);
-            boolean recent = quick && FreshPaste.recent(stamp,now,pasteAfter);
+            boolean recent = quick && FreshPaste.recent(stamp,now,pasteAfter)
+                    || code && FreshPaste.recent(stamp,now,codeAfter);
             if (!recent) hidePaste(false);
             if (!recent && (!history || catchUp && stamp<=after)) return;
             ClipData d = clipboard.getPrimaryClip();
             if (d == null || d.getItemCount() == 0 || sensitiveDescription(d.getDescription())) { hidePaste(false); return; }
             long copied = clipDate(d.getDescription());
-            if (quick) {
-                // Plain text only. Do not dereference a provider URI just to draw the toolbar.
-                CharSequence raw = d.getItemCount()==1 ? d.getItemAt(0).getText() : null;
-                FreshPaste item = FreshPaste.from(raw,copied,now,pasteAfter);
-                if (item==null || freshPaste==null || freshPaste.copied!=item.copied || !freshPaste.text.equals(item.text))
+            if (quick || code) {
+                // Plain text only. Never dereference a URI to offer an OTP.
+                CharSequence raw = plainClip(d);
+                FreshPaste item = code ? FreshPaste.verification(raw,verificationHint,copied,now,codeAfter) : null;
+                if (item==null && quick) item=FreshPaste.from(raw,copied,now,pasteAfter);
+                if (item==null || freshPaste==null || freshPaste.copied!=item.copied
+                        || freshPaste.verification!=item.verification || !freshPaste.text.equals(item.text))
                     setPaste(item);
+                if (item!=null && item.verification) return;
             }
             if (!history) return;
             if (copied <= 0 && !catchUp) copied = now;
@@ -3006,6 +3205,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onDestroy() {
+        stopInline();
         pasteWindow = false;
         hidePaste(false);
         clearTool();

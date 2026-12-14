@@ -1096,6 +1096,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switchRow(d, R.drawable.ic_shield, "隐私模式", "暂停学习和剪贴板记录，密码框自动开启", "privacy", false);
         info("键盘打开时，在顶栏预览两分钟内刚复制的普通文本，轻点粘贴。关闭记录也能用，快捷项本身不会写入历史。密码框、隐私模式和标为敏感的内容不显示。")
                 .switchRow(d, R.drawable.ic_clip, "快捷粘贴", "在顶栏显示刚复制的文本", "clip_quick", true);
+        if (android.os.Build.VERSION.SDK_INT>=30)
+            info("在键盘顶栏显示系统自动填充服务提供的建议。可用内容取决于当前应用和系统服务，点按后由系统填入。关闭此项只影响键盘内的建议。")
+                    .switchRow(d, R.drawable.ic_shield, "系统自动填充建议", "优先显示系统提供的填充项", "inline_autofill", true);
+        info("仅在键盘打开时识别两分钟内主动复制的短信，点按才填入。不会读取短信或通知，不记录验证码。跳过密码框、隐私模式和标为敏感的内容。")
+                .switchRow(d, R.drawable.ic_clip, "识别剪贴板验证码", "从刚复制的短信中提取，点按填入", "clip_verification", false);
         switchRow(d, R.drawable.ic_clip, "记录剪贴板", "只记录开启后的新复制，跳过敏感内容和 4 至 8 位短数字", "clip_record", false);
         valueRow(d, R.drawable.ic_clip, "剪贴板容量", "超出后删除最早的记录",
                 new String[]{"10 条", "30 条", "50 条", "100 条"}, new int[]{10, 30, 50, 100}, "clip_max", 1, new Guard() {
@@ -1171,6 +1176,26 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }
     }
 
+    private void separatorSetting(LinearLayout parent, final String id) {
+        final KeyboardLayout page=KeyboardLayout.read(prefs,id);
+        String help=id.equals("qwerty") ? "长按或上划大写键也能分词" : "关闭后轻点 1 键输入数字";
+        row(parent,R.drawable.ic_text,"分词键",SeparatorKey.summary(page)+" · "+help,new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.choice("分词键",SeparatorKey.choices(page),SeparatorKey.position(page),new PreludeUi.OnPick() {
+                    public void pick(int index) {
+                        KeyboardLayout next=new KeyboardLayout(page);
+                        if (!SeparatorKey.place(next,index) || next.problem()!=null) {
+                            toast("预设位置空间不足，请在外观的键盘自定义中调整");
+                            return;
+                        }
+                        prefs.edit().putString(KeyboardLayout.key(id),next.encode()).apply();
+                        showTab(tab,content.getScrollY());
+                    }
+                }).show();
+            }
+        });
+    }
+
     private void buildMethod(LinearLayout page, final String id) {
         if (!id.equals("en")) {
             LinearLayout c = card();
@@ -1204,11 +1229,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
             case "qwerty":
                 switchRow(o, R.drawable.ic_text, "英文单词候选", "输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全", "zh_en_cand", true);
                 row(o, R.drawable.ic_keyboard, "大写", "点一次大写一个字母，连点两次锁定，再点解除", null);
-                row(o, R.drawable.ic_text, "分隔符", "默认自动分词。长按或上划大写键可插入分隔符", null);
+                separatorSetting(o,id);
                 break;
             case "t9":
                 row(o, R.drawable.ic_keyboard, "选定拼音", "轻点左侧拼音栏，指定数字对应的拼音", null);
-                row(o, R.drawable.ic_text, "分隔符", "按 1 键插入分隔符", null);
+                separatorSetting(o,id);
                 break;
             case "wubi":
                 switchRow(o, R.drawable.ic_keyboard, "四码唯一自动上屏", null, "wubi_auto4", true);
@@ -2048,7 +2073,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {
                 if (prefs.getBoolean(key, !on) == on) return;
-                prefs.edit().putBoolean(key, on).apply();
+                SharedPreferences.Editor edit = prefs.edit().putBoolean(key, on);
+                if (key.equals("clip_verification") || key.equals("privacy"))
+                    edit.putLong("verification_after", System.currentTimeMillis());
+                edit.apply();
                 Engine e = ShurufaIME.engine();
                 EnglishEngine g = ShurufaIME.english();
                 if (key.equals("clip_record")) {

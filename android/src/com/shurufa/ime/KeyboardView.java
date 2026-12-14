@@ -452,6 +452,7 @@ public final class KeyboardView extends View {
         }
         if (KeyboardSymbols.t9(id)) {
             int n = id.charAt(1) - '0';
+            if (n==1 && keyboard.digitOne) return new Key("1",KeyboardSymbols.literal("1"),1,false);
             String label = KeyboardLayout.T9_LETTERS[n];
             Key k = new Key(upper ? label : label.toLowerCase(java.util.Locale.ROOT), id, 1, false);
             k.sub = id.substring(1);
@@ -935,7 +936,7 @@ public final class KeyboardView extends View {
     }
 
     private boolean showingPaste() {
-        return pasteOffer!=null && !secure && !privacyOn && !trial && composing.isEmpty() && utility.isEmpty()
+        return pasteOffer!=null && !secure && (!privacyOn || pasteOffer.verification) && !trial && composing.isEmpty() && utility.isEmpty()
                 && (panel==PANEL_KEYS || panel==PANEL_NUMBERS);
     }
 
@@ -1170,8 +1171,9 @@ public final class KeyboardView extends View {
         textPaint.setTextSize(14*dp);
         textPaint.setTypeface(PreludeUi.MEDIUM);
         if (end-start >= 110*dp) {
-            c.drawText("粘贴",start,centerY(pasteRect),textPaint);
-            start += textPaint.measureText("粘贴")+8*dp;
+            String label=pasteOffer.verification ? "填入" : "粘贴";
+            c.drawText(label,start,centerY(pasteRect),textPaint);
+            start += textPaint.measureText(label)+8*dp;
             textPaint.setTypeface(Typeface.DEFAULT);
         }
         CharSequence label=TextUtils.ellipsize(pasteOffer.preview,new TextPaint(textPaint),

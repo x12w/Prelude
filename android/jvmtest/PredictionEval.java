@@ -6,11 +6,29 @@ import java.util.*;
 /** Fixed, independent tasks. Also compiles against 0.1.20 for direct comparison. */
 public final class PredictionEval {
     private static final class Stats {
-        int total, top1, top3, top5, shown;
+        int total, top1, top3, top5, shown, chars, edits;
+        private static int distance(String a, String b) {
+            int[] dp=new int[b.length()+1];
+            for (int j=0; j<=b.length(); j++) dp[j]=j;
+            for (int i=1; i<=a.length(); i++) {
+                int diag=dp[0];
+                dp[0]=i;
+                for (int j=1; j<=b.length(); j++) {
+                    int prev=dp[j];
+                    dp[j]=Math.min(1+Math.min(prev,dp[j-1]),diag+(a.charAt(i-1)==b.charAt(j-1)?0:1));
+                    diag=prev;
+                }
+            }
+            return dp[b.length()];
+        }
         final ArrayList<Long> times = new ArrayList<>();
         int count(List<Engine.Candidate> cs, String code, String target, long elapsed) {
             times.add(elapsed);
             total++;
+            if (Boolean.getBoolean("characterMetrics")) {
+                chars+=target.length();
+                edits+=distance(target,cs.isEmpty() ? "" : cs.get(0).text);
+            }
             if (!cs.isEmpty()) shown++;
             for (int i = 0; i < Math.min(cs.size(), 5); ++i) {
                 Engine.Candidate c = cs.get(i);
@@ -26,6 +44,7 @@ public final class PredictionEval {
         double percentile(int p) { return times.get((times.size() * p - 1) / 100) / 1e6; }
         void print(String group) {
             Collections.sort(times);
+            if (chars>0) System.err.printf(Locale.ROOT,"CER\t%s\t%d\t%d\t%.4f%n",group,chars,edits,edits/(double)chars);
             System.out.printf(Locale.ROOT, "%s\t%d\t%d\t%d\t%d\t%d\t%.3f\t%.3f%n",
                 group, total, top1, top3, top5, shown, percentile(50), percentile(95));
         }
@@ -67,6 +86,10 @@ public final class PredictionEval {
             if (Files.isRegularFile(chat)) try (InputStream in = Files.newInputStream(chat)) {
                 Engine.class.getDeclaredMethod("loadChat", InputStream.class).invoke(e, in);
                 Engine.class.getDeclaredField("preferChat").setBoolean(e, !Boolean.getBoolean("formal"));
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+            Path sentence = Paths.get(args[2], "sentence.bin");
+            if (Files.isRegularFile(sentence)) try (InputStream in = Files.newInputStream(sentence)) {
+                Engine.class.getDeclaredMethod("loadSentencePrior", InputStream.class).invoke(e, in);
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path classics = Paths.get(args[2], "classics.bin");
             if (Files.isRegularFile(classics)) try (InputStream in = Files.newInputStream(classics)) {

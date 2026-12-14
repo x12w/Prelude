@@ -59,14 +59,15 @@ javac -nowarn --release 8 -cp "$JAR" -d build/ortjava $(find build/ortsrc -name 
 "$BT/aapt" package -f -m -J build/gen -M AndroidManifest.xml -S res -A assets -I "$JAR" \
   -0 onnx -F build/res.apk
 # 编译失败立即退出（不再用 "|| true" 吞掉错误）
-javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 -bootclasspath "$JAR" -cp build/ort-java8.jar \
+prepare_prelude_autofill build/autofill.jar
+javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 -bootclasspath "$JAR" -cp build/ort-java8.jar:build/autofill.jar \
   -d build/obj $(find build/gen src -name '*.java')
 if [[ -f "$D8" ]]; then
   jar cf build/classes.jar -C build/obj .
   java -cp "$D8" com.android.tools.r8.D8 --min-api 26 --lib "$JAR" \
-    --output build/apk build/classes.jar build/ort-java8.jar
+    --output build/apk build/classes.jar build/ort-java8.jar build/autofill.jar
 else
-  "$BT/dx" --dex --min-sdk-version=26 --output=build/apk/classes.dex build/obj build/ort-java8.jar
+  "$BT/dx" --dex --min-sdk-version=26 --output=build/apk/classes.dex build/obj build/ort-java8.jar build/autofill.jar
 fi
 
 cp build/res.apk build/unsigned.apk

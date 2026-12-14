@@ -22,5 +22,5 @@ open('unknown.json','w').write(env(p,'0000000000000000'))
 open('dup.json','w').write(env(p[:-1]+b',"serial":2}'))
 PY
 mkdir cls
-javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/OfficialWords.java "$SRC/com/shurufa/ime/WordPack.java" "$HERE/OfficialProbe.java"
+javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar:$HERE/../../build/autofill.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/OfficialWords.java "$SRC/com/shurufa/ime/WordPack.java" "$HERE/OfficialProbe.java"
 java -Dstdout.encoding=UTF-8 -cp "cls:$AJ" com.shurufa.ime.OfficialProbe "$PUB" "$KID" "$PACK"

@@ -60,6 +60,8 @@ final class KeyboardLayout {
         @Override public int hashCode() { return ((x * 31 + y) * 31 + w) * 31 + h; }
     }
 
+    boolean digitOne;  // 九键关闭分词时，1 键仍可直接输入数字。
+
     KeyboardLayout(String mode) {
         this.mode = MODES[index(mode)];
         size = KeyboardSize.DEFAULT;
@@ -71,6 +73,7 @@ final class KeyboardLayout {
         mode = source.mode;
         size = source.size;
         rows = source.rows;
+        digitOne = source.digitOne;
         cells.putAll(source.cells);
         symbols = new KeyboardSymbols(source.symbols);
     }
@@ -91,7 +94,9 @@ final class KeyboardLayout {
 
     void presetCells(int preset) {
         if (preset < 0 || preset >= PRESETS.length) throw new IllegalArgumentException("键盘预设无效");
+        int sep=SeparatorKey.position(this);
         populate(preset, false);
+        if (mode.equals("qwerty") && sep!=0) SeparatorKey.place(this,sep<0 ? 1 : sep);
     }
 
     private void populate(int preset, boolean legacy) {
@@ -175,6 +180,9 @@ final class KeyboardLayout {
     int preset() {
         if (rows != baseRows() || !cells.containsKey("NUM")) return -1;
         KeyboardLayout template = new KeyboardLayout(mode);
+        int sep=SeparatorKey.position(this);
+        if (sep<0) return -1;
+        if (mode.equals("qwerty") && sep!=0) SeparatorKey.place(template,sep);
         for (int i = 0; i < PRESETS.length; i++) {
             if (i > 0) template.presetCells(i);
             if (cells.equals(template.cells)) return i;
@@ -199,7 +207,7 @@ final class KeyboardLayout {
         }
     }
 
-    boolean standard() { return rows == baseRows() && cells.equals(new KeyboardLayout(mode).cells); }
+    boolean standard() { return preset()==STOCK; }
 
     String at(int x, int y) {
         for (Map.Entry<String, Box> e : cells.entrySet()) if (e.getValue().contains(x, y)) return e.getKey();
@@ -266,6 +274,8 @@ final class KeyboardLayout {
             case "ENTER": return "回车";
             case "LANG": return "中英切换";
             case "SHIFT": return "大写";
+            case "SEP": return "分词";
+            case "T1": return digitOne ? "数字 1" : "1 · 分词";
             case "SPACE": return "空格";
             case "SYM": return "符号";
             case "NUM": return "数字面板";
@@ -291,6 +301,7 @@ final class KeyboardLayout {
     static int minH(String id) { return PAD.equals(id) ? 170 : RAIL.equals(id) ? 110 : 68; }
 
     boolean allowed(String id) {
+        if (id.equals("SEP")) return mode.equals("qwerty");
         if (KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id)) return true;
         if (KeyboardSymbols.letter(id) || id.equals("SHIFT")) return alphabetic(mode);
         if (KeyboardSymbols.t9(id) || id.equals(RAIL)) return mode.equals("t9");
@@ -302,7 +313,7 @@ final class KeyboardLayout {
     }
 
     static boolean optional(String id) {
-        return "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
+        return "SEP".equals(id) || "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
                 || KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id);
     }
 
@@ -348,9 +359,9 @@ final class KeyboardLayout {
     static String key(String mode) { return PREFIX + mode; }
 
     String encode() {
-        StringBuilder out = new StringBuilder("2|").append(mode).append('|').append(size.row).append(',')
+        StringBuilder out = new StringBuilder(digitOne ? "3|" : "2|").append(mode).append('|').append(size.row).append(',')
                 .append(size.width).append(',').append(size.bottom).append(',').append(size.align).append(',')
-                .append(rows).append('|').append(symbols.encode());
+                .append(rows).append(digitOne ? ",1" : "").append('|').append(symbols.encode());
         for (Map.Entry<String, Box> e : cells.entrySet()) {
             Box b = e.getValue();
             out.append('|').append(e.getKey()).append(',').append(b.x).append(',').append(b.y)
@@ -363,11 +374,15 @@ final class KeyboardLayout {
         if (packed == null || packed.length() > 8192) return null;
         try {
             String[] parts = packed.split("\\|", -1);
-            if (parts.length < 4 || parts.length > 64 || (!parts[0].equals("1") && !parts[0].equals("2")) || !parts[1].equals(mode)) return null;
+            if (parts.length < 4 || parts.length > 64 || (!parts[0].equals("1") && !parts[0].equals("2")
+                    && !(parts[0].equals("3") && mode.equals("t9"))) || !parts[1].equals(mode)) return null;
             KeyboardLayout out = new KeyboardLayout(mode);
             if (!out.mode.equals(mode)) return null;
             String[] s = parts[2].split(",", -1);
-            if (s.length != 5) return null;
+            if (parts[0].equals("3")) {
+                if (s.length!=6 || !(s[5].equals("0") || s[5].equals("1"))) return null;
+                out.digitOne=s[5].equals("1");
+            } else if (s.length != 5) return null;
             out.size = new KeyboardSize(Integer.parseInt(s[0]), Integer.parseInt(s[1]),
                     Integer.parseInt(s[2]), Integer.parseInt(s[3]));
             out.rows = Integer.parseInt(s[4]);
@@ -397,6 +412,7 @@ final class KeyboardLayout {
         } catch (ClassCastException ignored) { }
         // 旧版的全局尺寸只作初值，不反写。逐个保存后，各模式独立。
         KeyboardLayout fallback = new KeyboardLayout(mode);
+        if (fallback.mode.equals("qwerty")) SeparatorKey.place(fallback,1);
         try { fallback.size = KeyboardSize.read(prefs); } catch (ClassCastException ignored) { }
         return fallback;
     }

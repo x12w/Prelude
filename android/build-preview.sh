@@ -17,6 +17,7 @@ JAR=$ANDROID_HOME/platforms/android-35/android.jar
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP"/{src,ort,gen,classes,apk} "$(dirname "$OUT")"
+prepare_prelude_autofill "$TMP/autofill.jar"
 generate_prelude_endpoints "$TMP/gen" "${PREVIEW_ENDPOINTS:-}"
 stage_prelude_assets "$DATA" "$TMP/assets"
 cp -R res "$TMP/res"
@@ -40,10 +41,10 @@ jar cf "$TMP/runtime.jar" -C "$TMP/ort" .
 "$BT/aapt" package -f -m --custom-package com.shurufa.ime -J "$TMP/gen" -M "$TMP/AndroidManifest.xml" \
   -S "$TMP/res" -A "$TMP/assets" -I "$JAR" -0 onnx -F "$TMP/unsigned.apk"
 find src "$TMP/gen" -name '*.java' -print0 | xargs -0 javac -source 8 -target 8 -nowarn -encoding UTF-8 \
-  -bootclasspath "$JAR" -cp "$TMP/runtime.jar" -d "$TMP/classes"
+  -bootclasspath "$JAR" -cp "$TMP/runtime.jar:$TMP/autofill.jar" -d "$TMP/classes"
 jar cf "$TMP/classes.jar" -C "$TMP/classes" .
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$JAR" \
-  --output "$TMP/apk" "$TMP/classes.jar" "$TMP/runtime.jar"
+  --output "$TMP/apk" "$TMP/classes.jar" "$TMP/runtime.jar" "$TMP/autofill.jar"
 (cd "$TMP/apk" && zip -qr ../unsigned.apk classes.dex lib)
 "$BT/zipalign" -P 16 -f 4 "$TMP/unsigned.apk" "$TMP/aligned.apk"
 java -jar "$BT/lib/apksigner.jar" sign --ks "$KEY" --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \

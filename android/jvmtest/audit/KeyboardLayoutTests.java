@@ -158,6 +158,31 @@ final class KeyboardLayoutTests {
         check(read(prefs,"hand").problem()==null, "wrong preference type");
     }
 
+    private static void separators() {
+        for (int preset=0; preset<PRESETS.length; preset++) {
+            KeyboardLayout q=new KeyboardLayout("qwerty");
+            q.presetCells(preset);
+            String old=q.encode();
+            for (int i=1; i<=3; i++) {
+                check(SeparatorKey.place(q,i) && q.problem()==null && q.preset()==preset
+                        && SeparatorKey.position(q)==i,"independent split placement "+preset+" "+i);
+                KeyboardLayout saved=decode("qwerty",q.encode(),false);
+                check(saved!=null && SeparatorKey.position(saved)==i && saved.cells.equals(q.cells),"save split position");
+                check(remove(q,Collections.singletonList("SEP")).encode().equals(old),"remove separator and restore neighbour");
+            }
+            check(SeparatorKey.place(q,0) && q.encode().equals(old),"turn off without changing template");
+            q=add(q,Collections.singletonList("SEP"));
+            KeyboardLayout moved=swap(q,Collections.singletonList("SEP"),Collections.singletonList("COMMA"));
+            check(moved!=null && moved.problem()==null && moved.cells.get("SEP").equals(q.cells.get("COMMA")),
+                    "drag split key");
+            KeyboardLayout t=new KeyboardLayout("t9");
+            t.presetCells(preset);
+            check(SeparatorKey.place(t,0) && decode("t9",t.encode(),false).digitOne && t.problem()==null,"nine-key digit 1");
+            check(SeparatorKey.place(t,1) && !decode("t9",t.encode(),false).digitOne,"nine-key split 1");
+        }
+        check(!new KeyboardLayout("english").allowed("SEP") && !new KeyboardLayout("wubi").allowed("SEP"),"only pinyin");
+    }
+
     private static void drafts() {
         SharedPreferences p = new SharedPreferences();
         KeyboardDrafts drafts = new KeyboardDrafts(p);
@@ -573,7 +598,7 @@ final class KeyboardLayoutTests {
 
     static void run() throws Exception {
         int before = PredictionProbe.checks;
-        shift(); input(); invalid(); migration(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
+        shift(); input(); invalid(); migration(); separators(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
         for (String mode : MODES) {
             KeyboardLayout page = new KeyboardLayout(mode);
             sanity(page);

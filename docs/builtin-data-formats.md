@@ -20,7 +20,8 @@
 | 官方词表 [official.tsv](../prediction/official.tsv) | prediction/ | 0.1.50 起内置 [PreludeWords2 第 3 版完整快照](word-pack-format.md#应用内置版本)，206 条词与读音组合 |
 | 常用拼写 `spellings.tsv` | prediction/ | [规则表与签名更新格式](word-pack-format.md#常用拼写-preludespellings1)，用 training/spellings.py 校验 |
 | 英文词频 / 二元组 | data/ | android/tools/build_english.py |
-| 表情触发表 `emoji.tsv` | android/emoji/ | android/tools/build_emoji.py |
+| 表情目录、中文触发词、补充读音 | android/emoji/ | [build_emoji.py](../android/tools/build_emoji.py) |
+| 长句搜索索引 `sentence.bin` | prediction/ | [sentence_prior.py](../training/sentence_prior.py) |
 
 ## 1. 基础词典 lexicon.tsv
 
@@ -72,7 +73,10 @@ a ba	阿八 阿坝
 ## 5. 英文与表情
 
 - `en_words.tsv`：`单词<TAB>词频`；`en_bigram.tsv`：`前词<TAB>后词<TAB>次数`，全部小写。
-- `emoji.tsv`：`触发词<TAB>表情 表情 …`，`#` 开头为注释行，每个触发词最多 6 个表情。
+- `emoji.tsv` 每行是 `触发词<TAB>表情 表情 …`。保留全部规范名称，通用关联词只收录最多指向 12 个基础表情的条目。
+- `emoji-catalog.tsv` 每行是 `分类序号<TAB>完整序列<TAB>基础序列<TAB>中文名称<TAB>连写读音`。分类序号为 1 到 10，0 留给最近使用。名称经过标点和数字规范化，肤色变体按基础序列归组。选择时提交完整序列，保留变体选择符与零宽连接符。
+- `emoji-readings.tsv` 每行是 `连写读音<TAB>中文词`，补充普通词典可能缺少的读音。上面三张表均为 UTF-8，跳过以 `#` 开头的注释行。
+- `sentence.bin` 使用大端序，文件以 `WX01` 和三个 32 位计数开头，分别给出汉字、二元组、三元组的数量。每条记录的字符编号占两字节，负对数概率乘以 16 后占一字节。前两层额外存两字节的子项数和一字节的回退代价。读取时校验规模、字表、每行编号顺序、子项计数和文件末尾。该文件由内置字表生成，不能从“我的词库”导入。
 
 ## 6. 非完整拼音排序参数 incomplete.tsv
 

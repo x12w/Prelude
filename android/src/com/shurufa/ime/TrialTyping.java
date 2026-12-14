@@ -131,9 +131,10 @@ final class TrialTyping {
             if (!raw.isEmpty()) { append(raw); reset(); }
             else if (!ink.isEmpty()) finishWord();
             else append("\n");
-        } else if (chinese && (code.matches("[a-z]") || code.matches("T[1-9]") || code.equals("'"))) {
-            String letter = code.equals("T1") ? "'" : code.startsWith("T") ? code.substring(1) : code;
-            if (letter.equals("'") && (cursor == 0 || raw.charAt(cursor-1) == '\'')) return shown;
+        } else if (chinese && (code.matches("[a-z]") || code.matches("T[1-9]") || code.equals("SEP") || code.equals("'"))) {
+            String letter = code.equals("T1") || code.equals("SEP") ? "'" : code.startsWith("T") ? code.substring(1) : code;
+            if (letter.equals("'") && (cursor == 0 || raw.charAt(cursor-1) == '\''
+                    || cursor<raw.length() && raw.charAt(cursor)=='\'')) return shown;
             if (mode.equals("wubi")) {
                 WubiTable codes = ShurufaIME.loadWubi(assets);
                 if (raw.length() >= 4 || !codes.hasPrefix(raw + letter)) finishWord();

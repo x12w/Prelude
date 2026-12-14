@@ -45,6 +45,6 @@ open("model-float-version.json","w").write(env(model(version=2.0)))
 open("model-large-version.json","w").write(env(model(version=2**32+2)))
 PY
 mkdir cls
-javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" \
+javac -nowarn -encoding UTF-8 -d cls -cp "$AJ:$HERE/../../build/ort-java8.jar:$HERE/../../build/autofill.jar" -sourcepath "$HERE/stub:$SRC:$HERE/../../build/gen" \
   $HERE/stub/android/util/Base64.java $SRC/com/shurufa/ime/{OfficialWords,WordPack,ModelUpdates}.java $HERE/{V2Probe,DownloadTests}.java
 java -Dstdout.encoding=UTF-8 -cp "cls:$AJ" com.shurufa.ime.V2Probe "$PUB" "$KID"

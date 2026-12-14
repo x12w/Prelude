@@ -173,11 +173,73 @@ final class ChatTests {
         e.user.clear();
     }
 
+    private static void window(Engine e) throws Exception {
+        final long minute=60_000_000_000L;
+        ConversationWindow recent=new ConversationWindow();
+        check(recent.record(0,"设计",Arrays.asList("设计"),null,true,1)==null,"off by default");
+        recent.configure(5);
+        int ticket=recent.generation();
+        check(recent.record(ticket,"验证码",Arrays.asList("验证","码"),null,true,1)==null,"sensitive whole pick");
+        recent.record(ticket,"设计",Arrays.asList("设计"),null,true,1);
+        double fresh=recent.read(null,true,1).gain("设计",false);
+        double midway=recent.read(null,true,2*minute).gain("设计",false);
+        check(fresh>midway && midway>0 && fresh<1 && recent.read(null,true,2*minute).gain("设计",true)==0,
+                "continuous time weight and unresolved final");
+        Object last=recent.record(ticket,"方案",Arrays.asList("方案"),"设计",false,2*minute);
+        java.util.Map<String,Double> weights=new java.util.HashMap<>();
+        recent.read("其他",false,2*minute).suggest(weights);
+        check(weights.isEmpty(),"no unrelated next term");
+        recent.read("设计",false,2*minute).suggest(weights);
+        check(weights.containsKey("方案"),"recent transition");
+        recent.undo(last);
+        check(recent.read(null,true,2*minute).gain("方案",false)==0,"undo recent term");
+        weights.clear(); recent.read(null,true,3*minute).suggest(weights);
+        check(weights.containsKey("设计"),"reuse recent opening");
+        check(recent.read(null,true,5*minute+1)==ConversationWindow.Evidence.EMPTY,"exact window expires");
+        recent.configure(15);
+        check(recent.record(ticket,"方案",Arrays.asList("方案"),null,true,6*minute)==null,"stale ticket rejected");
+        for (int n=0; n<55; n++)
+            recent.record(recent.generation(),n==0 ? "你好" : "再见",Arrays.asList(n==0 ? "你好" : "再见"),null,true,n);
+        check(recent.read(null,true,56).gain("你好",false)==0 && recent.read(null,true,56).gain("再见",false)<=1.35,
+                "bounded buffer and saturated boost");
+        recent.forget("再见");
+        check(recent.read(null,true,57)==ConversationWindow.Evidence.EMPTY,"forget all matches");
+        ime.prefs.putBoolean("instant_learning",true).putBoolean("record_chinese",true)
+                .putBoolean("privacy",false).putInt(ConversationWindow.PREF,5);
+        normal(); type("sj"); flush();
+        int at=view.candidates.indexOf("设计");
+        check(at>=0,"term visible for window test");
+        ime.onCandidate(at); settled();
+        check(e.conversation.read(null,true,System.nanoTime()).gain("设计",false)>0,"receipted selection");
+        ime.onKey("DEL"); settled();
+        check(e.conversation.read(null,true,System.nanoTime()).gain("设计",false)==0,"backspace undoes window");
+        finish(); e.user.clear();
+        normal(); type("sj"); flush();
+        ime.editor.accepts=false;
+        ime.onCandidate(view.candidates.indexOf("设计")); settled();
+        check(e.conversation.read(null,true,System.nanoTime())==ConversationWindow.Evidence.EMPTY,"rejected editor");
+        finish();
+        for (String key : Arrays.asList("instant_learning","record_chinese","privacy","field",ConversationWindow.PREF)) {
+            e.user.clear(); normal(); type("sj"); flush();
+            ime.onCandidate(view.candidates.indexOf("设计")); settled();
+            check(e.conversation.read(null,true,System.nanoTime()).gain("设计",false)>0,"fresh before "+key);
+            if (key.equals("field")) { finish(); normal(); }
+            else if (key.equals(ConversationWindow.PREF)) ime.prefs.putInt(key,0);
+            else ime.prefs.putBoolean(key,key.equals("privacy"));
+            settled();
+            check(e.conversation.read(null,true,System.nanoTime())==ConversationWindow.Evidence.EMPTY,"boundary "+key);
+            finish();
+            ime.prefs.putBoolean("instant_learning",true).putBoolean("record_chinese",true)
+                    .putBoolean("privacy",false).putInt(ConversationWindow.PREF,5);
+        }
+        e.user.clear(); ime.prefs.putInt(ConversationWindow.PREF,0).putBoolean("instant_learning",false);
+    }
+
     private static long now() { return System.currentTimeMillis() / 1000; }
 
     static void run() throws Exception {
         int old = checks;
-        resource(); repairs(ShurufaIME.engine()); recent(ShurufaIME.engine());
+        resource(); repairs(ShurufaIME.engine()); recent(ShurufaIME.engine()); window(ShurufaIME.engine());
         System.out.println("Conversation and learning " + (checks - old) + " assertions");
     }
 }

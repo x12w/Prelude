@@ -9,8 +9,8 @@ import java.util.Map;
 
 /** 表情面板分类和口语别名。候选按设备字体实际支持的字形过滤。 */
 final class Emoji {
-    static final String[] TABS = {"最近", "笑脸", "人物", "心情", "自然", "美食", "活动", "出行", "物品"};
-    static final String[][] CATS = {
+    static final String[] TABS = {"最近", "笑脸", "人物", "心情", "自然", "美食", "活动", "出行", "物品", "符号", "旗帜"};
+    private static final String[][] FAVORITES = {
             {},
             split("😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 😚 😙 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 💩 🤡 👻 👽 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾"),
             split("👋 🤚 🖐 ✋ 🖖 👌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💪 🦵 🦶 👂 👃 🧠 👀 👁 👅 👄 👶 🧒 👦 👧 🧑 👨 👩 🧓 👴 👵 🙍 🙎 🙅 🙆 💁 🙋 🙇 🤦 🤷 👮 👷 💂 🕵️ 👩‍⚕️ 👨‍🎓 👩‍🏫 👨‍💻 👩‍🍳 🧑‍🤝‍🧑 👫 👪 💃 🕺 🏃 🚶"),
@@ -21,6 +21,76 @@ final class Emoji {
             split("🚗 🚕 🚙 🚌 🚎 🏎 🚓 🚑 🚒 🚐 🚚 🚛 🚜 🛵 🏍 🚲 🛴 🚨 🚔 🚍 🚘 🚖 🚡 🚠 🚃 🚋 🚝 🚄 🚅 🚈 🚂 🚆 🚇 🚊 🚉 ✈️ 🛫 🛬 🚀 🛸 🚁 ⛵ 🚤 🛳 🚢 ⚓ ⛽ 🚧 🚦 🗺 🗽 🗼 🏰 🏯 🏟 🎡 🎢 🎠 ⛲ 🏖 🏝 ⛰ 🏔 🗻 🏕 🏠 🏡 🏢 🏥 🏦 🏨 🏪 🏫 🏛 ⛪ 🕌 🌃 🌆 🌇 🌉"),
             split("💡 🔦 🕯 📱 💻 ⌨️ 🖥 🖨 🖱 💽 💾 💿 📷 📸 📹 🎥 📞 ☎️ 📺 📻 ⏰ ⌛ ⏳ 🔋 🔌 💰 💴 💵 💳 💎 ⚖️ 🔧 🔨 🛠 ⚙️ 🔫 💣 🔪 🛡 🔮 💊 💉 🧬 🌡 🚽 🚿 🛁 🔑 🗝 🚪 🛋 🛏 🧸 🎁 🎈 ✉️ 📩 📦 📝 📁 📅 📌 📎 ✂️ 🔒 🔓 🔍 📖 📚 🏷 ✏️ 🖊 📣 🔔 🔕"),
     };
+
+    private static String[][] defaults() {
+        String[][] out=java.util.Arrays.copyOf(FAVORITES,TABS.length);
+        out[9]=split("㊗️ ㊙️ 🈴 🆗 🆙 🆕 🔴 🟢");
+        out[10]=split("🏁 🚩 🏳️ 🏴 🏳️‍🌈 🇨🇳");
+        return out;
+    }
+    static volatile String[][] CATS = defaults();
+    private static volatile Map<String,List<String>> variants = Collections.emptyMap();
+    private static volatile Map<String,List<String>> names = Collections.emptyMap();
+
+    static List<String> tones(String glyph) {
+        List<String> options=variants.get(key(glyph));
+        return options==null ? Collections.<String>emptyList() : options;
+    }
+
+    static List<String> named(String input) {
+        List<String> matches=names.get(input);
+        return matches==null ? Collections.<String>emptyList() : matches;
+    }
+
+    /** Publish a complete snapshot. Existing hand-picked favorites come first,
+     * with the rest of each Unicode group following in keyboard order. */
+    static void loadCatalog(java.io.InputStream input) throws java.io.IOException {
+        ArrayList<ArrayList<String>> groups=new ArrayList<>();
+        HashMap<String,List<String>> tones=new HashMap<>(), codes=new HashMap<>();
+        HashMap<String,String> bases=new HashMap<>();
+        for (int i=0;i<TABS.length;i++) groups.add(new ArrayList<String>());
+        try (java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(input,"UTF-8"))) {
+            String line;
+            while ((line=r.readLine())!=null) {
+                if (line.startsWith("#")) continue;
+                String[] t=line.split("\t");
+                if (t.length!=5 || t[1].isEmpty() || t[4].isEmpty()) throw new java.io.IOException("表情条目格式错误");
+                int tab=Integer.parseInt(t[0]);
+                if (tab<1 || tab>=TABS.length) throw new java.io.IOException("表情分组错误");
+                if (t[1].equals(t[2])) {
+                    groups.get(tab).add(t[1]);
+                    bases.put(key(t[1]),t[1]);
+                } else {
+                    String first=key(t[2]);
+                    if (!tones.containsKey(first)) indexTerm(tones,first,t[2]);
+                    indexTerm(tones,first,t[1]);
+                }
+                indexTerm(codes,t[4],t[1]);
+                if (t[4].length()>=6) indexTerm(codes,Engine.toT9(t[4]),t[1]);
+            }
+        } catch (NumberFormatException malformed) { throw new java.io.IOException("表情分组错误",malformed); }
+        String[][] ordered=defaults();
+        HashSet<String> used=new HashSet<>();
+        ArrayList<ArrayList<String>> buckets=new ArrayList<>();
+        for (int i=0; i<ordered.length; i++) {
+            ArrayList<String> items=new ArrayList<>();
+            buckets.add(items);
+            if (i!=0) for (String g : ordered[i]) {
+                String canonical=bases.get(key(g));
+                if (canonical!=null && used.add(canonical)) items.add(canonical);
+            }
+        }
+        for (int i=1;i<TABS.length;i++) {
+            for (String g : groups.get(i)) if (used.add(g)) buckets.get(i).add(g);
+            ordered[i]=buckets.get(i).toArray(new String[0]);
+        }
+        for (List<String> row : new ArrayList<>(tones.values()))
+            for (String g : row) tones.put(key(g),row);
+        variants=tones;
+        names=codes;
+        concrete=null;
+        CATS=ordered;
+    }
 
     private static String[] split(String s) { return s.split(" "); }
 
@@ -72,6 +142,12 @@ final class Emoji {
         animal("niao", "鸟 小鸟 鸟儿", "🐦");
         animal("xiong", "熊 小熊 熊熊", "🐻 🧸");
         animal("ya", "鸭 鸭子 小鸭 小鸭子 鸭鸭", "🦆");
+        put("㊗️", "祝 祝贺 祝福 庆贺 祝好 祝你 祝愿 恭祝 祝你好运");
+        put("㊙️", "秘 秘密 保密");
+        put("🈴", "合 合格");
+        put("🈚", "无 没有");
+        put("🈶", "有");
+        put("🈲", "禁 禁止");
         put("🐷", "猪头 猪脸 小猪头");
         put("🐽", "猪鼻 猪鼻子");
         put("🐤", "小鸡 小鸡仔 小黄鸡");
@@ -320,7 +396,12 @@ final class Emoji {
         if (g == null) return true;
         synchronized (shown) {
             Boolean b = shown.get(e);
-            if (b == null) { b = g.has(e); shown.put(e, b); }
+            if (b == null) {
+                // Some Android fonts answer false for the selector even though
+                // the base glyph exists. Preserve the qualified text on commit.
+                b = g.has(e) || !key(e).equals(e) && g.has(key(e));
+                shown.put(e, b);
+            }
             return b;
         }
     }
@@ -341,7 +422,7 @@ final class Emoji {
     // 仅为内置公开关键词建立读音索引。不能依赖对应汉字恰好排在首屏。
     private static volatile Map<String, List<String>> byCode = Collections.emptyMap();
 
-    static void indexReadings(Engine e) {
+    static void indexReadings(Engine e, java.io.InputStream aliases) {
         HashSet<String> terms = new HashSet<>(WORD.keySet());
         synchronized (CLDR) { terms.addAll(CLDR.keySet()); }
         ArrayList<String> order = new ArrayList<>(terms);
@@ -353,7 +434,7 @@ final class Emoji {
         });
         HashMap<String, List<String>> index = new HashMap<>();
         terms: for (String w : order) {
-            if (w.length() < 2 || w.length() > 6) continue;
+            if (w.length() < 2 || w.length() > 12) continue;
             for (int i = 0; i < w.length(); i++)
                 if (w.charAt(i) < '一' || w.charAt(i) > '鿿') continue terms;
             String reading = e.inferReading(w).replace('/', ' ');
@@ -378,13 +459,26 @@ final class Emoji {
                 if (!code.contentEquals(canonical)) indexTerm(index, canonical.toString(), w);
             }
         }
+        if (aliases!=null) {
+            try (java.io.BufferedReader reader=new java.io.BufferedReader(
+                    new java.io.InputStreamReader(aliases,"UTF-8"))) {
+                for (String line; (line=reader.readLine())!=null;) {
+                    int tab=line.indexOf('\t');
+                    if (line.startsWith("#") || tab<4) continue;
+                    String code=line.substring(0,tab), term=line.substring(tab+1);
+                    if (!terms.contains(term)) continue;
+                    indexTerm(index,code,term);
+                    if (code.length()>=6) indexTerm(index,Engine.toT9(code),term);
+                }
+            } catch (java.io.IOException unavailable) { /* Keep the dictionary readings. */ }
+        }
         byCode = index;
     }
 
     private static void indexTerm(Map<String, List<String>> index, String code, String w) {
         List<String> list = index.get(code);
         if (list == null) index.put(code, list = new ArrayList<>());
-        list.add(w);
+        if (!list.contains(w)) list.add(w);
     }
 
     static List<String> keywords(String input) {

@@ -22,6 +22,18 @@ final class DualPredictionTests {
                 throw new AssertionError("bad classic index accepted "+n);
             } catch (IOException ok) { check(true,"corrupt classical index"); }
         }
+        byte[] sentence=Files.readAllBytes(Paths.get(System.getProperty("prediction"),"sentence.bin"));
+        for (int count : new int[]{0,5,16,100,sentence.length-1,sentence.length+1,-1,-2}) {
+            byte[] broken=Arrays.copyOf(sentence,count>=0 ? count : sentence.length);
+            if (count<0) broken[count==-1 ? 0 : 4]=(byte)255;
+            try {
+                new SentencePrior(new ByteArrayInputStream(broken));
+                throw new AssertionError("bad sentence index accepted "+count);
+            } catch (IOException ok) { check(true,"corrupt sentence index"); }
+        }
+        SentencePrior prior=new SentencePrior(new ByteArrayInputStream(sentence));
+        check(prior.advance(0,"你好!")==0 && prior.advance(0,"你好")!=0,"unknown resets sentence history");
+        check(prior.score(prior.advance(0,"我喜"),"欢")>prior.score(0,"欢"),"context changes sentence prior");
         List<String> lex=Arrays.asList("你好","世界");
         String header="PreludeLinks1\t2\t1\n", line="0\t"+"你好".hashCode()+"\t1\t"+"世界".hashCode()+"\t8\n";
         for (String value : new String[]{"",header,header+line+line,header.replace("\t2","\t3")+line,
@@ -56,7 +68,40 @@ final class DualPredictionTests {
                         && Math.abs(ends.first[i]-separate.first[0])<.0005,"shared prefix score "+i);
             }
         }
+        String sequence=String.join("",Collections.nCopies(10,"今天想和你一起出去吃饭"));
+        for (int n : new int[]{31,32,46,47,48,63,64,95}) {
+            String a=sequence.substring(0,n-1);
+            String[] batch={a+"的",a+"龘",a+"的","", "你好"};
+            Neural.BoundaryScores edges=new Neural.BoundaryScores(batch.length,0);
+            float[] scores=e.neural.scoreBatch("",batch,edges);
+            check(scores!=null && scores[0]==scores[2] && scores[3]==0 && edges.first[0]==edges.first[1],
+                    "causal batch and same prefix "+n);
+            check(Math.abs(scores[0]-scores[1])>.0001 && Math.abs(scores[0]-scores[1]-edges.last[0]+edges.last[1])<.001,
+                    "suffix differentiates long candidates "+n);
+            float expected=e.neural.scoreBatch("",new String[]{batch[0].substring(0,31)})[0];
+            for (int start=31; start<n; start+=16) {
+                int end=Math.min(n,start+16);
+                expected+=e.neural.scoreBatch(batch[0].substring(end-31,start),
+                        new String[]{batch[0].substring(start,end)})[0];
+            }
+            check(Math.abs(scores[0]-expected)<.002,"overlap counted once "+n);
+        }
+        e.t9=true;
+        for (String mixed : Arrays.asList("jtwanshangyqchifanma","jintianwanshangyqchifanma")) {
+            String code=Engine.toT9(mixed);
+            List<Engine.Candidate> first=e.query(code,false);
+            List<Engine.Candidate> later=e.rerankCopy(first);
+            for (List<Engine.Candidate> row : Arrays.asList(first,later)) {
+                check(row!=null && !row.isEmpty() && row.get(0).consumed==code.length()
+                        && "今天晚上一起吃饭吗".equals(row.get(0).text),"mixed word in long nine-key input");
+            }
+            e.enhanceIncomplete=false;
+            check(e.query(code).isEmpty(),"mixed fallback disabled");
+            e.enhanceIncomplete=true;
+        }
+        e.t9=false;
         for (String[] pair : new String[][]{
+                {"changshengbl","长生不老"},{"xiongzhongcj","胸中柴棘"},
                 {"nihaom","你好吗"}, {"xiexien","谢谢你"}, {"zhongguor","中国人"}, {"jintianw","今天我"},
                 {"woxihuann","我喜欢你"}, {"nihao'm","你好吗"}, {"nihao","你好"}, {"jintian","今天"},
                 {"huashetz","画蛇添足"}, {"hstz","画蛇添足"}, {"cqmyg","床前明月光"},

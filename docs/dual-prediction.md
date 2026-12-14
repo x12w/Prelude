@@ -2,6 +2,8 @@
 
 适用于 Android 0.1.51 Beta。对照版本为 0.1.50（`2eb14c0`）。主应用使用 `com.shurufa.ime`，可从旧版直接升级。评测中的独立预览包使用 `com.shurufa.ime.prediction`，有单独的设置与输入历史。两种构建使用相同的引擎、预测模型和索引。
 
+本页记录 0.1.51 版模型及其基线。后续的[长句分词、九键混拼和近期联想测试](sentence-prediction.md)另列，行内填充的实际接入情况见[验证码辅助输入](verification-code-research.md)。
+
 ## 先试这几组
 
 | 想做什么 | 在普通中文文本框里试打 | 预期 |

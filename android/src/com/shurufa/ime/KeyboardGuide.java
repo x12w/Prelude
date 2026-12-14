@@ -259,6 +259,21 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
             }
         }), 8);
         controls.addView(mappings);
+        if (SeparatorKey.supported(page.mode)) {
+            LinearLayout row=picker("分词键",SeparatorKey.summary(page),new View.OnClickListener() {
+                public void onClick(View v) {
+                    ui.choice("分词键",SeparatorKey.choices(page),SeparatorKey.position(page),new PreludeUi.OnPick() {
+                        public void pick(int index) {
+                            if (SeparatorKey.place(page,index)) refresh();
+                            else android.widget.Toast.makeText(ui.ctx,"请在键盘自定义中为分词键留出空间",android.widget.Toast.LENGTH_SHORT).show();
+                        }
+                    }).show();
+                }
+            });
+            LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(-1,-2);
+            slot.bottomMargin=ui.px(8);
+            controls.addView(row,slot);
+        }
         LinearLayout card = column();
         card.setBackground(ui.round(ui.card, 20));
         card.setPadding(ui.px(10), ui.px(5), ui.px(10), ui.px(6));

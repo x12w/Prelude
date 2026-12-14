@@ -7,7 +7,7 @@ stage_prelude_assets() {
     cp "$data/$name" "$dest/"
   done
   cp ../prediction/candidates.onnx "$dest/model.onnx"
-  cp ../prediction/shapes.tsv ../prediction/classics.bin "$dest/"
+  cp ../prediction/shapes.tsv ../prediction/classics.bin ../prediction/sentence.bin "$dest/"
   # Keep attribution and license terms alongside the resources in both APKs.
   mkdir -p "$dest/licenses"
   cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$dest/"
@@ -15,8 +15,8 @@ stage_prelude_assets() {
      ../licenses/{CC-BY-4.0,CC-BY-SA-4.0,LGPL-2.1,LGPL-3.0,GPL-3.0}.txt \
      ../licenses/{THUOCL-MIT,jieba-MIT,phrase-pinyin-data-MIT,pypinyin-MIT,Unicode-License-V3}.txt \
      ../licenses/{shapes-NOTICE,han-ideographs-CC0,chaizi-CC-BY-3.0}.txt \
-     ../licenses/{dictionary-MIT,poetry-MIT,CDial-GPT-MIT}.txt "$dest/licenses/"
-  cp ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/chat-links.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv models/keys.onnx models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
+     ../licenses/{dictionary-MIT,poetry-MIT,CDial-GPT-MIT,androidx-autofill-Apache-2.0}.txt "$dest/licenses/"
+  cp ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/chat-links.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv emoji/emoji-catalog.tsv emoji/emoji-readings.tsv models/keys.onnx models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
   # Verify the staged bytes against the same pinned hashes the offline loader uses.
   check_prelude_word_asset "$dest/official.tsv" BASE_SHA || return 1
   check_prelude_word_asset "$dest/spellings.tsv" BASE_RULES || return 1
@@ -34,6 +34,13 @@ check_prelude_word_asset() {
     echo "$(basename "$file") 与 OfficialWords.$pin 的校验值不一致，请核对词包和规则来源。" >&2
     return 1
   fi
+}
+
+# Use only the public style builders. The platform hosts the rendered suggestion.
+prepare_prelude_autofill() {
+  local aar=libs/autofill-1.3.0.aar
+  printf '%s  %s\n' b5a217cee7724ea42a382965a9b22a330b988d62cb97abe1b1af50e54370c322 "$aar" | sha256sum --quiet -c - || return 1
+  unzip -p "$aar" classes.jar > "$1"
 }
 
 check_prelude_runtime() {

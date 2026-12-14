@@ -126,6 +126,34 @@ public final class DeviceBenchmark extends Instrumentation {
         e.t9=false;
     }
 
+    private static void sentences(Engine engine, Bundle result) {
+        String[] sentences={"jintianwanshangyiqichifanma","woxiangmingtianquchaoshi",
+                "mingtianzaoshangwoyaoshangban","woxiangzhidaozhegeshiqingshizenmehuishi",
+                "jtwanshangyqchifanma","womenmingtianqunayigecanting",
+                "wodepengyoumenshuotamenyidinghuilaide","mashangjiuyaodaolezaidengyixia",
+                "jintiantianqihenhaoshihechuquwan","buyaowangjilemingtianzaoshangbadianjian"};
+        int count=60;
+        long[] raw=new long[count], total=new long[count];
+        for (int round=0;round<2;round++) {
+            engine.t9=round==1;
+            for (int i=-10;i<count;i++) {
+                String code=sentences[(i+10)%sentences.length];
+                if (engine.t9) code=Engine.toT9(code);
+                engine.setContext("");
+                long at=System.nanoTime();
+                List<Engine.Candidate> initial=engine.query(code,false);
+                long middle=System.nanoTime();
+                List<Engine.Candidate> finalList=engine.rerankCopy(initial);
+                long end=System.nanoTime();
+                if (i>=0) { raw[i]=middle-at; total[i]=end-at; }
+                if (initial.isEmpty() || finalList==null || finalList.isEmpty() || engine.neural.lastError!=null)
+                    throw new AssertionError("long query "+code);
+            }
+            result.putString("sentence-"+(engine.t9 ? "nine" : "full")+"-first-total",timing(raw)+" "+timing(total));
+        }
+        engine.t9=false;
+    }
+
     private void bench(Bundle result) throws Exception {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
@@ -141,6 +169,7 @@ public final class DeviceBenchmark extends Instrumentation {
             e.incompleteRanker = IncompleteRanker.read(partial, false);
             try (InputStream chat = a.open("chat.tsv")) { e.loadChat(chat); }
             try (InputStream pairs = a.open("chat-links.tsv")) { e.loadLinks(pairs); }
+            try (InputStream prior = a.open("sentence.bin")) { e.loadSentencePrior(prior); }
             try (InputStream text = a.open("classics.bin")) { e.loadClassics(text); }
             try (InputStream shapes = a.open("shapes.tsv")) { ShapeIndex.load(shapes); }
         }
@@ -152,6 +181,7 @@ public final class DeviceBenchmark extends Instrumentation {
             result.putLong("load-keys-ms",(System.nanoTime()-t3)/1000000);
             extended(e, keys, result);
         }
+        sentences(e, result);
         incomplete(e, result);
         for (int mode = 0; mode < TASKS.length; ++mode) {
             if (mode == 4) {
