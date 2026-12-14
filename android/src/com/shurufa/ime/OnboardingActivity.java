@@ -20,15 +20,20 @@ import android.widget.TextView;
 
 import java.util.List;
 
-/** 首次启动引导：功能介绍 → 启用输入法 → 外观 → 输入记录锁。设置页"关于"里可重新查看。 */
-public class OnboardingActivity extends Activity {
+/** 首次启动引导。用户也可以从“关于”重新试键盘。 */
+public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     static final String DONE = "onboarded";
-    private static final int PAGES = 4;
+    private static final int SETUP = 3, PRACTICE = 4, LOCK = 5, PAGES = LOCK + 1;
+    private static final int EDIT_KEYS = 1;
+    private KeyboardGuideState keys;
+    private KeyboardGuide guide;
+    private int inset;
+    private TextView title, skip;
     private PreludeUi ui;
     private SharedPreferences prefs;
     private InputMethodManager imm;
     private int page;
-    private LinearLayout body, dots;
+    private LinearLayout body, dots, stage, keyboard, main, top, bar;
     private ScrollView scroll;
     private TextView back, next;
 
@@ -42,8 +47,13 @@ public class OnboardingActivity extends Activity {
         super.onCreate(b);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (b != null) page = b.getInt("page", 0);
-        render(b == null ? 0 : b.getInt("lookY", 0));
+        keys = new KeyboardGuideState(prefs);
+        if (b != null) {
+            page = b.getInt("page", 0);
+            keys.restore(b.getStringArray("keyboards"));
+            keys.practice(b.getInt("exercise", 0), b.getInt("completed", 0));
+        }
+        render(b == null ? 0 : b.getInt("scrollY", 0));
     }
 
     private void refreshLook() {
@@ -57,39 +67,63 @@ public class OnboardingActivity extends Activity {
         getWindow().setNavigationBarColor(ui.bg);
         getWindow().getDecorView().setSystemUiVisibility(ui.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | 0x10);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(ui.bg);
-        LinearLayout top = new LinearLayout(this);
+        stage = new LinearLayout(this);
+        stage.setBackgroundColor(ui.bg);
+        main = new LinearLayout(this);
+        main.setOrientation(LinearLayout.VERTICAL);
+        stage.addView(main, new LinearLayout.LayoutParams(0, -1, 4));
+        top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
-        int inset = Math.max(ui.px(24), (getResources().getDisplayMetrics().widthPixels - ui.px(600)) / 2);
-        top.setPadding(inset, ui.px(8), inset - ui.px(12), 0);
-        top.addView(ui.pillButton("跳过", 0, new View.OnClickListener() { public void onClick(View v) { finishGuide(); } }));
-        root.addView(top);
+        inset = Math.max(ui.px(24), (getResources().getDisplayMetrics().widthPixels - ui.px(600)) / 2);
+        title = ui.label("", 23, ui.text, true);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        skip = ui.pillButton("跳过", 0, new View.OnClickListener() {
+            public void onClick(View v) {
+                if (page == SETUP) { keys = new KeyboardGuideState(prefs); go(PRACTICE); }
+                else if (page == PRACTICE) go(LOCK);
+                else finishGuide();
+            }
+        });
+        top.addView(skip);
+        main.addView(top);
         scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(inset, ui.px(4), inset, ui.px(20));
         scroll.addView(body);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-
-        LinearLayout bar = new LinearLayout(this);
+        main.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        keyboard = new LinearLayout(this);
+        keyboard.setOrientation(LinearLayout.VERTICAL);
+        keyboard.setGravity(Gravity.BOTTOM);
+        bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(inset - ui.px(8), ui.px(8), inset - ui.px(8), ui.px(16));
         back = ui.pillButton("上一步", 0, new View.OnClickListener() { public void onClick(View v) { go(page - 1); } });
         back.setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8));
-        bar.addView(back, new LinearLayout.LayoutParams(ui.px(96), -2));
+        bar.addView(back, new LinearLayout.LayoutParams(-2, -2));
         dots = new LinearLayout(this);
         dots.setGravity(Gravity.CENTER);
         bar.addView(dots, new LinearLayout.LayoutParams(0, -2, 1));
         next = ui.pillButton("下一步", 1, new View.OnClickListener() {
-            public void onClick(View v) { if (page == PAGES - 1) finishGuide(); else go(page + 1); }
+            public void onClick(View v) {
+                if (page == LOCK) { finishGuide(); return; }
+                if (page == SETUP) {
+                    if (!keys.save(prefs)) {
+                        ui.dialog("键盘设置不完整", "请检查布局并补回必需按键。", null,
+                                new PreludeUi.Btn("知道了", 1, null)).show();
+                        return;
+                    }
+                    keys.practice(0, 0);
+                } else if (page == PRACTICE && keys.next() >= 0) {
+                    guide.exercise(keys.next());
+                    return;
+                }
+                go(page + 1);
+            }
         });
         next.setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8));
-        bar.addView(next, new LinearLayout.LayoutParams(ui.px(96), -2));
-        root.addView(bar);
-        setContentView(root);
+        bar.addView(next, new LinearLayout.LayoutParams(-2, -2));
+        main.addView(bar);
+        setContentView(stage);
         go(page);
         PreludeUi.restoreScroll(scroll, y);
     }
@@ -97,7 +131,10 @@ public class OnboardingActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("page", page);
-        if (page == 2) out.putInt("lookY", scroll.getScrollY());
+        if (page != LOCK) out.putInt("scrollY", scroll.getScrollY());
+        out.putStringArray("keyboards", keys.snapshot());
+        out.putInt("exercise", keys.task());
+        out.putInt("completed", keys.passed());
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -109,20 +146,74 @@ public class OnboardingActivity extends Activity {
         if (page > 0) go(page - 1); else super.onBackPressed();
     }
 
+    private void closeTrial() {
+        if (guide != null) guide.close();
+        guide = null;
+    }
+
+    @Override protected void onDestroy() {
+        closeTrial();
+        super.onDestroy();
+    }
+
+    public void editKeyboard() {
+        startActivityForResult(new Intent(this, KeyboardSizeActivity.class)
+                .putExtra(KeyboardSizeActivity.GUIDE_DRAFT, keys.drafts.snapshot())
+                .putExtra(KeyboardSizeActivity.GUIDE_MODE, keys.page().mode), EDIT_KEYS);
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != EDIT_KEYS || page != SETUP || result != RESULT_OK || data == null) return;
+        if (!keys.drafts.restore(data.getStringArrayExtra(KeyboardSizeActivity.GUIDE_DRAFT))) return;
+        int y = scroll.getScrollY();
+        go(SETUP);
+        PreludeUi.restoreScroll(scroll, y);
+    }
+
+    public void practiceProgress() {
+        next.setText(keys.next() < 0 ? "下一步" : "下一项");
+    }
+
     private void go(int p) {
+        closeTrial();
         if (page != p) scroll.scrollTo(0, 0);
         page = Math.max(0, Math.min(PAGES - 1, p));
-        if (page == 3) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        if (page == LOCK) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         body.removeAllViews();
+        boolean typing = page == SETUP || page == PRACTICE;
+        title.setText(typing ? page == SETUP ? "调整键盘" : "试试手感" : "");
+        skip.setText(page == SETUP ? "跳过这步" : page == PRACTICE ? "结束试打" : "跳过");
+        keyboard.removeAllViews();
+        android.content.res.Configuration size = getResources().getConfiguration();
+        boolean split = typing && size.screenHeightDp < 540 && size.screenWidthDp >= 590;
+        // 横屏把导航放到选项一侧，给试打区留出足够行高。
+        if (keyboard.getParent() != null) ((LinearLayout) keyboard.getParent()).removeView(keyboard);
+        if (split) stage.addView(keyboard, new LinearLayout.LayoutParams(0, -1, 6));
+        else if (typing) main.addView(keyboard, 2, new LinearLayout.LayoutParams(-1, -2));
+        int margin = split ? ui.px(12) : inset;
+        top.setPadding(margin, ui.px(split ? 2 : 8), margin - ui.px(12), 0);
+        bar.setPadding(margin - ui.px(8), ui.px(split ? 2 : 8), margin - ui.px(8), ui.px(split ? 4 : 16));
+        int width = split ? size.screenWidthDp*4/10-8 : size.screenWidthDp-32;
+        int button = ui.px(Math.max(64, Math.min(96, (width - 96) / 2)));
+        next.getLayoutParams().width = back.getLayoutParams().width = button;
+        scroll.setVerticalFadingEdgeEnabled(typing);
+        scroll.setFadingEdgeLength(ui.px(8));
+        if (typing) body.setPadding(0, 0, 0, 0);
+        else body.setPadding(inset, ui.px(4), inset, ui.px(20));
+        next.setText(page == LOCK ? "完成" : "下一步");
         switch (page) {
             case 0: welcome(); break;
             case 1: enable(); break;
             case 2: look(); break;
+            case SETUP:
+            case PRACTICE:
+                guide = new KeyboardGuide(ui, this, keys, page == PRACTICE, body, scroll, keyboard, split);
+                break;
             default: lock(); break;
         }
         back.setVisibility(page == 0 ? View.INVISIBLE : View.VISIBLE);
-        next.setText(page == PAGES - 1 ? "完成" : "下一步");
         dots.removeAllViews();
         for (int i = 0; i < PAGES; i++) {
             View d = new View(this);
@@ -212,7 +303,7 @@ public class OnboardingActivity extends Activity {
         item(c, R.drawable.ic_history, "个人预测", "选择哪些输入记录用于训练");
         item(c, R.drawable.ic_shield, "隐私保护", "隐私模式暂停学习，输入记录可加锁");
         item(c, R.drawable.ic_book, "词库与模型", "可分别开启更新，不上传输入记录");
-        item(c, R.drawable.ic_palette, "键盘外观", "选择配色、按键样式或自定义背景");
+        item(c, R.drawable.ic_palette, "键盘外观", "自选配色、键位和符号，边试打边调整");
         body.addView(c);
     }
 
@@ -275,7 +366,7 @@ public class OnboardingActivity extends Activity {
         }));
     }
 
-    // —— 4 输入记录锁 + 官方新词 ——
+    // —— 6 输入记录锁 + 官方新词 ——
     private void words() {
         LinearLayout c = card();
         fillWords(c);
@@ -298,7 +389,7 @@ public class OnboardingActivity extends Activity {
                 fillWords(c);  // 只刷新词库卡片，保留已填的记录锁密码和滚动位置
             }
         }));
-        TextView note = ui.label(Endpoints.HOST.isEmpty() ? "离线预览版未配置更新服务" :
+        TextView note = ui.label(Endpoints.HOST.isEmpty() ? "已随应用内置官方词库和拼音适配规则。离线预览版不联网更新。" :
                 "从 " + Endpoints.HOST + " 下载签名词包（≤512 KB）和拼音适配规则。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", 13, ui.dim, false);
         note.setPadding(0, 0, 0, ui.px(10));
         note.setLineSpacing(0, 1.18f);
@@ -332,7 +423,7 @@ public class OnboardingActivity extends Activity {
                 if (a.length() < 4) { hint.setText("密码至少 4 位"); return; }
                 if (!a.equals(b)) { hint.setText("两次输入不一致"); return; }
                 RecordLock.setPassword(OnboardingActivity.this, a);
-                go(3);
+                go(LOCK);
             }
         });
         LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(-1, -2);

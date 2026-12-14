@@ -24,6 +24,7 @@ import java.util.List;
 
 /** 外观页的键盘编辑器。输入法只读取已经验证并保存的布局。 */
 public final class KeyboardSizeActivity extends Activity implements KeyboardTrial.Host, KeyboardCanvas.Host {
+    static final String GUIDE_DRAFT = "guide_draft", GUIDE_MODE = "guide_mode";
     static final String OPEN_SCHEMES = "keyboard_schemes";
     static final String OPEN_SYMBOLS = "keyboard_symbols";
     private static final int SCHEME = 0, SIZE = 1, LAYOUT = 2, SYMBOL = 3;
@@ -58,10 +59,12 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(saved);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
-        drafts = new KeyboardDrafts(prefs);
-        String mode = prefs.getString("mode", "qwerty");
+        drafts = new KeyboardDrafts(prefs, getIntent().getStringArrayExtra(GUIDE_DRAFT));
+        String mode = getIntent().getStringExtra(GUIDE_MODE);
+        if (mode == null) mode = prefs.getString("mode", "qwerty");
         tab = getIntent().getBooleanExtra(OPEN_SCHEMES, false) ? SCHEME
-                : getIntent().getBooleanExtra(OPEN_SYMBOLS, false) ? SYMBOL : SIZE;
+                : getIntent().getBooleanExtra(OPEN_SYMBOLS, false) ? SYMBOL
+                : getIntent().hasExtra(GUIDE_DRAFT) ? LAYOUT : SIZE;
         if (saved != null) {
             mode = saved.getString("mode", mode);
             tab = KeyboardEdit.clamp(saved.getInt("tab"), SCHEME, SYMBOL);
@@ -198,13 +201,12 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                     })).show();
             return;
         }
-        SharedPreferences.Editor editor = prefs.edit();
-        for (String key : KeyboardLayout.MODES) {
-            KeyboardDrafts.Draft draft = drafts.get(key);
-            if (draft.dirty()) editor.putString(KeyboardLayout.key(key), draft.page.encode());
+        if (getIntent().hasExtra(GUIDE_DRAFT))
+            setResult(RESULT_OK, new android.content.Intent().putExtra(GUIDE_DRAFT, drafts.snapshot()));
+        else {
+            if (!drafts.save(prefs, null)) return;
+            setResult(RESULT_OK);
         }
-        editor.apply();
-        setResult(RESULT_OK);
         finish();
     }
 
@@ -277,7 +279,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             test.setTextColor(ui.accent);
             header.addView(test);
         }
-        header.addView(button("保存", 1, new View.OnClickListener() {
+        header.addView(button(getIntent().hasExtra(GUIDE_DRAFT) ? "完成" : "保存", 1, new View.OnClickListener() {
             public void onClick(View v) { save(); }
         }));
     }
@@ -888,7 +890,15 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         KeyboardSymbols map = page().symbols;
         TextView preset = button(KeyboardSymbols.NAMES[map.preset()] + (map.customized() ? " · 已改" : ""), 2,
                 new View.OnClickListener() {
-                    public void onClick(View v) { KeyboardSymbolPicker.presets(ui, page(), KeyboardSizeActivity.this); }
+                    public void onClick(View v) {
+                        KeyboardSymbolPicker.presets(ui, page(), new PreludeUi.OnPick() {
+                            public void pick(int index) {
+                                KeyboardLayout edited = new KeyboardLayout(page());
+                                edited.symbols.apply(index);
+                                commitEdit(edited);
+                            }
+                        });
+                    }
                 });
         drop(preset, ui.accent);
         row.addView(preset);
@@ -903,6 +913,10 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 commitEdit(next);
             }
         }));
+        if (testing) {
+            tip("在下方试用符号手势，点“编辑”调整单个按键。");
+            return;
+        }
         final String id = current.selection;
         if (id == null) { tip("先在布局中添加字母、数字或快捷符号键。"); return; }
         TextView title = ui.label(selectionName() + "  ·  符号映射", 14, ui.dim, true);
@@ -941,7 +955,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         }
         card.addView(slots);
         tip(map.gestures() != KeyboardSymbols.BOTH ? "停用手势会保留映射，轻点和功能键不受影响。" :
-                testing ? "长按或上滑下方按键，试用新的映射。" : "先选按键，再点符号修改。↑ 表示上滑。");
+                "先选按键，再点符号修改。↑ 表示上滑。");
     }
 
     private LinearLayout.LayoutParams contentWidth(int w) {

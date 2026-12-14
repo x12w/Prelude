@@ -18,7 +18,20 @@ public class SharedPreferences {
     public SharedPreferences putLong(String k,long v){put(k,v);return this;}
     public int getInt(String k,int d){return (Integer)map.getOrDefault(k,d);}
     public SharedPreferences putInt(String k,int v){put(k,v);return this;}
-    public SharedPreferences edit(){return this;}
+    public Editor edit(){return new Editor();}
+    public final class Editor {
+        private final HashMap<String,Object> changes = new HashMap<>();
+        public Editor putString(String k,String v){changes.put(k,v);return this;}
+        public Editor putLong(String k,long v){changes.put(k,v);return this;}
+        public Editor putBoolean(String k,boolean v){changes.put(k,v);return this;}
+        public Editor putInt(String k,int v){changes.put(k,v);return this;}
+        public void apply(){
+            HashMap<String,Object> old=new HashMap<>(map);
+            map.putAll(changes);
+            for (String k : changes.keySet()) if(listener!=null && !map.get(k).equals(old.get(k)))
+                listener.onSharedPreferenceChanged(SharedPreferences.this,k);
+        }
+    }
     public SharedPreferences putString(String k,String v){put(k,v);return this;}
     public SharedPreferences putBoolean(String k,boolean v){put(k,v);return this;}
     public void apply(){}

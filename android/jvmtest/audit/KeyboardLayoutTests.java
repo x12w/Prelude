@@ -431,9 +431,70 @@ final class KeyboardLayoutTests {
         }
     }
 
+    private static void guide() {
+        SharedPreferences prefs = new SharedPreferences();
+        prefs.putString("mode","wubi");
+        prefs.putInt("theme_mode",2);
+        KeyboardGuideState s = new KeyboardGuideState(prefs);
+        check(s.primary().equals("wubi") && s.page().mode.equals("wubi"),"use current input on repeated guide");
+        s.select("t9");
+        s.page().presetCells(BAIDU_KEYS);
+        s.page().symbols.apply(SOGOU);
+        s.page().symbols.gestures(UP);
+        s.page().size = new KeyboardSize(48,90,20,KeyboardSize.RIGHT);
+        s.setRow(61);
+        s.select("english"); s.setRow(99);
+        check(s.primary().equals("t9") && s.page().size.row==KeyboardSize.MAX_ROW,"English trial keeps Chinese default");
+        String[] draft = s.snapshot();
+        KeyboardGuideState rotated = new KeyboardGuideState(prefs);
+        rotated.restore(draft);
+        check(Arrays.equals(rotated.snapshot(),draft) && rotated.primary().equals("t9") &&
+                rotated.page().mode.equals("english"),"rotation retains selection and unsaved edits");
+        KeyboardDrafts editor = new KeyboardDrafts(prefs,rotated.drafts.snapshot());
+        KeyboardLayout layout=editor.get("t9").page;
+        check(layout.preset()==BAIDU_KEYS && layout.size.row==61 && layout.size.width==90 &&
+                layout.size.bottom==20 && layout.size.align==KeyboardSize.RIGHT &&
+                layout.symbols.preset()==SOGOU && layout.symbols.gestures()==UP,"start from quick adjustments");
+        check(!editor.dirty() && prefs.getString(key("t9"),"").equals("") &&
+                prefs.getString("mode","").equals("wubi"),"leaving without accepting is non-destructive");
+        editor.get("qwerty").page.presetCells(GBOARD_KEYS);
+        editor.get("t9").page.cells.remove("DEL");
+        check(!editor.save(prefs, "t9") && !rotated.drafts.restore(editor.snapshot())
+                && Arrays.equals(rotated.snapshot(),draft) && prefs.getString(key("qwerty"),"").isEmpty(),
+                "invalid layouts cannot partially overwrite guide or settings");
+        editor.get("t9").page.presetCells(BAIDU_KEYS);
+        check(rotated.drafts.restore(editor.snapshot()) && rotated.save(prefs), "valid edits accepted");
+        check(prefs.getString("mode","").equals("t9") && prefs.getInt("theme_mode",-1)==2 &&
+                prefs.getString(key("hand"),"").isEmpty() && read(prefs,"qwerty").preset()==GBOARD_KEYS,
+                "only changed keyboards saved");
+        rotated.drafts.get("qwerty").page.resetCells();
+        check(rotated.save(prefs) && read(prefs,"qwerty").standard() && !rotated.drafts.dirty(),
+                "return from trial and restore original keyboard");
+        check(!editor.save(prefs,"english") && !editor.save(prefs,"unknown"), "English never overwrites Chinese default");
+        KeyboardGuideState trial = new KeyboardGuideState(prefs);
+        check(trial.trialMode().equals("t9") && trial.next()==1 && trial.passed()==0,"start with chosen Chinese");
+        check(trial.check("你好",true)==KeyboardGuideState.WAITING && trial.passed()==0,"composition not complete");
+        check(trial.check("你",false)==KeyboardGuideState.MORE &&
+                trial.check("你们",false)==KeyboardGuideState.DIFFERENT,"partial and mistaken input");
+        for (int i=0;i<4;i++) {
+            trial.practice(i,trial.passed());
+            check(trial.trialMode().equals(i==1?"english":"t9"),"switch only for English");
+            check(trial.check(new String[]{"你好","Hello ","2026","?!"}[i],false)==KeyboardGuideState.MATCH &&
+                    trial.done(i), "mark a finished exercise");
+            check(trial.check(KeyboardGuideState.TARGETS[i],false)==KeyboardGuideState.MATCH &&
+                    trial.passed()==(2<<i)-1, "do not double count");
+        }
+        check(trial.allDone() && trial.next()<0 && prefs.getString("mode","").equals("t9"),
+                "all exercises leave settings alone");
+        trial.practice(1, 5);
+        check(trial.next()==3 && !trial.allDone(), "skip previously finished exercise on next");
+        trial.practice(3,0);
+        check(trial.next()<0,"tests are optional");
+    }
+
     static void run() throws Exception {
         int before = PredictionProbe.checks;
-        shift(); input(); invalid(); migration(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch();
+        shift(); input(); invalid(); migration(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
         for (String mode : MODES) {
             KeyboardLayout page = new KeyboardLayout(mode);
             sanity(page);

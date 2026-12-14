@@ -15,7 +15,7 @@ final class KeyboardDrafts {
 
     static final class Draft {
         KeyboardLayout page;
-        final String original;
+        private String original;
         String selection;
         final LinkedHashSet<String> batch = new LinkedHashSet<>();
 
@@ -98,8 +98,51 @@ final class KeyboardDrafts {
         }
     }
 
-    KeyboardDrafts(SharedPreferences prefs) {
-        for (int i = 0; i < pages.length; i++) pages[i] = new Draft(KeyboardLayout.read(prefs, KeyboardLayout.MODES[i]));
+    KeyboardDrafts(SharedPreferences prefs) { this(prefs, null); }
+
+    // 从引导打开编辑器时，把已有的试选结果作为起点。编辑器返回前不改正式设置。
+    KeyboardDrafts(SharedPreferences prefs, String[] initial) {
+        KeyboardLayout[] seed = decodeAll(initial);
+        for (int i = 0; i < pages.length; i++)
+            pages[i] = new Draft(seed != null ? seed[i] : KeyboardLayout.read(prefs, KeyboardLayout.MODES[i]));
+    }
+
+    private static KeyboardLayout[] decodeAll(String[] state) {
+        String[] modes = KeyboardLayout.MODES;
+        if (state == null || state.length != modes.length) return null;
+        KeyboardLayout[] next = new KeyboardLayout[modes.length];
+        for (int i = 0; i < modes.length; i++) {
+            next[i] = KeyboardLayout.decode(modes[i], state[i], false);
+            if (next[i] == null) return null;
+        }
+        return next;
+    }
+
+    String[] snapshot() {
+        String[] state = new String[pages.length];
+        for (int i = 0; i < state.length; i++) state[i] = pages[i].page.encode();
+        return state;
+    }
+
+    boolean restore(String[] state) {
+        KeyboardLayout[] next = decodeAll(state);
+        if (next == null) return false;
+        for (int i = 0; i < pages.length; i++) pages[i].page = next[i];
+        return true;
+    }
+
+    boolean save(SharedPreferences prefs, String primary) {
+        if (invalid() != null) return false;
+        if (primary != null && ("english".equals(primary)
+                || !KeyboardLayout.MODES[KeyboardLayout.index(primary)].equals(primary))) return false;
+        SharedPreferences.Editor editor = prefs.edit();
+        if (primary != null) editor.putString("mode", primary);
+        for (Draft d : pages)
+            if (d.dirty()) editor.putString(KeyboardLayout.key(d.page.mode), d.page.encode());
+        editor.apply();
+        // 引导从试打返回后可以再次保存，包括把刚改的按键恢复成进引导之前的样子。
+        for (Draft d : pages) d.original = d.page.encode();
+        return true;
     }
 
     Draft get(String mode) { return pages[KeyboardLayout.index(mode)]; }

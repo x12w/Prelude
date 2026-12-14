@@ -205,6 +205,7 @@ public final class KeyboardView extends View {
         final boolean func;
         final RectF rect = new RectF();
         String sub, alt, hold, up;
+        boolean symbolSlot;
         Key(String label, String code, float weight, boolean func) {
             this.label = label; this.code = code; this.weight = weight; this.func = func;
         }
@@ -430,6 +431,8 @@ public final class KeyboardView extends View {
             Key k = makeKey(id, upper);
             if (id.equals("SHIFT") && active.equals("qwerty")) k.symbols("'", "'");
             else k.symbols(keyboard.symbols.effective(id, KeyboardSymbols.HOLD), keyboard.symbols.effective(id, KeyboardSymbols.UP));
+            // 批量禁用手势时仍锚定原按键，避免同一次上滑误触上一行的字母。
+            k.symbolSlot = keyboard.symbols.supports(id, KeyboardSymbols.UP);
             keys.put(id, k);
         }
         layout(getWidth());
@@ -550,6 +553,7 @@ public final class KeyboardView extends View {
         expressions.open();
         if (isFullHand()) shapeChanged();
     }
+    boolean onKeyboard() { return panel == PANEL_KEYS; }
     public boolean isEmoji() { return panel == PANEL_EMOJI; }
     private boolean gridPanel() { return panel == PANEL_SYM; }
     public boolean isModes() { return panel == PANEL_MODE; }
@@ -695,6 +699,7 @@ public final class KeyboardView extends View {
     }
     private void openSymbolPanel() {
         panel = PANEL_SYM;
+        layoutSymbols(getWidth());
         panelScroll = 0;
         invalidate();
         if (isFullHand()) shapeChanged();
@@ -918,7 +923,6 @@ public final class KeyboardView extends View {
 
     private void layout(int w) {
         if (w == 0) return;
-        float unit = (w - pad * 2) / 10f;
         t9Col.setEmpty();
         padRect.setEmpty();
         for (java.util.Map.Entry<String, KeyboardLayout.Box> entry : keyboard.cells.entrySet()) {
@@ -941,7 +945,14 @@ public final class KeyboardView extends View {
                 else toolRects[i].setEmpty();
             }
         }
-        // 符号面板底栏
+        if (panel == PANEL_NUMBERS) layoutNumbers(w);
+        if (panel == PANEL_SYM) layoutSymbols(w);
+    }
+
+    // 全屏手写的主键盘只有一行。切换面板后即使视图大小没变，底栏也要按面板行数重算。
+    private void layoutSymbols(int w) {
+        if (w <= 0) return;
+        float unit = (w - pad * 2) / 10f;
         symBottom.clear();
         float by = barH + pad + rowH * (keyRows() - 1);
         String[][] b = {{"返回", "BACK", "1.6"}, {"123", "NUM", "1.6"}, {"空格", "SPACE", "3.2"},
@@ -953,7 +964,6 @@ public final class KeyboardView extends View {
             x += key.weight * unit;
             symBottom.add(key);
         }
-        if (panel == PANEL_NUMBERS) layoutNumbers(w);
     }
 
     /** 独立的 123 面板使用九宫数字。符号页内的横排数字分类保持原样。 */
@@ -1716,7 +1726,7 @@ public final class KeyboardView extends View {
         symRects.clear();
         String[] syms = SYMS[symTab];
         int cols = symTab == 1 ? 10 : 8;
-        float cw = (w - 12 * dp) / cols, ch = (gridBottom - gridTop) / 3;
+        float cw = (w - 12 * dp) / cols, ch = Math.max(29 * dp, (gridBottom - gridTop) / 3);
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(19 * dp);
         for (int i = 0; i < syms.length; i++) {
@@ -1911,7 +1921,7 @@ public final class KeyboardView extends View {
         alternate = null;
     }
 
-    private void cancelTouch() {
+    void cancelTouch() {
         expressions.cancel();
         activePointer = -1;
         candidatePress = null;
@@ -2003,7 +2013,7 @@ public final class KeyboardView extends View {
                     pressed = symBottomAt(x, y);
                     if (pressed != null) feedback(pressed.code);
                     if (pressed != null && pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
-                    if (pressed == null) {
+                    if (pressed == null && y >= barH + 40 * dp && y < barH + pad + rowH * (keyRows()-1)) {
                         pressedSym = -1;
                         for (int i = 0; i < symRects.size(); i++) if (symRects.get(i).contains(x, y)) pressedSym = i;
                     }
@@ -2043,7 +2053,7 @@ public final class KeyboardView extends View {
                     // 上划：显示并输入符号
                     alternate = pressed.up;
                     handler.removeCallbacks(longPress);
-                } else if (touchArea == 2 && pressed != null && !pressed.code.equals("DEL") && alternate == null && pressed.alt == null) {
+                } else if (touchArea == 2 && pressed != null && !pressed.code.equals("DEL") && alternate == null && pressed.alt == null && !pressed.symbolSlot) {
                     Key k = keyAt(x, y);
                     if (k != pressed) pressed = k;
                 }

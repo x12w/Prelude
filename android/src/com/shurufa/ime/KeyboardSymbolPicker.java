@@ -158,39 +158,41 @@ final class KeyboardSymbolPicker {
         field.requestFocus();
     }
 
-    static void presets(final PreludeUi ui, final KeyboardLayout page, final KeyboardCanvas.Host host) {
+    static void presets(final PreludeUi ui, final KeyboardLayout page, final PreludeUi.OnPick onPick) {
+        // 显示顺序与保存在本机的预设编号分开。
+        int[] order = {KeyboardSymbols.DEFAULT, KeyboardSymbols.WECHAT, KeyboardSymbols.SOGOU,
+                KeyboardSymbols.BAIDU, KeyboardSymbols.GBOARD, KeyboardSymbols.CHINESE,
+                KeyboardSymbols.LATIN, KeyboardSymbols.SPLIT};
         LinearLayout box = new LinearLayout(ui.ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         final Dialog[] picker = new Dialog[1];
-        for (int i = 0; i < KeyboardSymbols.NAMES.length; i++) {
-            final int index = i;
-            boolean active = i == page.symbols.preset();
+        for (int i = 0; i < order.length; i++) {
+            final int index = order[i];
+            boolean active = index == page.symbols.preset() && !page.symbols.customized();
             LinearLayout row = new LinearLayout(ui.ctx);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(ui.ripple(ui.corners(active ? ui.tonal : ui.card, i == 0 ? 22 : 6,
-                    i == KeyboardSymbols.NAMES.length - 1 ? 22 : 6)));
+                    i == order.length - 1 ? 22 : 6)));
             row.setPadding(ui.px(16), ui.px(13), ui.px(14), ui.px(13));
             LinearLayout text = new LinearLayout(ui.ctx);
             text.setOrientation(LinearLayout.VERTICAL);
-            text.addView(ui.label(KeyboardSymbols.NAMES[i], 16, active ? ui.onTonal : ui.text, true));
-            TextView details = ui.label(KeyboardSymbols.description(page.mode, i), 13, active ? ui.onTonal : ui.dim, false);
+            text.addView(ui.label(KeyboardSymbols.NAMES[index], 16, active ? ui.onTonal : ui.text, true));
+            TextView details = ui.label(KeyboardSymbols.description(page.mode, index), 13, active ? ui.onTonal : ui.dim, false);
             details.setPadding(0, ui.px(5), 0, 0);
             text.addView(details);
             row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
             if (active) row.addView(ui.icon(R.drawable.ic_ok, ui.accent, 21));
             row.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    KeyboardLayout edited = new KeyboardLayout(page);
-                    edited.symbols.apply(index);
                     picker[0].dismiss();
-                    host.commitEdit(edited);
+                    onPick.pick(index);
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.bottomMargin = ui.px(4);
             box.addView(row, lp);
         }
-        picker[0] = ui.dialog("符号预设", "只替换" + page.name() + "的符号映射，可以撤销。", box,
+        picker[0] = ui.dialog("符号预设", "只换" + page.name() + "的符号位置，手势仍为“" + KeyboardSymbols.BATCH[page.symbols.gestures()] + "”。", box,
                 new PreludeUi.Btn("取消", 0, null));
         picker[0].show();
     }

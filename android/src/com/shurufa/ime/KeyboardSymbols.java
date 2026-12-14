@@ -53,9 +53,11 @@ final class KeyboardSymbols {
     boolean enabled(int gesture) { return gesture == TAP || (gestures & gesture) != 0; }
     // 禁用只影响键帽提示和实际手势，保留单键内容、轻点符号和独立的功能键。
     String effective(String id, int gesture) { return enabled(gesture) ? get(id, gesture) : ""; }
+    String shortName() {
+        return customized() ? "自定" : NAMES[preset].replace("键盘习惯", "").replace("输入法习惯", "").replace("习惯", "").trim();
+    }
     String summary() {
-        return (customized() ? "自定" : NAMES[preset].replace("键盘习惯", "").replace("输入法习惯", "").replace("习惯", "").trim())
-                + " · " + (gestures == BOTH ? "长按和上滑" : gestures == 0 ? "仅轻点" : BATCH[gestures]);
+        return shortName() + " · " + (gestures == BOTH ? "长按和上滑" : gestures == 0 ? "仅轻点" : BATCH[gestures]);
     }
     boolean customized() { return !overrides.isEmpty(); }
 

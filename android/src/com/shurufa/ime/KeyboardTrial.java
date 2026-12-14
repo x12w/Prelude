@@ -18,6 +18,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
         void chooseKeyboard();
         void switchKeyboard(String mode);
     }
+    interface Observer { void typed(String text, boolean composing); }
+    private Observer observer;
+    void observe(Observer observer) { this.observer = observer; }
+
     private final Host host;
     private final PreludeUi ui;
     final KeyboardView keys;
@@ -50,10 +54,13 @@ final class KeyboardTrial implements KeyboardView.Listener {
         keys.reloadSkin();
         dock = new KeyboardDock(c, keys, KeyboardSize.DEFAULT);
         lastChinese = prefs.getString("mode", "qwerty");
+        output.setSaveEnabled(false);
         output.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dock.setVisibility(View.VISIBLE); output.setHint(hint); }
         });
     }
+
+    void setPrimary(String mode) { lastChinese = mode; }
 
     void setHint(String next) {
         hint = next;
@@ -69,6 +76,8 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     void close() {
         closed = true;
+        observer = null;
+        keys.cancelTouch();
         pinyin.clear();
         main.removeCallbacksAndMessages(null);
         worker.shutdownNow();
@@ -119,6 +128,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         keys.setComposeCursor(next.caret);
                         keys.setT9Syllables(next.syllables);
                         if (next.labels.isEmpty()) keys.showToolsNow();
+                        if (observer != null) observer.typed(next.text, !next.composing.isEmpty());
                     } });
                 } catch (Exception | LinkageError error) {
                     main.post(new Runnable() { public void run() {
