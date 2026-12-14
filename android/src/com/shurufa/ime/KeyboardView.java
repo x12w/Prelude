@@ -1746,7 +1746,7 @@ public final class KeyboardView extends View {
             paint.setColor(theme.key);
             c.drawRoundRect(r, 16 * dp, 16 * dp, paint);
             textPaint.setColor(theme.text);
-            CharSequence el = TextUtils.ellipsize(s.replace('\n', ' '), new TextPaint(textPaint), r.width() - 32 * dp, TextUtils.TruncateAt.END);
+            CharSequence el = TextUtils.ellipsize((q ? s : ShurufaIME.clipPreview(s)).replace('\n', ' '), new TextPaint(textPaint), r.width() - 32 * dp, TextUtils.TruncateAt.END);
             c.drawText(el.toString(), r.left + 16 * dp, centerY(r), textPaint);
             y += 56 * dp;
         }

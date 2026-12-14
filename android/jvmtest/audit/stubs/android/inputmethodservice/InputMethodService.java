@@ -16,6 +16,11 @@ public class InputMethodService extends android.content.Context {
     public boolean onEvaluateFullscreenMode(){return false;}
     public void updateFullscreenMode(){}
     public void onConfigurationChanged(android.content.res.Configuration c){}
+    public void sendDownUpKeyEvents(int key) {
+        if (editor==null) return;
+        editor.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,key));
+        editor.sendKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP,key));
+    }
     public void requestHideSelf(int flags){}
     public InputConnection getCurrentInputConnection(){return editor;}
     public EditorInfo getCurrentInputEditorInfo(){return info;}

@@ -614,8 +614,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 if (input.isEmpty() && pendingLocal.isEmpty() && enWord.isEmpty()
                         && outQ.isEmpty() && !flushing && editorEmpty(ic)) {
                     if (!repeatDelete) {
-                        emptyTools = true;
+                        // 引用卡片、附件等由编辑器维护，文本长度为零时仍需收到一次退格。
+                        // 同一次长按清空内容后的连发只在本地停住，避免误删引用。
                         onTool("tools");
+                        sendDel();
                     }
                     repeatReachedEnd = true;
                     return;
@@ -1793,10 +1795,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void sendDel() {
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
-        ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+        // 由系统补齐软键盘标记和按下、抬起事件，交给宿主自行处理选区和富文本。
+        sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL);
     }
 
     private void editorEnter() {
@@ -2404,6 +2404,20 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         captureClip(true);
     }
 
+    // 只替换面板上的不可见表情编码，不猜测应用专有的表情编号，也不改写粘贴原文。
+    static String clipPreview(String text) {
+        if (text.indexOf('\u0014') < 0) return text;
+        StringBuilder label = new StringBuilder();
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == '\u0014' && i + 1 < text.length() && !Character.isSurrogate(text.charAt(i + 1))) {
+                label.append("[表情]");
+                i++;
+            } else label.append(ch);
+        }
+        return label.toString();
+    }
+
     private void captureClip(boolean catchUp) {
         if (!fieldActive || clipboard == null || privacyActive() || secureField || !clipEnabled()) return;
         SharedPreferences prefs = getSharedPreferences("settings", MODE_PRIVATE);
@@ -2419,8 +2433,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             prefs.edit().putLong("clip_after", copied).apply();
             CharSequence t = d.getItemAt(0).coerceToText(this);
             if (t == null) return;
-            String s = t.toString().trim();
-            if (s.isEmpty() || s.length() > 5000) return;
+            // 部分聊天应用用 U+0014 等控制字符标记表情。trim() 会剥掉开头的
+            // 标记，导致第一枚表情变成普通字符。仅判断空白，存储和上屏均保留原文。
+            String s = t.toString();
+            if (s.isEmpty() || s.length() > 5000 || s.codePoints().allMatch(Character::isWhitespace)) return;
             int old = clips.indexOf(s);
             if (old >= 0) { clips.remove(old); clipTimes.remove(old); }
             clips.add(0, s);
@@ -2428,6 +2444,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             int max = clipMax();
             while (clips.size() > max) { clips.remove(clips.size() - 1); clipTimes.remove(clipTimes.size() - 1); }
             saveClips();
+            if (view != null && view.isClipboard()) view.showClipboard(clips);
         } catch (SecurityException ignored) {
             // 非当前输入法时系统不允许读剪贴板
         }
@@ -2456,7 +2473,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 try {
                     java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(f), "UTF-8");
                     for (int i = 0; i < copy.size(); i++)
-                        w.write(times.get(i) + "\t" + copy.get(i).replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t") + "\n");
+                        w.write(times.get(i) + "\t" + copy.get(i).replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t") + "\n");
                     w.close();
                 } catch (Exception ignored) { }
             }
@@ -2476,7 +2493,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 StringBuilder b = new StringBuilder();
                 for (int i = tab + 1; i < l.length(); i++) {
                     char c = l.charAt(i);
-                    if (c == '\\' && i + 1 < l.length()) { char n = l.charAt(++i); b.append(n == 'n' ? '\n' : n == 't' ? '\t' : n); }
+                    if (c == '\\' && i + 1 < l.length()) { char n = l.charAt(++i); b.append(n == 'n' ? '\n' : n == 'r' ? '\r' : n == 't' ? '\t' : n); }
                     else b.append(c);
                 }
                 if (b.length() > 0) { clips.add(b.toString()); clipTimes.add(ts); }

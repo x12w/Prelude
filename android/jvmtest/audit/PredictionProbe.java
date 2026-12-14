@@ -190,8 +190,10 @@ public final class PredictionProbe {
     static void deletion() throws Exception {
         normal();
         check(!view.candidates.isEmpty(), "blank field has sentence starters");
-        ime.onKey("DEL"); settled();
-        check(view.candidates.isEmpty() && ime.editor.deletes==0,"fresh delete switches to tools");
+        ime.editor.quote=true;
+        ime.onKey("DEL"); ime.onKey("DEL_REPEAT"); settled();
+        check(view.candidates.isEmpty() && ime.editor.deletes==1 && ime.editor.deleteUps==1 && !ime.editor.quote,
+                "fresh empty delete dismisses starters and sends one key pair for editor quotation");
         ime.onUpdateSelection(1,1,0,0,-1,-1); settled();
         check(view.candidates.isEmpty(),"late selection update does not undo dismissal");
         type("ni"); settled();
@@ -201,14 +203,20 @@ public final class PredictionProbe {
         ime.onKey("DEL"); settled();
         check(view.candidates.isEmpty(),"separate delete after hold");
         finish(); normal();
-        ime.editor.fixed="你好";
+        ime.editor.fixed="你好"; ime.editor.quote=true;
         ime.onKey("DEL"); ime.onKey("DEL_REPEAT");
         for (int i=0;i<5;i++) ime.onKey("DEL_REPEAT");
         settled();
-        check(ime.editor.fixed.isEmpty() && !view.candidates.isEmpty() && ime.editor.deletes==2,
+        check(ime.editor.fixed.isEmpty() && !view.candidates.isEmpty() && ime.editor.deletes==2 && ime.editor.quote,
                 "repeat past last editor character never closes candidates");
         ime.onKey("DEL"); settled();
-        check(view.candidates.isEmpty() && ime.editor.deletes==2,"next press consumes empty delete");
+        check(view.candidates.isEmpty() && !ime.editor.quote && ime.editor.deletes==3 && ime.editor.deleteUps==3,
+                "next fresh press dismisses editor quotation");
+        ime.editor.quote=true; ime.onKey("DEL"); settled();
+        check(!ime.editor.quote && ime.editor.deletes==4,"works when tools already visible");
+        ime.onKey("LANG"); ime.editor.quote=true; ime.onKey("DEL"); settled();
+        check(!ime.editor.quote && ime.editor.deletes==5,"English empty delete reaches host");
+        ime.onKey("LANG");
         finish(); normal();
         ime.editor.fixed="我"; ime.onKey("DEL"); settled();
         check(!view.candidates.isEmpty(),"single last deletion leaves tools hidden");
@@ -309,6 +317,20 @@ public final class PredictionProbe {
         ime.clipboardService.simulate(new ClipData("sensitive",true));
         ime.onTool("clipboard"); flush();
         check(view.clips.isEmpty(), "no flagged clip");
+        check(ShurufaIME.clipPreview("\u0014-\u0014-\u0014-").equals("[表情][表情][表情]")
+                && ShurufaIME.clipPreview("[拥抱]🤗").equals("[拥抱]🤗"), "face markers are readable only in preview");
+        // 控制符与后一个字符合为表情标记，不能对上屏内容调用 trim()。
+        for (String raw : Arrays.asList("[拥抱][拥抱][拥抱]", "\u0014-\u0014-\u0014-",
+                "\u0014-[拥抱][拥抱]", " \t\\n\r\n[拥抱]🤗  ", "\u0014\r\u0014\t\u0014\n")) {
+            ime.clipboardService.simulate(new ClipData(raw,false)); flush();
+            java.lang.reflect.Method reload=ShurufaIME.class.getDeclaredMethod("loadClips");
+            reload.setAccessible(true); reload.invoke(ime);
+            ime.onTool("clipboard");
+            check(!view.clips.isEmpty() && view.clips.get(0).equals(raw), "clipboard round trip preserves all characters");
+            ime.editor.fixed="";
+            ime.onClip(0); settled();
+            check(ime.editor.fixed.equals(raw),"paste must keep initial face marker and whitespace");
+        }
         ime.prefs.putBoolean("clip_record",false); flush();
         check(!new File(ime.getFilesDir(),"clips.txt").exists(), "disable removes clipboard file");
         check(ShurufaIME.engine().user.records().isEmpty(), "clipboard never becomes a training record");
