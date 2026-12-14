@@ -20,6 +20,14 @@ final class SpellingRules {
     private final Map<String, List<Rule>> buckets = new HashMap<>();
     private final HashSet<String> readings = new HashSet<>();
 
+    // 只在明确的短答复前允许省去分隔符。不会把所有 en 音节改写成“嗯”。
+    private static final java.util.Set<String> REPLIES = new HashSet<String>(java.util.Arrays.asList(
+            "haode", "haoa", "haoba", "haoya", "haodi", "haole", "haohao", "haodeya",
+            "keyi", "keyia", "keyide", "xing", "xingba", "xingde", "xingya", "meiwenti",
+            "zhidao", "zhidaole", "wozhidao", "wozhidaole", "mingbai", "mingbaile", "womingbaile",
+            "shoudao", "shoudaole", "xiexie", "xiexieni", "duide", "duiya", "meicuo",
+            "wozai", "zaide", "zenme", "zenmele", "zenmo", "zenmole", "dengxia", "dengyixia"));
+
     static final class Rule {
         final String key;
         final boolean whole;
@@ -30,6 +38,12 @@ final class SpellingRules {
             form = new WordPack.Term(row[0], row[2], 0);
             whole = row[3].equals("whole");
             adjustment = weight / 10.0;
+        }
+
+        boolean startsReply(String input, int end) {
+            if (!(form.word.equals("嗯") || form.word.equals("嗯嗯")) || input.length() - end > 18) return false;
+            // 纯数字无法区分 en 和 fo，九键由用户点选 en 或输入明确分隔符。
+            return !Character.isDigit(input.charAt(0)) && REPLIES.contains(input.substring(end).replace("'", ""));
         }
     }
 

@@ -297,10 +297,13 @@ public final class Engine {
     }
 
     /** 试打独占一个小词典，不借用正在输入的会话，也不载入用户数据和第二份神经模型。 */
-    static Engine forTrial(InputStream lexicon, boolean correction, SpellingRules bundled, SpellingRules update) throws IOException {
+    static Engine forTrial(InputStream lexicon, boolean correction, SpellingRules bundled, WordPack official) throws IOException {
+        SpellingRules update = official.spellings;
         Engine trial = new Engine();
         trial.privacy = true;
         trial.recordHistory = false;
+        trial.general = new PredictionModel();
+        trial.general.terms = WordPack.merge(WordPack.EMPTY, official);
         trial.correction = correction;
         trial.builtInSpellings = update == null ? bundled : update;
         // 热更新删除适配后，原拼写的正常词条（如“神魔”）仍应保留。
@@ -774,7 +777,8 @@ public final class Engine {
             if (alt.whole) {
                 // 独立的 en 可读作“嗯”，但不截取“感恩”“恩情”或 ren 的一部分。
                 if (start > 0 && in.charAt(start-1) != '\'') continue;
-                if (end != in.length() && in.charAt(end-1) != '\'') continue;
+                if (end != in.length() && in.charAt(end-1) != '\''
+                        && !(start == 0 && alt.startsReply(in, end))) continue;
             }
             Integer id = entryIndex.get(alt.key);
             if (id != null && id < baseEntries && !hidden(id)) out.add(new Edge(end, id, alt));
@@ -1183,7 +1187,12 @@ public final class Engine {
             double[] ws = wordScore(prev, e, now);
             String w = words.get(e.entry);
             Candidate o = best.get(w);
-            if (o == null || o.score < ws[0]) best.put(w, new Candidate(w, w, end, ws[0], new int[]{e.entry}, ws[1], false));
+            if (o == null || o.score < ws[0]) {
+                Candidate item = new Candidate(w, w, end, ws[0], new int[]{e.entry}, ws[1], false);
+                item.corrected = e.alternate != null;
+                if (item.corrected) item.entered = e.alternate.form.reading.replace(' ', '\'');
+                best.put(w, item);
+            }
         }
         out.addAll(best.values());
         Collections.sort(out, BY_CAND);
@@ -1230,7 +1239,10 @@ public final class Engine {
         String in = norm(raw);
         List<String> syl = leadingSyllables(in);
         if (syl.isEmpty()) return out;
+        prepareHints(false);
         List<Edge> edges = edgesFrom(in, 0, lattice(in), new ArrayList<Seg>());
+        // 按音节浏览也须包含整条匹配的适配读音，不能只在“全部”里找得到。
+        if (correction && in.length() >= 2) addSpellingEdges(in, 0, in.substring(0, 2), edges);
         int end = 0;
         StringBuilder label = new StringBuilder();
         for (int i = 0; i < Math.min(syl.size(), 8); i++) {
@@ -1242,6 +1254,7 @@ public final class Engine {
             for (Candidate c : items) seen.add(c.text);
             String reading = label.toString();
             appendRare(items, reading, i+1, end, seen, Integer.MAX_VALUE, true);
+            demoteSuppressed(items);
             if (!items.isEmpty()) out.add(new Group(reading, stamp(items)));
         }
         Collections.reverse(out);

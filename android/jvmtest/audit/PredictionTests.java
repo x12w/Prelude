@@ -234,7 +234,9 @@ final class PredictionTests {
                 {"shenmo","什么"}, {"SHEN'MO","什么"}, {"weishenmo","为什么"}, {"shenmoshihou","什么时候"},
                 {"nizaiganshenmo","你在干什么"}, {"shenmodongxi","什么东西"}, {"zenmo","怎么"},
                 {"zenmole","怎么了"}, {"namo","那么"}, {"duomo","多么"},
-                {"en","嗯"}, {"enen","嗯嗯"}, {"en'en","嗯嗯"}, {"enheng","嗯哼"}}) {
+                {"en","嗯"}, {"enen","嗯嗯"}, {"en'en","嗯嗯"}, {"enheng","嗯哼"},
+                {"enhaode","嗯好的"}, {"enkeyi","嗯可以"}, {"enxiexie","嗯谢谢"}, {"enmeiwenti","嗯没问题"},
+                {"enwozhidaole","嗯我知道了"}, {"enenhaode","嗯嗯好的"}, {"enxingba","嗯行吧"}}) {
             String code=pair[0], target=pair[1];
             List<Engine.Candidate> fast=e.query(code,false);
             Engine.Candidate c=typed(e,code);
@@ -242,6 +244,18 @@ final class PredictionTests {
                     && c.corrected && !c.completion, "full alternate spelling "+code+" → "+c.text);
             check(text(e.rerankCopy(fast)).get(0).equals(target), "deferred ranking "+code);
         }
+        for (String[] pair : new String[][] {{"en","嗯"},{"shenmo","什么"},{"zenmo","怎么"}}) {
+            List<Engine.Group> groups=e.expand(pair[0]);
+            check(groups.size()>1 && groups.get(1).items.get(0).text.equals(pair[1])
+                    && groups.get(1).items.get(0).corrected, "expanded alternate "+pair[0]);
+        }
+        for (String ctx : new String[]{"你", "我知道了", "好的", "真的吗？", "嗯", "你说", "在吗"}) {
+            e.setContext(ctx);
+            check(typed(e,"en").text.equals("嗯"), "reply with context "+ctx);
+        }
+        e.setContext("");
+        check(!text(e.query("enqing")).contains("嗯") && !text(e.query("enai")).contains("嗯")
+                && !text(e.query("enshi")).contains("嗯"), "protected syllable boundaries");
         check(e.pinyinOf(typed(e,"shenmo")).equals("shen'me"),"store dictionary reading, not typo");
         for (String[] pair : new String[][] {{"shenme","什么"},{"shenmi","神秘"},{"gaoshenmoce","高深莫测"},
                 {"zhemo","折磨"},{"shenma","神马"},{"ganen","感恩"},{"enqing","恩情"},{"enren","恩人"},
@@ -269,6 +283,8 @@ final class PredictionTests {
         e.t9=false;
         e.correction=false;
         check(typed(e,"shenmo").text.equals("神魔") && typed(e,"en").text.equals("恩"),"honor correction switch");
+        check(!text(e.expand("en").get(1).items).contains("嗯")
+                && !text(e.query("enkeyi")).contains("嗯可以"), "no reply adaptation when switched off");
         e.correction=true;
         e.privacy=true;
         check(typed(e,"en").text.equals("嗯") && typed(e,"shenmo").text.equals("什么"),"available without learning");

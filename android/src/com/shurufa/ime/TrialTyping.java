@@ -14,7 +14,9 @@ final class TrialTyping {
     private final AssetManager assets;
     private final boolean correction;
     private Engine engine;
-    private SpellingRules bundled, installed;
+    private SpellingRules bundled;
+    private WordPack installed;
+    private java.util.Set<String> suppressed;
     private String text = "", raw = "", mode = "qwerty";
     private int cursor;
     private boolean chinese = true;
@@ -43,12 +45,14 @@ final class TrialTyping {
             try (InputStream in = assets.open("spellings.tsv")) { bundled = SpellingRules.read(in); }
             catch (java.io.IOException ignored) { }
         }
-        SpellingRules current = OfficialWords.words().spellings;
-        if (engine == null || installed != current) {
+        WordPack current = OfficialWords.words();
+        java.util.Set<String> hidden = WordPack.suppressed;
+        if (engine == null || installed != current || suppressed != hidden) {
             try (InputStream in = assets.open("lexicon.tsv")) {
                 engine = Engine.forTrial(in, correction, bundled, current);
             }
             installed = current;
+            suppressed = hidden;
         }
         return engine;
     }

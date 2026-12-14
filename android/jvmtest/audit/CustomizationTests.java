@@ -120,6 +120,11 @@ final class CustomizationTests {
         press("RESET");
         check(type("en").labels.get(0).equals("嗯"),"trial falls back after removing update");
         check(press("RESET").text.isEmpty() && shown.composing.isEmpty() && shown.labels.isEmpty(),"clear trial");
+        byte[] pack=Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("prediction"),"official.tsv"));
+        OfficialWords.pack=WordPack.fromRows2(3,WordPack.sha256(pack),WordPack.rows2(pack,null));
+        check(type("bianchengzhinengti").labels.contains("编程智能体"),"offline bundled terms in trial");
+        OfficialWords.pack=WordPack.EMPTY;
+        press("RESET");
         check(real.user.records().size()==records,"trial never writes personal history");
     }
 

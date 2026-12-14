@@ -64,6 +64,18 @@ public final class PredictionEval {
                 Engine.class.getDeclaredMethod("loadChat", InputStream.class).invoke(e, in);
                 Engine.class.getDeclaredField("preferChat").setBoolean(e, !Boolean.getBoolean("formal"));
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+            // 固定到 APK 的官方 v2 快照也属于离线默认配置。旧版源码仍可用同一入口对比。
+            Path official = Paths.get(args[2], "official.tsv");
+            if (Files.isRegularFile(official)) {
+                Class<?> cls = Class.forName("com.shurufa.ime.WordPack");
+                byte[] bytes = Files.readAllBytes(official);
+                int[] version = new int[1];
+                Object rows = cls.getDeclaredMethod("rows2", byte[].class, int[].class).invoke(null, bytes, version);
+                String sha = (String)cls.getDeclaredMethod("sha256", byte[].class).invoke(null, (Object)bytes);
+                Object pack = cls.getDeclaredMethod("fromRows2", int.class, String.class, java.util.TreeMap.class)
+                        .invoke(null, version[0], sha, rows);
+                Engine.class.getDeclaredMethod("install", cls).invoke(e, pack);
+            }
             Path rules = Paths.get(args[2], "spellings.tsv");
             if (Files.isRegularFile(rules)) try (InputStream in = Files.newInputStream(rules)) {
                 Engine.class.getDeclaredMethod("loadSpellings", InputStream.class).invoke(e, in);
