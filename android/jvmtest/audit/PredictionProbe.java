@@ -182,9 +182,41 @@ public final class PredictionProbe {
         ime.onKey("CLEAR"); finish();
         ime.prefs.putBoolean("zh_en_cand", false); normal(); type("hello"); settled();
         check(!view.candidates.contains("hello"), "zh-en switch off");
+        ime.prefs.putBoolean("zh_en_cand",true); settled();
+        check(view.candidates.contains("hello"),"re-enable English suggestions during composition");
+        ime.prefs.putBoolean("zh_en_cand",false).putBoolean("show_hide_key",false); settled();
+        check(!view.candidates.contains("hello") && !view.hideKey, "hide English and collapse control live");
+        ime.prefs.putBoolean("show_hide_key",true);
+        check(view.hideKey, "restore collapse control");
         ime.onKey("CLEAR"); finish(); ime.prefs.putBoolean("zh_en_cand", true);
         e.user.clear();
         System.out.println("IME assertions " + checks);
+    }
+
+    static void blankOptions() throws Exception {
+        normal();
+        ime.prefs.putBoolean("predict_empty",false); settled();
+        check(view.candidates.isEmpty() && !view.holding(), "hide starters immediately");
+        finish(); normal();
+        check(view.candidates.isEmpty() && !view.holding(), "open directly on toolbar");
+        type("nihao"); settled();
+        check(first().equals("你好"),"typing still works");
+        ime.onKey("SPACE"); settled();
+        check(!view.candidates.isEmpty(), "non-empty context continues");
+        ime.onKey("。"); settled();
+        check(!view.candidates.isEmpty(),"start after punctuation still enabled");
+        finish(); normal();
+        ime.editor.fixed=" \u3000\t"; ime.onUpdateSelection(0,0,3,3,-1,-1); settled();
+        check(view.candidates.isEmpty(),"blank whitespace stays on toolbar");
+        ime.prefs.putBoolean("predict_start",false).putBoolean("predict_empty",true); settled();
+        check(!view.candidates.isEmpty(),"empty option independent from punctuation");
+        ime.prefs.putBoolean("predict_start",true);
+        CountDownLatch gate=pause();
+        try { ime.prefs.putBoolean("predict_empty",false).putBoolean("predict_empty",true).putBoolean("predict_empty",false); }
+        finally { gate.countDown(); }
+        settled(); check(view.candidates.isEmpty() && !view.holding(),"late predictions do not reopen blank keyboard");
+        finish(); ime.prefs.putBoolean("predict_empty",true);
+        ShurufaIME.engine().user.clear();
     }
 
     static void deletion() throws Exception {
@@ -377,7 +409,7 @@ public final class PredictionProbe {
         Field f = ShurufaIME.class.getDeclaredField("worker");
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
-            imeTests(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips();
+            imeTests(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions();
             KeyboardLayoutTests.run(); KeyboardBatchTests.run();
             CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));

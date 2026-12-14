@@ -114,7 +114,8 @@ final class PredictionSettings {
         a.info("全键拼音输入不完整时，优先推荐日常对话中常见的说法。写正式文本时可以关闭，保留纠错和尾音匹配。只用内置统计，不读取你的聊天记录。")
                 .switchRow(options, R.drawable.ic_text, "聊天用语优先", paused, "prefer_chat", true);
         a.info("尾音没打完时，niha 可以匹配“你好”。另有标“补”的后续词，如 xiaoh 补全为“小红书”，只能手动点选。").switchRow(options, R.drawable.ic_keyboard, "拼音补全", null, "predict_complete", true);
-        a.info("在空白输入框或句号之后，候选栏显示常用的句子开头。").switchRow(options, R.drawable.ic_text, "句首建议", null, "predict_start", true);
+        a.info("只控制空白时的联想。关闭后，输入拼音、选词或句末的联想仍按各自设置生效。").switchRow(options, R.drawable.ic_keyboard, "空白输入框预测", null, "predict_empty", true);
+        a.info("在句号、问号或换行之后提供开头常用语。").switchRow(options, R.drawable.ic_text, "句首建议", null, "predict_start", true);
         a.info("上屏、移动光标或删字之后，根据光标前的文字联想下一个词。").switchRow(options, R.drawable.ic_spark, "下一个词", null, "predict_next", true);
         page.addView(options);
 

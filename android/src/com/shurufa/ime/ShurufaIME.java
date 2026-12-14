@@ -371,6 +371,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         e.reviewFirst = !p.getBoolean("instant_learning", true);
         e.recordHistory = p.getBoolean("record_chinese", true);
         e.offerStarters = p.getBoolean("predict_start", true);
+        e.offerEmpty = p.getBoolean("predict_empty", e.offerStarters);
         e.offerNext = p.getBoolean("predict_next", true);
         e.offerCompletions = p.getBoolean("predict_complete", true);
         e.offerSymbols = p.getBoolean("symbol_cand", true);
@@ -2306,6 +2307,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if ("privacy".equals(key)) privacyChanged();
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
             if ("key_upper".equals(key) && view != null) view.reloadKeys();
+            if ("show_hide_key".equals(key) && view != null) view.setShowHideKey(p.getBoolean(key, true));
+            if ("zh_en_cand".equals(key)) {
+                optZhEn = p.getBoolean(key, true);
+                if (!optZhEn) { zhEnAt = -1; zhEnCands.clear(); zhEnFor = ""; }
+                if (fieldActive && chinese && !secureField && candKind == KIND_ENGINE) refresh("");
+            }
             if ("emoji_cand".equals(key)) {
                 optEmojiCand = p.getBoolean(key, true);
                 if (fieldActive && view != null && !secureField) {
@@ -2332,13 +2339,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 learningEpoch++;
                 if (shared != null) applyPrefs(shared);
             }
-            if ("predict_start".equals(key) || "predict_next".equals(key) || "predict_complete".equals(key)
+            if ("predict_empty".equals(key) || "predict_start".equals(key)
+                    || "predict_next".equals(key) || "predict_complete".equals(key)
                     || "symbol_cand".equals(key) || "neural".equals(key) || "incomplete_rank".equals(key)
                     || "prefer_chat".equals(key) || "correction".equals(key)) {
                 if (shared != null) applyPrefs(shared);
                 if (fieldActive && chinese && candKind == KIND_ENGINE && !secureField) {
-                    if (input.isEmpty()) refreshContext.run();
-                    else update(getCurrentInputConnection());
+                    if (input.isEmpty()) {
+                        if ("predict_empty".equals(key)) predictFromEditor();
+                        else refreshContext.run();
+                    } else update(getCurrentInputConnection());
                 }
             }
             if ("clip_record".equals(key) || "clip_clear_epoch".equals(key)
@@ -2436,7 +2446,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             // 部分聊天应用用 U+0014 等控制字符标记表情。trim() 会剥掉开头的
             // 标记，导致第一枚表情变成普通字符。仅判断空白，存储和上屏均保留原文。
             String s = t.toString();
-            if (s.isEmpty() || s.length() > 5000 || s.codePoints().allMatch(Character::isWhitespace)) return;
+            if (s.isEmpty() || s.length() > 5000) return;
+            int first = 0;
+            while (first < s.length() && Character.isWhitespace(s.charAt(first))) first++;
+            if (first == s.length()) return;
             int old = clips.indexOf(s);
             if (old >= 0) { clips.remove(old); clipTimes.remove(old); }
             clips.add(0, s);

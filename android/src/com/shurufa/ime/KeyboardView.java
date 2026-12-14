@@ -320,6 +320,7 @@ public final class KeyboardView extends View {
         final Paint glyphPaint = new Paint();
         Emoji.glyph = new Emoji.Glyph() { public boolean has(String e) { return glyphPaint.hasGlyph(e); } };
         refreshMotionScale();
+        showHideKey = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("show_hide_key", true);
         listener = l;
         dp = ctx.getResources().getDisplayMetrics().density;
         barH = KeyboardSize.BAR * dp; rowH = KeyboardSize.BASE_ROW * dp; pad = KeyboardSize.PAD * dp;
@@ -1147,9 +1148,17 @@ public final class KeyboardView extends View {
         return composing.length();
     }
 
-    /** 候选栏最右侧固定的收起按钮（打字时也在） */
+    // 隐藏时宽度和命中区域同时归零，空闲工具栏仍提供收起入口。
     private final RectF hideRect = new RectF();
-    private float hideW() { return 46 * dp; }
+    private boolean showHideKey;
+    void setShowHideKey(boolean show) {
+        if (show == showHideKey) return;
+        showHideKey = show;
+        hideRect.setEmpty();
+        candScroll = 0;
+        invalidate();
+    }
+    private float hideW() { return showHideKey || composing.isEmpty() ? 46 * dp : 0; }
     /** 正在输入且有候选时，收起按钮左边放"展开选词表"按钮 */
     private float moreW() { return !composing.isEmpty() && (!candidates.isEmpty() || panel == PANEL_MORE) && !secure ? 42 * dp : 0; }
     private float composeBottomFor() { return composing.isEmpty() ? 0 : 18 * dp; }
@@ -1203,6 +1212,7 @@ public final class KeyboardView extends View {
             ar.moveTo(cx - a, cy - a * .45f * d); ar.lineTo(cx, cy + a * .45f * d); ar.lineTo(cx + a, cy - a * .45f * d);
             c.drawPath(ar, sp);
         }
+        if (hideRect.isEmpty()) return;
         // 收起按钮：左侧细分隔线 + 图标
         paint.setColor(PreludeUi.blend(theme.keyboard, theme.dim, .25f));
         c.drawRect(hideRect.left, candMidY() - 9 * dp, hideRect.left + dp, candMidY() + 9 * dp, paint);

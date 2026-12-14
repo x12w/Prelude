@@ -47,6 +47,8 @@ public class KeyboardView extends android.view.View {
     public boolean showingCandidatesNow(){return held || !candidates.isEmpty() || !composing.isEmpty();}
     public boolean holding(){return held;}
     public void showToolsNow(){if(held){held=false;toolTransitions++;composing="";candidates=new ArrayList<>();hints=new ArrayList<>();}}
+    boolean hideKey = true;
+    void setShowHideKey(boolean b) { hideKey=b; }
     public void reloadKeys() { }
     public void reloadTheme() { }
     public boolean numeric;

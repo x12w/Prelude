@@ -35,7 +35,7 @@ public final class Engine {
     public volatile boolean recordHistory = true;
     public volatile boolean offerCompletions = true;
     public volatile boolean offerSymbols = true;
-    public volatile boolean offerStarters = true;
+    public volatile boolean offerEmpty = true, offerStarters = true;
     public volatile boolean offerNext = true;
     private PredictionModel general = PredictionModel.EMPTY, personal = PredictionModel.EMPTY;
     private ReviewHistory.Snapshot trained;
@@ -2273,7 +2273,7 @@ public final class Engine {
         }
         if (c.prediction) {
             if (!raw.isEmpty() || !current(c) || !pending.isEmpty()
-                    || (PredictionModel.atStart(context) ? !offerStarters : !offerNext))
+                    || !predictionAllowed(context))
                 return new SelectResult(null, in);
             SelectResult result = new SelectResult(c.text, "");
             if (learn && !privacy)
@@ -2445,6 +2445,15 @@ public final class Engine {
         return Math.log(score + (h == null ? 0 : h)) + userGain(prev, w, lm, now);
     }
 
+    private boolean predictionAllowed(String before) {
+        for (int i = before.length() - 1; i >= 0; i--) {
+            char c = before.charAt(i);
+            if (!Character.isWhitespace(c) && !Character.isSpaceChar(c))
+                return PredictionModel.atStart(before) ? offerStarters : offerNext;
+        }
+        return offerEmpty;
+    }
+
     /** 空输入也要区分句首与已有上文。密码框和隐私输入不显示联想。 */
     public List<Candidate> predictNext(int k) {
         drainOps();
@@ -2452,7 +2461,7 @@ public final class Engine {
         if (privacy || k <= 0 || !pending.isEmpty()) return out;
         String text = fullContext();
         boolean start = PredictionModel.atStart(text);
-        if ((start && !offerStarters) || (!start && !offerNext)) return out;
+        if (!predictionAllowed(text)) return out;
         gainMemo.clear();
         prepareHints(true);
         if (start) {

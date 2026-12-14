@@ -78,6 +78,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
             return;
         }
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
+        // 旧版“句首建议”同时控制空白输入框。迁移一次，之后两个开关各自生效。
+        if (!prefs.contains("predict_empty"))
+            prefs.edit().putBoolean("predict_empty", prefs.getBoolean("predict_start", true)).apply();
         predictions = new PredictionSettings(this, ui);
         PredictionUpdates.onUse(this);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -1049,6 +1052,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         page.addView(header("智能输入"));
         LinearLayout p = card();
         switchRow(p, R.drawable.ic_correct, "自动纠错", "兼容常用拼写，纠正错按和漏按", "correction", true);
+        switchRow(p, R.drawable.ic_text, "中文输入时显示英文候选", "全键拼音中推荐英文单词和补全", "zh_en_cand", true);
+        switchRow(p, R.drawable.ic_spark, "空白输入框预测", "关闭后，空白时显示工具栏，打字后照常显示候选", "predict_empty", true);
+        switchRow(p, R.drawable.ic_keyboard, "输入时显示收起键", "在候选栏右侧显示收起键盘按钮", "show_hide_key", true);
         switchRow(p, R.drawable.ic_layout_add, "符号候选", "输入加号、等于等读音时，候选栏显示 +、= 等符号", "symbol_cand", true);
         switchRow(p, R.drawable.ic_spark, "表情候选", "按输入内容推荐表情", "emoji_cand", true);
         page.addView(p);
@@ -2028,6 +2034,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     if (key.equals("symbol_cand")) e.offerSymbols = on;
                     if (key.equals("incomplete_rank")) e.enhanceIncomplete = on;
                     if (key.equals("prefer_chat")) e.preferChat = on;
+                    if (key.equals("predict_empty")) e.offerEmpty = on;
                     if (key.equals("predict_start")) e.offerStarters = on;
                     if (key.equals("predict_next")) e.offerNext = on;
                     if (key.equals("predict_complete")) e.offerCompletions = on;
