@@ -364,7 +364,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
                 if (preview.equals("english")) return "先切换到中文键盘。";
                 if (preview.equals("qwerty")) return "输入 nihao，再点选“你好”。";
                 if (preview.equals("t9")) return "依次点 6 4 4 2 6，再点选“你好”。";
-                if (preview.equals("wubi")) return "用五笔输入，再点选对应的字或词。";
+                if (preview.equals("wubi")) return "输入 wqvb，再点选“你好”。";
                 return "依次写出两个字，点选候选字确认。";
         }
     }

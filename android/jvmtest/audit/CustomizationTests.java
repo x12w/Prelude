@@ -146,7 +146,46 @@ final class CustomizationTests {
         check(type("bianchengzhinengti").labels.contains("编程智能体"),"offline bundled terms in trial");
         OfficialWords.pack=WordPack.EMPTY;
         press("RESET");
+        for (String[] chinese : new String[][]{{"qwerty","nihao"}, {"t9","64426"}, {"wubi","wqvb"}})
+            exercises(chinese[0], chinese[1]);
         check(real.user.records().size()==records,"trial never writes personal history");
+    }
+
+    /** 同一会话在四个标签中来回切换。按标签提示实际敲键和选词，再用引导本身判断结果。 */
+    private void exercises(String mode, String input) throws Exception {
+        KeyboardGuideState s = new KeyboardGuideState(new SharedPreferences());
+        s.select(mode);
+        for (int task : new int[]{0, 1, 2, 3, 0}) {
+            s.practice(task, s.passed());
+            press("RESET");
+            press("MODE:" + s.trialMode());
+            check(shown.composing.isEmpty() && shown.text.isEmpty() && shown.labels.isEmpty(),
+                    "no trial data carried over to next task");
+            switch (task) {
+                case KeyboardGuideState.CHINESE:
+                    int index = type(input).labels.indexOf("你好");
+                    check(index >= 0 && s.check(shown.text, !shown.composing.isEmpty())==KeyboardGuideState.WAITING,
+                            "Chinese trial example available and not yet selected " + mode);
+                    press("PICK:" + index);
+                    break;
+                case KeyboardGuideState.ENGLISH:
+                    type("Hello");
+                    break;
+                case KeyboardGuideState.DIGITS:
+                    for (String digit : new String[]{"2", "0", "2", "7"}) press(digit);
+                    check(s.check(shown.text, false)==KeyboardGuideState.DIFFERENT, "numeric typo");
+                    press("DEL");
+                    press("6");
+                    break;
+                case KeyboardGuideState.SYMBOLS:
+                    press("?");
+                    press("！");
+                    break;
+            }
+            check(s.check(shown.text, !shown.composing.isEmpty())==KeyboardGuideState.MATCH && s.done(task),
+                    "trial output matches expected " + mode + " task " + task + " got " + shown.text);
+        }
+        check(s.allDone() && mode.equals(s.primary()), "all exercises finished with original input mode");
     }
 
     static void run(Engine e,Path dir) throws Exception {
