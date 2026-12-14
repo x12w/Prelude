@@ -2,6 +2,13 @@
 
 面向 Android 8.0 及以上版本，使用 Java 预测引擎和 ONNX Runtime Android 1.22.0。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
 
+## 开发中（基于 0.1.49）
+
+- **[键盘引导与试打](../docs/keyboard-guide-and-testing.md)**　初始设置在外观之后加入“调整键盘”和“试试手感”。先选键盘与行高，也可以打开布局编辑器。四项试打共享正式键盘的触摸逻辑，文字仅保存在页面内。
+- **[键位和符号](../docs/keyboard-layouts.md)**　键位、符号手势与配色分开选择。六种键盘各有五套键位和八套符号映射。预设均提供九格数字键盘入口，切换中英文时对齐切换键。旧版的自定义排布保留。
+- **预测与数据**　内置官方词包第 3 版和常用拼写表，支持同版本核对、增量更新和回退。补齐口语答复与展开分组中的“嗯”。中文全键的英文候选、空白预测及输入时收起键均可单独关闭。
+- **表情和编辑**　Emoji、颜文字按分类分页，分别保留最近使用。空框独立退格向宿主转发删除事件。剪贴板保留原始文本的前后空白、换行和特殊表情标记。[隔离宿主测试步骤](../docs/keyboard-guide-and-testing.md#宿主兼容性复测)
+
 ## 0.1.49（versionCode 50）
 
 - **[键盘方案](../docs/keyboard-layouts.md#键盘方案)**　打开“外观 → 键盘方案”直接选择微信键盘、搜狗、百度输入法、Gboard 或闻弦。点选后可试打、撤销、重做。样式共用，版面和符号按键盘保存。原有四套符号预设和单键映射继续有效。
@@ -67,7 +74,7 @@
 
 ## 构建与测试
 
-在仓库根目录运行，准备 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的资源，包括 `lm/model.onnx` 与 `lm/vocab.txt`。构建脚本会校验运行库及源码包的 SHA-256。
+在仓库根目录运行，准备 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的资源，包括 `lm/model.onnx` 与 `lm/vocab.txt`。构建脚本会校验运行库、源码包、[内置词表和常用拼写](../docs/word-pack-format.md#应用内置版本)的 SHA-256。
 
 ```bash
 M=https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0
