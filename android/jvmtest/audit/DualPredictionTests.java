@@ -106,6 +106,11 @@ final class DualPredictionTests {
             if (pair[0].endsWith("ch") || pair[0].endsWith("sh"))
                 check(later.finalInitial && later.omitted==1, "T9 retroflex counts as one omitted final");
         }
+        List<Engine.Candidate> meal = e.query(Engine.toT9("woxiangch"),false);
+        for (List<Engine.Candidate> list : Arrays.asList(meal, e.rerankCopy(meal))) {
+            int other = text(list).indexOf("我相此邦");
+            check(other>=5 && list.get(other).completion, "ambiguous T9 poetry stays selectable after direct choices");
+        }
         check(!text(e.query("mi'426")).contains("你好"),"never reinterpret a locked T9 syllable");
         check(!text(e.query("wo'xiao'24")).contains("我想吃"),"retroflex never rewrites a locked prefix");
         String rawCode=Engine.toT9("nhao");

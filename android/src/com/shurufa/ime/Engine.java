@@ -1630,7 +1630,7 @@ public final class Engine {
     }
 
     // Completions must never become the automatic space/punctuation choice.
-    private static void insertCompletions(List<Candidate> result, List<Candidate> completions) {
+    private void insertCompletions(List<Candidate> result, List<Candidate> completions) {
         if (result.isEmpty() || completions.isEmpty()) return;
         int slot = 3;
         // Preserve close direct homophones when their scores are comparable with
@@ -1649,10 +1649,17 @@ public final class Engine {
                 && result.get(3).score > completions.get(1).score - 1) slot = 4;
         if (completions.get(0).classic && completions.get(0).score > result.get(0).score + 2)
             slot = 2; // 明显匹配的半句仍须点选。
+        Candidate first = result.get(0);
+        // 九键末字只敲了声母时，先展示与已拼完的词段相符的结果。
+        // 比如“我想吃”与“我相此邦”同码，后者是另一个词段的补全，仍可展开选择。
+        String stem = t9 && first.finalInitial && first.text.length() >= 3
+                ? first.text.substring(0, first.text.length()-1) : null;
         for (int i = 0; i < Math.min(3, completions.size()); ++i) {
             Candidate c = completions.get(i);
             c.completion = true;
-            result.add(Math.min(result.size(), i == 2 ? 8 : slot + i), c);
+            int place = i == 2 ? 8 : slot + i;
+            if (stem != null && c.classic && !c.text.startsWith(stem)) place = Math.max(5+i, place);
+            result.add(Math.min(result.size(), place), c);
         }
     }
 
