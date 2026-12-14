@@ -33,7 +33,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private int sequence;
     private String hint;
 
-    KeyboardTrial(PreludeUi ui, TextView output, Host host, Skin.Profile profile) {
+    KeyboardTrial(PreludeUi ui, TextView output, Host host) {
         this.host = host;
         this.ui = ui;
         this.output = output;
@@ -46,7 +46,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
         });
         keys.setTrial();
         keys.setFeedback(prefs.getInt("vib", 2), prefs.getInt("vib_mode", 0), prefs.getBoolean("key_sound", false));
-        keys.setPreview(profile);
+        keys.reloadSkin();
         dock = new KeyboardDock(c, keys, KeyboardSize.DEFAULT);
         lastChinese = prefs.getString("mode", "qwerty");
         output.setOnClickListener(new View.OnClickListener() {
@@ -58,8 +58,6 @@ final class KeyboardTrial implements KeyboardView.Listener {
         hint = next;
         output.setHint(next);
     }
-
-    void preview(Skin.Profile profile) { keys.setPreview(profile); }
 
     void clear() {
         keys.hidePanel();

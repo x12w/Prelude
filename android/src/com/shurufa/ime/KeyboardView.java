@@ -425,7 +425,7 @@ public final class KeyboardView extends View {
             if (id.equals(KeyboardLayout.PAD) || id.equals(KeyboardLayout.RAIL)) continue;
             Key k = makeKey(id, upper);
             if (id.equals("SHIFT") && active.equals("qwerty")) k.symbols("'", "'");
-            else k.symbols(keyboard.symbols.get(id, KeyboardSymbols.HOLD), keyboard.symbols.get(id, KeyboardSymbols.UP));
+            else k.symbols(keyboard.symbols.effective(id, KeyboardSymbols.HOLD), keyboard.symbols.effective(id, KeyboardSymbols.UP));
             keys.put(id, k);
         }
         layout(getWidth());
@@ -925,7 +925,8 @@ public final class KeyboardView extends View {
         // 符号面板底栏
         symBottom.clear();
         float by = barH + pad + rowH * (keyRows() - 1);
-        String[][] b = {{"返回", "BACK", "1.6"}, {"空格", "SPACE", "4.8"}, {"⌫", "DEL", "1.8"}, {"⏎", "ENTER", "1.8"}};
+        String[][] b = {{"返回", "BACK", "1.6"}, {"123", "NUM", "1.6"}, {"空格", "SPACE", "3.2"},
+                {"⌫", "DEL", "1.8"}, {"⏎", "ENTER", "1.8"}};
         float x = pad;
         for (String[] k : b) {
             Key key = new Key(k[0], k[1], Float.parseFloat(k[2]), !k[1].equals("SPACE"));
@@ -1441,7 +1442,7 @@ public final class KeyboardView extends View {
             textPaint.setTextSize(Math.min(17 * dp, h * .40f));
             fitLabel(k.label, w - 6 * dp);
             textPaint.setColor(fg);
-            c.drawText(k.label, cx - textPaint.measureText(k.label) / 2, centerY(k.rect) + Math.min(h * .15f, 7 * dp), textPaint);
+            c.drawText(k.label, cx - textPaint.measureText(k.label) / 2, centerY(k.rect) + (k.alt == null ? 0 : Math.min(h * .15f, 7 * dp)), textPaint);
             return;
         }
         if (k.sub != null) {

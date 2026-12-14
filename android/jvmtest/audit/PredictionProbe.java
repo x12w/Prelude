@@ -193,6 +193,23 @@ public final class PredictionProbe {
         System.out.println("IME assertions " + checks);
     }
 
+    static void numberPad() throws Exception {
+        for(int type:new int[]{TYPE_CLASS_NUMBER,TYPE_CLASS_PHONE,TYPE_CLASS_NUMBER|TYPE_NUMBER_VARIATION_PASSWORD}) {
+            start(type,0); settled();
+            check(view.numeric, "numeric input opens keypad");
+            type("1234567890"); ime.onKey("DEL"); settled();
+            check(ime.editor.fixed.equals("123456789") && !view.candidates.contains("123456789"),
+                    "numeric field literal digits and delete");
+            finish();
+        }
+        normal(); check(!view.numeric, "text field leaves numeric panel");
+        type("nihao"); ime.onKey("NUM"); settled();
+        check(view.numeric && !view.composing.isEmpty(), "opening number pad keeps composing text");
+        type("12.3"); settled();
+        check(ime.editor.fixed.equals("你好12.3") && view.numeric, "digits ordered after pending phrase");
+        finish(); ShurufaIME.engine().user.clear();
+    }
+
     static void blankOptions() throws Exception {
         normal();
         ime.prefs.putBoolean("predict_empty",false); settled();
@@ -409,7 +426,7 @@ public final class PredictionProbe {
         Field f = ShurufaIME.class.getDeclaredField("worker");
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
-            imeTests(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions();
+            imeTests(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions(); numberPad();
             KeyboardLayoutTests.run(); KeyboardBatchTests.run();
             CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));

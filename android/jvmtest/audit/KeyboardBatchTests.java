@@ -53,7 +53,7 @@ final class KeyboardBatchTests {
                 check(changed.cells.get(id).w == (triple.contains(id) ? 150 : 90), "size each "+id);
             check(sizeLimit(q, triple, false) == 173 && sizeEach(q, triple, 174, false) == null,
                     "all three respect the smallest remaining widths");
-            check(line(q,"q",false).size() == 10 && line(q,"q",true).equals(keys("q","a","SHIFT","LANG")),
+            check(line(q,"q",false).size() == 10 && line(q,"q",true).equals(keys("q","a","SHIFT","SYM")),
                     "row and column follow touch geometry");
             check(line(q, "missing", true).isEmpty() && sizeLimit(q, keys(), false) == 0,
                     "no stale selection after removal");

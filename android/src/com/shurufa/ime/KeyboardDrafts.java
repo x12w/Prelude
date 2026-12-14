@@ -72,43 +72,29 @@ final class KeyboardDrafts {
 
         boolean dirty() { return !original.equals(page.encode()); }
 
-        void edit(KeyboardLayout next) { edit(next, null, null); }
-
-        // 方案可同时改当前键盘的映射和共用样式，合并成一次撤销。元数据仅随草稿保存。
-        void edit(KeyboardLayout next, String before, String after) {
+        void edit(KeyboardLayout next) {
             String current = page.encode();
-            boolean style = before != null && after != null && !before.equals(after);
-            if (next == null || (!style && current.equals(next.encode()))) return;
+            if (next == null || current.equals(next.encode())) return;
             if (undo.size() >= HISTORY) undo.removeFirst();
-            undo.addLast(style ? current + "\n" + after + "\n" + before : current);
+            undo.addLast(current);
             redo.clear();
             page = next;
         }
 
+        // 兼容旧版 Activity 暂存的撤销项，只恢复第一行的键盘布局。
         private static String layoutOf(String state) {
             int end = state.indexOf('\n');
             return end < 0 ? state : state.substring(0, end);
         }
 
-        void step(boolean forward) { step(forward, null); }
-
-        String step(boolean forward, String active) {
+        void step(boolean forward) {
             ArrayDeque<String> source = forward ? redo : undo;
-            if (source.isEmpty()) return active;
-            String state = source.removeLast();
-            KeyboardLayout next = KeyboardLayout.decode(page.mode, layoutOf(state), true);
-            if (next == null) return active;
-            String reverse = page.encode();
-            String[] parts = state.split("\n", -1);
-            // 另一个键盘或样式页已经换过样式时，不能覆盖后来选的样式。
-            if (parts.length == 3 && parts[1].equals(active)) {
-                reverse += "\n" + parts[2] + "\n" + active;
-                active = parts[2];
-            }
-            (forward ? undo : redo).addLast(reverse);
+            if (source.isEmpty()) return;
+            KeyboardLayout next = KeyboardLayout.decode(page.mode, layoutOf(source.removeLast()), true);
+            if (next == null) return;
+            (forward ? undo : redo).addLast(page.encode());
             next.size = page.size;
             page = next;
-            return active;
         }
     }
 

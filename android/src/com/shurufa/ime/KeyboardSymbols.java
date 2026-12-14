@@ -5,7 +5,8 @@ import java.util.TreeMap;
 
 /** 符号按键的身份存储，跟着按键移动。设置里只记录与预设不同的槽位。 */
 final class KeyboardSymbols {
-    static final int TAP = 0, HOLD = 1, UP = 2;
+    static final int TAP = 0, HOLD = 1, UP = 2, BOTH = HOLD | UP;
+    static final String[] BATCH = {"关闭", "长按", "上滑", "两者"};
     static final int DEFAULT = 0, CHINESE = 1, LATIN = 2, SPLIT = 3;
     // 已保存的编号保持不变。新增方案以常见的上滑位置为参照，长按也能打同一符号。
     static final int WECHAT = 4, SOGOU = 5, GBOARD = 6, BAIDU = 7;
@@ -31,7 +32,7 @@ final class KeyboardSymbols {
     private static final String[] BOTTOM_UP = {"", "、…", "@/", "_-", "、…", "：；", "@/", "！？"};
 
     final String mode;
-    private int preset;
+    private int preset, gestures = BOTH;
     private final TreeMap<String, String> overrides = new TreeMap<>();
 
     KeyboardSymbols(String mode) { this.mode = mode; }
@@ -39,10 +40,23 @@ final class KeyboardSymbols {
     KeyboardSymbols(KeyboardSymbols source) {
         mode = source.mode;
         preset = source.preset;
+        gestures = source.gestures;
         overrides.putAll(source.overrides);
     }
 
     int preset() { return preset; }
+    int gestures() { return gestures; }
+    void gestures(int value) {
+        if (value < 0 || value > BOTH) throw new IllegalArgumentException();
+        gestures = value;
+    }
+    boolean enabled(int gesture) { return gesture == TAP || (gestures & gesture) != 0; }
+    // 禁用只影响键帽提示和实际手势，保留单键内容、轻点符号和独立的功能键。
+    String effective(String id, int gesture) { return enabled(gesture) ? get(id, gesture) : ""; }
+    String summary() {
+        return (customized() ? "自定" : NAMES[preset].replace("键盘习惯", "").replace("输入法习惯", "").replace("习惯", "").trim())
+                + " · " + (gestures == BOTH ? "长按和上滑" : gestures == 0 ? "仅轻点" : BATCH[gestures]);
+    }
     boolean customized() { return !overrides.isEmpty(); }
 
     void apply(int index) {
@@ -159,6 +173,7 @@ final class KeyboardSymbols {
 
     String encode() {
         StringBuilder out = new StringBuilder().append(preset);
+        if (gestures != BOTH) out.append(",g").append(gestures);
         for (Map.Entry<String, String> entry : overrides.entrySet()) {
             String value = entry.getValue();
             out.append(',').append(entry.getKey()).append('.').append(value.isEmpty() ? 0 : value.codePointAt(0));
@@ -169,7 +184,13 @@ final class KeyboardSymbols {
     void decode(String packed) {
         String[] parts = packed.split(",", -1);
         apply(Integer.parseInt(parts[0]));
-        for (int i = 1; i < parts.length; i++) {
+        gestures = BOTH; // 0.1.49 及之前没有批量开关
+        int first = 1;
+        if (parts.length > 1 && parts[1].matches("g[0-3]")) {
+            gestures(parts[1].charAt(1) - '0');
+            first++;
+        }
+        for (int i = first; i < parts.length; i++) {
             String[] slot = parts[i].split("\\.", -1);
             if (slot.length != 3) throw new IllegalArgumentException();
             int cp = Integer.parseInt(slot[2]);

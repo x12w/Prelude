@@ -43,7 +43,7 @@ public class KeyboardView extends android.view.View {
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}
-    public void hidePanel(){more=false;}
+    public void hidePanel(){more=false;numeric=false;}
     public boolean showingCandidatesNow(){return held || !candidates.isEmpty() || !composing.isEmpty();}
     public boolean holding(){return held;}
     public void showToolsNow(){if(held){held=false;toolTransitions++;composing="";candidates=new ArrayList<>();hints=new ArrayList<>();}}

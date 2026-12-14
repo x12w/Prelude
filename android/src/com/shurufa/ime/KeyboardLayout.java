@@ -20,6 +20,16 @@ final class KeyboardLayout {
     static final String[] T9_LETTERS = {"", "分词", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
     static final String PAD = "PAD", RAIL = "RAIL";
     private static final String PREFIX = "keyboard_size_canvas_";
+    // 仅定义键位。预设编号不引用外观和符号方案，保存时仍存实际矩形。
+    static final int STOCK = 0, WECHAT_KEYS = 1, SOGOU_KEYS = 2, BAIDU_KEYS = 3, GBOARD_KEYS = 4;
+    static final String[] PRESETS = {"闻弦", "微信键盘", "搜狗", "百度输入法", "Gboard"};
+    private static final String[][] ACTIONS = {
+            {"SYM", "LANG", "NUM", "COMMA", "SPACE", "DOT", "ENTER"},
+            {"SYM", "LANG", "COMMA", "SPACE", "DOT", "NUM", "ENTER"},
+            {"NUM", "LANG", "SYM", "SPACE", "COMMA", "DOT", "ENTER"},
+            {"NUM", "LANG", "COMMA", "SPACE", "DOT", "SYM", "ENTER"},
+            {"NUM", "LANG", "COMMA", "SPACE", "SYM", "DOT", "ENTER"}
+    };
     private static final String[] BOTTOM = {"LANG", "SYM", "COMMA", "SPACE", "DOT", "ENTER"};
     private static final String[] FULL = {"LANG", "SYM", "COMMA", "SPACE", "DOT", "DEL", "CLEAR", "ENTER"};
     final String mode;
@@ -77,21 +87,54 @@ final class KeyboardLayout {
     String name() { return NAMES[index(mode)]; }
 
     /** 默认键位也是用户恢复、补回或升级旧配置时的模板。 */
-    void resetCells() {
+    void resetCells() { presetCells(STOCK); }
+
+    void presetCells(int preset) {
+        if (preset < 0 || preset >= PRESETS.length) throw new IllegalArgumentException("键盘预设无效");
+        populate(preset, false);
+    }
+
+    private void populate(int preset, boolean legacy) {
         cells.clear();
         rows = baseRows();
         if (mode.equals("t9")) {
-            cells.put(RAIL, new Box(0, 0, 240, 300));
+            int side = new int[]{240, 216, 210, 198, 192}[preset];
+            int column = (WIDTH - side * 2) / 3;
+            cells.put(RAIL, new Box(0, 0, side, 300));
             for (int i = 0; i < 9; i++)
-                cells.put("T" + (i + 1), new Box(240 + 200 * (i % 3), i / 3 * ROW, 200, ROW));
-            cells.put("DEL", new Box(840, 0, 240, ROW));
-            cells.put("CLEAR", new Box(840, ROW, 240, ROW));
-            cells.put("ENTER", new Box(840, 200, 240, 200));
-            cells.put("SYM", new Box(0, 300, 240, ROW));
-            cells.put("LANG", new Box(240, 300, 200, ROW));
-            cells.put("SPACE", new Box(440, 300, 400, ROW));
+                cells.put("T" + (i + 1), new Box(side + column * (i % 3), i / 3 * ROW, column, ROW));
+            int right = WIDTH - side;
+            cells.put("DEL", new Box(right, 0, side, ROW));
+            cells.put("CLEAR", new Box(right, ROW, side, ROW));
+            cells.put("ENTER", new Box(right, 200, side, 200));
+            if (legacy) {
+                cells.put("SYM", new Box(0, 300, side, ROW));
+                boolean classic = preset == BAIDU_KEYS;
+                cells.put("LANG", new Box(side, 300, classic ? 170 : 200, ROW));
+                cells.put("SPACE", new Box(classic ? 368 : 440, 300, classic ? 344 : 400, ROW));
+                if (classic) cells.put("NUM", new Box(712, 300, 170, ROW));
+            } else {
+                boolean digitsLeft = preset == SOGOU_KEYS || preset == GBOARD_KEYS;
+                boolean spaceFirst = preset == WECHAT_KEYS || preset == BAIDU_KEYS || preset == GBOARD_KEYS;
+                cells.put(digitsLeft ? "NUM" : "SYM", new Box(0, 300, 140, ROW));
+                cells.put("LANG", new Box(140, 300, 130, ROW));
+                cells.put(digitsLeft ? "SYM" : "NUM", new Box(spaceFirst ? right - 170 : 270, 300, 170, ROW));
+                cells.put("SPACE", new Box(spaceFirst ? 270 : 440, 300, right - 440, ROW));
+            }
         } else if (mode.equals("fullhand")) {
-            bottom(FULL, new int[]{11, 11, 9, 23, 9, 12, 12, 13});
+            if (legacy) bottom(FULL, new int[]{11, 11, 9, 23, 9, 12, 12, 13});
+            else {
+                String[] a = ACTIONS[preset];
+                // 逗号位和句号位宽度完全相同，拖动时可以等尺寸互换。
+                int x = 0;
+                for (String id : new String[]{a[0], a[1], a[2], a[3], a[4], a[5], "DEL", "CLEAR", "ENTER"}) {
+                    int width = x == 0 ? 140 : id.equals("LANG") ? 130 : id.equals("SPACE") ? 194
+                            : id.equals("COMMA") || id.equals("DOT") ? 86 : id.equals("ENTER") ? 134
+                            : id.equals("DEL") || id.equals("CLEAR") ? 108 : 94;
+                    cells.put(id, new Box(x, 0, width, ROW));
+                    x += width;
+                }
+            }
         } else {
             if (mode.equals("hand")) {
                 cells.put(PAD, new Box(0, 0, 907, 400));
@@ -107,7 +150,15 @@ final class KeyboardLayout {
                 cells.put("SHIFT", new Box(0, 200, 162, ROW));
                 cells.put("DEL", new Box(918, 200, 162, ROW));
             }
-            bottom(BOTTOM, new int[]{13, 12, 10, 40, 10, 15});
+            if (legacy) bottom(BOTTOM, new int[]{13, 12, 10, 40, 10, 15});
+            else {
+                String[] keys = ACTIONS[preset];
+                int[] widths = new int[keys.length];
+                for (int i = 0; i < keys.length; i++)
+                    widths[i] = i == 0 ? 13 : keys[i].equals("SPACE") ? 28 : keys[i].equals("ENTER") ? 15
+                            : keys[i].equals("DOT") || keys[i].equals("COMMA") ? 10 : 12;
+                bottom(keys, widths);
+            }
         }
     }
 
@@ -121,36 +172,31 @@ final class KeyboardLayout {
         }
     }
 
-    /** 经典底栏有独立数字入口。只更换几何，保留当前尺寸和符号设置。 */
-    boolean supportsClassic() { return alphabetic(mode) || mode.equals("t9"); }
-
-    void classicCells() {
-        if (!supportsClassic()) return;
-        resetCells();
-        if (mode.equals("t9")) {
-            // 左侧标点，三列等宽音节，右侧删除、清空和回车。底行给 123 留一个独立键位。
-            cells.put(RAIL, new Box(0, 0, 198, 300));
-            for (int i = 0; i < 9; i++)
-                cells.put("T" + (i + 1), new Box(198 + 228 * (i % 3), i / 3 * ROW, 228, ROW));
-            cells.put("DEL", new Box(882, 0, 198, ROW));
-            cells.put("CLEAR", new Box(882, ROW, 198, ROW));
-            cells.put("ENTER", new Box(882, 200, 198, 200));
-            cells.put("SYM", new Box(0, 300, 198, ROW));
-            cells.put("LANG", new Box(198, 300, 170, ROW));
-            cells.put("SPACE", new Box(368, 300, 344, ROW));
-            cells.put("NUM", new Box(712, 300, 170, ROW));
-        } else {
-            for (String id : BOTTOM) cells.remove(id);
-            bottom(new String[]{"NUM", "LANG", "COMMA", "SPACE", "DOT", "SYM", "ENTER"},
-                    new int[]{13, 12, 10, 28, 10, 12, 15});
+    int preset() {
+        if (rows != baseRows() || !cells.containsKey("NUM")) return -1;
+        KeyboardLayout template = new KeyboardLayout(mode);
+        for (int i = 0; i < PRESETS.length; i++) {
+            if (i > 0) template.presetCells(i);
+            if (cells.equals(template.cells)) return i;
         }
+        return -1;
     }
 
-    boolean classic() {
-        if (!supportsClassic() || rows != baseRows() || !cells.containsKey("NUM")) return false;
-        KeyboardLayout template = new KeyboardLayout(mode);
-        template.classicCells();
-        return cells.equals(template.cells);
+    String presetName() {
+        int selected = preset();
+        return selected < 0 ? "自定" : PRESETS[selected];
+    }
+
+    // 只迁移旧版完整模板，不覆盖移动过的键位或主动移除 123 的新版布局。
+    private void upgradeDefault() {
+        if (rows != baseRows()) return;
+        KeyboardLayout old = new KeyboardLayout(mode);
+        old.populate(STOCK, true);
+        if (cells.equals(old.cells)) resetCells();
+        else if (mode.equals("t9")) {
+            old.populate(BAIDU_KEYS, true);
+            if (cells.equals(old.cells)) presetCells(BAIDU_KEYS);
+        }
     }
 
     boolean standard() { return rows == baseRows() && cells.equals(new KeyboardLayout(mode).cells); }
@@ -273,7 +319,7 @@ final class KeyboardLayout {
     static String key(String mode) { return PREFIX + mode; }
 
     String encode() {
-        StringBuilder out = new StringBuilder("1|").append(mode).append('|').append(size.row).append(',')
+        StringBuilder out = new StringBuilder("2|").append(mode).append('|').append(size.row).append(',')
                 .append(size.width).append(',').append(size.bottom).append(',').append(size.align).append(',')
                 .append(rows).append('|').append(symbols.encode());
         for (Map.Entry<String, Box> e : cells.entrySet()) {
@@ -288,7 +334,7 @@ final class KeyboardLayout {
         if (packed == null || packed.length() > 8192) return null;
         try {
             String[] parts = packed.split("\\|", -1);
-            if (parts.length < 4 || parts.length > 64 || !parts[0].equals("1") || !parts[1].equals(mode)) return null;
+            if (parts.length < 4 || parts.length > 64 || (!parts[0].equals("1") && !parts[0].equals("2")) || !parts[1].equals(mode)) return null;
             KeyboardLayout out = new KeyboardLayout(mode);
             if (!out.mode.equals(mode)) return null;
             String[] s = parts[2].split(",", -1);
@@ -313,8 +359,12 @@ final class KeyboardLayout {
 
     static KeyboardLayout read(SharedPreferences prefs, String mode) {
         try {
-            KeyboardLayout saved = decode(mode, prefs.getString(key(mode), null), false);
-            if (saved != null) return saved;
+            String value = prefs.getString(key(mode), null);
+            KeyboardLayout saved = decode(mode, value, false);
+            if (saved != null) {
+                if (value.startsWith("1|")) saved.upgradeDefault();
+                return saved;
+            }
         } catch (ClassCastException ignored) { }
         // 旧版的全局尺寸只作初值，不反写。逐个保存后，各模式独立。
         KeyboardLayout fallback = new KeyboardLayout(mode);
@@ -325,8 +375,7 @@ final class KeyboardLayout {
     static boolean customized(SharedPreferences prefs) {
         for (String mode : MODES) {
             KeyboardLayout layout = read(prefs, mode);
-            if (!layout.size.isDefault() || !layout.standard() ||
-                    layout.symbols.preset() != 0 || layout.symbols.customized()) return true;
+            if (!layout.size.isDefault() || layout.preset() < 0) return true;
         }
         return false;
     }

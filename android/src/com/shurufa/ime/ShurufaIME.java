@@ -489,7 +489,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         chinese = wantChinese;
         mode = getSharedPreferences("settings", MODE_PRIVATE).getString("mode", "qwerty");
         ensureModeData();
-        if (view != null) { view.setSecure(secureField); view.setChinese(chinese); view.setMode(mode); view.hidePanel(); view.clearInk(); view.showToolsNow(); }
+        if (view != null) {
+            view.setSecure(secureField);
+            view.setChinese(chinese);
+            view.setMode(mode);
+            view.hidePanel();
+            view.clearInk();
+            view.showToolsNow();
+            if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) view.showNumbers();
+        }
         applyFloating();
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;

@@ -372,24 +372,35 @@ public final class SettingsActivity extends Activity implements SharedPreference
             if (p != null) { buildLookEdit(page, p); return; }
             lookEdit = null;
         }
-        page.addView(header("显示"));
+        page.addView(header("键盘"));
         LinearLayout disp = card();
         KeyboardLayout keys = KeyboardLayout.read(prefs, prefs.getString("mode", "qwerty"));
-        TextView schemes = row(disp, R.drawable.ic_spark, "键盘方案", "微信、搜狗、百度、Gboard", new View.OnClickListener() {
+        TextView schemes = row(disp, R.drawable.ic_spark, "键位预设", "微信、搜狗、百度、Gboard", new View.OnClickListener() {
             public void onClick(View v) {
                 startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class)
                         .putExtra(KeyboardSizeActivity.OPEN_SCHEMES, true), REQ_SIZE);
             }
         });
-        schemes.setText(KeyboardSizeActivity.activeScheme(Skin.get(this, Skin.activeId(this)), keys));
+        schemes.setText(keys.presetName());
         schemes.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        TextView dimensions = row(disp, R.drawable.ic_keyboard, "键盘自定义", "尺寸、布局、符号与试打", new View.OnClickListener() {
+        TextView symbols = row(disp, R.drawable.ic_layout_add, "符号映射", keys.symbols.summary(), new View.OnClickListener() {
+            public void onClick(View v) {
+                startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class)
+                        .putExtra(KeyboardSizeActivity.OPEN_SYMBOLS, true), REQ_SIZE);
+            }
+        });
+        symbols.setText("设置");
+        symbols.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        TextView dimensions = row(disp, R.drawable.ic_keyboard, "键盘自定义", "尺寸、布局与试打", new View.OnClickListener() {
             public void onClick(View v) {
                 startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class), REQ_SIZE);
             }
         });
         dimensions.setText(KeyboardLayout.customized(prefs) ? "自定" : "默认");
         dimensions.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
+        page.addView(disp);
+        page.addView(header("显示"));
+        disp = card();
         choiceRow(disp, R.drawable.ic_palette, "显示模式", null, PreludeUi.THEME_MODES, PreludeUi.themeMode(this), new PreludeUi.OnPick() {
             public void pick(int i) {
                 if (i == PreludeUi.themeMode(SettingsActivity.this)) return;
@@ -405,7 +416,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
         String active = Skin.activeId(this);
         int w = Math.min(ui.px(640), getResources().getDisplayMetrics().widthPixels - ui.px(32));
-        page.addView(header("预设"));
+        page.addView(header("配色与按键样式"));
         page.addView(LookPicker.styleCards(this, ui, active, w, new LookPicker.OnPick() {
             public void pick(Skin.Profile p) { if (!p.id.equals(Skin.activeId(SettingsActivity.this))) applyProfile(p.id); }
         }));
