@@ -123,9 +123,95 @@ final class EmojiTests {
         finish();
     }
 
+    private static void pages() {
+        ExpressionPages state = new ExpressionPages();
+        state.open();
+        check(state.kind() == ExpressionPages.EMOJI && state.category() == 1, "start on smileys without history");
+        HashSet<String> faces = new HashSet<>();
+        for (int type : new int[]{ExpressionPages.EMOJI, ExpressionPages.KAOMOJI}) {
+            state.select(type);
+            String[][] groups = type == ExpressionPages.EMOJI ? Emoji.CATS : Kaomoji.CATS;
+            check(groups.length == state.tabs().length, "one label per category");
+            state.category(0);
+            check(state.empty() && state.count() == 1 && state.item(0, 0) == null && !state.turn(1), "empty recents");
+            for (int tab=1; tab<groups.length;tab++) {
+                state.category(tab);
+                state.capacity(type==ExpressionPages.EMOJI ? 23 : 9);
+                check(state.page()==0 && !state.turn(-1) && !state.turn(2), "no past first page or skipping");
+                HashSet<String> seen = new HashSet<>();
+                do {
+                    for (int slot=0; slot<24; slot++) {
+                        String item = state.item(state.page(),slot);
+                        if (item == null) break;
+                        if (type == ExpressionPages.EMOJI) check(seen.add(Emoji.key(item)), "dedup visible emoji");
+                        else check(Kaomoji.contains(item) && item.indexOf('\n')<0 && faces.add(item), "valid unique kaomoji");
+                    }
+                } while (state.turn(1));
+                check(state.page()==state.count()-1 && state.item(state.count(),0)==null && !state.turn(1), "last page");
+                if (type==ExpressionPages.EMOJI)
+                    for (String item : groups[tab]) check(!Emoji.canShow(item) || seen.contains(Emoji.key(item)), "reachable emoji");
+            }
+        }
+        check(faces.size()==128 && !Kaomoji.contains("test"), "eight groups of faces");
+        state.category(2);
+        state.capacity(3);
+        state.turn(1);
+        String item = state.item(state.page(),0);
+        state.select(ExpressionPages.EMOJI);
+        state.category(1);
+        state.capacity(15);
+        state.select(ExpressionPages.KAOMOJI);
+        check(state.category()==2 && state.page()==1 && item.equals(state.item(1,0)), "independent page memory");
+        state.capacity(2);
+        check(item.equals(state.item(state.page(),1)), "rotation keeps first visible item");
+        state.setRecent(ExpressionPages.KAOMOJI,Arrays.asList("m(_ _)m","(T_T)"));
+        state.open(); state.select(ExpressionPages.KAOMOJI);
+        check(state.category()==0 && "m(_ _)m".equals(state.item(0,0)), "recents include spaces");
+        state.setRecent(ExpressionPages.KAOMOJI,Arrays.asList("(T_T)","m(_ _)m"));
+        check("m(_ _)m".equals(state.item(0,0)), "do not reshuffle under finger");
+        state.category(0);
+        check("(T_T)".equals(state.item(0,0)), "explicit refresh on tab");
+        state.setRecent(ExpressionPages.KAOMOJI,null);
+        check(state.empty() && state.item(0,0)==null, "hide stale recents immediately");
+    }
+
+    private static void expressions() throws Exception {
+        normal();
+        ime.onTool("emoji");
+        check(view.isEmoji(), "open panel");
+        type("nihao"); flush();
+        ime.onKey("KAO:m(_ _)m"); ime.onKey("KAO:(T_T)"); ime.onKey("KAO:m(_ _)m"); settled();
+        check(ime.editor.fixed.equals("你好m(_ _)m(T_T)m(_ _)m"), "flush spelling and insert face once");
+        check(view.faceRecent.equals(Arrays.asList("m(_ _)m","(T_T)")), "face recency independent of emojis");
+        String faces = ime.prefs.getString("kaomoji_recent", ""), emoji = ime.prefs.getString("emoji_recent", "");
+        check("m(_ _)m\n(T_T)".equals(faces), "preserve spaces");
+        ime.editor.accepts = false;
+        ime.onKey("KAO:QAQ"); ime.onKey("EMO:🌮"); settled();
+        check(faces.equals(ime.prefs.getString("kaomoji_recent","")) && emoji.equals(ime.prefs.getString("emoji_recent","")),
+                "editor rejects faces and emoji");
+        ime.onTool("emoji");
+        finish();
+        start(TYPE_CLASS_TEXT, PRIVATE); settled(); ime.onTool("emoji");
+        check(view.emojiRecent == null && view.faceRecent == null, "private panel hides history");
+        ime.onKey("KAO:QAQ"); ime.onKey("EMO:🌮"); settled();
+        check("QAQ🌮".equals(ime.editor.fixed) && faces.equals(ime.prefs.getString("kaomoji_recent",""))
+                && emoji.equals(ime.prefs.getString("emoji_recent","")), "no private history");
+        ime.onTool("emoji"); finish();
+        start(PASSWORD,0); settled(); ime.onTool("emoji"); ime.onKey("KAO:QAQ"); settled();
+        check(!view.isEmoji() && ime.editor.fixed.isEmpty(), "password suppresses panel");
+        finish();
+        start(EMAIL,0); settled();
+        ime.onKey("KAO:QAQ"); ime.onKey("KAO:unsupported"); settled();
+        check("QAQ".equals(ime.editor.fixed) && view.faceRecent.get(0).equals("QAQ"), "English mode literal");
+        for (int g=1;g<4;g++) for (String s : Kaomoji.CATS[g]) ime.onKey("KAO:"+s);
+        settled();
+        check(view.faceRecent.size()==32 && emoji.equals(ime.prefs.getString("emoji_recent","")), "separate bounded histories");
+        finish();
+    }
+
     static void run() throws Exception {
         int old = checks;
-        pool(); editor();
+        pool(); editor(); pages(); expressions();
         System.out.println("Emoji recall and positions " + (checks - old) + " assertions");
     }
 }

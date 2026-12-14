@@ -574,7 +574,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         Engine e = shared;
         if ("NUM".equals(code)) { view.showNumbers(); return; }
         if (code.equals("LIT:'")) { insertPlain(ic, "'"); return; }
-        if (code.startsWith("EMO:")) { emojiKey(ic, code.substring(4)); return; }
+        if (code.startsWith("EMO:") || code.startsWith("KAO:")) {
+            if (!secureField) expressionKey(ic, code.substring(4), code.startsWith("KAO:"));
+            return;
+        }
         if (secureField) { secureKey(ic, code); return; }
         if (!chinese && englishKey(ic, code)) return;
         if (code.equals("'") && chinese && !input.isEmpty() && !isWubi()) code = "SEP";
@@ -743,34 +746,54 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     // ================= emoji =================
 
-    /** emoji 面板点选：先把正在组合的内容按首选上屏，再上屏 emoji（不进词库学习） */
-    private void emojiKey(InputConnection ic, final String emo) {
-        insertPlain(ic, emo);
-        noteEmoji(emo);
+    /** 只在目标编辑器接收文本之后记录最近使用。异步上屏不能越过输入框或隐私边界。 */
+    private void expressionKey(InputConnection ic, final String item, final boolean face) {
+        if (item.isEmpty() || (face && !Kaomoji.contains(item))) return;
+        final int field = session, epoch = learningEpoch;
+        insertPlain(ic, item, privacyActive() ? null : new Runnable() { public void run() {
+            if (fieldActive && field == session && epoch == learningEpoch) noteExpression(item, face);
+        } });
     }
 
     /** 上屏一段现成文字（表情、快速输入）：先把正在组合的内容按首选上屏，不进词库学习 */
-    private void insertPlain(InputConnection ic, final String text) {
+    private void insertPlain(InputConnection ic, String text) { insertPlain(ic, text, null); }
+
+    private void insertPlain(InputConnection ic, final String text, final Runnable accepted) {
         // 快速输入和剪贴板不经过 onKey，也算用户在手动收起候选之后发起的新输入。
         emptyTools = false;
         if (candKind == KIND_HAND_DONE) { candKind = KIND_ENGINE; simple = new ArrayList<>(); }
         if (secureField) { ic.commitText(text, 1); return; }
         if (!chinese) {
             if (!enWord.isEmpty()) enCommit(ic, simple.isEmpty() ? enWord : simple.get(0), false);
-            emit(text);
+            emitAccepted(text, accepted);
             return;
         }
+        final Runnable after = accepted == null ? refreshContext : new Runnable() {
+            public void run() { accepted.run(); refreshContext.run(); }
+        };
         if ((candKind == KIND_WUBI || candKind == KIND_HAND) && !simple.isEmpty() && (!input.isEmpty() || isHand())) commitSimple(ic, 0, false);
         else if (isWubi() && !input.isEmpty()) input = "";
         if (!input.isEmpty()) {
-            freezeCommit(new Runnable() { public void run() { emitAccepted(text, refreshContext); } }, false);
-        } else emitAccepted(text, refreshContext);
+            freezeCommit(new Runnable() { public void run() { emitAccepted(text, after); } }, false);
+        } else emitAccepted(text, after);
         ++querySeq;
         cands = new ArrayList<>();
         refresh("");
     }
 
-    private ArrayList<String> recentEmoji;
+    private ArrayList<String> recentEmoji, recentKaomoji;
+
+    private ArrayList<String> recentKaomoji() {
+        if (recentKaomoji == null) {
+            recentKaomoji = new ArrayList<>();
+            String saved = getSharedPreferences("settings", MODE_PRIVATE).getString("kaomoji_recent", "");
+            for (String item : saved.split("\n")) {
+                if (Kaomoji.contains(item) && !recentKaomoji.contains(item)) recentKaomoji.add(item);
+                if (recentKaomoji.size() == 32) break;
+            }
+        }
+        return recentKaomoji;
+    }
 
     private ArrayList<String> recentEmoji() {
         if (recentEmoji == null) {
@@ -782,16 +805,21 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     /** 记录最近使用的表情（最多 32 个）；隐私模式和密码框不记录 */
-    private void noteEmoji(String emo) {
+    private void noteExpression(String item, boolean face) {
         if (privacyActive() || secureField) return;
-        ArrayList<String> r = recentEmoji();
-        for (int i = r.size() - 1; i >= 0; i--) if (Emoji.key(emo).equals(Emoji.key(r.get(i)))) r.remove(i);
-        r.add(0, emo);
+        ArrayList<String> r = face ? recentKaomoji() : recentEmoji();
+        for (int i = r.size() - 1; i >= 0; i--) {
+            if (face ? item.equals(r.get(i)) : Emoji.key(item).equals(Emoji.key(r.get(i)))) r.remove(i);
+        }
+        r.add(0, item);
         while (r.size() > 32) r.remove(r.size() - 1);
         StringBuilder b = new StringBuilder();
-        for (String e : r) { if (b.length() > 0) b.append(' '); b.append(e); }
-        getSharedPreferences("settings", MODE_PRIVATE).edit().putString("emoji_recent", b.toString()).apply();
-        if (view != null) view.setRecentEmoji(new ArrayList<>(r));
+        for (String entry : r) { if (b.length() > 0) b.append(face ? '\n' : ' '); b.append(entry); }
+        getSharedPreferences("settings", MODE_PRIVATE).edit()
+                .putString(face ? "kaomoji_recent" : "emoji_recent", b.toString()).apply();
+        if (view == null) return;
+        if (face) view.setRecentKaomoji(r);
+        else view.setRecentEmoji(r);
     }
 
     private List<String> emojiCands = new ArrayList<>(), emojiMore = new ArrayList<>();
@@ -961,7 +989,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final HabitReceipt habit = new HabitReceipt();
         final boolean learn = allowLearning();
         emitAccepted(emo, new Runnable() { public void run() {
-            if (learn && habit.learning == learningEpoch && allowLearning()) noteEmoji(emo);
+            if (learn && habit.learning == learningEpoch && allowLearning()) noteExpression(emo, false);
             if (habit.valid()) { habits.pickedEmoji(); habitChanged(); }
             refreshContext.run();
         } });
@@ -2235,7 +2263,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
             case "emoji":
                 if (view.isEmoji()) view.hidePanel();
-                else { view.setRecentEmoji(new ArrayList<>(recentEmoji())); view.showEmoji(); }
+                else if (!secureField) {
+                    boolean hideHistory = privacyActive();
+                    view.setRecentEmoji(hideHistory ? null : recentEmoji());
+                    view.setRecentKaomoji(hideHistory ? null : recentKaomoji());
+                    view.showEmoji();
+                }
                 break;
             case "mode":
                 if (view.isModes()) view.hidePanel(); else view.showModes();

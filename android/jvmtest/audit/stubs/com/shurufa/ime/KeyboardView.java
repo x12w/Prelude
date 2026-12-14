@@ -34,9 +34,12 @@ public class KeyboardView extends android.view.View {
     public void setShapeListener(Runnable r){}
     public void showQuick(List<String> l){}
     public boolean isQuick(){return false;}
-    public void setRecentEmoji(List<String> r){}
-    public void showEmoji(){}
-    public boolean isEmoji(){return false;}
+    boolean expressions;
+    List<String> emojiRecent, faceRecent;
+    public void setRecentEmoji(List<String> r){emojiRecent=r==null?null:new java.util.ArrayList<>(r);}
+    public void setRecentKaomoji(List<String> r){faceRecent=r==null?null:new java.util.ArrayList<>(r);}
+    public void showEmoji(){expressions=true;}
+    public boolean isEmoji(){return expressions;}
     public boolean isFullHand(){return false;}
     void rememberSwitchKey(){}
     void clearSwitchKey(){}
@@ -45,7 +48,7 @@ public class KeyboardView extends android.view.View {
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}
-    public void hidePanel(){more=false;numeric=false;}
+    public void hidePanel(){more=false;numeric=false;expressions=false;}
     public boolean showingCandidatesNow(){return held || !candidates.isEmpty() || !composing.isEmpty();}
     public boolean holding(){return held;}
     public void showToolsNow(){if(held){held=false;toolTransitions++;composing="";candidates=new ArrayList<>();hints=new ArrayList<>();}}

@@ -154,7 +154,7 @@ public final class KeyboardView extends View {
         return icons.get(name);
     }
 
-    private boolean drawBrandIcon(Canvas c, String name, float cx, float cy, float sizeDp, int color) {
+    boolean drawBrandIcon(Canvas c, String name, float cx, float cy, float sizeDp, int color) {
         android.graphics.Bitmap b = icon(name);
         if (b == null) return false;
         float h = sizeDp * dp / 2;
@@ -324,6 +324,7 @@ public final class KeyboardView extends View {
         showHideKey = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("show_hide_key", true);
         listener = l;
         dp = ctx.getResources().getDisplayMetrics().density;
+        expressions = new ExpressionPanel(this, dp);
         barH = KeyboardSize.BAR * dp; rowH = KeyboardSize.BASE_ROW * dp; pad = KeyboardSize.PAD * dp;
         theme = new PreludeUi(ctx);
         stroke.setStyle(Paint.Style.STROKE);
@@ -537,27 +538,20 @@ public final class KeyboardView extends View {
     }
 
     public void showModes() { panel = PANEL_MODE; invalidate(); if (isFullHand()) shapeChanged(); }
-    // —— emoji 面板 ——
-    private int emojiTab = 1;
-    private List<String> recentEmoji = new ArrayList<>();
-    public void setRecentEmoji(List<String> r) { recentEmoji = r == null ? new ArrayList<String>() : r; if (panel == PANEL_EMOJI) invalidate(); }
-    public void showEmoji() { panel = PANEL_EMOJI; panelScroll = 0; emojiTab = recentEmoji.isEmpty() ? 1 : 0; invalidate(); if (isFullHand()) shapeChanged(); }
-    public boolean isEmoji() { return panel == PANEL_EMOJI; }
-    private boolean gridPanel() { return panel == PANEL_SYM || panel == PANEL_EMOJI; }
-    private String[] gridTabs() { return panel == PANEL_EMOJI ? Emoji.TABS : SYM_TABS; }
-    private int gridTab() { return panel == PANEL_EMOJI ? emojiTab : symTab; }
-    private final java.util.HashMap<Integer, String[]> emojiShown = new java.util.HashMap<>();
-    private String[] gridItems() {
-        if (panel != PANEL_EMOJI) return SYMS[symTab];
-        if (emojiTab == 0) return recentEmoji.toArray(new String[0]);
-        String[] f = emojiShown.get(emojiTab);
-        if (f == null) {   // 去掉系统字体显示不了的表情
-            ArrayList<String> l = new ArrayList<>();
-            for (String e : Emoji.CATS[emojiTab]) if (Emoji.canShow(e)) l.add(e);
-            emojiShown.put(emojiTab, f = l.toArray(new String[0]));
-        }
-        return f;
+    private final ExpressionPanel expressions;
+    public void setRecentEmoji(List<String> recent) { expressions.pages.setRecent(ExpressionPages.EMOJI, recent); }
+    void setRecentKaomoji(List<String> recent) { expressions.pages.setRecent(ExpressionPages.KAOMOJI, recent); }
+    void expressionKey(String value) { listener.onKey(value); }
+    void hideKeyboard() { listener.onTool("hide"); }
+
+    public void showEmoji() {
+        if (secure) return;
+        panel = PANEL_EMOJI;
+        expressions.open();
+        if (isFullHand()) shapeChanged();
     }
+    public boolean isEmoji() { return panel == PANEL_EMOJI; }
+    private boolean gridPanel() { return panel == PANEL_SYM; }
     public boolean isModes() { return panel == PANEL_MODE; }
 
     void rememberSwitchKey() {
@@ -601,7 +595,14 @@ public final class KeyboardView extends View {
 
     public boolean isCapsLock() { return capitals.locked(); }
     public boolean isShift() { return capitals.upper(); }
-    public void setPrivacy(boolean on) { privacyOn = on; invalidate(); }
+    public void setPrivacy(boolean on) {
+        if (on && !privacyOn) {
+            setRecentEmoji(null);
+            setRecentKaomoji(null);
+        }
+        privacyOn = on;
+        invalidate();
+    }
     private boolean secure = false;
     /** 密码框：不显示按键气泡、输入行和候选 */
     public void setSecure(boolean on) {
@@ -700,6 +701,7 @@ public final class KeyboardView extends View {
     }
     public void hidePanel() {
         boolean was = panel != PANEL_KEYS;
+        if (isEmoji()) expressions.cancel();
         if (isMore()) {
             moreItems = new ArrayList<>();
             moreLabels = new ArrayList<>();
@@ -1030,8 +1032,14 @@ public final class KeyboardView extends View {
     }
 
     private void drawSurface(Canvas c) {
+        if (isEmoji()) {
+            lastPanel = panel;
+            paintedLabels = paintedHints = null;
+            expressions.draw(c, theme, hideW() > 0, animScale);
+            return;
+        }
         boolean bar = showingCandidates();
-        int tab = gridPanel() ? gridTab() : panel == PANEL_MORE ? moreSel : 0;
+        int tab = gridPanel() ? symTab : panel == PANEL_MORE ? moreSel : 0;
         long now = android.os.SystemClock.uptimeMillis();
         boolean animate = animScale > 0 && !secure && activePointer < 0 && lastPanel >= 0;
         if (animate && bar != hadCandidates) barStart = now;
@@ -1685,9 +1693,8 @@ public final class KeyboardView extends View {
         // 分类标签（胶囊）
         symTabRects.clear();
         textPaint.setTextSize(13.5f * dp);
-        String[] tabs = gridTabs();
-        int curTab = gridTab();
-        boolean emo = panel == PANEL_EMOJI;
+        String[] tabs = SYM_TABS;
+        int curTab = symTab;
         float tabW = (w - 16 * dp) / tabs.length;
         for (int i = 0; i < tabs.length; i++) {
             RectF r = new RectF(8 * dp + i * tabW + 2 * dp, top + 6 * dp, 8 * dp + (i + 1) * tabW - 2 * dp, top + tabH - 4 * dp);
@@ -1698,7 +1705,7 @@ public final class KeyboardView extends View {
             }
             textPaint.setColor(i == curTab ? theme.accent : barDim());
             textPaint.setTypeface(i == curTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            textPaint.setTextSize((emo && i > 0 ? 17 : 13.5f) * dp);
+            textPaint.setTextSize(13.5f * dp);
             float tw = textPaint.measureText(tabs[i]);
             c.drawText(tabs[i], r.centerX() - tw / 2, centerY(r), textPaint);
         }
@@ -1707,25 +1714,17 @@ public final class KeyboardView extends View {
         c.save();
         c.clipRect(0, gridTop, w, gridBottom);
         symRects.clear();
-        String[] syms = gridItems();
-        int cols = emo ? 8 : symTab == 1 ? 10 : 8;
+        String[] syms = SYMS[symTab];
+        int cols = symTab == 1 ? 10 : 8;
         float cw = (w - 12 * dp) / cols, ch = (gridBottom - gridTop) / 3;
         textPaint.setTypeface(Typeface.DEFAULT);
-        textPaint.setTextSize((emo ? 24 : 19) * dp);
-        if (emo && syms.length == 0) {
-            textPaint.setTextSize(14 * dp);
-            textPaint.setColor(barDim());
-            String tip = "还没有最近使用的表情";
-            c.drawText(tip, (w - textPaint.measureText(tip)) / 2, (gridTop + gridBottom) / 2, textPaint);
-        }
+        textPaint.setTextSize(19 * dp);
         for (int i = 0; i < syms.length; i++) {
             float x = 6 * dp + (i % cols) * cw, y = gridTop + (i / cols) * ch - panelScroll;
             RectF r = new RectF(x + 3 * dp, y + 3 * dp, x + cw - 3 * dp, y + ch - 3 * dp);
             symRects.add(r);
-            if (!emo || i == pressedSym) {   // 表情不画底块，按下时才显示
-                paint.setColor(i == pressedSym ? theme.keyPressed : theme.key);
-                c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
-            }
+            paint.setColor(i == pressedSym ? theme.keyPressed : theme.key);
+            c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
             textPaint.setColor(theme.text);
             drawSymbol(c, syms[i], r.centerX(), r.centerY());
         }
@@ -1866,7 +1865,7 @@ public final class KeyboardView extends View {
     public void setFeedback(int vib, int mode, boolean sound) { vibLevel = vib; vibMode = mode; keySound = sound; }
 
     /** 按下即反馈：振动（系统触感优先，见 Haptics）+ 可选按键音 */
-    private void feedback(String code) {
+    void feedback(String code) {
         if (vibLevel > 0) {
             if (haptics == null) haptics = new Haptics(getContext());
             haptics.tap(this, vibLevel, vibMode);
@@ -1913,6 +1912,7 @@ public final class KeyboardView extends View {
     }
 
     private void cancelTouch() {
+        expressions.cancel();
         activePointer = -1;
         candidatePress = null;
         pressedMore = pressedT9 = pressedTool = pressedSym = -1;
@@ -1943,6 +1943,7 @@ public final class KeyboardView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (editor != null) return editor.touch(e);
+        if (isEmoji()) return expressions.touch(e);
         int am = e.getActionMasked();
         if (am == MotionEvent.ACTION_POINTER_DOWN) {
             int pi = e.getActionIndex();
@@ -2132,15 +2133,14 @@ public final class KeyboardView extends View {
                         else if (!k.code.equals("DEL")) listener.onKey(k.code);
                     } else if (!dragging) {
                         for (int i = 0; i < symTabRects.size(); i++) if (symTabRects.get(i).contains(x, y)) {
-                            if (panel == PANEL_EMOJI) emojiTab = i;
-                            else if (i == SYM_TABS.length - 1) { showEmoji(); break; }
+                            if (i == SYM_TABS.length - 1) { listener.onTool("emoji"); break; }
                             else symTab = i;
                             panelScroll = 0;
                         }
-                        String[] items = gridItems();
+                        String[] items = SYMS[symTab];
                         if (pressedSym >= 0 && pressedSym < items.length && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
                             feedback(null);
-                            listener.onKey(panel == PANEL_EMOJI ? "EMO:" + items[pressedSym] : items[pressedSym]);
+                            listener.onKey(items[pressedSym]);
                         }
                     }
                 } else if (touchArea == 2 && pressed != null) {

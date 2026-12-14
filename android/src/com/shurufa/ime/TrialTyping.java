@@ -143,7 +143,7 @@ final class TrialTyping {
             cursor += letter.length();
         } else {
             finishWord();
-            append(code.startsWith("EMO:") || code.equals("LIT:'") ? code.substring(4) : code);
+            append(code.startsWith("EMO:") || code.startsWith("KAO:") || code.equals("LIT:'") ? code.substring(4) : code);
         }
         Result result = new Result();
         result.text = text;

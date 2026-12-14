@@ -1,0 +1,261 @@
+package com.shurufa.ime;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+
+/** 表情和颜文字共用分页视图。分类固定在上侧，网格按可用高度整行显示。 */
+final class ExpressionPanel {
+    private static final int NONE = -1, SYMBOL = -2, HIDE = -3, EMOJI = -4, KAOMOJI = -5,
+            BACK = -6, PREV = -7, NEXT = -8, SPACE = -9, DELETE = -10, ENTER = -11, TAB = 100;
+    private static final int[] ACTIONS = {BACK, PREV, NONE, NEXT, SPACE, DELETE, ENTER};
+    private static final float[] EDGES = {0, .145f, .26f, .41f, .525f, .695f, .845f, 1};
+    final ExpressionPages pages = new ExpressionPages();
+    private final KeyboardView view;
+    private final Paint brush = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF rect = new RectF();
+    private final float dp;
+    private PreludeUi ui;
+    private float width, height, header, tabWidth, gridTop, gridBottom, cellW, cellH, segment;
+    private int cols, rows, pressed = NONE, pointer = -1;
+    private float startX, startY, drag, animationFrom;
+    private long animationStart = -1;
+    private boolean gridTouch, moved, canHide;
+    private final Runnable repeat = new Runnable() {
+        public void run() {
+            if (pressed != DELETE || !view.isEmoji()) return;
+            view.expressionKey("DEL_REPEAT");
+            view.postDelayed(this, 60);
+        }
+    };
+
+    ExpressionPanel(KeyboardView view, float dp) { this.view = view; this.dp = dp; }
+
+    void open() {
+        cancel();
+        pages.open();
+        view.invalidate();
+    }
+
+    void cancel() {
+        view.removeCallbacks(repeat);
+        pressed = NONE;
+        pointer = -1;
+        drag = animationFrom = 0;
+        animationStart = -1;
+        moved = gridTouch = false;
+    }
+
+    private void geometry() {
+        width = view.getWidth();
+        height = view.getHeight();
+        header = Math.min(KeyboardSize.BAR * dp, height * .3f);
+        segment = Math.min(88 * dp, width * .27f);
+        tabWidth = (width - 8 * dp) / pages.tabs().length;
+        float available = Math.max(dp, height - header);
+        gridTop = header + Math.min(38 * dp, available * .27f);
+        gridBottom = height - Math.min(48 * dp, available * .31f);
+        boolean face = pages.kind() == ExpressionPages.KAOMOJI;
+        cols = face ? Math.max(2, Math.min(6, (int)(width / (108 * dp))))
+                : Math.max(5, Math.min(14, Math.round(width / (44 * dp))));
+        rows = Math.max(1, Math.min(4, (int)((gridBottom-gridTop)/((face ? 40 : 34)*dp))));
+        cellW = (width - 8 * dp) / cols;
+        cellH = (gridBottom-gridTop) / rows;
+        pages.capacity(rows * cols);
+    }
+
+    void draw(Canvas c, PreludeUi theme, boolean showHide, float scale) {
+        ui = theme;
+        canHide = showHide;
+        geometry();
+        c.drawColor(ui.keyboard);
+        rect.set(width/2-segment, 5*dp, width/2+segment, header-5*dp);
+        fill(c, ui.keyFunc, 22);
+        for (int i=0; i<2; i++) {
+            boolean selected = pages.kind()==i;
+            float x = width/2 + (i-1)*segment;
+            rect.set(x+3*dp, 8*dp, x+segment-3*dp, header-8*dp);
+            if (selected) fill(c, ui.key, 18);
+            label(c, i==0 ? "Emoji" : "颜文字", 15, selected ? ui.accent : ui.dim, selected);
+        }
+        rect.set(5*dp,0,Math.min(58*dp,width/2-segment),header);
+        label(c, "符号", 14, pressed==SYMBOL ? ui.accent : ui.dim, true);
+        if (canHide) view.drawBrandIcon(c, "collapse", width-24*dp, header/2, 22, pressed==HIDE ? ui.accent : ui.dim);
+        String[] tabs = pages.tabs();
+        for (int i=0; i<tabs.length; i++) {
+            boolean active = i==pages.category();
+            float l=4*dp + i*tabWidth;
+            rect.set(l+dp, header+3*dp, l+tabWidth-dp, gridTop-4*dp);
+            if (active) fill(c, ui.tonal, 12);
+            label(c, tabs[i], 13, active ? ui.onTonal : ui.dim, active);
+        }
+        c.save();
+        c.clipRect(0,gridTop,width,gridBottom);
+        float remaining=KeyboardMotion.remaining(SystemClock.uptimeMillis(),animationStart,154,scale);
+        float offset=drag + remaining*animationFrom;
+        paintPage(c,pages.page(),offset);
+        if (offset!=0) {
+            int neighbor=offset<0 ? 1 : -1;
+            paintPage(c,pages.page()+neighbor,offset+neighbor*width);
+        }
+        c.restore();
+        if (remaining>0) view.postInvalidateOnAnimation();
+        drawFooter(c);
+    }
+
+    private void fill(Canvas c,int color,float radius) {
+        brush.setStyle(Paint.Style.FILL);
+        brush.setColor(color);
+        c.drawRoundRect(rect,radius*dp,radius*dp,brush);
+    }
+
+    private void label(Canvas c,String text,float size,int color,boolean bold) {
+        brush.setStyle(Paint.Style.FILL);
+        brush.setColor(color);
+        brush.setTypeface(bold ? PreludeUi.MEDIUM : Typeface.DEFAULT);
+        brush.setTextSize(Math.min(size*dp,rect.height()*.74f));
+        float w=brush.measureText(text), limit=rect.width()-4*dp;
+        if (w>limit && limit>0) brush.setTextSize(brush.getTextSize()*limit/w);
+        brush.setTextAlign(Paint.Align.CENTER);
+        c.drawText(text,rect.centerX(),rect.centerY()-(brush.ascent()+brush.descent())/2,brush);
+    }
+
+    private void paintPage(Canvas c,int page,float offset) {
+        if (page<0 || page>=pages.count()) return;
+        if (pages.empty()) {
+            rect.set(12*dp,gridTop,width-12*dp,gridBottom);
+            label(c,pages.category()==0 ? "还没有最近使用的内容" : "系统字体暂不支持这组表情",14,ui.dim,false);
+            return;
+        }
+        boolean face=pages.kind()==ExpressionPages.KAOMOJI;
+        for (int i=0; i<cols*rows; i++) {
+            String text=pages.item(page,i);
+            if (text==null) break;
+            float x=offset+4*dp+i%cols*cellW, y=gridTop+i/cols*cellH;
+            rect.set(x+3*dp,y+3*dp,x+cellW-3*dp,y+cellH-3*dp);
+            boolean down=page==pages.page() && pressed==i;
+            if (face || down) fill(c,down ? ui.keyPressed : ui.key,12);
+            if (face) rect.inset(4*dp,0);
+            label(c,text,face ? 16 : 25,ui.text,false);
+        }
+    }
+
+    private void drawFooter(Canvas c) {
+        for (int i=0;i<ACTIONS.length;i++) {
+            int key=ACTIONS[i];
+            rect.set(EDGES[i]*width+4*dp,gridBottom+4*dp,EDGES[i+1]*width-4*dp,height-5*dp);
+            boolean down=pressed==key && key!=NONE;
+            if (key==NONE) {
+                label(c,(pages.page()+1)+" / "+pages.count(),12,ui.dim,true);
+            } else if (key==PREV || key==NEXT) {
+                boolean enabled=key==PREV ? pages.page()>0 : pages.page()+1<pages.count();
+                if (down && enabled) fill(c,ui.tonal,14);
+                float d=(key==PREV ? -4 : 4)*dp, x=rect.centerX(), y=rect.centerY();
+                brush.setColor(enabled ? ui.accent : PreludeUi.blend(ui.keyboard,ui.dim,.35f));
+                brush.setStrokeWidth(dp*2);
+                brush.setStrokeCap(Paint.Cap.ROUND);
+                c.drawLine(x-d/2,y-5*dp,x+d/2,y,brush);
+                c.drawLine(x-d/2,y+5*dp,x+d/2,y,brush);
+            } else {
+                fill(c,down ? ui.keyPressed : key==ENTER ? ui.accent : key==SPACE ? ui.key : ui.keyFunc,14);
+                if (key==DELETE || key==ENTER) {
+                    view.drawBrandIcon(c,key==DELETE ? "backspace" : "enter",rect.centerX(),rect.centerY(),
+                            Math.min(22,rect.height()/dp*.76f),key==ENTER && !down ? ui.onAccent : ui.text);
+                } else label(c,key==BACK ? "返回" : "空格",14,ui.text,true);
+            }
+        }
+    }
+
+    private int hit(float x,float y) {
+        if (x<0 || y<0 || x>=width || y>=height) return NONE;
+        if (y<header) {
+            if (x<width/2-segment) return SYMBOL;
+            if (x>width/2+segment) return canHide ? HIDE : NONE;
+            return x<width/2 ? EMOJI : KAOMOJI;
+        }
+        if (y<gridTop) return TAB + Math.max(0,Math.min(pages.tabs().length-1,(int)((x-4*dp)/tabWidth)));
+        if (y>=gridBottom) {
+            for (int i=0; i<ACTIONS.length;i++) if (x<width*EDGES[i+1]) return ACTIONS[i];
+            return NONE;
+        }
+        int col=(int)Math.floor((x-4*dp)/cellW), row=(int)((y-gridTop)/cellH);
+        if (col<0 || col>=cols || row<0 || row>=rows) return NONE;
+        int index=row*cols+col;
+        return pages.item(pages.page(),index)==null ? NONE : index;
+    }
+
+    private void turn(int direction) {
+        boolean ok=pages.turn(direction);
+        animationFrom=drag+(ok ? direction*width : 0);
+        animationStart=SystemClock.uptimeMillis();
+        if (ok) view.announceForAccessibility(pages.tabs()[pages.category()] + " 第 " + (pages.page()+1) + " 页");
+    }
+
+    private void tap(int key) {
+        if (key>=TAB) pages.category(key-TAB);
+        else if (key>=0) {
+            String item=pages.item(pages.page(),key);
+            if (item!=null) view.expressionKey((pages.kind()==ExpressionPages.EMOJI ? "EMO:" : "KAO:")+item);
+        } else switch (key) {
+            case SYMBOL: view.showSymbols(); break;
+            case HIDE: view.hideKeyboard(); break;
+            case EMOJI: pages.select(ExpressionPages.EMOJI); break;
+            case KAOMOJI: pages.select(ExpressionPages.KAOMOJI); break;
+            case BACK: view.hidePanel(); break;
+            case PREV: case NEXT: turn(key==PREV ? -1 : 1); break;
+            case SPACE: view.expressionKey("SPACE"); break;
+            case ENTER: view.expressionKey("ENTER"); break;
+        }
+    }
+
+    boolean touch(MotionEvent event) {
+        int action=event.getActionMasked();
+        if (action==MotionEvent.ACTION_CANCEL || event.getPointerCount()>1) {
+            cancel();
+            view.invalidate();
+            return true;
+        }
+        float x=event.getX(),y=event.getY();
+        if (action==MotionEvent.ACTION_DOWN) {
+            cancel();
+            geometry();
+            pointer=event.getPointerId(0);
+            startX=x; startY=y;
+            gridTouch=y>=gridTop && y<gridBottom;
+            pressed=hit(x,y);
+            if (pressed==DELETE) {
+                view.feedback("DEL");
+                view.expressionKey("DEL");
+                view.postDelayed(repeat,400);
+            }
+        } else if (pointer==event.getPointerId(0)) {
+            float dx=x-startX,dy=y-startY;
+            if (Math.max(Math.abs(dx),Math.abs(dy))>8*dp) {
+                moved=true;
+                pressed=NONE;
+                view.removeCallbacks(repeat);
+                if (gridTouch && Math.abs(dx)>Math.abs(dy)) {
+                    boolean edge=dx>0 ? pages.page()==0 : pages.page()+1==pages.count();
+                    drag=edge ? dx*.16f : dx;
+                }
+            }
+            if (action==MotionEvent.ACTION_UP) {
+                view.removeCallbacks(repeat);
+                if (Math.abs(drag)>Math.min(48*dp,width*.18f)) turn(drag<0 ? 1 : -1);
+                else if (drag!=0) turn(0);
+                else if (!moved && pressed!=NONE && pressed!=DELETE && hit(x,y)==pressed) {
+                    view.feedback(null);
+                    tap(pressed);
+                }
+                pressed=NONE;
+                pointer=-1;
+                drag=0;
+            }
+        }
+        view.invalidate();
+        return true;
+    }
+}
