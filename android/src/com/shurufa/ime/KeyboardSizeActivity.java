@@ -99,7 +99,6 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         page.setBackgroundColor(ui.bg);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
         output = ui.label("", 17, ui.text, false);
-        output.setHint(compact ? "试打" : "在下方键盘试打");
         trial = new KeyboardTrial(ui, output, this, profile);
         canvas = new KeyboardCanvas(trial.keys, ui, this);
         useProfile(profile, false);
@@ -273,6 +272,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         trial.keys.setEditor(editing() ? canvas : null);
         drawHeader();
         boolean writing = !editing() && page().mode.equals("fullhand");
+        output.setHint(compact ? "试打" : tab == SCHEME && shortSchemeTip() ? "试打，保存后生效" : "在下方键盘试打");
         field.setVisibility(editing() ? View.GONE : View.VISIBLE);
         paper.setVisibility(writing ? View.VISIBLE : View.GONE);
         spacer.setVisibility(compact && !writing ? View.VISIBLE : View.GONE);
@@ -924,6 +924,11 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         return tile;
     }
 
+    // 小屏放大字体后，卡片下方容不下整行说明。改用试打框提示，避免只露出半行。
+    private boolean shortSchemeTip() {
+        return !compact && heightDp < (shortScheme ? 670 : 610);
+    }
+
     private void drawSchemes(LinearLayout card) {
         LinearLayout header = line();
         boolean dropdown = heightDp < 650 || shortScheme;
@@ -950,6 +955,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             }
             card.addView(row);
         }
+        if (shortSchemeTip()) return;
         TextView message = tip("");
         bindScheme(new Runnable() { public void run() {
             String target = scope == 2 ? "共用样式，保留各键盘的符号" : scope == 1 ? "只替换" + page().name() + "的符号"
