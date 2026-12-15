@@ -117,12 +117,12 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         if (closed || ticket != sequence) return;
                         shown = next;
                         output.setText(next.text);
-                        String line = next.composing;
+                        String line = next.englishSuffix.isEmpty() ? next.composing : next.englishSuffix;
                         if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
                         keys.setState(line, next.labels, next.hints);
                         if (keys.isMore()) {
-                            if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && LanguageProfile.get(active)==null) keys.hidePanel();
+                            if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && next.language==null) keys.hidePanel();
                             else expand(next);
                         }
                         keys.setComposeCursor(next.caret);

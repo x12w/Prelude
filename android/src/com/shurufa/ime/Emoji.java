@@ -406,17 +406,36 @@ final class Emoji {
         }
     }
 
-    /** 读入 CLDR 词表（词\t表情 表情 …），在后台线程调用一次 */
-    static void loadCldr(java.io.InputStream in) {
-        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(in, "UTF-8"))) {
-            HashMap<String, String[]> m = new HashMap<>();
-            for (String line; (line = r.readLine()) != null; ) {
+    /** Read the two bundled indexes on the worker. Keep English out of pinyin lookups. */
+    private static Map<String,String[]> readIndex(java.io.InputStream in) throws java.io.IOException {
+        HashMap<String,String[]> m = new HashMap<>();
+        try (java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(in,"UTF-8"))) {
+            for (String line; (line=reader.readLine())!=null;) {
                 if (line.startsWith("#")) continue;
-                int t = line.indexOf('\t');
-                if (t > 0) m.put(line.substring(0, t), line.substring(t + 1).split(" "));
+                int t=line.indexOf('\t');
+                if (t>0) m.put(line.substring(0,t),line.substring(t+1).split(" "));
             }
-            synchronized (CLDR) { CLDR.putAll(m); }
-        } catch (Exception ignored) { }
+        }
+        return m;
+    }
+
+    static void loadCldr(java.io.InputStream in) throws java.io.IOException {
+        Map<String,String[]> loaded=readIndex(in);
+        synchronized (CLDR) { CLDR.putAll(loaded); }
+    }
+
+    private static volatile Map<String,String[]> english=Collections.emptyMap();
+
+    static void loadEnglish(java.io.InputStream in) throws java.io.IOException {
+        english=readIndex(in);
+    }
+
+    static boolean hasEnglishIndex() { return !english.isEmpty(); }
+
+    static List<String> forEnglish(String typed) {
+        if (typed.length()<2 || typed.length()>40) return Collections.emptyList();
+        String[] matches=english.get(typed.toLowerCase(java.util.Locale.ROOT).replace("'",""));
+        return matches==null ? Collections.<String>emptyList() : java.util.Arrays.asList(matches);
     }
 
     // 仅为内置公开关键词建立读音索引。不能依赖对应汉字恰好排在首屏。

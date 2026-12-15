@@ -382,6 +382,13 @@ final class DualPredictionTests {
         check(distribution.length==26 && Math.abs(total-1)<1e-5
                 && distribution[1]>distribution[25],"Wubi code prior");
         ime.prefs.putString("mode","wubi");
+        normal(); type("lk"); settled();
+        check(first().equals("加") && view.candidates.get(1).equals("+"), "Wubi symbol next to word "+view.candidates);
+        ime.prefs.putBoolean("symbol_cand",false); settled();
+        check(!view.candidates.contains("+"),"Wubi scoped switch off");
+        ime.prefs.putBoolean("symbol_cand",true); settled();
+        ime.onCandidate(1); settled(); finish();
+        check(ime.editor.fixed.equals("+") && savedKeys().isEmpty(),"Wubi literal avoids key learning");
         normal(); type("g"); settled();
         ime.editor.accepts=false;
         ime.onKey("SPACE"); settled();

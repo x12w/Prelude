@@ -477,7 +477,7 @@ public final class PredictionProbe {
         Field f = ShurufaIME.class.getDeclaredField("worker");
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
-            imeTests(); englishCase(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions(); numberPad();
+            imeTests(); englishCase(); EnglishCandidateTests.run(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions(); numberPad();
             ToolsTests.run(); DualPredictionTests.run(); FreshPasteTests.run(); VerificationTests.run();
             KeyboardLayoutTests.run(); KeyboardBatchTests.run();
             CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));

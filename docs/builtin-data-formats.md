@@ -21,6 +21,7 @@
 | 常用拼写 `spellings.tsv` | prediction/ | [规则表与签名更新格式](word-pack-format.md#常用拼写-preludespellings1)，用 training/spellings.py 校验 |
 | 英文词频 / 二元组 | data/ | android/tools/build_english.py |
 | 表情目录、中文触发词、补充读音 | android/emoji/ | [build_emoji.py](../android/tools/build_emoji.py) |
+| 英文表情精确匹配 | android/emoji/emoji-en.tsv | [build_english_emoji.py](../android/tools/build_english_emoji.py) |
 | 长句搜索索引 `sentence.bin` | prediction/ | [sentence_prior.py](../training/sentence_prior.py) |
 
 ## 1. 基础词典 lexicon.tsv

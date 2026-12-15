@@ -173,6 +173,21 @@ final class LanguageSession {
         boundary();
     }
 
+    // Only a completed name can insert a literal. Never displace the word
+    // used for Space or mix a punctuation mark into the next-word context.
+    static void decorate(LanguageEngine.Result r,String code,String raw,boolean symbols) {
+        String symbol=symbols ? SymbolNames.find(code,raw) : null;
+        if (symbol!=null && !r.words.isEmpty() && !r.words.contains(symbol)) {
+            r.words.removeAll(r.emojis);
+            r.symbol=symbol;
+            r.words.add(1,symbol);
+            for (int i=r.emojis.size()-1;i>=0;i--)
+                if (Emoji.key(r.emojis.get(i)).equals(Emoji.key(symbol))) r.emojis.remove(i);
+            r.placeEmoji();
+        }
+        visibleEmoji(r);
+    }
+
     static void visibleEmoji(LanguageEngine.Result r) {
         boolean removed=false;
         for (int i=r.emojis.size()-1;i>=0;i--) {
@@ -195,6 +210,7 @@ final class LanguageSession {
         final String input=raw;
         final boolean correction=enabled("correction");
         final boolean complete=enabled(COMPLETE);
+        final boolean symbols=personal && enabled("symbol_cand");
         final boolean predict=!raw.isEmpty() || personal && (previous.isEmpty()
                 ? initial && enabled("predict_empty") : enabled("predict_next"));
         loading=false; pending=null;
@@ -211,7 +227,7 @@ final class LanguageSession {
                 try {
                     LanguageEngine engine=LanguagePacks.engine(context,profile.code);
                     LanguageEngine.Result r=engine.predict(profile,input,prior,usage,correction,emoji,touch,complete);
-                    visibleEmoji(r);
+                    decorate(r,profile.code,input,symbols);
                     if (!predict) r.words.clear();
                     return r;
                 } catch (IOException | RuntimeException unavailable) {

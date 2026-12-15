@@ -29,6 +29,7 @@ final class TrialTyping {
     static final class Result {
         String text = "", composing = "", pinyinInput = "";
         boolean t9;
+        String englishSuffix="";
         LanguageEngine.Result language;
         float[] prior;
         int caret = -1;
@@ -87,12 +88,45 @@ final class TrialTyping {
         autoSpace = false;
     }
 
+    // English practice displays letters directly to keep the onboarding tests
+    // instant. Replace just the current suffix when a literal was explicitly picked.
+    private void pickEnglish(String value) {
+        if (shown.englishSuffix.isEmpty() || !text.endsWith(shown.englishSuffix)) return;
+        text=text.substring(0,text.length()-shown.englishSuffix.length());
+        append(value);
+    }
+
+    private void englishPreview(Result result,String code) throws java.io.IOException {
+        if (!code.equals("DEL") && !code.equals("DEL_REPEAT")
+                && !(code.length()==1 && Character.isLetter(code.charAt(0)))) return;
+        int start=text.length();
+        while (start>0) {
+            char c=text.charAt(start-1);
+            if (!(c>='a' && c<='z' || c>='A' && c<='Z' || c=='\'')) break;
+            if (text.length()-start>=40) return;
+            start--;
+        }
+        if (text.length()-start<2) return;
+        android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
+        if (prefs.getBoolean("privacy",false)) return;
+        boolean emoji=PredictionPrefs.enabled(prefs,"en","emoji_cand");
+        if (emoji && !Emoji.hasEnglishIndex()) Emoji.loadEnglish(assets.open("emoji-en.tsv"));
+        String word=text.substring(start);
+        LanguageEngine.Result matches=EnglishCandidates.build(null,word,null,false,false,
+                PredictionPrefs.enabled(prefs,"en","symbol_cand"),emoji,Collections.<String>emptyList());
+        if (matches.words.size()<2) return;
+        result.englishSuffix=word;
+        result.language=matches;
+        result.labels.addAll(matches.words);
+    }
+
     private void pick(int index) {
         if (index < 0 || index >= shown.labels.size()) return;
+        if (!shown.englishSuffix.isEmpty()) { pickEnglish(shown.labels.get(index)); return; }
         if (shown.language != null) {
             String word = shown.labels.get(index);
-            boolean emoji = shown.language.emojis.contains(word);
-            accept(word,emoji,!mode.startsWith("ext.ja.") && !emoji);
+            boolean literal = shown.language.literal(word);
+            accept(word,literal,!mode.startsWith("ext.ja.") && !literal);
             return;
         }
         append(shown.labels.get(index));
@@ -103,6 +137,7 @@ final class TrialTyping {
     }
 
     private void finishWord() {
+        if (!chinese) { reset(); return; }
         LanguageProfile ext = LanguageProfile.get(mode);
         if (ext != null) append(ScriptInput.compose(ext.code,raw));
         else if (shown.labels.isEmpty()) append(raw);
@@ -114,7 +149,7 @@ final class TrialTyping {
     }
 
     Result input(String code, Result visible, List<float[]> strokes) throws Exception {
-        LanguageProfile profile = LanguageProfile.get(mode);
+        LanguageProfile profile = chinese ? LanguageProfile.get(mode) : null;
         if ("LIT:'".equals(code) && profile!=null && profile.japanese() && raw.endsWith("n")) code="'";
         if ("RESET".equals(code)) { text = ""; reset(); boundary(); }
         else if (code.startsWith("MODE:")) {
@@ -131,7 +166,8 @@ final class TrialTyping {
             if (visible!=shown || shown.language==null) return shown;
             int index=Integer.parseInt(code.substring(9));
             if (index<0 || index>=shown.language.emojis.size()) return shown;
-            accept(shown.language.emojis.get(index),true,false);
+            if (!shown.englishSuffix.isEmpty()) pickEnglish(shown.language.emojis.get(index));
+            else accept(shown.language.emojis.get(index),true,false);
         } else if (code.startsWith("PICK:")) {
             if (visible != shown) return shown;
             pick(Integer.parseInt(code.substring(5)));
@@ -213,8 +249,9 @@ final class TrialTyping {
         result.text = text;
         result.composing = raw;
         shown = result;
-        LanguageProfile current = LanguageProfile.get(mode);
-        if (current != null) {
+        LanguageProfile current = chinese ? LanguageProfile.get(mode) : null;
+        if (!chinese) englishPreview(result,code);
+        else if (current != null) {
             android.content.SharedPreferences prefs = context.getSharedPreferences("settings",Context.MODE_PRIVATE);
             boolean personal = !prefs.getBoolean("privacy",false);
             boolean predict = !raw.isEmpty() || personal && (dialog.isEmpty()
@@ -228,7 +265,8 @@ final class TrialTyping {
                         Collections.<String,Integer>emptyMap(),PredictionPrefs.enabled(prefs,current.code,"correction"),
                         personal && PredictionPrefs.enabled(prefs,current.code,"emoji_cand"),
                         touch,PredictionPrefs.enabled(prefs,current.code,LanguageSession.COMPLETE));
-                LanguageSession.visibleEmoji(result.language);
+                LanguageSession.decorate(result.language,current.code,raw,
+                        personal && PredictionPrefs.enabled(prefs,current.code,"symbol_cand"));
                 if (predict) result.labels.addAll(result.language.words);
                 if (cursor==raw.length()) result.prior=result.language.prior;
             }
@@ -250,6 +288,15 @@ final class TrialTyping {
             result.composing = ShurufaIME.displayOf(e, result.words, raw, e.t9);
             if (e.t9) result.syllables = e.t9Syllables(raw, new int[2]);
             for (Engine.Candidate c : result.words) result.labels.add(c.text);
+        }
+        if (chinese && !result.labels.isEmpty() && (mode.equals("wubi") || !ink.isEmpty())) {
+            android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
+            String symbol=SymbolNames.find("zh",result.labels.get(0));
+            if (symbol!=null && !prefs.getBoolean("privacy",false) && prefs.getBoolean("symbol_cand",true)
+                    && !result.labels.contains(symbol)) {
+                result.labels.add(1,symbol);
+                if (!result.hints.isEmpty()) result.hints.add(1,"");
+            }
         }
         if (cursor < raw.length()) {
             result.composing = raw;

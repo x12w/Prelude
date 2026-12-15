@@ -160,6 +160,63 @@ public final class LanguageServiceTest {
         check(!r.labels.contains("bonjour"),"scoped trial uses the same setting");
     }
 
+    private static void glyphs(String code) throws Exception {
+        String[] row=null;
+        for (String[] values:new String[][]{
+                {"ja","ぷらす","まいなす","いこーる","ぱーせんと","ぶた"},
+                {"ko","더하기","빼기","등호","퍼센트","돼지"},
+                {"es","mas","menos","igual","porcentaje","cerdo"},
+                {"fr","plus","moins","egal","pourcentage","cochon"},
+                {"de","plus","minus","gleich","prozent","schwein"},
+                {"pt","mais","menos","igual","porcentagem","porco"},
+                {"ru","плюс","минус","равно","процент","свинья"}})
+            if (code.equals(values[0])) row=values;
+        String sym=PredictionPrefs.key(code,"symbol_cand"),emoji=PredictionPrefs.key(code,"emoji_cand");
+        String memory="language_counts_"+code;
+        ime.prefs.putBoolean(sym,true).putBoolean(emoji,true).putString(memory,"");
+        for (LanguageProfile p:LanguageProfile.forCode(code)) {
+            ime.prefs.putString("mode",p.mode);
+            for (int i=1;i<=5;i++) {
+                String raw=p.kana() ? row[i] : ScriptInput.fold(code,row[i]);
+                String glyph=new String[]{"","+","-","=","%","🐖"}[i];
+                start(TYPE_CLASS_TEXT,0); type(raw); ready();
+                int index=view.candidates.indexOf(glyph);
+                check(index>0,p.mode+" missing "+glyph+" for "+raw+" "+view.candidates);
+                if (i==1 || i==5) {
+                    String toggle=i==1 ? sym : emoji;
+                    ime.prefs.putBoolean(toggle,false); ready();
+                    check(!view.candidates.contains(glyph) && !view.composing.isEmpty(),p.mode+" live opt-out");
+                    ime.prefs.putBoolean(toggle,true); ready();
+                    check(view.candidates.contains(glyph),p.mode+" live restore");
+                }
+                if (i==1) {
+                    ime.onTool("expand");
+                    check(view.more && view.groups.get(0).indexOf(glyph)>0,p.mode+" symbol expansion");
+                    ime.onTool("more:0:"+view.groups.get(0).indexOf(glyph));
+                } else ime.onCandidate(view.candidates.indexOf(glyph));
+                ready();
+                check(ime.editor.fixed.equals(glyph) && ime.editor.composing.isEmpty(),p.mode+" literal without space "+glyph);
+                check(ime.prefs.getString(memory,"").isEmpty(),p.mode+" no automatic word learning");
+                finish();
+            }
+            String plus=p.kana() ? row[1] : ScriptInput.fold(code,row[1]);
+            start(TYPE_CLASS_TEXT,PRIVATE); type(plus); ready();
+            check(!view.candidates.contains("+"),p.mode+" no private literals");
+            finish();
+            start(TYPE_CLASS_TEXT,0); type(plus); ready(); ime.onKey("SPACE"); ready();
+            check(!ime.editor.fixed.contains("+"),p.mode+" space remains a word");
+            finish();
+            android.content.Context c=new android.content.Context();
+            TrialTyping trial=new TrialTyping(c,false);
+            TrialTyping.Result r=trial.input("MODE:"+p.mode,null,null);
+            for (char key:plus.toCharArray()) r=trial.input(""+key,r,null);
+            check(r.labels.contains("+"),p.mode+" symbol practice");
+            r=trial.input("PICK:"+r.labels.indexOf("+"),r,null);
+            check(r.text.equals("+"),p.mode+" trial selection");
+        }
+        ime.prefs.edit().remove(sym).remove(emoji).apply();
+    }
+
     static void run(Path path) throws Exception {
         ime.onCreate(); view=(KeyboardView)ime.onCreateInputView();
         ready();
@@ -264,6 +321,7 @@ public final class LanguageServiceTest {
                 check(ime.editor.fixed.equals("学校"),"Japanese conversion");
                 finish();
             }
+            glyphs(code);
             System.out.println(code+" editor ok");
         }
         scoped(path);

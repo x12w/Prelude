@@ -67,10 +67,11 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 2. 继续补全旧资源的上游提交号、版本和散列。ONNX Runtime 与新增预测语料已有固定散列。
 3. 五笔原始词表 SHA-256 为 `f833d86b72341fe82e069a425b6625f29ef85f1bc0f34f6fb7975fe514888b5a`。Tegaki 0.3 源码包 SHA-256 为 `63f29e7d7c7a71e94ab003353924304ab2a870a8e220a77800cf984c0620d41f`。使用包中的 `handwriting-zh_CN.model` 转换，原始 XML 和重建说明在同一归档中。
 
-## Unicode Emoji 18.0 与 CLDR 49 中文注释
+## Unicode Emoji 18.0 与 CLDR 49 中英文注释
 
 - [Emoji 18.0 测试序列](https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt)提供完整表情、分组和顺序。[CLDR JSON 49.0.0](https://github.com/unicode-org/cldr-json/tree/49.0.0) 的中文注释与派生注释提供名称、关键词和肤色说明。
 - [生成器](android/tools/build_emoji.py)校验源文件摘要，生成 `android/emoji/` 下的目录、中文关键词和读音表。读音由 pypinyin 在构建时生成。输入法在本机按名称、同音词、使用情况和字体支持筛选候选。
+- [英文索引生成器](android/tools/build_english_emoji.py)读取同版本的[英文注释](https://github.com/unicode-org/cldr-json/tree/49.0.0/cldr-json/cldr-annotations-full/annotations/en)和[派生注释](https://github.com/unicode-org/cldr-json/tree/49.0.0/cldr-json/cldr-annotations-derived-full/annotationsDerived/en)，按已有目录的基础序列筛选，并补充日常聊天的别名和排序。
 - Unicode 数据按 [Unicode License V3](licenses/Unicode-License-V3.txt) 随包提供。实际图形由设备字体绘制。
 
 ## 手写识别 CNN 模型（android/models/hwcnn.onnx）

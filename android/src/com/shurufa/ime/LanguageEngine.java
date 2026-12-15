@@ -221,11 +221,15 @@ final class LanguageEngine {
         String conversion = "";
         float[] prior;
         int emojiPosition = 2;
+        String symbol;
+
+        boolean literal(String word) { return word.equals(symbol) || emojis.contains(word); }
 
         void placeEmoji() {
             int pos=emojiPosition;
+            if (symbol!=null) pos=Math.max(pos,words.indexOf(symbol)+4);
             for (int i=0; i<Math.min(2,emojis.size()); i++) {
-                if (i > 0 && pos > words.size()) break;
+                if ((i>0 || symbol!=null) && pos>words.size()) break;
                 insert(words,emojis.get(i),pos);
                 pos=words.indexOf(emojis.get(i))+4;
             }

@@ -99,7 +99,13 @@ final class PredictionSettings {
         if (PredictionPrefs.enabled(prefs(),"en","correction"))
             a.switchRow(box,R.drawable.ic_correct,I18n.t("空格自动改正"),I18n.t("仅纠正明显的拼写错误，保留用过的词"),"en_autocorrect",true);
         a.switchRow(box,R.drawable.ic_spark,I18n.t("下一词联想"),null,"en_predict",true);
+        glyphOptions(box,"en");
         page.addView(box);
+    }
+
+    private void glyphOptions(LinearLayout box,String code) {
+        option(box,code,R.drawable.ic_layout_add,I18n.t("符号候选"),null,"symbol_cand");
+        option(box,code,R.drawable.ic_spark,I18n.t("表情候选"),null,"emoji_cand");
     }
 
     private void pack(LinearLayout page,LanguageProfile profile) {
@@ -112,7 +118,7 @@ final class PredictionSettings {
             option(box,code,R.drawable.ic_correct,I18n.t("拼写纠错"),null,"correction");
         option(box,code,R.drawable.ic_keyboard,I18n.t("空白输入框预测"),null,"predict_empty");
         option(box,code,R.drawable.ic_spark,I18n.t("下一词联想"),null,"predict_next");
-        option(box,code,R.drawable.ic_spark,I18n.t("表情候选"),null,"emoji_cand");
+        glyphOptions(box,code);
         page.addView(box);
         page.addView(a.header(I18n.t("个人学习")));
         LinearLayout memory=a.card();

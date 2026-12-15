@@ -10,7 +10,7 @@ final class PredictionPrefs {
     private static final String SAVED = DEFAULTS+"saved";
     static final String KEY_LEARNING = "key_learning";
     static final String CLEAR = "clear_epoch";
-    private static final String[] COMMON = {"correction","emoji_cand","touch_prior",
+    private static final String[] COMMON = {"correction","emoji_cand","symbol_cand","touch_prior",
             "predict_empty","predict_next",LanguageSession.LEARN,LanguageSession.COMPLETE,KEY_LEARNING};
 
     static String key(String code,String name) {

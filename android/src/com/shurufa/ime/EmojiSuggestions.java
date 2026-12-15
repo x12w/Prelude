@@ -60,6 +60,11 @@ final class EmojiSuggestions {
 
     void simple(String text) { word(text, 0); }
 
+    void english(String typed) {
+        int n=0;
+        for (String glyph:Emoji.forEnglish(typed)) add(glyph,-Math.min(2.4,.26*n++));
+    }
+
     void typed(List<Engine.Candidate> words, String code, boolean single) {
         if (code.isEmpty()) return;
         int length=code.length();
