@@ -19,9 +19,12 @@ final class HandOverlay extends View {
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final ArrayList<Float> cur = new ArrayList<>();
     private final float dp;
-    private String hint = "全屏手写：在屏幕任意位置书写";
+    private String hint;
 
-    void setHint(String value) { hint = value; }
+    void setHint(String value) {
+        hint = value;
+        invalidate();
+    }
 
     HandOverlay(Context c, KeyboardView kb) {
         super(c);
@@ -38,8 +41,21 @@ final class HandOverlay extends View {
         stroke.setColor(kb.inkColor());
         stroke.setStrokeWidth(4.5f * dp);
         if (kb.inkStrokes().isEmpty() && cur.isEmpty()) {
-            text.setColor((kb.hintColor() & 0x00FFFFFF) | 0x99000000);
-            c.drawText(hint, (getWidth() - text.measureText(hint)) / 2, h - 18 * dp, text);
+            // The IME can outlive a change of UI language. Guide and editor
+            // previews provide their own instructions for the smaller pad.
+            String label = hint == null ? I18n.t("在整个屏幕上书写") : hint;
+            float room = getWidth() - 24 * dp;
+            if (room > 0 && h >= 34 * dp) {
+                text.setColor((kb.hintColor() & 0x00FFFFFF) | 0x99000000);
+                text.setTextSize(14 * dp);
+                float width = text.measureText(label);
+                if (hint == null && width > room) {
+                    label = I18n.t("手写板");
+                    width = text.measureText(label);
+                }
+                if (width > room) text.setTextSize(text.getTextSize() * room / width);
+                c.drawText(label, (getWidth() - text.measureText(label)) / 2, h - 18 * dp, text);
+            }
         }
         for (float[] st : kb.inkStrokes()) draw(c, st, h, 0);
         if (cur.size() >= 2) {

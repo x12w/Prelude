@@ -194,7 +194,7 @@ adb -s "$DEVICE" shell am instrument -w "$runner.LanguageBenchmark"
 adb -s "$DEVICE" shell am instrument -w "$runner.LanguageUiTest"
 ```
 
-默认用离线响应运行，第二次执行可检查冷启动恢复。用新的签名目录重建并覆盖安装测试 APK，再执行 `adb -s "$DEVICE" shell am instrument -w -e incremental yes "$runner.LanguageBenchmark"`，可以检查增量更新。输出包含目录序号、实际下载数量、每个语言的前后版本。仅韩语升级时应下载一个包，再次执行应为零。`LanguageUiTest` 遍历九种界面的主页、引导、编辑器、语言、版型和预测详情。它检查返回后的滚动位置、浏览时的键盘选择和开关范围，报告被省略或截断的标签、可疑未翻译文字与缺失尺寸。已在 Android 14 模拟器覆盖 360 × 780、320 × 640、728 × 360 dp，以及 135% 字号的 360 × 740、320 × 640 dp。只有显式使用联网预览和 `-e transport https` 时，安装测试才会连接编译时指定的语言包目录，并与测试 APK 内的预期签名目录逐字节核对。
+默认用离线响应运行，第二次执行可检查冷启动恢复。用新的签名目录重建并覆盖安装测试 APK，再执行 `adb -s "$DEVICE" shell am instrument -w -e incremental yes "$runner.LanguageBenchmark"`，可以检查增量更新。输出包含目录序号、实际下载数量、每个语言的前后版本。仅韩语升级时应下载一个包，再次执行应为零。`LanguageUiTest` 遍历九种界面的主页、引导、编辑器、语言、版型和预测详情。它检查返回后的滚动位置、浏览时的键盘选择和开关范围，报告被省略或截断的标签、可疑未翻译文字与缺失尺寸。全屏手写、首次试写和键盘编辑器的提示直接绘制在画布上，测试会另外检查九种界面语言下的提示内容、左右边距和宽度恢复后的字号。已在 Android 14 模拟器覆盖 360 × 780、320 × 640、728 × 360 dp，以及 135% 字号的 360 × 740、320 × 640 dp。只有显式使用联网预览和 `-e transport https` 时，安装测试才会连接编译时指定的语言包目录，并与测试 APK 内的预期签名目录逐字节核对。
 
 ### 从空配置到多键盘切换
 

@@ -289,6 +289,41 @@ public final class LanguageUiTest extends Instrumentation {
         return f.get(o);
     }
 
+    // HandOverlay draws directly on a canvas, outside the TextView checks.
+    private int checkedHints;
+    private static final class HintCanvas extends android.graphics.Canvas {
+        String label;
+        float left, right, size;
+        @Override public void drawText(String text,float x,float y,android.graphics.Paint paint) {
+            label=text;
+            left=x;
+            right=x+paint.measureText(text);
+            size=paint.getTextSize();
+        }
+    }
+
+    private void handwritingHints(Activity a,Class<?> keyboard,Object keys) throws Exception {
+        Class<?> type=Class.forName("com.shurufa.ime.HandOverlay");
+        View pad=(View)type.getDeclaredConstructor(Context.class,keyboard).newInstance(a,keys);
+        Method hint=type.getDeclaredMethod("setHint",String.class);
+        Method draw=type.getDeclaredMethod("onDraw",android.graphics.Canvas.class);
+        float dp=a.getResources().getDisplayMetrics().density;
+        for (String custom:new String[]{null,I18n.t("在这里试写"),I18n.t("在此区域试写")}) {
+            if (custom!=null) hint.invoke(pad,custom);
+            String expected=custom==null ? I18n.t("在整个屏幕上书写") : custom;
+            for (int width:new int[]{360,180,360}) {
+                pad.layout(0,0,Math.round(width*dp),Math.round(120*dp));
+                HintCanvas canvas=new HintCanvas();
+                draw.invoke(pad,canvas);
+                boolean compact=custom==null && width<360 && I18n.t("手写板").equals(canvas.label);
+                if ((!expected.equals(canvas.label) && !compact) || canvas.left<10*dp || canvas.right>pad.getWidth()-10*dp
+                        || (width==360 && Math.abs(canvas.size-14*dp)>.1f))
+                    throw new AssertionError("handwriting hint "+I18n.current()+" "+width);
+                checkedHints++;
+            }
+        }
+    }
+
     private int checkedLetters;
     private void verifyLetters(Object view,boolean upper) throws Exception {
         java.util.Map<?,?> keys=(java.util.Map<?,?>)field(view,"keys");
@@ -314,6 +349,7 @@ public final class LanguageUiTest extends Instrumentation {
                     // Exercise the real KeyboardView from the installed preview.
                     Class<?> type=Class.forName("com.shurufa.ime.KeyboardView");
                     Object view=type.getConstructor(Context.class,Class.forName(type.getName()+"$Listener")).newInstance(a,null);
+                    handwritingHints(a,type,view);
                     Method tap=type.getMethod("toggleShift"), consume=type.getMethod("consumeShift");
                     type.getMethod("setMode",String.class).invoke(view,"wubi");
                     type.getMethod("setChinese",boolean.class).invoke(view,false);
@@ -396,6 +432,7 @@ public final class LanguageUiTest extends Instrumentation {
                 prefs.edit().putBoolean("onboarded",done).putString(I18n.PREF,current).commit();
                 I18n.load(c);
             }
+            out.putInt("handwritingHints",checkedHints);
             out.putInt("caseKeys",checkedLetters);
             out.putInt("screens",screens);
             out.putInt("labels",labels);
