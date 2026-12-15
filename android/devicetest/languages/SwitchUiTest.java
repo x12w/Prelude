@@ -223,7 +223,8 @@ public final class SwitchUiTest extends Instrumentation {
             check(prefs.getBoolean("onboarded",false),"run InputSetupTest first");
             LanguagePacks.prepare(target);
             String[] ids=InputChoices.modes(prefs);
-            check(ids.length==21 && "english".equals(ids[0]) && ids[0].equals(InputChoices.primary(prefs)),"all modes");
+            check(ids.length==21 && "english".equals(ids[0]),"expected 21 layouts starting with English, got "+ids.length);
+            check(ids[0].equals(InputChoices.primary(prefs)),"startup layout changed: "+InputChoices.primary(prefs));
             editor(target);
             for (int i=0;i<ids.length;i++) {
                 String to=ids[(i+1)%ids.length];
@@ -251,6 +252,11 @@ public final class SwitchUiTest extends Instrumentation {
                 out.putString("repeat",metric(resolve));
             } finally { select(ids[0]); }
             menu(ids[ids.length-1],ids[0]);
+            // finish() kills the instrumentation process without a normal
+            // activity stop. Let Android finish writing the last menu tap
+            // before the next run checks the persisted startup keyboard.
+            check(prefs.edit().commit(),"flush pending menu writes");
+            check(ids[0].equals(InputChoices.primary(prefs)),"menu selection reverted");
             Runtime vm=Runtime.getRuntime();
             out.putString("heapMB",((vm.totalMemory()-vm.freeMemory())>>20)+"/"+(vm.maxMemory()>>20));
             out.putString("result","ok");
