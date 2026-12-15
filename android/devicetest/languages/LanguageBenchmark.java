@@ -21,20 +21,22 @@ public final class LanguageBenchmark extends Instrumentation {
     private static final String[] WANT = {"こんにちは", "안녕", "español", "école", "Straße", "olá", "привет"};
     private static final String PREVIEW = "https://preview.invalid/prelude/languages/v1/beta/";
 
-    private boolean live;
+    private boolean live, incremental;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         live=args!=null && "https".equals(args.getString("transport",""));
+        incremental=args!=null && "yes".equals(args.getString("incremental",""));
         start();
     }
 
-    private void verifyCatalog(Context target) throws Exception {
+    private LanguagePacks.Index verifyCatalog(Context target) throws Exception {
         LanguagePacks.Index catalog=LanguagePacks.check(target);
         try (InputStream staged=getContext().getAssets().open("manifest.json")) {
             byte[] data=catalog.envelope.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             for (byte b:data) if (staged.read()!=(b&255)) throw new AssertionError("unexpected catalog");
             if (staged.read()!=-1) throw new AssertionError("incomplete catalog");
+            return catalog;
         }
     }
 
@@ -82,12 +84,21 @@ public final class LanguageBenchmark extends Instrumentation {
                 if (LanguageProfile.forCode(existing).size()!=a.profiles.size())
                     throw new AssertionError("failed to restore "+existing);
             }
-            verifyCatalog(c);
+            LanguagePacks.Index catalog=verifyCatalog(c);
+            out.putInt("catalog",catalog.serial);
+            int downloaded=0;
             for (int i=0;i<LanguageProfile.FIRST.length;i++) {
                 String code=LanguageProfile.FIRST[i];
+                LanguagePacks.Item expected=catalog.packs.get(code);
+                int before=LanguagePacks.version(c,code);
+                if (expected==null || expected.version<before) throw new AssertionError("invalid version "+code);
                 long t=System.nanoTime();
-                LanguagePacks.install(c,code);
-                if (live) verifyCatalog(c);
+                if (!incremental || before<expected.version) {
+                    LanguagePacks.install(c,code);
+                    downloaded++;
+                    if (live) verifyCatalog(c);
+                }
+                if (LanguagePacks.version(c,code)!=expected.version) throw new AssertionError("failed upgrade "+code);
                 long installed=System.nanoTime();
                 LanguageEngine engine=LanguagePacks.engine(c,code);
                 long loaded=System.nanoTime();
@@ -109,9 +120,10 @@ public final class LanguageBenchmark extends Instrumentation {
                     if (j%3==0) prev=new String[]{r.words.get(0)};
                 }
                 Arrays.sort(ms);
-                out.putString(code,String.format(Locale.ROOT,"layouts=%d install=%.1f load=%.1f p50=%.2f p95=%.2f ms",
-                        layouts.size(),(installed-t)/1e6,(loaded-installed)/1e6,ms[40]/1e6,ms[76]/1e6));
+                out.putString(code,String.format(Locale.ROOT,"v%d->v%d layouts=%d install=%.1f load=%.1f p50=%.2f p95=%.2f ms",
+                        before,expected.version,layouts.size(),(installed-t)/1e6,(loaded-installed)/1e6,ms[40]/1e6,ms[76]/1e6));
             }
+            out.putInt("downloaded",downloaded);
             out.putString("result","ok");
             finish(-1,out);
         } catch (Throwable e) {

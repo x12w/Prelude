@@ -37,7 +37,7 @@
 
 ## 验证
 
-[桌面回归](../android/jvmtest/audit/RecordTransferTests.java)由 `bash android/jvmtest/audit/run.sh <数据目录> <桌面版-onnxruntime.jar>` 运行。覆盖错误密码、损坏、截断、UTF-8 和读音校验、重复项、容量、原有授权、保存失败以及重启恢复。
+[桌面回归](../android/jvmtest/audit/RecordTransferTests.java)由 `bash android/jvmtest/audit/run.sh <数据目录> <桌面版-onnxruntime.jar>` 运行。覆盖错误密码、损坏、截断、UTF-8 和读音校验、重复项、容量、原有授权、保存失败以及重启恢复。容量回归一次迁移 20,000 条合成历史和中英文各 50,000 个词，重新载入后检查重复导入与授权。
 
 [设备端测试](../android/devicetest/languages/RecordUiTest.java)只在全新、可丢弃的 Android 11 及以上 AOSP 模拟器中运行，使用离线预览包和[设备测试 APK](language-packs.md#复现步骤)。模拟器的系统界面为英文，系统文件选择器使用本机下载目录。测试需要空白的记录和记录锁，写入合成记录，实际导出、导入和重复导入。测试会在下载目录创建随机命名的 `Prelude-QA-*.plr` 测试文件。用完后丢弃测试设备快照。
 

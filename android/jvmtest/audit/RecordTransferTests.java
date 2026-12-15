@@ -240,12 +240,46 @@ final class RecordTransferTests {
         check(pristine.userWordCount()==0 && u.records().size()==1 && !u.knows("来自"),"no memory-only import");
     }
 
+    private static byte[] atCapacity() throws Exception {
+        RecordArchive data=new RecordArchive();
+        for (int i=0;i<MAX_HISTORY;i++) data.history.add(new ReviewHistory.Row("测试记录🫐"+i,"",0));
+        for (int i=0;i<MAX_WORDS;i++) {
+            StringBuilder word=new StringBuilder("qa");
+            for (int n=i;;n/=26) {
+                word.append((char)('a'+n%26));
+                if (n<26) break;
+            }
+            data.english.put(word.toString(),(double)(i+1));
+            data.chinese.put("测试"+(char)(0x4e00+i/400)+(char)(0x4e00+i%400),new Word(i+1,TIME/1000,""));
+        }
+        return data.seal(PASSWORD);
+    }
+
+    private static void capacity(File dir) throws Exception {
+        RecordArchive data=open(new ByteArrayInputStream(atCapacity()),PASSWORD);
+        File english=new File(dir,"all-en");
+        RecordTransfer disk=new RecordTransfer(new File(dir,"all-cn"),english);
+        UserModel u=new UserModel();
+        EnglishEngine en=new EnglishEngine();
+        RecordTransfer.Plan plan=RecordTransfer.preview(u,en,data);
+        check(plan.overLimit==0 && disk.apply(u,en,plan,ALL)==MAX_HISTORY+2*MAX_WORDS,"full merge at each limit");
+        u=new UserModel();
+        en=new EnglishEngine();
+        disk.load(u);
+        en.loadUser(english);
+        check(u.recordCount()==MAX_HISTORY && u.wordCount()==MAX_WORDS && en.userWordCount()==MAX_WORDS
+                && u.reviewed().selected.isEmpty() && u.records().get(0).text.equals("测试记录🫐"+(MAX_HISTORY-1)),
+                "all collections survive restart without training grants");
+        check(RecordTransfer.preview(u,en,data).additions.sections()==0,"full transfer is idempotent after restart");
+    }
+
     public static void main(String[] args) throws Exception {
         File dir=new File(args[0],"records");
         if (!dir.mkdir()) throw new IOException("fresh test directory required");
         RecordArchive data=crypto(sample(dir));
         merge(dir,data);
         rollback(dir,data);
+        capacity(dir);
         System.out.println("PASS "+checks+" encrypted record transfer assertions");
     }
 }
