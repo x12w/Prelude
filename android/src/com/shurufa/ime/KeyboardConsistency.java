@@ -56,6 +56,10 @@ final class KeyboardConsistency {
             if (resetSize) copy.size=KeyboardSize.DEFAULT;
             if (!layout) return copy;
             KeyboardLayout target=new KeyboardLayout(target());
+            target.size=copy.size;
+            // An unedited preset should still be identifiable as a preset after
+            // applying the preview, including its optional expression key.
+            if (page.preset()>=0) return target;
             int top=page.height()-target.height();
             // Try changing only the functional keys. Retain edited letters, extra
             // rows and any unrelated custom cells if the resulting canvas is legal.
@@ -68,7 +72,6 @@ final class KeyboardConsistency {
             if (copy.problem()==null) return copy;
             // Some layouts share a column with the pad or the handwriting area.
             // Retain independent top strips when rebuilding the base canvas.
-            target.size=copy.size;
             if (top>0) {
                 KeyboardLayout extended=new KeyboardLayout(target);
                 extended.rows=page.rows;
