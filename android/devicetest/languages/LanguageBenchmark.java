@@ -123,6 +123,10 @@ public final class LanguageBenchmark extends Instrumentation {
                 out.putString(code,String.format(Locale.ROOT,"v%d->v%d layouts=%d install=%.1f load=%.1f p50=%.2f p95=%.2f ms",
                         before,expected.version,layouts.size(),(installed-t)/1e6,(loaded-installed)/1e6,ms[40]/1e6,ms[76]/1e6));
             }
+            LanguagePacks.verifyInstalled(c);
+            for (String language:LanguageProfile.FIRST)
+                if (LanguagePacks.action(c,language)!=LanguagePacks.Action.CHECK)
+                    throw new AssertionError("unexpected resource action "+language);
             out.putInt("downloaded",downloaded);
             out.putString("result","ok");
             finish(-1,out);

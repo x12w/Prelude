@@ -133,6 +133,14 @@ public final class LanguageUiTest extends Instrumentation {
         for (String code:codes) {
             String path=locale+"/0/"+page+"/"+code;
             drill(a,path,"language."+code);
+            if (root.findViewWithTag("resources."+code)==null) throw new AssertionError(path+" missing resource status");
+            if ("zh".equals(code)) {
+                drill(a,path+"/resources","resources.zh.manage");
+                if (root.findViewWithTag("resources.zh.manage")!=null) throw new AssertionError(path+" failed resource navigation");
+                back(a);
+                if (root.findViewWithTag("resources.zh.manage")==null) throw new AssertionError(path+" resource back");
+            } else if (!"en".equals(code) && root.findViewWithTag("resources.action."+code)==null)
+                throw new AssertionError(path+" missing package control");
             if (page==1) {
                 for (String keyboard:KeyboardLayout.modes()) {
                     LanguageProfile profile=LanguageProfile.get(keyboard);

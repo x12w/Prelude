@@ -41,9 +41,11 @@ final class PredictionSettings {
             chineseCandidates(page);
             keySettings(page,language);
             buildChinese(page);
+            page.addView(new LanguagePanel(a,ui,true,language));
         } else if ("en".equals(language)) {
             english(page);
             keySettings(page,language);
+            page.addView(new LanguagePanel(a,ui,true,language));
         } else {
             java.util.List<LanguageProfile> profiles=LanguageProfile.forCode(language);
             if (!profiles.isEmpty()) {
@@ -185,6 +187,9 @@ final class PredictionSettings {
                 adapt ? describe(InputHabits.load(ShurufaIME.habitsFile(a))) : I18n.t("已暂停统计和调整，保留此前的计数"), null);
         clearHabits(habit,"zh");
         page.addView(habit);
+    }
+
+    void resources(LinearLayout page) {
         buildUpdates(page,false);
         buildUpdates(page,true);
         dictionaries(page);
@@ -526,7 +531,7 @@ final class PredictionSettings {
                 a.runOnUiThread(new Runnable() {
                     public void run() {
                         refreshQueued = false;
-                        if (!a.showingPrediction() || busy) return;
+                        if (!a.showingResources() || busy) return;
                         if (shown != PredictionUpdates.current() || !OfficialWords.status(a).equals(shownWords)
                                 || !ModelUpdates.status(a).equals(shownModel)) a.refreshPrediction();
                     }
@@ -548,7 +553,7 @@ final class PredictionSettings {
                 final PredictionUpdates.Pack preview = PredictionUpdates.read(a, uri, tree);
                 preview.words.replaces(PredictionUpdates.current().words);
                 a.runOnUiThread(new Runnable() {
-                    public void run() { if (a.showingPrediction()) confirm(preview); }
+                    public void run() { if (a.showingResources()) confirm(preview); }
                 });
                 return null;
             }

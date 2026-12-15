@@ -59,12 +59,25 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private boolean reviewOpen;
     private int reviewReturn = 2;   // 从预测引擎页进入审阅时，返回预测引擎页
     static final int TAB_PREDICTION = 4;
+    private boolean chineseResources;
+    private int resourcesY;
     private PredictionSettings predictions;
     private ReviewPage review;
     private RecordTransferUi recordTransfer;
     private boolean foreground;
 
-    boolean showingPrediction() { return tab == TAB_PREDICTION && "zh".equals(language) && foreground && !isFinishing(); }
+    boolean showingPrediction() {
+        return (tab==TAB_PREDICTION || tab==1 && chineseResources) && "zh".equals(language)
+                && foreground && !isFinishing();
+    }
+    boolean showingResources() { return showingPrediction() && chineseResources; }
+    void openChineseResources() {
+        if (!"zh".equals(language) || (tab!=1 && tab!=TAB_PREDICTION)) return;
+        resourcesY=content.getScrollY();
+        chineseResources=true;
+        showTab(tab);
+        predictions.resume();
+    }
     boolean showingReview(ReviewPage page) { return review == page && tab == 2 && reviewOpen && recordsUnlocked && foreground && !isFinishing(); }
     boolean showingRecords() {
         return tab==2 && !reviewOpen && foreground && recordsUnlocked && !isFinishing() && !isDestroyed();
@@ -107,13 +120,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private void intentPage(Intent intent) {
         tab = intent.getIntExtra("tab",0);
         language = intent.getStringExtra("language");
+        chineseResources=false;
         subMode = null;
         languageListY = methodsY = 0;
         reviewOpen = false;
         lookEdit = null;
     }
     void refreshPrediction() {
-        if (showingPrediction()) showTab(TAB_PREDICTION, content.getScrollY());
+        if (showingPrediction()) showTab(tab, content.getScrollY());
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -146,6 +160,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             language = b.getString("language");
             languageListY = b.getInt("languagesY");
             methodsY = b.getInt("methodsY");
+            resourcesY=b.getInt("resourcesY");
+            chineseResources=b.getBoolean("chineseResources");
             reviewY = b.getInt("reviewY");
             reviewLanguage = b.getString("reviewLanguage");
             recTab = b.getInt("records", 0);
@@ -235,6 +251,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         out.putString("language",language);
         out.putInt("languagesY",languageListY);
         out.putInt("methodsY",methodsY);
+        out.putInt("resourcesY",resourcesY);
+        out.putBoolean("chineseResources",chineseResources);
         out.putInt("reviewY",reviewY);
         out.putString("reviewLanguage",reviewLanguage);
         out.putInt("records", recTab);
@@ -250,7 +268,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             reviewOpen = false;
             language = reviewLanguage;
             showTab(reviewReturn,reviewY);
-        } else if (subMode != null) { subMode = null; showTab(1, methodsY); }
+        } else if (chineseResources) { chineseResources=false; showTab(tab,resourcesY); }
+        else if (subMode != null) { subMode = null; showTab(1, methodsY); }
         else if (language != null) { language = null; showTab(tab, languageListY); }
         else if (tab == 3 && lookEdit != null) { lookEdit = null; showTab(3, lookListY); }
         else super.onBackPressed();
@@ -318,7 +337,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             return;
         }
         if (req == PredictionSettings.PICK || req == PredictionSettings.PICK_DIRECTORY) {
-            if (res == RESULT_OK && data != null && data.getData() != null && tab == TAB_PREDICTION && "zh".equals(language))
+            if (res == RESULT_OK && data != null && data.getData() != null && chineseResources && "zh".equals(language))
                 predictions.picked(data.getData(), req == PredictionSettings.PICK_DIRECTORY);
             return;
         }
@@ -844,6 +863,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             showTab(tab,content.getScrollY());
         } else if ("neural".equals(key) || "incomplete_rank".equals(key) || "habit_adapt".equals(key)) {
             refreshPrediction();
+        } else if (LanguageDownloads.AUTO.equals(key)) {
+            if (p.getBoolean(key,false)) LanguageDownloads.onList(this);
         } else if (AppUpdate.BETA.equals(key)) {
             AppDownloadService.clearResult(this);
             refreshLastCheck();
@@ -866,6 +887,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (language!=null && !"zh".equals(language) && !"en".equals(language)
                 && !LanguagePacks.codes().contains(language)) language=null;
         if (t!=1 || language==null || subMode!=null && !belongsToLanguage(subMode,language)) subMode=null;
+        if (!"zh".equals(language) || subMode!=null) chineseResources=false;
         if (t != 2) { recordsUnlocked = false; reviewOpen = false; }
         if (t!=2 || reviewOpen) recordTransfer.leave();
         else if (!recordsUnlocked) recordTransfer.lock();
@@ -927,7 +949,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         LinearLayout page = column();
         int inset = Math.max(ui.px(16), (getResources().getDisplayMetrics().widthPixels - ui.px(640)) / 2);
         page.setPadding(inset, 0, inset, ui.px(24));
-        switch (t) {
+        if (chineseResources) predictions.resources(page);
+        else switch (t) {
             case 0: buildSettings(page); break;
             case 1: if (subMode == null) buildMethods(page); else buildMethod(page, subMode); break;
             case 2:
@@ -968,7 +991,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             return;
         }
         if (language != null) {
-            title = subMode==null ? I18n.name(language) : methodName(subMode);
+            title = chineseResources ? I18n.t("词库与模型") : subMode==null ? I18n.name(language) : methodName(subMode);
             top.addView(action(R.drawable.ic_back, I18n.t("返回"),new View.OnClickListener() {
                 public void onClick(View v) { onBackPressed(); }
             }));
@@ -1271,7 +1294,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             page.addView(header(I18n.t("输入方式")));
             page.addView(layouts);
         }
-        if (LanguageProfile.validCode(language)) page.addView(new LanguagePanel(this,ui,false,language));
+        page.addView(new LanguagePanel(this,ui,false,language));
     }
 
     private void editKeyboard(LinearLayout group,int icon,String title,String detail,final String mode,
@@ -1726,11 +1749,13 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private android.app.Dialog downloadDialog;
     private TextView downloadText;
 
-    private void checkAppUpdate() { checkAppUpdate(""); }
+    void checkAppUpdate() { checkAppUpdate(""); }
 
     private void checkAppUpdate(final String downloaded) {
         if (AppDownloadService.running()) { showDownloadProgress(); return; }
         if (updateBusy) return;
+        final int from=tab;
+        final String owner=language;
         updateBusy = true;
         toast(I18n.t("正在检查更新…"));
         new Thread(new Runnable() { public void run() {
@@ -1745,9 +1770,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (AppDownloadService.running()) { showDownloadProgress(); return; }
                 if (msg == null) AppDownloadService.clearResult(SettingsActivity.this);
                 refreshLastCheck();
+                LanguageDownloads.appChecked();
                 if (msg != null) { toast(msg); return; }
                 if (f == null) { toast(I18n.t("已是最新版本")); return; }
-                if (tab != 0 || !foreground) return;
+                if (tab!=from || !java.util.Objects.equals(owner,language)
+                        || !foreground || subMode!=null || chineseResources) return;
                 if (f.sha256.equals(downloaded)) { downloadUpdate(f); return; }
                 String body = I18n.t("版本 ") + f.versionName + " · " + String.format(java.util.Locale.ROOT, "%.1f MB", f.size / 1048576.0)
                         + (f.notes.isEmpty() ? "" : "\n\n" + f.notes);
@@ -1919,7 +1946,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 } })).show();
     }
 
-    private String versionText() {
+    String versionText() {
         try {
             android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             return pi.versionName + "（" + pi.versionCode + "）";

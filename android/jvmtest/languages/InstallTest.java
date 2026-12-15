@@ -40,12 +40,18 @@ public final class InstallTest {
         LanguageEngine old=LanguagePacks.engine(c,"ko");
         server.put(ROOT+sha+".plp",bytes);
         reject(()->LanguagePacks.install(c,"ko"));  // old client keeps the compatible pack
+        check(LanguagePacks.action(c,"ko")==LanguagePacks.Action.APP && LanguagePacks.attention(c,"ko"),
+                "show application prerequisite before an incompatible update");
         AppUpdate.version=54;
+        check(LanguagePacks.action(c,"ko")==LanguagePacks.Action.UPDATE
+                && LanguagePacks.action(c,"ja")==LanguagePacks.Action.CHECK,"only Korean needs an update");
         server.put(ROOT+sha+".plp",Arrays.copyOf(bytes,bytes.length-1));
         reject(()->LanguagePacks.install(c,"ko"));
         check(LanguagePacks.version(c,"ko")==1 && LanguagePacks.engine(c,"ko")==old,"failed update keeps v1");
         server.put(ROOT+sha+".plp",bytes);
         LanguagePacks.install(c,"ko");
+        check(!LanguagePacks.attention(c,"ko") && LanguagePacks.action(c,"ko")==LanguagePacks.Action.CHECK,
+                "clear update hint after installing the verified revision");
         check(LanguagePacks.version(c,"ko")==2 && LanguagePacks.engine(c,"ko")!=old,"live engine replaced");
         server.remove(INDEX);
         coldLanguages();
@@ -93,8 +99,12 @@ public final class InstallTest {
         server.put(INDEX,clean);
         LanguagePacks.Index index=LanguagePacks.check(c);
         check(index.packs.size()==7,"catalog");
+        check(LanguagePacks.lastCheck(c)>0 && LanguagePacks.action(c,"es")==LanguagePacks.Action.APP,
+                "record verified check time and block a new keyboard on an old client");
         reject(()->LanguagePacks.install(c,"ja")); // minimum app version
         AppUpdate.version=53;
+        check(LanguagePacks.action(c,"es")==LanguagePacks.Action.INSTALL && !LanguagePacks.attention(c,"es"),
+                "uninstalled languages are not pending updates");
         for (LanguagePacks.Item it:index.packs.values()) {
             String name=it.sha+".plp";
             byte[] data=Files.readAllBytes(source.resolve(name));
@@ -113,6 +123,8 @@ public final class InstallTest {
             server.put(ROOT+name,data);
         }
         check(LanguageProfile.all().size()==15,"connected layouts");
+        LanguagePacks.verifyInstalled(c);
+        for (String code:LanguagePacks.codes()) check(!LanguagePacks.attention(c,code),"intact resource "+code);
         EditorTest.verify(c);
         LanguageProfile current=LanguageProfile.forCode("ja").get(1);
         c.getSharedPreferences("settings",0).edit().putString("mode","t9").apply();
@@ -148,10 +160,19 @@ public final class InstallTest {
                 .putString("last_chinese","ext.zz.any").apply();
         check(LanguagePacks.mode(c).equals("qwerty"),"invalid fallback");
         reject(()->LanguagePacks.engine(c,"ja"));
+        check(LanguagePacks.action(c,"ja")==LanguagePacks.Action.UNAVAILABLE,"withdrawn package not offered");
         String sha=index.packs.get("es").sha;
         LanguagePacks.invalidate("es");
         Files.write(c.getFilesDir().toPath().resolve("languages/"+sha+".plp"),new byte[12]);
         reject(()->LanguagePacks.engine(c,"es"));
+        c.getSharedPreferences("settings",0).edit().putString("language_counts_es","prueba").apply();
+        LanguagePacks.verifyInstalled(c);
+        check(LanguagePacks.action(c,"es")==LanguagePacks.Action.REPAIR && !LanguagePacks.attention(c,"de"),
+                "flag only the damaged file");
+        LanguagePacks.install(c,"es");
+        check(LanguagePacks.action(c,"es")==LanguagePacks.Action.CHECK && LanguagePacks.engine(c,"es")!=null
+                && "prueba".equals(c.getSharedPreferences("settings",0).getString("language_counts_es","")),
+                "verified repair preserves learning");
         for (String code:LanguageProfile.FIRST) LanguagePacks.remove(c,code);
         check(LanguageProfile.all().isEmpty(),"remove");
         check(c.getFilesDir().toPath().resolve("languages").toFile().list().length==0,"no temp files");

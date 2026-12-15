@@ -63,23 +63,41 @@ final class AppUpdate {
 
     static String sha256(byte[] b) { return WordPack.sha256(b); }
 
+    // Only a hint for the language pages. Installation always rechecks the signed
+    // manifest, channel, expiry and certificate through the normal update dialog.
+    static String available(Context c) {
+        SharedPreferences s=state(c);
+        if (!channel(c).equals(s.getString("offer_channel",""))
+                || s.getLong("offer_expires",0)<=System.currentTimeMillis()/1000L
+                || s.getInt("offer_version",0)<=installedVersion(c)) return "";
+        return s.getString("offer_name","");
+    }
+
+    private static Info remember(SharedPreferences s,Info next) {
+        SharedPreferences.Editor e=s.edit().putLong("checked",System.currentTimeMillis());
+        if (next==null) e.remove("offer_channel").remove("offer_expires").remove("offer_version").remove("offer_name");
+        else e.putString("offer_channel",next.channel).putLong("offer_expires",next.expires)
+                .putInt("offer_version",next.versionCode).putString("offer_name",next.versionName);
+        e.apply();
+        return next;
+    }
+
     /** 检查清单。返回 null 表示已是最新；抛出异常带可读原因 */
     static Info check(Context c) throws IOException {
         SharedPreferences s = state(c);
         String ch = channel(c);
         OfficialWords.Http m = OfficialWords.get(HOST + ch + "/manifest.json", null, OfficialWords.Manifest.MAX);
         if (!ch.equals(channel(c))) throw new IOException("更新频道已改变，请重新检查");
-        if (m.code == 404) { s.edit().putLong("checked", System.currentTimeMillis()).apply(); return null; }
+        if (m.code == 404) return remember(s,null);
         if (m.code == 429 || m.code == 503) throw new IOException("服务器繁忙，请稍后再试");
         if (m.code != 200 || m.body == null) throw new IOException("服务器返回 " + m.code);
         Map<String, Object> o = OfficialWords.Manifest.payload(m.body, OfficialWords.KEYS);
         Info i = parse(o, ch, c.getPackageName(), Build.VERSION.SDK_INT, System.currentTimeMillis());
         if (UpdateChecks.accept(s, ch, "", i.serial, o).contains(i.sha256))
             throw new IOException("该版本已被撤回");
-        s.edit().putLong("checked", System.currentTimeMillis()).apply();
-        if (i.versionCode <= installedVersion(c)) return null;
+        if (i.versionCode <= installedVersion(c)) return remember(s,null);
         if (!i.cert.equals(installedCert(c))) throw new IOException("新版本签名与当前安装不一致，已拒绝");
-        return i;
+        return remember(s,i);
     }
 
     static Info parse(Map<String, Object> o, String ch, String packageName, int sdk, long now) throws IOException {

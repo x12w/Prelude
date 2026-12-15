@@ -48,6 +48,7 @@ final class LanguagePanel extends LinearLayout {
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         LanguageDownloads.attach(this);
+        if (!guide && detail==null) LanguageDownloads.onList(ui.ctx);
         redraw();
     }
 
@@ -113,6 +114,11 @@ final class LanguagePanel extends LinearLayout {
                     line.getWidth(),line.getHeight()+ui.px(12)),true);
             if (LanguageDownloads.busy(code)!=null) return;
             if (!LanguageProfile.forCode(code).isEmpty()) { manage(code); return; }
+            if (requiresApp(code)) return;
+            if (LanguagePacks.action(ui.ctx,code)==LanguagePacks.Action.UNAVAILABLE) {
+                android.widget.Toast.makeText(ui.ctx,I18n.t("当前没有可下载的版本"),android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
             LanguagePacks.Item item=LanguagePacks.available(code);
             String title=I18n.name(code)+" · "+I18n.t("语言包");
             if (item!=null) title=I18n.name(code)+String.format(Locale.forLanguageTag(I18n.current()),
@@ -125,7 +131,15 @@ final class LanguagePanel extends LinearLayout {
         } });
     }
 
+    private boolean requiresApp(String code) {
+        if (LanguagePacks.action(ui.ctx,code)!=LanguagePacks.Action.APP) return false;
+        if (host!=null) host.checkAppUpdate();
+        else android.widget.Toast.makeText(ui.ctx,I18n.t("请先更新应用"),android.widget.Toast.LENGTH_SHORT).show();
+        return true;
+    }
+
     private void install(String code) {
+        if (requiresApp(code)) return;
         if (guide) pendingChoice=code;
         LanguageDownloads.run(getContext(),code,false);
     }
@@ -133,7 +147,12 @@ final class LanguagePanel extends LinearLayout {
     void redraw() {
         removeAllViews();
         actions.clear();
-        if (detail!=null) { packControls(); return; }
+        if (detail!=null) {
+            setTag("resources."+detail);
+            if (LanguageProfile.validCode(detail)) packControls();
+            else builtinControls();
+            return;
+        }
         boolean en=prefs.getBoolean("start_english",false);
         String mode=LanguagePacks.mode(ui.ctx);
         LanguageProfile current=LanguageProfile.get(mode);
@@ -148,8 +167,12 @@ final class LanguagePanel extends LinearLayout {
                 new LayoutParams(0,-2,1));
         boolean fetching=LanguageDownloads.busy(LanguageDownloads.CHECK)!=null;
         TextView check=ui.pillButton(I18n.t(fetching ? "正在检查" : "检查更新"),0,new OnClickListener(){
-            public void onClick(View v){LanguageDownloads.run(getContext(),LanguageDownloads.CHECK,false);}
+            public void onClick(View v) {
+                if (guide) LanguageDownloads.run(getContext(),LanguageDownloads.CHECK,false);
+                else LanguageDownloads.checkAll(ui);
+            }
         });
+        check.setTag("language.check");
         check.setTextSize(13);
         check.setMaxWidth(ui.px(Math.min(175, getResources().getConfiguration().screenWidthDp*43/100)));
         check.setPadding(ui.px(6),ui.px(6),ui.px(6),ui.px(6));
@@ -161,10 +184,10 @@ final class LanguagePanel extends LinearLayout {
             card("en",summary("en"),en,true);
             boolean more=false;
             for (String code:LanguagePacks.codes()) {
-                if (LanguageProfile.forCode(code).isEmpty()) { more=true; continue; }
+                if (LanguagePacks.version(ui.ctx,code)==0) { more=true; continue; }
                 card(code,summary(code),!en && current!=null && code.equals(current.code),false);
             }
-            if (!more) return;
+            if (!more) { listSettings(); return; }
             addView(host.header(I18n.t("更多语言")+" · Beta"));
         }
         TextView subtitle=ui.label(I18n.t("按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。"),13,ui.dim,false);
@@ -173,7 +196,7 @@ final class LanguagePanel extends LinearLayout {
         addView(subtitle);
         for (String code:LanguagePacks.codes()) {
             List<LanguageProfile> items=LanguageProfile.forCode(code);
-            if (!guide && !items.isEmpty()) continue;
+            if (!guide && LanguagePacks.version(ui.ctx,code)>0) continue;
             LanguagePacks.Item item=LanguagePacks.available(code);
             StringBuilder hints=new StringBuilder();
             if (items.isEmpty()) {
@@ -190,13 +213,28 @@ final class LanguagePanel extends LinearLayout {
             }
             card(code,hints.toString(),!en && current!=null && code.equals(current.code),false);
         }
+        if (!guide) listSettings();
+    }
+
+    private void listSettings() {
+        if (Endpoints.BASE.isEmpty()) return;
+        addView(host.header(I18n.t("语言资源")));
+        LinearLayout group=host.card();
+        host.info(I18n.t("打开语言列表时，每天在非计费网络上检查一次。仅检查版本，不自动下载。"))
+                .switchRow(group,R.drawable.ic_delay,I18n.t("自动检查语言包"),null,LanguageDownloads.AUTO,false);
+        addView(group);
     }
 
     private void card(final String code,String sub,boolean selected,boolean builtIn) {
         List<LanguageProfile> profiles=LanguageProfile.forCode(code);
-        final boolean installed=builtIn || !profiles.isEmpty();
-        LanguagePacks.Item latest=LanguagePacks.available(code);
-        boolean update=latest!=null && latest.version>LanguagePacks.version(ui.ctx,code);
+        final boolean installed=builtIn || !profiles.isEmpty() || !guide && LanguagePacks.version(ui.ctx,code)>0;
+        LanguagePacks.Action next=builtIn ? null : LanguagePacks.action(ui.ctx,code);
+        boolean update=builtIn ? !AppUpdate.available(ui.ctx).isEmpty()
+                || "zh".equals(code) && (OfficialWords.hasPending(ui.ctx) || ModelUpdates.hasPending(ui.ctx))
+                : next==LanguagePacks.Action.UPDATE;
+        if (next==LanguagePacks.Action.APP) sub=I18n.t("请先更新应用");
+        if (next==LanguagePacks.Action.REPAIR) sub=I18n.t("需要修复");
+        if (next==LanguagePacks.Action.UNAVAILABLE) sub=I18n.t("当前没有可下载的版本");
         Integer percent=LanguageDownloads.busy(code);
         LinearLayout line=new LinearLayout(ui.ctx);
         line.setGravity(Gravity.CENTER_VERTICAL);
@@ -219,11 +257,11 @@ final class LanguagePanel extends LinearLayout {
             info.addView(summary);
         }
         line.addView(info,new LayoutParams(0,-2,1));
-        String action=percent!=null ? percent+"%" : !installed ? (guide ? "下载" : "")
+        String action=percent!=null ? percent+"%" : !installed ? (guide && next==LanguagePacks.Action.INSTALL ? "下载" : "")
                 : update ? "可更新" : selected ? "当前" : guide ? "使用" : "";
         TextView label=ui.label(I18n.t(action),13,selected ? ui.onTonal : ui.accent,true);
         label.setGravity(Gravity.CENTER); label.setMaxWidth(ui.px(104));
-        if (!installed && guide) {
+        if (!installed && guide && !action.isEmpty()) {
             label.setBackground(ui.round(ui.tonal,24));
             label.setPadding(ui.px(12),ui.px(8),ui.px(12),ui.px(8));
         }
@@ -260,45 +298,92 @@ final class LanguagePanel extends LinearLayout {
         String prefix=I18n.name(code).equalsIgnoreCase(local) ? "" : local+" · ";
         LanguageProfile p=LanguageProfile.get(LanguagePacks.preferred(ui.ctx,code));
         String description=prediction ? I18n.t("候选与按键预测") : p==null ? "" : p.title;
-        return prefix+description+" · v"+LanguagePacks.version(ui.ctx,code);
+        return prefix+(description.isEmpty() ? "" : description+" · ")+"v"+LanguagePacks.version(ui.ctx,code);
+    }
+
+    private void builtinControls() {
+        addView(host.header(I18n.t("语言资源")+" · "+I18n.t("内置")));
+        LinearLayout group=host.card();
+        boolean chinese="zh".equals(detail);
+        boolean busy=LanguageDownloads.checkingBuiltins();
+        boolean offline=Endpoints.BASE.isEmpty();
+        String next=AppUpdate.available(ui.ctx);
+        String title=busy ? I18n.t("正在检查") : next.isEmpty() ? I18n.t("应用更新") : I18n.t("可更新")+" · "+next;
+        String desc=I18n.t(chinese ? "键盘与按键模型随应用更新" : "键盘、词库与预测模型随应用更新");
+        if (offline) desc+=" · "+I18n.t("离线");
+        desc+="\nPrelude "+host.versionText();
+        TextView app=host.row(group,R.drawable.ic_download,title,desc,busy || offline ? null : new OnClickListener() {
+            public void onClick(View v) { host.checkAppUpdate(); }
+        });
+        if (!busy && !offline) arrow(app);
+        if (chinese) {
+            int version=OfficialWords.installedV2(ui.ctx);
+            String state=I18n.t("官方新词")+(version>0 ? " · v"+version : "")
+                    +"\n"+I18n.t("通用重排模型")+" · v"+ModelUpdates.activeVersion(ui.ctx);
+            TextView link=host.row(group,R.drawable.ic_book,I18n.t("词库与模型"),state,new OnClickListener() {
+                public void onClick(View v) { host.openChineseResources(); }
+            });
+            ((View)link.getParent()).setTag("resources.zh.manage");
+            arrow(link);
+        }
+        addView(group);
+    }
+
+    private void arrow(TextView label) {
+        label.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
     }
 
     private void packControls() {
         final String code=detail;
-        final boolean installed=!LanguageProfile.forCode(code).isEmpty();
         final int version=LanguagePacks.version(ui.ctx,code);
+        final boolean installed=version>0;
         final LanguagePacks.Item latest=LanguagePacks.available(code);
-        final boolean update=latest!=null && version<latest.version;
-        final boolean needApp=latest!=null && latest.minApp>AppUpdate.installedVersion(ui.ctx);
+        final LanguagePacks.Action next=LanguagePacks.action(ui.ctx,code);
         final Integer percent=LanguageDownloads.busy(code);
         boolean checking=LanguageDownloads.busy(LanguageDownloads.CHECK)!=null;
         boolean busy=checking || percent!=null;
+        boolean offline=Endpoints.BASE.isEmpty();
         String shown=installed ? " · v"+version : "";
         addView(host.header(I18n.t("语言包")+" · Beta"+shown));
         LinearLayout tools=host.card();
-        String action=installed ? (update ? I18n.t("更新语言包") : I18n.t("检查更新")) : I18n.t("下载语言包");
-        String sub=installed ? null : I18n.t("按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。");
-        if (needApp) sub=I18n.t("请先更新应用");
-        if (latest!=null && (update || !installed) && !needApp) {
-            String size=String.format(Locale.forLanguageTag(I18n.current()),"v%d · %.1f\u202fMB",latest.version,latest.size/1e6);
-            sub=sub==null ? size : sub+"\n"+size;
+        String action=I18n.t("检查更新");
+        String sub=I18n.t(installed ? "键盘、词库和两套预测模型一起更新" : "按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。");
+        switch (next) {
+            case INSTALL: action=I18n.t("下载语言包"); break;
+            case UPDATE: action=I18n.t("更新语言包"); break;
+            case REPAIR: action=I18n.t("重新下载"); sub=I18n.t("需要修复"); break;
+            case APP: action=I18n.t("应用更新"); sub=I18n.t("请先更新应用"); break;
+            case UNAVAILABLE: sub=I18n.t("当前没有可下载的版本"); break;
+            case CHECK: break;
         }
-        TextView status=host.row(tools,installed && !update ? R.drawable.ic_spark : R.drawable.ic_download,
-                action,sub,busy || needApp ? null : new OnClickListener() {
+        if (offline) sub=I18n.t("本地预览版不联网检查更新。");
+        else if (latest!=null && next!=LanguagePacks.Action.CHECK) {
+            sub+="\n"+(installed && version<latest.version ? "v"+version+" → " : "")
+                    +String.format(Locale.forLanguageTag(I18n.current()),"v%d · %.1f\u202fMB",latest.version,latest.size/1e6);
+        } else if (installed) {
+            long when=LanguagePacks.lastCheck(ui.ctx);
+            sub+="\n"+(when>0 ? I18n.t("上次检查 ")+PredictionSettings.date(when) : I18n.t("尚未检查更新"));
+        }
+        boolean download=next==LanguagePacks.Action.UPDATE || next==LanguagePacks.Action.INSTALL
+                || next==LanguagePacks.Action.REPAIR;
+        TextView status=host.row(tools,download ? R.drawable.ic_download : R.drawable.ic_spark,
+                action,sub,busy || offline ? null : new OnClickListener() {
             public void onClick(View v) {
-                if (installed && !update) LanguageDownloads.run(ui.ctx,LanguageDownloads.CHECK,false);
+                if (next==LanguagePacks.Action.CHECK || next==LanguagePacks.Action.UNAVAILABLE)
+                    LanguageDownloads.run(ui.ctx,LanguageDownloads.CHECK,false);
                 else install(code);
             }
         });
+        ((View)status.getParent()).setTag("resources.action."+code);
         status.setTextColor(ui.accent);
         if (percent!=null) status.setText(percent==100 ? I18n.t("正在验证") : percent+"%");
         else if (checking) status.setText(I18n.t("正在检查"));
-        else if (!needApp) status.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+        else if (!offline) arrow(status);
         actions.put(code,status);
         if (installed) {
-            host.row(tools,R.drawable.ic_book,I18n.t("数据来源与许可"),null,new OnClickListener() {
+            arrow(host.row(tools,R.drawable.ic_book,I18n.t("数据来源与许可"),null,new OnClickListener() {
                 public void onClick(View v) { showNotice(code); }
-            }).setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+            }));
             host.row(tools,R.drawable.ic_delete,I18n.t("移除语言包"),null,busy ? null : new OnClickListener() {
                 public void onClick(View v) { removePack(code); }
             });
@@ -318,8 +403,7 @@ final class LanguagePanel extends LinearLayout {
         final List<LanguageProfile> profiles=LanguageProfile.forCode(code);
         if (profiles.isEmpty()) return;
         final String mode=LanguagePacks.preferred(ui.ctx,code);
-        final LanguagePacks.Item latest=LanguagePacks.available(code);
-        boolean update=latest!=null && latest.version>LanguagePacks.version(ui.ctx,code);
+        boolean update=LanguagePacks.attention(ui.ctx,code);
         int n=profiles.size(), active=-1;
         final String[] opts=new String[n+2+(update?1:0)];
         for (int i=0;i<n;i++) {
@@ -337,7 +421,7 @@ final class LanguagePanel extends LinearLayout {
                 selection.run();
             } else if (index==details) showNotice(code);
             else if (index==opts.length-1) removePack(code);
-            else LanguageDownloads.run(getContext(),code,false);
+            else install(code);
         } }).show();
     }
 

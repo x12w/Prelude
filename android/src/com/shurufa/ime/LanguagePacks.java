@@ -110,6 +110,48 @@ final class LanguagePacks {
         return ix==null || ix.expires<=System.currentTimeMillis()/1000 ? null : ix.packs.get(code);
     }
 
+    // One signed revision covers the layout, dictionary and both models. Never offer
+    // component-level updates that could mix vocabulary IDs with another model.
+    enum Action { CHECK, INSTALL, UPDATE, APP, REPAIR, UNAVAILABLE }
+    static long lastCheck(Context c) { return state(c).getLong("checked",0); }
+
+    static Action action(Context c,String code) {
+        Item item=available(code);
+        Index ix=catalog;
+        boolean stored=version(c,code)>0;
+        if (item==null && ix!=null && ix.expires>System.currentTimeMillis()/1000) return Action.UNAVAILABLE;
+        if (item!=null && item.minApp>AppUpdate.installedVersion(c)) return Action.APP;
+        if (!stored) return Action.INSTALL;
+        if (LanguageProfile.forCode(code).isEmpty()
+                || state(c).getBoolean("damaged_"+code,false)) return Action.REPAIR;
+        if (item!=null && item.version>version(c,code)) return Action.UPDATE;
+        return Action.CHECK;
+    }
+
+    static boolean attention(Context c,String code) {
+        if (version(c,code)==0) return false;
+        Action next=action(c,code);
+        return next==Action.UPDATE || next==Action.APP || next==Action.REPAIR;
+    }
+
+    // Called on IO for an explicit inventory check. No deletion or automatic repair.
+    // In particular, recovery must preserve custom layouts and local selection counts.
+    static void verifyInstalled(Context c) throws IOException {
+        SharedPreferences s=state(c);
+        SharedPreferences.Editor result=s.edit();
+        for (String code:codes()) if (version(c,code)>0) {
+            try {
+                LanguageArchive pack=read(c,code);
+                if (!pack.layout.equals(storedLayout(s,code))) throw new IOException("layout metadata");
+                result.remove("damaged_"+code);
+            } catch (IOException | RuntimeException bad) {
+                invalidate(code);
+                result.putBoolean("damaged_"+code,true);
+            }
+        }
+        UpdateChecks.save(result);
+    }
+
     /** Invoked on IO when a language picker opens. No network or automatic downloads. */
     static boolean restore(Context context) {
         if (catalog!=null) return false;
@@ -225,7 +267,7 @@ final class LanguagePacks {
                 throw new IOException("pack rollback");
             changes.putInt("max_"+i.code,i.version).putString("known_"+i.code,i.sha);
         }
-        UpdateChecks.save(changes.putString("revoked",String.join(",",rev)));
+        UpdateChecks.save(changes.putString("revoked",String.join(",",rev)).putLong("checked",System.currentTimeMillis()));
         catalog = next;
         for (String key : s.getAll().keySet()) {
             if (key.startsWith("active_") && rev.contains(s.getString(key,""))) remove(c,key.substring(7));
@@ -256,7 +298,7 @@ final class LanguagePacks {
                     .putString("layout_"+code,"v1:"+java.util.Base64.getEncoder()
                             .encodeToString(pack.layout.getBytes(StandardCharsets.UTF_8)))
                     .putString("signed_"+code,index.envelope)
-                    .putInt("installed_"+code,item.version));
+                    .remove("damaged_"+code).putInt("installed_"+code,item.version));
         } finally { if (temp.exists()) temp.delete(); }
         invalidate(code);
         LanguageProfile.register(code,pack.profiles);
@@ -268,7 +310,7 @@ final class LanguagePacks {
         if (!LanguageProfile.validCode(code)) throw new IOException("code");
         String digest = sha(c,code);
         UpdateChecks.save(state(c).edit().remove("active_"+code).remove("signed_"+code)
-                .remove("installed_"+code).remove("layout_"+code));
+                .remove("damaged_"+code).remove("installed_"+code).remove("layout_"+code));
         invalidate(code);
         prefs(c).edit().remove("language_counts_"+code).apply();
         LanguageProfile.register(code,Collections.<LanguageProfile>emptyList());
