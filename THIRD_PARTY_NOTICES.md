@@ -39,6 +39,7 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | [Unicode CLDR 49.0.0](https://github.com/unicode-org/cldr-json/tree/49.0.0) | [Unicode License v3](licenses/Unicode-License-V3.txt)。抽取各语言的表情名称和关键词，转换为查询索引，许可随包附带 |
 | [UniDic 2.1.2](https://github.com/polm/unidic-lite) | 仅日语分词与读音分析。随日语包附 BSD 许可和声明 |
 | Youngsook Song (2018), [Chatbot_data_for_Korean v1.0](https://github.com/songys/Chatbot_data/tree/4cf20d13fc46f5037fd1c531cd566e2dd9f72974) | [MIT](https://github.com/songys/Chatbot_data/blob/4cf20d13fc46f5037fd1c531cd566e2dd9f72974/LICENSE)。韩语问答经过滤与分词后参与词频统计、训练与分区评测，许可随包附带 |
+| coastral, [korean-writing-style-instruct](https://huggingface.co/datasets/coastral/korean-writing-style-instruct/tree/9f31462314f07847534fd13f7406c330ab15d156) | [Apache 2.0](LICENSE)。韩语 V2 取合成日常对话，去掉角色、问题模板和重复句，用于训练和独立回放。包内附来源、变更说明及许可原文，不附原始对话 |
 | mkd-chanwoo, [keural-conversation-ko](https://huggingface.co/datasets/mkd-chanwoo/keural-conversation-ko) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。合成韩语日常对话经过滤、去重与分词，仅补充训练集 |
 
 ## 仅在开发 / 测试中使用（不随包分发）

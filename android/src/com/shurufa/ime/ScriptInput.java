@@ -96,6 +96,11 @@ final class ScriptInput {
         return b.toString();
     }
 
+    static boolean initialsOnly(String raw) {
+        for (int i=0; i<raw.length(); i++) if (LEAD.indexOf(raw.charAt(i)) < 0) return false;
+        return !raw.isEmpty();
+    }
+
     private static boolean vowel(String raw, int i) {
         return i < raw.length() && "koiOjpuPhynbml".indexOf(raw.charAt(i)) >= 0;
     }

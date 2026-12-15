@@ -17,5 +17,5 @@ javac --release 8 -nowarn -encoding UTF-8 -d "$W/classes" -cp "$AJ:$2" \
 java -cp "$CP" com.shurufa.ime.NetworkTest "$1"/out/{ja,ko,es,fr,de,pt,ru}
 java -cp "$CP" com.shurufa.ime.ScriptTest
 java -cp "$CP" com.shurufa.ime.LanguageTest "$1"
-java -cp "$CP" com.shurufa.ime.InstallTest "$1/v1" "$W"
+java -cp "$CP" com.shurufa.ime.InstallTest "$1/v1" "$W" ${KOREAN_V2:+"$KOREAN_V2"}
 if [[ ${EVAL_SPLIT:-} ]]; then java -cp "$CP" com.shurufa.ime.LanguageEval "$1" "$EVAL_SPLIT"; fi

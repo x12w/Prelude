@@ -166,6 +166,56 @@ def korean_extra(cache):
                     yield text
 
 
+def streams(work, code, samples, indices, training_weight):
+    """Create the two ID streams and the bounded transition table for an ordered vocabulary."""
+    out = work / "pack"
+    pairs = collections.Counter()
+    keys = "abcdefghijklmnopqrstuvwxyz-" if code == "ja" else (
+        "абвгдежзийклмнопрстуфхцчшщъыьэюя" if code == "ru" else "abcdefghijklmnopqrstuvwxyz")
+    (out / "alphabet.txt").write_text(keys, encoding="utf-8")
+    kidx = {k: i for i, k in enumerate(keys, 2)}
+    key_cache = {}
+
+    for split in samples:
+        import array
+        targets = array.array('H')
+        strokes = bytearray()
+        with (work / f"{split}.lines").open(encoding="utf-8") as stream:
+            for index, line in enumerate(stream):
+                sentence = [tuple(item.split(":")) for item in line.split()]
+                values = [indices.get(word, 1) for word in sentence]
+                weight = training_weight(index) if split == "train" else 1
+                if split == "train":
+                    for a, b in zip(values, values[1:]):
+                        if min(a, b) >= 2:
+                            pairs[a, b] += weight
+                targets.extend([0, *values] * weight)
+                begin = len(strokes)
+                strokes.append(0)
+                for j, (_, r) in enumerate(sentence):
+                    if j and code != 'ja':
+                        strokes.append(1)
+                    if r not in key_cache:
+                        key_cache[r] = bytes(kidx[k] for k in keystrokes(code, r) if k in kidx)
+                    strokes.extend(key_cache[r])
+                if weight > 1:
+                    strokes.extend(strokes[begin:] * (weight-1))
+        if __import__('sys').byteorder != 'little':
+            targets.byteswap()
+        (work / f"{split}.words").write_bytes(targets.tobytes())
+        (work / f"{split}.keys").write_bytes(strokes)
+    kept = []
+    per = collections.Counter()
+    for (a, b), n in pairs.most_common():
+        if n < 2 or len(kept) >= PAIRS:
+            break
+        if per[a] < 18:
+            kept.append((a, b, n))
+            per[a] += 1
+    write(out / "pairs.tsv", sorted(kept), continuations(code, out / "words.tsv"))
+    return kept
+
+
 def prepare(cache, work, code):
     iso = LANGS[code]
     source = fetch(cache, f"{iso}.bz2", f"{URL}{iso}/{iso}_sentences_detailed.tsv.bz2")
@@ -277,51 +327,10 @@ def prepare(cache, work, code):
             surface = w.title() if code == 'de' and surface_counts[w.title()] > surface_counts[w] else w
             yield surface, r, counts[w, r]
     write(out / "words.tsv", lexicon())
-    pairs = collections.Counter()
-    keys = "abcdefghijklmnopqrstuvwxyz-" if code == "ja" else (
-        "абвгдежзийклмнопрстуфхцчшщъыьэюя" if code == "ru" else "abcdefghijklmnopqrstuvwxyz")
-    (out / "alphabet.txt").write_text(keys, encoding="utf-8")
-    kidx = {k: i for i, k in enumerate(keys, 2)}
-    key_cache = {}
+    def weight(index):
+        return HUMAN_WEIGHT if code == "ko" and index < samples["train"] - extra else 1
 
-    for split in samples:
-        import array
-        targets = array.array('H')
-        strokes = bytearray()
-        with (work / f"{split}.lines").open(encoding="utf-8") as stream:
-            for index, line in enumerate(stream):
-                sentence = [tuple(item.split(":")) for item in line.split()]
-                values = [indices.get(word, 1) for word in sentence]
-                weight = (HUMAN_WEIGHT if code == "ko" and split == "train"
-                          and index < samples["train"] - extra else 1)
-                if split == "train":
-                    for a, b in zip(values, values[1:]):
-                        if min(a, b) >= 2:
-                            pairs[a, b] += weight
-                targets.extend([0, *values] * weight)
-                begin = len(strokes)
-                strokes.append(0)
-                for j, (_, r) in enumerate(sentence):
-                    if j and code != 'ja':
-                        strokes.append(1)
-                    if r not in key_cache:
-                        key_cache[r] = bytes(kidx[k] for k in keystrokes(code, r) if k in kidx)
-                    strokes.extend(key_cache[r])
-                if weight > 1:
-                    strokes.extend(strokes[begin:] * (weight-1))
-        if __import__('sys').byteorder != 'little':
-            targets.byteswap()
-        (work / f"{split}.words").write_bytes(targets.tobytes())
-        (work / f"{split}.keys").write_bytes(strokes)
-    kept = []
-    per = collections.Counter()
-    for (a, b), n in pairs.most_common():
-        if n < 2 or len(kept) >= PAIRS:
-            break
-        if per[a] < 18:
-            kept.append((a, b, n))
-            per[a] += 1
-    write(out / "pairs.tsv", sorted(kept), continuations(code, out / "words.tsv"))
+    kept = streams(work, code, samples, indices, weight)
     write(out / "emoji.tsv", emoji(cache, code, tokenize))
     notice = (f"Prelude · {code} · Tatoeba {iso} sentences, 2026-12-12 snapshot\n"
               f"https://tatoeba.org/ · {URL}{iso}/\n"

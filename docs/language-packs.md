@@ -40,6 +40,8 @@
 
 ## 训练与测试
 
+以下参数和七语种对照表记录首版语言包。韩语后续训练、分组方法、无上文首词与随机进度测试见[韩语聊天预测评测](korean-prediction.md)。
+
 [训练摘要和包摘要](languages/training.tsv)逐语种列出分区行数、合成训练行数、署名人数、词数、常规搭配数、最终步数、字节数及 SHA-256。V1 使用 [Tatoeba](https://tatoeba.org/en/downloads) 的 2026-12-12 分语言快照，过滤无署名、网址、数字等内容，保留 2～28 词的句子。NFC 归一化后按词序列小写去重，用 64 位 BLAKE2s 对整句分桶，余数 0 为测试，1 为验证，其余训练。韩语用 25 桶，其他用 100 桶。相似句、常用短语和翻译体仍会影响结果。
 
 - 日语用 [UniDic Lite](https://github.com/polm/unidic-lite) 取得表记和读音，加入训练中常见的短语。韩语以空格词为主，另加入 [Chatbot_data](https://github.com/songys/Chatbot_data) 对话和 [keural-conversation-ko](https://huggingface.co/datasets/mkd-chanwoo/keural-conversation-ko) 合成对话。先锁定原语料分区，再加入去重后的 608,660 条合成训练行。韩语的 28,129 条原始训练行按 92 倍加权，验证和测试不含合成补充数据。详见[数据来源及许可](../THIRD_PARTY_NOTICES.md)。

@@ -83,6 +83,33 @@ public final class LanguageTest {
             check(e.predict(p,"konn",none,empty,true,true,false).conversion.equals("こん"),"no suffix on Space");
             check(e.predict(p,"konnichih",none,empty,true,true,false).conversion.equals("こんにちh"),"unresolved consonant");
             check(e.predict(p,"toukyou",none,empty,true,true,false).conversion.equals("東京"),"kana conversion");
+        } else if (p.korean()) {
+            for (String w : new String[]{"안녕하세요","감사합니다","오늘","지금","고마워요"}) {
+                String keys=ScriptInput.fold("ko",w);
+                String part=keys.substring(0,(keys.length()+1)/2);
+                LanguageEngine.Result r=e.predict(p,part,none,empty,true,true,false);
+                int rank=r.words.indexOf(w);
+                check(rank>=0 && rank<5,"Korean completion "+w+" "+r.words);
+                check(r.conversion.equals(ScriptInput.compose("ko",part)),"Korean Space is literal");
+                check(!e.predict(p,part,none,empty,true,false,false,false).words.contains(w),
+                        "Korean completion off");
+                check(e.predict(p,keys,none,empty,true,true,false).conversion.equals(w),"whole syllable");
+            }
+            for (String w : new String[]{"고마워","좋아요","안녕하세요","잠깐만","생일"}) {
+                String q=ScriptInput.initials(w);
+                LanguageEngine.Result r=e.predict(p,q,none,Collections.singletonMap(w,8),true,false,false);
+                check(r.words.contains(w) && r.words.contains(ScriptInput.compose("ko",q)),"initials "+w);
+                for (String candidate:r.known.keySet())
+                    check(ScriptInput.initials(candidate).startsWith(q),"different initials");
+            }
+            check(!e.predict(p,"dsgt",none,empty,true,false,false,false).words.contains("안녕하세요"),
+                    "no long initials when completion off");
+            String shortKey=ScriptInput.fold("ko","자");
+            LanguageEngine.Result r=e.predict(p,shortKey,none,empty,true,true,false);
+            check(!r.emojis.isEmpty() && r.words.indexOf(r.emojis.get(0))==5,"short Korean emoji");
+            String glyph=r.emojis.get(0);
+            check(e.predict(p,shortKey,none,Collections.singletonMap(glyph,2),true,true,false)
+                    .words.indexOf(glyph)==1,"learned Korean emoji");
         } else if (code.equals("fr")) {
             for (String s:new String[]{"é","É","Éc","ÉCO"}) {
                 LanguageEngine.Result r=e.predict(p,s,none,empty,true,true,true);

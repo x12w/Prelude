@@ -37,7 +37,7 @@ final class LanguageEngine {
     final String code, alphabet;
     final LanguageNetwork candidates, keyNet;
     final Entry[] entries;
-    private final Entry[] order;
+    private final Entry[] order, byInitials;
     private final Map<String,Integer> lookup = new HashMap<>();
     private final Map<String,Entry> shortReadings = new HashMap<>();
     private final Map<String,List<String>> emoji = new HashMap<>();
@@ -85,6 +85,13 @@ final class LanguageEngine {
         entries = words.toArray(new Entry[0]);
         order = Arrays.copyOfRange(entries,2,entries.length);
         Arrays.sort(order);
+        // Initial-only (초성) lookups must not walk every Korean word on each keystroke.
+        byInitials = code.equals("ko") ? Arrays.copyOfRange(entries,2,entries.length) : null;
+        if (byInitials != null) Arrays.sort(byInitials,new java.util.Comparator<Entry>() {
+            public int compare(Entry a, Entry b) {
+                return a.initials.compareTo(b.initials);  // stable: preserve frequency on ties
+            }
+        });
         candidates = new LanguageNetwork(a.candidates, order.length, false);
         keyNet = new LanguageNetwork(a.keys,alphabet.length(),true);
         pairs = new int[entries.length][];
@@ -167,10 +174,15 @@ final class LanguageEngine {
     }
 
     private int lower(String prefix) {
+        return lower(prefix, false);
+    }
+
+    private int lower(String prefix, boolean initials) {
         int lo=0, hi=order.length;
         while (lo<hi) {
             int mid = (lo+hi) >>> 1;
-            if (order[mid].key.compareTo(prefix) < 0) lo = mid+1; else hi = mid;
+            String key = initials ? byInitials[mid].initials : order[mid].key;
+            if (key.compareTo(prefix) < 0) lo = mid+1; else hi = mid;
         }
         return lo;
     }
@@ -195,6 +207,9 @@ final class LanguageEngine {
         double linked = count > 0 ? count / (80. + mass[last]) : 0;
         double chat = dialogWeight(e.id);
         if (last == 0 && typed) return .88 * unigram + .12 * neural + .02 * chat;
+        // Keep a greeting available without letting the fixed opening phrases
+        // occupy the front of the strip in every Korean conversation.
+        if (last == 0 && code.equals("ko")) chat *= .15;
         return .16 * unigram + .65 * neural + .19 * linked + (typed ? .12 : 1) * chat;
     }
 
@@ -392,8 +407,12 @@ final class LanguageEngine {
                 double value = chance(e,last,true);
                 if (full) {
                     exact = true;
-                    value += length < 4 ? .000005 : .00004;
-                    value *= exactWeight(length,japanese,ko);
+                    // A Hangul syllable may still change when the next vowel moves
+                    // its final consonant. Avoid a large exact-match bonus mid-word.
+                    if (ko && length < 6 && personal == 1) {
+                        if (last == 0) value *= length <= 2 ? .4 : length == 3 ? 1.1 : 1.5;
+                        else value *= length <= 3 ? .9 : 2;
+                    } else value = (value + (length < 4 ? .000005 : .00004))*exactWeight(length,japanese,ko);
                     if (latin && e.word.equalsIgnoreCase(typed)) value *= 1.45;
                 } else if (latin && e.word.regionMatches(true,0,typed,0,typed.length())) value *= 1.3;
                 if (personal > 1) value = Math.max(.0003,value)*personal;
@@ -403,10 +422,11 @@ final class LanguageEngine {
                 }
                 top.add(e,value);
             }
-            if (ko && length >= 2 && length <= 9 && !prefix.matches(".*[koiOjpuPhynbml].*")) {
-                for (int i=2; i<entries.length; i++) {
-                    Entry e = entries[i];
-                    if ((complete || e.initials.length()==length) && e.initials.startsWith(prefix) && !e.key.startsWith(prefix))
+            if (ko && length >= 2 && length <= 9 && ScriptInput.initialsOnly(prefix)) {
+                for (int i=lower(prefix,true); i<byInitials.length; i++) {
+                    Entry e = byInitials[i];
+                    if (!e.initials.startsWith(prefix)) break;
+                    if ((complete || e.initials.length()==length) && !e.key.startsWith(prefix))
                         top.add(e, chance(e,last,true)*boost(e.word,learned)
                                 * (e.initials.length()==length ? 3 : 1));
                 }
@@ -444,7 +464,14 @@ final class LanguageEngine {
             }
             insert(result.words,typed,1);
             insert(result.words,ScriptInput.kana(typed,true),3);
-        } else insert(result.words,typed,1);
+        } else {
+            // A transient jongseong or a few consonants are often just an unfinished
+            // syllable. Keep the literal selectable and leave Space entirely literal.
+            boolean fragment = ko && !exact && complete && !typed.isEmpty();
+            char tail = fragment ? typed.charAt(typed.length()-1) : 0;
+            boolean jamo = tail >= 'ㄱ' && tail <= 'ㅣ';
+            insert(result.words,typed,jamo ? 5 : fragment && length <= 3 ? 4 : 1);
+        }
         if (allowEmoji && length > 0 && (!latin || length >= 2)) {
             List<String> values = emoji.get(prefix);
             if (values != null) {
@@ -454,7 +481,8 @@ final class LanguageEngine {
                         return Double.compare(boost(b,learned),boost(a,learned));
                     }
                 });
-                result.emojiPosition=boost(result.emojis.get(0),learned)>1 ? 1 : 2;
+                result.emojiPosition=boost(result.emojis.get(0),learned)>1 ? 1
+                        : ko && length<4 && complete ? 5 : 2;
                 result.placeEmoji();
             }
         }

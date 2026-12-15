@@ -28,6 +28,35 @@ public final class InstallTest {
         }
         LanguagePacks.attach(c);
     }
+    static String updateKorean(String catalog, Path blob) throws Exception {
+        byte[] bytes=Files.readAllBytes(blob);
+        String sha=LanguageArchive.digest(bytes);
+        String pack="{\"code\":\"ko\",\"minApp\":54,\"sha256\":\""+sha+"\",\"size\":"+bytes.length+",\"version\":2}";
+        String updated=catalog.replaceFirst("\\{\"code\":\"ko\"[^}]+\\}",pack)
+                .replace("\"serial\":2","\"serial\":3");
+        server.put(INDEX,signed(updated));
+        LanguageProfile selected=LanguageProfile.forCode("ko").get(1);
+        LanguagePacks.select(c,selected);
+        LanguageEngine old=LanguagePacks.engine(c,"ko");
+        server.put(ROOT+sha+".plp",bytes);
+        reject(()->LanguagePacks.install(c,"ko"));  // old client keeps the compatible pack
+        AppUpdate.version=54;
+        server.put(ROOT+sha+".plp",Arrays.copyOf(bytes,bytes.length-1));
+        reject(()->LanguagePacks.install(c,"ko"));
+        check(LanguagePacks.version(c,"ko")==1 && LanguagePacks.engine(c,"ko")==old,"failed update keeps v1");
+        server.put(ROOT+sha+".plp",bytes);
+        LanguagePacks.install(c,"ko");
+        check(LanguagePacks.version(c,"ko")==2 && LanguagePacks.engine(c,"ko")!=old,"live engine replaced");
+        server.remove(INDEX);
+        coldLanguages();
+        check(LanguagePacks.mode(c).equals(selected.mode) && LanguagePacks.version(c,"ko")==2,"layout survives");
+        LanguageEngine ko=LanguagePacks.engine(c,"ko");
+        check(ko.entries.length==60002 && ko.candidates.size==4096,"offline Korean v2");
+        LanguageTest.contract(ko,LanguageProfile.get(selected.mode));
+        for (String code:LanguageProfile.FIRST)
+            if (!code.equals("ko")) check(LanguagePacks.version(c,code)==1,"unaffected "+code);
+        return updated;
+    }
     public static void main(String[] args) throws Exception {
         Path source=Paths.get(args[0]);
         root=Paths.get(args[1]);
@@ -104,7 +133,11 @@ public final class InstallTest {
         LanguagePacks.check(c);
         server.put(INDEX,clean);
         reject(()->LanguagePacks.check(c));
-        server.put(INDEX,signed(newer.replace("\"serial\":2","\"serial\":3")
+        if (args.length==3) {
+            newer=updateKorean(newer,Paths.get(args[2]));
+            LanguagePacks.select(c,current);
+        }
+        server.put(INDEX,signed(newer.replaceFirst("\"serial\":[23]","\"serial\":4")
                 .replaceFirst("\\{\"code\":\"ja\"[^}]+\\},","")
                 .replace("\"revoked\":[]","\"revoked\":[\""+ja.sha+"\"]")));
         LanguagePacks.check(c);

@@ -98,17 +98,20 @@ def evaluate(net, corpus, reference, limit=40000):
                 popular=int(hits[0]), top1=int(hits[1]), top5=int(hits[2]))
 
 
-def train(work, kind, steps=None):
+def train(work, kind, steps=None, korean_chat=False):
     torch.manual_seed(SEED)
     torch.set_num_threads(1)
     torch.use_deterministic_algorithms(True)
     rng = np.random.default_rng(SEED)
     keys = kind == "keys"
+    if korean_chat and work.name != 'ko':
+        raise ValueError('Korean revision requires a ko directory from korean.py')
     pack = work / "pack"
     net = (Next(2 + len((pack / 'alphabet.txt').read_text()), 32, 16) if keys
-           else Next(3072, 48, 8))
+           else Next(4096 if korean_chat else 3072, 48, 8))
     data = Corpus(work / f'train.{kind}', net)
     dev = Corpus(work / f'valid.{kind}', net)
+    chat = Corpus(work / f'chat.valid.{kind}', net) if korean_chat else None
     ref = int(np.bincount(data.data[data.idx]).argmax()) - 2
     optimizer = torch.optim.AdamW(net.parameters(), lr=.003, weight_decay=.02)
     loss_fn = nn.CrossEntropyLoss()
@@ -117,6 +120,8 @@ def train(work, kind, steps=None):
     default = 48000 if work.name in ("ja", "ko") else 60000
     if not keys:
         default = {"ko": 24000, "fr": 30000}.get(work.name, default)
+    if korean_chat:
+        default = 120000 if keys else 48000
     steps = steps or default
     batch = 192
     best = -1
@@ -124,6 +129,10 @@ def train(work, kind, steps=None):
         lr = .0035 * min(1., (step+1)/160) * (.60 + .40 * math.cos(math.pi * step/steps))
         optimizer.param_groups[0]["lr"] = lr
         x, y = data.batch(rng.choice(data.idx, batch))
+        # Learn a mixture of message starts and words with missing left context.
+        # This uses the same padding as the IME when no previous token is available.
+        if korean_chat and not keys:
+            x[rng.random(batch) < .08] = 0
         net.train()
         logits = net(x)
         loss = loss_fn(logits, y)
@@ -135,6 +144,10 @@ def train(work, kind, steps=None):
             result = evaluate(net, dev, ref, 12000)
             print(work.name, kind, step+1, round(loss.item(), 4), result, flush=True)
             merit = result["top1"] + .4 * result["top5"]
+            if chat is not None:
+                result2 = evaluate(net, chat, ref, 12000)
+                print("chat.valid", step+1, result2, flush=True)
+                merit = merit/result["n"] + (result2["top1"] + .4 * result2["top5"])/result2["n"]
             if merit > best:
                 best = merit
                 selected = {k: v.detach().clone() for k, v in net.state_dict().items()}
@@ -142,6 +155,8 @@ def train(work, kind, steps=None):
     net.load_state_dict(selected)
     net.export(pack / f'{kind}.bin')
     report = {"chosen": checkpoint, "train": len(data.idx), "valid": evaluate(net, dev, ref)}
+    if chat is not None:
+        report["chat_valid"] = evaluate(net, chat, ref)
     (work / f'{kind}.json').write_text(json.dumps(report, sort_keys=True) + "\n")
     with torch.no_grad():
         x, _ = dev.batch(dev.idx[:16])
@@ -156,6 +171,7 @@ if __name__ == "__main__":
     p.add_argument('work', type=Path)
     p.add_argument('--steps', type=int)
     p.add_argument('--mode', choices=['keys', 'words', 'both'], default='both')
+    p.add_argument('--korean-chat', action='store_true', help='Korean v2 training and validation mixture')
     args = p.parse_args()
     for kind in (['words', 'keys'] if args.mode == "both" else [args.mode]):
-        train(args.work, kind, args.steps)
+        train(args.work, kind, args.steps, args.korean_chat)
