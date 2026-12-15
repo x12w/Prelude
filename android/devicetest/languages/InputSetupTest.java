@@ -156,7 +156,9 @@ public final class InputSetupTest extends Instrumentation {
     private void tap(String id) { step(id,1); }
     private void choose(String id) { step("selection.toggle."+id,3); }
     private void idleIO() throws Exception {
-        LanguagePacks.IO.submit(new Runnable(){public void run(){}}).get(120,TimeUnit.SECONDS);
+        // Real downloads can make continuous progress over slow connections.
+        // Only the test wait changes. The client keeps its usual IO timeouts.
+        LanguagePacks.IO.submit(new Runnable(){public void run(){}}).get(live ? 600 : 120,TimeUnit.SECONDS);
         settle();
     }
 
@@ -294,12 +296,20 @@ public final class InputSetupTest extends Instrumentation {
             }
             if (restart) settings(c);
             check(InputChoices.codes(prefs).size()==9,"all languages available");
+            String expected;
+            try (InputStream input=getContext().getAssets().open("manifest.json")) {
+                expected=new String(ShurufaIME.readAll(input),java.nio.charset.StandardCharsets.UTF_8);
+            }
+            SharedPreferences receipts=c.getSharedPreferences("prelude_languages",Context.MODE_PRIVATE);
             for (String code:LanguageProfile.FIRST) {
+                check(expected.equals(receipts.getString("signed_"+code,"")),"unexpected receipt "+code);
                 LanguageProfile p=LanguageProfile.forCode(code).get(0);
                 LanguageEngine engine=LanguagePacks.engine(c,code);
                 check(engine.code.equals(p.code),"validated "+code);
             }
             check(!restart || requests==0,"no second download");
+            out.putInt("verifiedReceipts",LanguageProfile.FIRST.length);
+            out.putString("transport",restart ? "offline" : live ? "https" : "fixture");
             out.putString("result","ok");
             result=-1;
         } catch (Throwable failure) {

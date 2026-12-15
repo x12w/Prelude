@@ -210,6 +210,6 @@ adb -s "$DEVICE" shell ime set "$pkg/com.shurufa.ime.ShurufaIME"
 adb -s "$DEVICE" shell am instrument -w -e disposable yes "$runner.SwitchUiTest"
 ```
 
-- [InputSetupTest](../android/devicetest/languages/InputSetupTest.java)先检查空配置、资源依赖、取消与旋转、内置键盘离线启用和下载失败重试，再启用全部版型。第二次启动阻止网络访问，验证重启恢复、两个设置入口与停用操作。可以在新的模拟器环境中替换 `-e locale zh` 分别测试其余八种语言。
+- [InputSetupTest](../android/devicetest/languages/InputSetupTest.java)先检查空配置、资源依赖、取消与旋转、内置键盘离线启用和下载失败重试，再启用全部版型。第二次启动阻止网络访问，验证重启恢复、两个设置入口与停用操作。两次都会逐个核对七份安装回执与测试 APK 中的签名目录。联网设备的单次下载等待上限为十分钟，只影响测试程序。可以在新的模拟器环境中替换 `-e locale zh` 分别测试其余八种语言。
 - [SwitchUiTest](../android/devicetest/languages/SwitchUiTest.java)给真实预览键盘派发触控事件，检查 21 个版型的切换键中心、短按轮换、候选清理、长按菜单定位、跨页直达和 84 次快速切换。`physical` 统计抬手事件的处理时间。`resolve` 和 `repeat` 是初次遍历及反复切换时从事件处理结束到观察到候选就绪的时间，包含 8 毫秒轮询和调度开销，不能直接代表真机帧率。
 - [服务层测试](../android/jvmtest/audit/LanguageServiceTest.java)另行覆盖 21 × 20 个不同版型的有序组合，每对分别测试正常切换和在旧请求未完成时切换。分别使用旧设置及迁移后的设置运行。还会用移除、还原当前版型模拟包更新，检查原文与键盘选择。
