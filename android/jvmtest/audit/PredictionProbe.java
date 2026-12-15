@@ -193,6 +193,57 @@ public final class PredictionProbe {
         System.out.println("IME assertions " + checks);
     }
 
+    static void englishCase() throws Exception {
+        int initial=checks;
+        Locale old=Locale.getDefault();
+        try {
+            Locale.setDefault(new Locale("tr","TR"));
+            check(EnglishEngine.matchCase("iP","iphone").equals("iPhone")
+                    && EnglishEngine.matchCase("GitH","github").equals("GitHub"),"keep case of mixed prefixes");
+            check(EnglishEngine.matchCase("I","i'm",true).equals("I'M")
+                    && EnglishEngine.matchCase("I","i'm").equals("I'm")
+                    && EnglishEngine.matchCase("I'","i'm").equals("I'm")
+                    && EnglishEngine.matchCase("IN","inside").equals("INSIDE"),"capital I, title and lock use English casing");
+            check(ShurufaIME.english().known("INSIDE") && ShurufaIME.english().autoCorrect("tEh",null)==null,
+                    "case-insensitive lookup without auto-correcting identifiers");
+        } finally { Locale.setDefault(old); }
+        ime.prefs.putBoolean("start_english",true).putBoolean("key_upper",true).putBoolean("key_upper_english",true);
+        normal();
+        check(!view.isShift(),"fixed uppercase preference does not activate shift");
+        ime.onKey("SHIFT"); type("W");
+        check(!view.isShift() && view.candidates.contains("We") && !view.candidates.contains("WE"),
+                "one-shot shift, capitalized completions "+view.candidates);
+        ime.onKey("DEL"); ime.onKey("SHIFT"); ime.onKey("SHIFT"); type("W");
+        check(view.isCapsLock() && view.candidates.contains("WE") && !view.candidates.contains("We"),
+                "locked from the first letter "+view.candidates);
+        type("E"); ime.onKey("SPACE"); settled();
+        check(view.isCapsLock() && "WE ".equals(ime.editor.fixed) && !first().isEmpty()
+                && first().toUpperCase(Locale.ROOT).equals(first()),"locked continuations "+view.candidates);
+        ime.onKey("SHIFT");
+        check(!view.isShift() && !first().isEmpty() && Character.isLowerCase(first().charAt(0)),"unlock changes next words live");
+        ime.onKey("SHIFT");
+        String next=first();
+        check(Character.isUpperCase(next.charAt(0)),"one-shot applies to next candidate");
+        ime.onCandidate(0); settled();
+        check(!view.isShift() && ime.editor.fixed.equals("WE "+next+" "),"picking the next word consumes one-shot");
+        finish();
+        normal(); type("iPhone"); ime.onKey("SPACE"); type("GitHub"); ime.onKey("SPACE"); settled();
+        check("iPhone GitHub ".equals(ime.editor.fixed),"mixed-case literal survives space and autocorrection");
+        finish();
+        start(TYPE_CLASS_TEXT|TYPE_TEXT_FLAG_CAP_SENTENCES,0); settled();
+        check(view.isShift() && !view.isCapsLock(),"honor sentence capitalization at first open");
+        ime.onKey("SHIFT"); type("a");
+        check(!view.isShift() && "a".equals(ime.editor.composing),"manual cancellation at start");
+        finish();
+        ime.prefs.putBoolean("en_autocap",false);
+        start(TYPE_CLASS_TEXT|TYPE_TEXT_FLAG_CAP_SENTENCES,0); settled();
+        check(!view.isShift(),"sentence capitalization opt-out");
+        finish();
+        ime.prefs.edit().remove("start_english").remove("key_upper").remove("key_upper_english").remove("en_autocap").apply();
+        ShurufaIME.english().clearUser();
+        System.out.println("English case "+(checks-initial)+" assertions");
+    }
+
     static void numberPad() throws Exception {
         for(int type:new int[]{TYPE_CLASS_NUMBER,TYPE_CLASS_PHONE,TYPE_CLASS_NUMBER|TYPE_NUMBER_VARIATION_PASSWORD}) {
             start(type,0); settled();
@@ -426,7 +477,7 @@ public final class PredictionProbe {
         Field f = ShurufaIME.class.getDeclaredField("worker");
         f.setAccessible(true); worker = (ExecutorService) f.get(ime);
         try {
-            imeTests(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions(); numberPad();
+            imeTests(); englishCase(); SymbolCandidateTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions(); numberPad();
             ToolsTests.run(); DualPredictionTests.run(); FreshPasteTests.run(); VerificationTests.run();
             KeyboardLayoutTests.run(); KeyboardBatchTests.run();
             CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));

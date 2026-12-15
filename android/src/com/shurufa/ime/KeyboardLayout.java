@@ -96,8 +96,14 @@ final class KeyboardLayout {
 
     static String labelKey(String mode) { return "key_upper_"+mode; }
 
+    // Letter case is cosmetic only when typing Chinese phonetic or shape codes.
+    // Literal alphabets always show the character the active shift state will send.
+    static boolean canStyleLetters(String mode) {
+        return "qwerty".equals(mode) || "wubi".equals(mode) || "t9".equals(mode);
+    }
+
     static boolean upperLabels(SharedPreferences prefs,String mode) {
-        return prefs.getBoolean(labelKey(mode),prefs.getBoolean("key_upper",false));
+        return canStyleLetters(mode) && prefs.getBoolean(labelKey(mode),prefs.getBoolean("key_upper",false));
     }
 
     static String delayKey(String mode) { return "hw_delay_"+mode; }
@@ -391,7 +397,7 @@ final class KeyboardLayout {
                 if (KeyboardSymbols.digit(id)) return id.substring(1);
                 if (KeyboardSymbols.shortcut(id)) return "快捷符号 " + id.substring(1);
                 if (KeyboardSymbols.rail(id)) return "标点 " + (id.charAt(1) - '0' + 1);
-                return id.toUpperCase(Locale.ROOT);
+                return mode.equals("english") && KeyboardSymbols.letter(id) ? id : id.toUpperCase(Locale.ROOT);
         }
     }
 

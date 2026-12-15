@@ -698,6 +698,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         expireClips();
         resetComposing();
         readOptions();
+        if (!chinese && !secureField && textKeys) enMaybeCapitalize(getCurrentInputConnection());
         SharedPreferences settings = getSharedPreferences("settings", MODE_PRIVATE);
         if (privacyActive() || settings.getBoolean("paste_private",false)) pasteBoundary(privacyActive());
         captureClip(true);
@@ -1708,7 +1709,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             case "LANG": case "ENTER":
                 if (!enWord.isEmpty()) enCommit(ic, enWord, false);
                 return false;
-            case "SHIFT": case "SYM": case "CLEAR": case "HW_DOWN":
+            case "SHIFT":
+                view.toggleShift();
+                if (!enWord.isEmpty()) enSuggest();
+                else if (candKind == KIND_EN_PRED) {
+                    for (int i=0; i<simple.size(); i++) simple.set(i,enNextCase(simple.get(i).toLowerCase(java.util.Locale.ROOT)));
+                    refresh("");
+                }
+                return true;
+            case "SYM": case "CLEAR": case "HW_DOWN":
                 return false;
         }
         if (code.length() > 2) return false;
@@ -1733,7 +1742,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         CharSequence b = ic.getTextBeforeCursor(48, 0);
         if (b == null) return null;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z']+)[\\s]*$").matcher(b.toString());
-        return m.find() ? m.group(1).toLowerCase() : null;
+        return m.find() ? m.group(1).toLowerCase(java.util.Locale.ROOT) : null;
     }
 
     /** 候选：第一个是空格要上屏的词（自动改正结果或原词） */
@@ -1745,10 +1754,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         String ac = optEnAuto ? g.autoCorrect(enWord, prev) : null;
         ArrayList<String> out = new ArrayList<>();
         ArrayList<String> hints = new ArrayList<>();
-        if (ac != null) out.add(EnglishEngine.matchCase(enWord, ac));
+        boolean locked = view != null && view.isCapsLock();
+        if (ac != null) out.add(EnglishEngine.matchCase(enWord, ac, locked));
         out.add(enWord);
         for (EnglishEngine.Suggestion sg : g.suggest(enWord, prev, 12)) {
-            String w = EnglishEngine.matchCase(enWord, sg.word);
+            String w = EnglishEngine.matchCase(enWord, sg.word, locked);
             if (!out.contains(w) && !w.equalsIgnoreCase(enWord)) out.add(w);
         }
         for (String w : out) hints.add("");
@@ -1768,7 +1778,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 && enWord.length() <= 48 && !ReviewHistory.sensitive(w) ? enWord : "";
         enCur = -1;
         enWord = "";
-        enPrev = w.toLowerCase();
+        enPrev = w.toLowerCase(java.util.Locale.ROOT);
+        if (view != null) view.consumeShift();
         enAutoSpace = space;
         // Preserve Chinese → English order even while a frozen pinyin query is pending.
         emitAccepted(w + (space ? " " : ""), new Runnable() {
@@ -1788,13 +1799,17 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         enPredict(w);
     }
 
+    private String enNextCase(String word) {
+        return EnglishEngine.nextCase(word,view!=null && view.isShift(),view!=null && view.isCapsLock());
+    }
+
     private void enPredict(String last) {
         EnglishEngine g = en;
         simple = new ArrayList<>();
         simpleHints = new ArrayList<>();
         candKind = KIND_ENGINE;
         if (g != null && last != null && enAutoSpace && optEnPredict && !privacyActive()) {
-            for (String w : g.predict(last.toLowerCase(), 10)) simple.add(w.equals("i") ? "I" : w);
+            for (String w : g.predict(last, 10)) simple.add(enNextCase(w));
             if (!simple.isEmpty()) candKind = KIND_EN_PRED;
         }
         refresh("");
@@ -1803,7 +1818,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     /** 句首自动大写 */
     private void enMaybeCapitalize(InputConnection ic) {
         EditorInfo ei = getCurrentInputEditorInfo();
-        if (privacyActive() || !optEnCap || ei == null || (ei.inputType & InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) == 0 || view == null) return;
+        if (ic == null || privacyActive() || !optEnCap || ei == null || (ei.inputType & InputType.TYPE_TEXT_FLAG_CAP_SENTENCES) == 0 || view == null) return;
         CharSequence b = ic.getTextBeforeCursor(3, 0);
         String t = b == null ? "" : b.toString();
         boolean start = t.trim().isEmpty() || t.matches(".*[.!?]\\s+$");
@@ -2463,7 +2478,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z']+)\\s+$").matcher(t);
             simple = new ArrayList<>(); simpleHints = new ArrayList<>(); candKind = KIND_ENGINE;
             if (g != null && optEnPredict && m.find()) {
-                for (String w : g.predict(m.group(1).toLowerCase(), 10)) simple.add(w.equals("i") ? "I" : w);
+                for (String w : g.predict(m.group(1), 10)) simple.add(enNextCase(w));
                 if (!simple.isEmpty()) candKind = KIND_EN_PRED;
             }
             refresh("");
@@ -3221,6 +3236,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 if (fieldActive && !chinese && !secureField && view!=null) {
                     if (!enWord.isEmpty()) enSuggest();
                     else if ("en_predict".equals(key)) enPredict(enPrev);
+                    else if ("en_autocap".equals(key)) {
+                        if (optEnCap && textKeys) enMaybeCapitalize(getCurrentInputConnection());
+                        else view.setShift(false);
+                    }
                 }
             }
             if (KeyboardSize.setting(key) && fullHand != null) fullHand.refreshSize();

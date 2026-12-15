@@ -414,7 +414,7 @@ public final class KeyboardView extends View {
                 .putFloat("touch_ox", (float) TouchModel.offsetX).putFloat("touch_oy", (float) TouchModel.offsetY).apply();
     }
 
-    /** 设置"按键字母显示"：true 时字母键显示大写（输入仍按大写键状态） */
+    /** 拼音和五笔可以固定键帽，直接输入的字母跟随大小写状态。 */
     private boolean upperLabels() {
         return KeyboardLayout.upperLabels(getContext().getSharedPreferences("settings", Context.MODE_PRIVATE),keyboard.mode);
     }
@@ -488,7 +488,7 @@ public final class KeyboardView extends View {
         LanguageProfile p = keyboard.profile;
         if (p != null && p.isLetter(id)) {
             boolean shifted = isShift();
-            String label = p.label(id, shifted || upper && !p.japanese() && !p.korean());
+            String label = p.label(id, shifted);
             String key = p.key(id,shifted);
             if (p.kana() && shifted) label = key = ScriptInput.kana(key,true);
             return new Key(label,key,1,false);
@@ -496,7 +496,7 @@ public final class KeyboardView extends View {
         if (KeyboardSymbols.letter(id)) {
             String capital = id.toUpperCase(java.util.Locale.ROOT);
             Key k = new Key(isShift() || upper ? capital : id, isShift() ? capital : id, 1, false);
-            if (mode.equals("wubi")) k.sub = WUBI_ROOT[id.charAt(0) - 'a'];
+            if (keyboard.mode.equals("wubi")) k.sub = WUBI_ROOT[id.charAt(0) - 'a'];
             return k;
         }
         if (KeyboardSymbols.t9(id)) {

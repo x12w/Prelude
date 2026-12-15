@@ -260,6 +260,63 @@ public final class LanguageUiTest extends Instrumentation {
         }
     }
 
+    private static Object field(Object o,String name) throws Exception {
+        java.lang.reflect.Field f=o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
+    }
+
+    private int checkedLetters;
+    private void verifyLetters(Object view,boolean upper) throws Exception {
+        java.util.Map<?,?> keys=(java.util.Map<?,?>)field(view,"keys");
+        for (char letter='a';letter<='z';letter++) {
+            String id=String.valueOf(letter),output=upper ? id.toUpperCase(java.util.Locale.ROOT) : id;
+            Object key=keys.get(id);
+            if (key==null || !output.equals(field(key,"label")) || !output.equals(field(key,"code"))
+                    || field(key,"sub")!=null)
+                throw new AssertionError("label/code/root "+id+" shift="+upper);
+            checkedLetters++;
+        }
+    }
+
+    private void englishCase(final Activity a) {
+        SharedPreferences p=a.getSharedPreferences("settings",0);
+        String key=KeyboardLayout.labelKey("english");
+        java.util.Map<String,?> before=p.getAll();
+        try {
+            p.edit().putBoolean("key_upper",true).putBoolean(key,true).commit();
+            runOnMainSync(new Runnable(){ public void run(){
+                try {
+                    // The instrumentation APK compiles against local service stubs.
+                    // Exercise the real KeyboardView from the installed preview.
+                    Class<?> type=Class.forName("com.shurufa.ime.KeyboardView");
+                    Object view=type.getConstructor(Context.class,Class.forName(type.getName()+"$Listener")).newInstance(a,null);
+                    Method tap=type.getMethod("toggleShift"), consume=type.getMethod("consumeShift");
+                    type.getMethod("setMode",String.class).invoke(view,"wubi");
+                    type.getMethod("setChinese",boolean.class).invoke(view,false);
+                    verifyLetters(view,false);
+                    tap.invoke(view); verifyLetters(view,true);
+                    consume.invoke(view); verifyLetters(view,false);
+                    tap.invoke(view); tap.invoke(view); consume.invoke(view);
+                    if (!(Boolean)type.getMethod("isCapsLock").invoke(view)) throw new AssertionError("case lock");
+                    verifyLetters(view,true);
+                    tap.invoke(view); verifyLetters(view,false);
+                    type.getDeclaredMethod("setTrial").invoke(view);
+                    type.getDeclaredMethod("showDraft",KeyboardLayout.class).invoke(view,KeyboardLayout.read(p,"english"));
+                    verifyLetters(view,false);
+                    type.getMethod("setShift",boolean.class).invoke(view,true); verifyLetters(view,true);
+                    consume.invoke(view); verifyLetters(view,false);
+                } catch(Throwable t){ error=t; }
+            }});
+            if (error!=null) throw new IllegalStateException(error);
+        } finally {
+            SharedPreferences.Editor editor=p.edit();
+            for (String name:new String[]{"key_upper",key})
+                if (!before.containsKey(name)) editor.remove(name); else editor.putBoolean(name,(Boolean)before.get(name));
+            editor.commit();
+        }
+    }
+
     private void exercise(final String locale, final int i) throws Exception {
         Context c=getTargetContext();
         Intent open=new Intent().setClassName(c,"com.shurufa.ime."+SCREENS[i])
@@ -287,6 +344,7 @@ public final class LanguageUiTest extends Instrumentation {
                 if (error!=null) throw new IllegalStateException(error);
                 if (i==0 && (page==1 || page==4)) languages(a,locale,page);
                 if (i==0 && page==1) consistency(a,locale);
+                if (i==2 && page==0) englishCase(a);
             }
         } finally {
             runOnMainSync(new Runnable(){ public void run(){ a.finish(); }});
@@ -315,6 +373,7 @@ public final class LanguageUiTest extends Instrumentation {
                 prefs.edit().putBoolean("onboarded",done).putString(I18n.PREF,current).commit();
                 I18n.load(c);
             }
+            out.putInt("caseKeys",checkedLetters);
             out.putInt("screens",screens);
             out.putInt("labels",labels);
             out.putInt("warnings",warnings.size());

@@ -1334,8 +1334,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         editKeyboard(box,R.drawable.ic_keyboard,I18n.t("键盘自定义"),size,mode,null);
         editKeyboard(box,R.drawable.ic_layout_add,I18n.t("符号映射"),I18n.status(keys.symbols.summary()),
                 mode,KeyboardSizeActivity.OPEN_SYMBOLS);
-        if ((KeyboardLayout.alphabetic(mode) || mode.equals("t9"))
-                && (keys.profile==null || !keys.profile.korean() && !keys.profile.japanese())) {
+        if (KeyboardLayout.canStyleLetters(mode)) {
             choiceRow(box,R.drawable.ic_tune,I18n.t("按键字母"),null,new String[]{I18n.t("小写"),I18n.t("大写")},
                     KeyboardLayout.upperLabels(prefs,mode) ? 1 : 0,new PreludeUi.OnPick() {
                 public void pick(int i) { prefs.edit().putBoolean(KeyboardLayout.labelKey(mode),i==1).apply(); }

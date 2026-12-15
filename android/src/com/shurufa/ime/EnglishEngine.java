@@ -16,6 +16,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -102,14 +103,14 @@ public final class EnglishEngine {
 
     /** 词频名次（0 起）；用户用过的词视为常用；不认识返回 Integer.MAX_VALUE */
     public synchronized int rank(String w) {
-        String l = w.toLowerCase();
+        String l = w.toLowerCase(Locale.ROOT);
         if (!privacy && userUni.containsKey(l)) return 0;
         Integer i = index.get(l);
         return i == null || freqRank == null ? Integer.MAX_VALUE : freqRank[i];
     }
 
     public synchronized boolean known(String w) {
-        String l = w.toLowerCase();
+        String l = w.toLowerCase(Locale.ROOT);
         return index.containsKey(l) || userUni.containsKey(l);
     }
 
@@ -144,7 +145,7 @@ public final class EnglishEngine {
     public synchronized List<Suggestion> suggest(String typed, String prev, int k) {
         ArrayList<Suggestion> out = new ArrayList<>();
         if (!ready() || typed.isEmpty()) return out;
-        String in = typed.toLowerCase();
+        String in = typed.toLowerCase(Locale.ROOT);
         HashMap<String, Suggestion> best = new HashMap<>();
         // 补全：前缀区间里取分数最高的若干个
         int lo = lowerBound(in);
@@ -220,8 +221,8 @@ public final class EnglishEngine {
      * 用户自己用过的词不改。
      */
     public synchronized String autoCorrect(String typed, String prev) {
-        String in = typed.toLowerCase();
-        if (!correction || in.length() < 2 || (!privacy && userUni.containsKey(in))) return null;
+        String in = typed.toLowerCase(Locale.ROOT);
+        if (!correction || in.length() < 2 || mixedCase(typed) || (!privacy && userUni.containsKey(in))) return null;
         double typedScore = Double.NEGATIVE_INFINITY;
         Suggestion bestC = null;
         for (Suggestion s : suggest(in, prev, 8)) {
@@ -242,7 +243,7 @@ public final class EnglishEngine {
     public synchronized List<String> predict(String prev, int k) {
         ArrayList<String> out = new ArrayList<>();
         if (prev == null || !ready()) return out;
-        prev = prev.toLowerCase();
+        prev = prev.toLowerCase(Locale.ROOT);
         final HashMap<String, Double> sc = new HashMap<>();
         String[] f = followers.get(prev);
         if (f != null) for (String w : f) sc.put(w, bigram(prev, w) + 0.3 * base(w));
@@ -263,7 +264,7 @@ public final class EnglishEngine {
     public float[] nextLetterPrior(String prefix) {
         float[] out = new float[26];
         if (!ready()) return null;
-        String in = prefix.toLowerCase();
+        String in = prefix.toLowerCase(Locale.ROOT);
         double[] w = new double[26];
         int lo = lowerBound(in), cnt = 0;
         for (int i = lo; i < words.length && words[i].startsWith(in) && cnt < 8000; i++, cnt++) {
@@ -280,11 +281,11 @@ public final class EnglishEngine {
 
     public synchronized void learn(String prev, String w) {
         if (privacy || w.isEmpty()) return;
-        w = w.toLowerCase();
+        w = w.toLowerCase(Locale.ROOT);
         Double u = userUni.get(w);
         userUni.put(w, (u == null ? 0 : u) + 1);
         if (prev != null) {
-            String k = prev.toLowerCase() + " " + w;
+            String k = prev.toLowerCase(Locale.ROOT) + " " + w;
             Double b = userBi.get(k);
             userBi.put(k, (b == null ? 0 : b) + 1);
         }
@@ -293,11 +294,11 @@ public final class EnglishEngine {
     /** 撤回一次 learn */
     public synchronized void unlearn(String prev, String w) {
         if (w == null || w.isEmpty()) return;
-        w = w.toLowerCase();
+        w = w.toLowerCase(Locale.ROOT);
         Double u = userUni.get(w);
         if (u != null) { if (u <= 1) userUni.remove(w); else userUni.put(w, u - 1); }
         if (prev != null) {
-            String k = prev.toLowerCase() + " " + w;
+            String k = prev.toLowerCase(Locale.ROOT) + " " + w;
             Double b = userBi.get(k);
             if (b != null) { if (b <= 1) userBi.remove(k); else userBi.put(k, b - 1); }
         }
@@ -357,11 +358,42 @@ public final class EnglishEngine {
         } catch (IOException ignored) { }
     }
 
-    /** 按输入的大小写样式输出：首字母大写 / 全大写；单独的 i 总是 I */
-    public static String matchCase(String typed, String w) {
-        if (w.equals("i") || w.startsWith("i'")) return "I" + w.substring(1);
-        if (typed.length() > 1 && typed.equals(typed.toUpperCase()) && !typed.equals(typed.toLowerCase())) return w.toUpperCase();
-        if (!typed.isEmpty() && Character.isUpperCase(typed.charAt(0))) return Character.toUpperCase(w.charAt(0)) + w.substring(1);
-        return w;
+    /** Capital letters inside a word usually carry meaning (iPhone, GitHub).
+     * Offer alternatives but never replace that spelling automatically. */
+    private static boolean mixedCase(String s) {
+        boolean lower=false, innerUpper=false;
+        for (int i=0; i<s.length(); i++) {
+            char c=s.charAt(i);
+            if (Character.isLowerCase(c)) lower=true;
+            if (i>0 && Character.isUpperCase(c)) innerUpper=true;
+        }
+        return lower && innerUpper;
+    }
+
+    public static String matchCase(String typed,String word) {
+        return matchCase(typed,word,false);
+    }
+
+    static String matchCase(String typed,String word,boolean locked) {
+        if (word.isEmpty()) return word;
+        boolean prefix=word.regionMatches(true,0,typed,0,typed.length());
+        if (locked) {
+            String upper=word.toUpperCase(Locale.ROOT);
+            return prefix ? typed+upper.substring(typed.length()) : upper;
+        }
+        if (prefix && mixedCase(typed)) return typed+word.substring(typed.length());
+        // A single initial followed by an apostrophe (I') is still title case.
+        int capitals=0;
+        for (int i=0;i<typed.length();i++) if (Character.isUpperCase(typed.charAt(i))) capitals++;
+        boolean upper=capitals>1 && typed.equals(typed.toUpperCase(Locale.ROOT));
+        return nextCase(word,!typed.isEmpty() && Character.isUpperCase(typed.charAt(0)),upper);
+    }
+
+    static String nextCase(String word,boolean shift,boolean locked) {
+        if (word.isEmpty()) return word;
+        if (locked) return word.toUpperCase(Locale.ROOT);
+        if (shift || word.equals("i") || word.startsWith("i'"))
+            return Character.toUpperCase(word.charAt(0))+word.substring(1);
+        return word;
     }
 }

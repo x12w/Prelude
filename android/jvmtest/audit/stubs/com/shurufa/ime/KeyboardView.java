@@ -43,7 +43,8 @@ public class KeyboardView extends android.view.View {
     public boolean isFullHand(){return false;}
     void rememberSwitchKey(){}
     void clearSwitchKey(){}
-    public void setChinese(boolean b){}
+    private final ShiftState capitals = new ShiftState();
+    public void setChinese(boolean b){capitals.reset();}
     public void setHighlightFirst(boolean b){highlight=b;}
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
@@ -64,7 +65,7 @@ public class KeyboardView extends android.view.View {
     public void showSymbols(){numeric=false;}
     public void showModes(){}
     public void clearInk(){}
-    public void toggleShift(){}
+    public void toggleShift(){capitals.tap();}
     public boolean undoStroke(){return false;}
     public boolean isClipboard(){return false;}
     FreshPaste paste;
@@ -83,10 +84,10 @@ public class KeyboardView extends android.view.View {
     public boolean isMore(){return more;}
     public boolean isModes(){return false;}
     public boolean isSymbols(){return false;}
-    public boolean isShift(){return false;}
-    public void consumeShift(){}
-    public void setShift(boolean b){}
-    public boolean isCapsLock(){return false;}
+    public boolean isShift(){return capitals.upper();}
+    public void consumeShift(){capitals.consume();}
+    public void setShift(boolean b){capitals.automatic(b);}
+    public boolean isCapsLock(){return capitals.locked();}
     public void setSecure(boolean b){secure=b;held=false;composing="";candidates.clear();hints.clear();}
     public boolean secure;
 }

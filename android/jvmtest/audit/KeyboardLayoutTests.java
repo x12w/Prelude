@@ -213,9 +213,11 @@ final class KeyboardLayoutTests {
         check(single.snapshot().length==1 && single.save(p,null)
                 && "t9".equals(p.getString("mode","")) && p.getString(key("t9"),null)==null
                 && en.encode().equals(KeyboardLayout.read(p,"english").encode()),"single layout save preserves selected keyboard");
-        check(upperLabels(p,"english") && upperLabels(p,"qwerty") && handwritingDelay(p,"hand")==1200,
-                "inherit pre-upgrade label and pen choices");
-        p.edit().putBoolean(labelKey("english"),false).putInt(delayKey("hand"),500).apply();
+        check(!upperLabels(p,"english") && upperLabels(p,"qwerty") && handwritingDelay(p,"hand")==1200,
+                "old display preference applies only to Chinese codes");
+        check(en.label("a").equals("a") && !canStyleLetters("english") && canStyleLetters("t9") && canStyleLetters("wubi"),
+                "English canvas shows the unshifted key");
+        p.edit().putBoolean(labelKey("english"),true).putInt(delayKey("hand"),500).apply();
         check(!upperLabels(p,"english") && upperLabels(p,"qwerty") && handwritingDelay(p,"fullhand")==1200
                 && handwritingDelay(p,"hand")==500,"layout settings independent of siblings");
         boolean rejected=false;
@@ -635,6 +637,7 @@ final class KeyboardLayoutTests {
             check(new KeyboardConsistency(p).kept(p) && read(p,mode).encode().equals(prior.encode()),"no changes on Keep");
             KeyboardConsistency.Change change=diff.prepare(p,Collections.singleton(mode),true);
             check(change.write(p,false) && new KeyboardConsistency(p).differences.isEmpty(),"aligned and normalized "+mode);
+            check(read(p,mode).preset()==UNIFIED,"preset remains identifiable after unification "+mode);
             check(read(p,mode).symbols.encode().equals(prior.symbols.encode()) && read(p,mode).size.isDefault(),
                     "preserve mapping after sync "+mode);
             check(change.write(p,true) && prior.encode().equals(read(p,mode).encode()),"reversible adjustment "+mode);
