@@ -74,10 +74,117 @@ public final class LanguageUiTest extends Instrumentation {
         }
     }
 
+    private void settle() {
+        if (error!=null) throw new IllegalStateException(error);
+        waitForIdleSync();
+        android.os.SystemClock.sleep(60);
+        waitForIdleSync();
+    }
+
+    private void drill(final Activity a,final String path,final String tag) {
+        runOnMainSync(new Runnable() { public void run() {
+            try {
+                View item=a.getWindow().getDecorView().findViewWithTag(tag);
+                if (item==null || !item.performClick()) throw new AssertionError(path+" missing "+tag);
+            } catch (Throwable t) { error=t; }
+        } });
+        settle();
+        runOnMainSync(new Runnable() { public void run() {
+            try {
+                inspect(a.getWindow().getDecorView(),path);
+                screens++;
+            } catch (Throwable t) { error=t; }
+        } });
+        if (error!=null) throw new IllegalStateException(error);
+    }
+
+    private void back(final Activity a) {
+        runOnMainSync(new Runnable() { public void run() { a.onBackPressed(); } });
+        settle();
+    }
+
+    private void toggle(final View root,final String name) {
+        runOnMainSync(new Runnable() { public void run() {
+            try {
+                android.widget.Switch v=root.findViewWithTag("preference."+name);
+                if (v==null) throw new AssertionError("missing control "+name);
+                // CompoundButton toggles even when there is no separate click listener.
+                v.performClick();
+            } catch (Throwable t) { error=t; }
+        } });
+        settle();
+    }
+
+    private void languages(final Activity a,final String locale,int page) throws Exception {
+        SharedPreferences p=getTargetContext().getSharedPreferences("settings",0);
+        String mode=p.getString("mode","qwerty");
+        boolean english=p.getBoolean("start_english",false);
+        java.lang.reflect.Field field=a.getClass().getDeclaredField("content");
+        field.setAccessible(true);
+        final android.widget.ScrollView content=(android.widget.ScrollView)field.get(a);
+        final View root=a.getWindow().getDecorView();
+        Set<String> codes=new LinkedHashSet<>();
+        codes.add("zh"); codes.add("en"); codes.addAll(LanguagePacks.codes());
+        final int[] position=new int[1];
+        runOnMainSync(new Runnable() { public void run() {
+            content.scrollTo(0,800);
+            position[0]=content.getScrollY();
+        } });
+        for (String code:codes) {
+            String path=locale+"/0/"+page+"/"+code;
+            drill(a,path,"language."+code);
+            if (page==1) {
+                for (String keyboard:KeyboardLayout.modes()) {
+                    LanguageProfile profile=LanguageProfile.get(keyboard);
+                    String owner=profile!=null ? profile.code : "english".equals(keyboard) ? "en" : "zh";
+                    boolean belongs=code.equals(owner);
+                    if (belongs!=(root.findViewWithTag("method."+keyboard)!=null))
+                        throw new AssertionError(path+" unexpected keyboard "+keyboard);
+                    if (!belongs) continue;
+                    drill(a,path+"/"+keyboard,"method."+keyboard);
+                    back(a);
+                }
+            } else {
+                boolean installed=!LanguageProfile.validCode(code) || !LanguageProfile.forCode(code).isEmpty();
+                for (String other:codes) {
+                    String key=PredictionPrefs.key(other,"touch_prior");
+                    if ((installed && other.equals(code))!=(root.findViewWithTag("preference."+key)!=null))
+                        throw new AssertionError(path+" wrong key preference "+other);
+                }
+                if ("zh".equals(code)!=(root.findViewWithTag("preference.neural")!=null))
+                    throw new AssertionError(path+" Chinese controls");
+                if (locale.equals("zh") && installed && (code.equals("en") || code.equals("ko"))) {
+                    String name=PredictionPrefs.key(code,"touch_prior");
+                    boolean wasSet=p.contains(name),before=PredictionPrefs.enabled(p,code,"touch_prior");
+                    boolean chinese=PredictionPrefs.enabled(p,"zh","touch_prior");
+                    try {
+                        toggle(root,name);
+                        if (PredictionPrefs.enabled(p,code,"touch_prior")==before
+                                || PredictionPrefs.enabled(p,"zh","touch_prior")!=chinese)
+                            throw new AssertionError(path+" toggle outside current language");
+                        toggle(root,name);
+                        if (PredictionPrefs.enabled(p,code,"touch_prior")!=before)
+                            throw new AssertionError(path+" toggle did not persist");
+                    } finally {
+                        if (wasSet) p.edit().putBoolean(name,before).commit();
+                        else p.edit().remove(name).commit();
+                        settle();
+                    }
+                }
+            }
+            back(a);
+            if (content.getScrollY()!=position[0] || !mode.equals(p.getString("mode","qwerty"))
+                    || english!=p.getBoolean("start_english",false))
+                throw new AssertionError(path+" changed selection or lost scroll");
+        }
+    }
+
     private void exercise(final String locale, final int i) throws Exception {
         Context c=getTargetContext();
-        final Activity a=startActivitySync(new Intent().setClassName(c,"com.shurufa.ime."+SCREENS[i])
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        Intent open=new Intent().setClassName(c,"com.shurufa.ime."+SCREENS[i])
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (i==2) open.putExtra("edit_layout","t9"); // Also exercises the localized separator label.
+        final Activity a=startActivitySync(open);
         try {
             final Method go=a.getClass().getDeclaredMethod(RENDER[i],int.class);
             go.setAccessible(true);
@@ -97,6 +204,7 @@ public final class LanguageUiTest extends Instrumentation {
                     } catch(Throwable t){ error=t; }
                 }});
                 if (error!=null) throw new IllegalStateException(error);
+                if (i==0 && (page==1 || page==4)) languages(a,locale,page);
             }
         } finally {
             runOnMainSync(new Runnable(){ public void run(){ a.finish(); }});

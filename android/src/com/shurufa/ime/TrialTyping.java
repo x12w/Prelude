@@ -218,15 +218,16 @@ final class TrialTyping {
             android.content.SharedPreferences prefs = context.getSharedPreferences("settings",Context.MODE_PRIVATE);
             boolean personal = !prefs.getBoolean("privacy",false);
             boolean predict = !raw.isEmpty() || personal && (dialog.isEmpty()
-                    ? text.isEmpty() && !code.equals("CLEAR") && prefs.getBoolean("predict_empty",prefs.getBoolean("predict_start",true))
-                    : prefs.getBoolean("predict_next",true));
-            boolean touch = personal && prefs.getBoolean("touch_prior",true);
+                    ? text.isEmpty() && !code.equals("CLEAR") && PredictionPrefs.enabled(prefs,current.code,"predict_empty")
+                    : PredictionPrefs.enabled(prefs,current.code,"predict_next"));
+            boolean touch = personal && PredictionPrefs.enabled(prefs,current.code,"touch_prior");
             result.composing = ScriptInput.compose(current.code,raw);
             if (predict || touch) {
                 LanguageEngine e = LanguagePacks.engine(context,current.code);
                 result.language=e.predict(current,raw,personal ? dialog.toArray(new String[0]) : new String[0],
-                        Collections.<String,Integer>emptyMap(),correction,personal && prefs.getBoolean("emoji_cand",true),
-                        touch,prefs.getBoolean(LanguageSession.COMPLETE,true));
+                        Collections.<String,Integer>emptyMap(),PredictionPrefs.enabled(prefs,current.code,"correction"),
+                        personal && PredictionPrefs.enabled(prefs,current.code,"emoji_cand"),
+                        touch,PredictionPrefs.enabled(prefs,current.code,LanguageSession.COMPLETE));
                 LanguageSession.visibleEmoji(result.language);
                 if (predict) result.labels.addAll(result.language.words);
                 if (cursor==raw.length()) result.prior=result.language.prior;

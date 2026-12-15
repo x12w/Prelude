@@ -90,6 +90,22 @@ final class KeyboardLayout {
         for (LanguageProfile p : LanguageProfile.all()) modes.add(p.mode);
         return modes.toArray(new String[0]);
     }
+    static boolean known(String mode) {
+        return MODES[index(mode)].equals(mode) || LanguageProfile.get(mode)!=null;
+    }
+
+    static String labelKey(String mode) { return "key_upper_"+mode; }
+
+    static boolean upperLabels(SharedPreferences prefs,String mode) {
+        return prefs.getBoolean(labelKey(mode),prefs.getBoolean("key_upper",false));
+    }
+
+    static String delayKey(String mode) { return "hw_delay_"+mode; }
+
+    static int handwritingDelay(SharedPreferences prefs,String mode) {
+        return prefs.getInt(delayKey(mode),prefs.getInt("hw_delay",800));
+    }
+
     static boolean alphabetic(String mode) {
         return "qwerty".equals(mode) || "wubi".equals(mode) || "english".equals(mode)
                 || LanguageProfile.get(mode) != null;

@@ -54,6 +54,15 @@ final class InputHabits {
     double nineSamples, nineOmitted;
     int events;   // 未衰减的累计次数（只用于显示）
 
+    synchronized void clearLanguage(boolean english) {
+        keys.clearLanguage(english);
+        if (english) return;
+        // enShown/enPicked describe English alternatives in the Chinese candidate bar.
+        total=pure=mixed=full=firstPick=corrected=syllables=t9=0;
+        emojiShown=emojiPicked=enShown=enPicked=nineSamples=nineOmitted=0;
+        events=0;
+    }
+
     private void decay() {
         total *= DECAY; pure *= DECAY; mixed *= DECAY; full *= DECAY; firstPick *= DECAY;
         corrected *= DECAY; syllables *= DECAY; t9 *= DECAY;

@@ -150,6 +150,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
         if (code.equals("SYM")) { keys.showSymbols(); return; }
         if (code.equals("NUM")) { keys.showNumbers(); return; }
         if (code.equals("LANG")) {
+            if (keys.fixedTrial) { host.chooseKeyboard(); return; }
             keys.rememberSwitchKey();
             viaLanguageKey = true;
             host.switchKeyboard(active.equals("english") ? lastChinese : "english");

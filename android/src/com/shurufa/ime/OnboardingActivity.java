@@ -225,7 +225,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
             case 1: enable(); break;
             case LANGUAGES:
                 title(I18n.t("选择键盘语言"),I18n.t("界面语言和键盘可以分别设置。稍后也能在输入法页修改。"));
-                body.addView(new LanguagePanel(ui,true,new Runnable() {
+                body.addView(new LanguagePanel(ui,new Runnable() {
                     public void run() {
                         keys = new KeyboardGuideState(prefs);
                         if (page==LANGUAGES) {

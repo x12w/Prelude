@@ -11,8 +11,8 @@ import java.util.List;
 /** 每种输入方式独立的未保存编辑与撤销栈。布局/符号的撤销不改变尺寸。 */
 final class KeyboardDrafts {
     static final int HISTORY = 24;
-    final String[] modes = KeyboardLayout.modes();
-    private final Draft[] pages = new Draft[modes.length];
+    final String[] modes;
+    private final Draft[] pages;
 
     static final class Draft {
         KeyboardLayout page;
@@ -102,7 +102,13 @@ final class KeyboardDrafts {
     KeyboardDrafts(SharedPreferences prefs) { this(prefs, null); }
 
     // 从引导打开编辑器时，把已有的试选结果作为起点。编辑器返回前不改正式设置。
-    KeyboardDrafts(SharedPreferences prefs, String[] initial) {
+    KeyboardDrafts(SharedPreferences prefs, String[] initial) { this(prefs,initial,null); }
+
+    // An editor opened from a method owns only that method. Setup still has a full trial set.
+    KeyboardDrafts(SharedPreferences prefs, String[] initial, String only) {
+        if (only != null && !KeyboardLayout.known(only)) throw new IllegalArgumentException("unknown layout");
+        modes = only == null ? KeyboardLayout.modes() : new String[]{only};
+        pages = new Draft[modes.length];
         KeyboardLayout[] seed = decodeAll(initial);
         for (int i = 0; i < pages.length; i++)
             pages[i] = new Draft(seed != null ? seed[i] : KeyboardLayout.read(prefs, modes[i]));

@@ -43,7 +43,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private InputMethodManager imm;
     private static final String[] TABS = {"设置", "输入法", "输入记录", "外观", "预测引擎"};
     private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_palette, R.drawable.ic_spark};
-    private String subMode;
+    private String language, subMode;
+    private int languageListY, methodsY, reviewY;
+    private String reviewLanguage;
     private int tab;
     private LinearLayout top, tabBar;
     private ScrollView content;
@@ -61,9 +63,39 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private ReviewPage review;
     private boolean foreground;
 
-    boolean showingPrediction() { return tab == TAB_PREDICTION && foreground && !isFinishing(); }
+    boolean showingPrediction() { return tab == TAB_PREDICTION && "zh".equals(language) && foreground && !isFinishing(); }
     boolean showingReview(ReviewPage page) { return review == page && tab == 2 && reviewOpen && recordsUnlocked && foreground && !isFinishing(); }
-    void openReview() { reviewReturn = tab == TAB_PREDICTION ? TAB_PREDICTION : 2; reviewOpen = true; showTab(2); }
+    void openReview() {
+        reviewReturn = tab == TAB_PREDICTION ? TAB_PREDICTION : 2;
+        reviewLanguage = language;
+        reviewY = content.getScrollY();
+        reviewOpen = true;
+        showTab(2);
+    }
+
+    void openLanguage(String code) {
+        if (tab!=1 && tab!=TAB_PREDICTION) return;
+        languageListY = content.getScrollY();
+        language = code;
+        subMode = null;
+        showTab(tab);
+        if (showingPrediction()) predictions.resume();
+    }
+
+    private void openMethod(String mode) {
+        methodsY = content.getScrollY();
+        subMode = mode;
+        showTab(1);
+    }
+
+    private void intentPage(Intent intent) {
+        tab = intent.getIntExtra("tab",0);
+        language = intent.getStringExtra("language");
+        subMode = null;
+        languageListY = methodsY = 0;
+        reviewOpen = false;
+        lookEdit = null;
+    }
     void refreshPrediction() {
         if (showingPrediction()) showTab(TAB_PREDICTION, content.getScrollY());
     }
@@ -82,18 +114,23 @@ public final class SettingsActivity extends Activity implements SharedPreference
         // 旧版“句首建议”同时控制空白输入框。迁移一次，之后两个开关各自生效。
         if (!prefs.contains("predict_empty"))
             prefs.edit().putBoolean("predict_empty", prefs.getBoolean("predict_start", true)).apply();
+        PredictionPrefs.migrate(prefs);
         predictions = new PredictionSettings(this, ui);
         PredictionUpdates.onUse(this);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         applyWindowColors();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (b == null && getIntent() != null && getIntent().hasExtra("tab")) {
-            tab = getIntent().getIntExtra("tab", 0);
-            if (tab==1) requestedLanguage=getIntent().getStringExtra("language");
+            intentPage(getIntent());
         }
         if (b != null) {
             tab = b.getInt("tab", 0);
             subMode = b.getString("sub");
+            language = b.getString("language");
+            languageListY = b.getInt("languagesY");
+            methodsY = b.getInt("methodsY");
+            reviewY = b.getInt("reviewY");
+            reviewLanguage = b.getString("reviewLanguage");
             recTab = b.getInt("records", 0);
             lookEdit = b.getString("look");
             lookListY = b.getInt("lookListY", 0);
@@ -162,9 +199,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             return;
         }
         if (i != null && i.hasExtra("tab")) {
-            subMode = null; reviewOpen = false;
-            requestedLanguage=i.getIntExtra("tab",0)==1 ? i.getStringExtra("language") : null;
-            showTab(i.getIntExtra("tab", 0));
+            intentPage(i);
+            showTab(tab);
         }
     }
 
@@ -179,6 +215,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         super.onSaveInstanceState(out);
         out.putInt("tab", tab);
         out.putString("sub", subMode);
+        out.putString("language",language);
+        out.putInt("languagesY",languageListY);
+        out.putInt("methodsY",methodsY);
+        out.putInt("reviewY",reviewY);
+        out.putString("reviewLanguage",reviewLanguage);
         out.putInt("records", recTab);
         out.putString("look", lookEdit);
         out.putInt("lookListY", lookListY);
@@ -188,8 +229,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     @Override public void onBackPressed() {
-        if (reviewOpen) { reviewOpen = false; showTab(reviewReturn); }
-        else if (subMode != null) { subMode = null; showTab(1); }
+        if (reviewOpen) {
+            reviewOpen = false;
+            language = reviewLanguage;
+            showTab(reviewReturn,reviewY);
+        } else if (subMode != null) { subMode = null; showTab(1, methodsY); }
+        else if (language != null) { language = null; showTab(tab, languageListY); }
         else if (tab == 3 && lookEdit != null) { lookEdit = null; showTab(3, lookListY); }
         else super.onBackPressed();
     }
@@ -203,7 +248,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         I18n.load(this);
         if (!ui.language.equals(I18n.current()) || ui.dark != PreludeUi.isDark(this) || ui.palette != PreludeUi.paletteOf(this)) repaintPage();
         if (tab == 0) refreshSetup();
-        if (tab == TAB_PREDICTION) predictions.resume();
+        if (showingPrediction()) predictions.resume();
         if (Feedback.pending(this) > 0) sendFeedback(false);   // 有待发反馈：按退避时间补发
         if (tab == 2) { if (!recordsUnlocked) showTab(2); else if (recList != null) fillRecords(); }
         if (!AppDownloadService.running()) dismissDownloadProgress();
@@ -246,11 +291,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_SIZE) {
-            if (res == RESULT_OK) refreshLook();
+            if (res == RESULT_OK && tab == 1) showTab(tab,content.getScrollY());
             return;
         }
         if (req == PredictionSettings.PICK || req == PredictionSettings.PICK_DIRECTORY) {
-            if (res == RESULT_OK && data != null && data.getData() != null && tab == TAB_PREDICTION)
+            if (res == RESULT_OK && data != null && data.getData() != null && tab == TAB_PREDICTION && "zh".equals(language))
                 predictions.picked(data.getData(), req == PredictionSettings.PICK_DIRECTORY);
             return;
         }
@@ -379,45 +424,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
             if (p != null) { buildLookEdit(page, p); return; }
             lookEdit = null;
         }
-        page.addView(header(I18n.t("键盘")));
-        LinearLayout disp = card();
-        KeyboardLayout keys = KeyboardLayout.read(prefs, prefs.getString("mode", "qwerty"));
-        TextView schemes = row(disp, R.drawable.ic_spark, I18n.t("键位预设"), I18n.t("微信、搜狗、百度、Gboard"), new View.OnClickListener() {
-            public void onClick(View v) {
-                startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class)
-                        .putExtra(KeyboardSizeActivity.OPEN_SCHEMES, true), REQ_SIZE);
-            }
-        });
-        schemes.setText(I18n.t(keys.presetName()));
-        schemes.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        TextView symbols = row(disp, R.drawable.ic_layout_add, I18n.t("符号映射"), I18n.status(keys.symbols.summary()), new View.OnClickListener() {
-            public void onClick(View v) {
-                startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class)
-                        .putExtra(KeyboardSizeActivity.OPEN_SYMBOLS, true), REQ_SIZE);
-            }
-        });
-        symbols.setText(I18n.t("设置"));
-        symbols.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        TextView dimensions = row(disp, R.drawable.ic_keyboard, I18n.t("键盘自定义"), I18n.t("尺寸、布局与试打"), new View.OnClickListener() {
-            public void onClick(View v) {
-                startActivityForResult(new Intent(SettingsActivity.this, KeyboardSizeActivity.class), REQ_SIZE);
-            }
-        });
-        dimensions.setText(KeyboardLayout.customized(prefs) ? I18n.t("自定") : I18n.t("默认"));
-        dimensions.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        page.addView(disp);
         page.addView(header(I18n.t("显示")));
-        disp = card();
+        LinearLayout disp = card();
         choiceRow(disp, R.drawable.ic_palette, I18n.t("显示模式"), null, PreludeUi.THEME_MODES, PreludeUi.themeMode(this), new PreludeUi.OnPick() {
             public void pick(int i) {
                 if (i == PreludeUi.themeMode(SettingsActivity.this)) return;
                 prefs.edit().putInt("theme_mode", i).apply();
                 refreshLook();
             }
-        });
-        choiceRow(disp, R.drawable.ic_tune, I18n.t("按键字母"), null, new String[]{I18n.t("小写"), I18n.t("大写")},
-                prefs.getBoolean("key_upper", false) ? 1 : 0, new PreludeUi.OnPick() {
-            public void pick(int i) { prefs.edit().putBoolean("key_upper", i == 1).apply(); }
         });
         page.addView(disp);
 
@@ -802,16 +816,20 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (model) ModelUpdates.check(app, false); else OfficialWords.check(app, false);
                 runOnUiThread(new Runnable() { public void run() { refreshPrediction(); } });
             } });
-        } else if ("neural".equals(key) || "incomplete_rank".equals(key)) {
+        } else if (tab==TAB_PREDICTION && language!=null && (PredictionPrefs.key(language,"touch_prior").equals(key)
+                || "en".equals(language) && PredictionPrefs.key("en","correction").equals(key))) {
+            showTab(tab,content.getScrollY());
+        } else if ("neural".equals(key) || "incomplete_rank".equals(key) || "habit_adapt".equals(key)) {
             refreshPrediction();
         } else if (AppUpdate.BETA.equals(key)) {
             AppDownloadService.clearResult(this);
             refreshLastCheck();
-        } else if ("mode".equals(key) || "start_english".equals(key)) {
+        } else if ("mode".equals(key) || "start_english".equals(key) || LanguagePacks.REVISION.equals(key)) {
             if (tab == 0 && modeTitle != null) {
                 modeTitle.setText(modeName());
                 art.setMode(displayMode());
-            } else if (tab == 1) showTab(1,content.getScrollY());
+            } else if (tab == 1 || tab == TAB_PREDICTION && (language==null || LanguagePacks.REVISION.equals(key)))
+                showTab(tab,content.getScrollY());
         } else if ("privacy".equals(key) && privacySwitch != null) {
             privacySwitch.setChecked(p.getBoolean("privacy", false));
         }
@@ -821,6 +839,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void showTab(int t, int scrollY) {
         if (t < 0 || t >= TABS.length) t = 0;
+        if (t != 1 && t != TAB_PREDICTION) language=null;
+        if (language!=null && !"zh".equals(language) && !"en".equals(language)
+                && !LanguagePacks.codes().contains(language)) language=null;
+        if (t!=1 || language==null || subMode!=null && !belongsToLanguage(subMode,language)) subMode=null;
         if (t != 2) { recordsUnlocked = false; reviewOpen = false; }
         if (!recordsUnlocked || !reviewOpen) review = null;
         if (!recordsUnlocked) {
@@ -871,8 +893,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             item.addView(title, new LinearLayout.LayoutParams(-1, -2));
             item.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View x) {
-                    if (idx == tab && subMode == null && !reviewOpen) content.smoothScrollTo(0, 0);
-                    else { subMode = null; reviewOpen = false; showTab(idx); }
+                    if (idx == tab && language == null && !reviewOpen && lookEdit == null) content.smoothScrollTo(0, 0);
+                    else { language = subMode = lookEdit = null; reviewOpen = false; showTab(idx); }
                 }
             });
             tabBar.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
@@ -891,7 +913,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 } else buildRecords(page);
                 break;
             case 3: buildLook(page); break;
-            default: predictions.build(page); break;
+            default: predictions.build(page,language); break;
         }
         content.addView(page);
         PreludeUi.restoreScroll(content, scrollY);
@@ -907,7 +929,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     private void buildTopBar() {
-        top.setPadding(ui.px(subMode == null ? 21 : 6), ui.px(10), ui.px(16), ui.px(12));
+        top.setPadding(ui.px(language == null ? 21 : 6), ui.px(10), ui.px(16), ui.px(12));
         String title = tab == 0 ? "Prelude" : I18n.t(TABS[tab]);
         if (reviewOpen || (tab == 3 && lookEdit != null)) {
             top.setPadding(ui.px(6), ui.px(10), ui.px(16), ui.px(12));
@@ -920,13 +942,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
             top.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             return;
         }
-        if (subMode != null) {
-            for (String[] m : METHODS) if (m[0].equals(subMode)) title = I18n.t(m[1]);
-            top.addView(action(R.drawable.ic_back, I18n.t("返回输入法列表"), new View.OnClickListener() {
+        if (language != null) {
+            title = subMode==null ? I18n.name(language) : methodName(subMode);
+            top.addView(action(R.drawable.ic_back, I18n.t("返回"),new View.OnClickListener() {
                 public void onClick(View v) { onBackPressed(); }
             }));
         }
-        TextView name = ui.label(title, subMode == null ? 29 : 22, ui.text, true);
+        TextView name = ui.label(title,language == null ? 29 : 22,ui.text,true);
+        if (language!=null) ui.fitLines(name,15,22,2);
         name.setMinHeight(ui.px(48));
         name.setGravity(Gravity.CENTER_VERTICAL);
         if (tab == 0) {
@@ -1083,14 +1106,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         page.addView(LanguagePanel.displayLanguage(ui,new Runnable() {
             public void run() { repaintPage(); }
         }));
-        page.addView(header(I18n.t("智能输入")));
+        page.addView(header(I18n.t("键盘")));
         LinearLayout p = card();
-        switchRow(p, R.drawable.ic_correct, I18n.t("自动纠错"), I18n.t("兼容常用拼写，纠正错按和漏按"), "correction", true);
-        switchRow(p, R.drawable.ic_text, I18n.t("中文输入时显示英文候选"), I18n.t("全键拼音中推荐英文单词和补全"), "zh_en_cand", true);
-        switchRow(p, R.drawable.ic_spark, I18n.t("空白输入框预测"), I18n.t("关闭后，空白时显示工具栏，打字后照常显示候选"), "predict_empty", true);
         switchRow(p, R.drawable.ic_keyboard, I18n.t("输入时显示收起键"), I18n.t("在候选栏右侧显示收起键盘按钮"), "show_hide_key", true);
-        switchRow(p, R.drawable.ic_layout_add, I18n.t("符号候选"), I18n.t("输入加号、等于等读音时，候选栏显示 +、= 等符号"), "symbol_cand", true);
-        switchRow(p, R.drawable.ic_spark, I18n.t("表情候选"), I18n.t("按输入内容推荐表情"), "emoji_cand", true);
         page.addView(p);
 
         page.addView(header(I18n.t("按键反馈")));
@@ -1102,6 +1120,16 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void onClick(View v) { vibTest(); }
         });
         switchRow(f, R.drawable.ic_audio, I18n.t("按键音"), null, "key_sound", false);
+        row(f, R.drawable.ic_delete, I18n.t("重置按键偏移"), String.format(java.util.Locale.ROOT,
+                I18n.t("当前偏移：横向 %+.2f、纵向 %+.2f 键"), prefs.getFloat("touch_ox",0f),prefs.getFloat("touch_oy",0f)),
+                new View.OnClickListener() {
+            public void onClick(View v) {
+                TouchModel.offsetX=0; TouchModel.offsetY=0;
+                prefs.edit().putFloat("touch_ox",0f).putFloat("touch_oy",0f).apply();
+                toast(I18n.t("已重置"));
+                showTab(tab,content.getScrollY());
+            }
+        });
         page.addView(f);
 
         page.addView(header(I18n.t("悬浮键盘")));
@@ -1166,83 +1194,92 @@ public final class SettingsActivity extends Activity implements SharedPreference
         buildAbout(page);
     }
 
-    private static final String[][] METHODS = {
-            {"qwerty", "全键拼音", "26 键"}, {"t9", "九键拼音", "3 × 4 数字键"}, {"wubi", "五笔", "86 版"},
-            {"hand", "手写", "单字识别"}, {"fullhand", "全屏手写", "在整个屏幕上书写"}, {"en", "英文", "轻点键盘左下角切换中英文"}};
+    private static boolean belongsToLanguage(String mode,String code) {
+        if (!KeyboardLayout.known(mode)) return false;
+        LanguageProfile p = LanguageProfile.get(mode);
+        return code.equals(p!=null ? p.code : "english".equals(mode) ? "en" : "zh");
+    }
 
-    private String requestedLanguage;
+    private static String methodName(String mode) {
+        LanguageProfile p = LanguageProfile.get(mode);
+        if (p!=null) return p.title;
+        return mode.equals("english") ? "QWERTY" : I18n.t(KeyboardLayout.NAMES[KeyboardLayout.index(mode)]);
+    }
+
+    private boolean currentMethod(String mode) {
+        return prefs.getBoolean("start_english",false) ? mode.equals("english") : LanguagePacks.mode(this).equals(mode);
+    }
 
     private void buildMethods(LinearLayout page) {
-        page.addView(LanguagePanel.displayLanguage(ui,new Runnable() {
-            public void run() { repaintPage(); }
-        }));
-        page.addView(header(I18n.t("键盘语言")));
-        LanguagePanel languages=new LanguagePanel(ui,false,new Runnable() {
-            public void run() { if (tab==1 && subMode==null) showTab(1,content.getScrollY()); }
-        },new LanguagePanel.Options() {
-            public void open(String code) {
-                if (code.equals("en")) { subMode="en"; showTab(1); return; }
-                String[] names=new String[METHODS.length-1];
-                int selected=-1;
-                for (int i=0;i<names.length;i++) {
-                    names[i]=I18n.t(METHODS[i][1]);
-                    if (METHODS[i][0].equals(displayMode())) selected=i;
-                }
-                ui.choice(I18n.t("中文输入方式"),names,selected,new PreludeUi.OnPick() {
-                    public void pick(int i) { subMode=METHODS[i][0]; showTab(1); }
-                }).show();
-            }
-        });
-        page.addView(languages);
-        if (LanguageProfile.validCode(requestedLanguage)) languages.focus(requestedLanguage);
-        requestedLanguage=null;
-        page.addView(header(I18n.t("输入方式设置")));
-        LinearLayout learning=card();
-        switchRow(learning,R.drawable.ic_correct,I18n.t("智能按键识别"),
-                I18n.t("智能按键适用于内置和下载的键盘。各语言使用自己的模型微调相邻键的触发范围。"),"touch_prior",true);
-        switchRow(learning,R.drawable.ic_keyboard,I18n.t("多语言单词补全"),
-                I18n.t("使用下载的键盘时，输入词首即可点选完整单词。"),LanguageSession.COMPLETE,true);
-        switchRow(learning,R.drawable.ic_spark,I18n.t("学习多语言选词偏好"),
-                I18n.t("仅在本机统计主动选中的词和表情。需要开启习惯自适应和即时学习，隐私模式下暂停。"),LanguageSession.LEARN,false);
-        row(learning,R.drawable.ic_delete,I18n.t("清除多语言选词偏好"),null,new View.OnClickListener() {
-            public void onClick(View v) {
-                ui.dialog(I18n.t("清除多语言选词偏好"),I18n.t("将清除所有下载语言的选词次数。"),null,
-                        new PreludeUi.Btn(I18n.t("取消"),0,null),new PreludeUi.Btn(I18n.t("清除"),1,new Runnable() {
-                    public void run() {
-                        clearLanguageCounts();
-                        toast(I18n.t("已清除"));
-                    }
-                })).show();
-            }
-        });
-        page.addView(learning);
-        page.addView(header(I18n.t("中文输入方式")));
-        LinearLayout c = card();
-        page.addView(c);
-        String cur = prefs.getBoolean("start_english",false) ? "en" : LanguagePacks.mode(this);
-        for (String[] method : METHODS) {
-            final String id = method[0];
-            if ("en".equals(id)) {
-                page.addView(header(I18n.t("英文输入")));
-                c = card();
-                page.addView(c);
-            }
-            LinearLayout line = rowContainer(new View.OnClickListener() {
-                public void onClick(View x) { subMode = id; showTab(1); }
+        if (language==null) {
+            page.addView(new LanguagePanel(this,ui,false,null));
+            return;
+        }
+        LinearLayout layouts = card();
+        for (final String mode:KeyboardLayout.modes()) {
+            if (!belongsToLanguage(mode,language)) continue;
+            final KeyboardLayout keys=KeyboardLayout.read(prefs,mode);
+            LinearLayout line=rowContainer(new View.OnClickListener() {
+                public void onClick(View x) { openMethod(mode); }
             });
-            LinearLayout.LayoutParams artSize = new LinearLayout.LayoutParams(ui.px(56), ui.px(38));
-            artSize.rightMargin = ui.px(16);
-            line.addView(new KeyboardArt(ui, id, false), artSize);
-            line.addView(textBlock(I18n.t(method[1]), I18n.t(method[2])), new LinearLayout.LayoutParams(0, -2, 1));
-            if (id.equals(cur)) {
-                TextView current = ui.label(I18n.t("当前"), 13, ui.onTonal, true);
-                current.setBackground(ui.round(ui.tonal, 16));
-                current.setPadding(ui.px(11), ui.px(5), ui.px(11), ui.px(5));
+            line.setTag("method."+mode);
+            LinearLayout.LayoutParams artSize=new LinearLayout.LayoutParams(ui.px(compactRows() ? 44 : 56),ui.px(38));
+            artSize.rightMargin=ui.px(compactRows() ? 10 : 16);
+            line.addView(new KeyboardArt(ui,mode,false),artSize);
+            String detail=I18n.t(keys.presetName())+" · "+keys.size.row+" dp · "+keys.size.width+"%";
+            if (mode.equals("hand")) detail=I18n.t("单字识别");
+            if (mode.equals("fullhand")) detail=I18n.t("在整个屏幕上书写");
+            if (mode.equals("wubi")) detail=I18n.t("86 版")+" · "+I18n.t(keys.presetName());
+            line.addView(textBlock(methodName(mode),detail),new LinearLayout.LayoutParams(0,-2,1));
+            if (currentMethod(mode)) {
+                TextView current=ui.label(I18n.t("当前"),13,ui.onTonal,true);
+                current.setBackground(ui.round(ui.tonal,16));
+                current.setPadding(ui.px(10),ui.px(5),ui.px(10),ui.px(5));
+                current.setMaxWidth(ui.px(90));
+                line.setSelected(true);
                 line.addView(current);
             }
-            line.addView(ui.icon(R.drawable.ic_next, ui.dim, 19));
-            c.addView(line);
+            line.addView(ui.icon(R.drawable.ic_next,ui.dim,19));
+            layouts.addView(line);
         }
+        if (layouts.getChildCount()>0) {
+            page.addView(header(I18n.t("输入方式")));
+            page.addView(layouts);
+        }
+        if (LanguageProfile.validCode(language)) page.addView(new LanguagePanel(this,ui,false,language));
+    }
+
+    private void editKeyboard(LinearLayout group,int icon,String title,String detail,final String mode,
+                              final String start) {
+        TextView link=row(group,icon,title,detail,new View.OnClickListener() {
+            public void onClick(View v) {
+                Intent edit=new Intent(SettingsActivity.this,KeyboardSizeActivity.class)
+                        .putExtra(KeyboardSizeActivity.EDIT_MODE,mode);
+                if (start!=null) edit.putExtra(start,true);
+                startActivityForResult(edit,REQ_SIZE);
+            }
+        });
+        link.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+    }
+
+    private void keyboardOptions(LinearLayout page,final String mode) {
+        KeyboardLayout keys=KeyboardLayout.read(prefs,mode);
+        page.addView(header(I18n.t("键盘")));
+        LinearLayout box=card();
+        editKeyboard(box,R.drawable.ic_spark,I18n.t("键位预设"),I18n.t(keys.presetName()),
+                mode,KeyboardSizeActivity.OPEN_SCHEMES);
+        String size=I18n.t("尺寸、布局与试打")+" · "+keys.size.row+" dp · "+keys.size.width+"%";
+        editKeyboard(box,R.drawable.ic_keyboard,I18n.t("键盘自定义"),size,mode,null);
+        editKeyboard(box,R.drawable.ic_layout_add,I18n.t("符号映射"),I18n.status(keys.symbols.summary()),
+                mode,KeyboardSizeActivity.OPEN_SYMBOLS);
+        if ((KeyboardLayout.alphabetic(mode) || mode.equals("t9"))
+                && (keys.profile==null || !keys.profile.korean() && !keys.profile.japanese())) {
+            choiceRow(box,R.drawable.ic_tune,I18n.t("按键字母"),null,new String[]{I18n.t("小写"),I18n.t("大写")},
+                    KeyboardLayout.upperLabels(prefs,mode) ? 1 : 0,new PreludeUi.OnPick() {
+                public void pick(int i) { prefs.edit().putBoolean(KeyboardLayout.labelKey(mode),i==1).apply(); }
+            });
+        }
+        page.addView(box);
     }
 
     private void separatorSetting(LinearLayout parent, final String id) {
@@ -1254,7 +1291,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     public void pick(int index) {
                         KeyboardLayout next=new KeyboardLayout(page);
                         if (!SeparatorKey.place(next,index) || next.problem()!=null) {
-                            toast(I18n.t("预设位置空间不足，请在外观的键盘自定义中调整"));
+                            toast(I18n.t("预设位置空间不足，可在布局中添加并拖动分词键"));
                             return;
                         }
                         prefs.edit().putString(KeyboardLayout.key(id),next.encode()).apply();
@@ -1266,34 +1303,28 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     private void buildMethod(LinearLayout page, final String id) {
-        if (!id.equals("en")) {
-            LinearLayout c = card();
-            final boolean current = !prefs.getBoolean("start_english",false) && LanguagePacks.mode(this).equals(id);
-            TextView v = row(c, R.drawable.ic_keyboard, current ? I18n.t("当前中文输入方式") : I18n.t("设为中文输入方式"),
-                    null, current ? null : new View.OnClickListener() {
-                        public void onClick(View x) { prefs.edit().putBoolean("start_english",false).putString("mode",id).apply(); }
-                    });
-            if (current) v.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_active, ui.accent, 22), null);
-            else {
-                v.setText(I18n.t("使用"));
-                v.setTextColor(ui.onAccent);
-                v.setPadding(ui.px(14), ui.px(7), ui.px(14), ui.px(7));
-                v.setBackground(ui.round(ui.accent, 20));
+        final boolean current=currentMethod(id);
+        LinearLayout use=card();
+        TextView value=row(use,R.drawable.ic_keyboard,current ? I18n.t("当前正在使用") : I18n.t("使用此键盘"),
+                I18n.name(language)+" · "+methodName(id),current ? null : new View.OnClickListener() {
+            public void onClick(View x) {
+                LanguageProfile profile=LanguageProfile.get(id);
+                if (profile!=null) LanguagePacks.select(SettingsActivity.this,profile);
+                else if (id.equals("english")) prefs.edit().putBoolean("start_english",true).apply();
+                else if (belongsToLanguage(id,"zh")) prefs.edit().putBoolean("start_english",false)
+                        .putString("mode",id).putString("last_chinese",id).apply();
             }
-            page.addView(c);
+        });
+        if (current) value.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_active,ui.accent,22),null);
+        else {
+            value.setText(I18n.t("使用"));
+            value.setTextColor(ui.onAccent);
+            value.setPadding(ui.px(14),ui.px(7),ui.px(14),ui.px(7));
+            value.setBackground(ui.round(ui.accent,20));
         }
-        LinearLayout o = card();
-        if (id.equals("qwerty") || id.equals("t9") || id.equals("en") || id.equals("wubi")) {
-            switchRow(o, R.drawable.ic_correct, I18n.t("智能按键识别"), I18n.t("全键、九键、英文和五笔共用此开关。根据当前键盘的输入内容微调相邻按键的触发范围。开启习惯自适应和即时学习后，还会参考已确认的按键组合与触点偏移"), "touch_prior", true);
-            row(o, R.drawable.ic_delete, I18n.t("重置按键偏移"), String.format(java.util.Locale.ROOT, I18n.t("当前偏移：横向 %+.2f、纵向 %+.2f 键"), prefs.getFloat("touch_ox", 0f), prefs.getFloat("touch_oy", 0f)), new View.OnClickListener() {
-                public void onClick(View v) {
-                    TouchModel.offsetX = 0; TouchModel.offsetY = 0;
-                    prefs.edit().putFloat("touch_ox", 0f).putFloat("touch_oy", 0f).apply();
-                    toast(I18n.t("已重置"));
-                    showTab(tab);
-                }
-            });
-        }
+        page.addView(use);
+        keyboardOptions(page,id);
+        LinearLayout o=card();
         switch (id) {
             case "qwerty":
                 switchRow(o, R.drawable.ic_text, I18n.t("英文单词候选"), I18n.t("输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全"), "zh_en_cand", true);
@@ -1310,17 +1341,20 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 break;
             case "hand":
             case "fullhand":
+                int[] delays={500,800,1200,1600};
+                int selected=1;
+                for (int i=0;i<delays.length;i++) if (delays[i]==KeyboardLayout.handwritingDelay(prefs,id)) selected=i;
                 valueRow(o, R.drawable.ic_delay, I18n.t("判定延时"), I18n.t("停笔多久后自动上屏首选字"),
-                        new String[]{I18n.t("0.5 秒"), I18n.t("0.8 秒"), I18n.t("1.2 秒"), I18n.t("1.6 秒")}, new int[]{500, 800, 1200, 1600}, "hw_delay", 1);
+                        new String[]{I18n.t("0.5 秒"), I18n.t("0.8 秒"), I18n.t("1.2 秒"), I18n.t("1.6 秒")}, delays, KeyboardLayout.delayKey(id), selected);
                 break;
-            case "en":
-                switchRow(o, R.drawable.ic_correct, I18n.t("空格自动改正"), I18n.t("仅纠正明显的拼写错误，保留用过的词"), "en_autocorrect", true);
+            case "english":
                 switchRow(o, R.drawable.ic_text, I18n.t("句首自动大写"), null, "en_autocap", true);
-                switchRow(o, R.drawable.ic_spark, I18n.t("下一词联想"), null, "en_predict", true);
                 break;
         }
-        page.addView(header(I18n.t("输入选项")));
-        page.addView(o);
+        if (o.getChildCount()>0) {
+            page.addView(header(I18n.t("输入选项")));
+            page.addView(o);
+        }
     }
 
     // —— 记录 ——
@@ -2155,6 +2189,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void onClick(View v) { sw.toggle(); }
         });
         startRow(row, icon, title, summary);
+        sw.setTag("preference."+key);
         sw.setContentDescription(title);
         sw.setChecked(prefs.getBoolean(key, def));
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
@@ -2183,7 +2218,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     if (key.equals("record_chinese")) e.recordHistory = on;
                 }
                 if (key.equals("neural") && e != null) e.alpha = on ? 0.3 : 0.0;
-                if (key.equals("correction")) { if (e != null) e.correction = on; if (g != null) g.correction = on; }
+                if (key.equals("correction") && e != null) e.correction = on;
+                if (PredictionPrefs.key("en","correction").equals(key) && g != null) g.correction = on;
             }
         });
         row.addView(sw);

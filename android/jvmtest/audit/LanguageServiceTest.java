@@ -90,6 +90,76 @@ public final class LanguageServiceTest {
         check(c.prefs.getString("language_counts_"+p.code,"").isEmpty(),"practice never learns");
     }
 
+    static void scoped(Path path) throws Exception {
+        android.content.SharedPreferences old=new android.content.SharedPreferences();
+        old.putBoolean("predict_start",false).putBoolean("instant_learning",false)
+                .putBoolean(LanguageSession.LEARN,true).putBoolean("emoji_cand",false);
+        PredictionPrefs.migrate(old);
+        old.putBoolean("predict_start",true).putBoolean("predict_empty",true)
+                .putBoolean("instant_learning",true).putBoolean("emoji_cand",true);
+        PredictionPrefs.migrate(old);
+        check(!PredictionPrefs.enabled(old,"ko","predict_empty") && !PredictionPrefs.enabled(old,"ru","emoji_cand")
+                && !PredictionPrefs.enabled(old,"fr",LanguageSession.LEARN)
+                && !PredictionPrefs.enabled(old,"en",PredictionPrefs.KEY_LEARNING),
+                "upgrade keeps effective opt-outs across new Chinese choices");
+        old.putBoolean(PredictionPrefs.key("ko",LanguageSession.LEARN),true);
+        LanguageSession k=new LanguageSession(LanguageProfile.forCode("ko").get(0),old);
+        LanguageSession f=new LanguageSession(LanguageProfile.forCode("fr").get(0),old);
+        check(k.learn() && !f.learn(),"explicit opt-in applies to one language");
+        k.accepted("안녕",true,false,true,true);
+        old.putString("language_counts_fr","1\tbonjour\n");
+        PredictionPrefs.clearPack(old,"ko");
+        k.changed(PredictionPrefs.key("ko",PredictionPrefs.CLEAR));
+        k.accepted("친구",true,false,true,true);
+        check(old.getString("language_counts_ko","").equals("1\t친구\n")
+                && old.getString("language_counts_fr","").equals("1\tbonjour\n"),"scoped clear resets cache without affecting siblings");
+
+        LanguagePacks.testing=LanguageTest.load(path,"fr");
+        LanguageProfile p=LanguageProfile.forCode("fr").get(0);
+        android.content.SharedPreferences s=ime.prefs;
+        s.putString("mode",p.mode).putBoolean("predict_empty",true);
+        PredictionPrefs.migrate(s);
+        s.putBoolean("touch_prior",false).putBoolean("correction",false).putBoolean("predict_empty",false)
+                .putBoolean("instant_learning",false).putBoolean("habit_adapt",false);
+        start(TYPE_CLASS_TEXT,0); ready();
+        check(!view.candidates.isEmpty() && ime.keyPrior()!=null,"Chinese switches independent from French");
+        s.putBoolean(PredictionPrefs.key("fr","predict_empty"),false); ready();
+        check(view.candidates.isEmpty() && ime.keyPrior()!=null,"French empty predictions independent from keys");
+        type("bonj"); ready();
+        check(view.candidates.contains("bonjour"),"live French prefix");
+        s.putBoolean(PredictionPrefs.key("ko",LanguageSession.COMPLETE),false); ready();
+        check(view.candidates.contains("bonjour"),"other language does not invalidate suggestions");
+        s.putBoolean(PredictionPrefs.key("fr",LanguageSession.COMPLETE),false); ready();
+        check(!view.candidates.contains("bonjour"),"target language hides incomplete candidates");
+        s.putBoolean(PredictionPrefs.key("fr",LanguageSession.COMPLETE),true)
+                .putBoolean(PredictionPrefs.key("fr","touch_prior"),false); ready();
+        check(view.candidates.contains("bonjour") && ime.keyPrior()==null,"target language touch prior off");
+        s.putBoolean(PredictionPrefs.key("fr","touch_prior"),true);
+        ime.onKey("LANG"); type("te"); ready();
+        check(ime.keyPrior()!=null && ShurufaIME.english().correction,"English correction and touch independent from Chinese");
+        s.putBoolean(PredictionPrefs.key("en","touch_prior"),false).putBoolean(PredictionPrefs.key("en","correction"),false);
+        ready();
+        check(ime.keyPrior()==null && !ShurufaIME.english().correction,"live English switches");
+        ime.onKey("LANG"); type("bonjor"); ready();
+        check(view.candidates.contains("bonjour") && ime.keyPrior()!=null,"switching back restores French choices");
+        finish();
+        s.putBoolean(PredictionPrefs.key("fr",LanguageSession.LEARN),true);
+        start(TYPE_CLASS_TEXT,0); type("bonj"); ready();
+        ime.onCandidate(view.candidates.indexOf("bonjour")); ready();
+        check(s.getString("language_counts_fr","").contains("bonjour"),"French explicit learning independent from Chinese");
+        PredictionPrefs.clearPack(s,"fr"); ready();
+        ime.onKey("DEL"); ready();
+        check(s.getString("language_counts_fr","").isEmpty(),"backspace cannot restore a cleared preference");
+        finish();
+        android.content.Context c=new android.content.Context();
+        PredictionPrefs.migrate(c.prefs);
+        c.prefs.putBoolean(PredictionPrefs.key("fr",LanguageSession.COMPLETE),false);
+        TrialTyping t=new TrialTyping(c,true);
+        TrialTyping.Result r=t.input("MODE:"+p.mode,null,null);
+        for (char key:"bonj".toCharArray()) r=t.input(""+key,r,null);
+        check(!r.labels.contains("bonjour"),"scoped trial uses the same setting");
+    }
+
     static void run(Path path) throws Exception {
         ime.onCreate(); view=(KeyboardView)ime.onCreateInputView();
         ready();
@@ -196,6 +266,7 @@ public final class LanguageServiceTest {
             }
             System.out.println(code+" editor ok");
         }
+        scoped(path);
         System.out.println("PASS "+checks+" downloaded IME assertions");
     }
     public static void main(String[] args) throws Exception {

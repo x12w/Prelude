@@ -204,6 +204,23 @@ final class KeyboardLayoutTests {
         check(q.redo.isEmpty() && q.page.symbols.preset()==SPLIT, "new symbol change replaces redo branch");
         q.step(false);
         check(q.page.symbols.preset()==DEFAULT && !customized(p), "undo preset without persistence");
+
+        p.edit().putString("mode","t9").putBoolean("key_upper",true).putInt("hw_delay",1200).apply();
+        KeyboardDrafts single = new KeyboardDrafts(p,null,"english");
+        KeyboardLayout en = single.get("english").page;
+        en.size = new KeyboardSize(60,92,8,1);
+        en.symbols.apply(SPLIT);
+        check(single.snapshot().length==1 && single.save(p,null)
+                && "t9".equals(p.getString("mode","")) && p.getString(key("t9"),null)==null
+                && en.encode().equals(KeyboardLayout.read(p,"english").encode()),"single layout save preserves selected keyboard");
+        check(upperLabels(p,"english") && upperLabels(p,"qwerty") && handwritingDelay(p,"hand")==1200,
+                "inherit pre-upgrade label and pen choices");
+        p.edit().putBoolean(labelKey("english"),false).putInt(delayKey("hand"),500).apply();
+        check(!upperLabels(p,"english") && upperLabels(p,"qwerty") && handwritingDelay(p,"fullhand")==1200
+                && handwritingDelay(p,"hand")==500,"layout settings independent of siblings");
+        boolean rejected=false;
+        try { new KeyboardDrafts(p,null,"ext.unavailable"); } catch (IllegalArgumentException expected) { rejected=true; }
+        check(rejected,"unavailable keyboard cannot silently edit the first language");
     }
 
     private static void schemes() {

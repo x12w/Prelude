@@ -76,6 +76,7 @@ public final class KeyboardView extends View {
     /** 设置页预览：固定显示某套方案（配色 + 图片），不跟随当前方案 */
     private Skin.Profile previewProfile;
     private boolean trial;
+    boolean fixedTrial;
     private KeyboardCanvas editor;
 
     void setEditor(KeyboardCanvas next) {
@@ -415,7 +416,7 @@ public final class KeyboardView extends View {
 
     /** 设置"按键字母显示"：true 时字母键显示大写（输入仍按大写键状态） */
     private boolean upperLabels() {
-        return getContext().getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("key_upper", false);
+        return KeyboardLayout.upperLabels(getContext().getSharedPreferences("settings", Context.MODE_PRIVATE),keyboard.mode);
     }
 
     /** 设置改了大小写显示等：重建按键 */
@@ -1305,6 +1306,11 @@ public final class KeyboardView extends View {
                 textPaint.setTextSize(14 * dp);
                 textPaint.setColor(tint);
                 String label = modeLabel();
+                if (fixedTrial) {
+                    fitLabel(label, r.width()-14*dp);
+                    c.drawText(label,x-textPaint.measureText(label)/2,centerY(r)+dp,textPaint);
+                    continue;
+                }
                 fitLabel(label, r.width()-29*dp);
                 float start = x - (textPaint.measureText(label) + 17 * dp) / 2;
                 c.drawText(label, start, centerY(r) + dp, textPaint);

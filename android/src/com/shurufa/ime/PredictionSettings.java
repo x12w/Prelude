@@ -34,9 +34,102 @@ final class PredictionSettings {
 
     void setStyle(PreludeUi style) { ui = style; }
 
-    void build(LinearLayout page) {
-        buildUpdates(page, false);
-        buildUpdates(page, true);
+    void build(LinearLayout page,String language) {
+        if (language==null) {
+            page.addView(new LanguagePanel(a,ui,true,null));
+        } else if ("zh".equals(language)) {
+            chineseCandidates(page);
+            keySettings(page,language);
+            buildChinese(page);
+        } else if ("en".equals(language)) {
+            english(page);
+            keySettings(page,language);
+        } else {
+            java.util.List<LanguageProfile> profiles=LanguageProfile.forCode(language);
+            if (!profiles.isEmpty()) {
+                pack(page,profiles.get(0));
+                keySettings(page,language);
+            }
+            page.addView(new LanguagePanel(a,ui,true,language));
+        }
+    }
+
+    private SharedPreferences prefs() { return a.getSharedPreferences("settings",android.content.Context.MODE_PRIVATE); }
+
+    private void option(LinearLayout group,String code,int icon,String title,String detail,String name) {
+        a.switchRow(group,icon,title,detail,PredictionPrefs.key(code,name),PredictionPrefs.enabled(prefs(),code,name));
+    }
+
+    private void keySettings(LinearLayout page,final String code) {
+        page.addView(a.header(I18n.t("按键预测")));
+        LinearLayout keys=a.card();
+        String status=LanguageProfile.validCode(code) ? I18n.t("语言包")+" · v"+LanguagePacks.version(a,code)
+                : I18n.status(ShurufaIME.keyModelStatus());
+        if (!PredictionPrefs.enabled(prefs(),code,"touch_prior")) status=I18n.t("已关闭");
+        a.info(I18n.t("根据当前输入预测下一个按键，微调相邻键的触发范围。按键外观保持不变。"));
+        option(keys,code,R.drawable.ic_keyboard,I18n.t("智能按键识别"),status,"touch_prior");
+        if ("en".equals(code)) {
+            a.info(I18n.t("开启智能按键后，参考已确认的英文按键组合，只在本机统计次数。"));
+            option(keys,code,R.drawable.ic_tune,I18n.t("按键习惯"),null,PredictionPrefs.KEY_LEARNING);
+            clearHabits(keys,code);
+        }
+        page.addView(keys);
+    }
+
+    private void clearHabits(LinearLayout box,final String code) {
+        a.row(box,R.drawable.ic_delete,I18n.t("清除习惯统计"),null,new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.dialog(I18n.t("清除习惯统计？"),I18n.name(code)+" · "+I18n.t("预测会回到默认排序，之后重新统计。"),null,
+                        new PreludeUi.Btn(I18n.t("取消"),0,null),
+                        new PreludeUi.Btn(I18n.t("清除"),1,new Runnable() { public void run() {
+                            boolean ok=ShurufaIME.clearLanguageHabits(a,"en".equals(code));
+                            a.toast(ok ? I18n.t("已清除") : I18n.t("保存失败，请检查存储空间"));
+                            a.refreshPrediction();
+                        } })).show();
+            }
+        });
+    }
+
+    private void english(LinearLayout page) {
+        page.addView(a.header(I18n.t("英文单词候选")));
+        LinearLayout box=a.card();
+        option(box,"en",R.drawable.ic_correct,I18n.t("拼写纠错"),null,"correction");
+        if (PredictionPrefs.enabled(prefs(),"en","correction"))
+            a.switchRow(box,R.drawable.ic_correct,I18n.t("空格自动改正"),I18n.t("仅纠正明显的拼写错误，保留用过的词"),"en_autocorrect",true);
+        a.switchRow(box,R.drawable.ic_spark,I18n.t("下一词联想"),null,"en_predict",true);
+        page.addView(box);
+    }
+
+    private void pack(LinearLayout page,LanguageProfile profile) {
+        final String code=profile.code;
+        page.addView(a.header(I18n.t("候选词")));
+        LinearLayout box=a.card();
+        a.info(I18n.t("使用下载的键盘时，输入词首即可点选完整单词。"));
+        option(box,code,R.drawable.ic_text,I18n.t("单词补全"),null,LanguageSession.COMPLETE);
+        if (!profile.japanese() && !profile.korean())
+            option(box,code,R.drawable.ic_correct,I18n.t("拼写纠错"),null,"correction");
+        option(box,code,R.drawable.ic_keyboard,I18n.t("空白输入框预测"),null,"predict_empty");
+        option(box,code,R.drawable.ic_spark,I18n.t("下一词联想"),null,"predict_next");
+        option(box,code,R.drawable.ic_spark,I18n.t("表情候选"),null,"emoji_cand");
+        page.addView(box);
+        page.addView(a.header(I18n.t("个人学习")));
+        LinearLayout memory=a.card();
+        a.info(I18n.t("只在本机统计你主动选择的词和表情，最多保留 96 项。隐私模式下暂停。"));
+        option(memory,code,R.drawable.ic_tune,I18n.t("学习选词偏好"),null,LanguageSession.LEARN);
+        a.row(memory,R.drawable.ic_delete,I18n.t("清除选词偏好"),null,new View.OnClickListener() {
+            public void onClick(View v) {
+                ui.dialog(I18n.t("清除选词偏好"),I18n.format("仅删除%s的选词和表情次数。",I18n.name(code)),null,
+                        new PreludeUi.Btn(I18n.t("取消"),0,null),
+                        new PreludeUi.Btn(I18n.t("清除"),1,new Runnable() { public void run() {
+                            PredictionPrefs.clearPack(prefs(),code);
+                            a.toast(I18n.t("已清除"));
+                        } })).show();
+            }
+        });
+        page.addView(memory);
+    }
+
+    private void buildChinese(LinearLayout page) {
 
         page.addView(a.header(I18n.t("个人模型训练")));
         LinearLayout train = a.card();
@@ -90,20 +183,14 @@ final class PredictionSettings {
         boolean adapt = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("habit_adapt", true);
         a.info(I18n.t("根据最近的输入统计出来的习惯，以及正在做的调整。")).row(habit, R.drawable.ic_history, I18n.t("当前习惯"),
                 adapt ? describe(InputHabits.load(ShurufaIME.habitsFile(a))) : I18n.t("已暂停统计和调整，保留此前的计数"), null);
-        a.info(I18n.t("清掉习惯统计，排序回到默认，之后重新统计。")).row(habit, R.drawable.ic_delete, I18n.t("清除习惯统计"), null, new View.OnClickListener() {
-            public void onClick(View v) {
-                ui.dialog(I18n.t("清除习惯统计？"), I18n.t("预测会回到默认排序，之后重新统计。"), null, new PreludeUi.Btn(I18n.t("取消"), 0, null),
-                        new PreludeUi.Btn(I18n.t("清除"), 1, new Runnable() { public void run() {
-                            SharedPreferences s = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
-                            s.edit().putLong("habit_clear_epoch", System.currentTimeMillis()).apply();
-                            ShurufaIME.habitsFile(a).delete();
-                            a.toast(I18n.t("已清除"));
-                            a.refreshPrediction();
-                        } })).show();
-            }
-        });
+        clearHabits(habit,"zh");
         page.addView(habit);
+        buildUpdates(page,false);
+        buildUpdates(page,true);
+        dictionaries(page);
+    }
 
+    private void chineseCandidates(LinearLayout page) {
         page.addView(a.header(I18n.t("中文候选")));
         LinearLayout options = a.card();
         a.info(I18n.t("用手机上的候选模型结合拼音与上文，对当前输入和空码联想进行排序。关闭后只用词频和搭配统计，候选和联想仍然保留。")).switchRow(options, R.drawable.ic_spark, I18n.t("智能排序"), null, "neural", true);
@@ -111,9 +198,7 @@ final class PredictionSettings {
         if (nnStatus != null) a.info(I18n.t("智能排序模型是否加载成功；加载失败时只用统计排序。")).row(options, R.drawable.ic_about, I18n.t("排序模型状态"), I18n.diagnostic(nnStatus), null);
         SharedPreferences preferences = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
         boolean smart = preferences.getBoolean("neural", true);
-        a.info(I18n.t("按键预测独立于候选排序。可在输入方式的“智能按键识别”里单独关闭。"))
-                .row(options,R.drawable.ic_keyboard,I18n.t("按键预测"),preferences.getBoolean("touch_prior",true)
-                        ? I18n.status(ShurufaIME.keyModelStatus()) : I18n.t("已关闭"),null);
+        a.info(I18n.t("兼容常用拼写，纠正错按和漏按")).switchRow(options,R.drawable.ic_correct,I18n.t("自动纠错"),null,"correction",true);
         a.info(I18n.t("全键和九键按各自的读音与省略习惯排序。例如在“我想”后打 hj，会优先显示“回家”。九键输入 644266 时也能匹配“你好吗”。需开启智能排序。"))
                 .switchRow(options, R.drawable.ic_tune, I18n.t("简拼与混拼增强"), smart ? null : I18n.t("已暂停，需开启智能排序"), "incomplete_rank", true);
         String paused = !smart ? I18n.t("已暂停，需开启智能排序") : !preferences.getBoolean("incomplete_rank", true) ?
@@ -125,11 +210,18 @@ final class PredictionSettings {
                 .switchRow(options, R.drawable.ic_text, I18n.t("成语与古诗文"), null, "predict_classics", true);
         a.info(I18n.t("全键中文下，输入 u 后按部件拼音或 h、s、p、n、z 查字，例如 umumu 得到林。输入 v 可计算、转大写金额，或输入 2026-12-15、12:30 转换日期和时间。输入 rq、sj、xq 也能查看当前日期、时间和星期。"))
                 .switchRow(options, R.drawable.ic_keyboard, I18n.t("拆字、日期与计算"), I18n.t("u 拆字  ·  v 数字工具"), "typing_tools", true);
+        a.info(I18n.t("输入加号、等于等读音时，候选栏显示 +、= 等符号")).switchRow(options,R.drawable.ic_layout_add,I18n.t("符号候选"),null,"symbol_cand",true);
+        a.info(I18n.t("按输入内容推荐表情")).switchRow(options,R.drawable.ic_spark,I18n.t("表情候选"),null,"emoji_cand",true);
+        page.addView(options);
+        page.addView(a.header(I18n.t("下一词联想")));
+        options=a.card();
         a.info(I18n.t("只控制空白时的联想。关闭后，输入拼音、选词或句末的联想仍按各自设置生效。")).switchRow(options, R.drawable.ic_keyboard, I18n.t("空白输入框预测"), null, "predict_empty", true);
         a.info(I18n.t("在句号、问号或换行之后提供开头常用语。")).switchRow(options, R.drawable.ic_text, I18n.t("句首建议"), null, "predict_start", true);
         a.info(I18n.t("上屏、移动光标或删字之后，根据光标前的文字联想下一个词。")).switchRow(options, R.drawable.ic_spark, I18n.t("下一个词"), null, "predict_next", true);
         page.addView(options);
+    }
 
+    private void dictionaries(LinearLayout page) {
         page.addView(a.header(I18n.t("我的词库")));
         LinearLayout packs = a.card();
         final PredictionUpdates.Pack pack = PredictionUpdates.current();

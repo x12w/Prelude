@@ -91,11 +91,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private boolean dirty = false;
     private volatile int querySeq = 0;
     // 各输入法的选项（设置 › 输入法），每次开始输入时读取
+    private boolean optEnTouch = true, optEnKeyLearning = true;
     private boolean optTouch = true, optWubiAuto4 = true, optWubiHint = true, optEnAuto = true, optEnCap = true, optEnPredict = true;
 
     private void readOptions() {
         SharedPreferences p = getSharedPreferences("settings", MODE_PRIVATE);
         optTouch = p.getBoolean("touch_prior", true);
+        optEnTouch = PredictionPrefs.enabled(p,"en","touch_prior");
+        optEnKeyLearning = PredictionPrefs.enabled(p,"en",PredictionPrefs.KEY_LEARNING);
         optTools = p.getBoolean("typing_tools", true);
         optWubiAuto4 = p.getBoolean("wubi_auto4", true);
         optWubiHint = p.getBoolean("wubi_hint", true);
@@ -272,8 +275,32 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final InputHabits h = habits;
         final File f = habitsFile(this);
         worker.execute(new Runnable() { public void run() {
-            if (h == habits) try { h.save(f); } catch (java.io.IOException ignored) { }
+            synchronized (InputHabits.class) {
+                if (h == habits) try { h.save(f); } catch (java.io.IOException ignored) { }
+            }
         } });
+    }
+
+    // Serialize a reset with the IME's pending write, including when Settings is open by itself.
+    static boolean clearLanguageHabits(android.content.Context context,boolean english) {
+        ShurufaIME ime=live;
+        File file=habitsFile(context);
+        synchronized (InputHabits.class) {
+            InputHabits source=ime==null && shared==null ? InputHabits.load(file) : habits;
+            source.clearLanguage(english);
+            try { source.save(file); } catch (java.io.IOException failed) { return false; }
+        }
+        if (ime!=null) {
+            if (!english) {
+                ime.habitEpoch++;
+                if (shared!=null) ime.applyPrefs(shared);
+            }
+            if (ime.chinese!=english && !ime.extensionActive()) {
+                ime.resetKeys();
+                if (ime.fieldActive) ime.prepareKeys();
+            }
+        }
+        return true;
     }
 
     static String keyModelStatus() {
@@ -436,7 +463,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         e.fuzzyPenaltyParsable = 8.0 + fd;
         e.fuzzyPenaltyBroken = 5.0 + fd * 0.6;
         EnglishEngine g = en;
-        if (g != null) { g.privacy = e.privacy; g.correction = e.correction; }
+        if (g != null) { g.privacy = e.privacy; g.correction = PredictionPrefs.enabled(p,"en","correction"); }
     }
 
     @Override
@@ -952,8 +979,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean personal=!privacyActive() && !current.privateSpan && !hasSelection && textKeys;
         current.request(this,main,new Runnable() { public void run() {
             if (field==session && current==extension && extensionActive() && fieldActive) drawLanguage();
-        } }, !emptyTools && !hasSelection, personal, personal && optEmojiCand,
-                personal && optTouch,initial);
+        } }, !emptyTools && !hasSelection, personal, personal && current.enabled("emoji_cand"),
+                personal && current.enabled("touch_prior"),initial);
     }
 
     private void drawLanguage() {
@@ -1003,7 +1030,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final boolean emoji=current.result.emojis.contains(word);
         final String dictionary=current.result.known.get(word);
         final boolean record=selected && (emoji || dictionary!=null);
-        final int field=session,epoch=learningEpoch;
+        final int field=session,epoch=learningEpoch,memory=current.memoryEpoch;
         final boolean personal=allowLearning() && !current.privateSpan && textKeys;
         current.clear();
         emptyTools=false;
@@ -1012,7 +1039,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (!fieldActive || current!=extension || field!=session) return;
             boolean allowed=personal && epoch==learningEpoch && allowLearning();
             if (emoji && allowed) noteExpression(word,false);
-            current.accepted(dictionary==null ? word : dictionary,record,emoji,space,allowed);
+            current.accepted(dictionary==null ? word : dictionary,record && memory==current.memoryEpoch,emoji,space,allowed);
         } });
         if (suggest) queryLanguage(false);
         else drawLanguage();
@@ -1961,7 +1988,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                         cands = new ArrayList<>();
                         refresh("");
                         main.removeCallbacks(hwTimeout);
-                        main.postDelayed(hwTimeout, getSharedPreferences("settings", MODE_PRIVATE).getInt("hw_delay", 800));
+                        main.postDelayed(hwTimeout, KeyboardLayout.handwritingDelay(getSharedPreferences("settings", MODE_PRIVATE),mode));
                     }
                 });
             }
@@ -1998,7 +2025,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 handAlt = -1;
                 refresh("");
                 main.removeCallbacks(hwTimeout);
-                main.postDelayed(hwTimeout, getSharedPreferences("settings", MODE_PRIVATE).getInt("hw_delay", 800));
+                main.postDelayed(hwTimeout, KeyboardLayout.handwritingDelay(getSharedPreferences("settings", MODE_PRIVATE),mode));
             }
         });
     }
@@ -2734,7 +2761,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private int keyMode() {
-        if (!fieldActive || !textKeys || !optTouch || secureField || !toolCode.isEmpty() || privacyActive()
+        if (!fieldActive || !textKeys || !(chinese ? optTouch : optEnTouch) || secureField || !toolCode.isEmpty() || privacyActive()
                 || hasSelection || privateComposition) return 0;
         if (!chinese) return KeyPredictor.ENGLISH;
         if (isWubi()) return KeyPredictor.WUBI;
@@ -2742,6 +2769,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private boolean personalizedKeys() {
+        if (!chinese) return optEnTouch && optEnKeyLearning && textKeys && !secureField && allowLearning();
         return optTouch && textKeys && habitRecord() && getSharedPreferences("settings", MODE_PRIVATE)
                 .getBoolean("instant_learning", true);
     }
@@ -2763,7 +2791,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public float[] keyPrior() {
-        if (extensionActive()) return !extension.loading && optTouch && textKeys
+        if (extensionActive()) return !extension.loading && extension.enabled("touch_prior") && textKeys
                 && !hasSelection && !privacyActive() && !extension.privateSpan && extension.caret<0
                 ? extension.result.prior : null;
         int layout = keyMode();
@@ -3166,16 +3194,18 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     queryLanguage(true);
                 } else onTool("mode:"+LanguagePacks.mode(ShurufaIME.this));
             }
-            if (extensionActive() && ("language_memory_epoch".equals(key) || LanguageSession.LEARN.equals(key) || "habit_clear_epoch".equals(key)
-                    || "habit_adapt".equals(key) || "emoji_cand".equals(key) || "instant_learning".equals(key)
-                    || "correction".equals(key) || LanguageSession.COMPLETE.equals(key)
-                    || "predict_empty".equals(key) || "predict_next".equals(key)
-                    || "touch_prior".equals(key))) {
-                readOptions();
-                extension.forgetMemory();
-                if (!extension.raw.isEmpty() && (LanguageSession.LEARN.equals(key) || "instant_learning".equals(key)
-                        || "habit_adapt".equals(key))) extension.privateSpan=true;
+            if (extensionActive() && PredictionPrefs.affectsPack(p,extension.profile.code,key)) {
+                extension.changed(key);
                 queryLanguage(true);
+            }
+            if (PredictionPrefs.changed(p,"en","correction",key) || "en_autocorrect".equals(key)
+                    || "en_predict".equals(key) || "en_autocap".equals(key)) {
+                readOptions();
+                if (en!=null) en.correction=PredictionPrefs.enabled(p,"en","correction");
+                if (fieldActive && !chinese && !secureField && view!=null) {
+                    if (!enWord.isEmpty()) enSuggest();
+                    else if ("en_predict".equals(key)) enPredict(enPrev);
+                }
             }
             if (KeyboardSize.setting(key) && fullHand != null) fullHand.refreshSize();
             if ("privacy".equals(key)) privacyChanged();
@@ -3188,14 +3218,20 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 clearTool();
                 if (fieldActive) { refresh(""); refreshContext.run(); }
             }
-            if ("touch_prior".equals(key) || "instant_learning".equals(key)
-                    || "habit_adapt".equals(key) || "habit_clear_epoch".equals(key)) {
-                resetKeys();
-                optTouch = p.getBoolean("touch_prior", true);
-                if (fieldActive) main.post(new Runnable() { public void run() { prepareKeys(); } });
+            boolean enKeys=PredictionPrefs.changed(p,"en","touch_prior",key)
+                    || PredictionPrefs.changed(p,"en",PredictionPrefs.KEY_LEARNING,key)
+                    || PredictionPrefs.key("en",PredictionPrefs.CLEAR).equals(key);
+            boolean zhKeys="touch_prior".equals(key) || "instant_learning".equals(key)
+                    || "habit_adapt".equals(key) || "habit_clear_epoch".equals(key);
+            if (zhKeys || enKeys) {
+                readOptions();
+                if (chinese ? zhKeys && !extensionActive() : enKeys) {
+                    resetKeys();
+                    if (fieldActive) main.post(new Runnable() { public void run() { prepareKeys(); } });
+                }
             }
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
-            if ("key_upper".equals(key) && view != null) view.reloadKeys();
+            if (key!=null && ("key_upper".equals(key) || key.startsWith("key_upper_")) && view!=null) view.reloadKeys();
             if ("show_hide_key".equals(key) && view != null) view.setShowHideKey(p.getBoolean(key, true));
             if ("zh_en_cand".equals(key)) {
                 optZhEn = p.getBoolean(key, true);
@@ -3204,7 +3240,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
             if ("emoji_cand".equals(key)) {
                 optEmojiCand = p.getBoolean(key, true);
-                if (fieldActive && view != null && !secureField) {
+                if (fieldActive && chinese && !extensionActive() && view != null && !secureField) {
                     if (!optEmojiCand && view.isMore()) closeMore();
                     refresh("");
                 }
@@ -3233,7 +3269,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     || "predict_classics".equals(key) || "symbol_cand".equals(key) || "neural".equals(key) || "incomplete_rank".equals(key)
                     || "prefer_chat".equals(key) || "correction".equals(key)) {
                 if (shared != null) applyPrefs(shared);
-                if (fieldActive && chinese && candKind == KIND_ENGINE && !secureField) {
+                if (fieldActive && chinese && !extensionActive() && candKind == KIND_ENGINE && !secureField) {
                     if (input.isEmpty()) {
                         if ("predict_empty".equals(key)) predictFromEditor();
                         else refreshContext.run();

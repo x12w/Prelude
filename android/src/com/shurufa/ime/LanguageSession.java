@@ -92,9 +92,19 @@ final class LanguageSession {
         settings.edit().putString(memoryKey,b.toString()).apply();
     }
 
-    boolean learn() {
-        return !privateSpan && settings.getBoolean(LEARN,false) && settings.getBoolean("habit_adapt",true)
-                && settings.getBoolean("instant_learning",true);
+    boolean enabled(String key) { return PredictionPrefs.enabled(settings,profile.code,key); }
+
+    boolean learn() { return !privateSpan && enabled(LEARN); }
+
+    int memoryEpoch;
+    void changed(String key) {
+        if (PredictionPrefs.changed(settings,profile.code,LEARN,key)
+                || PredictionPrefs.key(profile.code,PredictionPrefs.CLEAR).equals(key)
+                || "language_memory_epoch".equals(key)) {
+            memoryEpoch++;
+            forgetMemory();
+            if (!raw.isEmpty()) privateSpan=true;
+        }
     }
 
     void forgetMemory() {
@@ -183,11 +193,10 @@ final class LanguageSession {
                  boolean personal,final boolean emoji,final boolean touch,boolean initial) {
         final int seq=++ticket;
         final String input=raw;
-        final boolean correction=settings.getBoolean("correction",true);
-        final boolean complete=settings.getBoolean(COMPLETE,true);
+        final boolean correction=enabled("correction");
+        final boolean complete=enabled(COMPLETE);
         final boolean predict=!raw.isEmpty() || personal && (previous.isEmpty()
-                ? initial && settings.getBoolean("predict_empty",settings.getBoolean("predict_start",true))
-                : settings.getBoolean("predict_next",true));
+                ? initial && enabled("predict_empty") : enabled("predict_next"));
         loading=false; pending=null;
         result=new LanguageEngine.Result();
         if (!typingAllowed || !predict && !touch) { render.run(); return; }

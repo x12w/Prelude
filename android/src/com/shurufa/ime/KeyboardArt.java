@@ -112,10 +112,10 @@ final class KeyboardArt extends View {
             c.drawRoundRect(75, 43, 93, 53, 3, 3, p);
             p.setColor(cap);
             c.drawRoundRect(28, 43, 72, 53, 4, 4, p);
-            if ("wubi".equals(mode) || "en".equals(mode)) {
+            if ("wubi".equals(mode) || "en".equals(mode) || "english".equals(mode)) {
                 p.setColor(large ? ui.onTonal : ui.accent);
                 c.drawRoundRect(53, 17, 99, 58, 9, 9, p);
-                String tag = "en".equals(mode) ? "Aa" : "五";
+                String tag = "wubi".equals(mode) ? "五" : "Aa";
                 p.setColor(large ? ui.tonal : ui.onAccent);
                 p.setTextSize(27);
                 p.setTypeface(Typeface.DEFAULT_BOLD);

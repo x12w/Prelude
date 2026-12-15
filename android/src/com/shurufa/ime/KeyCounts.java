@@ -54,6 +54,13 @@ final class KeyCounts {
             probabilities[i] = (float)((1-weight)*probabilities[i] + weight*row[i]/total);
     }
 
+    synchronized void clearLanguage(boolean english) {
+        revision++;
+        for (int mode=1;mode<counts.length;mode++)
+            if ((mode==KeyPredictor.ENGLISH)==english)
+                for (int[] row:counts[mode]) java.util.Arrays.fill(row,0);
+    }
+
     synchronized void write(Properties p) {
         for (int mode=1; mode<counts.length; mode++) {
             int[][] table = counts[mode];

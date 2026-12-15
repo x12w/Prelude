@@ -22,9 +22,10 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
-/** 外观页的键盘编辑器。输入法只读取已经验证并保存的布局。 */
+/** 输入法设置和初始引导共用的键盘编辑器。输入法只读取已经验证并保存的布局。 */
 public final class KeyboardSizeActivity extends Activity implements KeyboardTrial.Host, KeyboardCanvas.Host {
     static final String GUIDE_DRAFT = "guide_draft", GUIDE_MODE = "guide_mode";
+    static final String EDIT_MODE = "edit_layout";
     static final String OPEN_SCHEMES = "keyboard_schemes";
     static final String OPEN_SYMBOLS = "keyboard_symbols";
     private static final int SCHEME = 0, SIZE = 1, LAYOUT = 2, SYMBOL = 3;
@@ -60,8 +61,10 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         super.onCreate(saved);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         LanguagePacks.attach(this);
-        drafts = new KeyboardDrafts(prefs, getIntent().getStringArrayExtra(GUIDE_DRAFT));
-        String mode = getIntent().getStringExtra(GUIDE_MODE);
+        String only = getIntent().hasExtra(GUIDE_DRAFT) ? null : getIntent().getStringExtra(EDIT_MODE);
+        if (only != null && !KeyboardLayout.known(only)) { finish(); return; }
+        drafts = new KeyboardDrafts(prefs, getIntent().getStringArrayExtra(GUIDE_DRAFT),only);
+        String mode = only != null ? only : getIntent().getStringExtra(GUIDE_MODE);
         if (mode == null) mode = prefs.getString("mode", "qwerty");
         tab = getIntent().getBooleanExtra(OPEN_SCHEMES, false) ? SCHEME
                 : getIntent().getBooleanExtra(OPEN_SYMBOLS, false) ? SYMBOL
@@ -123,6 +126,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         if (trial == null) {
             output = ui.label("", 17, ui.text, false);
             trial = new KeyboardTrial(ui, output, this);
+            trial.keys.fixedTrial = drafts.modes.length == 1;
             canvas = new KeyboardCanvas(trial.keys, ui, this);
             getWindow().setNavigationBarColor(ui.keyboard);
         }
@@ -178,6 +182,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     public void chooseKeyboard() {
+        if (drafts.modes.length == 1) { hint(I18n.t("仅试打当前键盘")); return; }
         ui.choice(I18n.t("编辑键盘"), drafts.names(), drafts.index(page().mode), new PreludeUi.OnPick() {
             public void pick(int index) { switchKeyboard(drafts.modes[index]); }
         }).show();
@@ -191,6 +196,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     public void hint(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 
     private void save() {
+        if (!KeyboardLayout.known(page().mode)) { finish(); return; }
         KeyboardDrafts.Draft invalid = drafts.invalid();
         if (invalid != null) {
             current = invalid;
@@ -214,7 +220,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     @Override public void onBackPressed() {
         if (testing) { testing = false; render(); return; }
         if (!drafts.dirty()) { finish(); return; }
-        ui.dialog(I18n.t("放弃未保存的修改？"), I18n.t("离开后，各键盘的草稿都会丢失。"), null,
+        ui.dialog(I18n.t("放弃未保存的修改？"), drafts.modes.length==1 ? I18n.t(page().name()) : I18n.t("离开后，各键盘的草稿都会丢失。"), null,
                 new PreludeUi.Btn(I18n.t("继续编辑"), 0, null),
                 new PreludeUi.Btn(I18n.t("放弃修改"), 2, new Runnable() { public void run() { finish(); } })).show();
     }
@@ -253,11 +259,13 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         ui.fitLines(name,11,compact ? 16 : 20,2);
         name.setGravity(Gravity.CENTER_VERTICAL);
         name.setMinHeight(ui.px(46));
-        name.setBackground(ui.ripple(null));
-        name.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { chooseKeyboard(); }
-        });
-        drop(name, ui.dim);
+        if (drafts.modes.length>1) {
+            name.setBackground(ui.ripple(null));
+            name.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { chooseKeyboard(); }
+            });
+            drop(name, ui.dim);
+        }
         name.setMaxWidth(ui.px(inline ? 128 : 182));
         FrameLayout title = new FrameLayout(this);
         title.addView(name, new FrameLayout.LayoutParams(-2, -2));
@@ -447,6 +455,11 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 selected.getCompoundPaddingLeft() + selected.getCompoundPaddingRight() > space) {
             selected.setContentDescription(selectionName());
             selected.setText(current.batch.isEmpty() ? I18n.t("选择") : current.batch.size() + I18n.t(" 键"));
+        }
+        // The title below already gives the full action. Keep the selector readable next to the reset button.
+        if (tab==SYMBOL && "T1".equals(current.selection) && (widthDp<360 || getResources().getConfiguration().fontScale>1.1f)) {
+            selected.setContentDescription(selectionName());
+            selected.setText("1");
         }
         if (tab==SYMBOL && ("COMMA".equals(current.selection) || "DOT".equals(current.selection))) {
             selected.setContentDescription(selectionName());
@@ -1164,6 +1177,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
 
     @Override protected void onSaveInstanceState(Bundle b) {
         super.onSaveInstanceState(b);
+        if (current == null) return;
         b.putString("mode", page().mode);
         b.putInt("tab", tab);
         b.putBoolean("modules", modules);

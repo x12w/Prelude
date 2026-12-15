@@ -407,6 +407,19 @@ final class DualPredictionTests {
         ime.onCandidate(0); settled();
         check(ime.editor.fixed.equals("床前明月光，疑是地上霜"),"poem editor workflow");
         finish(); ShurufaIME.engine().user.clear();
+
+        InputHabits h=new InputHabits();
+        h.commit(InputHabits.KIND_FULL,0,false,2,false,false,true);
+        h.keys.observe(KeyPredictor.ENGLISH,"hello");
+        h.keys.observe(KeyPredictor.PINYIN,"nihao");
+        h.clearLanguage(true);
+        Properties counts=new Properties();
+        h.keys.write(counts);
+        check(h.events==1 && counts.size()==1 && counts.containsKey("key_counts_1"),"English reset preserves Chinese statistics");
+        h.keys.observe(KeyPredictor.ENGLISH,"hello");
+        h.clearLanguage(false);
+        counts.clear(); h.keys.write(counts);
+        check(h.events==0 && counts.size()==1 && counts.containsKey("key_counts_2"),"Chinese reset preserves English keyboard");
     }
 
     static void run() throws Exception {

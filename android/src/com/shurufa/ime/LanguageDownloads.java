@@ -51,9 +51,9 @@ final class LanguageDownloads {
             if (n==null || !n.areNotificationsEnabled()) return;
             if (percent<0) { n.cancel(id); return; }
             n.createNotificationChannel(new NotificationChannel(CHANNEL,I18n.t("语言包"),NotificationManager.IMPORTANCE_LOW));
-            Intent open=new Intent(context,SettingsActivity.class).putExtra("tab",1)
+            Intent open=new Intent(context,SettingsActivity.class).putExtra("tab",1).putExtra("language",code)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            PendingIntent pending=PendingIntent.getActivity(context,301,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+            PendingIntent pending=PendingIntent.getActivity(context,id,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             n.notify(id,new Notification.Builder(context,CHANNEL).setSmallIcon(R.drawable.ic_download)
                     .setContentTitle(I18n.t("语言包")+" · "+I18n.name(code)).setContentIntent(pending)
                     .setCategory(Notification.CATEGORY_PROGRESS).setOnlyAlertOnce(true).setOngoing(true)
