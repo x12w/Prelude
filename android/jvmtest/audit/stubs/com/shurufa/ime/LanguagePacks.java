@@ -3,14 +3,16 @@ import android.content.Context;
 final class LanguagePacks {
     static final String REVISION="language_revision";
     static LanguageEngine testing;
+    static final java.util.Map<String,LanguageEngine> installed=new java.util.HashMap<>();
     static String mode(Context c){ return c.getSharedPreferences("settings",0).getString("mode","qwerty"); }
-    static void select(Context c, LanguageProfile p){c.getSharedPreferences("settings",0).edit().putString("mode",p.mode).apply();}
+    static void select(Context c, LanguageProfile p){c.getSharedPreferences("settings",0).edit().putString("mode",p.mode).putBoolean("start_english",false).apply();}
     static String preferred(Context c,String code){
         for(LanguageProfile p:LanguageProfile.all()) if(p.code.equals(code))return p.mode;
         return "";
     }
     static LanguageEngine engine(Context c,String code) throws java.io.IOException {
-        if(testing==null || !testing.code.equals(code))throw new java.io.IOException();
-        return testing;
+        if(testing!=null && testing.code.equals(code))return testing;
+        if(installed.containsKey(code))return installed.get(code);
+        throw new java.io.IOException();
     }
 }

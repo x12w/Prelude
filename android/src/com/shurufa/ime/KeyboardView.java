@@ -348,6 +348,7 @@ public final class KeyboardView extends View {
 
     public KeyboardView(Context ctx, Listener l) {
         super(ctx);
+        calibration=new TouchCalibration(ctx.getSharedPreferences("settings",Context.MODE_PRIVATE));
         final Paint glyphPaint = new Paint();
         Emoji.glyph = new Emoji.Glyph() { public boolean has(String e) { return glyphPaint.hasGlyph(e); } };
         refreshMotionScale();
@@ -398,21 +399,7 @@ public final class KeyboardView extends View {
         invalidate();
     }
 
-    private int touchLearned;
-    private static boolean touchLoaded;
-
-    private void loadTouchOffset() {
-        if (touchLoaded) return;
-        touchLoaded = true;
-        android.content.SharedPreferences p = getContext().getSharedPreferences("settings", Context.MODE_PRIVATE);
-        TouchModel.offsetX = p.getFloat("touch_ox", 0f);
-        TouchModel.offsetY = p.getFloat("touch_oy", 0f);
-    }
-
-    private void saveTouchOffset() {
-        getContext().getSharedPreferences("settings", Context.MODE_PRIVATE).edit()
-                .putFloat("touch_ox", (float) TouchModel.offsetX).putFloat("touch_oy", (float) TouchModel.offsetY).apply();
-    }
+    private final TouchCalibration calibration;
 
     /** 拼音和五笔可以固定键帽，直接输入的字母跟随大小写状态。 */
     private boolean upperLabels() {
@@ -446,7 +433,6 @@ public final class KeyboardView extends View {
     }
 
     private void buildRows() {
-        loadTouchOffset();
         String active = chinese ? mode : "english";
         if (keyboard == null || !keyboard.mode.equals(active)) {
             KeyboardLayout target = KeyboardLayout.read(getContext().getSharedPreferences("settings", Context.MODE_PRIVATE), active);
@@ -2160,13 +2146,12 @@ public final class KeyboardView extends View {
         if (hit == null || original != keys.get(hit)) return original;
         float[] prior = listener.keyPrior();
         if (prior == null) return original;
-        boolean calibrate = standard && keyboard.profile == null && KeyboardSymbols.letter(hit) && listener.learnOffset();
-        String id = keyboard.correctEdge(hit, x, y, prior,
-                calibrate ? TouchModel.offsetX : 0, calibrate ? TouchModel.offsetY : 0);
-        if (calibrate && hit.equals(id)) {
-            KeyboardLayout.Box b = keyboard.cells.get(id);
-            if (TouchModel.learnRelative((x-b.x)/(double)b.w-.5, (y-b.y)/(double)b.h-.5)
-                    && ++touchLearned % 40 == 0) saveTouchOffset();
+        TouchModel offset=!trial && standard && TouchCalibration.supported(keyboard.mode)
+                && KeyboardSymbols.letter(hit) && listener.learnOffset() ? calibration.current(keyboard.mode) : null;
+        String id=keyboard.correctEdge(hit,x,y,prior,offset==null ? 0 : offset.offsetX,offset==null ? 0 : offset.offsetY);
+        if (offset!=null && hit.equals(id)) {
+            KeyboardLayout.Box b=keyboard.cells.get(id);
+            calibration.observe(keyboard.mode,(x-b.x)/(double)b.w-.5,(y-b.y)/(double)b.h-.5);
         }
         return keys.get(id);
     }

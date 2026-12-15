@@ -168,6 +168,19 @@ final class RecordArchive {
         if (word.isEmpty() || word.length()>512 || !(count>0 && count<=1e9)) throw new Invalid();
         for (int i=0;i<word.length();i++) if (Character.isISOControl(word.charAt(i))) throw new Invalid();
     }
+    private static void english(String key,double count) throws Invalid {
+        word(key,count);
+        // Keys are the lowercase ASCII tokens produced by EnglishEngine.learn.
+        // Never import whole messages or a foreign-language row as a token.
+        boolean letter=false;
+        for (int i=0;i<key.length();i++) {
+            char c=key.charAt(i);
+            if (c>='a' && c<='z') letter=true;
+            else if (c!='\'') throw new Invalid();
+        }
+        if (!letter) throw new Invalid();
+    }
+
     private static void chinese(String word,Word w) throws Invalid {
         word(word,w.count);
         if (w.last<0 || w.last>253402300799L || !w.reading.isEmpty()
@@ -199,7 +212,7 @@ final class RecordArchive {
         }
         out.writeInt(english.size());
         for (Map.Entry<String,Double> e:english.entrySet()) {
-            word(e.getKey(),e.getValue());
+            english(e.getKey(),e.getValue());
             string(out,e.getKey(),2048);
             out.writeDouble(e.getValue());
         }
@@ -231,7 +244,7 @@ final class RecordArchive {
         for (int i=0;i<en;i++) {
             String word=string(in,2048);
             double count=in.readDouble();
-            word(word,count);
+            english(word,count);
             if (data.english.put(word,count)!=null) throw new Invalid();
         }
         if (in.read()!=-1 || data.sections()==0) throw new Invalid();

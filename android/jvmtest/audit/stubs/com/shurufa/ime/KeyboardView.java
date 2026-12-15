@@ -30,7 +30,9 @@ public class KeyboardView extends android.view.View {
     public int composeCursor=-1;
     public void setComposeCursor(int c){composeCursor=c;}
     public void setComposingOnly(String s){if(!secure && !composing.isEmpty() && composeCursor<0)composing=s;}
-    public void setMode(String s){}
+    boolean nativeMode;
+    String layout;
+    public void setMode(String s){layout=s;}
     public void setShapeListener(Runnable r){}
     public void showQuick(List<String> l){}
     public boolean isQuick(){return false;}
@@ -44,7 +46,7 @@ public class KeyboardView extends android.view.View {
     void rememberSwitchKey(){}
     void clearSwitchKey(){}
     private final ShiftState capitals = new ShiftState();
-    public void setChinese(boolean b){capitals.reset();}
+    public void setChinese(boolean b){nativeMode=b;capitals.reset();}
     public void setHighlightFirst(boolean b){highlight=b;}
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}

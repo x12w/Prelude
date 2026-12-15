@@ -217,6 +217,73 @@ public final class LanguageServiceTest {
         ime.prefs.edit().remove(sym).remove(emoji).apply();
     }
 
+    private static String owner(String mode) {
+        LanguageProfile p=LanguageProfile.get(mode);
+        return p!=null ? p.code : mode.equals("english") ? "en" : "zh";
+    }
+    private static String draft(String layout) {
+        LanguageProfile p=LanguageProfile.get(layout);
+        if (p!=null) {
+            String keys=p.kana() ? "か" : p.japanese() ? "ka" : p.korean() ? "dk" : p.code.equals("ru") ? "пр" : "si";
+            type(keys);
+            return ScriptInput.compose(p.code,keys);
+        }
+        switch(layout) {
+            case "qwerty": type("nihao"); break;
+            case "t9": ime.onKey("T6"); ime.onKey("T4"); break;
+            case "wubi": type("lk"); break;
+            case "english": type("bit"); return "bit";
+            default: return "";
+        }
+        return null;
+    }
+    private static void switching() throws Exception {
+        java.lang.reflect.Method language=ShurufaIME.class.getDeclaredMethod("keyboardLanguage");
+        language.setAccessible(true);
+        String[] layouts=KeyboardLayout.modes();
+        int n=0;
+        for (String m:layouts) ime.prefs.putString(ExpressionHistory.key(owner(m),false),owner(m));
+        for (boolean fast:new boolean[]{false,true})
+        for (String source:layouts) for (String target:layouts) if (!source.equals(target)) {
+            String edge=source+" -> "+target;
+            ime.prefs.putString("mode",source.equals("english")?"qwerty":source)
+                    .putBoolean("start_english",source.equals("english"));
+            start(TYPE_CLASS_TEXT,0); ready();
+            check(owner(source).equals(language.invoke(ime)),edge+" source language");
+            ime.editor.fixed="!";
+            CountDownLatch lang=block(),core=pause();
+            String previous, next=null;
+            try {
+                previous=draft(source);
+                ime.onTool("mode:"+target);
+                check(owner(target).equals(language.invoke(ime)),edge+" keyboard language");
+                check(target.equals(view.nativeMode ? view.layout : "english"),edge+" visible layout");
+                check(view.composing.isEmpty(),edge+" stale draft "+view.composing);
+                if (fast) next=draft(target);
+            } finally {core.countDown();lang.countDown();}
+            ready();
+            if (!fast) check(ime.editor.composing.isEmpty(),edge+" stale editor "+ime.editor.composing);
+            check(previous==null ? ime.editor.fixed.startsWith("!") && ime.editor.fixed.length()>1
+                    : ime.editor.fixed.equals("!"+previous),edge+" dropped/duplicate input "+ime.editor.fixed);
+            ime.onTool("emoji");
+            check(view.emojiRecent!=null && view.emojiRecent.equals(java.util.Collections.singletonList(owner(target))),
+                    edge+" expression leak "+view.emojiRecent);
+            ime.onTool("emoji");
+            if (!fast) { next=draft(target); ready(); }
+            check(next==null ? !view.composing.isEmpty() : view.composing.equals(next),
+                    edge+" expected "+next+" got "+view.composing);
+            LanguageProfile p=LanguageProfile.get(target);
+            if (p!=null) {
+                float[] prior=ime.keyPrior();
+                check(prior==null || prior.length==p.letters.length(),edge+" previous prior");
+            }
+            ime.onKey("CLEAR");
+            finish(); n++;
+        }
+        ime.prefs.putBoolean("start_english",false);
+        System.out.println("PASS "+n+" ordered layout transitions (normal & overlapping) for "+layouts.length+" keyboards");
+    }
+
     static void run(Path path) throws Exception {
         ime.onCreate(); view=(KeyboardView)ime.onCreateInputView();
         ready();
@@ -322,8 +389,10 @@ public final class LanguageServiceTest {
                 finish();
             }
             glyphs(code);
+            LanguagePacks.installed.put(code,LanguagePacks.testing);
             System.out.println(code+" editor ok");
         }
+        switching();
         scoped(path);
         System.out.println("PASS "+checks+" downloaded IME assertions");
     }

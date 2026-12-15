@@ -87,6 +87,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         recQuery="";
         recLimit=100;
         recTab=Integer.numberOfTrailingZeros(sections);
+        recordPack=null;
         showTab(2);
     }
 
@@ -165,6 +166,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             reviewY = b.getInt("reviewY");
             reviewLanguage = b.getString("reviewLanguage");
             recTab = b.getInt("records", 0);
+            recordPack=b.getString("recordPack");
+            if (recTab<0 || recTab>3 || recTab==3 && !LanguageProfile.validCode(recordPack)) recTab=0;
             lookEdit = b.getString("look");
             lookListY = b.getInt("lookListY", 0);
             reviewReturn = b.getInt("reviewReturn", 2);
@@ -256,6 +259,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         out.putInt("reviewY",reviewY);
         out.putString("reviewLanguage",reviewLanguage);
         out.putInt("records", recTab);
+        out.putString("recordPack",recordPack);
         out.putString("look", lookEdit);
         out.putInt("lookListY", lookListY);
         if (content != null && tab != 2) out.putInt("scrollY", content.getScrollY());
@@ -813,6 +817,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                         enModel().clearUser();
                         ShurufaIME.userFile(SettingsActivity.this).delete();
                         ShurufaIME.enUserFile(SettingsActivity.this).delete();
+                        clearLanguageCounts();
                         clearRecordedClips();
                         PredictionUpdates.onUse(SettingsActivity.this);
                         passwordDialog(true);
@@ -1147,7 +1152,13 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void clearLanguageCounts() {
         SharedPreferences.Editor edit=prefs.edit();
-        for (String k:prefs.getAll().keySet()) if (k.startsWith("language_counts_")) edit.remove(k);
+        for (String k:prefs.getAll().keySet()) {
+            if (k.startsWith("language_counts_") || k.startsWith("emoji_recent") || k.startsWith("kaomoji_recent")
+                    || k.startsWith("touch_ox") || k.startsWith("touch_oy")) edit.remove(k);
+        }
+        for (String code:I18n.CODES) ExpressionHistory.clear(prefs,code);
+        ShurufaIME.clearLanguageHabits(this,false);
+        ShurufaIME.clearLanguageHabits(this,true);
         edit.putLong("language_memory_epoch",System.currentTimeMillis()).apply();
     }
 
@@ -1177,16 +1188,6 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void onClick(View v) { vibTest(); }
         });
         switchRow(f, R.drawable.ic_audio, I18n.t("按键音"), null, "key_sound", false);
-        row(f, R.drawable.ic_delete, I18n.t("重置按键偏移"), String.format(java.util.Locale.ROOT,
-                I18n.t("当前偏移：横向 %+.2f、纵向 %+.2f 键"), prefs.getFloat("touch_ox",0f),prefs.getFloat("touch_oy",0f)),
-                new View.OnClickListener() {
-            public void onClick(View v) {
-                TouchModel.offsetX=0; TouchModel.offsetY=0;
-                prefs.edit().putFloat("touch_ox",0f).putFloat("touch_oy",0f).apply();
-                toast(I18n.t("已重置"));
-                showTab(tab,content.getScrollY());
-            }
-        });
         page.addView(f);
 
         page.addView(header(I18n.t("悬浮键盘")));
@@ -1229,7 +1230,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 });
         TextView learned = row(d, R.drawable.ic_delete, I18n.t("清空学习数据"), null, new View.OnClickListener() {
             public void onClick(View v) {
-                ui.dialog(I18n.t("清空学习数据？"), I18n.t("将删除常用词、自造词、输入历史和剪贴板记录。此操作无法撤销。"), null,
+                ui.dialog(I18n.t("清空学习数据？"), I18n.t("清空所有语言的学习记录、按键习惯、最近表情和剪贴板记录，无法撤销。"), null,
                         new PreludeUi.Btn(I18n.t("取消"), 0, null),
                         new PreludeUi.Btn(I18n.t("清空"), 1, new Runnable() {
                             public void run() {
@@ -1334,6 +1335,16 @@ public final class SettingsActivity extends Activity implements SharedPreference
         editKeyboard(box,R.drawable.ic_keyboard,I18n.t("键盘自定义"),size,mode,null);
         editKeyboard(box,R.drawable.ic_layout_add,I18n.t("符号映射"),I18n.status(keys.symbols.summary()),
                 mode,KeyboardSizeActivity.OPEN_SYMBOLS);
+        if (TouchCalibration.supported(mode)) {
+            row(box,R.drawable.ic_delete,I18n.t("重置按键偏移"),String.format(java.util.Locale.ROOT,
+                    I18n.t("当前偏移：横向 %+.2f、纵向 %+.2f 键"),
+                    TouchCalibration.offset(prefs,mode,true),TouchCalibration.offset(prefs,mode,false)),
+                    new View.OnClickListener() { public void onClick(View v) {
+                TouchCalibration.reset(prefs,mode);
+                toast(I18n.t("已重置"));
+                showTab(tab,content.getScrollY());
+            } });
+        }
         if (KeyboardLayout.canStyleLetters(mode)) {
             choiceRow(box,R.drawable.ic_tune,I18n.t("按键字母"),null,new String[]{I18n.t("小写"),I18n.t("大写")},
                     KeyboardLayout.upperLabels(prefs,mode) ? 1 : 0,new PreludeUi.OnPick() {
@@ -1420,6 +1431,18 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     // —— 记录 ——
     private int recTab = 0;
+    private String recordPack;
+
+    String recordLanguage() { return recTab==3 ? recordPack : recTab==2 ? "en" : "zh"; }
+
+    private void recordLanguage(String code) {
+        if (!showingRecords()) return;
+        recordPack=LanguageProfile.validCode(code) ? code : null;
+        recTab=recordPack!=null ? 3 : code.equals("en") ? 2 : 0;
+        recQuery="";
+        recLimit=100;
+        showTab(2);
+    }
     private String recQuery = "";
     private int recLimit = 100;
 
@@ -1458,37 +1481,84 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     private void saveRecords() {
-        final UserModel u = userModel();
-        final EnglishEngine g = enModel();
+        final boolean english=recTab==2;
         new Thread(new Runnable() {
             public void run() {
                 try {
-                    u.save(ShurufaIME.userFile(SettingsActivity.this));
-                    PredictionUpdates.onUse(SettingsActivity.this);
+                    if (english) enModel().save(ShurufaIME.enUserFile(SettingsActivity.this));
+                    else {
+                        userModel().save(ShurufaIME.userFile(SettingsActivity.this));
+                        PredictionUpdates.onUse(SettingsActivity.this);
+                    }
                 } catch (Exception failed) {
                     runOnUiThread(new Runnable() { public void run() { toast(I18n.t("输入记录保存失败，请检查存储空间")); } });
                 }
-                try { g.save(ShurufaIME.enUserFile(SettingsActivity.this)); } catch (Exception ignored) { }
             }
         }).start();
+    }
+
+    private void recordsMenu(LinearLayout page) {
+        final String code=recordLanguage();
+        final ArrayList<String> codes=new ArrayList<>(), labels=new ArrayList<>();
+        for (String item:I18n.CODES) {
+            if (LanguageProfile.validCode(item) && LanguageProfile.forCode(item).isEmpty()
+                    && !item.equals(code) && prefs.getString("language_counts_"+item,"").isEmpty()
+                    && ExpressionHistory.read(prefs,item,false).isEmpty() && ExpressionHistory.read(prefs,item,true).isEmpty()) continue;
+            codes.add(item);
+            labels.add(I18n.name(item));
+        }
+        LinearLayout menu=card();
+        choiceRow(menu,R.drawable.ic_keyboard,I18n.t("记录语言"),null,labels.toArray(new String[0]),
+                codes.indexOf(code),new PreludeUi.OnPick() {
+            public void pick(int i) { recordLanguage(codes.get(i)); }
+        });
+        menu.getChildAt(0).setTag("records.language");
+        if ("zh".equals(code)) {
+            TextView reviewButton=row(menu,R.drawable.ic_spark,I18n.t("审阅训练数据"),
+                    I18n.t("选择允许用于训练个人预测模型的记录，随时可撤销"),new View.OnClickListener() {
+                public void onClick(View v) { openReview(); }
+            });
+            reviewButton.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+        }
+        int n=ExpressionHistory.read(prefs,code,false).size()+ExpressionHistory.read(prefs,code,true).size();
+        if (n>0) {
+            TextView action=row(menu,R.drawable.ic_delete,I18n.t("清除最近表情和颜文字"),null,new View.OnClickListener() {
+                public void onClick(View v) {
+                    ui.dialog(I18n.t("清除最近表情和颜文字"),I18n.format("只清除%s键盘的最近使用列表。",I18n.name(code)),null,
+                            new PreludeUi.Btn(I18n.t("取消"),0,null),
+                            new PreludeUi.Btn(I18n.t("清除"),1,new Runnable() { public void run() {
+                                if (!showingRecords() || !code.equals(recordLanguage())) return;
+                                ExpressionHistory.clear(prefs,code);
+                                showTab(2,content.getScrollY());
+                            } })).show();
+                }
+            });
+            action.setText(n+I18n.t(" 个"));
+        }
+        page.addView(menu);
     }
 
     private LinearLayout recList;
 
     private void buildRecords(LinearLayout page) {
-        LinearLayout plan = card();
-        TextView reviewButton = row(plan, R.drawable.ic_spark, I18n.t("审阅训练数据"), I18n.t("选择允许用于训练个人预测模型的记录，随时可撤销"), new View.OnClickListener() {
-            public void onClick(View v) { openReview(); }
-        });
-        reviewButton.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
-        page.addView(plan);
-        recordTransfer.bind(page,ui);
-        page.addView(header(I18n.t("本机记录")));
+        recordsMenu(page);
+        if (recTab!=3 || recordTransfer.waiting()) recordTransfer.bind(page,ui);
+        page.addView(header(I18n.t("本机记录")+" · "+I18n.name(recordLanguage())));
+        String[] names={I18n.t("输入历史"),I18n.t("中文词"),I18n.t("英文词"),I18n.t("选词偏好")};
+        if (recTab<2) recordTabs(page,names);
+        if (recTab==3) {
+            TextView note=ui.label(I18n.t("只在本机统计你主动选择的词和表情，最多保留 96 项。隐私模式下暂停。"),13,ui.dim,false);
+            note.setPadding(ui.px(4),0,ui.px(4),ui.px(6));
+            page.addView(note);
+        }
+        recordSearch(page,names[recTab]);
+    }
+
+    private void recordTabs(LinearLayout page,String[] names) {
         LinearLayout seg = new LinearLayout(this);
         seg.setBackground(ui.round(ui.card, 28));
         seg.setPadding(ui.px(4), ui.px(4), ui.px(4), ui.px(4));
-        String[] names = {I18n.t("输入历史"), I18n.t("中文词"), I18n.t("英文词")};
-        for (int i = 0; i < names.length; i++) {
+        for (int i=0;i<2;i++) {
             final int idx = i;
             boolean sel = i == recTab;
             TextView v = ui.label(names[i], 14, sel ? ui.onAccent : ui.dim, sel);
@@ -1499,14 +1569,18 @@ public final class SettingsActivity extends Activity implements SharedPreference
             v.setMinHeight(ui.px(42));
             v.setBackground(ui.ripple(ui.round(sel ? ui.accent : ui.card, 100)));
             v.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View x) { recTab = idx; recLimit = 100; showTab(2); }
+                public void onClick(View x) { recTab = idx; recQuery=""; recLimit = 100; showTab(2); }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
             lp.rightMargin = i < names.length - 1 ? ui.px(2) : 0;
             seg.addView(v, lp);
         }
         page.addView(seg);
-        EditText search = ui.field(I18n.t("搜索") + names[recTab], recQuery);
+    }
+
+    private void recordSearch(LinearLayout page,String title) {
+        EditText search = ui.field(I18n.t("搜索") + title, recQuery);
+        search.setTag("records.search");
         search.setSingleLine(true);
         protectInput(search);
         search.setPadding(ui.px(18), ui.px(11), ui.px(18), ui.px(11));
@@ -1540,6 +1614,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 subs.add(row.approved() ? I18n.t("用于个人预测") : null);
                 ids.add(row);
             }
+        } else if (recTab==3) {
+            for (java.util.Map.Entry<String,Integer> item:LanguageSession.savedCounts(prefs,recordPack).entrySet()) {
+                String label=item.getKey();
+                if (!recQuery.isEmpty() && !label.contains(recQuery)) continue;
+                labels.add(0,label);
+                subs.add(0,item.getValue()+I18n.t(" 次"));
+                ids.add(null);
+            }
         } else {
             List<Object[]> w = recTab == 1 ? userModel().wordsByCount() : enModel().userWords();
             for (int i = 0; i < w.size(); i++) {
@@ -1557,12 +1639,20 @@ public final class SettingsActivity extends Activity implements SharedPreference
         TextView cnt = ui.label(labels.size() + (recTab == 0 ? I18n.t(" 条") : I18n.t(" 个")), 13, ui.dim, true);
         head.addView(cnt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         if (!labels.isEmpty() && recQuery.isEmpty()) {
+            final String owner=recordLanguage();
+            final int section=recTab;
             head.addView(ui.pillButton(I18n.t("全部清空"), 2, new View.OnClickListener() {
                 public void onClick(View v) {
                     ui.dialog(recTab == 0 ? I18n.t("清空输入历史？") : I18n.t("清空学到的词？"), recTab == 0 ? I18n.t("同时撤销基于这些记录的个人预测，保留即时调频数据。") : I18n.t("这些词不会再被优先推荐。"), null,
                             new PreludeUi.Btn(I18n.t("取消"), 0, null),
                             new PreludeUi.Btn(I18n.t("清空"), 1, new Runnable() {
                                 public void run() {
+                                    if (!showingRecords() || !owner.equals(recordLanguage()) || section!=recTab) return;
+                                    if (recTab==3) {
+                                        PredictionPrefs.clearPack(prefs,owner);
+                                        fillRecords();
+                                        return;
+                                    }
                                     if (recTab == 0) { changeHistory(null, null); return; }
                                     else if (recTab == 1) {
                                         for (Object[] w : userModel().wordsByCount()) forgetCn((String) w[0]);
@@ -1622,6 +1712,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void editRecord(final String text, final ReviewHistory.Row id) {
         if (!recordsUnlocked) return;
+        final String owner=recordLanguage();
+        final int section=recTab;
         if (recTab == 0) {
             final EditText f = ui.field("", text);
             f.setMinLines(2);
@@ -1639,6 +1731,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     new PreludeUi.Btn(I18n.t("取消"), 0, null),
                     new PreludeUi.Btn(I18n.t("忘掉"), 1, new Runnable() {
                         public void run() {
+                            if (!showingRecords() || !owner.equals(recordLanguage()) || section!=recTab) return;
+                            if (recTab==3) {
+                                LanguageSession.forget(prefs,owner,text);
+                                fillRecords();
+                                return;
+                            }
                             if (recTab == 1) forgetCn(text); else enModel().forget(text);
                             saveRecords();
                             fillRecords();

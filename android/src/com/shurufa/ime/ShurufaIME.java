@@ -128,6 +128,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private int enCur = -1;           // 编辑英文单词时的光标（-1 表示在末尾）
     private boolean enAutoSpace = false, enPrivateSpan;
     private LanguageEngine.Result enResult;
+    private int languageEpoch;
+    private boolean editorSeed;
     private String lastHw = "";   // 手写自动上屏的字（用户改选时替换它）
     private final Runnable hwTimeout = new Runnable() {
         public void run() { hwAutoCommit(); }
@@ -311,6 +313,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             source.clearLanguage(english);
             try { source.save(file); } catch (java.io.IOException failed) { return false; }
         }
+        TouchCalibration.clearLanguage(context.getSharedPreferences("settings",MODE_PRIVATE),english);
         if (ime!=null) {
             if (!english) {
                 ime.habitEpoch++;
@@ -676,6 +679,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         outQ.clear();
         main.removeCallbacks(hwTimeout);
         enPrev = null;
+        editorSeed=true;
         learnOk = !privacyActive();
         // 学习权限在主线程立即生效（不等引擎队列），提交和写入时再按入队时的快照核对
         Engine e0 = shared;
@@ -962,6 +966,30 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         return extension != null && chinese && !secureField && extension.profile.mode.equals(mode);
     }
 
+    /** Do not cancel the field's ordered output queue. A conversion may still
+     * belong to the previous keyboard, but must never seed a new session. */
+    private void languageBoundary() {
+        languageEpoch++;
+        editorSeed=false;
+        cancelEditorPrediction();
+        resetKeys();
+        closeMore();
+        enPrev=enLastWord=enLastPrev=lastCommit=lastHw=null;
+        enAutoSpace=false;
+        enResult=null;
+        lastWubi=null;
+        if (view!=null) {
+            view.setRecentEmoji(null);
+            view.setRecentKaomoji(null);
+            if (view.isEmoji()) view.hidePanel();
+        }
+        final EditorInfo info=getCurrentInputEditorInfo();
+        final String app=info==null ? "" : info.packageName;
+        worker.execute(new Runnable() { public void run() {
+            if (shared!=null) shared.resetSession(app);
+        } });
+    }
+
     private void leaveLanguage() {
         if (extension != null) { extension.boundary(); extension=null; }
     }
@@ -976,7 +1004,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         pinyin.clear();
         zhEnAt=emojiAt=shortcutAt=-1;
         activePrediction=-1;
-        if (!privacyActive() && textKeys && !hasSelection && fieldActive && outQ.isEmpty()) {
+        if (editorSeed && !privacyActive() && textKeys && !hasSelection && fieldActive && outQ.isEmpty()) {
             InputConnection ic=getCurrentInputConnection();
             CharSequence before=ic==null ? null : ic.getTextBeforeCursor(72,0);
             if (before!=null && before.length()>0) {
@@ -1059,13 +1087,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final boolean record=selected && (emoji || !literal && dictionary!=null);
         final int field=session,epoch=learningEpoch,memory=current.memoryEpoch;
         final boolean personal=allowLearning() && !current.privateSpan && textKeys;
+        final ExpressionHistory.Selection selection=emoji ? expressionSelection() : null;
         current.clear();
         emptyTools=false;
         if (view!=null && view.isMore()) view.waitForMore();
         emitAccepted(word+(space ? " " : ""),new Runnable() { public void run() {
             if (!fieldActive || current!=extension || field!=session) return;
             boolean allowed=personal && epoch==learningEpoch && allowLearning();
-            if (emoji && allowed) noteExpression(word,false,'x');
+            if (emoji && allowed) noteExpression(word,false,selection);
             current.accepted(dictionary==null ? word : dictionary,record && memory==current.memoryEpoch,literal,space,allowed);
         } });
         if (suggest) queryLanguage(false);
@@ -1231,6 +1260,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     if (isWubi()) { if (simple.isEmpty()) resetComposing(); else if (!commitSimple(ic, 0, false)) return; }
                     else freezeCommit(null, false);   // 冻结这段拼音，按顺序上屏首选（结果未到也不会丢）
                 }
+                languageBoundary();
                 chinese = !chinese;
                 ++querySeq;
                 cands = new ArrayList<>();
@@ -1398,7 +1428,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void expressionKey(InputConnection ic, final String item, final boolean face) {
         if (item.isEmpty() || (face && !Kaomoji.contains(item))) return;
         final int field = session, epoch = learningEpoch;
-        final char source=extensionActive() ? 'x' : chinese ? 'z' : 'e';
+        final ExpressionHistory.Selection source=expressionSelection();
         insertPlain(ic, item, privacyActive() ? null : new Runnable() { public void run() {
             if (fieldActive && field == session && epoch == learningEpoch) noteExpression(item,face,source);
         } });
@@ -1441,69 +1471,31 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         refresh("");
     }
 
-    private ArrayList<String> recentEmoji, recentKaomoji;
-    // Parallel to the panel's existing 32-item list. Only the two built-in
-    // rankers need a source tag. Downloaded packs already own their counts.
-    private final StringBuilder recentSources=new StringBuilder();
-
-    private ArrayList<String> recentKaomoji() {
-        if (recentKaomoji == null) {
-            recentKaomoji = new ArrayList<>();
-            String saved = getSharedPreferences("settings", MODE_PRIVATE).getString("kaomoji_recent", "");
-            for (String item : saved.split("\n")) {
-                if (Kaomoji.contains(item) && !recentKaomoji.contains(item)) recentKaomoji.add(item);
-                if (recentKaomoji.size() == 32) break;
-            }
-        }
-        return recentKaomoji;
+    private String keyboardLanguage() {
+        return extensionActive() ? extension.profile.code : chinese ? "zh" : "en";
     }
 
-    private ArrayList<String> recentEmoji() {
-        if (recentEmoji == null) {
-            recentEmoji = new ArrayList<>();
-            SharedPreferences prefs=getSharedPreferences("settings",MODE_PRIVATE);
-            String sources=prefs.getString("emoji_recent_sources","");
-            for (String item:prefs.getString("emoji_recent","").split(" ")) if (!item.isEmpty()) {
-                int i=recentEmoji.size();
-                if (i==32) break;
-                recentEmoji.add(item);
-                recentSources.append(i<sources.length() ? sources.charAt(i) : 'z');
-            }
-        }
-        return recentEmoji;
+    private ExpressionHistory.Selection expressionSelection() {
+        return new ExpressionHistory.Selection(getSharedPreferences("settings",MODE_PRIVATE),keyboardLanguage());
     }
 
-    private List<String> recentFor(char source) {
-        List<String> items=recentEmoji(), matches=new ArrayList<>();
-        for (int i=0;i<items.size();i++)
-            if (recentSources.charAt(i)==source) matches.add(items.get(i));
-        return matches;
+    private List<String> recentFor(boolean face) {
+        return ExpressionHistory.read(getSharedPreferences("settings",MODE_PRIVATE),keyboardLanguage(),face);
     }
 
-    /** 记录最近使用的表情（最多 32 个）；隐私模式和密码框不记录 */
-    private void noteExpression(String item,boolean face,char source) {
-        if (privacyActive() || secureField) return;
-        ArrayList<String> r = face ? recentKaomoji() : recentEmoji();
-        for (int i = r.size() - 1; i >= 0; i--) {
-            if (face ? item.equals(r.get(i)) : Emoji.key(item).equals(Emoji.key(r.get(i)))) {
-                r.remove(i);
-                if (!face) recentSources.deleteCharAt(i);
-            }
-        }
-        r.add(0, item);
-        while (r.size() > 32) r.remove(r.size() - 1);
-        StringBuilder b = new StringBuilder();
-        for (String entry : r) { if (b.length() > 0) b.append(face ? '\n' : ' '); b.append(entry); }
-        SharedPreferences.Editor edit=getSharedPreferences("settings",MODE_PRIVATE).edit();
-        if (!face) {
-            recentSources.insert(0,source);
-            recentSources.setLength(r.size());
-            edit.putString("emoji_recent_sources",recentSources.toString());
-        }
-        edit.putString(face ? "kaomoji_recent" : "emoji_recent",b.toString()).apply();
-        if (view == null) return;
-        if (face) view.setRecentKaomoji(r);
-        else view.setRecentEmoji(r);
+    private void syncExpressions() {
+        if (view==null) return;
+        boolean hidden=privacyActive() || secureField || !fieldActive;
+        view.setRecentEmoji(hidden ? null : recentFor(false));
+        view.setRecentKaomoji(hidden ? null : recentFor(true));
+    }
+
+    private void noteExpression(String item,boolean face,ExpressionHistory.Selection source) {
+        if (privacyActive() || secureField || !fieldActive) return;
+        List<String> items=source.accept(getSharedPreferences("settings",MODE_PRIVATE),item,face);
+        if (items==null || view==null || !keyboardLanguage().equals(source.code)) return;
+        if (face) view.setRecentKaomoji(items);
+        else view.setRecentEmoji(items);
     }
 
     private List<String> emojiCands = new ArrayList<>(), emojiMore = new ArrayList<>();
@@ -1533,16 +1525,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         String in = input;
         if (in.length() < 2 || !in.matches("[a-z]+")) return;
         boolean full = e.isFullPinyin(in);
-        int r = g.rank(in);
+        int r = g.dictionaryRank(in);
         boolean exact = in.length() >= 3 ? r < (full ? 5000 : 20000) : r < 1000 && !full;
         ArrayList<String> out = new ArrayList<>();
         if (exact) out.add(in);
         // 前缀补全：只对不像拼音、本身又不是单词的较长串（如 comput → computer）
         if (!full && !exact && in.length() >= 4) {
-            for (EnglishEngine.Suggestion sg : g.suggest(in, null, 6)) {
+            for (EnglishEngine.Suggestion sg : g.dictionaryCompletions(in,6)) {
                 if (out.size() >= 2) break;
                 String w = sg.word;
-                if (sg.corrected || w.equals(in) || !w.startsWith(in) || !w.matches("[a-z]+") || g.rank(w) >= 20000) continue;
+                if (sg.corrected || w.equals(in) || !w.startsWith(in) || !w.matches("[a-z]+") || g.dictionaryRank(w) >= 20000) continue;
                 out.add(w);
             }
         }
@@ -1581,9 +1573,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void pickZhEn(InputConnection ic, final String w) {
-        final EnglishEngine g = en;
-        final int epoch = learningEpoch;
-        final boolean learn = g != null && allowLearning() && !g.privacy;
+        // Selection of an English alternative is a Chinese keyboard preference.
         final HabitReceipt habit = new HabitReceipt();
         cur = -1; input = ""; pendingLocal = ""; pendingHabit = null; candsFor = "";
         simple = new ArrayList<>();
@@ -1593,9 +1583,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             public void run() {
                 refreshContext.run();
                 if (habit.valid()) { habits.pickedEnglish(); habitChanged(); }
-                if (!learn || epoch != learningEpoch || !allowLearning() || g.privacy) return;
-                synchronized (g) { g.learn(null, w); }
-                dirty = true;
             }
         });
         lastCommit = null;
@@ -1611,7 +1598,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             emojiAt = -1;
             return labels;
         }
-        EmojiSuggestions.Ranked matches = pool.rank(recentFor('z'), labels.size(), at);
+        EmojiSuggestions.Ranked matches = pool.rank(recentFor(false), labels.size(), at);
         emojiMore = matches.all;
         emojiCands = matches.inline;
         emojiPos = java.util.Arrays.copyOf(matches.positions, emojiCands.size());
@@ -1648,7 +1635,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private int emojiPosition(EmojiSuggestions pool) {
         if (pool.empty()) return 2;
         final double penalty = habitAdapt() ? habits.emojiPenalty(1.6) : 1.6;
-        double score = pool.strongest(recentFor('z')) - penalty;
+        double score = pool.strongest(recentFor(false)) - penalty;
         int ahead = 0;
         for (int i = 0; i < Math.min(4, cands.size()); i++)
             if (cands.get(i).score >= score) ahead++;
@@ -1672,8 +1659,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         final HabitReceipt habit = new HabitReceipt();
         final boolean learn = allowLearning();
+        final ExpressionHistory.Selection selection=expressionSelection();
         emitAccepted(emo, new Runnable() { public void run() {
-            if (learn && habit.learning == learningEpoch && allowLearning()) noteExpression(emo,false,'z');
+            if (learn && habit.learning == learningEpoch && allowLearning()) noteExpression(emo,false,selection);
             if (habit.valid()) { habits.pickedEmoji(); habitChanged(); }
             refreshContext.run();
         } });
@@ -1777,7 +1765,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private String enPrevWord(InputConnection ic) {
-        if (privacyActive()) return null;
+        if (privacyActive() || !editorSeed && enLastWord==null) return null;
         CharSequence b = ic.getTextBeforeCursor(48, 0);
         if (b == null) return null;
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z']+)[\\s]*$").matcher(b.toString());
@@ -1792,7 +1780,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean extra=textKeys && !enPrivateSpan && !privacyActive() && !hasSelection;
         boolean emojis=extra && optEnEmoji;
         enResult=EnglishCandidates.build(g,enWord,enPrev,optEnAuto,view!=null && view.isCapsLock(),
-                extra && optEnSymbol,emojis,emojis ? recentFor('e') : java.util.Collections.<String>emptyList());
+                extra && optEnSymbol,emojis,emojis ? recentFor(false) : java.util.Collections.<String>emptyList());
         simple=enResult.words;
         simpleHints=new ArrayList<>();
         candKind=KIND_EN;
@@ -1815,8 +1803,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         candKind=KIND_ENGINE;
         // Replace composing text in one edit. No automatic trailing space, word
         // frequency, touch sample or accidental English bigram for the glyph.
+        final ExpressionHistory.Selection selection=expressionSelection();
         emitAccepted(word,new Runnable() { public void run() {
-            if (emoji && learn && epoch==learningEpoch && allowLearning()) noteExpression(word,false,'e');
+            if (emoji && learn && epoch==learningEpoch && allowLearning()) noteExpression(word,false,selection);
         } });
         closeMore();
         refresh("");
@@ -1825,8 +1814,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private void enCommit(InputConnection ic, final String w, boolean space) {
         final EnglishEngine g = en;
-        final String prev = enWord.isEmpty() && outQ.isEmpty() ? enPrevWord(ic) : enPrev;
-        final int epoch = learningEpoch;
+        String context=enWord.isEmpty() && outQ.isEmpty() ? enPrevWord(ic) : enPrev;
+        // Context read from the editor may have been typed with a different
+        // language or pasted. Learn a pair only after our own accepted word.
+        final String prev=enLastWord!=null && enLastWord.equalsIgnoreCase(context) ? context : null;
+        final int epoch=learningEpoch, scope=languageEpoch;
         final boolean learn = g != null && !enPrivateSpan && allowLearning() && !g.privacy;
         final int keysAtStart = keyEpoch;
         final String typed = learn && personalizedKeys() && enWord.equalsIgnoreCase(w)
@@ -1843,13 +1835,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             public void run() {
                 if (!learn || epoch != learningEpoch || !allowLearning() || g.privacy) return;
                 synchronized (g) { g.learn(prev, w); }
+                dirty=true;
+                if (scope!=languageEpoch) return;
                 keyState.forgetReceipt();
                 if (keysAtStart == keyEpoch && keyMode() == KeyPredictor.ENGLISH && personalizedKeys() && !typed.isEmpty()) {
                     keyState.accepted(KeyPredictor.ENGLISH, typed, habits);
                     habitsDirty = true;
                     prepareKeys();
                 }
-                dirty = true;
                 enLastWord = w; enLastPrev = prev; lastCommitAt = android.os.SystemClock.uptimeMillis();
             }
         });
@@ -2550,7 +2543,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             EnglishEngine g = en;
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("([A-Za-z']+)\\s+$").matcher(t);
             simple = new ArrayList<>(); simpleHints = new ArrayList<>(); candKind = KIND_ENGINE;
-            if (g != null && optEnPredict && m.find()) {
+            if (g != null && optEnPredict && (editorSeed || enLastWord!=null) && m.find()) {
                 for (String w : g.predict(m.group(1), 10)) simple.add(enNextCase(w));
                 if (!simple.isEmpty()) candKind = KIND_EN_PRED;
             }
@@ -2684,7 +2677,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final int epoch = learningEpoch;
         final boolean learn = allowLearning(), t9 = isT9();
         privateComposition = false;
-        final int sess = session;
+        final int sess = session, scope=languageEpoch;
         final Out o = new Out();
         outQ.add(o);
         // 这段到此为止：主线程立即清空，后面的按键属于下一段
@@ -2726,11 +2719,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                             if (receipt == null || !learn || epoch != learningEpoch || !learnOk) return;
                             habit.accepted();
                             dirty = true;
-                            noteCommit(text);
-                            onEngine(new Runnable() { public void run() { if (epoch == learningEpoch) e.acknowledge(receipt); } });
+                            boolean current=scope==languageEpoch;
+                            if (current) noteCommit(text);
+                            onEngine(new Runnable() { public void run() {
+                                if (epoch == learningEpoch) e.acknowledge(receipt,current);
+                            } });
                         } };
                         flushOut();
-                        if (predict && input.isEmpty() && outQ.isEmpty() && candKind == KIND_ENGINE && chinese) showPredictions();
+                        if (scope==languageEpoch && predict && input.isEmpty() && outQ.isEmpty() && candKind == KIND_ENGINE && chinese) showPredictions();
                     }
                 });
             }
@@ -3118,6 +3114,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (secureField) { refresh("密码框只用原样输入"); return; }
             main.removeCallbacks(hwTimeout);
             InputConnection ic = getCurrentInputConnection();
+            String origin=keyboardLanguage();
             String target=tool.substring(5);
             LanguageProfile profile=LanguageProfile.get(target);
             if (profile==null && !KeyboardLayout.MODES[KeyboardLayout.index(target)].equals(target)) return;
@@ -3125,12 +3122,18 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 languageCommit(extension.display(),false,false,false);
             leaveLanguage();
             if (ic!=null && !chinese && !enWord.isEmpty()) enCommit(ic,enWord,false);
-            if (ic != null && !input.isEmpty()) onKey("CLEAR");
             if (target.equals("english")) {
                 if (chinese) onKey("LANG");
                 view.hidePanel();
                 return;
             }
+            if (ic!=null && !input.isEmpty()) {
+                if (isWubi()) {
+                    if (simple.isEmpty()) resetComposing();
+                    else if (!commitSimple(ic,0,false)) return;
+                } else freezeCommit(null,false);
+            }
+            if (!origin.equals(profile==null ? "zh" : profile.code)) languageBoundary();
             mode = target;
             if (profile!=null) LanguagePacks.select(this,profile);
             else getSharedPreferences("settings", MODE_PRIVATE).edit().putString("mode", mode)
@@ -3216,9 +3219,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             case "emoji":
                 if (view.isEmoji()) view.hidePanel();
                 else if (!secureField) {
-                    boolean hideHistory = privacyActive();
-                    view.setRecentEmoji(hideHistory ? null : recentEmoji());
-                    view.setRecentKaomoji(hideHistory ? null : recentKaomoji());
+                    syncExpressions();
                     view.showEmoji();
                 }
                 break;
@@ -3287,6 +3288,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         ++querySeq;
         cancelEditorPrediction();
         lastCommit = null; enLastWord = null; enPrev = null;
+        editorSeed=false;
         cands = new ArrayList<>(); simple = new ArrayList<>(); candsFor = "";
         if (extensionActive()) {
             extension.boundary(); extension.forgetMemory();
@@ -3348,6 +3350,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
             if (KeyboardSize.setting(key) && fullHand != null) fullHand.refreshSize();
             if ("privacy".equals(key)) privacyChanged();
+            if (fieldActive && ExpressionHistory.cleared(keyboardLanguage(),key)) {
+                syncExpressions();
+                if (!secureField && !chinese && !enWord.isEmpty()) enSuggest();
+                else if (chinese && !extensionActive()) refresh("");
+            }
             if ("inline_autofill".equals(key)) stopInline();
             if ("privacy".equals(key) || "clip_verification".equals(key) || "clip_clear_epoch".equals(key))
                 verificationBoundary();

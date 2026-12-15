@@ -14,23 +14,25 @@ public final class TouchModel {
     }
 
     /** 个人触点偏移（单位：键宽/行高）：有人习惯按偏下、偏右，按实际落点慢慢学，最多 ±0.35 */
-    static volatile double offsetX, offsetY;
+    // An instance belongs to one keyboard. Scratch keyboards and other languages
+    // never share the in-memory calibration.
+    double offsetX, offsetY;
     static final double OFFSET_RATE = 0.02, OFFSET_MAX = 0.35;
 
     /** 先扣掉个人偏移再判定 */
-    public static char decodeAdjusted(double x, double y, float[] prior) {
+    public char decodeAdjusted(double x, double y, float[] prior) {
         return decode(x - offsetX, y - offsetY, prior);
     }
 
     /** 判定出 c 后学习偏移：只用离键中心不远（0.6 键宽内）的触点，纠错改判的不学 */
-    public static boolean learn(double x, double y, char c) {
+    public boolean learn(double x, double y, char c) {
         float[] p = Engine.keyPos(c);
         if (p == null) return false;
         double rx = x - p[0], ry = y - p[1];
         return learnRelative(rx, ry);
     }
 
-    static boolean learnRelative(double rx, double ry) {
+    boolean learnRelative(double rx, double ry) {
         double ex = rx - offsetX, ey = ry - offsetY;
         if (ex * ex + ey * ey >= 0.36) return false;
         offsetX = clamp(offsetX + OFFSET_RATE * (rx - offsetX));

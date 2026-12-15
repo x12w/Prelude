@@ -75,7 +75,12 @@ final class LanguageSession {
     private void loadCounts() {
         if (loaded) return;
         loaded = true;
-        for (String line:settings.getString(memoryKey,"").split("\n")) {
+        counts.putAll(savedCounts(settings,profile.code));
+    }
+
+    static LinkedHashMap<String,Integer> savedCounts(SharedPreferences prefs,String code) {
+        LinkedHashMap<String,Integer> counts=new LinkedHashMap<>();
+        for (String line:prefs.getString("language_counts_"+code,"").split("\n")) {
             int cut=line.indexOf('\t');
             if (cut<1 || counts.size()>=96 || line.length()>70) continue;
             try {
@@ -83,13 +88,26 @@ final class LanguageSession {
                 if (n>0 && n<=8) counts.put(line.substring(cut+1),n);
             } catch (NumberFormatException ignored) { }
         }
+        return counts;
     }
 
-    private void saveCounts() {
+    static void forget(SharedPreferences prefs,String code,String word) {
+        LinkedHashMap<String,Integer> saved=savedCounts(prefs,code);
+        if (saved.remove(word)==null) return;
+        String epoch=PredictionPrefs.key(code,PredictionPrefs.CLEAR);
+        prefs.edit().putString("language_counts_"+code,encodeCounts(saved))
+                .putLong(epoch,prefs.getLong(epoch,0)+1).apply();
+    }
+
+    private static String encodeCounts(Map<String,Integer> counts) {
         StringBuilder b=new StringBuilder();
         for (Map.Entry<String,Integer> e : counts.entrySet())
             b.append(e.getValue()).append('\t').append(e.getKey()).append('\n');
-        settings.edit().putString(memoryKey,b.toString()).apply();
+        return b.toString();
+    }
+
+    private void saveCounts() {
+        settings.edit().putString(memoryKey,encodeCounts(counts)).apply();
     }
 
     boolean enabled(String key) { return PredictionPrefs.enabled(settings,profile.code,key); }

@@ -312,7 +312,8 @@ final class LanguagePacks {
         UpdateChecks.save(state(c).edit().remove("active_"+code).remove("signed_"+code)
                 .remove("damaged_"+code).remove("installed_"+code).remove("layout_"+code));
         invalidate(code);
-        prefs(c).edit().remove("language_counts_"+code).apply();
+        PredictionPrefs.clearPack(prefs(c),code);
+        ExpressionHistory.clear(prefs(c),code);
         LanguageProfile.register(code,Collections.<LanguageProfile>emptyList());
         changed(c,code);
         if (!digest.isEmpty()) path(c,digest).delete();

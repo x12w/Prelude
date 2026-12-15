@@ -151,12 +151,71 @@ public final class RecordUiTest extends Instrumentation {
         SystemClock.sleep(1200);
     }
 
+    private static View text(View root,String label) {
+        if (root instanceof TextView && label.contentEquals(((TextView)root).getText())) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group=(ViewGroup)root;
+            for (int i=0;i<group.getChildCount();i++) {
+                View hit=text(group.getChildAt(i),label);
+                if (hit!=null) return hit;
+            }
+        }
+        return null;
+    }
+
+    private void recordsLanguage(final String code) throws Exception {
+        ui(new Action(){ public void run(){
+            page().findViewWithTag("records.language").performClick();
+        }});
+        ui(new Action(){ public void run() throws Exception {
+            View item=text(dialog(),I18n.name(code));
+            while (item!=null && !item.isClickable())
+                item=item.getParent() instanceof View ? (View)item.getParent() : null;
+            check(item!=null && item.performClick(),"select records language "+code);
+        }});
+    }
+
+    private void isolate(final Context c) throws Exception {
+        ui(new Action(){ public void run() throws Exception {
+            check(text(page(),"星河工坊")!=null && text(page(),"sample")==null,"Chinese-only list");
+            ((EditText)page().findViewWithTag("records.search")).setText("星河");
+        }});
+        recordsLanguage("en");
+        ui(new Action(){ public void run() throws Exception {
+            check(((EditText)page().findViewWithTag("records.search")).length()==0 && text(page(),"星河工坊")==null
+                    && text(page(),"sample")!=null,"English-only list and no previous query");
+            page().findViewWithTag("records.export").performClick();
+        }});
+        ui(new Action(){ public void run() throws Exception {
+            View root=dialog();
+            for (int id:new int[]{1,2,4})
+                check(((CheckBox)root.findViewWithTag("records.section."+id)).isChecked()==(id==4),"scope English export");
+            find(root,I18n.t("取消")).performClick();
+        }});
+        recordsLanguage("ko");
+        ui(new Action(){ public void run() throws Exception {
+            check(text(page(),"안녕하세요")!=null && text(page(),"sample")==null && text(page(),"merci")==null
+                    && page().findViewWithTag("records.export")==null,"Korean preferences only");
+            find(page(),I18n.t("全部清空")).performClick();
+        }});
+        ui(new Action(){ public void run() throws Exception { find(dialog(),I18n.t("清空")).performClick(); }});
+        ui(new Action(){ public void run() throws Exception {
+            check(c.getSharedPreferences("settings",0).getString("language_counts_ko","").isEmpty()
+                    && c.getSharedPreferences("settings",0).getString("language_counts_fr","").contains("merci"),
+                    "scoped clearing");
+        }});
+        recordsLanguage("zh");
+    }
+
     private void export() throws Exception {
         ui(new Action() { public void run() throws Exception { page().findViewWithTag("records.export").performClick(); } });
         ui(new Action() { public void run() throws Exception {
             View view=dialog();
-            for (int id:new int[]{1,2,4})
-                check(((CheckBox)view.findViewWithTag("records.section."+id)).isChecked(),"export selection");
+            for (int id:new int[]{1,2,4}) {
+                CheckBox section=view.findViewWithTag("records.section."+id);
+                check(section.isChecked()==(id!=4),"only the selected language is checked initially");
+                if (id==4) section.performClick();
+            }
             password(view,"records.password","123");
             find(view,I18n.t("选择保存位置")).performClick();
             check(view.findViewWithTag("records.status").getVisibility()==View.VISIBLE,"reject short password");
@@ -229,9 +288,12 @@ public final class RecordUiTest extends Instrumentation {
         u.putPhrase(r.text,"xing he gong fang");
         u.updateReviewed(uFile,Arrays.asList(r),true,0,System.currentTimeMillis());
         en.learn(null,"sample"); en.save(eFile);
+        c.getSharedPreferences("settings",0).edit().putString("language_counts_ko","3\t안녕하세요\n")
+                .putString("language_counts_fr","2\tmerci\n").apply();
         screen=startActivitySync(new Intent().setClassName(c,"com.shurufa.ime.SettingsActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK).putExtra("tab",2));
         unlock();
+        isolate(c);
         export();
         unlock();
         check(u.recordCount()==2 && en.userWordCount()==1,"export did not mutate fixture");

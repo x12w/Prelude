@@ -6,7 +6,7 @@ import java.util.Properties;
 final class KeyCounts {
     private final int[][][] counts = {null, new int[27][26], new int[27][26], new int[9][8], new int[27][26]};
 
-    private long revision;
+    private final long[] revision=new long[counts.length];
 
     // Only the most recent confirmed commit can be undone. Copies are bounded by 27 rows.
     final class Receipt {
@@ -15,13 +15,13 @@ final class KeyCounts {
         private final int[][] before;
         Receipt(int mode) {
             this.mode = mode;
-            version = ++revision;
+            version = ++revision[mode];
             before = new int[counts[mode].length][];
         }
         void undo() {
             synchronized (KeyCounts.this) {
-                if (revision != version) return;
-                revision++;
+                if (revision[mode] != version) return;
+                revision[mode]++;
                 for (int i=0; i<before.length; i++) if (before[i] != null) counts[mode][i] = before[i];
             }
         }
@@ -55,10 +55,11 @@ final class KeyCounts {
     }
 
     synchronized void clearLanguage(boolean english) {
-        revision++;
         for (int mode=1;mode<counts.length;mode++)
-            if ((mode==KeyPredictor.ENGLISH)==english)
+            if ((mode==KeyPredictor.ENGLISH)==english) {
+                revision[mode]++;
                 for (int[] row:counts[mode]) java.util.Arrays.fill(row,0);
+            }
     }
 
     synchronized void write(Properties p) {

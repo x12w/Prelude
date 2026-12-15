@@ -3052,7 +3052,9 @@ public final class Engine {
         return result;
     }
 
-    void acknowledge(SelectResult result) {
+    void acknowledge(SelectResult result) { acknowledge(result,true); }
+
+    void acknowledge(SelectResult result,boolean sameLanguageSession) {
         Receipt r = result.receipt;
         result.receipt = null;
         if (r == null || privacy) return;
@@ -3083,16 +3085,16 @@ public final class Engine {
             if (r.choiceKind > 0 && learnable(r.text) && (r.makePhrase || r.selected.size() == 1))
                 rec.choice = user.chose(r.text, r.choiceKind, now);
         }
-        if (!reviewFirst && recordHistory && !privacy && r.scene.equals(scene))
+        if (sameLanguageSession && !reviewFirst && recordHistory && !privacy && r.scene.equals(scene))
             rec.conversation=conversation.record(r.window,r.text,r.selected,r.previous,r.opening,System.nanoTime());
         rec.sentence = recordHistory && r.text.length() >= 2 && learnable(r.text);
         if (rec.sentence) {
             rec.at = System.nanoTime();
-            boolean contiguous = lastLearn != null && lastLearn.row != null
+            boolean contiguous = sameLanguageSession && lastLearn != null && lastLearn.row != null
                     && rec.at - lastLearn.at < 30000000000L && r.left.endsWith(lastLearn.text);
             rec.row = user.learnSentence(r.text, r.reading, contiguous ? lastLearn.row : null);
         }
-        lastLearn = rec;
+        if (sameLanguageSession) lastLearn = rec;
         gainMemo.clear();
     }
 

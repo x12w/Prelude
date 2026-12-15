@@ -16,6 +16,7 @@ public class SharedPreferences {
     public boolean getBoolean(String k,boolean d){return (Boolean) map.getOrDefault(k,d);}
     public long getLong(String k,long d){return (Long)map.getOrDefault(k,d);}
     public SharedPreferences putLong(String k,long v){put(k,v);return this;}
+    public float getFloat(String k,float d){return (Float)map.getOrDefault(k,d);}
     public int getInt(String k,int d){return (Integer)map.getOrDefault(k,d);}
     public SharedPreferences putInt(String k,int v){put(k,v);return this;}
     public Editor edit(){return new Editor();}
@@ -24,6 +25,7 @@ public class SharedPreferences {
         public Editor putString(String k,String v){changes.put(k,v);return this;}
         public Editor putLong(String k,long v){changes.put(k,v);return this;}
         public Editor putBoolean(String k,boolean v){changes.put(k,v);return this;}
+        public Editor putFloat(String k,float v){changes.put(k,v);return this;}
         public Editor putInt(String k,int v){changes.put(k,v);return this;}
         public Editor remove(String key){changes.put(key,null);return this;}
         public void apply(){

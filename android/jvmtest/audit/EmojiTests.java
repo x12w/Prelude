@@ -197,12 +197,12 @@ final class EmojiTests {
         check(!view.groupLabels.contains("表情") && !view.candidates.contains(choice), "private input");
         finish();
         normal(); type("bixin"); flush();
-        String recent = ime.prefs.getString("emoji_recent", "");
+        String recent = ime.prefs.getString("emoji_recent_zh", "");
         ime.editor.accepts = false;
         int other = view.candidates.indexOf(pool.get(0));
         check(other > 0 && !pool.get(0).equals(choice), "reject a different emoji");
         ime.onCandidate(other); settled();
-        check(recent.equals(ime.prefs.getString("emoji_recent","")), "rejected commit");
+        check(recent.equals(ime.prefs.getString("emoji_recent_zh","")), "rejected commit");
         finish();
     }
 
@@ -266,19 +266,19 @@ final class EmojiTests {
         ime.onKey("KAO:m(_ _)m"); ime.onKey("KAO:(T_T)"); ime.onKey("KAO:m(_ _)m"); settled();
         check(ime.editor.fixed.equals("你好m(_ _)m(T_T)m(_ _)m"), "flush spelling and insert face once");
         check(view.faceRecent.equals(Arrays.asList("m(_ _)m","(T_T)")), "face recency independent of emojis");
-        String faces = ime.prefs.getString("kaomoji_recent", ""), emoji = ime.prefs.getString("emoji_recent", "");
+        String faces = ime.prefs.getString("kaomoji_recent_zh", ""), emoji = ime.prefs.getString("emoji_recent_zh", "");
         check("m(_ _)m\n(T_T)".equals(faces), "preserve spaces");
         ime.editor.accepts = false;
         ime.onKey("KAO:QAQ"); ime.onKey("EMO:🌮"); settled();
-        check(faces.equals(ime.prefs.getString("kaomoji_recent","")) && emoji.equals(ime.prefs.getString("emoji_recent","")),
+        check(faces.equals(ime.prefs.getString("kaomoji_recent_zh","")) && emoji.equals(ime.prefs.getString("emoji_recent_zh","")),
                 "editor rejects faces and emoji");
         ime.onTool("emoji");
         finish();
         start(TYPE_CLASS_TEXT, PRIVATE); settled(); ime.onTool("emoji");
         check(view.emojiRecent == null && view.faceRecent == null, "private panel hides history");
         ime.onKey("KAO:QAQ"); ime.onKey("EMO:🌮"); settled();
-        check("QAQ🌮".equals(ime.editor.fixed) && faces.equals(ime.prefs.getString("kaomoji_recent",""))
-                && emoji.equals(ime.prefs.getString("emoji_recent","")), "no private history");
+        check("QAQ🌮".equals(ime.editor.fixed) && faces.equals(ime.prefs.getString("kaomoji_recent_zh",""))
+                && emoji.equals(ime.prefs.getString("emoji_recent_zh","")), "no private history");
         ime.onTool("emoji"); finish();
         start(PASSWORD,0); settled(); ime.onTool("emoji"); ime.onKey("KAO:QAQ"); settled();
         check(!view.isEmoji() && ime.editor.fixed.isEmpty(), "password suppresses panel");
@@ -288,7 +288,7 @@ final class EmojiTests {
         check("QAQ".equals(ime.editor.fixed) && view.faceRecent.get(0).equals("QAQ"), "English mode literal");
         for (int g=1;g<4;g++) for (String s : Kaomoji.CATS[g]) ime.onKey("KAO:"+s);
         settled();
-        check(view.faceRecent.size()==32 && emoji.equals(ime.prefs.getString("emoji_recent","")), "separate bounded histories");
+        check(view.faceRecent.size()==32 && emoji.equals(ime.prefs.getString("emoji_recent_zh","")), "separate bounded histories");
         finish();
     }
 

@@ -179,7 +179,7 @@ final class RecordTransferUi {
         }
 
         private void sections() {
-            String[] names={I18n.t("输入历史"),I18n.t("中文词"),I18n.t("英文词")};
+            String[] names={I18n.t("中文输入历史"),I18n.t("中文词"),I18n.t("英文词")};
             int[] totals=exporting ? new int[]{user().recordCount(),user().wordCount(),english().userWordCount()} : null;
             for (int i=0;i<3;i++) {
                 int section=1<<i;
@@ -200,7 +200,8 @@ final class RecordTransferUi {
                 box.setEnabled(n>0);
                 if (n>0) available|=section;
                 // Word frequencies can immediately affect ranking. Require a separate choice on import.
-                box.setChecked(n>0 && (exporting || section==HISTORY));
+                boolean own=a.recordLanguage().equals(section==ENGLISH ? "en" : "zh");
+                box.setChecked(n>0 && own && (exporting || section==HISTORY));
                 body.addView(box);
             }
             if (!exporting && plan.overLimit>0)

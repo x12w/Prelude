@@ -105,7 +105,13 @@ public final class EnglishEngine {
     public synchronized int rank(String w) {
         String l = w.toLowerCase(Locale.ROOT);
         if (!privacy && userUni.containsKey(l)) return 0;
-        Integer i = index.get(l);
+        return dictionaryRank(l);
+    }
+
+    // Mixed Chinese typing can see the bundled English lexicon only. Never
+    // toggle the shared model's privacy flag or read learned words and pairs.
+    synchronized int dictionaryRank(String word) {
+        Integer i = index.get(word.toLowerCase(Locale.ROOT));
         return i == null || freqRank == null ? Integer.MAX_VALUE : freqRank[i];
     }
 
@@ -143,6 +149,14 @@ public final class EnglishEngine {
 
     /** 候选：补全 + 纠错（输入为小写字母串，prev 为前一个词，可为 null） */
     public synchronized List<Suggestion> suggest(String typed, String prev, int k) {
+        return suggest(typed,prev,k,false);
+    }
+
+    synchronized List<Suggestion> dictionaryCompletions(String typed,int k) {
+        return suggest(typed,null,k,true);
+    }
+
+    private List<Suggestion> suggest(String typed,String prev,int k,boolean dictionary) {
         ArrayList<Suggestion> out = new ArrayList<>();
         if (!ready() || typed.isEmpty()) return out;
         String in = typed.toLowerCase(Locale.ROOT);
@@ -153,16 +167,16 @@ public final class EnglishEngine {
         for (int i = lo; i < words.length && words[i].startsWith(in) && range.size() < 6000; i++) range.add(i);
         for (int i : range) {
             String w = words[i];
-            double s = base(w) + bigram(prev, w) - 0.25 * (w.length() - in.length()) * (w.equals(in) ? 0 : 1);
+            double s = (dictionary ? logf[i] : base(w)+bigram(prev,w)) - 0.25 * (w.length() - in.length()) * (w.equals(in) ? 0 : 1);
             if (w.equals(in)) s += 2; // 原样就是一个词时优先
             put(best, new Suggestion(w, s, false));
         }
-        if (!privacy) for (Map.Entry<String, Double> e : userUni.entrySet()) {
+        if (!dictionary && !privacy) for (Map.Entry<String, Double> e : userUni.entrySet()) {
             String w = e.getKey();
             if (w.startsWith(in) && !index.containsKey(w)) put(best, new Suggestion(w, Math.log(1e-7) + Math.log(1 + e.getValue()) + (w.equals(in) ? 2 : 0), false));
         }
         // 纠错：一次编辑（相邻键替换代价低）
-        if (correction && in.length() >= 2) {
+        if (!dictionary && correction && in.length() >= 2) {
             for (Object[] v : edits(in)) {
                 String w = (String) v[0];
                 if (!index.containsKey(w) && (privacy || !userUni.containsKey(w))) continue;

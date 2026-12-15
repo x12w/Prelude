@@ -95,6 +95,11 @@ final class RecordTransferTests {
         RecordArchive bad=new RecordArchive();
         bad.english.put("hello\tH",1d);
         reject("record injection",()->body(bad));
+        for (String wrong:new String[]{"안녕하세요","你好","hello world","🐖","'"}) {
+            bad.english.clear();
+            bad.english.put(wrong,1d);
+            reject("incompatible data in English frequencies",()->body(bad));
+        }
         bad.english.clear();
         for (double count:new double[]{Double.NaN,Double.POSITIVE_INFINITY,0,-4,1e20}) {
             bad.english.put("hello",count);

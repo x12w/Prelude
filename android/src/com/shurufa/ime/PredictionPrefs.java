@@ -56,6 +56,6 @@ final class PredictionPrefs {
 
     static void clearPack(SharedPreferences p,String code) {
         String epoch=key(code,CLEAR);
-        p.edit().putString("language_counts_"+code,"").putLong(epoch,p.getLong(epoch,0)+1).apply();
+        p.edit().remove("language_counts_"+code).putLong(epoch,p.getLong(epoch,0)+1).apply();
     }
 }
