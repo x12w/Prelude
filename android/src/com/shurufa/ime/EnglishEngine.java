@@ -108,7 +108,7 @@ public final class EnglishEngine {
         return i == null || freqRank == null ? Integer.MAX_VALUE : freqRank[i];
     }
 
-    public boolean known(String w) {
+    public synchronized boolean known(String w) {
         String l = w.toLowerCase();
         return index.containsKey(l) || userUni.containsKey(l);
     }
@@ -141,7 +141,7 @@ public final class EnglishEngine {
     }
 
     /** 候选：补全 + 纠错（输入为小写字母串，prev 为前一个词，可为 null） */
-    public List<Suggestion> suggest(String typed, String prev, int k) {
+    public synchronized List<Suggestion> suggest(String typed, String prev, int k) {
         ArrayList<Suggestion> out = new ArrayList<>();
         if (!ready() || typed.isEmpty()) return out;
         String in = typed.toLowerCase();
@@ -219,7 +219,7 @@ public final class EnglishEngine {
      * 空格时是否自动改正：原词不认识，或虽在词表里但远比纠错结果罕见（如 teh、recieve）。
      * 用户自己用过的词不改。
      */
-    public String autoCorrect(String typed, String prev) {
+    public synchronized String autoCorrect(String typed, String prev) {
         String in = typed.toLowerCase();
         if (!correction || in.length() < 2 || (!privacy && userUni.containsKey(in))) return null;
         double typedScore = Double.NEGATIVE_INFINITY;
@@ -239,7 +239,7 @@ public final class EnglishEngine {
     static final double AUTO_MARGIN = 5.0;
 
     /** 下一词联想 */
-    public List<String> predict(String prev, int k) {
+    public synchronized List<String> predict(String prev, int k) {
         ArrayList<String> out = new ArrayList<>();
         if (prev == null || !ready()) return out;
         prev = prev.toLowerCase();
@@ -278,7 +278,7 @@ public final class EnglishEngine {
         return out;
     }
 
-    public void learn(String prev, String w) {
+    public synchronized void learn(String prev, String w) {
         if (privacy || w.isEmpty()) return;
         w = w.toLowerCase();
         Double u = userUni.get(w);
@@ -320,12 +320,27 @@ public final class EnglishEngine {
 
     public synchronized void clearUser() { userUni.clear(); userBi.clear(); }
 
+    synchronized void exportRecords(RecordArchive out) { out.english.putAll(userUni); }
+    synchronized boolean hasUserWord(String word) { return userUni.containsKey(word); }
+    synchronized int userWordCount() { return userUni.size(); }
+    synchronized void publishImport(Map<String,Double> additions) { userUni.putAll(additions); }
+
     public synchronized void save(File f) throws IOException {
-        Writer w = new OutputStreamWriter(new FileOutputStream(f), "UTF-8");
+        stageImport(f,Collections.<String,Double>emptyMap());
+    }
+
+    synchronized void stageImport(File file,Map<String,Double> additions) throws IOException {
+        File tmp=new File(file.getPath()+".tmp");
         try {
-            for (Map.Entry<String, Double> e : userUni.entrySet()) w.write("U\t" + e.getKey() + "\t" + e.getValue() + "\n");
-            for (Map.Entry<String, Double> e : userBi.entrySet()) w.write("B\t" + e.getKey() + "\t" + e.getValue() + "\n");
-        } finally { w.close(); }
+            try (FileOutputStream out=new FileOutputStream(tmp); Writer w=new OutputStreamWriter(out,"UTF-8")) {
+                for (Map.Entry<String,Double> e:userUni.entrySet()) w.write("U\t"+e.getKey()+"\t"+e.getValue()+"\n");
+                for (Map.Entry<String,Double> e:additions.entrySet()) w.write("U\t"+e.getKey()+"\t"+e.getValue()+"\n");
+                for (Map.Entry<String,Double> e:userBi.entrySet()) w.write("B\t"+e.getKey()+"\t"+e.getValue()+"\n");
+                w.flush();
+                out.getFD().sync();
+            }
+            if (!tmp.renameTo(file)) throw new IOException("save English records");
+        } finally { tmp.delete(); }
     }
 
     public synchronized void loadUser(File f) {

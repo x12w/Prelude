@@ -190,13 +190,29 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     // Settings, scheduled maintenance and the IME must not overwrite each other's snapshots.
     private static UserModel store;
+    private static EnglishEngine englishStore;
+    static RecordTransfer transfers(android.content.Context context) {
+        return new RecordTransfer(userFile(context),enUserFile(context));
+    }
     static synchronized UserModel userStore(android.content.Context context) {
         if (store == null) {
             store = new UserModel();
-            try { store.load(userFile(context)); }
-            catch (java.io.IOException ex) { loadError = "本地学习记录读取失败"; }
+            try {
+                transfers(context).load(store);
+            } catch (java.io.IOException ex) { loadError = "本地学习记录读取失败"; }
         }
         return store;
+    }
+
+    // Settings may open before the first editor. Share the learned counts without
+    // publishing a half-loaded English dictionary to the keyboard.
+    static synchronized EnglishEngine englishStore(android.content.Context context) {
+        userStore(context);
+        if (englishStore==null) {
+            englishStore=new EnglishEngine();
+            englishStore.loadUser(enUserFile(context));
+        }
+        return englishStore;
     }
 
     private boolean fieldActive;
@@ -392,9 +408,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             try { keyPredictor = new KeyPredictor(readAll(getAssets().open("keys.onnx"))); }
             catch (Exception | LinkageError unavailable) { keyPredictor = null; }
             try {
-                EnglishEngine g = new EnglishEngine();
+                EnglishEngine g = englishStore(this);
                 g.load(getAssets().open("en_words.tsv"), getAssets().open("en_bigram.tsv"));
-                g.loadUser(enUserFile(this));
                 en = g;
                 applyPrefs(e);
             } catch (Throwable enErr) { loadError = "英文词库未加载：" + enErr.getMessage(); }

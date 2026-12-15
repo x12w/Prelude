@@ -18,10 +18,10 @@ mkdir -p "$tmp"/{bin,apk,assets} "$(dirname "$out")"
 cp "$packs/manifest.json" "$packs"/*.plp "$tmp/assets/"
 # The desktop jar is for type checking. Only the instrumentation class is packaged.
 javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$sdk" -cp "$jar" \
-  -sourcepath ../../src -d "$tmp/bin" ../../jvmtest/official/local/com/shurufa/ime/LocalPlatform.java LanguageBenchmark.java LanguageUiTest.java
+  -sourcepath ../../src -d "$tmp/bin" ../../jvmtest/official/local/com/shurufa/ime/LocalPlatform.java LanguageBenchmark.java LanguageUiTest.java RecordUiTest.java
 "$bt/aapt" package -f -M AndroidManifest.xml -I "$sdk" -A "$tmp/assets" -F "$tmp/test.apk"
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$sdk" \
-  --output "$tmp/apk" "$tmp"/bin/com/shurufa/ime/Language{Benchmark,UiTest}*.class
+  --output "$tmp/apk" "$tmp"/bin/com/shurufa/ime/{LanguageBenchmark,LanguageUiTest,RecordUiTest}*.class
 (cd "$tmp/apk" && zip -q ../test.apk classes.dex)
 "$bt/zipalign" -f 4 "$tmp/test.apk" "$tmp/aligned.apk"
 java -jar "$bt/lib/apksigner.jar" sign --ks "$key" --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \

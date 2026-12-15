@@ -5,4 +5,6 @@
         android:targetPackage="com.shurufa.ime.prediction" />
     <instrumentation android:name="com.shurufa.ime.LanguageUiTest"
         android:targetPackage="com.shurufa.ime.prediction" />
+    <instrumentation android:name="com.shurufa.ime.RecordUiTest"
+        android:targetPackage="com.shurufa.ime.prediction" />
 </manifest>

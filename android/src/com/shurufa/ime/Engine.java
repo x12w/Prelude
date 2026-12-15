@@ -308,6 +308,7 @@ public final class Engine {
         user.listener = new UserModel.Listener() {
             public void forgot(String w) { forgetUserEntry(w); }
             public void cleared() { clearUserEntries(); }
+            public void restored() { ops.add(new Runnable() { public void run() { restorePhrases(); } }); }
         };
     }
     public volatile Neural neural;

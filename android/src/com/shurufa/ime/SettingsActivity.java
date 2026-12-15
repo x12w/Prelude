@@ -61,10 +61,26 @@ public final class SettingsActivity extends Activity implements SharedPreference
     static final int TAB_PREDICTION = 4;
     private PredictionSettings predictions;
     private ReviewPage review;
+    private RecordTransferUi recordTransfer;
     private boolean foreground;
 
     boolean showingPrediction() { return tab == TAB_PREDICTION && "zh".equals(language) && foreground && !isFinishing(); }
     boolean showingReview(ReviewPage page) { return review == page && tab == 2 && reviewOpen && recordsUnlocked && foreground && !isFinishing(); }
+    boolean showingRecords() {
+        return tab==2 && !reviewOpen && foreground && recordsUnlocked && !isFinishing() && !isDestroyed();
+    }
+    void refreshRecords(int sections) {
+        if (!showingRecords()) return;
+        recQuery="";
+        recLimit=100;
+        recTab=Integer.numberOfTrailingZeros(sections);
+        showTab(2);
+    }
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return recordTransfer==null ? null : recordTransfer.retained();
+    }
+
     void openReview() {
         reviewReturn = tab == TAB_PREDICTION ? TAB_PREDICTION : 2;
         reviewLanguage = language;
@@ -116,6 +132,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             prefs.edit().putBoolean("predict_empty", prefs.getBoolean("predict_start", true)).apply();
         PredictionPrefs.migrate(prefs);
         predictions = new PredictionSettings(this, ui);
+        recordTransfer = new RecordTransferUi(this,getLastNonConfigurationInstance());
         PredictionUpdates.onUse(this);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         applyWindowColors();
@@ -250,7 +267,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (tab == 0) refreshSetup();
         if (showingPrediction()) predictions.resume();
         if (Feedback.pending(this) > 0) sendFeedback(false);   // 有待发反馈：按退避时间补发
-        if (tab == 2) { if (!recordsUnlocked) showTab(2); else if (recList != null) fillRecords(); }
+        if (tab == 2) {
+            if (!recordsUnlocked) showTab(2);
+            else if (recList != null) fillRecords();
+            recordTransfer.resume();
+        }
         if (!AppDownloadService.running()) dismissDownloadProgress();
         updateDownloadProgress();
         openDownloadNotice();
@@ -266,6 +287,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onPause() {
         super.onPause();
         foreground = false;
+        if (recordTransfer!=null) recordTransfer.lock();
         AppDownloadService.detach(this);
         ui.dismissSensitive();
         if (authPending) return;
@@ -290,6 +312,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (recordTransfer!=null && recordTransfer.result(req,res,data,tab==2 && !reviewOpen)) return;
         if (req == REQ_SIZE) {
             if (res == RESULT_OK && tab == 1) showTab(tab,content.getScrollY());
             return;
@@ -692,7 +715,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         t.setGravity(Gravity.CENTER);
         t.setPadding(0, ui.px(18), 0, ui.px(8));
         c.addView(t);
-        TextView sub = ui.label(has ? I18n.t("验证后查看输入历史和训练数据") : I18n.t("查看输入历史和训练数据前需要验证"), 14, ui.dim, false);
+        TextView sub = ui.label(recordTransfer.waiting() ? I18n.t("解锁后继续导入备份") : has ? I18n.t("验证后查看输入历史和训练数据") : I18n.t("查看输入历史和训练数据前需要验证"), 14, ui.dim, false);
         sub.setGravity(Gravity.CENTER);
         sub.setPadding(0, 0, 0, ui.px(24));
         c.addView(sub);
@@ -757,7 +780,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             }), fl);
         }
         page.addView(c);
-        if (bio && !autoBioTried) { autoBioTried = true; systemAuth(REQ_UNLOCK); }
+        if (bio && foreground && !autoBioTried) { autoBioTried = true; systemAuth(REQ_UNLOCK); }
     }
 
     /** 忘记密码：手机有锁屏就用锁屏验证后重设；否则只能清空记录后重设 */
@@ -844,6 +867,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 && !LanguagePacks.codes().contains(language)) language=null;
         if (t!=1 || language==null || subMode!=null && !belongsToLanguage(subMode,language)) subMode=null;
         if (t != 2) { recordsUnlocked = false; reviewOpen = false; }
+        if (t!=2 || reviewOpen) recordTransfer.leave();
+        else if (!recordsUnlocked) recordTransfer.lock();
         if (!recordsUnlocked || !reviewOpen) review = null;
         if (!recordsUnlocked) {
             ui.dismissSensitive();
@@ -1361,7 +1386,6 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private int recTab = 0;
     private String recQuery = "";
     private int recLimit = 100;
-    private EnglishEngine fileEn;
 
     /** 忘掉中文词：用户模型计数与引擎里的自造词条一起删除 */
     private void forgetCn(String w) {
@@ -1370,12 +1394,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private UserModel userModel() { return ShurufaIME.userStore(this); }
 
-    private EnglishEngine enModel() {
-        EnglishEngine g = ShurufaIME.english();
-        if (g != null) return g;
-        if (fileEn == null) { fileEn = new EnglishEngine(); fileEn.loadUser(ShurufaIME.enUserFile(this)); }
-        return fileEn;
-    }
+    private EnglishEngine enModel() { return ShurufaIME.englishStore(this); }
 
     private void changeHistory(final ReviewHistory.Row row, final String text) {
         if (!recordsUnlocked) return;
@@ -1427,6 +1446,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         });
         reviewButton.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         page.addView(plan);
+        recordTransfer.bind(page,ui);
         page.addView(header(I18n.t("本机记录")));
         LinearLayout seg = new LinearLayout(this);
         seg.setBackground(ui.round(ui.card, 28));

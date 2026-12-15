@@ -101,10 +101,10 @@ public final class UserModel {
     private final HashMap<String, Stat> sceneTotal = new HashMap<>();
     final HashMap<String, String> phrases = new HashMap<>();
     /** 忘词/清空时通知词典删除对应的自造词条（由 Engine 设置） */
-    interface Listener { void forgot(String w); void cleared(); }
+    interface Listener { void forgot(String w); void cleared(); void restored(); }
     Listener listener;
     private volatile ReviewHistory history = new ReviewHistory();
-    int maxHistory = 20000;
+    int maxHistory = RecordArchive.MAX_HISTORY;
 
     private static Stat get(HashMap<String, Stat> m, String k) {
         Stat s = m.get(k);
@@ -161,6 +161,8 @@ public final class UserModel {
         history.add(row, maxHistory);
         return row;
     }
+
+    synchronized int recordCount() { return history.rows.size(); }
 
     synchronized List<ReviewHistory.Row> records() {
         ArrayList<ReviewHistory.Row> out = new ArrayList<>(history.rows);
@@ -359,9 +361,56 @@ public final class UserModel {
         return out.toString();
     }
 
+    synchronized void exportRecords(RecordArchive out,int sections) {
+        if ((sections&RecordArchive.HISTORY)!=0) out.history.addAll(history.rows);
+        if ((sections&RecordArchive.CHINESE)!=0) for (Map.Entry<String,Stat> e:uni.entrySet()) {
+            Stat s=e.getValue();
+            out.chinese.put(e.getKey(),new RecordArchive.Word(s.count,s.last,phrases.get(e.getKey())));
+        }
+    }
+
+    // Caller holds both user-model locks through staging, disk commit and publication.
+    synchronized ReviewHistory stageImport(File file,RecordArchive additions) throws IOException {
+        ReviewHistory next=history;
+        if (!additions.history.isEmpty()) {
+            next=copyHistory();
+            if (next.rows.size()+additions.history.size()>maxHistory) throw new IOException();
+            // A previously trimmed history can start with an orphaned adjacency bit.
+            if (!next.rows.isEmpty() && next.rows.get(0).follows) {
+                ReviewHistory.Row r=next.rows.get(0);
+                next.rows.set(0,new ReviewHistory.Row(r.text,r.reading,r.approvedAt,false));
+                next.refresh(history.snapshot.trainedAt);
+            }
+            next.rows.addAll(0,additions.history);
+        }
+        save(file,next,additions.chinese);
+        return next;
+    }
+
+    synchronized void publishImport(ReviewHistory next,RecordArchive additions) {
+        history=next;
+        boolean restore=false;
+        for (Map.Entry<String,RecordArchive.Word> entry:additions.chinese.entrySet()) {
+            RecordArchive.Word item=entry.getValue();
+            Stat stat=new Stat();
+            stat.count=item.count; stat.last=item.last;
+            uni.put(entry.getKey(),stat);
+            merge(total,stat);
+            if (!item.reading.isEmpty()) {
+                phrases.put(entry.getKey(),item.reading);
+                restore=true;
+            }
+        }
+        if (restore && listener!=null) listener.restored();
+    }
+
     synchronized void save(File f) throws IOException { save(f, history); }
 
     private void save(File f, ReviewHistory history) throws IOException {
+        save(f,history,java.util.Collections.<String,RecordArchive.Word>emptyMap());
+    }
+
+    private void save(File f, ReviewHistory history,Map<String,RecordArchive.Word> additions) throws IOException {
         File tmp = new File(f.getPath() + ".tmp");
         boolean written = false;
         try {
@@ -371,6 +420,11 @@ public final class UserModel {
                 for (Map.Entry<String, Stat> e : bi.entrySet()) w.write("B\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
                 for (Map.Entry<String, Stat> e : sceneMap.entrySet()) w.write("S\t" + e.getKey().replace('\u0001', '\t') + "\t" + e.getValue().count + "\t" + e.getValue().last + "\n");
                 for (Map.Entry<String, String> e : phrases.entrySet()) w.write("P\t" + e.getKey() + "\t" + e.getValue() + "\n");
+                for (Map.Entry<String,RecordArchive.Word> e:additions.entrySet()) {
+                    RecordArchive.Word item=e.getValue();
+                    w.write("U\t"+e.getKey()+"\t"+item.count+"\t"+item.last+"\n");
+                    if (!item.reading.isEmpty()) w.write("P\t"+e.getKey()+"\t"+item.reading+"\n");
+                }
                 long savedAt = System.currentTimeMillis() / 1000;
                 for (Preference item : recent.values()) {
                     double value = item.value(savedAt, choiceStep);

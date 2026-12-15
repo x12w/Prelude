@@ -207,7 +207,11 @@ public final class PreludeUi {
         final String text;
         final int style;
         final Runnable action;
-        Btn(String t, int s, Runnable a) { text = t; style = s; action = a; }
+        final boolean dismiss;
+        Btn(String t, int s, Runnable a) { this(t,s,a,true); }
+        Btn(String t, int s, Runnable a, boolean dismiss) {
+            text=t; style=s; action=a; this.dismiss=dismiss;
+        }
     }
 
     private final java.util.ArrayList<Dialog> sensitive = new java.util.ArrayList<>();
@@ -318,7 +322,7 @@ public final class PreludeUi {
             boolean split = !stack && (buttons.length>2 || needed>available);
             for (final Btn b : buttons) {
                 TextView v = pillButton(b.text, b.style, new View.OnClickListener() {
-                    public void onClick(View x) { d.dismiss(); if (b.action != null) b.action.run(); }
+                    public void onClick(View x) { if (b.dismiss) d.dismiss(); if (b.action != null) b.action.run(); }
                 });
                 if (split) {
                     v.setPadding(px(5), px(8), px(5), px(8));
