@@ -105,7 +105,29 @@ final class LanguagePacks {
     }
 
     static int version(Context c,String code) { return state(c).getInt("installed_"+code,0); }
-    static Item available(String code) { Index ix=catalog; return ix==null ? null : ix.packs.get(code); }
+    static Item available(String code) {
+        Index ix=catalog;
+        return ix==null || ix.expires<=System.currentTimeMillis()/1000 ? null : ix.packs.get(code);
+    }
+
+    /** Invoked on IO when a language picker opens. No network or automatic downloads. */
+    static boolean restore(Context context) {
+        if (catalog!=null) return false;
+        SharedPreferences s=state(context);
+        String stored=s.getString("catalog","");
+        if (stored.isEmpty()) return false;
+        try {
+            Index cached=new Index(stored.getBytes(StandardCharsets.UTF_8),System.currentTimeMillis()/1000);
+            if (cached.serial!=s.getInt("serial",0)) return false;
+            Set<String> withdrawn=UpdateChecks.revoked(s);
+            for (Item item:cached.packs.values()) {
+                if (withdrawn.contains(item.sha) || !item.sha.equals(s.getString("known_"+item.code,""))
+                        || item.version!=s.getInt("max_"+item.code,0)) return false;
+            }
+            catalog=cached;
+            return true;
+        } catch (IOException | RuntimeException bad) { return false; }
+    }
 
     /** Synchronous bootstrap reads only installed layout metadata. Large files are verified off the UI thread. */
     static void attach(Context c) {
@@ -133,7 +155,7 @@ final class LanguagePacks {
     static Set<String> codes() {
         java.util.LinkedHashSet<String> codes=new java.util.LinkedHashSet<>(java.util.Arrays.asList(LanguageProfile.FIRST));
         Index ix=catalog;
-        if (ix!=null) codes.addAll(ix.packs.keySet());
+        if (ix!=null && ix.expires>System.currentTimeMillis()/1000) codes.addAll(ix.packs.keySet());
         for (LanguageProfile p:LanguageProfile.all()) codes.add(p.code);
         return codes;
     }
@@ -145,17 +167,26 @@ final class LanguagePacks {
         return profiles.isEmpty() ? "" : profiles.get(0).mode;
     }
 
+    static String chineseMode(Context c) {
+        String saved=prefs(c).getString("last_chinese","qwerty");
+        for (String id:KeyboardLayout.MODES) if (id.equals(saved) && !id.equals("english")) return id;
+        return "qwerty";
+    }
+
     static String mode(Context c) {
         attach(c);
         String requested = prefs(c).getString("mode","qwerty");
-        return requested.startsWith("ext.") && LanguageProfile.get(requested)==null ? "qwerty" : requested;
+        if (!requested.startsWith("ext.") || LanguageProfile.get(requested)!=null) return requested;
+        String[] parts=requested.split("\\.",-1);
+        String replacement=parts.length==3 && LanguageProfile.validCode(parts[1]) ? preferred(c,parts[1]) : "";
+        return replacement.isEmpty() ? chineseMode(c) : replacement;
     }
 
     static void select(Context c,LanguageProfile p) {
         if (LanguageProfile.get(p.mode) == null) return;
         SharedPreferences.Editor e=prefs(c).edit();
         String prior=mode(c);
-        if (!prior.startsWith("ext.")) e.putString("last_chinese",prior);
+        if (!prior.startsWith("ext.") && !prior.equals("english")) e.putString("last_chinese",prior);
         e.putBoolean("start_english",false).putString("preferred_"+p.code,p.mode).putString("mode",p.mode).apply();
     }
 
@@ -165,7 +196,7 @@ final class LanguagePacks {
         SharedPreferences.Editor e=p.edit();
         if (current.startsWith("ext."+code+".") && LanguageProfile.get(current)==null) {
             String alternative = preferred(c,code);
-            e.putString("mode",alternative.isEmpty() ? "qwerty" : alternative);
+            e.putString("mode",alternative.isEmpty() ? chineseMode(c) : alternative);
         }
         e.putInt(REVISION,p.getInt(REVISION,0)+1).apply();
     }

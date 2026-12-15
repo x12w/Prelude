@@ -20,6 +20,8 @@ public final class InstallTest {
     static void coldLanguages() throws Exception {
         java.lang.reflect.Field attached = LanguagePacks.class.getDeclaredField("attached");
         attached.setAccessible(true); attached.setBoolean(null,false);
+        java.lang.reflect.Field catalog=LanguagePacks.class.getDeclaredField("catalog");
+        catalog.setAccessible(true); catalog.set(null,null);
         for (String code : LanguageProfile.FIRST) {
             LanguagePacks.invalidate(code);
             LanguageProfile.register(code,java.util.Collections.emptyList());
@@ -84,11 +86,15 @@ public final class InstallTest {
         check(LanguageProfile.all().size()==15,"connected layouts");
         EditorTest.verify(c);
         LanguageProfile current=LanguageProfile.forCode("ja").get(1);
+        c.getSharedPreferences("settings",0).edit().putString("mode","t9").apply();
         LanguagePacks.select(c,current);
         int before=requests.size();
         server.remove(INDEX);
         coldLanguages();
         check(LanguageProfile.all().size()==15 && LanguagePacks.mode(c).equals(current.mode),"offline cold restart");
+        check(LanguagePacks.available("ja")==null && LanguagePacks.restore(c)
+                && LanguagePacks.available("ja").version==1 && requests.size()==before,"verified offline catalog");
+        check(!LanguagePacks.restore(c),"reuse verified catalog");
         check(LanguagePacks.engine(c,"ja").code.equals("ja") && requests.size()==before,"offline cold load");
         String newer=catalog.replace("\"serial\":1","\"serial\":2");
         LanguagePacks.Item ja=index.packs.get("ja");
@@ -102,7 +108,12 @@ public final class InstallTest {
                 .replaceFirst("\\{\"code\":\"ja\"[^}]+\\},","")
                 .replace("\"revoked\":[]","\"revoked\":[\""+ja.sha+"\"]")));
         LanguagePacks.check(c);
-        check(LanguagePacks.mode(c).equals("qwerty") && LanguageProfile.forCode("ja").isEmpty(),"fallback");
+        check(LanguagePacks.mode(c).equals("t9") && LanguageProfile.forCode("ja").isEmpty(),"restore last Chinese layout");
+        c.getSharedPreferences("settings",0).edit().putString("mode","ext.ko.missing").apply();
+        check(LanguagePacks.mode(c).equals(LanguagePacks.preferred(c,"ko")),"alternate layout");
+        c.getSharedPreferences("settings",0).edit().putString("mode","ext.zz.missing")
+                .putString("last_chinese","ext.zz.any").apply();
+        check(LanguagePacks.mode(c).equals("qwerty"),"invalid fallback");
         reject(()->LanguagePacks.engine(c,"ja"));
         String sha=index.packs.get("es").sha;
         LanguagePacks.invalidate("es");

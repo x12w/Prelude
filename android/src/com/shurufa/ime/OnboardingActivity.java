@@ -336,7 +336,8 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         langParams.bottomMargin=ui.px(12);
         body.addView(language,langParams);
         LinearLayout c = card();
-        item(c, R.drawable.ic_keyboard, I18n.t("多种输入方式"), I18n.t("全键、九键、五笔、手写和英文"));
+        item(c, R.drawable.ic_keyboard, I18n.t("多种输入方式"), Endpoints.HOST.isEmpty() ?
+                I18n.t("全键、九键、五笔、手写和英文") : I18n.t("内置中文和英文，更多键盘按需下载"));
         item(c, R.drawable.ic_spark, I18n.t("离线预测"), I18n.t("整句候选和下一词联想都在本机完成"));
         item(c, R.drawable.ic_history, I18n.t("个人预测"), I18n.t("选择哪些输入记录用于训练"));
         item(c, R.drawable.ic_shield, I18n.t("隐私保护"), I18n.t("隐私模式暂停学习，输入记录可加锁"));

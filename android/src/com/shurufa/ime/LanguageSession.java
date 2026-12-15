@@ -14,7 +14,7 @@ import java.util.concurrent.Executors;
 
 /** One editor and one layout. Only immutable snapshots cross the worker boundary. */
 final class LanguageSession {
-    static final String LEARN = "language_learning";
+    static final String LEARN = "language_learning", COMPLETE = "language_complete";
     private static final Executor TASKS = Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {
         public Thread newThread(Runnable r) {
             Thread t=new Thread(r,"Prelude-language");
@@ -27,6 +27,37 @@ final class LanguageSession {
     private final LinkedHashMap<String,Integer> counts = new LinkedHashMap<>();
     private final String memoryKey;
     private volatile int ticket;
+    private Query pending;
+    int conversions;
+    int boundaryId, selectionId;
+
+    // A reserved conversion shares the exact same snapshot as the last suggestion job.
+    // Only TASKS invokes get(). A Space arriving mid-query never runs a second inference.
+    private abstract static class Query {
+        private LanguageEngine.Result value;
+        abstract LanguageEngine.Result compute();
+        LanguageEngine.Result get() {
+            if (value == null) value = compute();
+            return value;
+        }
+    }
+
+    interface Conversion { void ready(LanguageEngine.Result result); }
+
+    void reserve(final Handler main, final Conversion callback) {
+        final Query query=pending;
+        final String literal=display();
+        clear();
+        conversions++;
+        TASKS.execute(new Runnable() { public void run() {
+            final LanguageEngine.Result answer=query==null ? new LanguageEngine.Result() : query.get();
+            if (answer.conversion.isEmpty()) answer.conversion=literal;
+            main.post(new Runnable() { public void run() {
+                conversions--;
+                callback.ready(answer);
+            } });
+        } });
+    }
     private String undo;
     private int oldCount;
     private long updated;
@@ -72,7 +103,8 @@ final class LanguageSession {
     }
 
     void boundary() {
-        ticket++;
+        ticket++; boundaryId++;
+        pending=null;
         previous.clear(); result=new LanguageEngine.Result();
         loading=false;
         undo=null; autoSpace=false;
@@ -98,7 +130,7 @@ final class LanguageSession {
 
     void clear() {
         raw=""; caret=-1; privateSpan=false;
-        loading=false; ticket++;
+        loading=false; ticket++; pending=null;
         result=new LanguageEngine.Result();
     }
 
@@ -131,15 +163,32 @@ final class LanguageSession {
         boundary();
     }
 
+    static void visibleEmoji(LanguageEngine.Result r) {
+        boolean removed=false;
+        for (int i=r.emojis.size()-1;i>=0;i--) {
+            String glyph=r.emojis.get(i);
+            if (!Emoji.canShow(glyph)) {
+                r.emojis.remove(i);
+                r.words.remove(glyph);
+                removed=true;
+            }
+        }
+        if (removed) {
+            r.words.removeAll(r.emojis);
+            r.placeEmoji();
+        }
+    }
+
     void request(final Context context,final Handler main,final Runnable render,boolean typingAllowed,
                  boolean personal,final boolean emoji,final boolean touch,boolean initial) {
         final int seq=++ticket;
         final String input=raw;
         final boolean correction=settings.getBoolean("correction",true);
+        final boolean complete=settings.getBoolean(COMPLETE,true);
         final boolean predict=!raw.isEmpty() || personal && (previous.isEmpty()
                 ? initial && settings.getBoolean("predict_empty",settings.getBoolean("predict_start",true))
                 : settings.getBoolean("predict_next",true));
-        loading=false;
+        loading=false; pending=null;
         result=new LanguageEngine.Result();
         if (!typingAllowed || !predict && !touch) { render.run(); return; }
         final Map<String,Integer> usage;
@@ -148,23 +197,31 @@ final class LanguageSession {
             usage=new LinkedHashMap<>(counts);
         } else usage=Collections.emptyMap();
         final String[] prior=personal ? previous.toArray(new String[0]) : new String[0];
+        final Query query=new Query() {
+            LanguageEngine.Result compute() {
+                try {
+                    LanguageEngine engine=LanguagePacks.engine(context,profile.code);
+                    LanguageEngine.Result r=engine.predict(profile,input,prior,usage,correction,emoji,touch,complete);
+                    visibleEmoji(r);
+                    if (!predict) r.words.clear();
+                    return r;
+                } catch (IOException | RuntimeException unavailable) {
+                    LanguageEngine.Result r=new LanguageEngine.Result();
+                    r.conversion=ScriptInput.compose(profile.code,input);
+                    if (!input.isEmpty()) r.words.add(r.conversion);
+                    return r;
+                }
+            }
+        };
+        pending=query;
         loading=predict;
         render.run();
         TASKS.execute(new Runnable() { public void run() {
             if (seq!=ticket) return;
-            LanguageEngine.Result r;
-            try {
-                LanguageEngine engine=LanguagePacks.engine(context,profile.code);
-                if (seq!=ticket) return;
-                r=engine.predict(profile,input,prior,usage,correction,emoji,touch);
-                if (!predict) r.words.clear();
-            } catch (IOException | RuntimeException bad) {
-                r=new LanguageEngine.Result();
-                if (!input.isEmpty()) r.words.add(ScriptInput.compose(profile.code,input));
-            }
-            final LanguageEngine.Result ready=r;
+            final LanguageEngine.Result ready=query.get();
             main.post(new Runnable() { public void run() {
                 if (seq!=ticket || LanguageProfile.get(profile.mode)!=profile) return;
+                pending=null;
                 result=ready;
                 loading=false;
                 render.run();

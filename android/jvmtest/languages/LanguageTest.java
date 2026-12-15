@@ -51,6 +51,77 @@ public final class LanguageTest {
         throw new IllegalArgumentException(code);
     }
 
+    static void contract(LanguageEngine e,LanguageProfile p) {
+        String code=p.code;
+        Map<String,Integer> empty=Collections.emptyMap();
+        String[] none={};
+        for (String[] sample:new String[][]{
+                {"ja","konn","こんにちは","ありがとう","ございます","buta","🐖"},
+                {"ko","dsgt","안녕하세요","안녕하세요","반가워요","ehowl","🐖"},
+                {"es","espanol","español","muchas","gracias","corazon","❤️"},
+                {"fr","éco","école","merci","beaucoup","coeur","❤️"},
+                {"de","strasse","Straße","vielen","Dank","herz","❤️"},
+                {"pt","coracao","coração","boa","noite","coracao","❤️"},
+                {"ru","прив","привет","доброе","утро","кот","🐱"}}) {
+            if (!sample[0].equals(code)) continue;
+            LanguageEngine.Result prefix=e.predict(p,sample[1],none,empty,true,true,true);
+            check(prefix.words.get(0).equals(sample[2]),"prefix "+code+prefix.words);
+            List<String> next=e.predict(p,"",new String[]{sample[3]},empty,true,true,true).words;
+            check(next.contains(sample[4]) && next.indexOf(sample[4])<4,"phrase "+code+next);
+            LanguageEngine.Result r=e.predict(p,sample[5],none,empty,true,true,true);
+            check(!r.emojis.isEmpty() && r.emojis.get(0).equals(sample[6]),"common emoji "+code+r.emojis);
+            check(r.words.contains(sample[6]),"inline emoji");
+            int n=0, last=-4;
+            for (int i=0; i<r.words.size(); i++) if (r.emojis.contains(r.words.get(i))) {
+                check(i-last>=4 && i>=1,"spacing "+r.words);
+                last=i; n++;
+            }
+            check(n<=2,"bounded inline emoji");
+            check(e.predict(p,sample[5],none,empty,true,false,false).emojis.isEmpty(),"no emoji");
+        }
+        if (p.japanese()) {
+            check(e.predict(p,"konn",none,empty,true,true,false).conversion.equals("こん"),"no suffix on Space");
+            check(e.predict(p,"konnichih",none,empty,true,true,false).conversion.equals("こんにちh"),"unresolved consonant");
+            check(e.predict(p,"toukyou",none,empty,true,true,false).conversion.equals("東京"),"kana conversion");
+        } else if (code.equals("fr")) {
+            for (String s:new String[]{"é","É","Éc","ÉCO"}) {
+                LanguageEngine.Result r=e.predict(p,s,none,empty,true,true,true);
+                for (String w:r.words) if (!r.emojis.contains(w)) check(w.startsWith(s.substring(0,1)),"mark "+w);
+            }
+            check(e.predict(p,"e",none,empty,true,true,false).emojis.isEmpty(),"single ambiguous key");
+            check(e.predict(p,"éocle",none,empty,true,true,false).words.contains("école"),"accent and swapped keys");
+            check(!e.predict(p,"bonj",none,empty,true,false,false,false).words.contains("bonjour"),"completion off");
+            check(!e.predict(p,"bonjor",none,empty,false,false,false).words.contains("bonjour"),"correction off");
+            LanguageEngine.Result upper=e.predict(p,"BONJ",none,empty,true,true,false);
+            check("bonjour".equals(upper.known.get("BONJOUR")),"canonical word in memory");
+        } else if (code.equals("ru")) {
+            for (String w:e.predict(p,"ё",none,empty,true,false,false).words)
+                check(w.startsWith("ё"),"explicit ё");
+        }
+    }
+
+    // Check the preparation and runtime representations before trusting key accuracy.
+    static void strokes(Path folder,LanguageEngine engine) throws Exception {
+        Path data=folder.resolve("out/"+engine.code);
+        byte[] expected=Files.readAllBytes(data.resolve("valid.keys"));
+        int i=0;
+        for (String line:Files.readAllLines(data.resolve("valid.lines"))) {
+            check(expected[i++]==0,"sentence break "+engine.code);
+            int word=0;
+            for (String term:line.split(" ")) {
+                if (word++!=0 && !engine.code.equals("ja")) check(expected[i++]==1,"word break");
+                String reading=term.substring(term.indexOf(':')+1);
+                String keys=ScriptInput.fold(engine.code,reading).toLowerCase(java.util.Locale.ROOT);
+                for (int k=0; k<keys.length(); k++) {
+                    int id=engine.alphabet.indexOf(keys.charAt(k));
+                    if (id>=0 && (i>=expected.length || expected[i++]!=id+2))
+                        throw new AssertionError(engine.code+" stroke "+i+" "+reading+" "+keys);
+                }
+            }
+        }
+        check(i==expected.length,"stroke count "+engine.code);
+    }
+
     public static void main(String[] args) throws Exception {
         Path folder = Paths.get(args[0]);
         for (String code : LanguageProfile.FIRST) {
@@ -58,6 +129,8 @@ public final class LanguageTest {
             LanguageEngine engine = load(folder,code);
             System.out.println(code+" loaded "+engine.entries.length+" in "+(System.nanoTime()-start)/1000000+"ms");
             LanguageProfile p = LanguageProfile.forCode(code).get(0);
+            contract(engine,p);
+            strokes(folder,engine);
             Map<String,Integer> learned = new HashMap<>();
             String[] previous = {};
             for (String raw : cases(code)) {

@@ -55,18 +55,31 @@ public final class LanguageEval {
         return e.predict(p, raw, ctx, Collections.<String,Integer>emptyMap(),true,true,false).words;
     }
 
+    // A repeatable interior transposition. No alteration of the reference corpus.
+    private static String typo(String keys) {
+        if (keys.length()<4) return "";
+        int n=keys.length()-1;
+        for (int offset=0;offset<n;offset++) {
+            int i=(keys.length()/2-1+offset)%n;
+            if (keys.charAt(i)!=keys.charAt(i+1)) return keys.substring(0,i)+keys.charAt(i+1)
+                    +keys.charAt(i)+keys.substring(i+2);
+        }
+        return "";
+    }
+
     public static void main(String[] args) throws Exception {
         Path folder = Paths.get(args[0]);
         String split = args[1];
         if (!split.equals("valid") && !split.equals("test")) throw new IllegalArgumentException("split");
-        System.out.println("code\twords\tfreq1\tfreq5\tcontexts\tnext1\tnext5\tcold_n\tcold1\tcold5\tprefix_n\tprefix1\tprefix5\tbase_n\tkeyFreq1\tkeyFreq5\tkey_n\tkey1\tkey5");
+        System.out.println("code\twords\tfreq1\tfreq5\tcontexts\tnext1\tnext5\tcold_n\tcold1\tcold5\tprefix_n\tprefix1\tprefix5\tbase_n\tkeyFreq1\tkeyFreq5\tkey_n\tkey1\tkey5"
+                +"\tfull_n\tfull1\tfull5\tswap_n\tswap1\tswap5");
         for (String code: LanguageProfile.FIRST) {
             if (args.length>2 && !args[2].equals(code)) continue;
             LanguageEngine e = LanguageTest.load(folder,code);
             LanguageProfile p = LanguageProfile.forCode(code).get(0);
             Path data = folder.resolve("out/"+code);
             Rate freq = new Rate(), next = new Rate(), cold = new Rate(), warm = new Rate();
-            Rate base = new Rate(), key = new Rate();
+            Rate base = new Rate(), key = new Rate(), full = new Rate(), swap = new Rate();
             List<String> pool = Files.readAllLines(data.resolve(split+".lines"));
             Random rng = new Random(310693);
             Collections.shuffle(pool,rng);
@@ -92,9 +105,16 @@ public final class LanguageEval {
                 String part = keys.substring(0, (keys.length()+1)/2);
                 cold.add(rank(predict(e,p,part,empty), w[0]));
                 warm.add(rank(predict(e,p,part,ctx), w[0]));
+                // Full spelling includes the raw-text fallback. It measures preservation,
+                // not prediction. Typo replay covers alphabetic scripts with autocorrect.
+                full.add(rank(predict(e,p,keys,ctx),w[0]));
+                if (!p.korean() && !p.japanese() && swap.n<800) {
+                    String swapped=typo(keys);
+                    if (!swapped.isEmpty()) swap.add(rank(predict(e,p,swapped,ctx),w[0]));
+                }
             }
             keys(data,split,e,base,key);
-            System.out.println(code+"\t"+freq+"\t"+next+"\t"+cold+"\t"+warm+"\t"+base+"\t"+key);
+            System.out.println(code+"\t"+freq+"\t"+next+"\t"+cold+"\t"+warm+"\t"+base+"\t"+key+"\t"+full+"\t"+swap);
         }
     }
 }

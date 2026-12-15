@@ -172,7 +172,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
     }
 
     private void expand(TrialTyping.Result result) {
-        keys.showMore(Collections.singletonList(I18n.t("全部")), Collections.<List<String>>singletonList(result.labels), 0);
+        if (result.language!=null && !result.language.emojis.isEmpty())
+            keys.showMore(java.util.Arrays.asList("全部","表情"),
+                    java.util.Arrays.<List<String>>asList(result.labels,result.language.emojis),0);
+        else keys.showMore(Collections.singletonList("全部"), Collections.<List<String>>singletonList(result.labels), 0);
     }
 
     public void onTool(String tool) {
@@ -187,6 +190,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
             if (keys.isMore()) keys.hidePanel();
             else expand(shown);
         } else if (tool.startsWith("more:0:")) onCandidate(Integer.parseInt(tool.substring(7)));
+        else if (tool.startsWith("more:1:")) {
+            keys.waitForMore();
+            send("PICK_EMO:"+tool.substring(7),null);
+        }
         else if ("tools".equals(tool)) onKey("CLEAR");
     }
 

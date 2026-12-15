@@ -966,12 +966,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             addShortcuts(labels,new ArrayList<String>());
         }
         if (emptyTools || hasSelection) labels.clear();
-        view.setState(current.display(),labels,null,current.loading && !hasSelection && !emptyTools);
+        view.setState(current.display(),labels,null,
+                (current.loading || current.conversions>0) && !hasSelection && !emptyTools);
         view.setComposeCursor(current.caret);
         view.setHighlightFirst(!current.raw.isEmpty());
         view.setPrivacy(privacyActive());
         if (view.isMore()) {
-            if (current.loading) view.waitForMore();
+            if (current.loading || current.conversions>0) view.waitForMore();
             else if (labels.isEmpty()) closeMore();
             else languageMore();
         }
@@ -979,8 +980,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private void languageMore() {
         if (view==null || !extensionActive() || extension.loading || extension.result.words.isEmpty()) return;
-        view.showMore(java.util.Collections.singletonList("全部"),
-                java.util.Collections.<List<String>>singletonList(extension.result.words),0,true,false);
+        LanguageEngine.Result r=extension.result;
+        if (r.emojis.isEmpty())
+            view.showMore(java.util.Collections.singletonList("全部"),
+                    java.util.Collections.<List<String>>singletonList(r.words),0,true,false);
+        else view.showMore(java.util.Arrays.asList("全部","表情"),
+                java.util.Arrays.<List<String>>asList(r.words,r.emojis),0,true,false);
     }
 
     private void languageText(InputConnection ic) {
@@ -996,7 +1001,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final LanguageSession current=extension;
         if (current==null || word.isEmpty()) return;
         final boolean emoji=current.result.emojis.contains(word);
-        final boolean record=selected && (emoji || current.result.known.contains(word));
+        final String dictionary=current.result.known.get(word);
+        final boolean record=selected && (emoji || dictionary!=null);
         final int field=session,epoch=learningEpoch;
         final boolean personal=allowLearning() && !current.privateSpan && textKeys;
         current.clear();
@@ -1006,10 +1012,41 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (!fieldActive || current!=extension || field!=session) return;
             boolean allowed=personal && epoch==learningEpoch && allowLearning();
             if (emoji && allowed) noteExpression(word,false);
-            current.accepted(word,record,emoji,space,allowed);
+            current.accepted(dictionary==null ? word : dictionary,record,emoji,space,allowed);
         } });
         if (suggest) queryLanguage(false);
         else drawLanguage();
+    }
+
+    private void languageConvert(final LanguageSession current) {
+        if (!current.loading) {
+            String text=current.result.conversion;
+            languageCommit(text.isEmpty() ? current.display() : text,false,false,true);
+            return;
+        }
+        final int field=session, epoch=learningEpoch, boundary=current.boundaryId, caret=current.selectionId;
+        final boolean personal=allowLearning() && !current.privateSpan && textKeys;
+        final String literal=current.display();
+        final Out item=new Out();
+        outQ.add(item);
+        current.reserve(main,new LanguageSession.Conversion() {
+            public void ready(LanguageEngine.Result result) {
+                if (!fieldActive || field!=session || !outQ.contains(item)) return;
+                // Keep punctuation and subsequent words after this text. Selection, privacy or
+                // field changes cannot cause an old suggestion to replace a new composition.
+                item.text=caret!=current.selectionId ? "" : epoch!=learningEpoch ? literal : result.conversion;
+                item.accepted=new Runnable() { public void run() {
+                    if (current!=extension || boundary!=current.boundaryId) return;
+                    current.accepted(item.text,false,false,false,
+                            personal && epoch==learningEpoch && allowLearning());
+                } };
+                item.ready=true;
+                flushOut();
+                if (current==extension && outQ.isEmpty() && boundary==current.boundaryId)
+                    queryLanguage(false);
+            }
+        });
+        drawLanguage();
     }
 
     private void pickLanguage(int index) {
@@ -1049,8 +1086,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 closeMore(); drawLanguage(); return true;
             case "SPACE":
                 if (!current.raw.isEmpty()) {
-                    boolean convert=p.japanese() && !current.loading && !current.result.words.isEmpty();
-                    languageCommit(convert ? current.result.words.get(0) : current.display(),convert,!p.japanese(),true);
+                    if (p.japanese()) languageConvert(current);
+                    else languageCommit(current.display(),false,true,true);
                 } else {
                     current.autoSpace=false;
                     emit(" ");
@@ -2335,7 +2372,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (extensionActive()) {
             if (hasSelection || oldSelStart!=newSelStart && android.os.SystemClock.uptimeMillis()-lastOwnEdit>=200
                     && (candStart<0 || newSelStart!=candEnd)) {
-                if (!extension.raw.isEmpty()) {
+                extension.selectionId++;
+                if (!extension.raw.isEmpty() || extension.conversions>0) {
                     InputConnection ic=getCurrentInputConnection();
                     if (ic!=null) ic.finishComposingText();
                     extension.clear();
@@ -2847,9 +2885,27 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (tool.equals("paste_dismiss")) { hidePaste(true); return; }
         if (freshPaste!=null && freshPaste.verification) hidePaste(true);
         if (tool.equals("tools") || tool.startsWith("mode:")) { clearTool(); resetKeys(); }
+        if (tool.equals("languages") || tool.startsWith("languages:")) {
+            if (!secureField) {
+                view.hidePanel();
+                Intent langs=new Intent(this,SettingsActivity.class).putExtra("tab",1);
+                if (tool.startsWith("languages:") && LanguageProfile.validCode(tool.substring(10)))
+                    langs.putExtra("language",tool.substring(10));
+                langs.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                startActivity(langs);
+            }
+            return;
+        }
         if (extensionActive()) {
             if (tool.equals("expand")) {
                 if (view.isMore()) closeMore(); else languageMore();
+                return;
+            }
+            if (tool.startsWith("more:1:")) {
+                int index=Integer.parseInt(tool.substring(7));
+                if (view.isMore() && !extension.loading && !hasSelection && index>=0
+                        && index<extension.result.emojis.size())
+                    languageCommit(extension.result.emojis.get(index),true,false,true);
                 return;
             }
             if (tool.startsWith("more:0:")) {
@@ -2964,14 +3020,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 floatOverride = !floatActive();
                 if (floatOverride && view.isFullHand()) floatOverride = null;   // 全屏手写不悬浮
                 applyFloating();
-                break;
-            case "languages":
-                if (!secureField) {
-                    view.hidePanel();
-                    Intent langs=new Intent(this,SettingsActivity.class).putExtra("tab",1);
-                    langs.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-                    startActivity(langs);
-                }
                 break;
             case "settings":
                 Intent it = new Intent(this, SettingsActivity.class);
@@ -3102,12 +3150,26 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
             new SharedPreferences.OnSharedPreferenceChangeListener() {
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
-            if (LanguagePacks.REVISION.equals(key) && fieldActive && view!=null && extension!=null) {
-                onTool("mode:"+LanguagePacks.mode(ShurufaIME.this));
+            if (LanguagePacks.REVISION.equals(key) && fieldActive && view!=null && extension!=null
+                    && LanguageProfile.get(mode)!=extension.profile) {
+                LanguageProfile updated=LanguageProfile.get(mode);
+                if (updated!=null && updated.kind.equals(extension.profile.kind)) {
+                    LanguageSession next=new LanguageSession(updated,p);
+                    next.raw=extension.raw;
+                    next.caret=extension.caret;
+                    next.privateSpan=extension.privateSpan;
+                    next.autoSpace=extension.autoSpace;
+                    next.previous.addAll(extension.previous);
+                    leaveLanguage();
+                    extension=next;
+                    view.reloadLayout();
+                    queryLanguage(true);
+                } else onTool("mode:"+LanguagePacks.mode(ShurufaIME.this));
             }
             if (extensionActive() && ("language_memory_epoch".equals(key) || LanguageSession.LEARN.equals(key) || "habit_clear_epoch".equals(key)
                     || "habit_adapt".equals(key) || "emoji_cand".equals(key) || "instant_learning".equals(key)
-                    || "correction".equals(key) || "predict_empty".equals(key) || "predict_next".equals(key)
+                    || "correction".equals(key) || LanguageSession.COMPLETE.equals(key)
+                    || "predict_empty".equals(key) || "predict_next".equals(key)
                     || "touch_prior".equals(key))) {
                 readOptions();
                 extension.forgetMemory();

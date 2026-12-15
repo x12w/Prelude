@@ -87,7 +87,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         applyWindowColors();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        if (b == null && getIntent() != null && getIntent().hasExtra("tab")) tab = getIntent().getIntExtra("tab", 0);
+        if (b == null && getIntent() != null && getIntent().hasExtra("tab")) {
+            tab = getIntent().getIntExtra("tab", 0);
+            if (tab==1) requestedLanguage=getIntent().getStringExtra("language");
+        }
         if (b != null) {
             tab = b.getInt("tab", 0);
             subMode = b.getString("sub");
@@ -159,7 +162,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
             return;
         }
         if (i != null && i.hasExtra("tab")) {
-            subMode = null; reviewOpen = false; showTab(i.getIntExtra("tab", 0));
+            subMode = null; reviewOpen = false;
+            requestedLanguage=i.getIntExtra("tab",0)==1 ? i.getStringExtra("language") : null;
+            showTab(i.getIntExtra("tab", 0));
         }
     }
 
@@ -1165,12 +1170,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
             {"qwerty", "全键拼音", "26 键"}, {"t9", "九键拼音", "3 × 4 数字键"}, {"wubi", "五笔", "86 版"},
             {"hand", "手写", "单字识别"}, {"fullhand", "全屏手写", "在整个屏幕上书写"}, {"en", "英文", "轻点键盘左下角切换中英文"}};
 
+    private String requestedLanguage;
+
     private void buildMethods(LinearLayout page) {
         page.addView(LanguagePanel.displayLanguage(ui,new Runnable() {
             public void run() { repaintPage(); }
         }));
         page.addView(header(I18n.t("键盘语言")));
-        page.addView(new LanguagePanel(ui,false,new Runnable() {
+        LanguagePanel languages=new LanguagePanel(ui,false,new Runnable() {
             public void run() { if (tab==1 && subMode==null) showTab(1,content.getScrollY()); }
         },new LanguagePanel.Options() {
             public void open(String code) {
@@ -1185,11 +1192,16 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     public void pick(int i) { subMode=METHODS[i][0]; showTab(1); }
                 }).show();
             }
-        }));
+        });
+        page.addView(languages);
+        if (LanguageProfile.validCode(requestedLanguage)) languages.focus(requestedLanguage);
+        requestedLanguage=null;
         page.addView(header(I18n.t("输入方式设置")));
         LinearLayout learning=card();
         switchRow(learning,R.drawable.ic_correct,I18n.t("智能按键识别"),
                 I18n.t("智能按键适用于内置和下载的键盘。各语言使用自己的模型微调相邻键的触发范围。"),"touch_prior",true);
+        switchRow(learning,R.drawable.ic_keyboard,I18n.t("多语言单词补全"),
+                I18n.t("使用下载的键盘时，输入词首即可点选完整单词。"),LanguageSession.COMPLETE,true);
         switchRow(learning,R.drawable.ic_spark,I18n.t("学习多语言选词偏好"),
                 I18n.t("仅在本机统计主动选中的词和表情。需要开启习惯自适应和即时学习，隐私模式下暂停。"),LanguageSession.LEARN,false);
         row(learning,R.drawable.ic_delete,I18n.t("清除多语言选词偏好"),null,new View.OnClickListener() {

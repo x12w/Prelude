@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import io
 import json
+import shutil
 import struct
 import subprocess
 import time
@@ -13,16 +14,16 @@ from pathlib import Path
 
 from prepare import ROOT, LANGS
 
-PARTS = {
-    'layout.tsv': 4096, 'alphabet.txt': 256, 'words.tsv': 3 << 20, 'pairs.tsv': 2 << 20,
-    'emoji.tsv': 768 << 10, 'words.bin': 1 << 20, 'keys.bin': 64 << 10, 'NOTICE.txt': 192 << 10
-}
+from catalog import PARTS, LIMIT, code_ok, public_der, validate, verify, upgrade
 
 
 def pack(directory, code, version):
     layout = "".join(row + "\n" for row in (ROOT / 'layouts.tsv').read_text().splitlines()
                      if row.startswith(code + "\t"))
-    (directory / "layout.tsv").write_text(layout, encoding="utf-8")
+    if layout:
+        (directory / "layout.tsv").write_text(layout, encoding="utf-8")
+    elif not (directory / "layout.tsv").is_file():
+        raise ValueError("new keyboard requires layout.tsv")
     buf = io.BytesIO()
     with gzip.GzipFile(fileobj=buf, mode='wb', compresslevel=9, mtime=0, filename="") as stream:
         stream.write(struct.pack(">4sIB", b'PLP1', version, len(code)))
@@ -33,7 +34,7 @@ def pack(directory, code, version):
                 raise ValueError(f'invalid length: {name}')
             stream.write(struct.pack(">I", len(data)))
             stream.write(data)
-    if len(buf.getvalue()) > 5 << 20:
+    if len(buf.getvalue()) > LIMIT:
         raise ValueError("pack too large")
     return buf.getvalue()
 
@@ -45,24 +46,49 @@ def build(args):
         raise ValueError("invalid version")
     if not 1 <= args.days <= 365:
         raise ValueError("invalid expiry")
-    args.out.mkdir(parents=True, exist_ok=True)
-    entries = []
-    for code in LANGS:
+    if args.catalog_only and (not args.previous or args.code):
+        raise ValueError("catalog-only requires --previous and no --code")
+    if args.min_app < 53:
+        raise ValueError("language packs require Prelude 0.1.52 or later")
+    codes = [] if args.catalog_only else args.code or list(LANGS)
+    if len(set(codes)) != len(codes) or not all(code_ok(code) for code in codes):
+        raise ValueError("invalid or repeated language")
+    if args.previous and not args.key:
+        raise ValueError("an incremental release requires the signing key")
+    public = public_der(args.key, True) if args.key else None
+    old = verify(args.previous, public, allow_expired=True) if args.previous else None
+    revoked = set(args.revoke)
+    entries = {}
+    blobs = {}
+    if old:
+        revoked.update(old["revoked"])
+        for item in old["packs"]:
+            if item["sha256"] not in revoked:
+                entries[item["code"]] = item
+    for code in codes:
         blob = pack(args.work / code / "pack", code, args.version)
         sha = hashlib.sha256(blob).hexdigest()
-        entries.append(dict(code=code, version=args.version, minApp=53, size=len(blob), sha256=sha))
-        (args.out / (sha + ".plp")).write_bytes(blob)
-        print(code, len(blob), sha)
+        entries[code] = dict(code=code, version=args.version, minApp=args.min_app, size=len(blob), sha256=sha)
+        blobs[sha] = blob
     issued = int(time.time())
     data = dict(format="PreludeLanguages1", channel="beta", serial=args.serial, issued=issued,
-                expires=issued+86400*args.days, packs=entries, revoked=args.revoke)
-    if any(row['sha256'] in args.revoke for row in entries):
-        raise ValueError("revoked package")
+                expires=issued+86400*args.days, packs=list(entries.values()), revoked=sorted(revoked))
+    validate(data, issued)
+    if old:
+        upgrade(old, data)
+    args.out.mkdir(parents=True, exist_ok=True)
+    for item in entries.values():
+        sha = item["sha256"]
+        path = args.out / (sha + ".plp")
+        if sha in blobs:
+            path.write_bytes(blobs[sha])
+        else:
+            shutil.copyfile(args.previous / path.name, path)
     payload = json.dumps(data, separators=(',', ':'), sort_keys=True).encode()
     if not args.key:
         (args.out / 'UNSIGNED.json').write_bytes(payload)
-        return
-    public = subprocess.check_output(["openssl", "pkey", "-in", args.key, "-pubout", "-outform", "DER"])
+        return data
+    # The private signing key stays on the publisher device.
     signature = subprocess.run(["openssl", "dgst", "-sha256", "-sign", args.key],
                                input=payload, capture_output=True, check=True).stdout
     envelope = dict(keyId=hashlib.sha256(public).hexdigest()[:16], payload=base64.b64encode(payload).decode(),
@@ -71,6 +97,7 @@ def build(args):
     if len(raw) > 32768:
         raise ValueError("manifest too large")
     (args.out / "manifest.json").write_bytes(raw)
+    return verify(args.out, public)
 
 
 if __name__ == "__main__":
@@ -81,5 +108,10 @@ if __name__ == "__main__":
     p.add_argument("--serial", type=int, required=True)
     p.add_argument("--key", type=Path)
     p.add_argument("--days", type=int, default=180)
+    p.add_argument("--min-app", type=int, default=53)
+    p.add_argument("--code", action="append", help="Repack only these codes (repeatable, default: first seven)")
+    p.add_argument("--catalog-only", action="store_true", help="Refresh expiry or revoke packs without repacking")
+    p.add_argument("--previous", type=Path, help="Verified release to preserve all untouched languages")
     p.add_argument("--revoke", default=[], action='append')
-    build(p.parse_args())
+    for entry in build(p.parse_args())["packs"]:
+        print(entry["code"], entry["size"], entry["sha256"])

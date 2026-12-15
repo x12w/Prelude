@@ -29,6 +29,18 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | 英文二元组 | Project Gutenberg 文本（经 NLTK gutenberg 语料） | 公有领域 | 统计二元组生成 `en_bigram.tsv` | — |
 | 中文后缀统计 | [irvin/cc0-sentences](https://github.com/irvin/cc0-sentences) 提交 `b473f2a3ee52920dce26d86cc02117479e257c18` 和 [Common Voice 句子来源说明](https://github.com/common-voice/common-voice#licensing-and-content-source) 提交 `d0e798bd58863940558aba849b68c48a29265cc9` | 所选句子按上游 CC0 声明使用 | 12 份文本去重、转简、统计重复后缀关系，与自编搭配合成 `prediction/context.tsv`。Rust 也内置此表 | 文件清单与逐文件 SHA-256 见 [构建器](training/build_prediction.py)，原始快照不随包分发 |
 
+## 按需下载的语言包
+
+从 0.1.52 起，日语、韩语、西班牙语、法语、德语、葡萄牙语和俄语的版型、词表、表情关键词与模型权重按语言下载。安装后从「输入法 → 键盘语言」点选相应语言，打开「数据来源与许可」即可离线查看包内的 `NOTICE.txt`。原始语料和训练工具不随语言包分发。详见[训练与评测](docs/language-packs.md)、[来源摘要](training/languages/sources.sha256)和[生成脚本](training/languages/prepare.py)。
+
+| 来源 | 许可和用途 |
+| --- | --- |
+| [Tatoeba 句子](https://tatoeba.org/en/downloads)，2026-12-12 快照 | [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/)。按署名筛选、去重和分词，生成词表、搭配与模型。每包列出对应贡献者、来源、变更与许可 |
+| [Unicode CLDR 49.0.0](https://github.com/unicode-org/cldr-json/tree/49.0.0) | [Unicode License v3](licenses/Unicode-License-V3.txt)。抽取各语言的表情名称和关键词，转换为查询索引，许可随包附带 |
+| [UniDic 2.1.2](https://github.com/polm/unidic-lite) | 仅日语分词与读音分析。随日语包附 BSD 许可和声明 |
+| Youngsook Song (2018), [Chatbot_data_for_Korean v1.0](https://github.com/songys/Chatbot_data/tree/4cf20d13fc46f5037fd1c531cd566e2dd9f72974) | [MIT](https://github.com/songys/Chatbot_data/blob/4cf20d13fc46f5037fd1c531cd566e2dd9f72974/LICENSE)。韩语问答经过滤与分词后参与词频统计、训练与分区评测，许可随包附带 |
+| mkd-chanwoo, [keural-conversation-ko](https://huggingface.co/datasets/mkd-chanwoo/keural-conversation-ko) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。合成韩语日常对话经过滤、去重与分词，仅补充训练集 |
+
 ## 仅在开发 / 测试中使用（不随包分发）
 
 （另：维基百科标题，fcitx5-pinyin-zhwiki 0.3.0.20260416 打包的 zhwiki-20260401 all-titles，CC BY-SA 4.0。training/build_lexicon.py --wiki-out 可生成，默认不进包。）

@@ -275,16 +275,30 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             if (tab != SCHEME) header.addView(adjustButton());
             header.addView(editing() ? new View(this) : field, new LinearLayout.LayoutParams(0, editing() ? 0 : -2, 1));
         }
+        boolean tightActions = editTab() && !inline && shortScheme;
         if (editTab()) {
-            TextView test = button(testing ? I18n.t("编辑") : I18n.t("试打"), 0, new View.OnClickListener() {
+            String label = testing ? I18n.t("编辑") : I18n.t("试打");
+            View.OnClickListener toggle = new View.OnClickListener() {
                 public void onClick(View v) { testing = !testing; render(); }
-            });
-            test.setTextColor(ui.accent);
-            header.addView(test);
+            };
+            if (tightActions) {
+                ImageView test = action(testing ? R.drawable.ic_edit : R.drawable.ic_keyboard, label, toggle);
+                test.setTooltipText(label);
+                header.addView(test);
+            } else {
+                TextView test = button(label, 0, toggle);
+                test.setTextColor(ui.accent);
+                header.addView(test);
+            }
         }
-        header.addView(button(getIntent().hasExtra(GUIDE_DRAFT) ? I18n.t("完成") : I18n.t("保存"), 1, new View.OnClickListener() {
+        TextView save = button(getIntent().hasExtra(GUIDE_DRAFT) ? I18n.t("完成") : I18n.t("保存"), 1, new View.OnClickListener() {
             public void onClick(View v) { save(); }
-        }));
+        });
+        if (tightActions) {
+            save.setPadding(ui.px(10), 0, ui.px(10), 0);
+            save.setMaxWidth(ui.px(108));
+        }
+        header.addView(save);
     }
 
     private void render() {

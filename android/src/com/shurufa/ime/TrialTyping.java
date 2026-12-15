@@ -20,6 +20,8 @@ final class TrialTyping {
     private String text = "", raw = "", mode = "qwerty";
     private int cursor;
     private boolean chinese = true;
+    private boolean autoSpace;
+    private final ArrayList<String> dialog = new ArrayList<>();
     private List<float[]> ink = Collections.emptyList();
     private Result shown = new Result();
 
@@ -27,6 +29,7 @@ final class TrialTyping {
     static final class Result {
         String text = "", composing = "", pinyinInput = "";
         boolean t9;
+        LanguageEngine.Result language;
         float[] prior;
         int caret = -1;
         final ArrayList<String> labels = new ArrayList<>(), hints = new ArrayList<>();
@@ -69,8 +72,29 @@ final class TrialTyping {
         ink = Collections.emptyList();
     }
 
+    private void accept(String word, boolean emoji, boolean space) {
+        append(word + (space ? " " : ""));
+        autoSpace = space;
+        if (!emoji && !word.isEmpty()) {
+            if (dialog.size() >= 8) dialog.remove(0);
+            dialog.add(word);
+        }
+        reset();
+    }
+
+    private void boundary() {
+        dialog.clear();
+        autoSpace = false;
+    }
+
     private void pick(int index) {
         if (index < 0 || index >= shown.labels.size()) return;
+        if (shown.language != null) {
+            String word = shown.labels.get(index);
+            boolean emoji = shown.language.emojis.contains(word);
+            accept(word,emoji,!mode.startsWith("ext.ja.") && !emoji);
+            return;
+        }
         append(shown.labels.get(index));
         int used = index < shown.words.size() ? shown.words.get(index).consumed : raw.length();
         raw = raw.substring(used).replaceFirst("^'+", "");
@@ -92,20 +116,28 @@ final class TrialTyping {
     Result input(String code, Result visible, List<float[]> strokes) throws Exception {
         LanguageProfile profile = LanguageProfile.get(mode);
         if ("LIT:'".equals(code) && profile!=null && profile.japanese() && raw.endsWith("n")) code="'";
-        if ("RESET".equals(code)) { text = ""; reset(); }
+        if ("RESET".equals(code)) { text = ""; reset(); boundary(); }
         else if (code.startsWith("MODE:")) {
             finishWord();
+            boundary();
             mode = code.substring(5);
             chinese = !mode.equals("english");
         } else if ("LANG".equals(code)) {
             finishWord();
+            boundary();
             chinese = !chinese;
         } else if ("CLEAR".equals(code)) reset();
-        else if (code.startsWith("PICK:")) {
+        else if (code.startsWith("PICK_EMO:")) {
+            if (visible!=shown || shown.language==null) return shown;
+            int index=Integer.parseInt(code.substring(9));
+            if (index<0 || index>=shown.language.emojis.size()) return shown;
+            accept(shown.language.emojis.get(index),true,false);
+        } else if (code.startsWith("PICK:")) {
             if (visible != shown) return shown;
             pick(Integer.parseInt(code.substring(5)));
         } else if (code.startsWith("CARET:")) {
-            if (visible != shown || mode.equals("t9") || profile != null) return shown;
+            if (visible != shown || mode.equals("t9")
+                    || profile != null && (profile.japanese() || profile.korean())) return shown;
             cursor = Math.max(0, Math.min(raw.length(), Integer.parseInt(code.substring(6))));
         } else if (code.equals("INK")) ink = strokes;
         else if (code.equals("DEL") || code.equals("DEL_REPEAT")) {
@@ -118,6 +150,7 @@ final class TrialTyping {
                 raw = raw.substring(0, cursor-1) + raw.substring(cursor);
                 cursor--;
             } else if (raw.isEmpty() && !text.isEmpty()) {
+                boundary();
                 text = text.substring(0, text.offsetByCodePoints(text.length(), -1));
             }
         } else if (code.startsWith("PY:")) {
@@ -130,15 +163,25 @@ final class TrialTyping {
             raw = raw.substring(0, start) + syllable + "'" + raw.substring(end).replaceFirst("^'+", "");
             cursor = raw.length();
         } else if (profile != null && code.equals("SPACE")) {
-            if (raw.isEmpty()) append(" ");
-            else if (profile.japanese() && !shown.labels.isEmpty()) pick(0);
-            else { finishWord(); append(" "); }
+            if (raw.isEmpty()) { append(" "); autoSpace=false; }
+            else {
+                String word = profile.japanese() && shown.language!=null ? shown.language.conversion
+                        : ScriptInput.compose(profile.code,raw);
+                accept(word,false,!profile.japanese());
+            }
         } else if (profile != null && code.equals("ENTER")) {
-            if (raw.isEmpty()) append("\n"); else finishWord();
+            if (raw.isEmpty()) { append("\n"); boundary(); }
+            else accept(ScriptInput.compose(profile.code,raw),false,false);
         } else if (profile != null && ScriptInput.canType(profile,code)) {
             if (raw.length() >= 64) finishWord();
-            raw = ScriptInput.add(profile,raw,code);
-            cursor = raw.length();
+            autoSpace=false;
+            if (cursor<raw.length() && !profile.japanese() && !profile.korean()) {
+                raw=raw.substring(0,cursor)+code+raw.substring(cursor);
+                cursor+=code.length();
+            } else {
+                raw = ScriptInput.add(profile,raw,code);
+                cursor = raw.length();
+            }
         } else if (code.equals("SPACE")) {
             if (raw.isEmpty() && ink.isEmpty()) append(" ");
             else finishWord();
@@ -159,6 +202,11 @@ final class TrialTyping {
             cursor += letter.length();
         } else {
             finishWord();
+            if (profile!=null) {
+                if (autoSpace && ".,?!;:".contains(code) && text.endsWith(" "))
+                    text=text.substring(0,text.length()-1);
+                boundary();
+            }
             append(code.startsWith("EMO:") || code.startsWith("KAO:") || code.equals("LIT:'") ? code.substring(4) : code);
         }
         Result result = new Result();
@@ -166,13 +214,23 @@ final class TrialTyping {
         result.composing = raw;
         shown = result;
         LanguageProfile current = LanguageProfile.get(mode);
-        if (current != null && !raw.isEmpty()) {
+        if (current != null) {
+            android.content.SharedPreferences prefs = context.getSharedPreferences("settings",Context.MODE_PRIVATE);
+            boolean personal = !prefs.getBoolean("privacy",false);
+            boolean predict = !raw.isEmpty() || personal && (dialog.isEmpty()
+                    ? text.isEmpty() && !code.equals("CLEAR") && prefs.getBoolean("predict_empty",prefs.getBoolean("predict_start",true))
+                    : prefs.getBoolean("predict_next",true));
+            boolean touch = personal && prefs.getBoolean("touch_prior",true);
             result.composing = ScriptInput.compose(current.code,raw);
-            LanguageEngine engine = LanguagePacks.engine(context,current.code);
-            LanguageEngine.Result r = engine.predict(current,raw,new String[0],
-                    Collections.<String,Integer>emptyMap(),correction,true,true);
-            result.labels.addAll(r.words);
-            result.prior = r.prior;
+            if (predict || touch) {
+                LanguageEngine e = LanguagePacks.engine(context,current.code);
+                result.language=e.predict(current,raw,personal ? dialog.toArray(new String[0]) : new String[0],
+                        Collections.<String,Integer>emptyMap(),correction,personal && prefs.getBoolean("emoji_cand",true),
+                        touch,prefs.getBoolean(LanguageSession.COMPLETE,true));
+                LanguageSession.visibleEmoji(result.language);
+                if (predict) result.labels.addAll(result.language.words);
+                if (cursor==raw.length()) result.prior=result.language.prior;
+            }
         } else if (!ink.isEmpty()) {
             for (HwCnn.Result item : ShurufaIME.loadHandModel(assets).classify(ink, 20))
                 result.labels.add(item.ch);

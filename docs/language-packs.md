@@ -1,0 +1,157 @@
+# 闻弦的键盘语言与离线预测
+
+适用于 Android 0.1.52 Beta（versionCode 53）和语言包 Beta 第 1 版。**改应用界面语言、选择打字用的键盘、调整按键布局是三个独立的操作。** 中文和英文内置，首次启动可以直接离线使用。其他七种语言按需下载，全部装齐约 9.35 MB。
+
+## 选语言和试打
+
+1. 首次设置在欢迎页选择「界面语言」。以后可从「输入法」或「设置」页更改。「系统」跟随设备的首选语言，暂未支持的语言回退到英文。九种界面文字都在 APK 内，切换时无需下载键盘。
+2. 在首次设置的「键盘语言」或应用「输入法」页点选语言。也可在键盘工具栏打开输入方式菜单，再点地球图标「键盘语言」。选中还没安装的语言会进入下载确认，取消后仍可继续用原键盘。
+3. 确认下载后选择版型。安装完成的语言可离线切换。点「外观 → 键盘自定义」左上角名称，选中要改的版型，调整宽度、行高、留白、键位、模块和符号。点「试打」后可继续编辑，点「保存」生效。在窄屏大字号下用键盘和铅笔图标切换试打与编辑。
+4. 在「输入法 → 键盘语言」点「检查更新」，再从已安装语言中选择更新、查看来源和许可，或移除。移除会删除下载资源和该语言的学习计数，保留键位设计。移除当前语言时可退回内置键盘。无需启用中文词库或通用模型的自动更新。
+
+| 键盘 | 可选版型 | 试打 | 下载 MB |
+| --- | --- | --- | ---: |
+| 日本語 | 罗马字 QWERTY、十二键假名 | 输入 `konnichiha` 选「こんにちは」，或滑动假名，输入 `toukyou` 试转「東京」 | 1.21 |
+| 한국어 | 两套式、带扩展行的两套式 | 依次输入 ㅇ ㅏ ㄴ ㄴ ㅕ ㅇ 组成「안녕」，退格检查拆分 | 1.51 |
+| Español | 带 Ñ 的 QWERTY、国际 QWERTY | 输入 `espanol` 找 español，或直接打 ñ | 1.23 |
+| Français | AZERTY、QWERTY | 输入 `bonj` 找 bonjour，长按 e 选 é | 1.34 |
+| Deutsch | 带变音字母或紧凑的 QWERTZ、QWERTY | 试试 `grü` 及长按 s 选 ß | 1.40 |
+| Português | 带 Ç 的 QWERTY、国际 QWERTY | 输入 `ola` 选 olá，试用 ã 和 ç | 1.21 |
+| Русский | ЙЦУКЕН、带 Ё 的 ЙЦУКЕН | 输入 `прив` 找 привет，输入 `ежик` 找 ёжик | 1.46 |
+
+初始设置的[试打题](keyboard-guide-and-testing.md)会使用所选主键盘的问候语，然后试英文、数字和符号。试打不学习。长按有变体的字母可滑选变音符号，单独改过的长按映射优先。十二键假名保留方向滑动。显示和触发区域跟随编辑后的键位，配色仍由「外观」独立管理。
+
+版型设计参考 [Gboard 的语言与布局选择](https://support.google.com/gboard/answer/7068494?co=GENIE.Platform%3DAndroid&hl=en)、[SwiftKey 的键位选择](https://support.microsoft.com/en-us/swiftkey-keyboard/how-do-i-change-the-keyboard-layout-e-g-qwerty-to-azerty-in-microsoft-swiftkey-keyboard)、[日语十二键与 QWERTY 操作](https://www.sony.jp/xperia/myxperia/howtoxperia/basic/function39.html)和[韩文输入说明](https://support.apple.com/guide/korean-input-method/welcome/mac)。键位数据见 [layouts.tsv](../training/languages/layouts.tsv)，输入逻辑由闻弦实现。应用内统一切换，使用同一个 Android 输入法服务。
+
+下图为 Android 14 隔离模拟器里的预览版。界面选中文，也可以直接切到韩语。日语示例使用十二键的方向滑动完成练习。
+
+| 首次设置 | 键盘切换 | 韩语输入 | 假名练习 |
+| --- | --- | --- | --- |
+| ![首次设置选择键盘语言](images/languages-setup.png) | ![键盘内按语言切换](images/languages-menu.png) | ![在中文界面输入韩文问候语](images/languages-korean.png) | ![用十二键假名完成日语练习](images/languages-kana.png) |
+
+## 候选、按键和个人偏好
+
+每个下载语言有两套独立训练的模型。同一种语言的多个版型共享对应的权重和词表，以稳定的版型 ID 分别保存键盘设置。中文沿用[现有双模型](dual-prediction.md)，内置英文沿用原有预测路径。
+
+- **候选模型**读取至多八个已接受的词。空白起句可用常用开头，有上文时结合下一词概率、词间搭配和固定短语。输入词首后加入前缀匹配、读音、重音、相邻错序和已授权的选词偏好。词表可召回模型直接输出范围以外的词，保留原输入选项。日语支持假名、片假名和部分多词转换，韩语支持音节合成、拆分和初声匹配。空格确认与点选补全分别处理，避免把还没打完的词强行补全。
+- **按键模型**读取最近至多 16 个归一化键位，包括前文与本次输入。词首匹配有余下字母时，把模型分布和候选续键分布按 76% 和 24% 混合，映射到当前键盘。仅在邻键交界辅助判断，不移动键帽。开关位于「输入法 → 输入方式设置 → 智能按键识别」。
+- **隐私**　「学习多语言选词偏好」默认关闭，需要同时打开习惯自适应和即时学习。每种语言只保留最近最多 96 个主动选中的词典词或表情及其计数，单项计数上限为 8。快速撤销会回退刚才的学习。可用「清除多语言选词偏好」清除。隐私模式、受限制的编辑框及引导练习不积累偏好。下载请求只取目录和指定资源，键盘输入留在本机。
+- **其他设置**　可以关闭「多语言单词补全」，保留完整输入的匹配。空白预测、后续联想、自动纠错、表情候选、数字、符号和剪贴板沿用对应设置。表情按关键词和个人选择排序，横栏最多两个，展开后可查看更多。中文的拼音分词、五笔和手写仍有独立的输入逻辑。
+
+## 训练与测试
+
+[训练摘要和包摘要](languages/training.tsv)逐语种列出分区行数、合成训练行数、署名人数、词数、常规搭配数、最终步数、字节数及 SHA-256。V1 使用 [Tatoeba](https://tatoeba.org/en/downloads) 的 2026-12-12 分语言快照，过滤无署名、网址、数字等内容，保留 2～28 词的句子。NFC 归一化后按词序列小写去重，用 64 位 BLAKE2s 对整句分桶，余数 0 为测试，1 为验证，其余训练。韩语用 25 桶，其他用 100 桶。相似句、常用短语和翻译体仍会影响结果。
+
+- 日语用 [UniDic Lite](https://github.com/polm/unidic-lite) 取得表记和读音，加入训练中常见的短语。韩语以空格词为主，另加入 [Chatbot_data](https://github.com/songys/Chatbot_data) 对话和 [keural-conversation-ko](https://huggingface.co/datasets/mkd-chanwoo/keural-conversation-ko) 合成对话。先锁定原语料分区，再加入去重后的 608,660 条合成训练行。韩语的 28,129 条原始训练行按 92 倍加权，验证和测试不含合成补充数据。详见[数据来源及许可](../THIRD_PARTY_NOTICES.md)。
+- [常用词](../training/languages/conversation.tsv)、[接续词](../training/languages/continuations.tsv)和[表情别名](../training/languages/emoji.tsv)都是显式规则，和词频、[Unicode CLDR 49](https://github.com/unicode-org/cldr-json/tree/49.0.0) 注释一起参与最终候选。每语种保留 45,000 个词条和不超过 105,000 个常规转移。手写规则也可能覆盖测试中的日常用词。
+- 每个模型为单层四头 Transformer，预测最后一个位置的下一项。词模型输入表大小 3,072（含补齐与未知项），向量宽度 48，窗口 8。键模型按各语言字母表建模，宽度 32，窗口 16。训练种子 982311，AdamW，每批 192 个样本，按验证集选择检查点。导出为分张量 int16。14 个模型各取 16 组向量，与量化后的 PyTorch 推理对照，Java 输出概率最大绝对差约 1.07 × 10⁻⁶。
+
+### 留出集表现
+
+表中均为百分比。前一项指首位命中，后一项指前五命中。原始计数见[测试集](languages/test.tsv)和[验证集](languages/valid.tsv)。命中率由总计数计算，语种权重随任务样本数变化。
+
+| 语言 | 有上文续词 | 半词，无上文 | 半词，有上文 | 下一个键 | 交换相邻键后 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 日语 | 27.4 / 55.8 | 26.9 / 52.0 | 52.0 / 72.6 | 45.3 / 82.7 | 未测 |
+| 韩语 | 8.4 / 18.7 | 21.1 / 50.8 | 27.3 / 56.6 | 44.9 / 85.2 | 未测 |
+| 西班牙语 | 15.9 / 34.0 | 34.8 / 72.5 | 57.7 / 82.7 | 43.0 / 81.4 | 92.8 / 95.1 |
+| 法语 | 21.8 / 42.0 | 41.7 / 80.0 | 68.3 / 88.0 | 46.8 / 83.4 | 94.0 / 96.9 |
+| 德语 | 17.6 / 34.6 | 47.6 / 84.1 | 68.0 / 89.7 | 48.0 / 83.7 | 89.6 / 94.9 |
+| 葡萄牙语 | 16.7 / 36.5 | 44.2 / 77.8 | 67.5 / 87.7 | 44.5 / 82.8 | 94.4 / 97.8 |
+| 俄语 | 13.2 / 27.7 | 34.2 / 67.8 | 56.4 / 77.7 | 41.0 / 77.9 | 91.5 / 93.9 |
+| 合计 | 17.2 / 35.3 | 39.1 / 74.3 | 61.3 / 83.1 | 44.8 / 82.4 | 92.5 / 95.7 |
+
+[评测程序](../android/jvmtest/languages/LanguageEval.java)对每语种的留出句子随机打乱，每句抽一个非首词，每任务每语种最多 4,000 个目标。使用默认版型、空学习表、纠错与表情开启。候选评测包含词典、规则与模型。上文使用同一句中的真实前词，实际输入时可能没有这些词。
+
+- 续词共 21,927 次，首位命中 3,772 次。只取词表首位命中 501 次（2.3%）。半词测试对至少三个键的词取前一半，向上取整。日语用罗马字、韩语用键序，其他保留字母变体。相同 19,506 项，有上文时前五命中 16,219 次，无上文时 14,500 次。完整输入包含原文回退，19,483 次在前五保留原词，单独列在 `full` 栏。
+- 每种语言抽 20,000 个可预测的键。单看键模型，首位 62,698 / 140,000，只猜最常用键为 19,943 / 140,000（14.2%）。该指标未测手指触点或实际误触下降幅度。换键测试只对五种字母键盘每种取 800 个至少四个键的词，从中部开始交换一对不相同的相邻键。它只反映这种合成错拼。
+- 韩语空格词形变化多，长尾词的召回仍弱。日语的多读音、无分隔长句和专名还会误选。测试语料与真实聊天不同。Android 14 x86_64 模拟器使用签名包，本地加载耗时 71.1～135.1 ms，预热 20 次后每语言取 80 次候选和按键联合查询，各语言第 95 百分位为 0.33～1.09 ms。这里未计网络、触控、宿主和绘制开销。
+
+## 扩展接口
+
+[LanguagePacks](../android/src/com/shurufa/ime/LanguagePacks.java)读取相对路径 `/prelude/languages/v1/beta/manifest.json`。签名目录上限 32 KiB，外层字段为 `keyId`、`payload` 和 `signature`。密钥 ID 是公钥 DER 的 SHA-256 前 16 个十六进制字符。后两个字段为 Base64，对解码后的原始载荷做 SHA-256 / ECDSA 验签。目录示意如下，尖括号内为替换项。
+
+```json
+{
+  "format": "PreludeLanguages1",
+  "channel": "beta",
+  "serial": 1,
+  "issued": 1797314080,
+  "expires": 1812866080,
+  "packs": [
+    {"code":"ja","version":1,"minApp":53,"size":1213046,"sha256":"<64 位小写十六进制>"}
+  ],
+  "revoked": []
+}
+```
+
+`serial` 随目录递增，`version` 按语言独立递增。时间用 Unix 秒。`revoked` 是累积撤回的文件摘要。客户端按摘要从目录同级取 `<sha256>.plp`。校验目录、文件长度、SHA-256、语言、版号、布局、词表和两组权重后才激活。下载失败可继续使用原版本。目录过期会阻止新安装，已验证并安装的资源可离线使用。客户端下次收到签名撤回信息后停用相应包。目录最多 48 个语言，中文和英文 ID 留给内置键盘。
+
+[PLP1 容器](../android/src/com/shurufa/ime/LanguageArchive.java)为单个 gzip 流，压缩后上限 5 MiB。解压后的文件头依次为 ASCII `PLP1`、4 字节版本、1 字节语言代码长度和 2～3 字节 ASCII 小写语言代码。下表各段顺序固定，每段前有 4 字节正长度。整数采用大端序，文本采用 UTF-8，表格以制表符分列。段名仅用于构建，包内没有文件路径或可执行入口。
+
+| 段 | 上限 | 内容 |
+| --- | ---: | --- |
+| `layout.tsv` | 4 KiB | 语言、版型 ID、输入类型、显示名、斜杠分隔的字母行、空格标签、变体组。每包 1～6 个版型 |
+| `alphabet.txt` | 256 B | 按键模型的有序字母表，无重复、无末尾换行 |
+| `words.tsv` | 3 MiB | 表记、读音、正频次，按频次降序。首行词 ID 为 2，0 表示句首补齐，1 表示未知 |
+| `pairs.tsv` | 2 MiB | 前词 ID、后词 ID、频次，按 ID 对升序。带 `@` 前缀的前词 ID 表示接续提示，第三列使用千分权重，`@0` 用于开头 |
+| `emoji.tsv` | 768 KiB | 关键词、表情序列，每个归一化词最多保留 48 个不同表情 |
+| `words.bin` | 1 MiB | 候选模型的 PLT1 权重 |
+| `keys.bin` | 64 KiB | 按键模型的 PLT1 权重 |
+| `NOTICE.txt` | 192 KiB | 本语言的署名、原始数据链接、加工说明和许可 |
+
+[版型解析](../android/src/com/shurufa/ime/LanguageProfile.java)支持 `latin`、`cyrillic`、`romaji`、`kana`、`hangul`。版型 ID 与语言代码组成持久化键 `ext.<code>.<id>`，更新时应保持语义稳定。可以给符合现有输入类型的字母键盘添加数据。新的文字系统或组合输入规则需要同步更新客户端 [ScriptInput](../android/src/com/shurufa/ime/ScriptInput.java)、训练端读音转换和测试。增加界面语言还需更新[界面表](../android/i18n/ui.tsv)。包内 PLT1 只存维度、缩放值和定长权重，张量写入与读取顺序见[训练脚本](../training/languages/learn.py)和[推理实现](../android/src/com/shurufa/ime/LanguageNetwork.java)。
+
+## 复现步骤
+
+在仓库根目录运行。数据准备使用 Python 3.12、fugashi 1.5.2、unidic-lite 1.0.8、pyarrow 21.0.0，训练使用 Python 3.14、PyTorch 2.13.0 CPU 和 NumPy 2.5.5。两个解释器可分开配置。Java 测试需要 Android SDK 35、JDK 17 或更新版本，以及与开发测试一致的 ONNX Runtime 1.20.0 桌面 JAR。APK 用的 Android 运行库另见[构建说明](../android/README.md)。
+
+```bash
+# DATA_PY 和 TRAIN_PY 分别指向上述环境，ORT 指向桌面 JAR。
+work=$(mktemp -d)
+src=training/languages
+mkdir -p "$work/out"
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+for code in ja ko es fr de pt ru
+do
+  "$DATA_PY" "$src/prepare.py" "$work/raw" "$work/out" "$code" || exit 1
+  "$TRAIN_PY" "$src/learn.py" "$work/out/$code" || exit 1
+done
+"$DATA_PY" "$src/package.py" "$work/out" "$work/v1" --version 1 --serial 1 > "$work/pack.log"
+"$DATA_PY" "$src/test_catalog.py" "$work/out"
+python3 android/i18n/check.py
+EVAL_SPLIT=valid bash android/jvmtest/languages/run.sh "$work" "$ORT"
+EVAL_SPLIT=test bash android/jvmtest/languages/run.sh "$work" "$ORT"
+LANGUAGE_WORK="$work" bash android/jvmtest/audit/run.sh "$DATA" "$ORT"
+```
+
+`DATA` 指向 Android 构建的内置数据目录。首次下载会严格比对 [sources.sha256](../training/languages/sources.sha256)。Tatoeba 导出地址会更新。复现 V1 需将当时的同摘要文件放到 `$work/raw`，上游内容变化时脚本会停止。要制作新版，先核对来源、许可、时间和署名，再更新锁定摘要并重新训练评测。不同 CPU 或压缩库可能影响权重或压缩文件的逐字节结果。
+
+### 测试频道更新
+
+`v1` 目录的 `UNSIGNED.json` 仅供本地测试，客户端只接受可信密钥签发的目录。以下命令使用外部保管的签名密钥和对应公钥，所有输出目录需为空。单独更新一种语言时保留其他语言包。更新应先传全部引用文件，再原子切换签名目录。
+
+```bash
+python3 "$src/package.py" "$work/out" "$work/signed-v1" --key "$KEY" --version 1 --serial 1
+python3 "$src/catalog.py" "$work/signed-v1" --pub "$PUB"
+# 仅更新已重新训练并完成验证的日语包
+python3 "$src/package.py" "$work/out" "$work/signed-v2" --key "$KEY" \
+  --previous "$work/signed-v1" --code ja --version 2 --serial 2
+python3 "$src/catalog.py" "$work/signed-v2" --pub "$PUB" --previous "$work/signed-v1"
+```
+
+续期使用 `--catalog-only --previous` 并提高目录序号。撤回时再加 `--revoke <摘要>`。这两种情况下仍需传入 `--version`，保留条目的版本不会变化。更新语言包不改变 APK、中文词库、独立模型或稳定频道。
+
+### Android 设备检查
+
+在一次性模拟器中使用独立签名预览包，预览配置设置为 `server=https://preview.invalid`。使用与预览包相同的测试签名构建 [instrumentation](../android/devicetest/languages/LanguageBenchmark.java)。测试 APK 内置已经签名的测试目录与七个包，生产 APK 不含它们。设备检查需要预览版信任该目录的公钥。
+
+```bash
+bash android/devicetest/languages/build.sh "$ORT" "$work/signed-v1" "$work/verify.apk"
+adb -s "$DEVICE" install -r "$work/verify.apk"
+runner=com.shurufa.preview.languages/com.shurufa.ime
+adb -s "$DEVICE" shell am instrument -w "$runner.LanguageBenchmark"
+adb -s "$DEVICE" shell am instrument -w "$runner.LanguageUiTest"
+```
+
+默认用离线响应运行，第二次执行可检查冷启动恢复。`LanguageUiTest` 遍历九种界面的主页、引导和编辑器，报告被省略或截断的标签、可疑未翻译文字与缺失尺寸。已在 Android 14 模拟器覆盖 360 × 780、320 × 640、728 × 360 dp，以及 135% 字号的 360 × 740、320 × 640 dp。只有显式使用联网预览和 `-e transport https` 时，安装测试才会连接测试语言包目录，并与测试 APK 内的预期签名目录逐字节核对。

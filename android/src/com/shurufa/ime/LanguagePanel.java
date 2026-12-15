@@ -21,6 +21,7 @@ final class LanguagePanel extends LinearLayout {
     private final SharedPreferences prefs;
     private final Runnable selection;
     private final boolean guide;
+    private String pendingChoice;
     private final LinkedHashMap<String,TextView> actions=new LinkedHashMap<>();
 
     LanguagePanel(PreludeUi ui, boolean guide, Runnable selection) {
@@ -82,7 +83,12 @@ final class LanguagePanel extends LinearLayout {
     void changed(String code) {
         if (!isAttachedToWindow()) return;
         redraw();
-        if (guide && LanguageDownloads.busy(code)==null) selection.run();
+        if (LanguageDownloads.busy(code)!=null) return;
+        boolean choose=code.equals(pendingChoice);
+        if (choose) pendingChoice=null;
+        if (choose && hasWindowFocus() && !LanguageProfile.forCode(code).isEmpty())
+            manage(code);
+        if (guide) selection.run();
     }
 
     void progress(String code,int percent) {
@@ -90,7 +96,35 @@ final class LanguagePanel extends LinearLayout {
         if (label!=null) label.setText(percent==100 ? I18n.t("正在验证") : percent+"%");
     }
 
-    private void redraw() {
+    // The keyboard links to one language. Opening the settings screen itself must
+    // never start a download (including when another app dispatches an Intent).
+    void focus(final String code) {
+        post(new Runnable() { public void run() {
+            final TextView target=actions.get(code);
+            if (target==null || !isAttachedToWindow()) return;
+            View line=(View)target.getParent();
+            line.requestRectangleOnScreen(new android.graphics.Rect(0,-ui.px(12),
+                    line.getWidth(),line.getHeight()+ui.px(12)),true);
+            if (LanguageDownloads.busy(code)!=null) return;
+            if (!LanguageProfile.forCode(code).isEmpty()) { manage(code); return; }
+            LanguagePacks.Item item=LanguagePacks.available(code);
+            String title=I18n.name(code)+" · "+I18n.t("语言包");
+            if (item!=null) title=I18n.name(code)+String.format(Locale.forLanguageTag(I18n.current()),
+                    " · %.1f\u202fMB",item.size/1e6);
+            ui.dialog(title,I18n.t("按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。"),null,
+                    new PreludeUi.Btn(I18n.t("取消"),0,null),
+                    new PreludeUi.Btn(I18n.t("下载"),1,new Runnable() { public void run() {
+                        install(code);
+                    } })).show();
+        } });
+    }
+
+    private void install(String code) {
+        pendingChoice=code;
+        LanguageDownloads.run(getContext(),code,false);
+    }
+
+    void redraw() {
         removeAllViews();
         actions.clear();
         boolean en=prefs.getBoolean("start_english",false);
@@ -126,7 +160,7 @@ final class LanguagePanel extends LinearLayout {
                 if (!I18n.name(code).equalsIgnoreCase(name)) hints.append(name);
                 if (item!=null) {
                     if (hints.length()>0) hints.append(" · ");
-                    hints.append(String.format(locale,"%.1f MB",item.size/1e6));
+                    hints.append(String.format(locale,"%.1f\u202fMB",item.size/1e6));
                 }
             } else {
                 hints.append("v").append(LanguagePacks.version(ui.ctx,code));
@@ -188,10 +222,10 @@ final class LanguagePanel extends LinearLayout {
             if (code.equals("en") || code.equals("zh")) {
                 SharedPreferences.Editor edit=prefs.edit().putBoolean("start_english",code.equals("en"));
                 if (code.equals("zh") && LanguageProfile.get(LanguagePacks.mode(ui.ctx))!=null)
-                    edit.putString("mode",prefs.getString("last_chinese","qwerty"));
+                    edit.putString("mode",LanguagePacks.chineseMode(ui.ctx));
                 edit.apply();
                 selection.run();
-            } else if (!installed) LanguageDownloads.run(getContext(),code,false);
+            } else if (!installed) focus(code);
             else manage(code);
         } });
         LayoutParams lp=new LayoutParams(-1,-2);

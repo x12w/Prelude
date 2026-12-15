@@ -60,10 +60,12 @@ public final class LanguageUiTest extends Instrumentation {
         String text=t.getText().toString();
         String id=key+" item "+labels;
         String cleaned=text.replace("简体中文","").replace("日本語","").replace("かな 12キー","");
+        // The Pinyin exercise displays its literal target inside translated directions, too.
+        if (key.endsWith("/1/5")) cleaned=cleaned.replace("你好","");
         boolean foreign=!I18n.current().equals("zh") && !I18n.current().equals("ja");
         if ((text.length()>1 && !I18n.t(text).equals(text)) ||
                 foreign && java.util.regex.Pattern.compile("[一-鿿]{2,}").matcher(cleaned).find())
-            warnings.add(id+" untranslated");
+            warnings.add(id+" untranslated"+identify(text));
         if (v.getWidth()<=t.getCompoundPaddingLeft()+t.getCompoundPaddingRight()) warnings.add(id+" no width"+identify(text));
         if (l.getHeight()+t.getCompoundPaddingTop()+t.getCompoundPaddingBottom()>v.getHeight()+3)
             warnings.add(id+" clipped height"+identify(text));

@@ -55,6 +55,7 @@ public class KeyboardView extends android.view.View {
     boolean hideKey = true;
     void setShowHideKey(boolean b) { hideKey=b; }
     public void reloadKeys() { }
+    public void reloadLayout() { }
     public void reloadTheme() { }
     public boolean numeric;
     public String utility="";

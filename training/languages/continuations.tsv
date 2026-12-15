@@ -1,0 +1,96 @@
+# Locale, confirmed context word (- = field start), weight in thousandths, continuations.
+# Handwritten conversational priors. A following alternative has half the previous weight.
+ja	-	80	こんにちは ありがとう おはよう
+ja	おはよう	600	ございます
+ja	ありがとう	600	ございます
+ja	おめでとう	600	ございます
+ja	お疲れ様	320	です でした
+ja	よろしく	530	お願いします
+ja	こんにちは	180	お元気 今日
+ja	また	130	明日 ね
+ja	誕生日	300	おめでとう
+ja	大丈夫	130	です
+ja	どうも	120	ありがとう
+ja	今	60	どこ
+ko	-	84	안녕하세요 안녕 오늘
+ko	좋은	160	아침 하루 아침입니다
+ko	잘	76	자 지냈어요
+ko	하루	105	보내세요
+ko	안녕하세요	190	반가워요 반갑습니다
+ko	안녕	128	반가워
+ko	보고	85	싶어요 싶어
+ko	밥	100	먹었어 먹었어요
+ko	생일	168	축하해 축하합니다 축하해요
+ko	조금	80	이따
+ko	잠깐만	115	기다려
+ko	같이	85	가자 가요
+ko	오늘	54	저녁 아침
+ko	지금	60	어디야 뭐해
+ko	또	81	만나요
+ko	커피	90	한잔
+es	-	72	hola gracias buenos
+es	buenos	128	días
+es	buenas	135	noches tardes
+es	muchas	180	gracias
+es	cómo	81	estás
+es	qué	45	tal
+es	hasta	72	luego mañana
+es	feliz	160	cumpleaños
+es	nos	57	vemos
+es	por	40	favor
+es	te	43	quiero
+es	todo	52	bien
+es	en	24	camino
+es	buen	62	provecho
+fr	-	75	bonjour merci salut
+fr	bonjour	91	comment
+fr	bonne	90	journée soirée nuit
+fr	bon	78	appétit
+fr	merci	145	beaucoup
+fr	comment	87	ça
+fr	ça	93	va
+fr	à	42	bientôt demain
+fr	très	52	bien
+fr	joyeux	140	anniversaire
+fr	bien	51	sûr
+fr	je	28	suis
+fr	de	24	rien
+de	-	76	hallo danke guten
+de	guten	140	Morgen Tag Abend
+de	gute	140	Nacht
+de	vielen	150	Dank
+de	danke	86	schön
+de	wie	75	geht
+de	alles	89	klar
+de	bis	90	bald morgen später
+de	zum	65	Geburtstag
+de	herzlichen	180	Glückwunsch
+de	liebe	80	Grüße
+de	ich	32	bin
+de	kein	56	Problem
+pt	-	75	olá oi obrigado
+pt	bom	150	dia
+pt	boa	120	noite tarde
+pt	muito	90	obrigado obrigada bem
+pt	por	65	favor
+pt	até	118	logo amanhã
+pt	tudo	125	bem certo
+pt	como	65	você
+pt	feliz	160	aniversário
+pt	sinto	95	muito
+pt	estou	45	chegando
+pt	mais	38	tarde
+pt	de	22	nada
+ru	-	76	привет спасибо здравствуйте
+ru	доброе	140	утро
+ru	добрый	140	день вечер
+ru	привет	110	как
+ru	как	85	дела
+ru	до	70	встречи завтра
+ru	спокойной	155	ночи
+ru	спасибо	119	большое
+ru	днём	160	рождения
+ru	всё	44	хорошо
+ru	приятного	200	аппетита
+ru	скоро	80	буду
+ru	тебя	68	люблю

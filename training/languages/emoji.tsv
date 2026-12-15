@@ -1,0 +1,31 @@
+# Prefer these everyday meanings before CLDR synonyms. Entries in each cell are aliases.
+# emoji	ja	ko	es	fr	de	pt	ru
+❤️	ハート 心 愛 大好き 愛してる	하트 사랑 사랑해 사랑해요	corazón amor amo quiero	cœur amour aime	herz liebe	coração amor amo	сердце любовь люблю
+👋	こんにちは こんばんは やあ またね さようなら	안녕 안녕하세요 잘가	hola adiós chao	bonjour salut bonsoir coucou revoir	hallo tschüss	olá oi tchau	привет пока здравствуйте
+🙏	ありがとう ありがとうございます お願い お願いします	고마워 고마워요 감사합니다 고맙습니다	gracias favor	merci svp	danke bitte	obrigado obrigada favor	спасибо пожалуйста
+👍	いいね 賛成 了解 最高	좋아 좋아요 최고	bien genial perfecto vale	bien super bravo	gut super klasse	legal ótimo perfeito	хорошо отлично супер
+😂	笑 笑う 笑った 爆笑	웃음 웃겨 웃겨요	jaja jajaja risa	rire haha mdr	lachen haha lustig	riso risada haha kkk	смех хаха смешно
+😊	にこにこ 嬉しい 笑顔	미소 기뻐 행복	feliz sonrisa	content sourire heureux	lächeln glücklich	feliz sorriso	улыбка счастье
+😭	泣く 涙 悲しい	눈물 슬퍼 슬퍼요	llorar triste	pleurer triste	weinen traurig	chorar triste	плачу слёзы грустно
+😘	キス ちゅ	키스 뽀뽀	beso besos	bisou bisous	kuss küssen	beijo beijos	поцелуй целую
+🤗	ハグ 抱っこ	포옹	abrazo abrazos	câlin	umarmung	abraço abraços	объятия обнимаю
+🎉	お祝い おめでとう 祝	축하 축하해 축하해요 축하합니다	felicidades enhorabuena fiesta	félicitations fête	glückwunsch glückwünsche feier	parabéns festa	поздравляю праздник
+㊗️	祝 お祝い おめでとう	축하 축하해	felicidades	félicitations	glückwunsch	parabéns	поздравляю
+🎂	誕生日 お誕生日 ケーキ	생일 케이크	cumpleaños pastel	anniversaire gâteau	geburtstag torte	aniversário bolo	рождения торт
+🔥	火 炎 熱い	불 불꽃	fuego	feu	feuer	fogo	огонь
+🌞	おはよう おはようございます 太陽 晴れ	아침 햇살 태양	sol soleado	soleil	sonne	sol	солнце утро
+🌙	おやすみ おやすみなさい 月 夜	밤 달 잘자	luna noche	lune nuit	mond nacht	lua noite	луна ночь ночи
+☕	コーヒー カフェ	커피 카페	café	café	kaffee	café	кофе
+🍵	お茶 緑茶	녹차 차	té	thé	tee	chá	чай
+🍺	ビール 乾杯	맥주 건배	cerveza	bière	bier	cerveja	пиво
+🍎	りんご 林檎	사과	manzana	pomme	apfel	maçã	яблоко
+🌹	薔薇 バラ	장미	rosa	rose	rose	rosa	роза
+🐱	猫 ねこ	고양이 냥이	gato gata gatito	chat chatte chaton	katze kater	gato gata gatinho	кот кошка котик
+🐶	犬 いぬ わんこ	강아지 개	perro perrito	chien chiot	hund welpe	cachorro cão	собака пёс щенок
+🐖	豚 ぶた	돼지	cerdo puerco	cochon porc	schwein	porco	свинья
+🐷	豚 ぶた 子豚	돼지	cerdo cerdito	cochon	schwein ferkel	porco porquinho	свинья поросёнок
+🌧️	雨	비	lluvia	pluie	regen	chuva	дождь
+❄️	雪	눈	nieve	neige	schnee	neve	снег
+💯	満点 百点	백점	cien	cent	hundert	cem	сто
+✅	チェック 完了	완료 확인	listo hecho	fait terminé	fertig erledigt	pronto feito	готово сделано
+🫶	ハート 愛	하트 사랑	corazón amor	cœur amour	herz liebe	coração amor	сердце любовь

@@ -22,7 +22,21 @@ final class LanguageDownloads {
     private static final LinkedHashMap<String,Integer> status=new LinkedHashMap<>();
     static final String CHECK="catalog";
 
-    static void attach(LanguagePanel panel) { if (!views.contains(panel)) views.add(panel); }
+    static void attach(LanguagePanel panel) {
+        if (!views.contains(panel)) views.add(panel);
+        restore(panel.getContext(),null);
+    }
+
+    static void restore(Context context,final android.view.View menu) {
+        final Context app=context.getApplicationContext();
+        LanguagePacks.IO.execute(new Runnable() { public void run() {
+            final boolean refreshed=LanguagePacks.restore(app);
+            MAIN.post(new Runnable() { public void run() {
+                if (refreshed) for (LanguagePanel panel:new ArrayList<>(views)) panel.redraw();
+                if (menu!=null && menu.isAttachedToWindow()) menu.invalidate();
+            } });
+        } });
+    }
     static void detach(LanguagePanel panel) { views.remove(panel); }
     static Integer busy(String code) { return status.get(code); }
     private static void update(String code) {

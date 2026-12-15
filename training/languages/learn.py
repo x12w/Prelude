@@ -104,17 +104,21 @@ def train(work, kind, steps=None):
     torch.use_deterministic_algorithms(True)
     rng = np.random.default_rng(SEED)
     keys = kind == "keys"
-    small = work.name == 'ko'
     pack = work / "pack"
     net = (Next(2 + len((pack / 'alphabet.txt').read_text()), 32, 16) if keys
-           else Next(1024 if small else 3072, 48, 8))
+           else Next(3072, 48, 8))
     data = Corpus(work / f'train.{kind}', net)
     dev = Corpus(work / f'valid.{kind}', net)
     ref = int(np.bincount(data.data[data.idx]).argmax()) - 2
     optimizer = torch.optim.AdamW(net.parameters(), lr=.003, weight_decay=.02)
     loss_fn = nn.CrossEntropyLoss()
-    steps = steps or ((4200 if small else 15000) if keys else (1400 if small else 12500))
-    batch = 192 if not small else 96
+    # Chosen on the development split. Keep separate stopping points for the word
+    # and key models: more training of one does not necessarily help the other.
+    default = 48000 if work.name in ("ja", "ko") else 60000
+    if not keys:
+        default = {"ko": 24000, "fr": 30000}.get(work.name, default)
+    steps = steps or default
+    batch = 192
     best = -1
     for step in range(steps):
         lr = .0035 * min(1., (step+1)/160) * (.60 + .40 * math.cos(math.pi * step/steps))

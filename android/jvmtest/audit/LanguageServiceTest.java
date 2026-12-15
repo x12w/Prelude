@@ -17,6 +17,79 @@ public final class LanguageServiceTest {
         languages.submit(()->{}).get(15,TimeUnit.SECONDS);
         settled();
     }
+    static CountDownLatch block() {
+        CountDownLatch gate=new CountDownLatch(1);
+        languages.execute(()->{try{gate.await(8,TimeUnit.SECONDS);}catch(InterruptedException e){Thread.currentThread().interrupt();}});
+        return gate;
+    }
+    static void conversion() throws Exception {
+        start(TYPE_CLASS_TEXT,0); ready();
+        CountDownLatch delayed=block();
+        type("gakkou"); ime.onKey("SPACE"); type("nihongo"); ime.onKey("SPACE"); ime.onKey("。");
+        check(ime.editor.fixed.isEmpty(),"ordered conversion holds punctuation");
+        delayed.countDown(); ready(); ready();
+        check(ime.editor.fixed.equals("学校日本語。"),"rapid conversions "+ime.editor.fixed);
+        finish();
+        start(TYPE_CLASS_TEXT,0); ready();
+        type("konn"); ready();
+        check(first().equals("こんにちは"),"short Japanese prefix");
+        ime.onKey("SPACE"); ready();
+        check(!ime.editor.fixed.isEmpty() && !ime.editor.fixed.equals("こんにちは"),
+                "Space must not implicitly accept an untyped ending");
+        finish();
+        start(TYPE_CLASS_TEXT,0); ready();
+        delayed=block();
+        type("gakkou"); ime.onKey("SPACE"); type("neko");
+        delayed.countDown(); ready(); ready();
+        check(ime.editor.fixed.equals("学校") && ime.editor.composing.equals("ねこ"),
+                "preserve next composing text");
+        finish();
+        start(TYPE_CLASS_TEXT,0); ready();
+        delayed=block();
+        type("gakkou"); ime.onKey("SPACE");
+        start(PASSWORD,0); type("x");
+        delayed.countDown(); ready();
+        check(ime.editor.fixed.equals("x"),"reserved conversion retired with editor");
+        finish();
+    }
+    static void practice(LanguageProfile p) throws Exception {
+        android.content.Context c=new android.content.Context();
+        c.prefs.putBoolean("predict_empty",false).putBoolean("touch_prior",false)
+                .putBoolean("emoji_cand",false).putBoolean(LanguageSession.LEARN,true)
+                .putBoolean(LanguageSession.COMPLETE,false);
+        TrialTyping t=new TrialTyping(c,true);
+        String raw=p.japanese()?"konn":"bonj";
+        String complete=p.japanese()?"こんにちは":"bonjour";
+        TrialTyping.Result s=t.input("MODE:"+p.mode,null,null);
+        check(s.labels.isEmpty() && s.prior==null,"practice respects empty and touch options");
+        for (char key:raw.toCharArray()) s=t.input(""+key,s,null);
+        check(!s.labels.contains(complete),"practice completion off");
+        c.prefs.putBoolean(LanguageSession.COMPLETE,true);
+        s=t.input("DEL",s,null);
+        s=t.input(raw.substring(raw.length()-1),s,null);
+        check(s.labels.contains(complete),"practice completion on");
+        if (p.japanese()) {
+            s=t.input("SPACE",s,null);
+            check(s.text.equals("こん"),"practice Space omits untyped ending");
+        } else {
+            s=t.input("PICK:"+s.labels.indexOf(complete),s,null);
+            check(s.text.equals("bonjour ") && !s.labels.isEmpty(),"practice selection space and follow-up");
+            s=t.input("!",s,null);
+            check(s.text.equals("bonjour!"),"practice punctuation consumes automatic space");
+            s=t.input("RESET",s,null);
+            for (char key:"merci".toCharArray()) s=t.input(""+key,s,null);
+            check(!s.labels.contains("🙏"),"practice emoji option");
+            s=t.input("SPACE",s,null);
+            check(s.labels.contains("beaucoup"),"practice dialog");
+            s=t.input("RESET",s,null);
+            for (char key:"cafe".toCharArray()) s=t.input(""+key,s,null);
+            s=t.input("CARET:2",s,null);
+            s=t.input("r",s,null);
+            check(s.composing.equals("carfe") && s.caret==3,"practice edit in place");
+        }
+        check(c.prefs.getString("language_counts_"+p.code,"").isEmpty(),"practice never learns");
+    }
+
     static void run(Path path) throws Exception {
         ime.onCreate(); view=(KeyboardView)ime.onCreateInputView();
         ready();
@@ -27,12 +100,21 @@ public final class LanguageServiceTest {
             String code=sample[0], keys=sample[1], word=sample[2];
             LanguagePacks.testing=LanguageTest.load(path,code);
             LanguageProfile p=LanguageProfile.forCode(code).get(0);
+            if (code.equals("fr") || code.equals("ja")) practice(p);
             ime.prefs.putString("mode",p.mode).putBoolean("predict_empty",false);
             start(TYPE_CLASS_TEXT,0); ready();
             check(view.candidates.isEmpty(),code+" empty predictions off");
             type(keys); ready();
             check(view.composing.equals(ScriptInput.compose(code,keys)),code+" composing "+view.composing);
             check(view.composing.equals(ime.editor.composing),code+" editor composing");
+            ime.prefs.putInt(LanguagePacks.REVISION,ime.prefs.getInt(LanguagePacks.REVISION,0)+1);
+            check(view.composing.equals(ime.editor.composing) && ime.editor.fixed.isEmpty()
+                    && !view.composing.isEmpty(),code+" unrelated install keeps current draft");
+            LanguagePacks.testing=LanguageTest.load(path,code);
+            ime.prefs.putInt(LanguagePacks.REVISION,ime.prefs.getInt(LanguagePacks.REVISION,0)+1);
+            ready();
+            check(view.composing.equals(ime.editor.composing) && !view.composing.isEmpty()
+                    && ime.editor.fixed.isEmpty(),code+" active layout update keeps current draft");
             check(first().equals(word),code+" first "+first());
             check(ime.keyPrior()!=null && ime.keyPrior().length==p.letters.length(),code+" touch prior");
             ime.onTool("expand");
@@ -72,7 +154,39 @@ public final class LanguageServiceTest {
                     code+" stale field");
             finish();
             ime.prefs.putBoolean(LanguageSession.LEARN,false);
-            if(code.equals("ja")) {
+            if (code.equals("fr")) {
+                ime.prefs.putBoolean(LanguageSession.LEARN,true);
+                start(TYPE_CLASS_TEXT,0); type("coeur"); ready();
+                check(view.candidates.contains("❤️"),"common heart in inline suggestions");
+                ime.onTool("expand");
+                check(view.groups.size()==2 && view.groups.get(1).size()>2
+                        && view.groups.get(1).get(0).equals("❤️"),"expanded emoji ordered by sense");
+                String chosen=view.groups.get(1).get(2);
+                ime.onTool("more:1:2"); ready();
+                check(ime.editor.fixed.equals(chosen),"expanded emoji commits without space");
+                check(ime.prefs.getString("language_counts_fr","").contains(chosen),"emoji preference");
+                finish(); start(TYPE_CLASS_TEXT,0); type("coeur"); ready();
+                check(view.candidates.indexOf(chosen)==1,"promote selected emoji");
+                finish();
+                start(TYPE_CLASS_TEXT,0); type("BONJ"); ready();
+                int bonjour=view.candidates.indexOf("BONJOUR");
+                check(bonjour>=0,"uppercase suggestion");
+                ime.onCandidate(bonjour); ready();
+                String memory=ime.prefs.getString("language_counts_fr","");
+                check(memory.contains("bonjour") && !memory.contains("BONJOUR")
+                        && ime.editor.fixed.equals("BONJOUR "),"canonical learning key and visible casing");
+                ime.prefs.putBoolean(LanguageSession.LEARN,false);
+                ime.prefs.putString("language_counts_fr","");
+                finish();
+                start(TYPE_CLASS_TEXT,0); type("bonj"); ready();
+                ime.prefs.putBoolean(LanguageSession.COMPLETE,false); ready();
+                check(!view.candidates.contains("bonjour") && view.composing.equals("bonj"),"live completion off");
+                ime.prefs.putBoolean(LanguageSession.COMPLETE,true); ready();
+                check(view.candidates.contains("bonjour"),"live completion on");
+                finish();
+            }
+            if (code.equals("ja")) {
+                conversion();
                 ime.prefs.putString("mode",LanguageProfile.forCode("ja").get(1).mode);
                 start(TYPE_CLASS_TEXT,0); type("か゛っこう"); ready();
                 check(first().equals("学校"),"kana voicing and gemination");

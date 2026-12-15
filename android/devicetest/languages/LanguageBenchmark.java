@@ -15,13 +15,28 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-/** Dedicated disposable preview installation. PLPs come from the test APK; all verification is done in the target. */
+/** Disposable preview only. Offline by default. An explicit live run pins the staged signed manifest. */
 public final class LanguageBenchmark extends Instrumentation {
     private static final String[] INPUT = {"konnichiha", "dkssud", "espanol", "ecole", "strasse", "ola", "прив"};
     private static final String[] WANT = {"こんにちは", "안녕", "español", "école", "Straße", "olá", "привет"};
     private static final String PREVIEW = "https://preview.invalid/prelude/languages/v1/beta/";
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    private boolean live;
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        live=args!=null && "https".equals(args.getString("transport",""));
+        start();
+    }
+
+    private void verifyCatalog(Context target) throws Exception {
+        LanguagePacks.Index catalog=LanguagePacks.check(target);
+        try (InputStream staged=getContext().getAssets().open("manifest.json")) {
+            byte[] data=catalog.envelope.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            for (byte b:data) if (staged.read()!=(b&255)) throw new AssertionError("unexpected catalog");
+            if (staged.read()!=-1) throw new AssertionError("incomplete catalog");
+        }
+    }
 
     private void fixture() {
         if (!LanguagePacks.BASE.equals(PREVIEW)) throw new AssertionError("use server=https://preview.invalid");
@@ -54,7 +69,11 @@ public final class LanguageBenchmark extends Instrumentation {
         try {
             Context c=getTargetContext();
             if (!c.getPackageName().equals("com.shurufa.ime.prediction")) throw new AssertionError("preview only");
-            fixture();
+            if (!live) fixture();
+            else if (LanguagePacks.BASE.equals(PREVIEW) || !LanguagePacks.BASE.startsWith("https://")
+                    || !LanguagePacks.BASE.endsWith("/prelude/languages/v1/beta/"))
+                throw new AssertionError("use a connected preview pointing to the beta origin");
+            out.putString("transport",live ? "https" : "fixture");
             LanguagePacks.attach(c);
             out.putInt("prior_layouts",LanguageProfile.all().size());
             for (String existing:LanguageProfile.FIRST) {
@@ -63,11 +82,12 @@ public final class LanguageBenchmark extends Instrumentation {
                 if (LanguageProfile.forCode(existing).size()!=a.profiles.size())
                     throw new AssertionError("failed to restore "+existing);
             }
-            LanguagePacks.check(c);
+            verifyCatalog(c);
             for (int i=0;i<LanguageProfile.FIRST.length;i++) {
                 String code=LanguageProfile.FIRST[i];
                 long t=System.nanoTime();
                 LanguagePacks.install(c,code);
+                if (live) verifyCatalog(c);
                 long installed=System.nanoTime();
                 LanguageEngine engine=LanguagePacks.engine(c,code);
                 long loaded=System.nanoTime();
@@ -95,7 +115,7 @@ public final class LanguageBenchmark extends Instrumentation {
             out.putString("result","ok");
             finish(-1,out);
         } catch (Throwable e) {
-            out.putString("failure",android.util.Log.getStackTraceString(e));
+            out.putString("failure",live ? e.getClass().getSimpleName() : android.util.Log.getStackTraceString(e));
             finish(0,out);
         }
     }
