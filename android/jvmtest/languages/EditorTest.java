@@ -30,7 +30,30 @@ final class EditorTest {
                 if (!new KeyboardConsistency.Entry(k).compares(key)) continue;
                 check(old.offset(0,k.height()-english.height()).equals(k.cells.get(key)),mode+" common key "+key);
             }
-            check(k.cells.containsKey(mode.equals("qwerty") ? "SEP" : "EMOJI"),mode+" reserved slot");
+            check(!k.cells.containsKey("EMOJI") && k.cells.get("SPACE").w==324,mode+" wide space");
+        }
+        KeyboardConsistency.Batch group=new KeyboardConsistency.Batch(prefs);
+        check(group.pages.size()==21 && group.active.size()==21,"all installed modes available to batch editor");
+        for (int preset=0;preset<KeyboardLayout.PRESETS.length;preset++) {
+            KeyboardConsistency.Change plan=group.prepare(prefs,group.pages.keySet(),preset,true);
+            if (preset==KeyboardLayout.UNIFIED) {
+                check(plan.after.isEmpty(),"matching layouts unchanged");
+                continue;
+            }
+            check(plan.after.size()==21 && plan.write(prefs,false),"apply all "+preset);
+            KeyboardConsistency same=new KeyboardConsistency(prefs);
+            check(same.reference==preset && same.differences.isEmpty(),"all 21 use same controls "+preset);
+            KeyboardLayout example=KeyboardLayout.read(prefs,"english");
+            for (String mode:batch.modes) {
+                KeyboardLayout k=KeyboardLayout.read(prefs,mode);
+                check(k.preset()==preset && k.problem()==null && !k.cells.containsKey("EMOJI"),"matched preset "+mode);
+                for (String key:new String[]{"LANG","NUM","SPACE","SYM","ENTER","DEL","SHIFT","COMMA","DOT"}) {
+                    if (!new KeyboardConsistency.Entry(k).compares(key)) continue;
+                    check(example.cells.get(key).offset(0,k.height()-example.height()).equals(k.cells.get(key)),
+                            mode+" shared preset "+preset+" "+key);
+                }
+            }
+            check(plan.write(prefs,true) && new KeyboardConsistency(prefs).differences.isEmpty(),"undo layout group");
         }
         for (LanguageProfile p: LanguageProfile.all()) {
             KeyboardLayout page=batch.get(p.mode).page;

@@ -163,7 +163,15 @@ final class KeyboardLayout {
      * new first-run default is introduced. Only previously unsaved pages opt in. */
     void resetCells() { presetCells(STOCK); }
 
-    private void uniform() {
+    // The four script-specific layouts have their own editing column. A bulk
+    // preset can use the same function keys as its alphabetic counterpart
+    // without touching the alphabet, the handwriting pad or the 3x3 keypad.
+    private boolean specialRows() {
+        return mode.equals("hand") || mode.equals("fullhand") || mode.equals("t9")
+                || profile!=null && profile.kana();
+    }
+
+    private void uniform(int preset) {
         boolean full=mode.equals("fullhand");
         int editTop=height()-2*ROW;
         if (mode.equals("t9")) {
@@ -191,29 +199,38 @@ final class KeyboardLayout {
             cells.put(profile==null ? "CLEAR" : "SHIFT",new Box(918,0,162,editTop));
             cells.put("DEL",new Box(918,editTop,162,ROW));
         }
+        if (preset!=UNIFIED) {
+            presetBottom(preset,full);
+            return;
+        }
         int y=height()-ROW;
         cells.put("SYM",new Box(0,y,140,ROW));
         cells.put("LANG",new Box(140,y,130,ROW));
         cells.put("NUM",new Box(270,y,108,ROW));
-        // Pinyin can replace just this slot with SEP without shifting SPACE.
-        cells.put("EMOJI",new Box(378,y,108,ROW));
-        cells.put("SPACE",new Box(486,y,216,ROW));
+        // Keep the space bar centred. The toolbar already opens expressions.
+        cells.put("SPACE",new Box(378,y,324,ROW));
         cells.put(full ? "CLEAR" : "COMMA",new Box(702,y,108,ROW));
         cells.put(full ? "DEL" : "DOT",new Box(810,y,108,ROW));
         cells.put("ENTER",new Box(918,y,162,ROW));
     }
 
-    void presetCells(int preset) {
+    void presetCells(int preset) { presetCells(preset,false); }
+
+    void presetCells(int preset, boolean align) {
         if (preset < 0 || preset >= PRESETS.length) throw new IllegalArgumentException("键盘预设无效");
         int sep=SeparatorKey.position(this);
-        populate(preset, false);
+        if (align && specialRows() && preset!=UNIFIED) {
+            cells.clear();
+            rows=baseRows();
+            uniform(preset);
+        } else populate(preset, false);
         if (mode.equals("qwerty") && sep!=0) SeparatorKey.place(this,sep<0 ? 1 : sep);
     }
 
     private void populate(int preset, boolean legacy) {
         cells.clear();
         rows = baseRows();
-        if (preset==UNIFIED) { uniform(); return; }
+        if (preset==UNIFIED) { uniform(UNIFIED); return; }
         if (mode.equals("t9")) {
             int side = new int[]{240, 216, 210, 198, 192}[preset];
             int column = (WIDTH - side * 2) / 3;
@@ -270,15 +287,20 @@ final class KeyboardLayout {
                 cells.put("DEL", new Box(918, 200, 162, ROW));
             }
             if (legacy) bottom(BOTTOM, new int[]{13, 12, 10, 40, 10, 15});
-            else {
-                String[] keys = ACTIONS[preset];
-                int[] widths = new int[keys.length];
-                for (int i = 0; i < keys.length; i++)
-                    widths[i] = i == 0 ? 13 : keys[i].equals("SPACE") ? 28 : keys[i].equals("ENTER") ? 15
-                            : keys[i].equals("DOT") || keys[i].equals("COMMA") ? 10 : 12;
-                bottom(keys, widths);
-            }
+            else presetBottom(preset,false);
         }
+    }
+
+    private void presetBottom(int preset,boolean full) {
+        String[] keys = ACTIONS[preset].clone();
+        int[] widths = new int[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            widths[i] = i == 0 ? 13 : keys[i].equals("SPACE") ? 28 : keys[i].equals("ENTER") ? 15
+                    : keys[i].equals("DOT") || keys[i].equals("COMMA") ? 10 : 12;
+            if (full && keys[i].equals("COMMA")) keys[i]="CLEAR";
+            if (full && keys[i].equals("DOT")) keys[i]="DEL";
+        }
+        bottom(keys, widths);
     }
 
     private void bottom(String[] ids, int[] widths) {
@@ -301,6 +323,10 @@ final class KeyboardLayout {
             if (i > 0) template.presetCells(i);
             if (cells.equals(template.cells)) return i;
         }
+        if (specialRows()) for (int i=0;i<UNIFIED;i++) {
+            template.presetCells(i,true);
+            if (cells.equals(template.cells)) return i;
+        }
         return -1;
     }
 
@@ -319,6 +345,22 @@ final class KeyboardLayout {
             old.populate(BAIDU_KEYS, true);
             if (cells.equals(old.cells)) presetCells(BAIDU_KEYS);
         }
+    }
+
+    // 0.2.0 stored the old template as rectangles, with no preset ID. Drop
+    // only its exact expression slot. Preserve hand-edited layouts, their
+    // extra rows, and the user's explicit separator placement and gestures.
+    private void upgradeUniform() {
+        if (rows!=baseRows() || !cells.containsKey("EMOJI")) return;
+        int sep=SeparatorKey.position(this);
+        if (sep<0) return;
+        KeyboardLayout old=new KeyboardLayout(mode);
+        old.presetCells(UNIFIED);
+        int y=height()-ROW;
+        old.cells.put("EMOJI",new Box(378,y,108,ROW));
+        old.cells.put("SPACE",new Box(486,y,216,ROW));
+        if (sep>0 && mode.equals("qwerty")) SeparatorKey.place(old,sep);
+        if (cells.equals(old.cells)) presetCells(UNIFIED);
     }
 
     boolean standard() { int index=preset(); return index==STOCK || index==UNIFIED; }
@@ -526,13 +568,13 @@ final class KeyboardLayout {
             KeyboardLayout saved = decode(mode, value, false);
             if (saved != null) {
                 if (value.startsWith("1|")) saved.upgradeDefault();
+                saved.upgradeUniform();
                 return saved;
             }
         } catch (ClassCastException ignored) { }
         // 旧版的全局尺寸只作初值，不反写。逐个保存后，各模式独立。
         KeyboardLayout fallback = new KeyboardLayout(mode);
         fallback.presetCells(UNIFIED);
-        if (fallback.mode.equals("qwerty")) SeparatorKey.place(fallback,1);
         try { fallback.size = KeyboardSize.read(prefs); } catch (ClassCastException ignored) { }
         return fallback;
     }

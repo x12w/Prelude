@@ -857,34 +857,6 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         }
     }
 
-    // 缩略图按实际底栏顺序绘制，不借用任何颜色方案或符号映射。
-    private View bottomPreview(int index) {
-        KeyboardLayout sample = new KeyboardLayout(page());
-        sample.presetCells(index);
-        LinearLayout row = line();
-        row.setPadding(0, ui.px(6), 0, 0);
-        for (int x = 0; x < KeyboardLayout.WIDTH; ) {
-            String key = sample.at(x, sample.height() - 1);
-            KeyboardLayout.Box box = sample.cells.get(key);
-            String label = key.equals("LANG") ? (sample.profile!=null ? sample.profile.tag() :
-                    "english".equals(sample.mode) ? "EN" : "中") : key.equals("NUM") ? "123" : key.equals("SYM") ? "?!"
-                    : key.equals("SPACE") ? "␣" : (key.equals("COMMA") || key.equals("DOT")) ? sample.symbols.get(key,KeyboardSymbols.TAP)
-                    : key.equals("EMOJI") ? "☺" : key.equals("SEP") ? "ʼ"
-                    : key.equals("DEL") ? "⌫" : key.equals("CLEAR") ? "×" : "↵";
-            boolean number = key.equals("NUM");
-            TextView tag = ui.label(label, number ? 9 : 10, number ? ui.onAccent : ui.dim, number);
-            tag.setSingleLine(true);
-            tag.setGravity(Gravity.CENTER);
-            tag.setAutoSizeTextTypeUniformWithConfiguration(6, 10, 1, android.util.TypedValue.COMPLEX_UNIT_DIP);
-            tag.setBackground(ui.round(number ? ui.accent : ui.card, 4));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.px(19), number ? Math.max(175, box.w) : box.w);
-            if (x > 0) lp.leftMargin = ui.px(2);
-            row.addView(tag, lp);
-            x = box.right();
-        }
-        return row;
-    }
-
     private void drawSchemeBar() {
         schemeBindings.clear();
         schemeBar.removeAllViews();
@@ -916,7 +888,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         title.addView(tick);
         if (strip) title.setGravity(Gravity.CENTER);
         tile.addView(title);
-        if (!strip) tile.addView(bottomPreview(preset));
+        if (!strip) tile.addView(KeyboardKeyPreview.bottom(ui,page(),preset));
         tile.setContentDescription(I18n.t(KeyboardLayout.PRESETS[preset]) + " · " + I18n.t("布局"));
         bindScheme(new Runnable() { public void run() {
             boolean selected = preset == activePreset;

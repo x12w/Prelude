@@ -112,11 +112,11 @@ public final class SwitchUiTest extends Instrumentation {
 
     private void positions(String mode,Map<?,?> keys,int[] origin) {
         LanguageProfile profile=LanguageProfile.get(mode);
-        for (String id:new String[]{"LANG","SYM","NUM","SPACE","ENTER","DEL","SHIFT","COMMA","DOT","EMOJI"}) {
+        check(!keys.containsKey("EMOJI") && !keys.containsKey("SEP"),"extra default key "+mode);
+        for (String id:new String[]{"LANG","SYM","NUM","SPACE","ENTER","DEL","SHIFT","COMMA","DOT"}) {
             if ("fullhand".equals(mode) && (id.equals("DEL") || id.equals("COMMA") || id.equals("DOT"))) continue;
             if (id.equals("SHIFT") && (!KeyboardLayout.alphabetic(mode) || profile!=null && profile.kana())) continue;
             Object key=keys.get(id);
-            if (id.equals("EMOJI") && key==null) key=keys.get("SEP");
             check(key!=null,mode+" missing "+id);
             RectF frame=new RectF((RectF)get(key,"rect"));
             frame.offset(origin[0],origin[1]);
@@ -182,6 +182,32 @@ public final class SwitchUiTest extends Instrumentation {
         if (to.startsWith("ext.")) resolve.add(System.nanoTime()-start);
         waitForIdleSync();
         SystemClock.sleep(90);
+    }
+
+    private void presetCycles(String[] ids,Bundle out) {
+        int original=aligned;
+        for (int preset=0;preset<KeyboardLayout.UNIFIED;preset++) {
+            KeyboardConsistency.Batch plan=new KeyboardConsistency.Batch(prefs);
+            final KeyboardConsistency.Change change=plan.prepare(prefs,plan.active,preset,true);
+            check(change!=null && change.after.size()==ids.length,"bulk layout "+preset);
+            ui(new Runnable() { public void run() { check(change.write(prefs,false),"apply group"); } });
+            try {
+                waitForIdleSync();
+                SystemClock.sleep(160);
+                controls.clear();
+                for (int i=0;i<ids.length;i++) {
+                    String to=ids[(i+1)%ids.length];
+                    cycle(ids[i],to,true);
+                    ready(to);
+                }
+                check(new KeyboardConsistency(prefs).differences.isEmpty(),"no common-key conflict "+preset);
+            } finally {
+                ui(new Runnable() { public void run() { check(change.write(prefs,true),"undo group"); } });
+                waitForIdleSync();
+            }
+        }
+        out.putInt("presets",KeyboardLayout.PRESETS.length);
+        out.putInt("groupChecks",aligned-original);
     }
 
     private void select(final String layout) {
@@ -288,6 +314,7 @@ public final class SwitchUiTest extends Instrumentation {
                 check("english".equals(InputChoices.primary(prefs)),"temporary switching affected the primary");
             }});
             out.putString("overlap",metric(dispatch));
+            presetCycles(ids,out);
             String ja=LanguageProfile.forCode("ja").get(0).mode;
             String ko=LanguageProfile.forCode("ko").get(0).mode;
             try {

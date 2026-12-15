@@ -50,10 +50,10 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
         }
     }
 
-    private String owner(KeyboardLayout page) {
+    private static String owner(KeyboardLayout page) {
         return page.profile!=null ? page.profile.code : page.mode.equals("english") ? "en" : "zh";
     }
-    private String name(KeyboardLayout page) {
+    static String name(KeyboardLayout page) {
         return I18n.name(owner(page))+" · "+SettingsActivity.methodName(page.mode);
     }
     private boolean relevant(KeyboardConsistency report) {
@@ -149,27 +149,35 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
                     KeyboardConsistency.Change change=report.prepare(prefs,selected,size);
                     dialog[0].dismiss();
                     if (change.after.isEmpty()) { host.toast(I18n.t("键位已变化，请重新检查")); return; }
-                    confirm(report,change);
+                    Map<String,KeyboardLayout> targets=new LinkedHashMap<>();
+                    for (KeyboardConsistency.Entry entry:sorted) targets.put(entry.page.mode,entry.page);
+                    String message=report.reference==KeyboardLayout.UNIFIED
+                            ? I18n.t("选中键盘的冲突键将按统一预设重排。无法容纳时会重置该键盘的布局。保留符号映射和配色。")
+                            : I18n.t(KeyboardLayout.PRESETS[report.reference])+" · "+I18n.t("对齐常用键");
+                    confirm(host,ui,prefs,change,targets,message,new Runnable(){ public void run(){ show(report); } }).show();
                 } },false));
         dialog[0].show();
     }
 
-    private void confirm(final KeyboardConsistency report,final KeyboardConsistency.Change change) {
+    static Dialog confirm(final SettingsActivity host,final PreludeUi ui,final SharedPreferences prefs,
+                          final KeyboardConsistency.Change change,Map<String,KeyboardLayout> targets,
+                          String message,Runnable back) {
         List<String> names=new ArrayList<>();
         LinearLayout preview=host.column();
-        for (KeyboardConsistency.Entry e:report.differences) if (change.after.containsKey(e.page.mode)) {
-            KeyboardLayout next=KeyboardLayout.decode(e.page.mode,change.after.get(e.page.mode),false);
-            if (next==null) { host.toast(I18n.t("键位已变化，请重新检查")); return; }
-            names.add(name(e.page));
-            TextView label=ui.label(name(e.page),15,ui.text,true);
+        for (KeyboardLayout current:targets.values()) if (change.after.containsKey(current.mode)) {
+            KeyboardLayout next=KeyboardLayout.decode(current.mode,change.after.get(current.mode),false);
+            if (next==null) return ui.textDialog(I18n.t("键位检查"),I18n.t("键位已变化，请重新检查"));
+            names.add(name(current));
+            String heading=name(current)+(current.preset()<0 ? " · "+I18n.t("自定") : "");
+            TextView label=ui.label(heading,15,ui.text,true);
             label.setPadding(0,ui.px(12),0,ui.px(6));
             preview.addView(label);
             LinearLayout pair=new LinearLayout(host);
             for (int side=0;side<2;side++) {
-                KeyboardLayout page=side==0 ? e.page : next;
+                KeyboardLayout page=side==0 ? current : next;
                 LinearLayout column=host.column();
                 column.setBackground(ui.round(ui.card,12));
-                column.addView(new KeyboardKeyPreview(ui,page,side==0 ? next : e.page),new LayoutParams(-1,ui.px(88)));
+                column.addView(new KeyboardKeyPreview(ui,page,side==0 ? next : current),new LayoutParams(-1,ui.px(88)));
                 TextView spec=ui.label(I18n.t(side==0 ? "当前" : "调整后")+" · "+page.size.row+" dp · "+page.size.width+"%",12,ui.dim,false);
                 spec.setPadding(ui.px(6),0,ui.px(6),ui.px(8));
                 spec.setGravity(android.view.Gravity.CENTER);
@@ -180,17 +188,18 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
             }
             preview.addView(pair);
         }
-        String message=I18n.t("选中键盘的冲突键将按统一预设重排。无法容纳时会重置该键盘的布局。保留符号映射和配色。");
-        ui.dialog(I18n.t("确认调整键位"),message,preview,
-                new PreludeUi.Btn(I18n.t("返回"),0,new Runnable(){ public void run(){ show(report); } }),
+        preview.setTag("keyboard.preview");
+        return ui.dialog(I18n.t("确认调整键位"),message,preview,
+                new PreludeUi.Btn(I18n.t("返回"),0,back),
                 new PreludeUi.Btn(I18n.t("保存"),1,new Runnable(){ public void run(){
                     if (!change.write(prefs,false)) { host.toast(I18n.t("键位已变化，请重新检查")); return; }
                     host.refreshKeyboardLayouts();
-                    ui.dialog(I18n.t("已调整键位"),String.join("\n",names),null,
+                    String result=names.size()>3 ? I18n.format("已调整 %d 个键盘",names.size()) : String.join("\n",names);
+                    ui.dialog(I18n.t("已调整键位"),result,null,
                             new PreludeUi.Btn(I18n.t("撤销"),0,new Runnable(){ public void run(){
                                 if (!change.write(prefs,true)) host.toast(I18n.t("键位已变化，请重新检查"));
                                 else host.refreshKeyboardLayouts();
                             } }),new PreludeUi.Btn(I18n.t("完成"),1,null)).show();
-                } })).show();
+                } }));
     }
 }

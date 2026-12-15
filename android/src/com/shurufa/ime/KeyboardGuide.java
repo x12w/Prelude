@@ -235,18 +235,17 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         controls.addView(modes);
         LinearLayout mappings = row();
         mappings.setPadding(0, ui.px(9), 0, ui.px(8));
-        share(mappings, picker(I18n.t("键位预设"), I18n.t(page.presetName()), new View.OnClickListener() {
+        LinearLayout presets=picker(I18n.t("键位预设"), I18n.t(page.presetName()), new View.OnClickListener() {
             public void onClick(View v) {
                 ui.choice(I18n.t("键位预设"), KeyboardLayout.PRESETS, page.preset(), new PreludeUi.OnPick() {
                     public void pick(final int index) {
-                        Runnable change = new Runnable() {
-                            public void run() { page.presetCells(index); refresh(); }
-                        };
-                        replace(page.preset()<0, I18n.t("键位"), change);
+                        chooseLayout(index);
                     }
                 }).show();
             }
-        }), 8);
+        });
+        presets.setTag("guide.presets");
+        share(mappings,presets,8);
         share(mappings, picker(I18n.t("符号预设"), I18n.t(page.symbols.shortName()), new View.OnClickListener() {
             public void onClick(View v) {
                 KeyboardSymbolPicker.presets(ui, page, new PreludeUi.OnPick() {
@@ -342,6 +341,24 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         box.setContentDescription(title + " · " + I18n.t(name));
         box.setOnClickListener(click);
         return box;
+    }
+
+    private void chooseLayout(final int index) {
+        Runnable single=new Runnable(){ public void run(){ state.preset(index,false); refresh(); } };
+        if (state.drafts.modes.length==1) {
+            replace(state.page().preset()<0,I18n.t("键位"),single);
+            return;
+        }
+        String details=I18n.t("只换键位，保留配色、尺寸和符号映射。")+"\n"+I18n.t("点下一步保存键盘设置。");
+        for (String mode:state.drafts.modes) if (state.drafts.get(mode).page.preset()<0) {
+            details+="\n"+I18n.t("所选自定布局和额外模块将被替换。");
+            break;
+        }
+        ui.dialog(I18n.t(KeyboardLayout.PRESETS[index]),details,null,
+                new PreludeUi.Btn(I18n.t("仅当前键盘"),0,single),
+                new PreludeUi.Btn(I18n.t("全部已选键盘"),1,new Runnable(){ public void run(){
+                    if (state.preset(index,true)) refresh();
+                } })).show();
     }
 
     private void replace(boolean custom, String what, Runnable change) {

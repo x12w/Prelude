@@ -102,7 +102,10 @@ public final class InputSetupTest extends Instrumentation {
     }
 
     private View label(View root,String label) {
-        if (root instanceof TextView && root.isClickable() && label.contentEquals(((TextView)root).getText())) return root;
+        if (root instanceof TextView && label.contentEquals(((TextView)root).getText())) {
+            if (root.isClickable()) return root;
+            if (root.getParent() instanceof View && ((View)root.getParent()).isClickable()) return (View)root.getParent();
+        }
         if (root instanceof ViewGroup) for(int i=0;i<((ViewGroup)root).getChildCount();i++) {
             View found=label(((ViewGroup)root).getChildAt(i),label);
             if (found!=null) return found;
@@ -233,6 +236,9 @@ public final class InputSetupTest extends Instrumentation {
         check(InputChoices.modes(prefs).length==21,"all selected");
         tap("guide.next"); tap("guide.next"); tap("guide.next");
         step("guide.page.4",4);
+        tap("guide.presets"); tap("@百度输入法"); tap("@全部已选键盘");
+        check(KeyboardLayout.read(prefs,"english").preset()==KeyboardLayout.UNIFIED,"bulk draft not saved yet");
+        tap("guide.presets"); tap("@统一"); tap("@全部已选键盘");
         tap("guide.next"); step("guide.page.5",4);
         for (String code:InputChoices.codes(prefs)) tap("practice."+code);
         check("english".equals(InputChoices.primary(prefs)),"exercises preserve startup keyboard");
@@ -285,11 +291,39 @@ public final class InputSetupTest extends Instrumentation {
         settle();
     }
 
+    private void presets() {
+        String[] ids=InputChoices.modes(prefs);
+        String initial=InputChoices.primary(prefs);
+        tap("keyboard.presets");
+        tap("preset.choice.3");
+        step("preset.align",5);
+        tap("preset.all");
+        step("preset.target.english",2);
+        tap("preset.target.t9"); tap("preset.target.english");
+        recreate();
+        step("preset.target.t9",5); step("preset.target.qwerty",2);
+        step("preset.align",5);
+        tap("@预览");
+        step("keyboard.preview",4);
+        check(KeyboardLayout.read(prefs,"t9").preset()==KeyboardLayout.UNIFIED,"preview does not commit");
+        tap("@返回");
+        step("preset.target.qwerty",2);
+        tap("preset.all");
+        for (String id:ids) step("preset.target."+id,5);
+        tap("@预览"); tap("@保存");
+        for (String id:ids) check(KeyboardLayout.read(prefs,id).preset()==KeyboardLayout.BAIDU_KEYS,"bulk apply "+id);
+        check(new KeyboardConsistency(prefs).differences.isEmpty(),"Baidu controls agree");
+        tap("@撤销");
+        for (String id:ids) check(KeyboardLayout.read(prefs,id).preset()==KeyboardLayout.UNIFIED,"bulk undo "+id);
+        check(initial.equals(InputChoices.primary(prefs)) && InputChoices.automatic(prefs),"unchanged primary and shortcuts");
+    }
+
     private void shortcuts(Context c) {
         startActivitySync(new Intent().setClassName(c,"com.shurufa.ime.SettingsActivity")
                 .putExtra("tab",1).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK|Intent.FLAG_ACTIVITY_NEW_TASK));
         settle();
         check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9,"automatic grouping");
+        presets();
         tap("switch.list");
         tap("switch.menu");
         check(InputChoices.quick(prefs).isEmpty() && !InputChoices.automatic(prefs),"tap for menu");
@@ -318,6 +352,16 @@ public final class InputSetupTest extends Instrumentation {
                 && InputChoices.resources(prefs)==(InputChoices.EN|InputChoices.EN_MODEL|InputChoices.KEY_MODEL),
                 "suspend language without data loss");
         recreate();
+        back();
+        tap("keyboard.presets");
+        step("preset.target.qwerty",2);
+        tap("preset.all");
+        step("preset.target.qwerty",5);
+        tap("preset.enabled");
+        step("preset.target.qwerty",2); step("preset.target.english",5);
+        tap("@取消");
+        check(!InputChoices.uses(prefs,"zh"),"preset scope does not resume language");
+        tap("language.zh");
         tap("selection.language.zh");
         check(InputChoices.resources(prefs)==31 && InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),
                 "restore after restart");

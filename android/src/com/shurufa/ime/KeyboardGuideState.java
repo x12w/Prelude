@@ -41,6 +41,24 @@ final class KeyboardGuideState {
         resetExercises();
     }
 
+    boolean preset(int index,boolean all) {
+        if (index<0 || index>=KeyboardLayout.PRESETS.length) return false;
+        if (!all) {
+            page().presetCells(index);
+            return true;
+        }
+        // Only the choices made in this setup session are included. Nothing
+        // reaches preferences until the user continues past the typing guide.
+        String[] pending=drafts.snapshot();
+        for (int i=0;i<drafts.modes.length;i++) {
+            KeyboardLayout next=new KeyboardLayout(drafts.get(drafts.modes[i]).page);
+            next.presetCells(index,true);
+            if (next.problem()!=null) return false;
+            pending[i]=next.encode();
+        }
+        return drafts.restore(pending);
+    }
+
     void setRow(int row) {
         KeyboardSize s = page().size;
         page().size = new KeyboardSize(row, s.width, s.bottom, s.align);

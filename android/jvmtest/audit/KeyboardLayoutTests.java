@@ -628,7 +628,7 @@ final class KeyboardLayoutTests {
         // Width changes can move the touch boundaries without moving a centre.
         KeyboardLayout narrow=read(p,"english");
         Box space=narrow.cells.get("SPACE");
-        narrow.cells.put("SPACE",new Box(space.x+36,space.y,space.w-72,space.h));
+        narrow.cells.put("SPACE",new Box(space.x+54,space.y,space.w-108,space.h));
         check(narrow.problem()==null,"valid narrow space");
         KeyboardConsistency width=new KeyboardConsistency(Arrays.asList(narrow,read(p,"qwerty")));
         check(width.differences.size()==1 && width.differences.get(0).keys.contains("SPACE"),
@@ -665,11 +665,12 @@ final class KeyboardLayoutTests {
         check(initial.total()==6 && initial.differences.isEmpty(),"aligned defaults incl handwriting & 9 key");
         commonPositions(p);
         KeyboardLayout q=read(p,"qwerty"),en=read(p,"english");
-        check(q.cells.get("SPACE").equals(en.cells.get("SPACE")) && q.cells.get("SEP").equals(en.cells.get("EMOJI")),
-                "same space centre with native actions");
-        check(SeparatorKey.place(q,0) && q.cells.get("SPACE").equals(en.cells.get("SPACE"))
-                && q.cells.get("EMOJI").equals(en.cells.get("EMOJI")),"reserved slot on separator toggle");
-        check(SeparatorKey.place(q,1) && q.encode().equals(read(p,"qwerty").encode()),"separator toggle reversible");
+        check(q.cells.get("SPACE").equals(en.cells.get("SPACE")) && q.cells.get("SPACE").equals(new Box(378,300,324,100))
+                && !q.cells.containsKey("SEP"),"wide centred space on a clean install");
+        check(SeparatorKey.place(q,1) && q.cells.containsKey("SEP") && !q.cells.containsKey("EMOJI")
+                && SeparatorKey.spaceFootprint(q).equals(en.cells.get("SPACE"))
+                && new KeyboardConsistency(Arrays.asList(en,q)).differences.isEmpty(),"opt-in separator is not a conflict");
+        check(SeparatorKey.place(q,0) && q.encode().equals(read(p,"qwerty").encode()),"separator toggle reversible");
         for (String mode:MODES) {
             KeyboardLayout prior=new KeyboardLayout(mode);
             prior.symbols.apply(BAIDU);
@@ -691,8 +692,9 @@ final class KeyboardLayoutTests {
         KeyboardLayout alt=read(p,"english");
         alt=swap(alt,Collections.singletonList("e"),Collections.singletonList("w"));
         alt=swap(alt,Collections.singletonList("NUM"),Collections.singletonList("DOT"));
-        alt=swap(alt,Collections.singletonList("EMOJI"),Collections.singletonList("q"));
         alt=addStrip(alt,true);
+        alt.cells.put("EMOJI",alt.cells.remove("D1"));
+        check(alt.cells.get("EMOJI")!=null && alt.problem()==null,"manual expression key on custom strip");
         p.edit().putString(key("english"),alt.encode()).apply();
         KeyboardConsistency custom=new KeyboardConsistency(p);
         check(custom.differences.size()==1 && custom.differences.get(0).keys.containsAll(Arrays.asList("NUM","DOT")),
@@ -726,9 +728,93 @@ final class KeyboardLayoutTests {
                 && read(p,"english").encode().equals(adjusted.encode()),"selective change excludes unselected layout");
     }
 
+    private static void presetGroups() {
+        SharedPreferences p=new SharedPreferences();
+        for (String id:MODES) {
+            KeyboardLayout clean=read(p,id);
+            check(!clean.cells.containsKey("EMOJI") && clean.cells.get("SPACE").w==324,"no duplicate expression button "+id);
+            int y=clean.height()-ROW;
+            KeyboardLayout old=new KeyboardLayout(clean);
+            old.cells.put("EMOJI",new Box(378,y,108,ROW));
+            old.cells.put("SPACE",new Box(486,y,216,ROW));
+            old.size=new KeyboardSize(63,89,12,1);
+            old.symbols.apply(BAIDU);
+            p.edit().putString(key(id),old.encode()).apply();
+            KeyboardLayout upgraded=read(p,id);
+            check(upgraded.cells.equals(clean.cells) && upgraded.size.row==63 && upgraded.symbols.preset()==BAIDU,
+                    "upgrade exact old template, preserve appearance and gestures "+id);
+            if (id.equals("qwerty")) {
+                KeyboardLayout split=new KeyboardLayout(clean);
+                SeparatorKey.place(split,1);
+                p.edit().putString(key(id),split.encode()).apply();
+                check(read(p,id).cells.containsKey("SEP") && read(p,id).preset()==UNIFIED,"saved separator stays enabled");
+                old=swap(old,Collections.singletonList("q"),Collections.singletonList("w"));
+                p.edit().putString(key(id),old.encode()).apply();
+                check(read(p,id).cells.equals(old.cells),"manual expressions and letter edits kept");
+            }
+        }
+
+        InputChoices.bootstrap(p);
+        InputChoices.save(p,"zh",new java.util.LinkedHashSet<>(Arrays.asList("qwerty","t9")),true,false,false);
+        InputChoices.save(p,"en",Collections.singleton("english"),false,false,false);
+        InputChoices.setQuick(p,Arrays.asList("english","t9"));
+        InputChoices.disable(p,"en",false);
+        KeyboardGuideState guide=new KeyboardGuideState(p);
+        String[] prior=guide.snapshot();
+        check(guide.preset(BAIDU_KEYS,true) && guide.drafts.get("t9").page.preset()==BAIDU_KEYS
+                && guide.drafts.get("qwerty").page.preset()==BAIDU_KEYS && guide.drafts.modes.length==2
+                && !guide.drafts.get("qwerty").page.cells.containsKey("EMOJI"),"guide applies to selected inputs");
+        check(guide.preset(SOGOU_KEYS,false) && guide.page().preset()==SOGOU_KEYS
+                && guide.drafts.get("t9").page.preset()==BAIDU_KEYS,"guide changes current only");
+        guide.restore(prior);
+        check(guide.page().encode().equals(read(p,guide.page().mode).encode()) &&
+                read(p,"qwerty").cells.containsKey("EMOJI"),"guide never saves without confirmation");
+        KeyboardConsistency.Batch batch=new KeyboardConsistency.Batch(p);
+        check(batch.pages.size()==6 && batch.active.size()==2 && !batch.active.contains("english"),"paused optional targets");
+        for (int i=0;i<PRESETS.length;i++) {
+            KeyboardConsistency.Change set=batch.prepare(p,batch.pages.keySet(),i,true);
+            check(set!=null && set.write(p,false),"batch preset "+i);
+            for (String id:MODES) {
+                KeyboardLayout a=read(p,id),before=batch.pages.get(id);
+                check(a.preset()==i && a.problem()==null && a.size.row==before.size.row &&
+                        a.symbols.encode().equals(before.symbols.encode()),"batch preserves size and symbols "+i+id);
+            }
+            check(!InputChoices.uses(p,"en") && InputChoices.quick(p).equals(Collections.singletonList("t9")),
+                    "batch never activates languages or changes shortcuts");
+            check(set.write(p,true),"undo batch "+i);
+            for (String id:MODES) check(read(p,id).encode().equals(batch.pages.get(id).encode()),"exact undo "+id);
+        }
+        SharedPreferences other=new SharedPreferences();
+        KeyboardConsistency.Batch group=new KeyboardConsistency.Batch(other);
+        KeyboardConsistency.Change all=group.prepare(other,group.active,BAIDU_KEYS,true);
+        check(all.write(other,false),"apply common Baidu layout");
+        other.edit().remove(key("t9")).apply();
+        KeyboardConsistency mismatch=new KeyboardConsistency(other);
+        check(mismatch.reference==BAIDU_KEYS && mismatch.differences.size()==1 &&
+                mismatch.differences.get(0).page.mode.equals("t9"),"new keyboard differs from existing preset family");
+        KeyboardConsistency.Change align=mismatch.prepare(other,Collections.singleton("t9"),false);
+        check(align.write(other,false) && read(other,"t9").preset()==BAIDU_KEYS &&
+                new KeyboardConsistency(other).differences.isEmpty(),"realign to chosen family");
+        KeyboardLayout one=read(other,"t9");
+        one.size=new KeyboardSize(64,81,25,0);
+        other.edit().putString(key("t9"),one.encode()).apply();
+        mismatch=new KeyboardConsistency(other);
+        check(mismatch.differences.size()==1 && !mismatch.differences.get(0).layout &&
+                mismatch.differences.get(0).size,"matching family size difference only");
+        KeyboardConsistency.Change classic=batch.prepare(p,Collections.singleton("t9"),BAIDU_KEYS,false);
+        check(classic.after.size()==1 && classic.write(p,false) && read(p,"t9").cells.get("ENTER").h==200,
+                "opt out of alignment, keep native 9-key controls");
+        check(batch.prepare(p,batch.active,STOCK,true)==null,"stale preview rejected");
+        check(classic.write(p,true),"single target reversible");
+        KeyboardConsistency.Change another=batch.prepare(p,batch.active,SOGOU_KEYS,true);
+        p.edit().remove(key("t9")).apply();
+        check(!another.write(p,false) && read(p,"qwerty").encode().equals(batch.pages.get("qwerty").encode()),
+                "whole batch rejected if any selected key changed");
+    }
+
     static void run() throws Exception {
         int before = PredictionProbe.checks;
-        consistency(); shift(); input(); invalid(); migration(); separators(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
+        presetGroups(); consistency(); shift(); input(); invalid(); migration(); separators(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
         for (String mode : MODES) {
             KeyboardLayout page = new KeyboardLayout(mode);
             sanity(page);

@@ -195,6 +195,7 @@ public final class KeyboardView extends View {
             case "DEL": return "backspace";
             case "ENTER": return "enter";
             case "SHIFT": return isCapsLock() ? "capslock" : isShift() ? "shift_on" : "shift";
+            case "EMOJI": return "emoji";
             case "LANG": return keyboard != null && keyboard.profile != null ? null : chinese ? "lang_zh" : "lang_en";
             default: return null;
         }
@@ -512,7 +513,7 @@ public final class KeyboardView extends View {
             case "ENTER": label = "⏎"; break;
             case "DEL": label = "⌫"; break;
             case "LANG": label = p != null ? p.tag() : chinese ? "中" : "En"; break;
-            case "EMOJI": label = "☺"; break;
+            case "EMOJI": label = "☺\uFE0E"; break;
             case "SEP": label = I18n.current().equals("zh") ? "分词" : "ʼ"; break;
             case "SYM": label = I18n.current().equals("zh") ? I18n.t("符号") : I18n.t("符号键"); break;
             case "NUM": label = "123"; break;

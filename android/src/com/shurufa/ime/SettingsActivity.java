@@ -45,6 +45,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_palette, R.drawable.ic_spark};
     private String language, subMode;
     private boolean switching;
+    private KeyboardPresets presetSheet;
     private int languageListY, methodsY, reviewY;
     private String reviewLanguage;
     private int tab;
@@ -149,6 +150,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             prefs.edit().putBoolean("predict_empty", prefs.getBoolean("predict_start", true)).apply();
         PredictionPrefs.migrate(prefs);
         predictions = new PredictionSettings(this, ui);
+        presetSheet = new KeyboardPresets(this,ui,prefs);
         recordTransfer = new RecordTransferUi(this,getLastNonConfigurationInstance());
         PredictionUpdates.onUse(this);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -199,6 +201,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         prefs.registerOnSharedPreferenceChangeListener(this);
         showTab(tab, b == null || tab == 2 ? 0 : b.getInt("scrollY", 0));
         if (language!=null) InputSetup.restore(ui,b,language,null);
+        if (b!=null && tab==1 && b.containsKey("presetChoice")) presetSheet.open(b);
     }
 
     private void watchKeyboard(final View root) {
@@ -245,6 +248,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     @Override protected void onDestroy() {
+        if (presetSheet!=null) presetSheet.close();
         InputSetup.close(ui);
         AppDownloadService.detach(this);
         dismissDownloadProgress();
@@ -255,6 +259,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         InputSetup.snapshot(ui,out);
+        if (presetSheet!=null) presetSheet.snapshot(out);
         out.putInt("tab", tab);
         out.putString("sub", subMode);
         out.putBoolean("switching",switching);
@@ -1300,6 +1305,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     } });
             link.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
             ((View)link.getParent()).setTag("switch.list");
+            presetSheet.link(shortcuts);
             page.addView(shortcuts);
             page.addView(new LanguagePanel(this,ui,false,null));
             return;

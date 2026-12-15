@@ -21,12 +21,14 @@ final class KeyboardConsistency {
     private final List<Entry> pages=new ArrayList<>();
     final List<Entry> differences=new ArrayList<>();
     final String signature;
+    final int reference;
 
     static final class Entry {
         final KeyboardLayout page;
         final List<String> keys=new ArrayList<>();
         boolean layout,size;
         private KeyboardLayout template;
+        private int reference=UNIFIED;
         Entry(KeyboardLayout page) { this.page=page; }
 
         boolean compares(String id) {
@@ -39,9 +41,7 @@ final class KeyboardConsistency {
         private KeyboardLayout target() {
             if (template!=null) return template;
             KeyboardLayout target=new KeyboardLayout(page);
-            target.presetCells(UNIFIED);
-            if ("qwerty".equals(page.mode) && page.cells.containsKey("SEP"))
-                SeparatorKey.place(target,1);
+            target.presetCells(reference,true);
             template=target;
             return target;
         }
@@ -59,7 +59,7 @@ final class KeyboardConsistency {
             KeyboardLayout target=new KeyboardLayout(target());
             target.size=copy.size;
             // An unedited preset should still be identifiable as a preset after
-            // applying the preview, including its optional expression key.
+            // applying the preview. Keep the separator setting independent.
             if (page.preset()>=0) return target;
             int top=page.height()-target.height();
             // Try changing only the functional keys. Retain edited letters, extra
@@ -90,7 +90,7 @@ final class KeyboardConsistency {
         final boolean absent;
         final double x,y,w,h;
         Slot(KeyboardLayout page,String id,KeyboardSize size,int[] window,int commonRows) {
-            Box b=page.cells.get(id);
+            Box b="SPACE".equals(id) ? SeparatorKey.spaceFootprint(page) : page.cells.get(id);
             absent=b==null;
             if (absent) { x=y=w=h=0; return; }
             int width=size.pixelsWide(window[0],1);
@@ -138,6 +138,17 @@ final class KeyboardConsistency {
             pages.add(new Entry(page));
             fingerprints.put(page.mode,new StringBuilder());
         }
+        // A newly enabled keyboard should not make a whole Baidu, Gboard,
+        // etc. group look wrong. Only a strict majority replaces the neutral
+        // reference. This comparison never edits the newly added layout.
+        int[] counts=new int[PRESETS.length];
+        int family=UNIFIED;
+        for (KeyboardLayout page:layouts) {
+            int preset=page.preset();
+            if (preset>=0 && ++counts[preset]>layouts.size()/2) { family=preset; break; }
+        }
+        reference=family;
+        for (Entry entry:pages) entry.reference=reference;
         int commonRows=1;
         for (KeyboardLayout page:layouts) commonRows=Math.max(commonRows,page.baseRows());
         for (String id:KEYS) for (int[] window:WINDOWS) {
@@ -180,9 +191,20 @@ final class KeyboardConsistency {
 
     static final class Change {
         final Map<String,String> before=new LinkedHashMap<>(),after=new LinkedHashMap<>();
-        String expectedSignature;
+        String expectedSignature,previousKeep;
+        int selection=-1,packs=-1;
+
+        private void capture(SharedPreferences prefs,String signature) {
+            expectedSignature=signature;
+            previousKeep=prefs.getString(KEEP,null);
+            selection=prefs.getInt(InputChoices.REVISION,0);
+            packs=prefs.getInt(LanguagePacks.REVISION,0);
+        }
+
         boolean write(SharedPreferences prefs,boolean undo) {
-            if (after.isEmpty() || !undo && !new KeyboardConsistency(prefs).signature.equals(expectedSignature)) return false;
+            if (after.isEmpty() || selection!=prefs.getInt(InputChoices.REVISION,0)
+                    || packs!=prefs.getInt(LanguagePacks.REVISION,0)
+                    || !undo && !new KeyboardConsistency(prefs).signature.equals(expectedSignature)) return false;
             SharedPreferences.Editor editor=prefs.edit();
             for (String mode:after.keySet()) {
                 if (!known(mode)) return false;
@@ -194,15 +216,57 @@ final class KeyboardConsistency {
                 if (replacement==null) editor.remove(key);
                 else editor.putString(key,replacement);
             }
-            editor.remove(KEEP).apply();
+            if (undo && previousKeep!=null) editor.putString(KEEP,previousKeep);
+            else editor.remove(KEEP);
+            editor.apply();
             return true;
+        }
+    }
+
+    /** Snapshot installed layouts, including paused ones. Applying a preset
+     * only writes geometry for selected keys. Enabling inputs stays separate. */
+    static final class Batch {
+        final Map<String,KeyboardLayout> pages=new LinkedHashMap<>();
+        final Set<String> active=new java.util.LinkedHashSet<>();
+        private final int selection,packs;
+
+        Batch(SharedPreferences prefs) {
+            selection=prefs.getInt(InputChoices.REVISION,0);
+            packs=prefs.getInt(LanguagePacks.REVISION,0);
+            active.addAll(InputChoices.quick(prefs));
+            java.util.Collections.addAll(active,InputChoices.modes(prefs));
+            Set<String> installed=new java.util.LinkedHashSet<>(active);
+            java.util.Collections.addAll(installed,KeyboardLayout.modes());
+            for (String mode:installed) pages.put(mode,KeyboardLayout.read(prefs,mode));
+        }
+
+        // Null means a stale selection or an unavailable layout. An empty
+        // change means every selected layout already has the desired keys.
+        Change prepare(SharedPreferences prefs,Set<String> selected,int preset,boolean align) {
+            if (selected.isEmpty() || !pages.keySet().containsAll(selected) || preset<0 || preset>=PRESETS.length
+                    || selection!=prefs.getInt(InputChoices.REVISION,0)
+                    || packs!=prefs.getInt(LanguagePacks.REVISION,0)) return null;
+            Change result=new Change();
+            result.capture(prefs,new KeyboardConsistency(prefs).signature);
+            for (String mode:selected) {
+                KeyboardLayout page=pages.get(mode);
+                if (!known(mode) || !page.encode().equals(KeyboardLayout.read(prefs,mode).encode())) return null;
+                KeyboardLayout next=new KeyboardLayout(page);
+                next.presetCells(preset,align);
+                if (next.problem()!=null) return null;
+                if (next.cells.equals(page.cells) && next.rows==page.rows) continue;
+                try { result.before.put(mode,prefs.getString(KeyboardLayout.key(mode),null)); }
+                catch (ClassCastException bad) { return null; }
+                result.after.put(mode,next.encode());
+            }
+            return result;
         }
     }
 
     Change prepare(SharedPreferences prefs,Set<String> selected,boolean resetSize) {
         Change result=new Change();
         if (!signature.equals(new KeyboardConsistency(prefs).signature)) return result;
-        result.expectedSignature=signature;
+        result.capture(prefs,signature);
         for (Entry e:differences) {
             String mode=e.page.mode;
             if (!selected.contains(mode) || !resetSize && !e.layout) continue;

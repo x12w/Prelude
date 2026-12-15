@@ -259,6 +259,30 @@ public final class LanguageUiTest extends Instrumentation {
         settle();
     }
 
+    private void batchDialog(final String locale,final String action) {
+        settle();
+        runOnMainSync(new Runnable() { public void run() { try {
+            for (View root:android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                if (!root.hasWindowFocus() || root.findViewWithTag("preset.sheet")==null) continue;
+                inspect(root,locale+"/batch/"+action);
+                screens++;
+                if (action.equals("preset.choice.3")) {
+                    android.widget.CheckBox custom=root.findViewWithTag("preset.target.t9");
+                    if (custom==null || custom.isChecked()) throw new AssertionError("custom initially excluded");
+                }
+                if (action.equals("preset.all")) {
+                    android.widget.CheckBox common=root.findViewWithTag("preset.align");
+                    if (!common.isShown() || !common.isChecked()) throw new AssertionError("alignment not active");
+                }
+                View target=action.equals("preview") ? button(root,I18n.t("预览")) : root.findViewWithTag(action);
+                if (target==null || !target.isShown() || !target.performClick()) throw new AssertionError("batch "+action);
+                return;
+            }
+            throw new AssertionError("batch dialog missing");
+        } catch(Throwable t){ error=t; } } });
+        settle();
+    }
+
     private void consistency(final Activity a,String locale) {
         if (android.os.Build.VERSION.SDK_INT<29) return;
         SharedPreferences p=getTargetContext().getSharedPreferences("settings",0);
@@ -273,6 +297,19 @@ public final class LanguageUiTest extends Instrumentation {
             p.edit().putString(key,en.encode()).putString(nine,manual.encode()).remove(KeyboardConsistency.KEEP).commit();
             settle();
             final View root=a.getWindow().getDecorView();
+            runOnMainSync(new Runnable(){ public void run(){
+                View link=root.findViewWithTag("keyboard.presets");
+                if (link==null || !link.performClick()) error=new AssertionError("batch link missing");
+            }});
+            batchDialog(locale,"preset.choice.3");
+            batchDialog(locale,"preset.all");
+            batchDialog(locale,"preview");
+            alignmentDialog(locale,"保存",false);
+            if (KeyboardLayout.read(p,"t9").preset()!=KeyboardLayout.BAIDU_KEYS
+                    || !new KeyboardConsistency(p).differences.isEmpty()) throw new AssertionError("batch save incomplete");
+            alignmentDialog(locale,"撤销",false);
+            if (!en.encode().equals(p.getString(key,null)) || !manual.encode().equals(p.getString(nine,null)))
+                throw new AssertionError("bulk undo lost custom key");
             for (int i=0;i<2;i++) {
                 runOnMainSync(new Runnable() { public void run(){
                     View row=root.findViewWithTag("keyboard.check");
