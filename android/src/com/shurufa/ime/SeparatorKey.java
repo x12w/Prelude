@@ -30,8 +30,23 @@ final class SeparatorKey {
         return b!=null && a.y==b.y && a.h==b.h && (a.right()==b.x || b.right()==a.x);
     }
 
+    // The shared preset reserves one optional key immediately to the left of SPACE.
+    // Preserve insertion order as well as geometry so toggling it is lossless in the editor.
+    private static boolean replaceSlot(KeyboardLayout page,String from,String to) {
+        if (!"qwerty".equals(page.mode) || page.cells.containsKey(to)) return false;
+        int y=page.height()-KeyboardLayout.ROW;
+        if (!new Box(378,y,108,100).equals(page.cells.get(from))
+                || !new Box(486,y,216,100).equals(page.cells.get("SPACE"))) return false;
+        java.util.LinkedHashMap<String,Box> before=new java.util.LinkedHashMap<>(page.cells);
+        page.cells.clear();
+        for (java.util.Map.Entry<String,Box> entry:before.entrySet())
+            page.cells.put(from.equals(entry.getKey()) ? to : entry.getKey(),entry.getValue());
+        return true;
+    }
+
     // Only rejoin complete matching edges. Never move unrelated custom keys.
     static void remove(KeyboardLayout page) {
+        if (replaceSlot(page,"SEP","EMOJI")) return;
         Box sep=page.cells.remove("SEP");
         if (sep==null) return;
         for (String id : NEIGHBOURS) {
@@ -52,6 +67,11 @@ final class SeparatorKey {
         if (position==0) { remove(page); return true; }
         KeyboardLayout next=new KeyboardLayout(page);
         remove(next);
+        if (position==1 && replaceSlot(next,"EMOJI","SEP")) {
+            page.cells.clear();
+            page.cells.putAll(next.cells);
+            return true;
+        }
         String anchor=position==3 ? "SHIFT" : "SPACE";
         Box box=next.cells.get(anchor);
         if (box==null) return false;

@@ -25,10 +25,11 @@ public class SharedPreferences {
         public Editor putLong(String k,long v){changes.put(k,v);return this;}
         public Editor putBoolean(String k,boolean v){changes.put(k,v);return this;}
         public Editor putInt(String k,int v){changes.put(k,v);return this;}
+        public Editor remove(String key){changes.put(key,null);return this;}
         public void apply(){
             HashMap<String,Object> old=new HashMap<>(map);
-            map.putAll(changes);
-            for (String k : changes.keySet()) if(listener!=null && !map.get(k).equals(old.get(k)))
+            for(String k:changes.keySet()) if(changes.get(k)==null) map.remove(k); else map.put(k,changes.get(k));
+            for (String k : changes.keySet()) if(listener!=null && !java.util.Objects.equals(map.get(k),old.get(k)))
                 listener.onSharedPreferenceChanged(SharedPreferences.this,k);
         }
     }

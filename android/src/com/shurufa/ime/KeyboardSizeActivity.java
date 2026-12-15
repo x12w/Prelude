@@ -551,7 +551,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             actions.add(new Runnable() { public void run() { addKeys(required); } });
         }
         final ArrayList<String> ids = new ArrayList<>(new KeyboardLayout(page().mode).cells.keySet());
-        ids.addAll(Arrays.asList("SEP", "COMMA", "DOT", "CLEAR", "NUM"));
+        ids.addAll(Arrays.asList("SEP", "COMMA", "DOT", "CLEAR", "NUM", "EMOJI"));
         for (int i = 1; i <= 10; i++) ids.add("D" + (i % 10));
         for (int i = 1; i <= 8; i++) ids.add("K" + i);
         final ArrayList<String> missing = new ArrayList<>(), labels = new ArrayList<>();
@@ -720,7 +720,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         TextView reset = button(I18n.t("重置"), 0, new View.OnClickListener() {
             public void onClick(View v) {
                 KeyboardLayout next = new KeyboardLayout(page());
-                next.resetCells();
+                next.presetCells(KeyboardLayout.UNIFIED);
                 commitEdit(next);
             }
         });
@@ -859,7 +859,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
 
     // 缩略图按实际底栏顺序绘制，不借用任何颜色方案或符号映射。
     private View bottomPreview(int index) {
-        KeyboardLayout sample = new KeyboardLayout(page().mode);
+        KeyboardLayout sample = new KeyboardLayout(page());
         sample.presetCells(index);
         LinearLayout row = line();
         row.setPadding(0, ui.px(6), 0, 0);
@@ -869,6 +869,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             String label = key.equals("LANG") ? (sample.profile!=null ? sample.profile.tag() :
                     "english".equals(sample.mode) ? "EN" : "中") : key.equals("NUM") ? "123" : key.equals("SYM") ? "?!"
                     : key.equals("SPACE") ? "␣" : (key.equals("COMMA") || key.equals("DOT")) ? sample.symbols.get(key,KeyboardSymbols.TAP)
+                    : key.equals("EMOJI") ? "☺" : key.equals("SEP") ? "ʼ"
                     : key.equals("DEL") ? "⌫" : key.equals("CLEAR") ? "×" : "↵";
             boolean number = key.equals("NUM");
             TextView tag = ui.label(label, number ? 9 : 10, number ? ui.onAccent : ui.dim, number);
@@ -908,7 +909,9 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         }
         TextView name = ui.label(caption, strip ? 13 : 15, ui.text, true);
         name.setSingleLine(true);
-        title.addView(name, new LinearLayout.LayoutParams(strip ? -2 : 0, -2, strip ? 0 : 1));
+        ui.fit(name,strip ? 9 : 10,strip ? 13 : 15);
+        name.setGravity(strip ? Gravity.CENTER : Gravity.START);
+        title.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView tick = ui.icon(R.drawable.ic_ok, ui.accent, strip ? 15 : 19);
         title.addView(tick);
         if (strip) title.setGravity(Gravity.CENTER);
@@ -919,7 +922,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             boolean selected = preset == activePreset;
             tile.setSelected(selected);
             tile.setBackground(ui.ripple(ui.round(selected ? ui.tonal : ui.surface, 16)));
-            tick.setVisibility(selected ? View.VISIBLE : strip ? View.GONE : View.INVISIBLE);
+            boolean showTick=selected && (!strip || name.getText().length()<=5);
+            tick.setVisibility(showTick ? View.VISIBLE : strip ? View.GONE : View.INVISIBLE);
             name.setTextColor(selected ? ui.onTonal : ui.text);
         } });
         tile.setOnClickListener(new View.OnClickListener() {
@@ -938,10 +942,14 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         activePreset = page().preset();
         header.addView(ui.label(shortScheme ? I18n.t("键位") : I18n.t("键位预设"), 15, ui.text, true),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        header.addView(schemeTile(KeyboardLayout.STOCK, true), new LinearLayout.LayoutParams(ui.px(68), ui.px(38)));
+        int width=Math.min(100, Math.max(78,getResources().getConfiguration().screenWidthDp-236));
+        header.addView(schemeTile(KeyboardLayout.UNIFIED,true),new LinearLayout.LayoutParams(ui.px(width),ui.px(40)));
+        LinearLayout.LayoutParams classic=new LinearLayout.LayoutParams(ui.px(60),ui.px(40));
+        classic.leftMargin=ui.px(4);
+        header.addView(schemeTile(KeyboardLayout.STOCK,true),classic);
         drawHistory(header);
         card.addView(header);
-        for (int i = 1; i < KeyboardLayout.PRESETS.length; i += 2) {
+        for (int i = 1; i < KeyboardLayout.UNIFIED; i += 2) {
             LinearLayout row = line();
             row.setPadding(0, ui.px(8), 0, 0);
             for (int j = 0; j < 2; j++) {

@@ -21,8 +21,8 @@ final class KeyboardLayout {
     static final String PAD = "PAD", RAIL = "RAIL";
     private static final String PREFIX = "keyboard_size_canvas_";
     // 仅定义键位。预设编号不引用外观和符号方案，保存时仍存实际矩形。
-    static final int STOCK = 0, WECHAT_KEYS = 1, SOGOU_KEYS = 2, BAIDU_KEYS = 3, GBOARD_KEYS = 4;
-    static final String[] PRESETS = {"闻弦", "微信键盘", "搜狗", "百度输入法", "Gboard"};
+    static final int STOCK = 0, WECHAT_KEYS = 1, SOGOU_KEYS = 2, BAIDU_KEYS = 3, GBOARD_KEYS = 4, UNIFIED = 5;
+    static final String[] PRESETS = {"闻弦", "微信键盘", "搜狗", "百度输入法", "Gboard", "统一"};
     private static final String[][] ACTIONS = {
             {"SYM", "LANG", "NUM", "COMMA", "SPACE", "DOT", "ENTER"},
             {"SYM", "LANG", "COMMA", "SPACE", "DOT", "NUM", "ENTER"},
@@ -142,8 +142,49 @@ final class KeyboardLayout {
         }
     }
 
-    /** 默认键位也是用户恢复、补回或升级旧配置时的模板。 */
+    /** Keep the original reference canvas for reading old presets, even after a
+     * new first-run default is introduced. Only previously unsaved pages opt in. */
     void resetCells() { presetCells(STOCK); }
+
+    private void uniform() {
+        boolean full=mode.equals("fullhand");
+        int editTop=height()-2*ROW;
+        if (mode.equals("t9")) {
+            int side=162, column=(WIDTH-2*side)/3;
+            cells.put(RAIL,new Box(0,0,side,3*ROW));
+            for (int i=0;i<9;i++)
+                cells.put("T"+(i+1),new Box(side+(i%3)*column,(i/3)*ROW,column,ROW));
+        } else if (mode.equals("hand")) {
+            cells.put(PAD,new Box(0,0,918,4*ROW));
+        } else if (!full) {
+            // Use each script's own alphabet, row ordering, flick and accent map.
+            // The editing column aligns to the row immediately above the space bar.
+            populate(STOCK,false);
+            if (profile!=null && profile.kana()) {
+                for (int r=0;r<profile.rows.length;r++) {
+                    String line=profile.rows[r];
+                    for (int i=0;i<line.length();i++) {
+                        int x=918*i/line.length();
+                        cells.put(line.substring(i,i+1),new Box(x,r*ROW,918*(i+1)/line.length()-x,ROW));
+                    }
+                }
+            }
+        }
+        if (mode.equals("hand") || mode.equals("t9") || profile!=null && profile.kana()) {
+            cells.put(profile==null ? "CLEAR" : "SHIFT",new Box(918,0,162,editTop));
+            cells.put("DEL",new Box(918,editTop,162,ROW));
+        }
+        int y=height()-ROW;
+        cells.put("SYM",new Box(0,y,140,ROW));
+        cells.put("LANG",new Box(140,y,130,ROW));
+        cells.put("NUM",new Box(270,y,108,ROW));
+        // Pinyin can replace just this slot with SEP without shifting SPACE.
+        cells.put("EMOJI",new Box(378,y,108,ROW));
+        cells.put("SPACE",new Box(486,y,216,ROW));
+        cells.put(full ? "CLEAR" : "COMMA",new Box(702,y,108,ROW));
+        cells.put(full ? "DEL" : "DOT",new Box(810,y,108,ROW));
+        cells.put("ENTER",new Box(918,y,162,ROW));
+    }
 
     void presetCells(int preset) {
         if (preset < 0 || preset >= PRESETS.length) throw new IllegalArgumentException("键盘预设无效");
@@ -155,6 +196,7 @@ final class KeyboardLayout {
     private void populate(int preset, boolean legacy) {
         cells.clear();
         rows = baseRows();
+        if (preset==UNIFIED) { uniform(); return; }
         if (mode.equals("t9")) {
             int side = new int[]{240, 216, 210, 198, 192}[preset];
             int column = (WIDTH - side * 2) / 3;
@@ -262,7 +304,7 @@ final class KeyboardLayout {
         }
     }
 
-    boolean standard() { return preset()==STOCK; }
+    boolean standard() { int index=preset(); return index==STOCK || index==UNIFIED; }
 
     String at(int x, int y) {
         for (Map.Entry<String, Box> e : cells.entrySet()) if (e.getValue().contains(x, y)) return e.getKey();
@@ -337,6 +379,7 @@ final class KeyboardLayout {
             case "T1": return digitOne ? "数字 1" : "1 · 分词";
             case "SPACE": return "空格";
             case "SYM": return "符号";
+            case "EMOJI": return "表情面板";
             case "NUM": return "数字面板";
             case "CLEAR": return mode.equals("hand") || mode.equals("fullhand") ? "重写" : "重输";
             case PAD: return "手写板";
@@ -367,13 +410,13 @@ final class KeyboardLayout {
         if (KeyboardSymbols.t9(id) || id.equals(RAIL)) return mode.equals("t9");
         if (id.equals(PAD)) return mode.equals("hand");
         if (id.equals("CLEAR")) return !mode.equals("english") && profile == null;
-        if (id.equals("DEL") || id.equals("NUM")) return true;
+        if (id.equals("DEL") || id.equals("NUM") || id.equals("EMOJI")) return true;
         for (String key : BOTTOM) if (id.equals(key)) return true;
         return false;
     }
 
     static boolean optional(String id) {
-        return "SEP".equals(id) || "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
+        return "SEP".equals(id) || "EMOJI".equals(id) || "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
                 || KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id);
     }
 
@@ -472,6 +515,7 @@ final class KeyboardLayout {
         } catch (ClassCastException ignored) { }
         // 旧版的全局尺寸只作初值，不反写。逐个保存后，各模式独立。
         KeyboardLayout fallback = new KeyboardLayout(mode);
+        fallback.presetCells(UNIFIED);
         if (fallback.mode.equals("qwerty")) SeparatorKey.place(fallback,1);
         try { fallback.size = KeyboardSize.read(prefs); } catch (ClassCastException ignored) { }
         return fallback;

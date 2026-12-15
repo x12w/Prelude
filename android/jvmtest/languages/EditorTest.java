@@ -15,9 +15,38 @@ final class EditorTest {
         SharedPreferences prefs=c.getSharedPreferences("editor-test",0);
         KeyboardDrafts batch=new KeyboardDrafts(prefs);
         check(batch.modes.length==21,"base + downloaded layouts");
+        KeyboardConsistency initial=new KeyboardConsistency(prefs);
+        check(initial.total()==21 && initial.differences.isEmpty(),"consistent across all installed layouts");
+        java.util.List<KeyboardLayout> shuffled=new java.util.ArrayList<>();
+        for (String mode:batch.modes) shuffled.add(batch.get(mode).page);
+        java.util.Collections.reverse(shuffled);
+        check(initial.signature.equals(new KeyboardConsistency(shuffled).signature),"installation order is not a layout change");
+        KeyboardLayout english=batch.get("english").page;
+        for (String mode:batch.modes) {
+            KeyboardLayout k=batch.get(mode).page;
+            check(k.preset()==KeyboardLayout.UNIFIED && k.problem()==null,"uniform default "+mode);
+            for (String key:new String[]{"LANG","NUM","SPACE","SYM","ENTER","DEL","SHIFT","COMMA","DOT"}) {
+                KeyboardLayout.Box old=english.cells.get(key);
+                if (!new KeyboardConsistency.Entry(k).compares(key)) continue;
+                check(old.offset(0,k.height()-english.height()).equals(k.cells.get(key)),mode+" common key "+key);
+            }
+            check(k.cells.containsKey(mode.equals("qwerty") ? "SEP" : "EMOJI"),mode+" reserved slot");
+        }
         for (LanguageProfile p: LanguageProfile.all()) {
             KeyboardLayout page=batch.get(p.mode).page;
             check(page.name().equals(p.name()) && page.profile==p,p.mode);
+            SharedPreferences active=c.getSharedPreferences("layout-check-"+p.mode,0);
+            KeyboardLayout moved=new KeyboardLayout(page);
+            moved.presetCells(KeyboardLayout.GBOARD_KEYS);
+            active.edit().putString(KeyboardLayout.key(p.mode),moved.encode()).apply();
+            KeyboardConsistency differences=new KeyboardConsistency(active);
+            check(differences.total()==21 && differences.differences.size()==1
+                    && differences.differences.get(0).page.mode.equals(p.mode),"detect downloaded keyboard "+p.mode);
+            KeyboardConsistency.Change fix=differences.prepare(active,Collections.singleton(p.mode),false);
+            check(fix.after.size()==1 && fix.write(active,false)
+                    && new KeyboardConsistency(active).differences.isEmpty(),"apply shared preset "+p.mode);
+            check(fix.write(active,true) && moved.encode().equals(KeyboardLayout.read(active,p.mode).encode()),
+                    "restore external layout "+p.mode);
             for (int preset=0; preset<KeyboardLayout.PRESETS.length; preset++) {
                 KeyboardLayout copy=new KeyboardLayout(page);
                 copy.presetCells(preset);

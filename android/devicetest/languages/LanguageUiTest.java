@@ -187,6 +187,79 @@ public final class LanguageUiTest extends Instrumentation {
         }
     }
 
+    private TextView button(View root,String text) {
+        if (root instanceof TextView && root.isClickable() && text.contentEquals(((TextView)root).getText())) return (TextView)root;
+        if (root instanceof ViewGroup) for (int i=0;i<((ViewGroup)root).getChildCount();i++) {
+            TextView item=button(((ViewGroup)root).getChildAt(i),text);
+            if (item!=null) return item;
+        }
+        return null;
+    }
+
+    // Only this preview's own windows. Restore every touched preference below.
+    private void alignmentDialog(final String locale,final String button,final boolean preview) {
+        settle();
+        runOnMainSync(new Runnable() { public void run() { try {
+            for (View root:android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                TextView target=button(root,I18n.t(button));
+                if (target==null || !root.hasWindowFocus()) continue;
+                if (preview) {
+                    android.widget.CheckBox selected=root.findViewWithTag("align.english");
+                    android.widget.CheckBox custom=root.findViewWithTag("align.t9");
+                    if (selected==null || !selected.isChecked() || custom==null || custom.isChecked())
+                        throw new AssertionError("selection must exclude custom pages");
+                }
+                inspect(root,locale+"/alignment/"+button);
+                screens++;
+                target.performClick();
+                return;
+            }
+            throw new AssertionError("alignment action missing "+button);
+        } catch(Throwable e){error=e;} } });
+        if (error!=null) throw new IllegalStateException(error);
+        settle();
+    }
+
+    private void consistency(final Activity a,String locale) {
+        if (android.os.Build.VERSION.SDK_INT<29) return;
+        SharedPreferences p=getTargetContext().getSharedPreferences("settings",0);
+        String key=KeyboardLayout.key("english"),nine=KeyboardLayout.key("t9");
+        String prior=p.getString(key,null),t9=p.getString(nine,null),keep=p.getString(KeyboardConsistency.KEEP,null);
+        KeyboardLayout en=new KeyboardLayout("english");
+        en.presetCells(KeyboardLayout.BAIDU_KEYS);
+        KeyboardLayout manual=new KeyboardLayout("t9");
+        manual.presetCells(KeyboardLayout.UNIFIED);
+        manual.cells.remove("NUM");
+        try {
+            p.edit().putString(key,en.encode()).putString(nine,manual.encode()).remove(KeyboardConsistency.KEEP).commit();
+            settle();
+            final View root=a.getWindow().getDecorView();
+            for (int i=0;i<2;i++) {
+                runOnMainSync(new Runnable() { public void run(){
+                    View row=root.findViewWithTag("keyboard.check");
+                    if (row==null || !row.performClick()) error=new AssertionError("missing key check");
+                }});
+                if (error!=null) throw new IllegalStateException(error);
+                if (i==0) {
+                    alignmentDialog(locale,"保留",true);
+                    KeyboardConsistency report=new KeyboardConsistency(p);
+                    if (!report.kept(p) || !en.encode().equals(p.getString(key,null)))
+                        throw new AssertionError("kept layout changed");
+                } else {
+                    alignmentDialog(locale,"预览",true);
+                    alignmentDialog(locale,"保存",false);
+                    if (KeyboardLayout.read(p,"english").preset()!=KeyboardLayout.UNIFIED || !manual.encode().equals(p.getString(nine,null)))
+                        throw new AssertionError("selection not respected");
+                    alignmentDialog(locale,"撤销",false);
+                    if (!en.encode().equals(p.getString(key,null))) throw new AssertionError("alignment undo");
+                }
+            }
+        } finally {
+            p.edit().putString(key,prior).putString(nine,t9).putString(KeyboardConsistency.KEEP,keep).commit();
+            settle();
+        }
+    }
+
     private void exercise(final String locale, final int i) throws Exception {
         Context c=getTargetContext();
         Intent open=new Intent().setClassName(c,"com.shurufa.ime."+SCREENS[i])
@@ -213,6 +286,7 @@ public final class LanguageUiTest extends Instrumentation {
                 }});
                 if (error!=null) throw new IllegalStateException(error);
                 if (i==0 && (page==1 || page==4)) languages(a,locale,page);
+                if (i==0 && page==1) consistency(a,locale);
             }
         } finally {
             runOnMainSync(new Runnable(){ public void run(){ a.finish(); }});

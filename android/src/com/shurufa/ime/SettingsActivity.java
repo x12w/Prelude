@@ -952,7 +952,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (chineseResources) predictions.resources(page);
         else switch (t) {
             case 0: buildSettings(page); break;
-            case 1: if (subMode == null) buildMethods(page); else buildMethod(page, subMode); break;
+            case 1: {
+                KeyboardConsistency check=new KeyboardConsistency(prefs);
+                boolean notice=!check.differences.isEmpty() && !check.kept(prefs);
+                KeyboardCheckPanel panel=new KeyboardCheckPanel(this,ui,prefs,check,language==null,language,subMode);
+                if (notice) page.addView(panel);
+                if (subMode==null) buildMethods(page); else buildMethod(page,subMode);
+                if (!notice) page.addView(panel);
+                break;
+            }
             case 2:
                 if (!recordsUnlocked) buildLocked(page);
                 else if (reviewOpen) {
@@ -1151,6 +1159,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void buildSettings(LinearLayout page) {
         setupPanel(page);
+        page.addView(new KeyboardCheckPanel(this,ui,prefs,new KeyboardConsistency(prefs),false,null,null));
         page.addView(LanguagePanel.displayLanguage(ui,new Runnable() {
             public void run() { repaintPage(); }
         }));
@@ -1248,7 +1257,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
         return code.equals(p!=null ? p.code : "english".equals(mode) ? "en" : "zh");
     }
 
-    private static String methodName(String mode) {
+    void refreshKeyboardLayouts() {
+        if (tab==1) showTab(tab,content.getScrollY());
+        else if (tab==0 && art!=null) art.setMode(displayMode());
+    }
+
+    static String methodName(String mode) {
         LanguageProfile p = LanguageProfile.get(mode);
         if (p!=null) return p.title;
         return mode.equals("english") ? "QWERTY" : I18n.t(KeyboardLayout.NAMES[KeyboardLayout.index(mode)]);

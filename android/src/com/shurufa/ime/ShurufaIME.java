@@ -1165,6 +1165,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override
     public void onKey(String code) {
         if (inlineEditor!=null) stopInline();
+        if ("EMOJI".equals(code)) { onTool("emoji"); return; }
         try { handleKey(code); }
         finally { prepareKeys(); }
     }

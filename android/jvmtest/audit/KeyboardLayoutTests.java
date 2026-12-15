@@ -613,9 +613,74 @@ final class KeyboardLayoutTests {
         check(trial.next()<0,"tests are optional");
     }
 
+    private static void consistency() {
+        SharedPreferences p=new SharedPreferences();
+        KeyboardConsistency initial=new KeyboardConsistency(p);
+        check(initial.total()==6 && initial.differences.isEmpty(),"aligned defaults incl handwriting & 9 key");
+        KeyboardLayout q=read(p,"qwerty"),en=read(p,"english");
+        check(q.cells.get("SPACE").equals(en.cells.get("SPACE")) && q.cells.get("SEP").equals(en.cells.get("EMOJI")),
+                "same space centre with native actions");
+        check(SeparatorKey.place(q,0) && q.cells.get("SPACE").equals(en.cells.get("SPACE"))
+                && q.cells.get("EMOJI").equals(en.cells.get("EMOJI")),"reserved slot on separator toggle");
+        check(SeparatorKey.place(q,1) && q.encode().equals(read(p,"qwerty").encode()),"separator toggle reversible");
+        for (String mode:MODES) {
+            KeyboardLayout prior=new KeyboardLayout(mode);
+            prior.symbols.apply(BAIDU);
+            prior.size=new KeyboardSize(60,81,20,KeyboardSize.RIGHT);
+            p.edit().putString(key(mode),prior.encode()).apply();
+            KeyboardConsistency diff=new KeyboardConsistency(p);
+            check(diff.differences.size()==1 && diff.differences.get(0).page.mode.equals(mode),
+                    "differences in physical space "+mode);
+            diff.keep(p);
+            check(new KeyboardConsistency(p).kept(p) && read(p,mode).encode().equals(prior.encode()),"no changes on Keep");
+            KeyboardConsistency.Change change=diff.prepare(p,Collections.singleton(mode),true);
+            check(change.write(p,false) && new KeyboardConsistency(p).differences.isEmpty(),"aligned and normalized "+mode);
+            check(read(p,mode).symbols.encode().equals(prior.symbols.encode()) && read(p,mode).size.isDefault(),
+                    "preserve mapping after sync "+mode);
+            check(change.write(p,true) && prior.encode().equals(read(p,mode).encode()),"reversible adjustment "+mode);
+            p.edit().remove(key(mode)).apply();
+        }
+        KeyboardLayout alt=read(p,"english");
+        alt=swap(alt,Collections.singletonList("e"),Collections.singletonList("w"));
+        alt=swap(alt,Collections.singletonList("NUM"),Collections.singletonList("DOT"));
+        alt=swap(alt,Collections.singletonList("EMOJI"),Collections.singletonList("q"));
+        alt=addStrip(alt,true);
+        p.edit().putString(key("english"),alt.encode()).apply();
+        KeyboardConsistency custom=new KeyboardConsistency(p);
+        check(custom.differences.size()==1 && custom.differences.get(0).keys.containsAll(Arrays.asList("NUM","DOT")),
+                "spot moved functions even on extended rows");
+        custom.keep(p);
+        alt.symbols.set("q",HOLD,"≈");
+        p.edit().putString(key("english"),alt.encode()).apply();
+        check(new KeyboardConsistency(p).kept(p) && custom.prepare(p,Collections.singleton("english"),false).after.isEmpty(),
+                "symbol changes do not nag or get overwritten by stale previews");
+        custom=new KeyboardConsistency(p);
+        KeyboardConsistency.Change partial=custom.prepare(p,Collections.singleton("english"),false);
+        check(partial.write(p,false),"adjust one selected custom layout");
+        KeyboardLayout adjusted=read(p,"english");
+        check(adjusted.rows==5 && adjusted.cells.get("e").equals(alt.cells.get("e"))
+                && adjusted.cells.get("EMOJI").equals(alt.cells.get("EMOJI"))
+                && adjusted.symbols.get("q",HOLD).equals("≈") && new KeyboardConsistency(p).differences.isEmpty(),
+                "preserve custom letters and independent top strip");
+        adjusted.size=new KeyboardSize(55,90,0,0);
+        p.edit().putString(key("english"),adjusted.encode()).apply();
+        check(!partial.write(p,true),"undo never overwrites a newer edit");
+        KeyboardConsistency sized=new KeyboardConsistency(p);
+        check(sized.differences.size()==1 && !sized.differences.get(0).layout
+                && sized.prepare(p,Collections.singleton("english"),false).after.isEmpty(),"size requires a separate choice");
+        KeyboardLayout off=remove(read(p,"t9"),Collections.singletonList("NUM"));
+        p.edit().putString(key("t9"),off.encode()).apply();
+        KeyboardConsistency both=new KeyboardConsistency(p);
+        check(!both.kept(p) && both.differences.size()==2 && sized.prepare(p,Collections.singleton("english"),true)
+                .after.isEmpty(),"new differences invalidate acknowledgement and pending preview");
+        KeyboardConsistency.Change one=both.prepare(p,Collections.singleton("t9"),false);
+        check(one.write(p,false) && one.after.size()==1 && read(p,"t9").cells.containsKey("NUM")
+                && read(p,"english").encode().equals(adjusted.encode()),"selective change excludes unselected layout");
+    }
+
     static void run() throws Exception {
         int before = PredictionProbe.checks;
-        shift(); input(); invalid(); migration(); separators(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
+        consistency(); shift(); input(); invalid(); migration(); separators(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
         for (String mode : MODES) {
             KeyboardLayout page = new KeyboardLayout(mode);
             sanity(page);

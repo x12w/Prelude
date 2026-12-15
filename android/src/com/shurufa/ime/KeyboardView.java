@@ -519,6 +519,7 @@ public final class KeyboardView extends View {
             case "ENTER": label = "⏎"; break;
             case "DEL": label = "⌫"; break;
             case "LANG": label = p != null ? p.tag() : chinese ? "中" : "En"; break;
+            case "EMOJI": label = "☺"; break;
             case "SEP": label = I18n.current().equals("zh") ? "分词" : "ʼ"; break;
             case "SYM": label = I18n.current().equals("zh") ? I18n.t("符号") : I18n.t("符号键"); break;
             case "NUM": label = "123"; break;
