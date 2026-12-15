@@ -120,7 +120,7 @@ final class KeyboardConsistency {
 
     private static List<KeyboardLayout> readAll(SharedPreferences prefs) {
         List<KeyboardLayout> result=new ArrayList<>();
-        for (String mode:modes()) result.add(KeyboardLayout.read(prefs,mode));
+        for (String mode:InputChoices.modes(prefs)) result.add(KeyboardLayout.read(prefs,mode));
         return result;
     }
 

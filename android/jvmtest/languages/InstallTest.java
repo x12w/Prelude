@@ -11,7 +11,8 @@ import static com.shurufa.ime.UpdateProbe.*;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 public final class InstallTest {
-    private static final String ROOT="/prelude/languages/v1/beta/", INDEX=ROOT+"manifest.json";
+    private static final String CHANNEL=LanguagePacks.CHANNEL;
+    private static final String ROOT="/prelude/languages/v1/"+CHANNEL+"/", INDEX=ROOT+"manifest.json";
     interface Operation { void run() throws Exception; }
     static void reject(Operation op) throws Exception {
         try { op.run(); } catch (IOException expected) { checks++; return; }
@@ -79,10 +80,16 @@ public final class InstallTest {
         LanguagePacks.attach(c);
         check(LanguageProfile.all().isEmpty() && requests.isEmpty(),"no default requests");
         String catalog=new String(Files.readAllBytes(source.resolve("UNSIGNED.json")),UTF_8);
+        if (CHANNEL.equals("stable")) {
+            android.content.SharedPreferences storage=c.getSharedPreferences("prelude_languages",0);
+            storage.edit().putInt("serial",99).putString("catalog",new String(signed(catalog),UTF_8)).apply();
+            check(!LanguagePacks.restore(c),"beta catalog is never a stable update offer");
+        }
+        catalog=catalog.replace("\"beta\"","\""+CHANNEL+"\"");
         byte[] clean=signed(catalog);
         reject(()->LanguagePacks.check(c));
         for (String bad:new String[]{
-                catalog.replace("\"beta\"","\"stable\""),
+                catalog.replace("\""+CHANNEL+"\"",CHANNEL.equals("beta")?"\"stable\"":"\"beta\""),
                 catalog.replace("PreludeLanguages1","PreludeModel1"),
                 catalog.replace("\"ja\"","\"zh\""),catalog.replace("\"ja\"","\"ko\""),
                 catalog.replace("\"ja\"","\"../\""),
@@ -99,6 +106,11 @@ public final class InstallTest {
         server.put(INDEX,clean);
         LanguagePacks.Index index=LanguagePacks.check(c);
         check(index.packs.size()==7,"catalog");
+        if (CHANNEL.equals("stable")) {
+            android.content.SharedPreferences storage=c.getSharedPreferences("prelude_languages",0);
+            check(storage.getInt("serial",0)==99 && storage.getInt("stable_serial",0)==1,
+                    "stable serial is independent of earlier beta offers");
+        }
         check(LanguagePacks.lastCheck(c)>0 && LanguagePacks.action(c,"es")==LanguagePacks.Action.APP,
                 "record verified check time and block a new keyboard on an old client");
         reject(()->LanguagePacks.install(c,"ja")); // minimum app version
@@ -129,6 +141,22 @@ public final class InstallTest {
         LanguageProfile current=LanguageProfile.forCode("ja").get(1);
         c.getSharedPreferences("settings",0).edit().putString("mode","t9").apply();
         LanguagePacks.select(c,current);
+        android.content.SharedPreferences receipts=c.getSharedPreferences("prelude_languages",0);
+        if (CHANNEL.equals("stable")) {
+            String beta=catalog.replace("\"stable\"","\"beta\"");
+            receipts.edit().putString("signed_ja",new String(signed(beta),UTF_8)).apply();
+            check(LanguagePacks.read(c,"ja")!=null,"stable restores a previously verified beta pack");
+            server.put(INDEX,signed(beta));
+            reject(()->LanguagePacks.check(c));
+            server.put(INDEX,clean);
+        }
+        LanguageEngine j=LanguagePacks.engine(c,"ja");
+        LanguageEngine k=LanguagePacks.engine(c,"ko");
+        check(!j.code.equals(k.code) && LanguagePacks.engine(c,"ja").code.equals("ja"),"alternating languages");
+        LanguagePacks.invalidate("ko");
+        check(k!=LanguagePacks.engine(c,"ko"),"invalidating a secondary cache removes its engine");
+        LanguagePacks.trim();
+        check(j!=LanguagePacks.engine(c,"ja"),"memory trim releases both engines");
         int before=requests.size();
         server.remove(INDEX);
         coldLanguages();

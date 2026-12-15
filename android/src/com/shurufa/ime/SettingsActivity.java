@@ -135,7 +135,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         ui = new PreludeUi(this);
         setTheme(ui.dark ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(b);
-        if (b == null && OnboardingActivity.needed(this)) {
+        if (OnboardingActivity.needed(this)) {
             startActivity(new Intent(this, OnboardingActivity.class));
             finish();
             return;
@@ -195,6 +195,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         setContentView(root);
         prefs.registerOnSharedPreferenceChangeListener(this);
         showTab(tab, b == null || tab == 2 ? 0 : b.getInt("scrollY", 0));
+        if (language!=null) InputSetup.restore(ui,b,language,null);
     }
 
     private void watchKeyboard(final View root) {
@@ -241,6 +242,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     @Override protected void onDestroy() {
+        InputSetup.close(ui);
         AppDownloadService.detach(this);
         dismissDownloadProgress();
         if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(this);
@@ -249,6 +251,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        InputSetup.snapshot(ui,out);
         out.putInt("tab", tab);
         out.putString("sub", subMode);
         out.putString("language",language);
@@ -864,7 +867,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 runOnUiThread(new Runnable() { public void run() { refreshPrediction(); } });
             } });
         } else if (tab==TAB_PREDICTION && language!=null && (PredictionPrefs.key(language,"touch_prior").equals(key)
-                || "en".equals(language) && PredictionPrefs.key("en","correction").equals(key))) {
+                || "en".equals(language) && (PredictionPrefs.key("en","correction").equals(key) || "en_predict".equals(key)))) {
             showTab(tab,content.getScrollY());
         } else if ("neural".equals(key) || "incomplete_rank".equals(key) || "habit_adapt".equals(key)) {
             refreshPrediction();
@@ -873,6 +876,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         } else if (AppUpdate.BETA.equals(key)) {
             AppDownloadService.clearResult(this);
             refreshLastCheck();
+        } else if (InputChoices.REVISION.equals(key)) {
+            if (subMode!=null && !InputChoices.enabled(p,subMode)) subMode=null;
+            if (tab==1 || tab==0 || tab==TAB_PREDICTION) showTab(tab,content.getScrollY());
         } else if ("mode".equals(key) || "start_english".equals(key) || LanguagePacks.REVISION.equals(key)) {
             if (tab == 0 && modeTitle != null) {
                 modeTitle.setText(modeName());
@@ -891,7 +897,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (t != 1 && t != TAB_PREDICTION) language=null;
         if (language!=null && !"zh".equals(language) && !"en".equals(language)
                 && !LanguagePacks.codes().contains(language)) language=null;
-        if (t!=1 || language==null || subMode!=null && !belongsToLanguage(subMode,language)) subMode=null;
+        if (t!=1 || language==null || subMode!=null && (!belongsToLanguage(subMode,language) || !InputChoices.enabled(prefs,subMode))) subMode=null;
         if (!"zh".equals(language) || subMode!=null) chineseResources=false;
         if (t != 2) { recordsUnlocked = false; reviewOpen = false; }
         if (t!=2 || reviewOpen) recordTransfer.leave();
@@ -1270,7 +1276,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     private boolean currentMethod(String mode) {
-        return prefs.getBoolean("start_english",false) ? mode.equals("english") : LanguagePacks.mode(this).equals(mode);
+        return InputChoices.primary(prefs).equals(mode);
     }
 
     private void buildMethods(LinearLayout page) {
@@ -1278,8 +1284,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
             page.addView(new LanguagePanel(this,ui,false,null));
             return;
         }
+        if (!LanguageProfile.validCode(language) || !LanguageProfile.forCode(language).isEmpty())
+            page.addView(InputSetup.manage(this,ui,language));
         LinearLayout layouts = card();
-        for (final String mode:KeyboardLayout.modes()) {
+        for (final String mode:InputChoices.modes(prefs)) {
             if (!belongsToLanguage(mode,language)) continue;
             final KeyboardLayout keys=KeyboardLayout.read(prefs,mode);
             LinearLayout line=rowContainer(new View.OnClickListener() {
@@ -1380,11 +1388,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         TextView value=row(use,R.drawable.ic_keyboard,current ? I18n.t("当前正在使用") : I18n.t("使用此键盘"),
                 I18n.name(language)+" · "+methodName(id),current ? null : new View.OnClickListener() {
             public void onClick(View x) {
-                LanguageProfile profile=LanguageProfile.get(id);
-                if (profile!=null) LanguagePacks.select(SettingsActivity.this,profile);
-                else if (id.equals("english")) prefs.edit().putBoolean("start_english",true).apply();
-                else if (belongsToLanguage(id,"zh")) prefs.edit().putBoolean("start_english",false)
-                        .putString("mode",id).putString("last_chinese",id).apply();
+                InputChoices.activate(prefs,id);
             }
         });
         if (current) value.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_active,ui.accent,22),null);
@@ -1399,7 +1403,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         LinearLayout o=card();
         switch (id) {
             case "qwerty":
-                switchRow(o, R.drawable.ic_text, I18n.t("英文单词候选"), I18n.t("输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全"), "zh_en_cand", true);
+                if (InputChoices.uses(prefs,"en",InputChoices.DICTIONARY))
+                    switchRow(o, R.drawable.ic_text, I18n.t("英文单词候选"), I18n.t("输入的字母组成英文单词时，在候选栏中同时提供该单词及其补全"), "zh_en_cand", true);
+                else row(o,R.drawable.ic_text,I18n.t("英文单词候选"),I18n.t("启用英文键盘和基础词库后可用"),null);
                 row(o, R.drawable.ic_keyboard, I18n.t("大写"), I18n.t("点一次大写一个字母，连点两次锁定，再点解除"), null);
                 separatorSetting(o,id);
                 break;
@@ -2065,12 +2071,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     private String displayMode() {
-        return prefs.getBoolean("start_english",false) ? "en" : LanguagePacks.mode(this);
+        String current=InputChoices.primary(prefs);
+        return current.equals("english") ? "en" : current;
     }
 
     private String modeName() {
-        if (prefs.getBoolean("start_english",false)) return "English";
-        String id = LanguagePacks.mode(this);
+        String id=InputChoices.primary(prefs);
+        if (id.equals("english")) return "English";
+        if (id.isEmpty()) return I18n.t("完成输入设置");
         LanguageProfile profile=LanguageProfile.get(id);
         if (profile!=null) return I18n.name(profile.code);
         for (String[] m : KeyboardView.MODES) if (m[0].equals(id)) return I18n.t(m[1]);

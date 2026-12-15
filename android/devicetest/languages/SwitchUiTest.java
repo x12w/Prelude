@@ -1,0 +1,266 @@
+package com.shurufa.ime;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.RectF;
+import android.inputmethodservice.InputMethodService;
+import android.view.View;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/** After InputSetupTest on a disposable emulator. Measure dispatch separately
+ * from waiting for a cold, signed resource to become available on the worker. */
+public final class SwitchUiTest extends Instrumentation {
+    private boolean disposable;
+    private InputMethodService ime;
+    private View keyboard;
+    private EditText editor;
+    private SharedPreferences prefs;
+    private float x,y;
+    private int checks;
+    private Throwable failure;
+    private final List<Long> dispatch=new ArrayList<>();
+    private final List<Long> resolve=new ArrayList<>();
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        disposable=args!=null && "yes".equals(args.getString("disposable"));
+        start();
+    }
+
+    private void check(boolean ok,String message) {
+        if (!ok) throw new AssertionError(message);
+        checks++;
+    }
+
+    private static Object get(Object target,String name) {
+        try {
+            Class<?> clazz=target==null ? ShurufaIME.class : target.getClass();
+            Field f=clazz.getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(target);
+        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+    }
+
+    private void ui(final Runnable body) {
+        runOnMainSync(new Runnable() {
+            public void run() {
+                try { body.run(); }
+                catch (Throwable t) { failure=t; }
+            }
+        });
+        if (failure!=null) throw new AssertionError(failure);
+    }
+
+    private String mode() {
+        return (Boolean)get(ime,"chinese") ? (String)get(ime,"mode") : "english";
+    }
+
+    private void editor(Context target) {
+        final Activity a=startActivitySync(new Intent().setClassName(target,"com.shurufa.ime.SettingsActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        ui(new Runnable() { public void run() {
+            editor=new EditText(a);
+            editor.setSingleLine(true);
+            editor.setSaveEnabled(false);
+            a.addContentView(editor,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+            editor.requestFocus();
+        } });
+        for (int i=0;i<100;i++) {
+            ui(new Runnable() { public void run() {
+                ime=(InputMethodService)get(null,"live");
+                if (ime!=null && ime.isInputViewShown() && (Boolean)get(ime,"fieldActive")) {
+                    View view=(View)get(ime,"view");
+                    if (view!=null && view.isShown() && view.getWidth()>0) {
+                        keyboard=view;
+                        return;
+                    }
+                }
+                ((InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE))
+                        .showSoftInput(editor,InputMethodManager.SHOW_IMPLICIT);
+            }});
+            if (keyboard!=null) break;
+            SystemClock.sleep(100);
+        }
+        check(keyboard!=null,"activate the disposable preview IME first");
+        waitForIdleSync();
+        SystemClock.sleep(260);
+    }
+
+    private void event(int kind,float localX,float localY) {
+        long now=SystemClock.uptimeMillis();
+        MotionEvent e=MotionEvent.obtain(now,now,kind,localX,localY,0);
+        try { check(keyboard.dispatchTouchEvent(e),"event "+kind); }
+        finally { e.recycle(); }
+    }
+
+    private void cycle(final String from,final String to,final boolean touch) {
+        ui(new Runnable() { public void run() {
+            check(from.equals(mode()),"before "+from);
+            Map<?,?> keys=(Map<?,?>)get(keyboard,"keys");
+            Object lang=keys.get("LANG");
+            check(lang!=null,"missing language key "+from);
+            RectF bounds=(RectF)get(lang,"rect");
+            int[] origin=new int[2];
+            keyboard.getLocationOnScreen(origin);
+            if (touch) {
+                float centerX=origin[0]+bounds.centerX(),centerY=origin[1]+bounds.centerY();
+                if (x==0) { x=centerX; y=centerY; }
+                check(Math.abs(x-centerX)<=2 && Math.abs(y-centerY)<=2,
+                        from+" shifted by "+(centerX-x)+","+(centerY-y));
+                event(MotionEvent.ACTION_DOWN,x-origin[0],y-origin[1]);
+            }
+            long start=System.nanoTime();
+            if (touch) event(MotionEvent.ACTION_UP,x-origin[0],y-origin[1]);
+            else try { ime.getClass().getMethod("onKey",String.class).invoke(ime,"LANG"); }
+            catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            dispatch.add(System.nanoTime()-start);
+            check(to.equals(mode()),"switch "+from+" to "+to+", actual "+mode());
+            check(((List<?>)get(keyboard,"candidates")).isEmpty() && !(Boolean)get(keyboard,"holdingCands")
+                    && get(keyboard,"paintedLabels")==null,"residual candidates "+from+" -> "+to);
+            check(get(keyboard,"candidatePress")==null && !(Boolean)get(keyboard,"secure"),"key state "+to);
+            LanguageSession s=(LanguageSession)get(ime,"extension");
+            check(s==null ? !to.startsWith("ext.") : to.equals(s.profile.mode),"session "+to);
+        }});
+    }
+
+    private void ready(final String to) {
+        final boolean[] done={false};
+        long start=System.nanoTime();
+        for (int i=0;i<200;i++) {
+            ui(new Runnable() { public void run() {
+                check(to.equals(mode()),"late switch "+to);
+                LanguageSession s=(LanguageSession)get(ime,"extension");
+                if (s!=null && s.loading) return;
+                done[0]=true;
+                if (s!=null) check(s.result.words.equals(get(keyboard,"candidates")),"late candidates "+to);
+                else check(((List<?>)get(keyboard,"candidates")).isEmpty(),"previous language visible on "+to);
+            }});
+            if (done[0]) break;
+            SystemClock.sleep(8);
+        }
+        check(done[0],"timeout "+to);
+        if (to.startsWith("ext.")) resolve.add(System.nanoTime()-start);
+        waitForIdleSync();
+        SystemClock.sleep(90);
+    }
+
+    private void select(final String layout) {
+        ui(new Runnable() { public void run() {
+            try { ime.getClass().getMethod("onTool",String.class).invoke(ime,"mode:"+layout); }
+            catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            check(layout.equals(mode()) && InputChoices.primary(prefs).equals(layout),"menu failed "+layout);
+        }});
+        ready(layout);
+    }
+
+    private RectF languageKey() {
+        return (RectF)get(((Map<?,?>)get(keyboard,"keys")).get("LANG"),"rect");
+    }
+
+    private void tap(RectF bounds) {
+        event(MotionEvent.ACTION_DOWN,bounds.centerX(),bounds.centerY());
+        event(MotionEvent.ACTION_UP,bounds.centerX(),bounds.centerY());
+    }
+
+    private void menu(final String current,final String first) {
+        select(current);
+        final RectF held=new RectF();
+        ui(new Runnable() { public void run() {
+            held.set(languageKey());
+            event(MotionEvent.ACTION_DOWN,held.centerX(),held.centerY());
+        }});
+        SystemClock.sleep(585);
+        waitForIdleSync();
+        ui(new Runnable() { public void run() {
+            event(MotionEvent.ACTION_UP,held.centerX(),held.centerY());
+            check(mode().equals(current),"hold must not cycle");
+            List<?> items=(List<?>)get(keyboard,"languageItems");
+            check(items.contains(current) && ((Integer)get(keyboard,"languagePage"))>0,"locate current layout");
+            RectF back=(RectF)get(keyboard,"modeBack"),manage=(RectF)get(keyboard,"languageAction");
+            check(back.right<=manage.left,"menu controls overlap");
+            tap((RectF)get(keyboard,"nextLanguages"));
+        }});
+        SystemClock.sleep(100);
+        waitForIdleSync();
+        ui(new Runnable() { public void run() {
+            List<?> items=(List<?>)get(keyboard,"languageItems");
+            check(items.get(0).equals(first),"last page wraps to first");
+            tap((RectF)((List<?>)get(keyboard,"modeRects")).get(0));
+            check(first.equals(mode()) && first.equals(InputChoices.primary(prefs)),"jump from menu");
+        }});
+        ready(first);
+    }
+
+    private String metric(List<Long> samples) {
+        Collections.sort(samples);
+        int n=samples.size();
+        return String.format(java.util.Locale.ROOT,"n=%d p50=%.2f p95=%.2f max=%.2f ms",
+                n,samples.get(n/2)/1e6,samples.get((int)Math.ceil(n*.95)-1)/1e6,samples.get(n-1)/1e6);
+    }
+
+    @Override public void onStart() {
+        Bundle out=new Bundle();
+        int status=0;
+        try {
+            Context target=getTargetContext();
+            check(disposable && "com.shurufa.ime.prediction".equals(target.getPackageName()),"preview only");
+            prefs=target.getSharedPreferences("settings",Context.MODE_PRIVATE);
+            check(prefs.getBoolean("onboarded",false),"run InputSetupTest first");
+            LanguagePacks.prepare(target);
+            String[] ids=InputChoices.modes(prefs);
+            check(ids.length==21 && "english".equals(ids[0]) && ids[0].equals(InputChoices.primary(prefs)),"all modes");
+            editor(target);
+            for (int i=0;i<ids.length;i++) {
+                String to=ids[(i+1)%ids.length];
+                cycle(ids[i],to,true);
+                ready(to);
+            }
+            out.putString("physical",metric(dispatch));
+            out.putString("resolve",metric(resolve));
+            dispatch.clear();
+            for (int turn=0;turn<4;turn++)
+                for (int i=0;i<ids.length;i++) cycle(ids[i],ids[(i+1)%ids.length],false);
+            SystemClock.sleep(650);
+            ready(ids[0]);
+            ui(new Runnable() { public void run() {
+                check(editor.getText().length()==0,"unexpected commit");
+                check("english".equals(InputChoices.primary(prefs)),"temporary switching affected the primary");
+            }});
+            out.putString("overlap",metric(dispatch));
+            String ja=LanguageProfile.forCode("ja").get(0).mode;
+            String ko=LanguageProfile.forCode("ko").get(0).mode;
+            try {
+                select(ja); select(ko);
+                resolve.clear();
+                for (int i=0;i<12;i++) select(i%2==0 ? ja : ko);
+                out.putString("repeat",metric(resolve));
+            } finally { select(ids[0]); }
+            menu(ids[ids.length-1],ids[0]);
+            Runtime vm=Runtime.getRuntime();
+            out.putString("heapMB",((vm.totalMemory()-vm.freeMemory())>>20)+"/"+(vm.maxMemory()>>20));
+            out.putString("result","ok");
+            status=-1;
+        } catch (Throwable problem) {
+            java.io.StringWriter trace=new java.io.StringWriter();
+            problem.printStackTrace(new java.io.PrintWriter(trace));
+            out.putString("failure",trace.toString());
+        }
+        out.putInt("checks",checks);
+        finish(status,out);
+    }
+}

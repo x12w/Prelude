@@ -153,17 +153,12 @@ final class LanguagePanel extends LinearLayout {
             else builtinControls();
             return;
         }
-        boolean en=prefs.getBoolean("start_english",false);
-        String mode=LanguagePacks.mode(ui.ctx);
-        LanguageProfile current=LanguageProfile.get(mode);
-        if (guide) {
-            card("zh",I18n.t("内置")+" · "+I18n.t("拼音、五笔、手写"),!en && current==null,true);
-            card("en",I18n.t("内置")+" · QWERTY",en,true);
-        }
+        String active=InputChoices.primary(prefs);
+        String current=active.isEmpty() ? "" : InputChoices.owner(active);
         LinearLayout top=new LinearLayout(ui.ctx);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(ui.px(4),ui.px(8),0,ui.px(2));
-        top.addView(ui.label(guide ? I18n.t("语言包")+" · Beta" : I18n.t("已添加的语言"),15,ui.accent,true),
+        top.addView(ui.label(guide ? I18n.t("键盘语言") : I18n.t("已启用"),15,ui.accent,true),
                 new LayoutParams(0,-2,1));
         boolean fetching=LanguageDownloads.busy(LanguageDownloads.CHECK)!=null;
         TextView check=ui.pillButton(I18n.t(fetching ? "正在检查" : "检查更新"),0,new OnClickListener(){
@@ -179,24 +174,20 @@ final class LanguagePanel extends LinearLayout {
         check.setEnabled(!fetching);
         top.addView(check);
         addView(top);
+        java.util.Set<String> selected=InputChoices.codes(prefs);
+        java.util.List<String> all=new java.util.ArrayList<>();
+        all.add("zh"); all.add("en"); all.addAll(LanguagePacks.codes());
         if (!guide) {
-            card("zh",summary("zh"),!en && current==null,true);
-            card("en",summary("en"),en,true);
-            boolean more=false;
-            for (String code:LanguagePacks.codes()) {
-                if (LanguagePacks.version(ui.ctx,code)==0) { more=true; continue; }
-                card(code,summary(code),!en && current!=null && code.equals(current.code),false);
-            }
-            if (!more) { listSettings(); return; }
-            addView(host.header(I18n.t("更多语言")+" · Beta"));
+            for (String code:selected)
+                card(code,summary(code),code.equals(current),!LanguageProfile.validCode(code));
+            if (selected.containsAll(all)) { listSettings(); return; }
+            addView(host.header(I18n.t("更多语言")));
         }
-        TextView subtitle=ui.label(I18n.t("按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。"),13,ui.dim,false);
-        subtitle.setLineSpacing(0,1.16f);
-        subtitle.setPadding(ui.px(guide ? 4 : 12),0,ui.px(6),ui.px(12));
-        addView(subtitle);
+        for (String code:new String[]{"zh","en"}) if (guide || !selected.contains(code))
+            card(code,summary(code),code.equals(current),true);
         for (String code:LanguagePacks.codes()) {
             List<LanguageProfile> items=LanguageProfile.forCode(code);
-            if (!guide && LanguagePacks.version(ui.ctx,code)>0) continue;
+            if (!guide && selected.contains(code)) continue;
             LanguagePacks.Item item=LanguagePacks.available(code);
             StringBuilder hints=new StringBuilder();
             if (items.isEmpty()) {
@@ -211,7 +202,7 @@ final class LanguagePanel extends LinearLayout {
                 hints.append("v").append(LanguagePacks.version(ui.ctx,code));
                 for (LanguageProfile p:items) hints.append(" · ").append(p.title);
             }
-            card(code,hints.toString(),!en && current!=null && code.equals(current.code),false);
+            card(code,selected.contains(code) ? summary(code) : hints.toString(),code.equals(current),false);
         }
         if (!guide) listSettings();
     }
@@ -229,6 +220,7 @@ final class LanguagePanel extends LinearLayout {
         List<LanguageProfile> profiles=LanguageProfile.forCode(code);
         final boolean installed=builtIn || !profiles.isEmpty() || !guide && LanguagePacks.version(ui.ctx,code)>0;
         LanguagePacks.Action next=builtIn ? null : LanguagePacks.action(ui.ctx,code);
+        boolean enabled=InputChoices.uses(prefs,code);
         boolean update=builtIn ? !AppUpdate.available(ui.ctx).isEmpty()
                 || "zh".equals(code) && (OfficialWords.hasPending(ui.ctx) || ModelUpdates.hasPending(ui.ctx))
                 : next==LanguagePacks.Action.UPDATE;
@@ -258,7 +250,7 @@ final class LanguagePanel extends LinearLayout {
         }
         line.addView(info,new LayoutParams(0,-2,1));
         String action=percent!=null ? percent+"%" : !installed ? (guide && next==LanguagePacks.Action.INSTALL ? "下载" : "")
-                : update ? "可更新" : selected ? "当前" : guide ? "使用" : "";
+                : update && !guide ? "可更新" : selected ? "当前" : enabled && guide ? "已启用" : guide ? "选择" : "";
         TextView label=ui.label(I18n.t(action),13,selected ? ui.onTonal : ui.accent,true);
         label.setGravity(Gravity.CENTER); label.setMaxWidth(ui.px(104));
         if (!installed && guide && !action.isEmpty()) {
@@ -267,20 +259,14 @@ final class LanguagePanel extends LinearLayout {
         }
         line.addView(label);
         actions.put(code,label);
-        if (!guide || installed && !builtIn) line.addView(ui.icon(
+        if (!guide || installed) line.addView(ui.icon(
                 !installed && percent==null ? R.drawable.ic_download : R.drawable.ic_next,
                 selected ? ui.onTonal : ui.dim,19));
         line.setEnabled(!guide || percent==null);
         line.setOnClickListener(new OnClickListener() { public void onClick(View v) {
             if (!guide) { host.openLanguage(code); return; }
             if (LanguageDownloads.busy(code)!=null) return;
-            if (code.equals("en") || code.equals("zh")) {
-                SharedPreferences.Editor edit=prefs.edit().putBoolean("start_english",code.equals("en"));
-                if (code.equals("zh") && LanguageProfile.get(LanguagePacks.mode(ui.ctx))!=null)
-                    edit.putString("mode",LanguagePacks.chineseMode(ui.ctx));
-                edit.apply();
-                selection.run();
-            } else if (!installed) focus(code);
+            if (!installed) focus(code);
             else manage(code);
         } });
         LayoutParams lp=new LayoutParams(-1,-2);
@@ -289,16 +275,21 @@ final class LanguagePanel extends LinearLayout {
     }
 
     private String summary(String code) {
+        if (InputChoices.uses(prefs,code)) {
+            String edition=LanguageProfile.validCode(code) ? "v"+LanguagePacks.version(ui.ctx,code) : I18n.t("内置");
+            if (prediction) return edition+" · "+InputSetup.resourceSummary(prefs,code);
+            java.util.List<String> selected=InputChoices.methods(prefs,code);
+            if (guide || selected.size()==1) return edition+" · "+InputSetup.keyboardSummary(prefs,code);
+            String layout=selected.size()<=2
+                    ? SettingsActivity.methodName(selected.get(0))+" / "+SettingsActivity.methodName(selected.get(1))
+                    : SettingsActivity.methodName(InputChoices.preferred(prefs,code))+"  +"+(selected.size()-1);
+            return edition+" · "+layout;
+        }
         if (code.equals("zh")) return prediction ? I18n.t("我的词库")+" · "+I18n.t("个人模型训练")
                 : I18n.t("内置")+" · "+I18n.t("拼音、五笔、手写");
         if (code.equals("en")) return prediction ? I18n.t("英文单词候选")+" · "+I18n.t("下一词联想")
                 : I18n.t("内置")+" · QWERTY";
-        Locale locale=Locale.forLanguageTag(I18n.current());
-        String local=Locale.forLanguageTag(code).getDisplayLanguage(locale);
-        String prefix=I18n.name(code).equalsIgnoreCase(local) ? "" : local+" · ";
-        LanguageProfile p=LanguageProfile.get(LanguagePacks.preferred(ui.ctx,code));
-        String description=prediction ? I18n.t("候选与按键预测") : p==null ? "" : p.title;
-        return prefix+(description.isEmpty() ? "" : description+" · ")+"v"+LanguagePacks.version(ui.ctx,code);
+        return I18n.t("语言包")+" · v"+LanguagePacks.version(ui.ctx,code);
     }
 
     private void builtinControls() {
@@ -316,10 +307,11 @@ final class LanguagePanel extends LinearLayout {
             public void onClick(View v) { host.checkAppUpdate(); }
         });
         if (!busy && !offline) arrow(app);
-        if (chinese) {
+        if (chinese && InputChoices.uses(prefs,"zh",InputChoices.DICTIONARY)) {
             int version=OfficialWords.installedV2(ui.ctx);
-            String state=I18n.t("官方新词")+(version>0 ? " · v"+version : "")
-                    +"\n"+I18n.t("通用重排模型")+" · v"+ModelUpdates.activeVersion(ui.ctx);
+            String state=I18n.t("官方新词")+(version>0 ? " · v"+version : "");
+            if (InputChoices.uses(prefs,"zh",InputChoices.CANDIDATES))
+                state+="\n"+I18n.t("通用重排模型")+" · v"+ModelUpdates.activeVersion(ui.ctx);
             TextView link=host.row(group,R.drawable.ic_book,I18n.t("词库与模型"),state,new OnClickListener() {
                 public void onClick(View v) { host.openChineseResources(); }
             });
@@ -344,7 +336,7 @@ final class LanguagePanel extends LinearLayout {
         boolean busy=checking || percent!=null;
         boolean offline=Endpoints.BASE.isEmpty();
         String shown=installed ? " · v"+version : "";
-        addView(host.header(I18n.t("语言包")+" · Beta"+shown));
+        addView(host.header(I18n.t("语言包")+("beta".equals(LanguagePacks.CHANNEL) ? " · Beta" : "")+shown));
         LinearLayout tools=host.card();
         String action=I18n.t("检查更新");
         String sub=I18n.t(installed ? "键盘、词库和两套预测模型一起更新" : "按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。");
@@ -392,6 +384,10 @@ final class LanguagePanel extends LinearLayout {
     }
 
     private void removePack(final String code) {
+        if (InputChoices.uses(prefs,code) && InputChoices.codes(prefs).size()==1) {
+            android.widget.Toast.makeText(ui.ctx,I18n.t("请至少选择一种键盘。"),android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
         ui.dialog(I18n.t("移除语言包"),I18n.name(code)+"\n"+I18n.t("将删除下载的资源和选词偏好，保留键盘排布。"),null,
                 new PreludeUi.Btn(I18n.t("取消"),0,null),
                 new PreludeUi.Btn(I18n.t("移除"),1,new Runnable() {
@@ -400,29 +396,8 @@ final class LanguagePanel extends LinearLayout {
     }
 
     private void manage(final String code) {
-        final List<LanguageProfile> profiles=LanguageProfile.forCode(code);
-        if (profiles.isEmpty()) return;
-        final String mode=LanguagePacks.preferred(ui.ctx,code);
-        boolean update=LanguagePacks.attention(ui.ctx,code);
-        int n=profiles.size(), active=-1;
-        final String[] opts=new String[n+2+(update?1:0)];
-        for (int i=0;i<n;i++) {
-            opts[i]=profiles.get(i).title;
-            if (profiles.get(i).mode.equals(mode) && mode.equals(LanguagePacks.mode(ui.ctx))
-                    && !prefs.getBoolean("start_english",false)) active=i;
-        }
-        final int details=n;
-        opts[n++]=I18n.t("数据来源与许可");
-        if (update) opts[n++]=I18n.t("更新语言包");
-        opts[n]=I18n.t("移除语言包");
-        ui.choice(I18n.name(code),opts,active,new PreludeUi.OnPick() { public void pick(int index) {
-            if (index<profiles.size()) {
-                LanguagePacks.select(ui.ctx,profiles.get(index));
-                selection.run();
-            } else if (index==details) showNotice(code);
-            else if (index==opts.length-1) removePack(code);
-            else install(code);
-        } }).show();
+        if (selection==null) { host.openLanguage(code); return; }
+        new InputSetup(ui,code,selection).show();
     }
 
     private void showNotice(final String code) {

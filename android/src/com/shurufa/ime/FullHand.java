@@ -90,6 +90,44 @@ final class FullHand {
 
     void setHost(Host h) { host = h; }
 
+    private LinearLayout setup;
+
+    void configured(boolean ready) {
+        root.setVisibility(ready ? View.VISIBLE : View.GONE);
+        if (!ready) {
+            clearInline();
+            if (setup==null) {
+                PreludeUi ui=new PreludeUi(ims);
+                setup=new LinearLayout(ims);
+                setup.setOrientation(LinearLayout.VERTICAL);
+                setup.setBackgroundColor(ui.keyboard);
+                setup.setPadding(ui.px(16),ui.px(12),ui.px(16),ui.px(12)+navInset);
+                setup.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                    public android.view.WindowInsets onApplyWindowInsets(View v,android.view.WindowInsets in) {
+                        v.setPadding(ui.px(16),ui.px(12),ui.px(16),ui.px(12)+in.getSystemWindowInsetBottom());
+                        return in;
+                    }
+                });
+                setup.addView(ui.pillButton(I18n.t("完成输入设置"),1,new View.OnClickListener() {
+                    public void onClick(View v) {
+                        android.content.Intent launch=new android.content.Intent(ims,SettingsActivity.class);
+                        launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK|android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                        ims.startActivity(launch);
+                    }
+                }));
+                setup.addView(ui.pillButton(I18n.t("选择其他输入法"),0,new View.OnClickListener() {
+                    public void onClick(View v) {
+                        android.view.inputmethod.InputMethodManager service=
+                                ims.getSystemService(android.view.inputmethod.InputMethodManager.class);
+                        if (service!=null) service.showInputMethodPicker();
+                    }
+                }));
+                window.addView(setup,new FrameLayout.LayoutParams(-1,-2));
+            }
+        }
+        if (setup!=null) setup.setVisibility(ready ? View.GONE : View.VISIBLE);
+    }
+
     private int navInset = 0;
     private boolean lastSecure = false;
     private boolean floating = false;
@@ -241,6 +279,7 @@ final class FullHand {
     }
 
     void insets(InputMethodService.Insets out) {
+        if (root.getVisibility()!=View.VISIBLE) return;
         if (floatLayer.getVisibility() == View.VISIBLE && floatLayer.getHeight() > 0) {
             // 应用不让出高度；只有小窗可点，其余触摸交给应用
             int[] rl = new int[2], bl = new int[2];

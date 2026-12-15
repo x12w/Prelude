@@ -30,9 +30,10 @@ public class KeyboardView extends android.view.View {
     public int composeCursor=-1;
     public void setComposeCursor(int c){composeCursor=c;}
     public void setComposingOnly(String s){if(!secure && !composing.isEmpty() && composeCursor<0)composing=s;}
-    boolean nativeMode;
+    boolean nativeMode,configured;
     String layout;
     public void setMode(String s){layout=s;}
+    void switchTo(String target){setChinese(!target.equals("english")); if(nativeMode)setMode(target);}
     public void setShapeListener(Runnable r){}
     public void showQuick(List<String> l){}
     public boolean isQuick(){return false;}

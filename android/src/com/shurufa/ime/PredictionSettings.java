@@ -37,19 +37,33 @@ final class PredictionSettings {
     void build(LinearLayout page,String language) {
         if (language==null) {
             page.addView(new LanguagePanel(a,ui,true,null));
+            return;
+        }
+        if (!LanguageProfile.validCode(language) || !LanguageProfile.forCode(language).isEmpty())
+            page.addView(InputSetup.manage(a,ui,language));
+        if (!InputChoices.uses(prefs(),language)) {
+            page.addView(new LanguagePanel(a,ui,true,language));
         } else if ("zh".equals(language)) {
-            chineseCandidates(page);
-            keySettings(page,language);
-            buildChinese(page);
+            java.util.Set<String> layouts=InputChoices.saved(prefs(),"zh");
+            boolean phonetic=InputChoices.phonetic(layouts);
+            if (phonetic) chineseCandidates(page);
+            else {
+                page.addView(a.header(I18n.t("中文候选")));
+                LinearLayout options=a.card();
+                glyphOptions(options,"zh");
+                page.addView(options);
+            }
+            if (InputChoices.supportsKeys("zh",layouts)) keySettings(page,language);
+            if (phonetic) buildChinese(page);
             page.addView(new LanguagePanel(a,ui,true,language));
         } else if ("en".equals(language)) {
-            english(page);
+            if (InputChoices.option(prefs(),language,InputChoices.DICTIONARY)) english(page);
             keySettings(page,language);
             page.addView(new LanguagePanel(a,ui,true,language));
         } else {
             java.util.List<LanguageProfile> profiles=LanguageProfile.forCode(language);
             if (!profiles.isEmpty()) {
-                pack(page,profiles.get(0));
+                if (InputChoices.option(prefs(),language,InputChoices.DICTIONARY)) pack(page,profiles.get(0));
                 keySettings(page,language);
             }
             page.addView(new LanguagePanel(a,ui,true,language));
@@ -67,7 +81,9 @@ final class PredictionSettings {
         LinearLayout keys=a.card();
         String status=LanguageProfile.validCode(code) ? I18n.t("语言包")+" · v"+LanguagePacks.version(a,code)
                 : I18n.status(ShurufaIME.keyModelStatus());
-        if (!PredictionPrefs.enabled(prefs(),code,"touch_prior")) status=I18n.t("已关闭");
+        if ("zh".equals(code) && !InputChoices.phonetic(InputChoices.saved(prefs(),code)))
+            status=I18n.t("五笔")+" · "+I18n.t("基础词库");
+        if (!InputChoices.uses(prefs(),code,InputChoices.KEYS)) status=I18n.t("已关闭");
         a.info(I18n.t("根据当前输入预测下一个按键，微调相邻键的触发范围。按键外观保持不变。"));
         option(keys,code,R.drawable.ic_keyboard,I18n.t("智能按键识别"),status,"touch_prior");
         if ("en".equals(code)) {
@@ -197,7 +213,7 @@ final class PredictionSettings {
 
     void resources(LinearLayout page) {
         buildUpdates(page,false);
-        buildUpdates(page,true);
+        if (InputChoices.uses(prefs(),"zh",InputChoices.CANDIDATES)) buildUpdates(page,true);
         dictionaries(page);
     }
 
@@ -219,7 +235,7 @@ final class PredictionSettings {
         a.info(I18n.t("尾音没打完时，niha 可以匹配“你好”。另有标“补”的后续词，如 xiaoh 补全为“小红书”，只能手动点选。")).switchRow(options, R.drawable.ic_keyboard, I18n.t("拼音补全"), null, "predict_complete", true);
         a.info(I18n.t("支持全拼、简拼和九键。输入 hstz 找到“画蛇添足”，输入“床前明月光”后可接“疑是地上霜”。半句补全和下句联想也受对应开关控制。"))
                 .switchRow(options, R.drawable.ic_text, I18n.t("成语与古诗文"), null, "predict_classics", true);
-        a.info(I18n.t("全键中文下，输入 u 后按部件拼音或 h、s、p、n、z 查字，例如 umumu 得到林。输入 v 可计算、转大写金额，或输入 2026-12-15、12:30 转换日期和时间。输入 rq、sj、xq 也能查看当前日期、时间和星期。"))
+        if (InputChoices.enabled(preferences,"qwerty")) a.info(I18n.t("全键中文下，输入 u 后按部件拼音或 h、s、p、n、z 查字，例如 umumu 得到林。输入 v 可计算、转大写金额，或输入 2026-12-15、12:30 转换日期和时间。输入 rq、sj、xq 也能查看当前日期、时间和星期。"))
                 .switchRow(options, R.drawable.ic_keyboard, I18n.t("拆字、日期与计算"), I18n.t("u 拆字  ·  v 数字工具"), "typing_tools", true);
         a.info(I18n.t("输入加号、等于等读音时，候选栏显示 +、= 等符号")).switchRow(options,R.drawable.ic_layout_add,I18n.t("符号候选"),null,"symbol_cand",true);
         a.info(I18n.t("按输入内容推荐表情")).switchRow(options,R.drawable.ic_spark,I18n.t("表情候选"),null,"emoji_cand",true);

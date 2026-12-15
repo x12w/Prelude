@@ -104,10 +104,10 @@ final class KeyboardDrafts {
     // 从引导打开编辑器时，把已有的试选结果作为起点。编辑器返回前不改正式设置。
     KeyboardDrafts(SharedPreferences prefs, String[] initial) { this(prefs,initial,null); }
 
-    // An editor opened from a method owns only that method. Setup still has a full trial set.
+    // An editor opened from a method owns only that method. Setup edits the selected set.
     KeyboardDrafts(SharedPreferences prefs, String[] initial, String only) {
         if (only != null && !KeyboardLayout.known(only)) throw new IllegalArgumentException("unknown layout");
-        modes = only == null ? KeyboardLayout.modes() : new String[]{only};
+        modes = only == null ? InputChoices.modes(prefs) : new String[]{only};
         pages = new Draft[modes.length];
         KeyboardLayout[] seed = decodeAll(initial);
         for (int i = 0; i < pages.length; i++)

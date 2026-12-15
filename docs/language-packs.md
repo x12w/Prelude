@@ -1,11 +1,11 @@
 # 闻弦的键盘语言与离线预测
 
-适用于 Android 0.1.53（versionCode 54）。下面是七种语言包第 1 版的大小和评测，另见[韩语第 2 版的训练与对照](korean-prediction.md)。**改应用界面语言、选择打字用的键盘、调整按键布局是三个独立的操作。** 中文和英文内置，首次启动可以直接离线使用。其他七种语言按需下载，全部装齐约 9.35 MB，换用韩语第 2 版约 9.68 MB。
+适用于 Android 0.2.0（versionCode 55）。**界面语言、输入语言和按键布局可以独立选择。** 中英文资源随应用提供，首次需要主动选择。正式目录含[韩语第 2 版](korean-prediction.md)和其他六种语言的第 1 版，共约 9.68 MB。下表及训练评测保留七个首版包的数据。
 
 ## 选语言和试打
 
 1. 首次设置在欢迎页选择「界面语言」。以后可从「设置」页更改。「系统」跟随设备的首选语言，暂未支持的语言回退到英文。九种界面文字都在 APK 内，切换时无需下载键盘。
-2. 在首次设置的「键盘语言」或应用「输入法」页点选语言。也可在键盘工具栏打开输入方式菜单，再点地球图标「键盘语言」。在设置里点未安装的语言，查看大小后点「下载语言包」。浏览详情不会自动下载或切换键盘。
+2. 在[首次设置](input-setup.md)的「选择输入语言」或应用「输入法」页点选语言。点未安装的语言可查看大小，确认后才下载。下载后仍须选择要启用的键盘和资源并保存。点按键盘的切换键轮换已选版型，长按可直接选择或进入管理页。
 3. 在「输入法 → 语言」里点选版型，点「使用此键盘」切换。在同一页打开「键盘自定义」，调整宽度、行高、留白、键位、模块和符号。点「试打」后可继续编辑，点「保存」生效。在窄屏大字号下用键盘和铅笔图标切换试打与编辑。
 4. 在「输入法」或「预测引擎」选择语言后，可从该语言的资源卡查看版本、检查更新和管理资源。移除下载的语言包会删除资源和该语言的选词偏好，保留自定义键位。移除当前语言时会退回可用键盘。
 
@@ -33,11 +33,11 @@
 | Português | 带 Ç 的 QWERTY、国际 QWERTY | 输入 `ola` 选 olá，试用 ã 和 ç | 1.21 |
 | Русский | ЙЦУКЕН、带 Ё 的 ЙЦУКЕН | 输入 `прив` 找 привет，输入 `ежик` 找 ёжик | 1.46 |
 
-初始设置的[试打题](keyboard-guide-and-testing.md)会使用所选主键盘的问候语，然后试英文、数字和符号。试打不学习。长按有变体的字母可滑选变音符号，单独改过的长按映射优先。十二键假名保留方向滑动。显示和触发区域跟随编辑后的键位，配色仍由「外观」独立管理。
+初始设置的[试打题](keyboard-guide-and-testing.md)覆盖每个已选语言的问候语，以及数字和符号。试打不学习。长按有变体的字母可滑选变音符号，单独改过的长按映射优先。十二键假名保留方向滑动。显示和触发区域跟随编辑后的键位，配色仍由「外观」独立管理。
 
 版型设计参考 [Gboard 的语言与布局选择](https://support.google.com/gboard/answer/7068494?co=GENIE.Platform%3DAndroid&hl=en)、[SwiftKey 的键位选择](https://support.microsoft.com/en-us/swiftkey-keyboard/how-do-i-change-the-keyboard-layout-e-g-qwerty-to-azerty-in-microsoft-swiftkey-keyboard)、[日语十二键与 QWERTY 操作](https://www.sony.jp/xperia/myxperia/howtoxperia/basic/function39.html)和[韩文输入说明](https://support.apple.com/guide/korean-input-method/welcome/mac)。键位数据见 [layouts.tsv](../training/languages/layouts.tsv)，输入逻辑由闻弦实现。应用内统一切换，使用同一个 Android 输入法服务。
 
-下图为 Android 14 隔离模拟器里的预览版。界面选中文，也可以直接切到韩语。日语示例使用十二键的方向滑动完成练习。
+下图记录 Android 14 隔离模拟器里的 0.1.52 预览版。[新版首次选择和设置截图](input-setup.md)展示了 0.2.0 的变化。界面选中文，也可以直接切到韩语。日语示例使用十二键的方向滑动完成练习。
 
 | 首次设置 | 键盘切换 | 韩语输入 | 假名练习 |
 | --- | --- | --- | --- |
@@ -105,17 +105,17 @@
 
 ## 扩展接口
 
-[LanguagePacks](../android/src/com/shurufa/ime/LanguagePacks.java)读取相对路径 `/prelude/languages/v1/beta/manifest.json`。签名目录上限 32 KiB，外层字段为 `keyId`、`payload` 和 `signature`。密钥 ID 是公钥 DER 的 SHA-256 前 16 个十六进制字符。后两个字段为 Base64，对解码后的原始载荷做 SHA-256 / ECDSA 验签。目录示意如下，尖括号内为替换项。
+[LanguagePacks](../android/src/com/shurufa/ime/LanguagePacks.java)从 0.2.0 起默认读取 `/prelude/languages/v1/stable/manifest.json`，编译时可通过 `PRELUDE_LANGUAGE_CHANNEL=beta` 选择 `/prelude/languages/v1/beta/manifest.json`。两个目录独立签名和计数。正式版可用原签名回执离线恢复已安装的测试包，检查新版本只使用正式目录。已安装的同版本、同摘要资源无须重新下载。签名目录上限 32 KiB，外层字段为 `keyId`、`payload` 和 `signature`。密钥 ID 是公钥 DER 的 SHA-256 前 16 个十六进制字符。后两个字段为 Base64，对解码后的原始载荷做 SHA-256 / ECDSA 验签。目录示意如下，尖括号内为替换项。
 
 ```json
 {
   "format": "PreludeLanguages1",
-  "channel": "beta",
+  "channel": "stable",
   "serial": 1,
   "issued": 1797314080,
   "expires": 1812866080,
   "packs": [
-    {"code":"ja","version":1,"minApp":53,"size":1213046,"sha256":"<64 位小写十六进制>"}
+    {"code":"ja","version":1,"minApp":55,"size":1213046,"sha256":"<64 位小写十六进制>"}
   ],
   "revoked": []
 }
@@ -174,20 +174,42 @@ python3 "$src/catalog.py" "$work/signed-v1" --pub "$PUB"
 python3 "$src/package.py" "$work/out" "$work/signed-v2" --key "$KEY" \
   --previous "$work/signed-v1" --code ja --version 2 --serial 2
 python3 "$src/catalog.py" "$work/signed-v2" --pub "$PUB" --previous "$work/signed-v1"
+# 将已验证的测试目录整体发布到首个稳定目录，复用逐字节相同的语言包
+python3 "$src/package.py" "$work/out" "$work/stable" --key "$KEY" --channel stable \
+  --from-beta "$work/signed-v2" --min-app 55 --version 1 --serial 1
+python3 "$src/catalog.py" "$work/stable" --pub "$PUB" --channel stable
 ```
 
-续期使用 `--catalog-only --previous` 并提高目录序号。撤回时再加 `--revoke <摘要>`。这两种情况下仍需传入 `--version`，保留条目的版本不会变化。更新语言包不改变 APK、中文词库、独立模型或稳定频道。
+续期使用 `--catalog-only --previous` 并提高目录序号。撤回时再加 `--revoke <摘要>`。这两种情况下仍需传入 `--version`，保留条目的版本不会变化。续期或更新稳定目录时传入 `--channel stable`，`--previous` 指向上一个稳定目录。单独发布测试语言包不会改变 APK、中文词库、独立模型或稳定频道。
 
 ### Android 设备检查
 
-在一次性模拟器中使用独立签名预览包，预览配置设置为 `server=https://preview.invalid`。使用与预览包相同的测试签名构建 [instrumentation](../android/devicetest/languages/LanguageBenchmark.java)。测试 APK 内置已经签名的测试目录与七个包，生产 APK 不含它们。设备检查需要预览版信任该目录的公钥。
+在一次性模拟器中使用独立签名预览包，预览配置设置为 `server=https://preview.invalid`。使用与预览包相同的测试签名构建 [instrumentation](../android/devicetest/languages/LanguageBenchmark.java)。测试 APK 内置已经签名的测试目录与七个包，生产 APK 不含它们。设备检查需要预览版信任该目录的公钥，预览版与测试目录应使用相同频道。以下示例使用默认的稳定频道。
 
 ```bash
-bash android/devicetest/languages/build.sh "$ORT" "$work/signed-v1" "$work/verify.apk"
+bash android/devicetest/languages/build.sh "$ORT" "$work/stable" "$work/verify.apk"
 adb -s "$DEVICE" install -r "$work/verify.apk"
 runner=com.shurufa.preview.languages/com.shurufa.ime
 adb -s "$DEVICE" shell am instrument -w "$runner.LanguageBenchmark"
 adb -s "$DEVICE" shell am instrument -w "$runner.LanguageUiTest"
 ```
 
-默认用离线响应运行，第二次执行可检查冷启动恢复。用新的签名目录重建并覆盖安装测试 APK，再执行 `adb -s "$DEVICE" shell am instrument -w -e incremental yes "$runner.LanguageBenchmark"`，可以检查增量更新。输出包含目录序号、实际下载数量、每个语言的前后版本。仅韩语升级时应下载一个包，再次执行应为零。`LanguageUiTest` 遍历九种界面的主页、引导、编辑器、语言、版型和预测详情。它检查返回后的滚动位置、浏览时的键盘选择和开关范围，报告被省略或截断的标签、可疑未翻译文字与缺失尺寸。已在 Android 14 模拟器覆盖 360 × 780、320 × 640、728 × 360 dp，以及 135% 字号的 360 × 740、320 × 640 dp。只有显式使用联网预览和 `-e transport https` 时，安装测试才会连接测试语言包目录，并与测试 APK 内的预期签名目录逐字节核对。
+默认用离线响应运行，第二次执行可检查冷启动恢复。用新的签名目录重建并覆盖安装测试 APK，再执行 `adb -s "$DEVICE" shell am instrument -w -e incremental yes "$runner.LanguageBenchmark"`，可以检查增量更新。输出包含目录序号、实际下载数量、每个语言的前后版本。仅韩语升级时应下载一个包，再次执行应为零。`LanguageUiTest` 遍历九种界面的主页、引导、编辑器、语言、版型和预测详情。它检查返回后的滚动位置、浏览时的键盘选择和开关范围，报告被省略或截断的标签、可疑未翻译文字与缺失尺寸。已在 Android 14 模拟器覆盖 360 × 780、320 × 640、728 × 360 dp，以及 135% 字号的 360 × 740、320 × 640 dp。只有显式使用联网预览和 `-e transport https` 时，安装测试才会连接编译时指定的语言包目录，并与测试 APK 内的预期签名目录逐字节核对。
+
+### 从空配置到多键盘切换
+
+下面的测试需要**独立、可清除的模拟器和新的预览应用数据**。所用预览包与测试 APK 的签名一致，频道与上一步一致。首次设置测试会修改该预览应用的配置。切换测试会启用这个模拟器上的预览输入法。
+
+```bash
+pkg=com.shurufa.ime.prediction
+runner=com.shurufa.preview.languages/com.shurufa.ime
+adb -s "$DEVICE" shell am instrument -w -e disposable yes -e locale zh "$runner.InputSetupTest"
+adb -s "$DEVICE" shell am instrument -w -e disposable yes -e locale zh -e restart yes "$runner.InputSetupTest"
+adb -s "$DEVICE" shell ime enable "$pkg/com.shurufa.ime.ShurufaIME"
+adb -s "$DEVICE" shell ime set "$pkg/com.shurufa.ime.ShurufaIME"
+adb -s "$DEVICE" shell am instrument -w -e disposable yes "$runner.SwitchUiTest"
+```
+
+- [InputSetupTest](../android/devicetest/languages/InputSetupTest.java)先检查空配置、资源依赖、取消与旋转、内置键盘离线启用和下载失败重试，再启用全部版型。第二次启动阻止网络访问，验证重启恢复、两个设置入口与停用操作。可以在新的模拟器环境中替换 `-e locale zh` 分别测试其余八种语言。
+- [SwitchUiTest](../android/devicetest/languages/SwitchUiTest.java)给真实预览键盘派发触控事件，检查 21 个版型的切换键中心、短按轮换、候选清理、长按菜单定位、跨页直达和 84 次快速切换。`physical` 统计抬手事件的处理时间。`resolve` 和 `repeat` 是初次遍历及反复切换时从事件处理结束到观察到候选就绪的时间，包含 8 毫秒轮询和调度开销，不能直接代表真机帧率。
+- [服务层测试](../android/jvmtest/audit/LanguageServiceTest.java)另行覆盖 21 × 20 个不同版型的有序组合，每对分别测试正常切换和在旧请求未完成时切换。分别使用旧设置及迁移后的设置运行。还会用移除、还原当前版型模拟包更新，检查原文与键盘选择。

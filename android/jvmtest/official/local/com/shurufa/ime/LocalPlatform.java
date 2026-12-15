@@ -3,7 +3,10 @@ import android.content.Context;
 import java.io.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
-final class Endpoints { static String BASE="https://updates.invalid"; }
+final class Endpoints {
+    static String BASE="https://updates.invalid";
+    static String LANGUAGE_CHANNEL=System.getProperty("prelude.channel","beta");
+}
 final class PredictionSettings { static String date(long t) { return Long.toString(t); } }
 final class AppUpdate { static int version=43; static int installedVersion(Context c){return version;} }
 final class PredictionJob {}

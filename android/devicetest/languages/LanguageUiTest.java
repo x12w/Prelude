@@ -142,6 +142,7 @@ public final class LanguageUiTest extends Instrumentation {
             } else if (!"en".equals(code) && root.findViewWithTag("resources.action."+code)==null)
                 throw new AssertionError(path+" missing package control");
             if (page==1) {
+                if (root.findViewWithTag("selection."+code)!=null) choices(root,path,code);
                 for (String keyboard:KeyboardLayout.modes()) {
                     LanguageProfile profile=LanguageProfile.get(keyboard);
                     String owner=profile!=null ? profile.code : "english".equals(keyboard) ? "en" : "zh";
@@ -194,6 +195,28 @@ public final class LanguageUiTest extends Instrumentation {
             if (item!=null) return item;
         }
         return null;
+    }
+
+    private void choices(final View page,final String path,final String code) {
+        runOnMainSync(new Runnable() { public void run() { try {
+            if (!page.findViewWithTag("selection."+code).performClick()) throw new AssertionError(path+" selection");
+        } catch (Throwable e) { error=e; } } });
+        settle();
+        runOnMainSync(new Runnable() { public void run() { try {
+            for (View root:android.view.inspector.WindowInspector.getGlobalWindowViews()) {
+                if (!root.hasWindowFocus() || root.findViewWithTag("selection.draft."+code)==null) continue;
+                TextView cancel=button(root,I18n.t("取消"));
+                TextView save=button(root,I18n.t("保存"));
+                if (cancel==null || save==null || !cancel.isShown() || !save.isShown())
+                    throw new AssertionError("missing selection action for "+code);
+                inspect(root,path+"/choices");
+                screens++;
+                cancel.performClick();
+                return;
+            }
+            throw new AssertionError("selection dialog not visible for "+code);
+        } catch(Throwable t) { error=t; } } });
+        settle();
     }
 
     // Only this preview's own windows. Restore every touched preference below.

@@ -66,12 +66,15 @@ generate_prelude_endpoints() {
     [[ "$server" =~ ^https://[A-Za-z0-9.-]+$ && "$server" != *example* ]] ||
       { echo "server 必须为实际的 https://域名，不带路径和结尾斜杠" >&2; return 1; }
   fi
+  local channel=${PRELUDE_LANGUAGE_CHANNEL:-stable}
+  [[ "$channel" == stable || "$channel" == beta ]] || { echo "Unknown language channel" >&2;return 1; }
   mkdir -p "$dir"
   cat > "$dir/Endpoints.java" <<JAVA
 package com.shurufa.ime;
 final class Endpoints {
     static final String BASE = "$server";
     static final String HOST = "${server#https://}";
+    static final String LANGUAGE_CHANNEL = "$channel";
     private Endpoints() { }
 }
 JAVA

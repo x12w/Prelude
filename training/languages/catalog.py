@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Inspect a signed, beta-only language catalog and every file it references."""
+"""Verify one expected channel and every file referenced by its signed catalog."""
 import argparse
 import base64
 import gzip
@@ -34,8 +34,8 @@ def public_der(key, private=False):
     return subprocess.run(command, check=True, capture_output=True).stdout
 
 
-def validate(doc, now):
-    if doc["format"] != "PreludeLanguages1" or doc["channel"] != "beta":
+def validate(doc, now, channel="beta"):
+    if channel not in ("stable", "beta") or doc["format"] != "PreludeLanguages1" or doc["channel"] != channel:
         raise ValueError("wrong channel or format")
     if any(type(doc[k]) is not int for k in ("serial", "issued", "expires")):
         raise ValueError("invalid catalog metadata")
@@ -86,7 +86,7 @@ def inspect(path, item):
             raise ValueError("trailing archive data")
 
 
-def verify(folder, public, allow_expired=False):
+def verify(folder, public, allow_expired=False, channel="beta"):
     path = folder / "manifest.json"
     if path.is_symlink() or path.stat().st_size > 32768:
         raise ValueError("invalid manifest")
@@ -104,13 +104,15 @@ def verify(folder, public, allow_expired=False):
         if check.returncode:
             raise ValueError("signature mismatch")
     doc = json.loads(message)
-    validate(doc, None if allow_expired else int(time.time()))
+    validate(doc, None if allow_expired else int(time.time()), channel)
     for item in doc["packs"]:
         inspect(folder / (item["sha256"] + ".plp"), item)
     return doc
 
 
 def upgrade(old, new):
+    if old["channel"] != new["channel"]:
+        raise ValueError("wrong channel")
     if new["serial"] <= old["serial"] or not set(old["revoked"]) <= set(new["revoked"]):
         raise ValueError("catalog rollback")
     index = {i["code"]: i for i in new["packs"]}
@@ -128,11 +130,12 @@ if __name__ == "__main__":
     parser.add_argument("folder", type=Path)
     parser.add_argument("--pub", type=Path, required=True)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--channel", choices=("beta", "stable"), default="beta")
     args = parser.parse_args()
     key = public_der(args.pub)
-    doc = verify(args.folder, key)
+    doc = verify(args.folder, key, channel=args.channel)
     if args.previous:
-        upgrade(verify(args.previous, key, True), doc)
-    print("Verified beta catalog", doc["serial"])
+        upgrade(verify(args.previous, key, True, channel=args.channel), doc)
+    print("Verified", args.channel, "catalog", doc["serial"])
     for pack in doc["packs"]:
         print(pack["code"], pack["version"], pack["size"], pack["sha256"])

@@ -272,7 +272,6 @@ public final class KeyboardView extends View {
     private final RectF previousLanguages = new RectF(), nextLanguages = new RectF();
     private int languagePage, languagePages;
     private final ArrayList<String> languageItems = new ArrayList<>();
-    private boolean languagePanel;
     private final RectF modeBack = new RectF();
     private final ArrayList<RectF> candRects = new ArrayList<>();
     private final RectF[] toolRects = new RectF[TOOLS.length];
@@ -326,6 +325,13 @@ public final class KeyboardView extends View {
     };
     private final Runnable longPress = new Runnable() {
         public void run() {
+            if (!secure && pressed!=null && pressed.code.equals("LANG") && pressed.hold==null
+                    && alternate==null && touchArea==2 && activePointer>=0) {
+                cancelTouch(); // the later UP must not also cycle to the next keyboard
+                listener.onTool("mode");
+                invalidate();
+                return;
+            }
             if (pressed != null && pressed.hold != null) {
                 alternate = pressed.hold;
                 if (pressed.accents != null && !secure) {
@@ -585,16 +591,9 @@ public final class KeyboardView extends View {
         inkChanged();
     }
 
-    private void openLanguages() {
-        languagePanel=true;
-        languagePage=0;
-        LanguageDownloads.restore(getContext(),this);
-        invalidate();
-    }
     public void showModes() {
-        languagePanel=false;
-        panel = PANEL_MODE;
-        if (keyboard.profile!=null) openLanguages();
+        panel=PANEL_MODE;
+        languagePage=-1; // locate the active keyboard after measuring the menu
         invalidate();
         if (isFullHand()) shapeChanged();
     }
@@ -634,6 +633,23 @@ public final class KeyboardView extends View {
     void clearSwitchKey() {
         floatKey.clear();
         if (switchFrom != null) { switchFrom = null; keyboard = null; }
+    }
+
+    /** Rebuild only the final layout. Two sequential rebuilds could briefly
+     * measure an unrelated keyboard when moving between scripts. */
+    void switchTo(String target) {
+        boolean english="english".equals(target);
+        if (!english) mode=target;
+        chinese=!english;
+        capitals.reset();
+        clearInk();
+        t9Syl=new ArrayList<>();
+        cancelTouch();
+        // A pending result can keep the previous candidate row alive while
+        // typing, but a layout change ends that composition immediately.
+        resetCandidateSurface();
+        reloadKeys();
+        if (shapeListener!=null) shapeListener.run();
     }
 
     public void setChinese(boolean c) {
@@ -1188,7 +1204,7 @@ public final class KeyboardView extends View {
         }
         if (listPanel()) drawClipboard(c);
         else if (gridPanel()) drawSymbols(c);
-        else if (panel == PANEL_MODE) drawModes(c);
+        else if (panel == PANEL_MODE) drawLanguages(c);
         else if (panel == PANEL_MORE) drawMore(c);
         else drawKeys(c);
         if (panelLeft > 0) c.restore();
@@ -1894,13 +1910,14 @@ public final class KeyboardView extends View {
         languageAction.set(getWidth()-button,barH,getWidth(),barH+40*dp);
         c.drawText(manage,languageAction.centerX()-textPaint.measureText(manage)/2,centerY(languageAction),textPaint);
         modeRects.clear(); languageItems.clear();
-        List<String> all=new ArrayList<>();
-        all.add("zh"); all.add("en"); all.addAll(LanguagePacks.codes());
+        List<String> all=java.util.Arrays.asList(InputChoices.modes(getContext().getSharedPreferences("settings",Context.MODE_PRIVATE)));
+        if (all.isEmpty()) return;
         float left=9*dp,gap=6*dp,top=barH+43*dp;
         float available=Math.max(0,getHeight()-top-8*dp);
-        int cols=3;
-        int capacity=all.size()>9 && available<150*dp ? 6 : 9;
+        int cols=all.size()<=4 ? Math.min(2,all.size()) : 3;
+        int capacity=available<150*dp ? 6 : 9;
         languagePages=(all.size()+capacity-1)/capacity;
+        if (languagePage<0) languagePage=Math.max(0,all.indexOf(chinese ? mode : "english"))/capacity;
         languagePage=Math.min(languagePage,languagePages-1);
         int start=languagePage*capacity;
         languageItems.addAll(all.subList(start,Math.min(start+capacity,all.size())));
@@ -1920,34 +1937,28 @@ public final class KeyboardView extends View {
         } else { previousLanguages.setEmpty(); nextLanguages.setEmpty(); }
         float w=(getWidth()-2*left-(cols-1)*gap)/cols;
         float h=Math.max(1,(available-(rows-1)*gap)/rows);
-        LanguageProfile active=keyboard.profile;
         for (int i=0;i<languageItems.size();i++) {
-            String code=languageItems.get(i);
-            String id=LanguagePacks.preferred(getContext(),code);
-            LanguageProfile profile=LanguageProfile.get(id);
-            boolean zh=code.equals("zh"), en=code.equals("en");
-            boolean selected=zh ? chinese && active==null : en ? !chinese :
-                    active!=null && active.code.equals(code);
+            String id=languageItems.get(i);
+            String code=InputChoices.owner(id);
+            boolean selected=id.equals(chinese ? mode : "english");
             float x=left+(w+gap)*(i%cols),y=top+(h+gap)*(i/cols);
             RectF rect=new RectF(x,y,x+w,y+h);
             modeRects.add(rect);
             paint.setColor(selected ? theme.tonal : theme.key);
             c.drawRoundRect(rect,14*dp,14*dp,paint);
-            boolean installed=zh || en || profile!=null;
             boolean detail=h>=42*dp;
-            String name=I18n.name(code);
-            if (!detail && !installed) name+=" ↓";
+            String name=detail ? I18n.name(code) :
+                    code.toUpperCase(java.util.Locale.ROOT)+" · "+SettingsActivity.methodName(id);
             textPaint.setTypeface(PreludeUi.MEDIUM);
             textPaint.setTextSize(Math.min(15*dp,h*.56f));
             fitLabel(name,w-9*dp);
             textPaint.setColor(selected ? theme.onTonal : theme.text);
             c.drawText(name,rect.centerX()-textPaint.measureText(name)/2,centerY(rect)-(detail ? 8*dp : 0),textPaint);
             if (detail) {
-                String subtitle=zh ? I18n.t("输入方式") : en ? "QWERTY" :
-                        installed ? profile.title : "↓ "+I18n.t("下载");
+                String subtitle=SettingsActivity.methodName(id);
                 textPaint.setTextSize(11*dp);
                 fitLabel(subtitle,w-10*dp);
-                textPaint.setColor(installed && !selected ? theme.dim : theme.accent);
+                textPaint.setColor(!selected ? theme.dim : theme.accent);
                 c.drawText(subtitle,rect.centerX()-textPaint.measureText(subtitle)/2,centerY(rect)+10*dp,textPaint);
             }
         }
@@ -1956,77 +1967,7 @@ public final class KeyboardView extends View {
 
     private void chooseLanguage(int index) {
         if (index<0 || index>=languageItems.size()) return;
-        String code=languageItems.get(index);
-        if (code.equals("zh")) { languagePanel=false; invalidate(); return; }
-        if (code.equals("en")) { listener.onTool("mode:english"); return; }
-        String target=LanguagePacks.preferred(getContext(),code);
-        listener.onTool(target.isEmpty() ? "languages:"+code : "mode:"+target);
-    }
-
-    private void drawModes(Canvas c) {
-        if (languagePanel) { drawLanguages(c); return; }
-        float headH = 40 * dp;
-        drawPanelHeader(c, modeBack, I18n.t("输入方式"), headH);
-        modeRects.clear();
-        float gx = 9 * dp, gy = barH + headH + 4 * dp, gap = 7 * dp;
-        int cols = MODES.length > 4 ? 3 : 2, rowsN = (MODES.length + cols - 1) / cols;
-        float width = (getWidth() - gx * 2 - gap * (cols - 1)) / cols;
-        float height = (getHeight() - gy - 10 * dp - gap * (rowsN - 1)) / rowsN;
-        for (int i = 0; i <= MODES.length; i++) {
-            float x = gx + (i % cols) * (width + gap), y = gy + (i / cols) * (height + gap);
-            RectF r = new RectF(x, y, x + width, y + height);
-            modeRects.add(r);
-            if (i==MODES.length) {
-                paint.setColor(theme.key);
-                c.drawRoundRect(r,18*dp,18*dp,paint);
-                textPaint.setTypeface(PreludeUi.MEDIUM);
-                textPaint.setColor(theme.text);
-                String name=I18n.t("键盘语言");
-                textPaint.setTextSize(15*dp);
-                fitLabel(name,width-10*dp);
-                c.drawText(name,r.centerX()-textPaint.measureText(name)/2,centerY(r)+(height>=48*dp ? 11*dp : 0),textPaint);
-                if (height>=48*dp) {
-                    float cx=r.centerX(), cy=r.centerY()-11*dp, radius=Math.min(11*dp,(height-28*dp)/2);
-                    stroke.setColor(theme.accent);
-                    stroke.setStrokeWidth(1.5f*dp);
-                    c.drawCircle(cx,cy,radius,stroke);
-                    c.drawOval(cx-radius*.5f,cy-radius,cx+radius*.5f,cy+radius,stroke);
-                    c.drawLine(cx-radius,cy,cx+radius,cy,stroke);
-                }
-                continue;
-            }
-            boolean selected = chinese && MODES[i][0].equals(mode);
-            paint.setColor(selected ? theme.tonal : theme.key);
-            c.drawRoundRect(r, 18 * dp, 18 * dp, paint);
-            float iconW = Math.min(width * .31f, 56 * dp);
-            textPaint.setTypeface(PreludeUi.MEDIUM);
-            textPaint.setTextSize(15 * dp);
-            textPaint.setColor(selected ? theme.onTonal : theme.text);
-            String title = I18n.t(MODES[i][1]);
-            fitLabel(title,width-10*dp);
-            if (height < 48 * dp) {
-                c.drawText(title, r.centerX() - textPaint.measureText(title) / 2, centerY(r), textPaint);
-            } else if (cols == 3) {
-                // 三列时图标在上、文字在下
-                iconW = Math.min(Math.min(width * .42f, 50 * dp), (height - 30 * dp) * 1.2f);
-                KeyboardArt.draw(c, paint, theme, MODES[i][0], r.centerX(), r.centerY() - 10 * dp, iconW, false);
-                c.drawText(title, r.centerX() - textPaint.measureText(title) / 2, r.centerY() + iconW * .26f + 12 * dp, textPaint);
-            } else {
-                float tx = r.centerX() - (iconW + 12 * dp + textPaint.measureText(title)) / 2;
-                KeyboardArt.draw(c, paint, theme, MODES[i][0], tx + iconW / 2, r.centerY(), iconW, false);
-                c.drawText(title, tx + iconW + 12 * dp, centerY(r), textPaint);
-            }
-            if (selected && height >= 48 * dp) {
-                float cx = r.right - 14 * dp, cy = r.top + 14 * dp;
-                paint.setColor(theme.accent);
-                c.drawCircle(cx, cy, 8 * dp, paint);
-                stroke.setColor(theme.onAccent);
-                stroke.setStrokeWidth(1.6f * dp);
-                c.drawLine(cx - 3.5f * dp, cy, cx - dp, cy + 2.5f * dp, stroke);
-                c.drawLine(cx - dp, cy + 2.5f * dp, cx + 4 * dp, cy - 2.5f * dp, stroke);
-            }
-        }
-        textPaint.setTypeface(Typeface.DEFAULT);
+        listener.onTool("mode:"+languageItems.get(index));
     }
 
     private void drawSymbols(Canvas c) {
@@ -2227,6 +2168,7 @@ public final class KeyboardView extends View {
             if (pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
             else if (pressed.flick!=null && !secure) handler.postDelayed(showFlick,145);
             else if (pressed.hold != null) handler.postDelayed(longPress, 350);
+            else if (!secure && pressed.code.equals("LANG")) handler.postDelayed(longPress,420);
         }
     }
 
@@ -2433,8 +2375,8 @@ public final class KeyboardView extends View {
                     }
                     pressedMore = -1;
                 } else if (touchArea == 3 && panel == PANEL_MODE && !dragging) {
-                    if (languagePanel && languageAction.contains(x,y)) listener.onTool("languages");
-                    else if (languagePanel && languagePages>1
+                    if (languageAction.contains(x,y)) listener.onTool("languages");
+                    else if (languagePages>1
                             && (previousLanguages.contains(x,y) || nextLanguages.contains(x,y))) {
                         feedback(null);
                         int delta=previousLanguages.contains(x,y) ? -1 : 1;
@@ -2442,14 +2384,11 @@ public final class KeyboardView extends View {
                         invalidate();
                     }
                     else if (modeBack.contains(x, y)) {
-                        if (languagePanel) { languagePanel=false; invalidate(); }
-                        else hidePanel();
+                        hidePanel();
                     }
                     else for (int i = 0; i < modeRects.size(); i++) if (modeRects.get(i).contains(x, y)) {
                         feedback(null);
-                        if (languagePanel) chooseLanguage(i);
-                        else if (i==MODES.length) openLanguages();
-                        else listener.onTool("mode:" + MODES[i][0]);
+                        chooseLanguage(i);
                         break;
                     }
                 } else if (touchArea == 1) {

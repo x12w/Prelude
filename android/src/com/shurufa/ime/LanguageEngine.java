@@ -202,7 +202,7 @@ final class LanguageEngine {
 
     private double chance(Entry e, int last, boolean typed) {
         double unigram = (double)e.count / total;
-        double neural = e.id < candidates.size ? probs[e.id-2] : 0;
+        double neural = probs!=null && e.id < candidates.size ? probs[e.id-2] : 0;
         int count = pair(last,e.id);
         double linked = count > 0 ? count / (80. + mass[last]) : 0;
         double chat = dialogWeight(e.id);
@@ -359,12 +359,27 @@ final class LanguageEngine {
 
     synchronized Result predict(LanguageProfile profile, String raw, String[] previous, Map<String,Integer> learned,
                    boolean correction, boolean allowEmoji, boolean wantKeys, boolean complete) {
+        return predict(profile,raw,previous,learned,correction,allowEmoji,wantKeys,complete,true,true);
+    }
+
+    synchronized Result predict(LanguageProfile profile,String raw,String[] previous,Map<String,Integer> learned,
+                    boolean correction,boolean allowEmoji,boolean wantKeys,boolean complete,
+                    boolean useDictionary,boolean useModel) {
         if (!profile.code.equals(code)) throw new IllegalArgumentException("profile mismatch");
+        if (!useDictionary) {
+            Result plain=new Result();
+            plain.conversion=ScriptInput.compose(code,raw);
+            if (wantKeys) {
+                int[] unknown=new int[previous.length];
+                plain.prior=profile.priors(alphabet,keyProbabilities(unknown,previous,ScriptInput.strokes(code,raw),new Top()));
+            }
+            return plain;
+        }
         int[] ids = context(previous);
         int last = ids.length == 0 ? 0 : ids[ids.length-1];
-        if (!Arrays.equals(lastContext,ids)) {
+        if (!Arrays.equals(lastContext,ids) || useModel!=(probs!=null)) {
             hints = dialog.get(last);
-            probs = candidates.next(ids);
+            probs = useModel ? candidates.next(ids) : null;
             lastContext = ids;
         }
         Result result = new Result();

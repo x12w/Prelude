@@ -107,6 +107,23 @@ public final class WubiTable {
         return out;
     }
 
+    // A boundary (space, punctuation or a layout switch) may arrive before
+    // the table has opened. Resolve the buffered strokes in the same order as
+    // live keys, committing the leading choice at the fourth or invalid code.
+    String resolveBuffered(String raw) {
+        StringBuilder text=new StringBuilder();
+        for (int start=0;start<raw.length();) {
+            int end=start;
+            while (end<raw.length() && end<start+4 && hasPrefix(raw.substring(start,end+1))) end++;
+            if (end==start) { text.append(raw.charAt(start++)); continue; }
+            String part=raw.substring(start,end);
+            List<Item> result=lookup(part,1);
+            text.append(result.isEmpty() ? part : result.get(0).text);
+            start=end;
+        }
+        return text.toString();
+    }
+
     public boolean hasPrefix(String code) {
         int i = lowerBound(code);
         return i < codes.length && codes[i].startsWith(code);

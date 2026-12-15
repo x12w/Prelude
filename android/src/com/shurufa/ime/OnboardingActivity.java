@@ -23,7 +23,7 @@ import java.util.List;
 /** 首次启动引导。用户也可以从“帮助与反馈”重新试键盘。 */
 public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     static final String DONE = "onboarded";
-    private static final int LANGUAGES = 2, SETUP = 4, PRACTICE = 5, LOCK = 6, PAGES = LOCK + 1;
+    private static final int LANGUAGES = 1, ENABLE = 2, SETUP = 4, PRACTICE = 5, LOCK = 6, PAGES = LOCK + 1;
     private static final int EDIT_KEYS = 1;
     private KeyboardGuideState keys;
     private KeyboardGuide guide;
@@ -38,7 +38,9 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     private TextView back, next;
 
     static boolean needed(Context c) {
-        return !c.getSharedPreferences("settings", MODE_PRIVATE).getBoolean(DONE, false);
+        LanguagePacks.prepare(c);
+        SharedPreferences p=c.getSharedPreferences("settings", MODE_PRIVATE);
+        return !p.getBoolean(DONE,false) || InputChoices.primary(p).isEmpty();
     }
 
     @Override protected void onCreate(Bundle b) {
@@ -47,14 +49,32 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         super.onCreate(b);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        LanguagePacks.attach(this);
-        keys = new KeyboardGuideState(prefs);
+        LanguagePacks.prepare(this);
+        resetKeyboards();
         if (b != null) {
             page = b.getInt("page", 0);
-            keys.restore(b.getStringArray("keyboards"));
-            keys.practice(b.getInt("exercise", 0), b.getInt("completed", 0));
+            if (keys!=null) {
+                keys.restore(b.getStringArray("keyboards"));
+                keys.practice(b.getInt("exercise",0),b.getLong("completed",0));
+            }
         }
         render(b == null ? 0 : b.getInt("scrollY", 0));
+        if (page==LANGUAGES) InputSetup.restore(ui,b,null,selectionChanged);
+    }
+
+    private final Runnable selectionChanged=new Runnable() {
+        public void run() {
+            resetKeyboards();
+            if (page==LANGUAGES) {
+                int y=scroll.getScrollY();
+                go(LANGUAGES);
+                PreludeUi.restoreScroll(scroll,y);
+            }
+        }
+    };
+
+    private void resetKeyboards() {
+        keys=InputChoices.primary(prefs).isEmpty() ? null : new KeyboardGuideState(prefs);
     }
 
     private void refreshLook() {
@@ -87,8 +107,9 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
         skip = ui.pillButton(I18n.t("跳过"), 0, new View.OnClickListener() {
             public void onClick(View v) {
-                if (page == SETUP) { keys = new KeyboardGuideState(prefs); go(PRACTICE); }
-                else if (page == LANGUAGES) go(page+1);
+                if (page == SETUP) { resetKeyboards(); go(PRACTICE); }
+                else if (page == LANGUAGES || page == ENABLE) go(page+1);
+                else if (keys == null) go(LANGUAGES);
                 else if (page == PRACTICE) go(LOCK);
                 else finishGuide();
             }
@@ -139,16 +160,18 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        InputSetup.snapshot(ui,out);
         out.putInt("page", page);
         if (page != LOCK) out.putInt("scrollY", scroll.getScrollY());
+        if (keys==null) return;
         out.putStringArray("keyboards", keys.snapshot());
         out.putInt("exercise", keys.task());
-        out.putInt("completed", keys.passed());
+        out.putLong("completed", keys.passed());
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
         super.onWindowFocusChanged(focus);
-        if (focus && page == 1) go(1);   // 从系统设置或输入法切换框回来：刷新状态
+        if (focus && page == ENABLE) go(ENABLE);   // 从系统设置或输入法切换框回来：刷新状态
     }
 
     @Override public void onBackPressed() {
@@ -161,6 +184,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     }
 
     @Override protected void onDestroy() {
+        InputSetup.close(ui);
         closeTrial();
         super.onDestroy();
     }
@@ -188,12 +212,21 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         closeTrial();
         if (page != p) scroll.scrollTo(0, 0);
         page = Math.max(0, Math.min(PAGES - 1, p));
+        if (page>LANGUAGES && (keys==null || InputChoices.primary(prefs).isEmpty())) page=LANGUAGES;
+        boolean missing=page==LANGUAGES && keys==null;
+        boolean optional=page!=LANGUAGES && (page!=0 || keys!=null);
+        top.setVisibility(optional ? View.VISIBLE : View.GONE);
+        next.setEnabled(!missing);
+        next.setAlpha(missing ? .45f : 1f);
+        next.setTag("guide.next");
+        skip.setTag("guide.skip");
+        body.setTag("guide.page."+page);
         if (page == LOCK) getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         body.removeAllViews();
         boolean typing = page == SETUP || page == PRACTICE;
         title.setText(typing ? page == SETUP ? I18n.t("调整键盘") : I18n.t("试试手感") : "");
-        skip.setText(page == SETUP || page == LANGUAGES ? I18n.t("跳过这步") : page == PRACTICE ? I18n.t("结束试打") : I18n.t("跳过"));
+        skip.setText(page == SETUP || page == ENABLE ? I18n.t("跳过这步") : page == PRACTICE ? I18n.t("结束试打") : I18n.t("跳过"));
         keyboard.removeAllViews();
         android.content.res.Configuration size = getResources().getConfiguration();
         boolean split = typing && KeyboardGuideState.split(size.screenWidthDp, size.screenHeightDp);
@@ -218,23 +251,14 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         scroll.setVerticalFadingEdgeEnabled(typing);
         scroll.setFadingEdgeLength(ui.px(8));
         if (typing) body.setPadding(0, 0, 0, 0);
-        else body.setPadding(inset, ui.px(4), inset, ui.px(20));
+        else body.setPadding(inset, ui.px(optional ? 4 : 22), inset, ui.px(20));
         next.setText(page == LOCK ? I18n.t("完成") : I18n.t("下一步"));
         switch (page) {
             case 0: welcome(); break;
-            case 1: enable(); break;
+            case ENABLE: enable(); break;
             case LANGUAGES:
-                title(I18n.t("选择键盘语言"),I18n.t("界面语言和键盘可以分别设置。稍后也能在输入法页修改。"));
-                body.addView(new LanguagePanel(ui,new Runnable() {
-                    public void run() {
-                        keys = new KeyboardGuideState(prefs);
-                        if (page==LANGUAGES) {
-                            int y=scroll.getScrollY();
-                            go(LANGUAGES);
-                            PreludeUi.restoreScroll(scroll,y);
-                        }
-                    }
-                }));
+                title(I18n.t("选择输入语言"),I18n.t("选择一种或多种语言，再为每种语言选择键盘、词库和模型。"));
+                body.addView(new LanguagePanel(ui,selectionChanged));
                 break;
             case 3: look(); break;
             case SETUP:
@@ -259,6 +283,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     }
 
     private void finishGuide() {
+        if (InputChoices.primary(prefs).isEmpty()) { resetKeyboards(); go(LANGUAGES); return; }
         prefs.edit().putBoolean(DONE, true).apply();
         startActivity(new Intent(this, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         finish();
@@ -336,8 +361,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         langParams.bottomMargin=ui.px(12);
         body.addView(language,langParams);
         LinearLayout c = card();
-        item(c, R.drawable.ic_keyboard, I18n.t("多种输入方式"), Endpoints.HOST.isEmpty() ?
-                I18n.t("全键、九键、五笔、手写和英文") : I18n.t("内置中文和英文，更多键盘按需下载"));
+        item(c, R.drawable.ic_keyboard, I18n.t("多种输入方式"), I18n.t("选择键盘、词库和预测模型"));
         item(c, R.drawable.ic_spark, I18n.t("离线预测"), I18n.t("整句候选和下一词联想都在本机完成"));
         item(c, R.drawable.ic_history, I18n.t("个人预测"), I18n.t("选择哪些输入记录用于训练"));
         item(c, R.drawable.ic_shield, I18n.t("隐私保护"), I18n.t("隐私模式暂停学习，输入记录可加锁"));

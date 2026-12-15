@@ -3,7 +3,7 @@ package com.shurufa.ime;
 import java.util.Collections;
 import static com.shurufa.ime.KeyboardLayout.*;
 
-/** 只在按中英切换时对齐返回键。临时布局不参与保存，编辑和新输入框仍按各自设置打开。 */
+/** 按切换语言键时保持其位置。临时布局不参与保存，编辑和新输入框仍按各自设置打开。 */
 final class LanguageKey {
     private LanguageKey() { }
     private static final String ID = "LANG";

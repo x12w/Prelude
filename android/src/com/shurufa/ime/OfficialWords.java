@@ -42,7 +42,8 @@ final class OfficialWords {
     private static File dir(Context c) { File d = new File(c.getFilesDir(), "official"); d.mkdirs(); return d; }
     private static File file(Context c, String sha) { return new File(dir(c), sha + ".tsv"); }
 
-    static boolean enabled(Context c) { return !Endpoints.BASE.isEmpty() && prefs(c).getBoolean(ON, false); }
+    static boolean enabled(Context c) { return !Endpoints.BASE.isEmpty() && prefs(c).getBoolean(ON, false)
+            && InputChoices.uses(prefs(c),"zh",InputChoices.DICTIONARY); }
     static String channel(Context c) { return prefs(c).getBoolean(CHANNEL, false) ? "beta" : "stable"; }
     static WordPack words() { return active; }
 

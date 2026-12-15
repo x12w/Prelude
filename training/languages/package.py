@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministically package data, optionally sign the independent beta catalog."""
+"""Package and sign one independent language channel, reusing tested bytes on promotion."""
 import argparse
 import base64
 import gzip
@@ -55,8 +55,13 @@ def build(args):
         raise ValueError("invalid or repeated language")
     if args.previous and not args.key:
         raise ValueError("an incremental release requires the signing key")
+    channel = getattr(args, "channel", "beta")
+    promote = getattr(args, "from_beta", None)
     public = public_der(args.key, True) if args.key else None
-    old = verify(args.previous, public, allow_expired=True) if args.previous else None
+    old = verify(args.previous, public, allow_expired=True, channel=channel) if args.previous else None
+    if promote and (channel != "stable" or not public or args.code or args.catalog_only):
+        raise ValueError("promotion takes a complete signed beta snapshot")
+    tested = verify(promote, public, channel="beta") if promote else None
     revoked = set(args.revoke)
     entries = {}
     blobs = {}
@@ -65,15 +70,23 @@ def build(args):
         for item in old["packs"]:
             if item["sha256"] not in revoked:
                 entries[item["code"]] = item
+    if tested:
+        revoked.update(tested["revoked"])
+        for item in tested["packs"]:
+            if item["sha256"] in revoked:
+                raise ValueError("cannot promote a revoked pack")
+            entries[item["code"]] = dict(item, minApp=max(item["minApp"], args.min_app))
+            blobs[item["sha256"]] = (promote / (item["sha256"] + ".plp")).read_bytes()
+        codes = []
     for code in codes:
         blob = pack(args.work / code / "pack", code, args.version)
         sha = hashlib.sha256(blob).hexdigest()
         entries[code] = dict(code=code, version=args.version, minApp=args.min_app, size=len(blob), sha256=sha)
         blobs[sha] = blob
     issued = int(time.time())
-    data = dict(format="PreludeLanguages1", channel="beta", serial=args.serial, issued=issued,
+    data = dict(format="PreludeLanguages1", channel=channel, serial=args.serial, issued=issued,
                 expires=issued+86400*args.days, packs=list(entries.values()), revoked=sorted(revoked))
-    validate(data, issued)
+    validate(data, issued, channel)
     if old:
         upgrade(old, data)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -97,7 +110,7 @@ def build(args):
     if len(raw) > 32768:
         raise ValueError("manifest too large")
     (args.out / "manifest.json").write_bytes(raw)
-    return verify(args.out, public)
+    return verify(args.out, public, channel=channel)
 
 
 if __name__ == "__main__":
@@ -107,6 +120,8 @@ if __name__ == "__main__":
     p.add_argument("--version", type=int, required=True)
     p.add_argument("--serial", type=int, required=True)
     p.add_argument("--key", type=Path)
+    p.add_argument("--channel", choices=("beta", "stable"), default="beta")
+    p.add_argument("--from-beta", type=Path, help="Promote the verified files of an entire beta catalog")
     p.add_argument("--days", type=int, default=180)
     p.add_argument("--min-app", type=int, default=53)
     p.add_argument("--code", action="append", help="Repack only these codes (repeatable, default: first seven)")

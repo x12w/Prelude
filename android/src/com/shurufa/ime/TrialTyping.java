@@ -1,7 +1,6 @@
 package com.shurufa.ime;
 
 import android.content.Context;
-import android.content.res.AssetManager;
 
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -11,7 +10,6 @@ import java.util.List;
 /** 尺寸页的一次临时试打。仅在自己的串行工作线程访问，完全不连接编辑器和个人记录。 */
 final class TrialTyping {
     private final Context context;
-    private final AssetManager assets;
     private final boolean correction;
     private Engine engine;
     private SpellingRules bundled;
@@ -40,20 +38,19 @@ final class TrialTyping {
 
     TrialTyping(Context context, boolean correction) {
         this.context = context;
-        this.assets = context.getAssets();
         this.correction = correction;
     }
 
     private Engine dictionary() throws java.io.IOException {
         if (engine == null) {
             OfficialWords.attach(context);
-            try (InputStream in = assets.open("spellings.tsv")) { bundled = SpellingRules.read(in); }
+            try (InputStream in = context.getAssets().open("spellings.tsv")) { bundled = SpellingRules.read(in); }
             catch (java.io.IOException ignored) { }
         }
         WordPack current = OfficialWords.words();
         java.util.Set<String> hidden = WordPack.suppressed;
         if (engine == null || installed != current || suppressed != hidden) {
-            try (InputStream in = assets.open("lexicon.tsv")) {
+            try (InputStream in = context.getAssets().open("lexicon.tsv")) {
                 engine = Engine.forTrial(in, correction, bundled, current);
             }
             installed = current;
@@ -108,9 +105,9 @@ final class TrialTyping {
         }
         if (text.length()-start<2) return;
         android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
-        if (prefs.getBoolean("privacy",false)) return;
+        if (prefs.getBoolean("privacy",false) || !InputChoices.uses(prefs,"en",InputChoices.DICTIONARY)) return;
         boolean emoji=PredictionPrefs.enabled(prefs,"en","emoji_cand");
-        if (emoji && !Emoji.hasEnglishIndex()) Emoji.loadEnglish(assets.open("emoji-en.tsv"));
+        if (emoji && !Emoji.hasEnglishIndex()) Emoji.loadEnglish(context.getAssets().open("emoji-en.tsv"));
         String word=text.substring(start);
         LanguageEngine.Result matches=EnglishCandidates.build(null,word,null,false,false,
                 PredictionPrefs.enabled(prefs,"en","symbol_cand"),emoji,Collections.<String>emptyList());
@@ -230,7 +227,7 @@ final class TrialTyping {
             if (letter.equals("'") && (cursor == 0 || raw.charAt(cursor-1) == '\''
                     || cursor<raw.length() && raw.charAt(cursor)=='\'')) return shown;
             if (mode.equals("wubi")) {
-                WubiTable codes = ShurufaIME.loadWubi(assets);
+                WubiTable codes = ShurufaIME.loadWubi(context);
                 if (raw.length() >= 4 || !codes.hasPrefix(raw + letter)) finishWord();
                 if (!codes.hasPrefix(raw + letter)) letter = "";
             } else if (raw.length() >= 32) finishWord();
@@ -254,9 +251,11 @@ final class TrialTyping {
         else if (current != null) {
             android.content.SharedPreferences prefs = context.getSharedPreferences("settings",Context.MODE_PRIVATE);
             boolean personal = !prefs.getBoolean("privacy",false);
-            boolean predict = !raw.isEmpty() || personal && (dialog.isEmpty()
+            boolean dict=InputChoices.option(prefs,current.code,InputChoices.DICTIONARY);
+            boolean model=InputChoices.option(prefs,current.code,InputChoices.CANDIDATES);
+            boolean predict = dict && (!raw.isEmpty() || personal && (dialog.isEmpty()
                     ? text.isEmpty() && !code.equals("CLEAR") && PredictionPrefs.enabled(prefs,current.code,"predict_empty")
-                    : PredictionPrefs.enabled(prefs,current.code,"predict_next"));
+                    : PredictionPrefs.enabled(prefs,current.code,"predict_next")));
             boolean touch = personal && PredictionPrefs.enabled(prefs,current.code,"touch_prior");
             result.composing = ScriptInput.compose(current.code,raw);
             if (predict || touch) {
@@ -264,17 +263,17 @@ final class TrialTyping {
                 result.language=e.predict(current,raw,personal ? dialog.toArray(new String[0]) : new String[0],
                         Collections.<String,Integer>emptyMap(),PredictionPrefs.enabled(prefs,current.code,"correction"),
                         personal && PredictionPrefs.enabled(prefs,current.code,"emoji_cand"),
-                        touch,PredictionPrefs.enabled(prefs,current.code,LanguageSession.COMPLETE));
-                LanguageSession.decorate(result.language,current.code,raw,
+                        touch,PredictionPrefs.enabled(prefs,current.code,LanguageSession.COMPLETE),dict,model);
+                if (dict) LanguageSession.decorate(result.language,current.code,raw,
                         personal && PredictionPrefs.enabled(prefs,current.code,"symbol_cand"));
                 if (predict) result.labels.addAll(result.language.words);
                 if (cursor==raw.length()) result.prior=result.language.prior;
             }
         } else if (!ink.isEmpty()) {
-            for (HwCnn.Result item : ShurufaIME.loadHandModel(assets).classify(ink, 20))
+            for (HwCnn.Result item : ShurufaIME.loadHandModel(context).classify(ink, 20))
                 result.labels.add(item.ch);
         } else if (!raw.isEmpty() && mode.equals("wubi")) {
-            for (WubiTable.Item item : ShurufaIME.loadWubi(assets).lookup(raw, 30)) {
+            for (WubiTable.Item item : ShurufaIME.loadWubi(context).lookup(raw, 30)) {
                 result.labels.add(item.text);
                 result.hints.add(item.rest);
             }

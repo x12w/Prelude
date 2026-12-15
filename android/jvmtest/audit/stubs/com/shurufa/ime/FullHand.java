@@ -5,6 +5,7 @@ final class FullHand {
     android.view.View root(){return kb;}
     interface Host { void dockFloating(); }
     void setHost(Host h){}
+    void configured(boolean ready){kb.configured=ready;}
     void setFloating(boolean on){}
     boolean isFloating(){return false;}
     void applyAlpha(){}

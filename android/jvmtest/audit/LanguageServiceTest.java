@@ -284,6 +284,103 @@ public final class LanguageServiceTest {
         System.out.println("PASS "+n+" ordered layout transitions (normal & overlapping) for "+layouts.length+" keyboards");
     }
 
+    private static java.util.LinkedHashSet<String> names(String... modes) {
+        return new java.util.LinkedHashSet<>(java.util.Arrays.asList(modes));
+    }
+
+    private static void chosen() throws Exception {
+        android.content.SharedPreferences p=ime.prefs;
+        p.putBoolean("onboarded",true).putBoolean("start_english",false);
+        InputChoices.bootstrap(p);
+        check(InputChoices.modes(p).length==21 && InputChoices.codes(p).size()==9,
+                "upgrade keeps previously available methods");
+        switching();
+        String[] methods=InputChoices.modes(p);
+        InputChoices.activate(p,methods[0]);
+        start(TYPE_CLASS_TEXT,0); ready();
+        for (int i=0;i<methods.length;i++) {
+            ime.onKey("LANG"); ready();
+            String target=methods[(i+1)%methods.length];
+            check(target.equals(view.nativeMode ? view.layout : "english"),"cycle through "+target);
+            check(InputChoices.primary(p).equals(methods[0]),"quick switch stays temporary");
+        }
+        finish();
+        for (String first:methods) {
+            check(InputChoices.activate(p,first),"select "+first);
+            KeyboardGuideState all=new KeyboardGuideState(p);
+            check(all.primary().equals(first) && all.trialMode().equals(first) && all.order().size()==11,
+                    "selected keyboard starts multilingual practice "+first);
+            java.util.HashSet<String> done=new java.util.HashSet<>();
+            for (int task:all.order()) {
+                all.practice(task,all.passed());
+                if (task!=KeyboardGuideState.DIGITS && task!=KeyboardGuideState.SYMBOLS)
+                    check(done.add(InputChoices.owner(all.trialMode())),"no repeated language "+first);
+                check(all.check(all.target(task),false)==KeyboardGuideState.MATCH && all.done(task),"target "+task);
+            }
+            check(all.allDone() && done.equals(InputChoices.codes(p)) && all.next()==-1,"every selected language "+first);
+            for (String id:methods) {
+                all.practice(all.practiceWith(id),all.passed());
+                check(all.trialMode().equals(id) && InputChoices.primary(p).equals(first),"trial preserves primary "+first);
+            }
+        }
+        String korean=LanguageProfile.forCode("ko").get(0).mode;
+        check(InputChoices.save(p,"ko",names(korean),false,false,false),"raw Korean keyboard");
+        for (String code:InputChoices.codes(p)) if (!code.equals("ko"))
+            check(InputChoices.disable(p,code,false),"disable "+code);
+        check(new KeyboardConsistency(p).total()==1 && InputChoices.modes(p).length==1,"check only selected");
+        start(TYPE_CLASS_TEXT,0); ready();
+        check(ShurufaIME.engine()==null && ShurufaIME.english()==null,"release other dictionaries");
+        type("dkssud"); ready();
+        check(view.candidates.isEmpty() && ime.keyPrior()==null && ime.editor.composing.equals("안녕"),
+                "Korean script without prediction");
+        ime.onTool("mode:english"); ready();
+        check(ime.editor.composing.equals("안녕") && view.nativeMode,"disabled keyboard kept out");
+        ime.onKey("SPACE"); ready();
+        check(ime.editor.fixed.equals("안녕 "),"raw Hangul commit");
+        finish();
+        for (int flags=0;flags<8;flags++) {
+            boolean dictionary=(flags&1)!=0, model=(flags&2)!=0, keys=(flags&4)!=0;
+            check(InputChoices.save(p,"ko",names(korean),dictionary,model,keys)==(!model||dictionary),
+                    "independent Korean resources "+flags);
+            if (model&&!dictionary) continue;
+            start(TYPE_CLASS_TEXT,0); type("dkssud"); ready();
+            check(dictionary==view.candidates.contains("안녕") && (ime.keyPrior()!=null)==keys,"ko flags "+flags);
+            check(ShurufaIME.engine()==null && ShurufaIME.english()==null,"only ko loaded "+flags);
+            if (dictionary) {
+                Field net=LanguageEngine.class.getDeclaredField("probs"); net.setAccessible(true);
+                check((net.get(LanguagePacks.installed.get("ko"))!=null)==model,"ko network "+flags);
+            }
+            finish();
+        }
+        KeyboardGuideState guide=new KeyboardGuideState(p);
+        check(guide.primary().equals(korean) && !guide.shown(KeyboardGuideState.ENGLISH)
+                && guide.next()==KeyboardGuideState.DIGITS,"no practice with unselected methods");
+        check(!InputChoices.disable(p,"ko",false),"settings keeps a usable keyboard");
+        // A compatible pack can disappear while the editor is still visible.
+        java.util.List<LanguageProfile> layouts=LanguageProfile.forCode("ko");
+        start(TYPE_CLASS_TEXT,0); type("dkssud"); ready();
+        LanguageProfile.register("ko",layouts.subList(1,layouts.size()));
+        p.putInt(LanguagePacks.REVISION,1); ready();
+        check(!view.configured && InputChoices.primary(p).isEmpty() && ime.editor.fixed.equals("안녕")
+                && ime.editor.composing.isEmpty(),"missing sole layout preserves typed text and opens setup");
+        type("zzz"); ready();
+        check(ime.editor.fixed.equals("안녕") && ime.editor.composing.isEmpty(),"no unchosen substitute");
+        LanguageProfile.register("ko",layouts);
+        p.putInt(LanguagePacks.REVISION,2); ready();
+        type("dkssud"); ready();
+        check(view.configured && view.layout.equals(korean) && ime.editor.composing.equals("안녕"),
+                "repair restores the selected keyboard in the same field");
+        check(InputChoices.save(p,"en",names("english"),false,false,false),"add fallback");
+        LanguageProfile.register("ko",layouts.subList(1,layouts.size()));
+        p.putInt(LanguagePacks.REVISION,3); ready(); type("abc"); ready();
+        check(!view.nativeMode && InputChoices.primary(p).equals("english")
+                && ime.editor.fixed.equals("안녕안녕abc"),"missing active layout falls back only to selected English");
+        LanguageProfile.register("ko",layouts);
+        p.putInt(LanguagePacks.REVISION,4); ready();
+        check(!view.nativeMode && InputChoices.primary(p).equals("english"),"repair keeps usable fallback active");
+        finish();
+    }
+
     static void run(Path path) throws Exception {
         ime.onCreate(); view=(KeyboardView)ime.onCreateInputView();
         ready();
@@ -394,6 +491,7 @@ public final class LanguageServiceTest {
         }
         switching();
         scoped(path);
+        chosen();
         System.out.println("PASS "+checks+" downloaded IME assertions");
     }
     public static void main(String[] args) throws Exception {

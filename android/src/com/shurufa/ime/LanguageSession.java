@@ -112,7 +112,9 @@ final class LanguageSession {
 
     boolean enabled(String key) { return PredictionPrefs.enabled(settings,profile.code,key); }
 
-    boolean learn() { return !privateSpan && enabled(LEARN); }
+    boolean learn() {
+        return !privateSpan && enabled(LEARN) && InputChoices.option(settings,profile.code,InputChoices.DICTIONARY);
+    }
 
     int memoryEpoch;
     void changed(String key) {
@@ -229,8 +231,10 @@ final class LanguageSession {
         final boolean correction=enabled("correction");
         final boolean complete=enabled(COMPLETE);
         final boolean symbols=personal && enabled("symbol_cand");
-        final boolean predict=!raw.isEmpty() || personal && (previous.isEmpty()
-                ? initial && enabled("predict_empty") : enabled("predict_next"));
+        final boolean dictionary=InputChoices.option(settings,profile.code,InputChoices.DICTIONARY);
+        final boolean model=InputChoices.option(settings,profile.code,InputChoices.CANDIDATES);
+        final boolean predict=dictionary && (!raw.isEmpty() || personal && (previous.isEmpty()
+                ? initial && enabled("predict_empty") : enabled("predict_next")));
         loading=false; pending=null;
         result=new LanguageEngine.Result();
         if (!typingAllowed || !predict && !touch) { render.run(); return; }
@@ -244,8 +248,8 @@ final class LanguageSession {
             LanguageEngine.Result compute() {
                 try {
                     LanguageEngine engine=LanguagePacks.engine(context,profile.code);
-                    LanguageEngine.Result r=engine.predict(profile,input,prior,usage,correction,emoji,touch,complete);
-                    decorate(r,profile.code,input,symbols);
+                    LanguageEngine.Result r=engine.predict(profile,input,prior,usage,correction,emoji,touch,complete,dictionary,model);
+                    if (dictionary) decorate(r,profile.code,input,symbols);
                     if (!predict) r.words.clear();
                     return r;
                 } catch (IOException | RuntimeException unavailable) {

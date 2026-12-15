@@ -15,6 +15,8 @@ public class InputMethodService extends android.content.Context {
     public void onFinishInput(){}
     public void onUpdateSelection(int a,int b,int c,int d,int e,int f){}
     // InputMethodService.doFinishInput may run inside the framework's onDestroy.
+    public static final int TRIM_MEMORY_RUNNING_LOW=10;
+    public void onTrimMemory(int level) { }
     public void onDestroy(){if (editor!=null) onFinishInput();}
     public static class Insets { public int contentTopInsets, visibleTopInsets, touchableInsets; public static final int TOUCHABLE_INSETS_FRAME=0; }
     public void onComputeInsets(Insets out){}

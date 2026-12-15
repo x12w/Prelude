@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 不依赖 Gradle/NDK 的手工打包脚本（测试版）。
+# 不依赖 Gradle/NDK 的手工打包脚本（正式包默认使用稳定语言资源）。
 # 需要 Android SDK Platform 35、Build Tools 35.0.0、JDK 17+、readelf。
 # 使用新版平台编译下载前台服务，设备最低仍为 Android 8。保留 Ubuntu 的旧版 dx 工具路径。
 # 用法：./build.sh [data 目录] [onnxruntime-android-1.22.0.aar] [onnxruntime-android-1.22.0-sources.jar]

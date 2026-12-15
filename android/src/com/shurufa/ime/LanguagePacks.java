@@ -19,12 +19,19 @@ import java.util.concurrent.Executors;
 
 /** Independent, opt-in channel. Chinese, English and their models do not depend on this store. */
 final class LanguagePacks {
-    static final String BASE = Endpoints.BASE + "/prelude/languages/v1/beta/";
+    static final String CHANNEL=Endpoints.LANGUAGE_CHANNEL;
+    static final String BASE=Endpoints.BASE+"/prelude/languages/v1/"+CHANNEL+"/";
+    private static final String FEED="beta".equals(CHANNEL) ? "" : CHANNEL+"_";
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     static final String REVISION = "language_revision";
     private static final String FORMAT = "PreludeLanguages1";
     private static volatile boolean attached;
-    private static volatile Loaded loaded;
+    // The most recent signed decoder stays hot. One previous decoder can be
+    // reclaimed by ART under memory pressure. Neither cache holds a session,
+    // an editor, a Context, or the user's selection counts.
+    private static Loaded loaded;
+    private static java.lang.ref.SoftReference<Loaded> previous=new java.lang.ref.SoftReference<>(null);
+    private static final Object cacheLock=new Object();
     private static volatile Index catalog;
 
     static final class Item {
@@ -47,14 +54,20 @@ final class LanguagePacks {
         final int serial;
         final String envelope;
         final long expires;
+        Index(byte[] bytes,long now) throws IOException { this(bytes,now,false); }
+
         @SuppressWarnings("unchecked")
-        Index(byte[] bytes, long now) throws IOException {
+        private Index(byte[] bytes,long now,boolean receipt) throws IOException {
             Map<String,Object> o = OfficialWords.Manifest.payload(bytes,OfficialWords.KEYS);
             envelope = new String(bytes,StandardCharsets.UTF_8);
             serial = OfficialWords.Manifest.integer(o,"serial");
             long issued = OfficialWords.Manifest.num(o,"issued");
             expires = OfficialWords.Manifest.num(o,"expires");
-            if (!FORMAT.equals(o.get("format")) || !"beta".equals(o.get("channel")) || serial < 1
+            // Retain already accepted, signed beta receipts across an app
+            // upgrade. A live response or cached offer must match this build.
+            boolean channel=CHANNEL.equals(o.get("channel"))
+                    || receipt && "stable".equals(CHANNEL) && "beta".equals(o.get("channel"));
+            if (!FORMAT.equals(o.get("format")) || !channel || serial < 1
                     || issued < 0 || issued >= expires || expires-issued > 366*86400L
                     || now > 0 && (issued > now+86400 || expires <= now)) throw new IOException("catalog");
             if (!(o.get("revoked") instanceof List) || !(o.get("packs") instanceof List))
@@ -113,13 +126,15 @@ final class LanguagePacks {
     // One signed revision covers the layout, dictionary and both models. Never offer
     // component-level updates that could mix vocabulary IDs with another model.
     enum Action { CHECK, INSTALL, UPDATE, APP, REPAIR, UNAVAILABLE }
-    static long lastCheck(Context c) { return state(c).getLong("checked",0); }
+    static long lastCheck(Context c) { return state(c).getLong(FEED+"checked",0); }
 
     static Action action(Context c,String code) {
         Item item=available(code);
         Index ix=catalog;
         boolean stored=version(c,code)>0;
         if (item==null && ix!=null && ix.expires>System.currentTimeMillis()/1000) return Action.UNAVAILABLE;
+        if (item!=null && stored && item.version==version(c,code) && !item.sha.equals(sha(c,code)))
+            return Action.UNAVAILABLE;
         if (item!=null && item.minApp>AppUpdate.installedVersion(c)) return Action.APP;
         if (!stored) return Action.INSTALL;
         if (LanguageProfile.forCode(code).isEmpty()
@@ -156,15 +171,15 @@ final class LanguagePacks {
     static boolean restore(Context context) {
         if (catalog!=null) return false;
         SharedPreferences s=state(context);
-        String stored=s.getString("catalog","");
+        String stored=s.getString(FEED+"catalog","");
         if (stored.isEmpty()) return false;
         try {
             Index cached=new Index(stored.getBytes(StandardCharsets.UTF_8),System.currentTimeMillis()/1000);
-            if (cached.serial!=s.getInt("serial",0)) return false;
+            if (cached.serial!=s.getInt(FEED+"serial",0)) return false;
             Set<String> withdrawn=UpdateChecks.revoked(s);
             for (Item item:cached.packs.values()) {
-                if (withdrawn.contains(item.sha) || !item.sha.equals(s.getString("known_"+item.code,""))
-                        || item.version!=s.getInt("max_"+item.code,0)) return false;
+                if (withdrawn.contains(item.sha) || !item.sha.equals(s.getString(FEED+"known_"+item.code,""))
+                        || item.version!=s.getInt(FEED+"max_"+item.code,0)) return false;
             }
             catalog=cached;
             return true;
@@ -194,6 +209,11 @@ final class LanguagePacks {
         }
     }
 
+    static void prepare(Context c) {
+        attach(c);
+        InputChoices.bootstrap(prefs(c));
+    }
+
     static Set<String> codes() {
         java.util.LinkedHashSet<String> codes=new java.util.LinkedHashSet<>(java.util.Arrays.asList(LanguageProfile.FIRST));
         Index ix=catalog;
@@ -203,6 +223,7 @@ final class LanguagePacks {
     }
 
     static String preferred(Context c,String code) {
+        if (InputChoices.managed(prefs(c))) return InputChoices.preferred(prefs(c),code);
         List<LanguageProfile> profiles = LanguageProfile.forCode(code);
         String mode = prefs(c).getString("preferred_"+code,"");
         for (LanguageProfile p : profiles) if (mode.equals(p.mode)) return mode;
@@ -210,6 +231,7 @@ final class LanguagePacks {
     }
 
     static String chineseMode(Context c) {
+        if (InputChoices.managed(prefs(c))) return InputChoices.preferred(prefs(c),"zh");
         String saved=prefs(c).getString("last_chinese","qwerty");
         for (String id:KeyboardLayout.MODES) if (id.equals(saved) && !id.equals("english")) return id;
         return "qwerty";
@@ -217,6 +239,14 @@ final class LanguagePacks {
 
     static String mode(Context c) {
         attach(c);
+        if (InputChoices.managed(prefs(c))) {
+            String active=InputChoices.primary(prefs(c));
+            if (active.equals("english")) {
+                String last=prefs(c).getString("mode","");
+                if (InputChoices.enabled(prefs(c),last)) return last;
+            }
+            return active;
+        }
         String requested = prefs(c).getString("mode","qwerty");
         if (!requested.startsWith("ext.") || LanguageProfile.get(requested)!=null) return requested;
         String[] parts=requested.split("\\.",-1);
@@ -226,6 +256,7 @@ final class LanguagePacks {
 
     static void select(Context c,LanguageProfile p) {
         if (LanguageProfile.get(p.mode) == null) return;
+        if (InputChoices.managed(prefs(c))) { InputChoices.activate(prefs(c),p.mode); return; }
         SharedPreferences.Editor e=prefs(c).edit();
         String prior=mode(c);
         if (!prior.startsWith("ext.") && !prior.equals("english")) e.putString("last_chinese",prior);
@@ -236,7 +267,7 @@ final class LanguagePacks {
         SharedPreferences p = prefs(c);
         String current = p.getString("mode","qwerty");
         SharedPreferences.Editor e=p.edit();
-        if (current.startsWith("ext."+code+".") && LanguageProfile.get(current)==null) {
+        if (!InputChoices.managed(p) && current.startsWith("ext."+code+".") && LanguageProfile.get(current)==null) {
             String alternative = preferred(c,code);
             e.putString("mode",alternative.isEmpty() ? chineseMode(c) : alternative);
         }
@@ -254,20 +285,20 @@ final class LanguagePacks {
     static Index check(Context c) throws IOException {
         Index next = new Index(download("manifest.json",OfficialWords.Manifest.MAX,null),System.currentTimeMillis()/1000);
         SharedPreferences s = state(c);
-        int prior=s.getInt("serial",0);
-        if (next.serial < prior || (next.serial==prior && !next.envelope.equals(s.getString("catalog",""))))
+        int prior=s.getInt(FEED+"serial",0);
+        if (next.serial < prior || (next.serial==prior && !next.envelope.equals(s.getString(FEED+"catalog",""))))
             throw new IOException("catalog rollback");
         Set<String> rev = UpdateChecks.revoked(s);
         rev.addAll(next.revoked);
-        SharedPreferences.Editor changes = s.edit().putInt("serial",next.serial).putString("catalog",next.envelope);
+        SharedPreferences.Editor changes = s.edit().putInt(FEED+"serial",next.serial).putString(FEED+"catalog",next.envelope);
         for (Item i : next.packs.values()) {
-            int highest=s.getInt("max_"+i.code,0);
+            int highest=s.getInt(FEED+"max_"+i.code,0);
             if (rev.contains(i.sha) || i.version < highest
-                    || i.version==highest && !i.sha.equals(s.getString("known_"+i.code,"")))
+                    || i.version==highest && !i.sha.equals(s.getString(FEED+"known_"+i.code,"")))
                 throw new IOException("pack rollback");
-            changes.putInt("max_"+i.code,i.version).putString("known_"+i.code,i.sha);
+            changes.putInt(FEED+"max_"+i.code,i.version).putString(FEED+"known_"+i.code,i.sha);
         }
-        UpdateChecks.save(changes.putString("revoked",String.join(",",rev)).putLong("checked",System.currentTimeMillis()));
+        UpdateChecks.save(changes.putString("revoked",String.join(",",rev)).putLong(FEED+"checked",System.currentTimeMillis()));
         catalog = next;
         for (String key : s.getAll().keySet()) {
             if (key.startsWith("active_") && rev.contains(s.getString(key,""))) remove(c,key.substring(7));
@@ -280,7 +311,9 @@ final class LanguagePacks {
     static void install(Context c, String code,OfficialWords.Progress callback) throws IOException {
         Index index = check(c);
         Item item = index.packs.get(code);
-        if (item == null || item.minApp > AppUpdate.installedVersion(c)) throw new IOException("unsupported");
+        if (item==null || item.minApp>AppUpdate.installedVersion(c) || item.version<version(c,code)
+                || item.version==version(c,code) && !item.sha.equals(sha(c,code)))
+            throw new IOException("unsupported");
         byte[] bytes = download(item.sha+".plp",item.size,callback);
         if (bytes.length != item.size) throw new IOException("short pack");
         LanguageArchive pack = new LanguageArchive(code,item.version,item.sha,bytes);
@@ -312,6 +345,7 @@ final class LanguagePacks {
         UpdateChecks.save(state(c).edit().remove("active_"+code).remove("signed_"+code)
                 .remove("damaged_"+code).remove("installed_"+code).remove("layout_"+code));
         invalidate(code);
+        InputChoices.disable(prefs(c),code,true);
         PredictionPrefs.clearPack(prefs(c),code);
         ExpressionHistory.clear(prefs(c),code);
         LanguageProfile.register(code,Collections.<LanguageProfile>emptyList());
@@ -320,8 +354,30 @@ final class LanguagePacks {
     }
 
     static void invalidate(String code) {
-        Loaded current=loaded;
-        if (current!=null && current.engine.code.equals(code)) loaded=null;
+        synchronized (cacheLock) {
+            if (loaded!=null && loaded.engine.code.equals(code)) loaded=null;
+            Loaded last=previous.get();
+            if (last!=null && last.engine.code.equals(code)) previous.clear();
+        }
+    }
+
+    static void trim() {
+        synchronized (cacheLock) {
+            previous.clear();
+            loaded=null;
+        }
+    }
+
+    private static boolean matches(Loaded item,String code,String digest) {
+        return item!=null && item.sha.equals(digest) && item.engine.code.equals(code);
+    }
+
+    private static LanguageEngine remember(Loaded item) {
+        Runtime vm=Runtime.getRuntime();
+        boolean room=vm.maxMemory()>=(160L<<20) && vm.maxMemory()-vm.totalMemory()+vm.freeMemory()>=(48L<<20);
+        previous=new java.lang.ref.SoftReference<>(room ? loaded : null);
+        loaded=item;
+        return item.engine;
     }
 
     static LanguageArchive read(Context c,String code) throws IOException {
@@ -329,7 +385,7 @@ final class LanguagePacks {
         if (digest.isEmpty() || UpdateChecks.revoked(state(c)).contains(digest)) throw new IOException("removed");
         // Offline installations remain usable after the download window expires.
         String signed=state(c).getString("signed_"+code,"");
-        Item item=new Index(signed.getBytes(StandardCharsets.UTF_8),0).packs.get(code);
+        Item item=new Index(signed.getBytes(StandardCharsets.UTF_8),0,true).packs.get(code);
         if (item==null || !digest.equals(item.sha) || item.version!=version(c,code)
                 || item.minApp>AppUpdate.installedVersion(c)) throw new IOException("installed metadata");
         File file=path(c,digest);
@@ -343,12 +399,22 @@ final class LanguagePacks {
     }
 
     static LanguageEngine engine(Context c,String code) throws IOException {
-        String digest = sha(c,code);
-        Loaded current = loaded;
-        if (current != null && current.sha.equals(digest) && current.engine.code.equals(code)) return current.engine;
-        LanguageEngine engine = new LanguageEngine(read(c,code));
-        if (!digest.equals(sha(c,code))) throw new IOException("replaced");
-        loaded = new Loaded(digest,engine);
-        return engine;
+        String digest=sha(c,code);
+        if (digest.isEmpty() || state(c).getBoolean("damaged_"+code,false)) throw new IOException("unavailable");
+        synchronized (cacheLock) {
+            if (matches(loaded,code,digest)) return loaded.engine;
+            Loaded last=previous.get();
+            if (matches(last,code,digest)) return remember(last);
+            previous.clear();
+        }
+        // Hashing, decompression and indexing must not block installation,
+        // revocation, UI work or an already cached decoder in another thread.
+        LanguageEngine engine=new LanguageEngine(read(c,code));
+        synchronized (cacheLock) {
+            if (!digest.equals(sha(c,code)) || state(c).getBoolean("damaged_"+code,false))
+                throw new IOException("replaced");
+            if (matches(loaded,code,digest)) return loaded.engine;
+            return remember(new Loaded(digest,engine));
+        }
     }
 }

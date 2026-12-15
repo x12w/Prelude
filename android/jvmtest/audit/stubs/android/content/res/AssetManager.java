@@ -1,7 +1,11 @@
 package android.content.res;
 import java.io.*;
 public class AssetManager {
+    public static final java.util.Set<String> opened=java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    public static volatile String unavailable;
     public InputStream open(String name) throws IOException {
+        opened.add(name);
+        if (name.equals(unavailable)) throw new IOException("unavailable");
         File folder=new File(System.getProperty("data"));
         if(name.equals("model.onnx"))
             return new FileInputStream(new File(System.getProperty("prediction","prediction"),"candidates.onnx"));

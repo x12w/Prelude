@@ -54,6 +54,27 @@ class CatalogTest(unittest.TestCase):
             build(self.options(self.temp/"resurrect", serial=4, version=2, code=["ja"],
                                previous=self.temp/"third"))
 
+    def test_promote_preserves_bytes_and_versions(self):
+        beta = self.temp / "ko-update"
+        before = build(self.options(beta, version=2, code=["ko"], min_app=54, serial=2, previous=self.base))
+        folder = self.temp / "stable"
+        options = dict(channel="stable", from_beta=beta, min_app=55)
+        new = build(self.options(folder, **options))
+        self.assertEqual(verify(folder, self.public, channel="stable"), new)
+        with self.assertRaises(ValueError):
+            verify(folder, self.public)
+        with self.assertRaises(ValueError):
+            verify(beta, self.public, channel="stable")
+        self.assertEqual(new["serial"], 1)
+        for prev, nxt in zip(before["packs"], new["packs"]):
+            self.assertEqual(dict(prev, minApp=55), nxt)
+            name = nxt["sha256"] + ".plp"
+            self.assertEqual((folder/name).read_bytes(), (beta/name).read_bytes())
+        with self.assertRaises(ValueError):
+            build(self.options(self.temp / "wrong-channel", **options, previous=self.base, serial=3))
+        with self.assertRaises(ValueError):
+            build(self.options(self.temp / "withdrawn", **options, revoke=[new["packs"][0]["sha256"]]))
+
     def test_invalid_changes(self):
         for options in [dict(code=["../es"]), dict(code=["en"]), dict(code=["ja", "ja"]),
                         dict(previous=self.base), dict(serial=2, previous=self.base, min_app=54, code=["fr"]),

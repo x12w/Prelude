@@ -28,7 +28,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     private final ScrollView scroll;
     private final FrameLayout paper;
     private final TextView output;
-    private final TextView[] tasks = new TextView[KeyboardGuideState.TASKS.length];
+    private final TextView[] tasks;
     private final int side;
     private TextView feedback, help;
     private String preview;
@@ -38,6 +38,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         this.ui = ui;
         this.host = host;
         this.state = state;
+        this.tasks = new TextView[state.taskCount()];
         this.practice = practice;
         this.scroll = scroll;
         int width = ui.ctx.getResources().getDisplayMetrics().widthPixels;
@@ -180,8 +181,8 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
 
     public void switchKeyboard(String mode) {
         if (practice) {
-            show(mode);
-            help.setText(instruction());
+            exercise(state.practiceWith(mode));
+            host.practiceProgress();
         } else {
             state.select(mode);
             refresh();
@@ -201,32 +202,35 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         show(page.mode);
         trial.setHint(I18n.t("试打"));
         LinearLayout modes = row();
-        for (int i = 0; i < 3; i++) {
-            final int index = i;
-            boolean selected = i == Math.min(2, state.drafts.index(page.mode));
-            String name = i == 0 ? I18n.t("全键") : i == 1 ? I18n.t("九键") : selected ? (page.profile==null ? I18n.t(page.name()) : page.profile.shortTitle()) : I18n.t("更多");
-            LinearLayout chip = row();
+        String[] choices=state.drafts.modes;
+        for (int i=0;i<Math.min(3,choices.length);i++) {
+            final String id=choices[i];
+            final boolean more=i==2 && choices.length>3;
+            boolean selected=more ? state.drafts.index(page.mode)>=2 : id.equals(page.mode);
+            KeyboardLayout item=more && selected ? page : state.drafts.get(id).page;
+            String name=more && !selected ? I18n.t("更多") : item.profile==null
+                    ? I18n.t(item.name()) : item.profile.shortTitle();
+            LinearLayout chip=row();
             chip.setGravity(Gravity.CENTER);
             chip.setMinimumHeight(ui.px(48));
             chip.setSelected(selected);
-            chip.setBackground(ui.ripple(ui.round(selected ? ui.tonal : ui.card, 18)));
-            chip.setContentDescription(i == 2 ? (selected ? I18n.t(page.name()) + " · " : "") + I18n.t("更多键盘") : I18n.t(KeyboardLayout.NAMES[i]));
-            if (i < 2 && !tight) {
-                LinearLayout.LayoutParams icon = new LinearLayout.LayoutParams(ui.px(31), ui.px(24));
-                icon.rightMargin = ui.px(5);
-                chip.addView(new KeyboardArt(ui, KeyboardLayout.MODES[i], false), icon);
+            chip.setBackground(ui.ripple(ui.round(selected ? ui.tonal : ui.card,18)));
+            chip.setContentDescription(more ? I18n.t("更多键盘") : I18n.t(item.name()));
+            if (!more && (!tight && choices.length<3 || choices.length==1)) {
+                LinearLayout.LayoutParams icon=new LinearLayout.LayoutParams(ui.px(31),ui.px(24));
+                icon.rightMargin=ui.px(5);
+                chip.addView(new KeyboardArt(ui,item.mode,false),icon);
             }
-            if (tight && selected && i == 2 && page.mode.equals("fullhand")) name = I18n.t("全屏");
-            TextView label = ui.label(name, tight ? 13 : 15, selected ? ui.onTonal : ui.text, true);
-            if (i == 2) label.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_layout_down, ui.dim, 17), null);
+            TextView label=ui.label(name,tight ? 13 : 15,selected ? ui.onTonal : ui.text,true);
+            if (more) label.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_layout_down,ui.dim,17),null);
             ui.fitLines(label,10,tight ? 13 : 15,2);
             chip.addView(label);
             chip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    if (index == 2) chooseKeyboard(); else switchKeyboard(KeyboardLayout.MODES[index]);
+                    if (more) chooseKeyboard(); else switchKeyboard(id);
                 }
             });
-            share(modes, chip, 6);
+            share(modes,chip,6);
         }
         controls.addView(modes);
         LinearLayout mappings = row();
@@ -348,17 +352,40 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
 
     void exercise(int index) {
         state.practice(index, state.passed());
+        index=state.task();
         trial.clear();
         controls.removeAllViews();
         LinearLayout tabs = row();
-        for (int i = 0; i < tasks.length; i++) {
+        boolean many=state.order().size()>4;
+        for (int i:state.order()) {
             final int n = i;
             tasks[i] = option(taskTitle(i), i==index, new View.OnClickListener() {
-                public void onClick(View v) { if (state.task() != n) exercise(n); }
+                public void onClick(View v) {
+                    if (state.task()!=n) { exercise(n); host.practiceProgress(); }
+                }
             });
-            share(tabs, tasks[i], 4);
+            if (i!=KeyboardGuideState.DIGITS && i!=KeyboardGuideState.SYMBOLS)
+                tasks[i].setTag("practice."+InputChoices.owner(state.modeAt(i)));
+            if (!many) share(tabs,tasks[i],4);
+            else {
+                LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(-2,-2);
+                if (tabs.getChildCount()>0) slot.leftMargin=ui.px(5);
+                tasks[i].setMinWidth(ui.px(60));
+                tasks[i].setPadding(ui.px(12),0,ui.px(12),0);
+                tabs.addView(tasks[i],slot);
+            }
         }
-        controls.addView(tabs);
+        if (!many) controls.addView(tabs);
+        else {
+            final android.widget.HorizontalScrollView strip=new android.widget.HorizontalScrollView(ui.ctx);
+            strip.setHorizontalScrollBarEnabled(false);
+            strip.addView(tabs);
+            controls.addView(strip,new LinearLayout.LayoutParams(-1,-2));
+            final View selected=tasks[index];
+            strip.post(new Runnable() { public void run() {
+                strip.scrollTo(selected.getLeft()-(strip.getWidth()-selected.getWidth())/2,0);
+            } });
+        }
         LinearLayout card = compact ? row() : column();
         int pad = ui.px(compact ? 7 : 16);
         card.setPadding(pad, pad, pad, pad);
@@ -394,23 +421,22 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
 
     private String instruction() {
         switch (state.task()) {
-            case KeyboardGuideState.ENGLISH:
-                return preview.equals("english") ? I18n.t("直接输入字母，大小写都可以。") : I18n.t("点中英切换键，再输入英文。");
             case KeyboardGuideState.DIGITS:
                 return state.drafts.get(preview).page.cells.containsKey("NUM") ?
                         I18n.t("试试九格数字键盘。平时按 123 就能打开。") : I18n.t("试试九格数字键盘。平时可以从符号页打开。");
             case KeyboardGuideState.SYMBOLS:
                 return I18n.t("依次输入问号、叹号，全角或半角都可以。");
             default:
-                LanguageProfile p = LanguageProfile.get(state.primary());
+                if (preview.equals("english")) return I18n.t("直接输入字母，大小写都可以。");
+                LanguageProfile p = LanguageProfile.get(preview);
                 if (p != null) {
-                    if (!preview.equals(state.primary())) return I18n.t("切回所选键盘试打。");
+                    if (!InputChoices.option(ui.ctx.getSharedPreferences("settings",android.content.Context.MODE_PRIVATE),
+                            p.code,InputChoices.DICTIONARY)) return I18n.t("输入示例中的文字，按空格确认。");
                     if (p.kana()) return I18n.t("轻点或向四个方向滑动假名键，再点选候选。");
                     if (p.japanese()) return I18n.t("输入 konnichiha，再点选候选。");
                     if (p.korean()) return I18n.t("依次输入 ㅇ ㅏ ㄴ ㄴ ㅕ ㅇ，再点选候选。");
                     return I18n.t("输入示例中的文字，点选候选或按空格确认。");
                 }
-                if (preview.equals("english")) return I18n.t("先切换到中文键盘。");
                 if (preview.equals("qwerty")) return I18n.t("输入 nihao，再点选“你好”。");
                 if (preview.equals("t9")) return I18n.t("依次点 6 4 4 2 6，再点选“你好”。");
                 if (preview.equals("wubi")) return I18n.t("输入 wqvb，再点选“你好”。");
@@ -424,10 +450,11 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     }
 
     public void typed(String text, boolean composing) {
-        int before = state.passed();
+        long before = state.passed();
         int result = state.check(text, composing);
         if (before != state.passed() || text.isEmpty()) {
             for (int i = 0; i < tasks.length; i++) {
+                if (tasks[i]==null) continue;
                 String name = taskTitle(i);
                 tasks[i].setText(state.done(i) ? name + (tight ? "✓" : " ✓") : name);
                 tasks[i].setContentDescription(name + (state.done(i) ? I18n.t("，已完成") : I18n.t("，待试打")));
@@ -435,14 +462,14 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
             host.practiceProgress();
         }
         boolean ok = result == KeyboardGuideState.MATCH;
-        String tip = ok ? state.allDone() ? I18n.t("四项都已完成，可以继续试打。") : I18n.t("输入正确，可以试试下一项。") :
+        String tip = ok ? state.allDone() ? I18n.t("试打已完成，可以继续练习。") : I18n.t("输入正确，可以试试下一项。") :
                 result == KeyboardGuideState.DIFFERENT ? I18n.t("和示例有点不同，可删除或清空重试。") :
                 result == KeyboardGuideState.MORE ? I18n.t("继续输入剩下的内容。") : I18n.t("觉得不顺手？点上一步再调整。");
         if (ok && !state.allDone() && state.next() < 0) tip = I18n.t("输入正确，还可以点上方标签试试其他项目。");
         if (compact && (result == KeyboardGuideState.WAITING || result == KeyboardGuideState.MORE))
             tip = instruction();
         if (!compact && text.isEmpty() && !composing && state.done(state.task()))
-            tip = state.allDone() ? I18n.t("四项都已完成，可以继续试打。") : I18n.t("本项已完成，可以重试或试试下一项。");
+            tip = state.allDone() ? I18n.t("试打已完成，可以继续练习。") : I18n.t("本项已完成，可以重试或试试下一项。");
         feedback.setTextColor(ok ? ui.accent : ui.dim);
         if (!tip.contentEquals(feedback.getText())) feedback.setText(tip);
     }

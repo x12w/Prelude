@@ -1,0 +1,207 @@
+package com.shurufa.ime;
+
+import android.content.SharedPreferences;
+import java.lang.reflect.Field;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.concurrent.ExecutorService;
+
+import static android.content.res.AssetManager.opened;
+import static android.text.InputType.TYPE_CLASS_TEXT;
+import static com.shurufa.ime.ImeProbe.*;
+import static com.shurufa.ime.PredictionProbe.*;
+
+public final class InputChoiceTests {
+    private static LinkedHashSet<String> modes(String... values) {
+        return new LinkedHashSet<>(Arrays.asList(values));
+    }
+    private static float[] keyScores() throws Exception {
+        settled();
+        Field field=KeyPredictor.class.getDeclaredField("THREAD");
+        field.setAccessible(true);
+        ((ExecutorService)field.get(null)).submit(()->{}).get(10,java.util.concurrent.TimeUnit.SECONDS);
+        return ime.keyPrior();
+    }
+    private static void verify() throws Exception {
+        SharedPreferences old=new SharedPreferences();
+        old.putBoolean("onboarded",true).putBoolean("neural",false).putString("mode","wubi")
+                .putBoolean("start_english",true).putBoolean("touch_prior",false);
+        InputChoices.bootstrap(old);
+        check(InputChoices.primary(old).equals("english") && InputChoices.modes(old).length==6,
+                "upgrade preserves active keyboard");
+        check(!InputChoices.option(old,"en",InputChoices.KEYS) && !InputChoices.option(old,"zh",InputChoices.CANDIDATES),
+                "upgrade preserves prediction opt-outs");
+        SharedPreferences p=ime.prefs;
+        InputChoices.bootstrap(p);
+        check(InputChoices.modes(p).length==0 && InputChoices.primary(p).isEmpty(),"nothing enabled");
+        check(p.getString("mode",null)==null && InputChoices.resources(p)==0,"no preset resources");
+        check(!InputChoices.save(p,"zh",modes("qwerty"),false,false,false),"decline a broken Pinyin setup");
+        check(!InputChoices.save(p,"zh",modes("english"),true,false,false),"foreign method rejected");
+        check(!InputChoices.save(p,"zh",modes("hand"),false,false,true),"handwriting does not use key predictions");
+        check(!InputChoices.save(p,"zh",modes("qwerty","ext.ms.fake"),true,true,true),"no unknown keyboard");
+        check(!InputChoices.save(p,"en",modes("english"),false,true,true),"no model without dictionary");
+        check(!InputChoices.activate(p,"english") && !InputChoices.activate(p,"qwerty"),"no implicit activation");
+        ime.onCreate();
+        view=(KeyboardView)ime.onCreateInputView();
+        start(TYPE_CLASS_TEXT,0); type("hello"); settled();
+        check(!view.configured && ime.editor.fixed.isEmpty() && ime.editor.composing.isEmpty()
+                && opened.isEmpty(),"unconfigured keyboard does not process input or load assets "+opened);
+        finish();
+
+        check(InputChoices.save(p,"en",modes("english"),false,false,false),"English raw input");
+        InputChoices.bootstrap(p);
+        check(InputChoices.primary(p).equals("english") && p.getString("mode",null)==null,
+                "English alone has no Chinese companion");
+        KeyboardGuideState guide=new KeyboardGuideState(p);
+        check(guide.drafts.modes.length==1 && guide.page().mode.equals("english")
+                && guide.target(0).equals("hello") && guide.save(p),"English-only setup");
+        check(guide.check("HELLO",false)==KeyboardGuideState.MATCH && guide.next()==KeyboardGuideState.DIGITS,
+                "only chosen practice");
+        start(TYPE_CLASS_TEXT,0); type("Hello"); settled();
+        check(view.configured && ime.editor.fixed.equals("Hello") && view.candidates.isEmpty()
+                && ime.keyPrior()==null && ShurufaIME.english()==null && ShurufaIME.engine()==null,
+                "raw input and models off");
+        finish();
+        check(!opened.contains("lexicon.tsv") && !opened.contains("en_words.tsv") && !opened.contains("keys.onnx"),
+                "raw mode avoids dictionaries and both models "+opened);
+
+        check(InputChoices.save(p,"en",modes("english"),false,false,true),"keys only");
+        normal(); type("Th");
+        float[] th=keyScores();
+        check(ime.editor.fixed.equals("Th") && ime.editor.composing.isEmpty() && view.candidates.isEmpty()
+                && th!=null && !opened.contains("en_words.tsv"),"direct English uses key model only");
+        type("e");
+        float[] the=keyScores();
+        check(the!=null && !Arrays.equals(th,the),"raw English key prefix changes prior");
+        ime.onKey("DEL");
+        check(Arrays.equals(th,keyScores()) && ime.editor.fixed.equals("Th"),"erase last raw key");
+        ime.onKey("SPACE");
+        float[] empty=keyScores();
+        check(empty!=null && !Arrays.equals(th,empty),"space ends direct prefix");
+        type("Th");
+        check(Arrays.equals(th,keyScores()),"prefix restored");
+        p.putBoolean("privacy",true);
+        check(keyScores()==null,"direct prefix discarded on privacy change");
+        p.putBoolean("privacy",false);
+        check(Arrays.equals(empty,keyScores()),"direct prefix cannot reappear");
+        finish();
+
+        java.util.concurrent.CountDownLatch coldEnglish=pause();
+        check(InputChoices.save(p,"en",modes("english"),true,false,false),"English base only");
+        try {
+            start(TYPE_CLASS_TEXT,0); type("hello");
+            check(ime.editor.composing.equals("hello") && ime.editor.fixed.isEmpty(),"English opening prefix");
+        } finally { coldEnglish.countDown(); }
+        settled();
+        check(view.candidates.contains("hello") && ime.keyPrior()==null && ShurufaIME.engine()==null,"English independent");
+        ime.onKey("SPACE"); settled(); finish();
+        check(opened.contains("en_words.tsv") && !opened.contains("en_bigram.tsv") && !opened.contains("lexicon.tsv"),
+                "English dictionary only "+opened);
+        EnglishEngine restored=new EnglishEngine(); restored.loadUser(ShurufaIME.enUserFile(ime));
+        check(restored.userWords().size()==1 && restored.userWords().get(0)[0].equals("hello")
+                && !ShurufaIME.userFile(ime).exists(),"English-only learning survives reload without a Chinese user file");
+        check(InputChoices.save(p,"en",modes("english"),true,true,true),"English both models");
+        normal(); type("hel"); settled();
+        check(opened.contains("en_bigram.tsv") && opened.contains("keys.onnx") && !opened.contains("model.onnx")
+                && ime.keyPrior()!=null && ShurufaIME.engine()==null,"English keys and next words independently "+opened);
+        finish();
+
+        normal(); type("Teh"); settled();
+        check(InputChoices.save(p,"en",modes("english"),false,false,false),"turn dictionary off mid-word");
+        type("AB"); settled();
+        check(ime.editor.fixed.equals("TehAB") && ime.editor.composing.isEmpty() && view.candidates.isEmpty()
+                && ime.keyPrior()==null,"finish English literally when removing resources");
+        finish();
+        check(InputChoices.save(p,"en",modes("english"),true,true,true),"restore English");
+        check(InputChoices.save(p,"zh",modes("t9","qwerty"),true,false,false),"two Chinese methods");
+        check(InputChoices.primary(p).equals("english") && InputChoices.activate(p,"qwerty"),"selection stays explicit");
+        normal(); type("nihao"); settled();
+        check(ShurufaIME.engine()!=null && ShurufaIME.engine().neural==null
+                && !opened.contains("model.onnx") && ime.keyPrior()==null && first().equals("你好"),
+                "Pinyin without neural model "+opened);
+        ime.onKey("LANG"); settled();
+        check(!view.nativeMode && ime.editor.fixed.equals("你好") && InputChoices.primary(p).equals("qwerty"),
+                "finish draft before switching");
+        ime.onTool("mode:hand"); check(!view.nativeMode,"ignore disabled handwriting");
+        ime.onTool("mode:t9"); settled();
+        check(view.nativeMode && view.layout.equals("t9") && InputChoices.primary(p).equals("t9"),"menu persists");
+        finish();
+        check(InputChoices.disable(p,"en",false),"disable English");
+        check(InputChoices.save(p,"zh",modes("qwerty"),true,true,true),"Chinese models");
+        normal(); type("ni"); settled();
+        check(ShurufaIME.engine().neural!=null && ShurufaIME.english()==null && ime.keyPrior()!=null
+                && opened.contains("model.onnx"),"Chinese isolated");
+        finish();
+        check(InputChoices.save(p,"zh",modes("qwerty"),true,false,false),"toggle off");
+        normal(); type("ni"); settled();
+        check(ShurufaIME.engine().neural==null && ime.keyPrior()==null,"live model retirement");
+        finish();
+        check(!InputChoices.disable(p,"zh",false),"settings retains usable input");
+        coldShapes(p);
+        android.content.res.AssetManager.unavailable="en_words.tsv";
+        try {
+            check(InputChoices.save(p,"en",modes("english"),true,true,false),"English selection");
+            check(InputChoices.save(p,"zh",modes("qwerty"),true,false,false) && InputChoices.activate(p,"qwerty"),
+                    "select Chinese");
+            normal(); type("nihao"); settled();
+            check(ShurufaIME.english()==null && first().equals("你好"),"one dictionary failure stays local");
+            finish();
+        } finally { android.content.res.AssetManager.unavailable=null; }
+        check(InputChoices.activate(p,"english"),"return to English");
+        normal(); type("hello"); settled();
+        check(view.candidates.contains("hello") && ShurufaIME.engine()!=null,"cold retry recovers English only");
+        finish();
+        System.out.println("PASS "+checks+" explicit input setup and isolated asset checks");
+    }
+
+    private static void coldShapes(SharedPreferences p) throws Exception {
+        check(InputChoices.save(p,"en",modes("english"),false,false,false),"raw English for switching");
+        check(InputChoices.save(p,"zh",modes("wubi"),true,false,false),"Wubi only");
+        p.putBoolean("wubi_auto4",false);
+        Field table=ShurufaIME.class.getDeclaredField("wubi");
+        table.setAccessible(true);
+        for (int i=0;i<5;i++) {
+            table.set(null,null);
+            check(InputChoices.activate(p,"wubi"),"choose Wubi");
+            java.util.concurrent.CountDownLatch gate=pause();
+            try {
+                start(TYPE_CLASS_TEXT,0); type("wqvz"); ime.onKey("DEL"); type("b");
+                check(view.composing.equals("wqvb"),"cold Wubi keeps corrected prefix "+view.composing);
+                if (i==1) { ime.onKey("SPACE"); ime.onKey("！"); }
+                if (i==2) { ime.onKey("LANG"); type("X"); }
+                if (i==3) { ime.onKey("SPACE"); start(TYPE_CLASS_TEXT,0); }
+                if (i==4) ime.onKey("CLEAR");
+            } finally { gate.countDown(); }
+            settled();
+            if (i==0) check(first().equals("你好") && ime.editor.fixed.isEmpty(),"first Wubi lookup "+view.candidates);
+            if (i==1) check(ime.editor.fixed.equals("你好！"),"cold Wubi before punctuation "+ime.editor.fixed);
+            if (i==2) check(ime.editor.fixed.equals("你好X") && !view.nativeMode,"cold Wubi switch "+ime.editor.fixed);
+            if (i>=3) check(ime.editor.fixed.isEmpty() && view.composing.isEmpty(),"cleared Wubi prefix "+i);
+            finish();
+        }
+        check(InputChoices.save(p,"zh",modes("hand","fullhand"),false,false,false),"handwriting without Pinyin");
+        check(InputChoices.activate(p,"hand") && InputChoices.resources(p)==0,"only handwriting");
+        java.util.concurrent.CountDownLatch gate=pause();
+        java.util.List<float[]> line=java.util.Collections.singletonList(new float[]{29,140,126,139,268,140});
+        try {
+            start(TYPE_CLASS_TEXT,0);
+            ime.onStrokes(line,300);
+            ime.onKey("CLEAR");
+            ime.onStrokes(line,300);
+        } finally { gate.countDown(); }
+        flush();
+        check(ShurufaIME.engine()==null && !view.candidates.isEmpty(),"first handwriting result "+view.candidates);
+        ime.onKey("LANG"); settled();
+        check(view.nativeMode && view.layout.equals("fullhand") && view.candidates.isEmpty(),
+                "no late suggestions in full-screen handwriting "+view.layout+view.candidates);
+        ime.onKey("LANG"); settled();
+        check(!view.nativeMode && view.candidates.isEmpty(),"no late shape suggestions in English");
+        finish();
+    }
+
+    public static void main(String[] args) throws Exception {
+        Field f=ShurufaIME.class.getDeclaredField("worker");
+        f.setAccessible(true); worker=(ExecutorService)f.get(null);
+        try { verify(); } finally { ime.onDestroy(); worker.shutdownNow(); }
+    }
+}

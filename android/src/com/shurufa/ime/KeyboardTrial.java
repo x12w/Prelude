@@ -152,9 +152,13 @@ final class KeyboardTrial implements KeyboardView.Listener {
         if (code.equals("NUM")) { keys.showNumbers(); return; }
         if (code.equals("LANG")) {
             if (keys.fixedTrial) { host.chooseKeyboard(); return; }
+            SharedPreferences p=ui.ctx.getSharedPreferences("settings",Context.MODE_PRIVATE);
+            String target=InputChoices.managed(p) ? InputChoices.next(p,active)
+                    : active.equals("english") ? lastChinese : "english";
+            if (target.isEmpty() || target.equals(active)) { host.chooseKeyboard(); return; }
             keys.rememberSwitchKey();
             viaLanguageKey = true;
-            host.switchKeyboard(active.equals("english") ? lastChinese : "english");
+            host.switchKeyboard(target);
             return;
         }
         if ((code.equals("DEL") || code.equals("DEL_REPEAT")) && keys.undoStroke()) return;

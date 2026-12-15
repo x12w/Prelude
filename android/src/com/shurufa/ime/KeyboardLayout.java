@@ -375,11 +375,10 @@ final class KeyboardLayout {
     String label(String id) {
         if (id == null) return "";
         if (profile != null && profile.isLetter(id)) return profile.label(id,false);
-        if (profile != null && id.equals("LANG")) return "切换语言";
         switch (id) {
             case "DEL": return "删除";
             case "ENTER": return "回车";
-            case "LANG": return "中英切换";
+            case "LANG": return "切换语言";
             case "SHIFT": return "大写";
             case "SEP": return "分词";
             case "T1": return digitOne ? "数字 1" : "1 · 分词";

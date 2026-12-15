@@ -34,6 +34,7 @@ public final class PreludeUi {
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     final Context ctx;
+    InputSetup inputDraft;
     final String language;
     final float dp;
     final boolean dark;

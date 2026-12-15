@@ -42,7 +42,7 @@ public final class EnglishEngine {
         Suggestion(String w, double s, boolean c) { word = w; score = s; corrected = c; }
     }
 
-    public void load(InputStream wordsIn, InputStream bigramIn) throws IOException {
+    public synchronized void load(InputStream wordsIn, InputStream bigramIn) throws IOException {
         BufferedReader r = new BufferedReader(new InputStreamReader(wordsIn, "UTF-8"), 1 << 16);
         final ArrayList<String> ws = new ArrayList<>();
         final ArrayList<Long> fs = new ArrayList<>();
@@ -61,6 +61,7 @@ public final class EnglishEngine {
         Arrays.sort(ord, new Comparator<Integer>() {
             public int compare(Integer a, Integer b) { return ws.get(a).compareTo(ws.get(b)); }
         });
+        index.clear(); followers.clear(); followCounts.clear();
         words = new String[ord.length];
         logf = new double[ord.length];
         logTotal = Math.log(total);

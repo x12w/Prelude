@@ -332,7 +332,7 @@ final class PredictionUpdates {
     }
 
     static void maintain(Context c, Stop stop) {
-        if (stop.cancelled) return;
+        if (stop.cancelled || !InputChoices.uses(prefs(c),"zh",InputChoices.DICTIONARY)) return;
         attach(c, null);
         UserModel u = ShurufaIME.userStore(c);
         int days = prefs(c).getInt(MODEL_DAYS, 7);
@@ -353,10 +353,10 @@ final class PredictionUpdates {
     }
 
     static synchronized void schedule(Context c) {
-        boolean wanted = (prefs(c).getInt(MODEL_DAYS, 7) > 0 && !ShurufaIME.userStore(c).reviewed().selected.isEmpty())
+        boolean wanted = InputChoices.uses(prefs(c),"zh",InputChoices.DICTIONARY) && ((prefs(c).getInt(MODEL_DAYS, 7) > 0 && !ShurufaIME.userStore(c).reviewed().selected.isEmpty())
                 || (prefs(c).getInt(WORD_DAYS, 7) > 0 && current().followed())
                 || (OfficialWords.enabled(c) && prefs(c).getInt(OfficialWords.DAYS, 7) > 0)
-                || (ModelUpdates.enabled(c) && prefs(c).getInt(ModelUpdates.DAYS, 7) > 0);
+                || (ModelUpdates.enabled(c) && prefs(c).getInt(ModelUpdates.DAYS, 7) > 0));
         boolean success = true;
         try {
             JobScheduler scheduler = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);

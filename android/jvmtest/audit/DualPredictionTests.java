@@ -373,7 +373,7 @@ final class DualPredictionTests {
         ime.prefs.putBoolean("instant_learning",true);
         start(TYPE_CLASS_TEXT,PRIVATE); enter("nihao"); finish();
         check(savedKeys().isEmpty(),"private mode never learns");
-        WubiTable wb=ShurufaIME.loadWubi(ime.getAssets());
+        WubiTable wb=ShurufaIME.loadWubi(ime);
         check(wb.nextLetterPrior("")==null && wb.nextLetterPrior("wqvb")==null
                 && wb.nextLetterPrior("?")==null, "no shape prior without a usable prefix");
         float[] distribution=wb.nextLetterPrior("wqv");
