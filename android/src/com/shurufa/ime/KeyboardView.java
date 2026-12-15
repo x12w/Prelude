@@ -497,7 +497,8 @@ public final class KeyboardView extends View {
             int n = id.charAt(1) - '0';
             if (n==1 && keyboard.digitOne) return new Key("1",KeyboardSymbols.literal("1"),1,false);
             String label = KeyboardLayout.T9_LETTERS[n];
-            Key k = new Key(upper ? label : label.toLowerCase(java.util.Locale.ROOT), id, 1, false);
+            String caption=n==1 ? I18n.t("分词") : upper ? label : label.toLowerCase(java.util.Locale.ROOT);
+            Key k = new Key(caption, id, 1, false);
             k.sub = id.substring(1);
             return k;
         }

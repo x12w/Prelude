@@ -377,6 +377,36 @@ public final class LanguageUiTest extends Instrumentation {
         }
     }
 
+    private int checkedActions;
+    private void actionKeys(Activity a,Class<?> type) throws Exception {
+        Object view=type.getConstructor(Context.class,Class.forName(type.getName()+"$Listener")).newInstance(a,null);
+        type.getDeclaredMethod("setTrial").invoke(view);
+        Method show=type.getDeclaredMethod("showDraft",KeyboardLayout.class);
+        KeyboardLayout nine=new KeyboardLayout("t9");
+        for (boolean digit:new boolean[]{false,true}) {
+            nine.digitOne=digit;
+            show.invoke(view,nine);
+            Object one=((java.util.Map<?,?>)field(view,"keys")).get("T1");
+            String label=digit ? "1" : I18n.t("分词");
+            String code=digit ? KeyboardSymbols.literal("1") : "T1";
+            if (!label.equals(field(one,"label")) || !code.equals(field(one,"code")))
+                throw new AssertionError("T9 action "+I18n.current());
+            checkedActions++;
+        }
+        KeyboardLayout manual=new KeyboardLayout("english");
+        manual.presetCells(KeyboardLayout.UNIFIED);
+        manual.cells.put("EMOJI",manual.cells.remove("DOT"));
+        show.invoke(view,manual);
+        Object key=((java.util.Map<?,?>)field(view,"keys")).get("EMOJI");
+        Method icon=type.getDeclaredMethod("keyIcon",key.getClass());
+        Method image=type.getDeclaredMethod("icon",String.class);
+        icon.setAccessible(true);
+        image.setAccessible(true);
+        if (!"emoji".equals(icon.invoke(view,key)) || image.invoke(view,"emoji")==null)
+            throw new AssertionError("custom emoji key must use toolbar artwork");
+        checkedActions++;
+    }
+
     private int checkedLetters;
     private void verifyLetters(Object view,boolean upper) throws Exception {
         java.util.Map<?,?> keys=(java.util.Map<?,?>)field(view,"keys");
@@ -403,6 +433,7 @@ public final class LanguageUiTest extends Instrumentation {
                     Class<?> type=Class.forName("com.shurufa.ime.KeyboardView");
                     Object view=type.getConstructor(Context.class,Class.forName(type.getName()+"$Listener")).newInstance(a,null);
                     handwritingHints(a,type,view);
+                    actionKeys(a,type);
                     Method tap=type.getMethod("toggleShift"), consume=type.getMethod("consumeShift");
                     type.getMethod("setMode",String.class).invoke(view,"wubi");
                     type.getMethod("setChinese",boolean.class).invoke(view,false);
@@ -487,6 +518,7 @@ public final class LanguageUiTest extends Instrumentation {
             }
             out.putInt("handwritingHints",checkedHints);
             out.putInt("caseKeys",checkedLetters);
+            out.putInt("actionKeys",checkedActions);
             out.putInt("screens",screens);
             out.putInt("labels",labels);
             out.putInt("warnings",warnings.size());
