@@ -422,6 +422,7 @@ public final class KeyboardView extends View {
         if (!trial) return;
         if (keyboard == null || !keyboard.mode.equals(draft.mode)) {
             capitals.reset();
+            resetCandidateSurface();
             clearInk();
             setT9Syllables(null);
         }
@@ -519,6 +520,7 @@ public final class KeyboardView extends View {
         if (m == null) m = "qwerty";
         if (m.equals(mode)) return;
         mode = m;
+        resetCandidateSurface();
         capitals.reset();
         clearInk();
         t9Syl = new ArrayList<>();
@@ -635,6 +637,7 @@ public final class KeyboardView extends View {
     }
 
     public void setChinese(boolean c) {
+        if (chinese!=c) resetCandidateSurface();
         chinese = c;
         capitals.reset();
         reloadKeys();
@@ -677,7 +680,10 @@ public final class KeyboardView extends View {
         secure = on;
         setUtility("");
         clearSwitchKey();
-        // 新输入框不能沿用前一个输入框的候选、动画或延时操作。
+        resetCandidateSurface();
+    }
+
+    private void resetCandidateSurface() {
         showToolsNow();
         composing = ""; composeCursor = -1;
         candidates = new ArrayList<>(); hints = new ArrayList<>();
