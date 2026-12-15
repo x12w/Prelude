@@ -71,7 +71,7 @@ else
 fi
 
 cp build/res.apk build/unsigned.apk
-(cd build/apk && zip -qr ../unsigned.apk classes.dex lib)
+(cd build/apk && zip -qrD ../unsigned.apk classes.dex lib)
 "$BT/zipalign" "${ALIGN[@]}" -f 4 build/unsigned.apk build/aligned.apk
 if [ "$UNSIGNED" = 1 ]; then
   { echo "commit: $(git rev-parse HEAD 2>/dev/null || echo unknown)$(git diff --quiet 2>/dev/null || echo ' (有未提交改动)')"

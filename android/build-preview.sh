@@ -45,7 +45,7 @@ find src "$TMP/gen" -name '*.java' -print0 | xargs -0 javac -source 8 -target 8 
 jar cf "$TMP/classes.jar" -C "$TMP/classes" .
 java -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$JAR" \
   --output "$TMP/apk" "$TMP/classes.jar" "$TMP/runtime.jar" "$TMP/autofill.jar"
-(cd "$TMP/apk" && zip -qr ../unsigned.apk classes.dex lib)
+(cd "$TMP/apk" && zip -qrD ../unsigned.apk classes.dex lib)
 "$BT/zipalign" -P 16 -f 4 "$TMP/unsigned.apk" "$TMP/aligned.apk"
 java -jar "$BT/lib/apksigner.jar" sign --ks "$KEY" --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \
   --v4-signing-enabled false --out "$TMP/signed.apk" "$TMP/aligned.apk"
