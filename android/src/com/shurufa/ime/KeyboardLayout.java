@@ -33,6 +33,7 @@ final class KeyboardLayout {
     private static final String[] BOTTOM = {"LANG", "SYM", "COMMA", "SPACE", "DOT", "ENTER"};
     private static final String[] FULL = {"LANG", "SYM", "COMMA", "SPACE", "DOT", "DEL", "CLEAR", "ENTER"};
     final String mode;
+    final LanguageProfile profile;
     final LinkedHashMap<String, Box> cells = new LinkedHashMap<>();
     final KeyboardSymbols symbols;
     KeyboardSize size;
@@ -63,7 +64,8 @@ final class KeyboardLayout {
     boolean digitOne;  // 九键关闭分词时，1 键仍可直接输入数字。
 
     KeyboardLayout(String mode) {
-        this.mode = MODES[index(mode)];
+        profile = LanguageProfile.get(mode);
+        this.mode = profile == null ? MODES[index(mode)] : mode;
         size = KeyboardSize.DEFAULT;
         symbols = new KeyboardSymbols(this.mode);
         resetCells();
@@ -71,6 +73,7 @@ final class KeyboardLayout {
 
     KeyboardLayout(KeyboardLayout source) {
         mode = source.mode;
+        profile = source.profile;
         size = source.size;
         rows = source.rows;
         digitOne = source.digitOne;
@@ -82,12 +85,46 @@ final class KeyboardLayout {
         for (int i = 0; i < MODES.length; i++) if (MODES[i].equals(mode)) return i;
         return 0;
     }
-    static boolean alphabetic(String mode) {
-        return "qwerty".equals(mode) || "wubi".equals(mode) || "english".equals(mode);
+    static String[] modes() {
+        List<String> modes = new ArrayList<>(java.util.Arrays.asList(MODES));
+        for (LanguageProfile p : LanguageProfile.all()) modes.add(p.mode);
+        return modes.toArray(new String[0]);
     }
-    int baseRows() { return mode.equals("fullhand") ? 1 : mode.equals("hand") ? 5 : 4; }
+    static boolean alphabetic(String mode) {
+        return "qwerty".equals(mode) || "wubi".equals(mode) || "english".equals(mode)
+                || LanguageProfile.get(mode) != null;
+    }
+    int baseRows() { return profile != null ? profile.rows.length+1 : mode.equals("fullhand") ? 1 : mode.equals("hand") ? 5 : 4; }
     int height() { return rows * ROW; }
-    String name() { return NAMES[index(mode)]; }
+    String name() { return profile == null ? NAMES[index(mode)] : profile.name(); }
+
+    private void languageRows() {
+        for (int r=0; r<profile.rows.length; r++) {
+            String line = profile.rows[r];
+            boolean last = r == profile.rows.length-1;
+            int left, right;
+            if (profile.kana()) { left = 0; right = 876; }
+            else {
+                int margin = last ? Math.min(162,(WIDTH-80*line.length())/2) :
+                        Math.min(120,Math.max(0,(WIDTH-108*line.length())/2));
+                left = margin;
+                right = WIDTH-left;
+                if (last) {
+                    cells.put("SHIFT",new Box(0,r*ROW,margin,ROW));
+                    cells.put("DEL",new Box(right,r*ROW,margin,ROW));
+                }
+            }
+            for (int j=0; j<line.length(); j++) {
+                int x = left + (right-left)*j / line.length();
+                int next = left + (right-left)*(j+1) / line.length();
+                cells.put(line.substring(j,j+1),new Box(x,r*ROW,next-x,ROW));
+            }
+        }
+        if (profile.kana()) {
+            cells.put("DEL", new Box(876,0,WIDTH-876,2*ROW));
+            cells.put("SHIFT", new Box(876,2*ROW,WIDTH-876,2*ROW));
+        }
+    }
 
     /** 默认键位也是用户恢复、补回或升级旧配置时的模板。 */
     void resetCells() { presetCells(STOCK); }
@@ -145,6 +182,8 @@ final class KeyboardLayout {
                 cells.put(PAD, new Box(0, 0, 907, 400));
                 cells.put("DEL", new Box(907, 0, 173, 200));
                 cells.put("CLEAR", new Box(907, 200, 173, 200));
+            } else if (profile != null) {
+                languageRows();
             } else {
                 for (int r = 0; r < LINES.length; r++) {
                     String line = LINES[r];
@@ -217,7 +256,7 @@ final class KeyboardLayout {
     /** 默认字母键盘的第二排两侧各有半个键宽，沿用贴边输入 A / L 的手感。
      * 编辑画布和用户留白仍用严格的矩形命中。 */
     String touchAt(int x, int y, boolean standard) {
-        if (standard && alphabetic(mode) && y >= ROW && y < 2*ROW && x >= 0 && x < WIDTH) {
+        if (profile == null && standard && alphabetic(mode) && y >= ROW && y < 2*ROW && x >= 0 && x < WIDTH) {
             if (x < 54) return "a";
             if (x >= WIDTH-54) return "l";
         }
@@ -229,8 +268,10 @@ final class KeyboardLayout {
         return correctEdge(hit, x, y, prior, 0, 0);
     }
 
-    private static int index(String id, int size) {
+    private int index(String id, int size) {
         if (id == null) return -1;
+        if (profile != null) return profile.letters.length() == size && id.length() == 1
+                ? profile.letters.indexOf(id) : -1;
         if (size == 26 && KeyboardSymbols.letter(id)) return id.charAt(0)-'a';
         if (size == 8 && KeyboardSymbols.t9(id)) return id.charAt(1)-'2';
         return -1;
@@ -269,6 +310,8 @@ final class KeyboardLayout {
 
     String label(String id) {
         if (id == null) return "";
+        if (profile != null && profile.isLetter(id)) return profile.label(id,false);
+        if (profile != null && id.equals("LANG")) return "切换语言";
         switch (id) {
             case "DEL": return "删除";
             case "ENTER": return "回车";
@@ -303,10 +346,11 @@ final class KeyboardLayout {
     boolean allowed(String id) {
         if (id.equals("SEP")) return mode.equals("qwerty");
         if (KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id)) return true;
+        if (profile != null && id.length()==1) return profile.isLetter(id);
         if (KeyboardSymbols.letter(id) || id.equals("SHIFT")) return alphabetic(mode);
         if (KeyboardSymbols.t9(id) || id.equals(RAIL)) return mode.equals("t9");
         if (id.equals(PAD)) return mode.equals("hand");
-        if (id.equals("CLEAR")) return !mode.equals("english");
+        if (id.equals("CLEAR")) return !mode.equals("english") && profile == null;
         if (id.equals("DEL") || id.equals("NUM")) return true;
         for (String key : BOTTOM) if (id.equals(key)) return true;
         return false;
@@ -418,7 +462,7 @@ final class KeyboardLayout {
     }
 
     static boolean customized(SharedPreferences prefs) {
-        for (String mode : MODES) {
+        for (String mode : modes()) {
             KeyboardLayout layout = read(prefs, mode);
             if (!layout.size.isDefault() || layout.preset() < 0) return true;
         }

@@ -92,6 +92,18 @@ final class LanguagePacks {
         return new File(dir,sha+".plp");
     }
     private static String sha(Context c,String code) { return state(c).getString("active_"+code,""); }
+    // Android XML preferences can indent a closing tag after a trailing line feed.
+    // Keep the layout byte-for-byte intact, including its TSV delimiters.
+    private static String storedLayout(SharedPreferences prefs,String code) throws IOException {
+        String data=prefs.getString("layout_"+code,"");
+        if (!data.startsWith("v1:")) return data.trim();
+        if (data.length()>5500) throw new IOException("layout size");
+        try {
+            byte[] bytes=java.util.Base64.getDecoder().decode(data.substring(3));
+            return new String(bytes,StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException bad) { throw new IOException("layout",bad); }
+    }
+
     static int version(Context c,String code) { return state(c).getInt("installed_"+code,0); }
     static Item available(String code) { Index ix=catalog; return ix==null ? null : ix.packs.get(code); }
 
@@ -110,12 +122,20 @@ final class LanguagePacks {
                     String digest = sha(c,code);
                     if (!revoked.contains(digest) && path(c,digest).isFile()
                             && version(c,code) > 0) {
-                        LanguageProfile.register(code,LanguageProfile.parse(code,s.getString("layout_"+code,"")));
+                        LanguageProfile.register(code,LanguageProfile.parse(code,storedLayout(s,code)));
                     }
                 } catch (IOException ignored) { /* Reinstall is offered for missing or invalid local files. */ }
             }
             attached = true;
         }
+    }
+
+    static Set<String> codes() {
+        java.util.LinkedHashSet<String> codes=new java.util.LinkedHashSet<>(java.util.Arrays.asList(LanguageProfile.FIRST));
+        Index ix=catalog;
+        if (ix!=null) codes.addAll(ix.packs.keySet());
+        for (LanguageProfile p:LanguageProfile.all()) codes.add(p.code);
+        return codes;
     }
 
     static String preferred(Context c,String code) {
@@ -133,7 +153,10 @@ final class LanguagePacks {
 
     static void select(Context c,LanguageProfile p) {
         if (LanguageProfile.get(p.mode) == null) return;
-        prefs(c).edit().putString("preferred_"+p.code,p.mode).putString("mode",p.mode).apply();
+        SharedPreferences.Editor e=prefs(c).edit();
+        String prior=mode(c);
+        if (!prior.startsWith("ext.")) e.putString("last_chinese",prior);
+        e.putBoolean("start_english",false).putString("preferred_"+p.code,p.mode).putString("mode",p.mode).apply();
     }
 
     private static void changed(Context c,String code) {
@@ -147,16 +170,16 @@ final class LanguagePacks {
         e.putInt(REVISION,p.getInt(REVISION,0)+1).apply();
     }
 
-    private static byte[] download(String name,int limit) throws IOException {
+    private static byte[] download(String name,int limit,OfficialWords.Progress callback) throws IOException {
         if (Endpoints.BASE.isEmpty()) throw new IOException("offline");
-        OfficialWords.Http reply = OfficialWords.get(BASE+name, null,limit);
+        OfficialWords.Http reply = OfficialWords.get(BASE+name, null,limit,callback);
         if (reply.code!=200 || reply.body==null) throw new IOException("HTTP " + reply.code);
         return reply.body;
     }
 
     // Serialize catalog acceptance, installs, and removals on IO. Network calls never hold the inference lock.
     static Index check(Context c) throws IOException {
-        Index next = new Index(download("manifest.json",OfficialWords.Manifest.MAX),System.currentTimeMillis()/1000);
+        Index next = new Index(download("manifest.json",OfficialWords.Manifest.MAX,null),System.currentTimeMillis()/1000);
         SharedPreferences s = state(c);
         int prior=s.getInt("serial",0);
         if (next.serial < prior || (next.serial==prior && !next.envelope.equals(s.getString("catalog",""))))
@@ -179,11 +202,13 @@ final class LanguagePacks {
         return next;
     }
 
-    static void install(Context c, String code) throws IOException {
+    static void install(Context c,String code) throws IOException { install(c,code,null); }
+
+    static void install(Context c, String code,OfficialWords.Progress callback) throws IOException {
         Index index = check(c);
         Item item = index.packs.get(code);
         if (item == null || item.minApp > AppUpdate.installedVersion(c)) throw new IOException("unsupported");
-        byte[] bytes = download(item.sha+".plp",item.size);
+        byte[] bytes = download(item.sha+".plp",item.size,callback);
         if (bytes.length != item.size) throw new IOException("short pack");
         LanguageArchive pack = new LanguageArchive(code,item.version,item.sha,bytes);
         new LanguageEngine(pack); // Parse all data and both tensors before switching the active file.
@@ -197,7 +222,9 @@ final class LanguagePacks {
             }
             if (!temp.renameTo(file)) throw new IOException("install");
             UpdateChecks.save(state(c).edit().putString("active_"+code,item.sha)
-                    .putString("layout_"+code,pack.layout).putString("signed_"+code,index.envelope)
+                    .putString("layout_"+code,"v1:"+java.util.Base64.getEncoder()
+                            .encodeToString(pack.layout.getBytes(StandardCharsets.UTF_8)))
+                    .putString("signed_"+code,index.envelope)
                     .putInt("installed_"+code,item.version));
         } finally { if (temp.exists()) temp.delete(); }
         invalidate(code);
@@ -212,6 +239,7 @@ final class LanguagePacks {
         UpdateChecks.save(state(c).edit().remove("active_"+code).remove("signed_"+code)
                 .remove("installed_"+code).remove("layout_"+code));
         invalidate(code);
+        prefs(c).edit().remove("language_counts_"+code).apply();
         LanguageProfile.register(code,Collections.<LanguageProfile>emptyList());
         changed(c,code);
         if (!digest.isEmpty()) path(c,digest).delete();

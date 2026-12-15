@@ -23,7 +23,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     private final Host host;
     private final KeyboardGuideState state;
     private final KeyboardTrial trial;
-    private final boolean practice, compact, narrow, split, tight;
+    private final boolean practice, compact, split, tight;
     private final LinearLayout controls;
     private final ScrollView scroll;
     private final FrameLayout paper;
@@ -56,15 +56,14 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         android.content.res.Configuration config = ui.ctx.getResources().getConfiguration();
         int screen = config.screenHeightDp;
         this.split = split;
-        tight = split && config.screenWidthDp < 660;
+        tight = split || config.screenWidthDp < 350 || config.fontScale > 1.15f;
         // 优先保证最后一排完整可点。高度不足时只滚动选项，横屏左右分栏。
         KeyboardLayout primary = state.drafts.get(state.primary()).page;
         int expected = primary.size.row * primary.rows + primary.size.bottom + KeyboardSize.BAR + KeyboardSize.PAD * 2;
         compact = screen < 660 || split || (practice && screen < 400 + expected);
-        narrow = tight || config.screenWidthDp < 350 || config.fontScale > 1.15f;
         paper = touchSurface();
         HandOverlay writing = new HandOverlay(ui.ctx, trial.keys);
-        writing.setHint("在这里试写");
+        writing.setHint(I18n.t("在这里试写"));
         paper.addView(writing);
         paper.setBackground(ui.round(ui.card, 20));
         trial.keys.setInkListener(new Runnable() { public void run() { writing.invalidate(); } });
@@ -81,7 +80,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         ImageView clear = ui.icon(R.drawable.ic_close, ui.dim, 20);
         clear.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
         clear.setBackground(ui.ripple(ui.round(ui.field, 22)));
-        clear.setContentDescription("清空试打内容");
+        clear.setContentDescription(I18n.t("清空试打内容"));
         clear.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
                 if (practice) exercise(state.task());
@@ -93,15 +92,16 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         group.setPadding(side, ui.px(4), side, ui.px(7));
         group.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
         if (!practice) {
-            TextView edit = ui.pillButton("编辑布局", 2, new View.OnClickListener() {
+            TextView edit = ui.pillButton(I18n.t("编辑布局"), 2, new View.OnClickListener() {
                 public void onClick(View v) { host.editKeyboard(); }
             });
             edit.setPadding(ui.px(10), 0, ui.px(10), 0);
             edit.setMinHeight(ui.px(44));
-            edit.setTextSize(14);
+            edit.setMaxWidth(ui.px(Math.max(88,Math.min(155,config.screenWidthDp/2-12))));
+            ui.fit(edit,10,14);
             edit.setCompoundDrawablePadding(ui.px(5));
             edit.setCompoundDrawables(ui.glyph(R.drawable.ic_tune, ui.accent, 17), null, null, null);
-            edit.setContentDescription("编辑布局，调整按键排布、宽度和留白");
+            edit.setContentDescription(I18n.t("编辑布局，调整按键排布、宽度和留白"));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.leftMargin = ui.px(8);
             group.addView(edit, lp);
@@ -161,12 +161,8 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         t.setBackground(ui.ripple(ui.round(selected ? ui.accent : ui.card, 20)));
         t.setGravity(Gravity.CENTER);
         t.setMinHeight(ui.px(42));
-        if (tight) {
-            t.setMaxLines(1);
-            t.setPadding(ui.px(3), 0, ui.px(3), 0);
-            t.setAutoSizeTextTypeUniformWithConfiguration(ui.px(10), ui.px(14), 1,
-                    android.util.TypedValue.COMPLEX_UNIT_PX);
-        }
+        t.setPadding(ui.px(2), 0, ui.px(2), 0);
+        ui.fitLines(t,10,14,2);
         t.setSelected(selected);
         t.setOnClickListener(click);
         return t;
@@ -193,9 +189,9 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     }
 
     public void chooseKeyboard() {
-        ui.choice(practice ? "试打键盘" : "选择键盘", KeyboardLayout.NAMES,
-                KeyboardLayout.index(preview), new PreludeUi.OnPick() {
-            public void pick(int index) { switchKeyboard(KeyboardLayout.MODES[index]); }
+        ui.choice(practice ? I18n.t("试打键盘") : I18n.t("选择键盘"), state.drafts.names(),
+                state.drafts.index(preview), new PreludeUi.OnPick() {
+            public void pick(int index) { switchKeyboard(state.drafts.modes[index]); }
         }).show();
     }
 
@@ -203,26 +199,27 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         final KeyboardLayout page = state.page();
         controls.removeAllViews();
         show(page.mode);
-        trial.setHint(narrow ? "试打" : "试打，下一步保存");
+        trial.setHint(I18n.t("试打"));
         LinearLayout modes = row();
         for (int i = 0; i < 3; i++) {
             final int index = i;
-            boolean selected = i == Math.min(2, KeyboardLayout.index(page.mode));
-            String name = i == 0 ? "全键" : i == 1 ? "九键" : selected ? page.name() : "更多";
+            boolean selected = i == Math.min(2, state.drafts.index(page.mode));
+            String name = i == 0 ? I18n.t("全键") : i == 1 ? I18n.t("九键") : selected ? (page.profile==null ? I18n.t(page.name()) : page.profile.shortTitle()) : I18n.t("更多");
             LinearLayout chip = row();
             chip.setGravity(Gravity.CENTER);
             chip.setMinimumHeight(ui.px(48));
             chip.setSelected(selected);
             chip.setBackground(ui.ripple(ui.round(selected ? ui.tonal : ui.card, 18)));
-            chip.setContentDescription(i == 2 ? (selected ? page.name() + "，" : "") + "更多键盘" : KeyboardLayout.NAMES[i]);
+            chip.setContentDescription(i == 2 ? (selected ? I18n.t(page.name()) + " · " : "") + I18n.t("更多键盘") : I18n.t(KeyboardLayout.NAMES[i]));
             if (i < 2 && !tight) {
                 LinearLayout.LayoutParams icon = new LinearLayout.LayoutParams(ui.px(31), ui.px(24));
                 icon.rightMargin = ui.px(5);
                 chip.addView(new KeyboardArt(ui, KeyboardLayout.MODES[i], false), icon);
             }
-            if (tight && selected && i == 2 && name.equals("全屏手写")) name = "全屏";
+            if (tight && selected && i == 2 && page.mode.equals("fullhand")) name = I18n.t("全屏");
             TextView label = ui.label(name, tight ? 13 : 15, selected ? ui.onTonal : ui.text, true);
             if (i == 2) label.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_layout_down, ui.dim, 17), null);
+            ui.fitLines(label,10,tight ? 13 : 15,2);
             chip.addView(label);
             chip.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
@@ -234,38 +231,38 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         controls.addView(modes);
         LinearLayout mappings = row();
         mappings.setPadding(0, ui.px(9), 0, ui.px(8));
-        share(mappings, picker("键位预设", page.presetName(), new View.OnClickListener() {
+        share(mappings, picker(I18n.t("键位预设"), I18n.t(page.presetName()), new View.OnClickListener() {
             public void onClick(View v) {
-                ui.choice("键位预设", KeyboardLayout.PRESETS, page.preset(), new PreludeUi.OnPick() {
+                ui.choice(I18n.t("键位预设"), KeyboardLayout.PRESETS, page.preset(), new PreludeUi.OnPick() {
                     public void pick(final int index) {
                         Runnable change = new Runnable() {
                             public void run() { page.presetCells(index); refresh(); }
                         };
-                        replace(page.preset()<0, "键位", change);
+                        replace(page.preset()<0, I18n.t("键位"), change);
                     }
                 }).show();
             }
         }), 8);
-        share(mappings, picker("符号预设", page.symbols.shortName(), new View.OnClickListener() {
+        share(mappings, picker(I18n.t("符号预设"), I18n.t(page.symbols.shortName()), new View.OnClickListener() {
             public void onClick(View v) {
                 KeyboardSymbolPicker.presets(ui, page, new PreludeUi.OnPick() {
                     public void pick(final int index) {
                         Runnable change = new Runnable() {
                             public void run() { page.symbols.apply(index); refresh(); }
                         };
-                        replace(page.symbols.customized(), "符号映射", change);
+                        replace(page.symbols.customized(), I18n.t("符号映射"), change);
                     }
                 });
             }
         }), 8);
         controls.addView(mappings);
         if (SeparatorKey.supported(page.mode)) {
-            LinearLayout row=picker("分词键",SeparatorKey.summary(page),new View.OnClickListener() {
+            LinearLayout row=picker(I18n.t("分词键"),SeparatorKey.summary(page),new View.OnClickListener() {
                 public void onClick(View v) {
-                    ui.choice("分词键",SeparatorKey.choices(page),SeparatorKey.position(page),new PreludeUi.OnPick() {
+                    ui.choice(I18n.t("分词键"),SeparatorKey.choices(page),SeparatorKey.position(page),new PreludeUi.OnPick() {
                         public void pick(int index) {
                             if (SeparatorKey.place(page,index)) refresh();
-                            else android.widget.Toast.makeText(ui.ctx,"请在键盘自定义中为分词键留出空间",android.widget.Toast.LENGTH_SHORT).show();
+                            else android.widget.Toast.makeText(ui.ctx,I18n.t("请在键盘自定义中为分词键留出空间"),android.widget.Toast.LENGTH_SHORT).show();
                         }
                     }).show();
                 }
@@ -280,7 +277,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         controls.addView(card);
         LinearLayout height = row();
         height.setMinimumHeight(ui.px(48));
-        height.addView(ui.label("行高", 14, ui.text, true));
+        height.addView(ui.label(I18n.t("行高"), 14, ui.text, true));
         final TextView value = ui.label(page.size.row + " dp", 14, ui.accent, true);
         value.setGravity(Gravity.END);
         SeekBar slider = new SeekBar(ui.ctx);
@@ -288,7 +285,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         slider.setProgress(page.size.row - KeyboardSize.MIN_ROW);
         slider.setProgressTintList(ColorStateList.valueOf(ui.accent));
         slider.setThumbTintList(ColorStateList.valueOf(ui.accent));
-        slider.setContentDescription("按键行高");
+        slider.setContentDescription(I18n.t("按键行高"));
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onProgressChanged(SeekBar s,int progress,boolean user) {
                 if (!user) return;
@@ -303,20 +300,24 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         height.addView(value);
         card.addView(height);
         LinearLayout gestures = row();
-        TextView gesture = ui.label(tight ? "符号手势" : "手势", 14, ui.text, true);
+        boolean separate=tight || ui.ctx.getResources().getConfiguration().screenWidthDp < 405;
+        TextView gesture = ui.label(separate ? I18n.t("符号手势") : I18n.t("手势"), 14, ui.text, true);
         gesture.setPadding(0, 0, ui.px(8), tight ? ui.px(5) : 0);
-        if (tight) card.addView(gesture); else gestures.addView(gesture);
+        if (separate) card.addView(gesture); else gestures.addView(gesture);
         for (int i = 0; i < KeyboardSymbols.BATCH.length; i++) {
             final int index = i;
             boolean active = i == page.symbols.gestures();
-            TextView chip = option(KeyboardSymbols.BATCH[i], active, new View.OnClickListener() {
+            TextView chip = option(tight ? ui.gesture(i) : I18n.t(KeyboardSymbols.BATCH[i]), active, new View.OnClickListener() {
                 public void onClick(View v) { page.symbols.gestures(index); refresh(); }
             });
-            chip.setContentDescription("符号手势，" + KeyboardSymbols.BATCH[i]);
+            chip.setContentDescription(I18n.t("符号手势，") + I18n.t(KeyboardSymbols.BATCH[i]));
             if (!active) chip.setBackground(ui.ripple(ui.round(ui.field, 18)));
             share(gestures, chip, 3);
         }
         card.addView(gestures);
+        TextView save = ui.label(I18n.t("点下一步保存键盘设置。"), 13, ui.dim, false);
+        save.setPadding(ui.px(8), ui.px(8), ui.px(8), ui.px(4));
+        controls.addView(save);
     }
 
     private LinearLayout picker(String title, String name, View.OnClickListener click) {
@@ -324,22 +325,25 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         box.setPadding(ui.px(tight ? 7 : 13), ui.px(9), ui.px(tight ? 4 : 10), ui.px(10));
         box.setBackground(ui.ripple(ui.round(ui.card, 18)));
         LinearLayout labels = column();
-        labels.addView(ui.label(tight ? title.substring(0,2) : title, 12, ui.dim, false));
-        String display = tight ? name.replace("输入法","").replace("键盘","").replace("闻弦默认","闻弦") : name;
-        TextView label = ui.label(display, tight ? 13 : 16, ui.text, true);
+        TextView caption = ui.label(title, 12, ui.dim, false);
+        ui.fitLines(caption,10,12,2);
+        labels.addView(caption);
+        String display = tight && I18n.current().equals("zh") ? name.replace("输入法","").replace("键盘","").replace("闻弦默认","闻弦") : name;
+        TextView label = ui.label(I18n.t(display), tight ? 13 : 16, ui.text, true);
+        ui.fitLines(label,10,tight ? 13 : 16,2);
         label.setPadding(0, ui.px(3), 0, 0);
         labels.addView(label);
         share(box, labels, 0);
         box.addView(ui.icon(R.drawable.ic_layout_down, ui.dim, 18));
-        box.setContentDescription(title + "，" + name);
+        box.setContentDescription(title + " · " + I18n.t(name));
         box.setOnClickListener(click);
         return box;
     }
 
     private void replace(boolean custom, String what, Runnable change) {
         if (!custom) { change.run(); return; }
-        ui.dialog("替换自定义" + what + "？", "仅替换" + state.page().name() + "的" + what + "。点下一步后保存。",
-                null, new PreludeUi.Btn("取消", 0, null), new PreludeUi.Btn("替换", 1, change)).show();
+        ui.dialog(I18n.format("替换自定义%s？",what), I18n.format("仅替换%s的%s。点下一步后保存。", I18n.t(state.page().name()), what),
+                null, new PreludeUi.Btn(I18n.t("取消"), 0, null), new PreludeUi.Btn(I18n.t("替换"), 1, change)).show();
     }
 
     void exercise(int index) {
@@ -349,7 +353,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         LinearLayout tabs = row();
         for (int i = 0; i < tasks.length; i++) {
             final int n = i;
-            tasks[i] = option(KeyboardGuideState.TASKS[i], i==index, new View.OnClickListener() {
+            tasks[i] = option(taskTitle(i), i==index, new View.OnClickListener() {
                 public void onClick(View v) { if (state.task() != n) exercise(n); }
             });
             share(tabs, tasks[i], 4);
@@ -362,10 +366,10 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = ui.px(compact ? 6 : 14);
         controls.addView(card, lp);
-        String target = KeyboardGuideState.TARGETS[index];
-        if (!compact) card.addView(ui.label("试着输入", 14, ui.dim, false));
+        String target = state.target(index);
+        if (!compact) card.addView(ui.label(I18n.t("试着输入"), 14, ui.dim, false));
         TextView sample = ui.label(target, compact ? 20 : 30, ui.accent, true);
-        sample.setContentDescription("试着输入 " + target);
+        sample.setContentDescription(I18n.t("试着输入 ") + target);
         sample.setPadding(0, ui.px(5), compact ? ui.px(12) : 0, ui.px(8));
         card.addView(sample);
         show(state.trialMode());
@@ -383,7 +387,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
             controls.addView(feedback);
         }
         feedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        trial.setHint("在键盘上试试");
+        trial.setHint(I18n.t("试打区域"));
         typed("", false);
         scroll.scrollTo(0, 0);
     }
@@ -391,19 +395,32 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     private String instruction() {
         switch (state.task()) {
             case KeyboardGuideState.ENGLISH:
-                return preview.equals("english") ? "直接输入字母，大小写都可以。" : "点中英切换键，再输入英文。";
+                return preview.equals("english") ? I18n.t("直接输入字母，大小写都可以。") : I18n.t("点中英切换键，再输入英文。");
             case KeyboardGuideState.DIGITS:
                 return state.drafts.get(preview).page.cells.containsKey("NUM") ?
-                        "试试九格数字键盘。平时按 123 就能打开。" : "试试九格数字键盘。平时可以从符号页打开。";
+                        I18n.t("试试九格数字键盘。平时按 123 就能打开。") : I18n.t("试试九格数字键盘。平时可以从符号页打开。");
             case KeyboardGuideState.SYMBOLS:
-                return "依次输入问号、叹号，全角或半角都可以。";
+                return I18n.t("依次输入问号、叹号，全角或半角都可以。");
             default:
-                if (preview.equals("english")) return "先切换到中文键盘。";
-                if (preview.equals("qwerty")) return "输入 nihao，再点选“你好”。";
-                if (preview.equals("t9")) return "依次点 6 4 4 2 6，再点选“你好”。";
-                if (preview.equals("wubi")) return "输入 wqvb，再点选“你好”。";
-                return "依次写出两个字，点选候选字确认。";
+                LanguageProfile p = LanguageProfile.get(state.primary());
+                if (p != null) {
+                    if (!preview.equals(state.primary())) return I18n.t("切回所选键盘试打。");
+                    if (p.kana()) return I18n.t("轻点或向四个方向滑动假名键，再点选候选。");
+                    if (p.japanese()) return I18n.t("输入 konnichiha，再点选候选。");
+                    if (p.korean()) return I18n.t("依次输入 ㅇ ㅏ ㄴ ㄴ ㅕ ㅇ，再点选候选。");
+                    return I18n.t("输入示例中的文字，点选候选或按空格确认。");
+                }
+                if (preview.equals("english")) return I18n.t("先切换到中文键盘。");
+                if (preview.equals("qwerty")) return I18n.t("输入 nihao，再点选“你好”。");
+                if (preview.equals("t9")) return I18n.t("依次点 6 4 4 2 6，再点选“你好”。");
+                if (preview.equals("wubi")) return I18n.t("输入 wqvb，再点选“你好”。");
+                return I18n.t("依次写出两个字，点选候选字确认。");
         }
+    }
+
+    private String taskTitle(int task) {
+        String title=I18n.t(state.taskLabel(task));
+        return tight && title.length()>8 && state.taskLabel(task).equals("英文词") ? "EN" : title;
     }
 
     public void typed(String text, boolean composing) {
@@ -411,21 +428,21 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         int result = state.check(text, composing);
         if (before != state.passed() || text.isEmpty()) {
             for (int i = 0; i < tasks.length; i++) {
-                String name = KeyboardGuideState.TASKS[i];
+                String name = taskTitle(i);
                 tasks[i].setText(state.done(i) ? name + (tight ? "✓" : " ✓") : name);
-                tasks[i].setContentDescription(name + (state.done(i) ? "，已完成" : "，待试打"));
+                tasks[i].setContentDescription(name + (state.done(i) ? I18n.t("，已完成") : I18n.t("，待试打")));
             }
             host.practiceProgress();
         }
         boolean ok = result == KeyboardGuideState.MATCH;
-        String tip = ok ? state.allDone() ? "四项都已完成，可以继续试打。" : "输入正确，可以试试下一项。" :
-                result == KeyboardGuideState.DIFFERENT ? "和示例有点不同，可删除或清空重试。" :
-                result == KeyboardGuideState.MORE ? "继续输入剩下的内容。" : "觉得不顺手？点上一步再调整。";
-        if (ok && !state.allDone() && state.next() < 0) tip = "输入正确，还可以点上方标签试试其他项目。";
+        String tip = ok ? state.allDone() ? I18n.t("四项都已完成，可以继续试打。") : I18n.t("输入正确，可以试试下一项。") :
+                result == KeyboardGuideState.DIFFERENT ? I18n.t("和示例有点不同，可删除或清空重试。") :
+                result == KeyboardGuideState.MORE ? I18n.t("继续输入剩下的内容。") : I18n.t("觉得不顺手？点上一步再调整。");
+        if (ok && !state.allDone() && state.next() < 0) tip = I18n.t("输入正确，还可以点上方标签试试其他项目。");
         if (compact && (result == KeyboardGuideState.WAITING || result == KeyboardGuideState.MORE))
             tip = instruction();
         if (!compact && text.isEmpty() && !composing && state.done(state.task()))
-            tip = state.allDone() ? "四项都已完成，可以继续试打。" : "本项已完成，可以重试或试试下一项。";
+            tip = state.allDone() ? I18n.t("四项都已完成，可以继续试打。") : I18n.t("本项已完成，可以重试或试试下一项。");
         feedback.setTextColor(ok ? ui.accent : ui.dim);
         if (!tip.contentEquals(feedback.getText())) feedback.setText(tip);
     }

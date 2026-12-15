@@ -122,7 +122,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
                         keys.setState(line, next.labels, next.hints);
                         if (keys.isMore()) {
-                            if (next.pinyinInput.isEmpty() || next.labels.isEmpty()) keys.hidePanel();
+                            if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && LanguageProfile.get(active)==null) keys.hidePanel();
                             else expand(next);
                         }
                         keys.setComposeCursor(next.caret);
@@ -137,7 +137,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         keys.hidePanel();
                         keys.setState("", null);
                         keys.showToolsNow();
-                        android.widget.Toast.makeText(ui.ctx, "暂时无法加载试打候选", android.widget.Toast.LENGTH_SHORT).show();
+                        android.widget.Toast.makeText(ui.ctx, I18n.t("暂时无法加载试打候选"), android.widget.Toast.LENGTH_SHORT).show();
                     } });
                 }
             }
@@ -161,7 +161,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
             if (code.equals("DEL") || code.equals("DEL_REPEAT")) keys.waitForMore();
             else keys.hidePanel();
         }
-        if (code.length() == 1 && code.charAt(0) < 128 && Character.isLetter(code.charAt(0))) keys.consumeShift();
+        if (code.length() == 1 && Character.isLetter(code.charAt(0))) keys.consumeShift();
         send(code, null);
     }
 
@@ -172,7 +172,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     }
 
     private void expand(TrialTyping.Result result) {
-        keys.showMore(Collections.singletonList("全部"), Collections.<List<String>>singletonList(result.labels), 0);
+        keys.showMore(Collections.singletonList(I18n.t("全部")), Collections.<List<String>>singletonList(result.labels), 0);
     }
 
     public void onTool(String tool) {
@@ -182,7 +182,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
             if (keys.isEmoji()) keys.hidePanel(); else keys.showEmoji();
         } else if ("hide".equals(tool)) {
             dock.setVisibility(View.GONE);
-            output.setHint("点此继续试打");
+            output.setHint(I18n.t("点此继续试打"));
         } else if ("expand".equals(tool)) {
             if (keys.isMore()) keys.hidePanel();
             else expand(shown);
@@ -196,5 +196,5 @@ final class KeyboardTrial implements KeyboardView.Listener {
     }
     public void onStrokes(List<float[]> strokes, float side) { send("INK", strokes); }
     public void onClip(int index) { }
-    public float[] keyPrior() { return null; }
+    public float[] keyPrior() { return shown == null ? null : shown.prior; }
 }

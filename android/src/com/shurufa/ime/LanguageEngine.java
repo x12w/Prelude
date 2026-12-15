@@ -178,6 +178,7 @@ final class LanguageEngine {
     static final class Result {
         final ArrayList<String> words = new ArrayList<>();
         final List<String> emojis = new ArrayList<>();
+        final java.util.HashSet<String> known = new java.util.HashSet<>();
         float[] prior;
     }
 
@@ -332,6 +333,7 @@ final class LanguageEngine {
         for (int j=0; j<top.count; j++) {
             Entry e = top.best[j];
             String w = latin ? casing(e.word, raw) : e.word;
+            result.known.add(w);
             if (!result.words.contains(w)) result.words.add(w);
         }
         if (japanese) {

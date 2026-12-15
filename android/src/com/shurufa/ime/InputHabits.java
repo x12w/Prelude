@@ -133,38 +133,6 @@ final class InputHabits {
 
     double avgSyllables() { return total <= 0 ? 0 : syllables / total; }
 
-    String describe() {
-        if (events == 0) return "还没有统计数据，打字一段时间后显示";
-        StringBuilder b = new StringBuilder();
-        double q = pure + mixed + full;
-        if (q >= 1) {
-            b.append(String.format(Locale.ROOT, "全拼 %d%% · 混拼 %d%% · 纯声母 %d%%",
-                    Math.round(100 * full / q), Math.round(100 * mixed / q), Math.round(100 * pure / q)));
-        }
-        if (t9 >= 1 && total > 0) b.append(b.length() > 0 ? "\n" : "").append(String.format(Locale.ROOT, "九键 %d%%", Math.round(100 * t9 / total)));
-        if (total > 0) b.append(b.length() > 0 ? "\n" : "").append(String.format(Locale.ROOT, "首选命中 %d%% · 平均每次 %.1f 个音节",
-                Math.round(100 * firstPick / total), avgSyllables()));
-        if (!confident()) {
-            if (b.length() > 0) b.append("\n");
-            b.append("正在积累拼音样本，暂用默认拼音排序");
-        } else {
-            if (initialPreference() > 0) b.append("\n常用简拼，优先显示声母匹配的候选");
-            else if (q < MIN_EVENTS * 0.8) b.append("\n全键拼音样本还不够，保持默认排序");
-            else b.append("\n保持默认拼音排序");
-            if (ninePreference()>0) b.append("\n九键常用简拼，提高省略韵母的候选权重");
-            if (fuzzyDelta() < -0.1) b.append(" · 纠错更积极");
-            int en = englishShift();
-            if (en < 0) b.append(" · 英文候选前移");
-            else if (en > 0) b.append(" · 英文候选后移");
-            if (emojiShown >= 20) {
-                double p = emojiPenalty(1.6);
-                if (p < 1.4) b.append(" · 表情更靠前");
-                else if (p > 1.8) b.append(" · 表情更靠后");
-            }
-        }
-        return b.toString();
-    }
-
     private static double clamp(double v, double lo, double hi) { return Math.max(lo, Math.min(hi, v)); }
 
     // —— 读写：只有计数 ——

@@ -57,9 +57,10 @@ final class ReviewPage {
         for (int i = 0; i < 2; i++) {
             final boolean selected = i == 1;
             boolean current = selected == used;
-            String label = selected ? "已使用 · " + approved.size() : "待确认 · " + pending.size();
+            String label = selected ? I18n.t("已使用 · ") + approved.size() : I18n.t("待确认 · ") + pending.size();
             TextView tab = ui.label(label, 14, current ? ui.onAccent : ui.dim, true);
             tab.setGravity(Gravity.CENTER);
+            ui.fit(tab,11,14);
             tab.setMinHeight(ui.px(44));
             tab.setSelected(current);
             tab.setBackground(ui.ripple(ui.round(current ? ui.accent : ui.card, 28)));
@@ -74,11 +75,11 @@ final class ReviewPage {
 
         String tip;
         if (used) {
-            tip = "撤销会移除对应的个人预测权重，保留原始历史。";
-            if (!approved.isEmpty()) tip += "\n上次重算  " + PredictionSettings.date(user.reviewed().trainedAt);
-            if (PredictionUpdates.status(a).getBoolean("history_error", false)) tip += "\n重算保存失败，请检查存储空间。";
+            tip = I18n.t("撤销会移除对应的个人预测权重，保留原始历史。");
+            if (!approved.isEmpty()) tip += I18n.t("\n上次重算  ") + PredictionSettings.date(user.reviewed().trainedAt);
+            if (PredictionUpdates.status(a).getBoolean("history_error", false)) tip += I18n.t("\n重算保存失败，请检查存储空间。");
         } else {
-            tip = "仅显示 2 至 16 个汉字的记录，已过滤部分敏感内容。请自行核对，勿选择姓名、住址等隐私信息。";
+            tip = I18n.t("仅显示 2 至 16 个汉字的记录，已过滤部分敏感内容。请自行核对，勿选择姓名、住址等隐私信息。");
         }
         TextView intro = ui.label(tip, 14, ui.dim, false);
         intro.setPadding(ui.px(10), ui.px(14), ui.px(10), ui.px(14));
@@ -87,22 +88,22 @@ final class ReviewPage {
 
         if ((used ? approved : pending).isEmpty()) {
             LinearLayout card = a.card();
-            a.row(card, R.drawable.ic_history, used ? "还没有使用任何记录" : "暂无可选记录",
-                    used ? "在待确认列表里选择希望优先推荐的内容" : "中文拼音上屏后，符合条件的内容会出现在这里。新记录默认不勾选。", null);
+            a.row(card, R.drawable.ic_history, used ? I18n.t("还没有使用任何记录") : I18n.t("暂无可选记录"),
+                    used ? I18n.t("在待确认列表里选择希望优先推荐的内容") : I18n.t("中文拼音上屏后，符合条件的内容会出现在这里。新记录默认不勾选。"), null);
             body.addView(card);
             return;
         }
         if (used) {
             LinearLayout actions = new LinearLayout(a);
-            actions.addView(ui.pillButton("立即重算", 2, new View.OnClickListener() {
+            actions.addView(ui.pillButton(I18n.t("立即重算"), 2, new View.OnClickListener() {
                 public void onClick(View v) { if (!busy) save(null, false); }
             }), new LinearLayout.LayoutParams(0, -2, 1));
-            actions.addView(ui.pillButton("全部撤销", 0, new View.OnClickListener() {
+            actions.addView(ui.pillButton(I18n.t("全部撤销"), 0, new View.OnClickListener() {
                 public void onClick(View v) { confirm(new ArrayList<>(approved), false); }
             }), new LinearLayout.LayoutParams(0, -2, 1));
             body.addView(actions);
         }
-        EditText search = ui.field("搜索可选记录", "");
+        EditText search = ui.field(I18n.t("搜索可选记录"), "");
         search.setSingleLine(true);
         SettingsActivity.protectInput(search);
         search.setCompoundDrawables(ui.glyph(R.drawable.ic_search, ui.dim, 21), null, null, null);
@@ -112,7 +113,7 @@ final class ReviewPage {
             public void onTextChanged(CharSequence s, int start, int before, int count) { }
             public void afterTextChanged(Editable s) { filter = s.toString().trim(); limit = 40; fill(); }
         });
-        body.addView(a.clearable(search, "清空搜索", ui.card, 26), margins(used ? 10 : 0));
+        body.addView(a.clearable(search, I18n.t("清空搜索"), ui.card, 26), margins(used ? 10 : 0));
         primary = action();
         body.addView(primary, margins(12));
         rows = a.column();
@@ -136,7 +137,7 @@ final class ReviewPage {
 
     private void updateButtons() {
         for (TextView btn : new TextView[]{primary, bottom}) {
-            btn.setText(busy ? "正在保存…" : (used ? "撤销所选" : "学习所选") + " · " + chosen.size() + " 条");
+            btn.setText(busy ? I18n.t("正在保存…") : (used ? I18n.t("撤销所选") : I18n.t("学习所选")) + " · " + chosen.size() + I18n.t(" 条"));
             btn.setEnabled(!busy && !chosen.isEmpty());
             btn.setAlpha(btn.isEnabled() ? 1f : .55f);
         }
@@ -162,7 +163,7 @@ final class ReviewPage {
                 public void onCheckedChanged(CompoundButton button, boolean checked) {
                     if (checked && !used && chosen.size() + approved.size() >= ReviewHistory.MAX_SELECTED) {
                         button.setChecked(false);
-                        a.toast("最多同时使用 " + ReviewHistory.MAX_SELECTED + " 条，请先撤销部分记录");
+                        a.toast(I18n.t("最多同时使用 ") + ReviewHistory.MAX_SELECTED + I18n.t(" 条，请先撤销部分记录"));
                         return;
                     }
                     if (checked) chosen.add(row); else chosen.remove(row);
@@ -172,9 +173,9 @@ final class ReviewPage {
             list.addView(item, new LinearLayout.LayoutParams(-1, -2));
         }
         rows.addView(list);
-        if (matches == 0) rows.addView(ui.label("没有匹配的记录", 15, ui.dim, false));
+        if (matches == 0) rows.addView(ui.label(I18n.t("没有匹配的记录"), 15, ui.dim, false));
         if (matches > limit) {
-            rows.addView(ui.pillButton("继续显示 · 还有 " + (matches - limit) + " 条", 2, new View.OnClickListener() {
+            rows.addView(ui.pillButton(I18n.t("继续显示 · 还有 ") + (matches - limit) + I18n.t(" 条"), 2, new View.OnClickListener() {
                 public void onClick(View v) { limit += 40; fill(); }
             }), margins(10));
         }
@@ -189,15 +190,15 @@ final class ReviewPage {
             if (preview.length() > 0) preview.append('\n');
             preview.append(row.text);
         }
-        String detail = learn ? "仅在本机用于中文补全和联想。连续上屏的两条记录都经确认后，才会一起学习搭配。新记录需另行确认，可随时撤销。"
-                : "对应权重将在下次预测时移除。其他已确认的记录和即时调频数据不变。";
+        String detail = learn ? I18n.t("仅在本机用于中文补全和联想。连续上屏的两条记录都经确认后，才会一起学习搭配。新记录需另行确认，可随时撤销。")
+                : I18n.t("对应权重将在下次预测时移除。其他已确认的记录和即时调频数据不变。");
         TextView text = ui.label(preview.toString(), 16, ui.text, false);
         text.setLineSpacing(ui.px(6), 1);
         text.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
         text.setBackground(ui.round(ui.field, 16));
-        ui.dialog((learn ? "学习" : "撤销") + "这 " + selection.size() + " 条？", detail, text,
-                new PreludeUi.Btn("取消", 0, null),
-                new PreludeUi.Btn(learn ? "确认学习" : "确认撤销", 1, new Runnable() {
+        ui.dialog((learn ? I18n.format("学习这 %d 条？",selection.size()) : I18n.format("撤销这 %d 条？",selection.size())), detail, text,
+                new PreludeUi.Btn(I18n.t("取消"), 0, null),
+                new PreludeUi.Btn(learn ? I18n.t("确认学习") : I18n.t("确认撤销"), 1, new Runnable() {
                     public void run() { if (a.showingReview(ReviewPage.this)) save(selection, learn); }
                 })).show();
     }
@@ -211,11 +212,11 @@ final class ReviewPage {
                 String result;
                 try {
                     boolean changed = user.updateReviewed(ShurufaIME.userFile(a), selection, learn, 0, System.currentTimeMillis());
-                    result = !changed ? "记录已变化，请重新选择" : selection == null ? "已重算学习权重" :
-                            learn ? "已确认，下次输入生效" : "已撤销所选记录";
+                    result = !changed ? I18n.t("记录已变化，请重新选择") : selection == null ? I18n.t("已重算学习权重") :
+                            learn ? I18n.t("已确认，下次输入生效") : I18n.t("已撤销所选记录");
                     if (changed) PredictionUpdates.status(a).edit().remove("history_error").apply();
                     PredictionUpdates.schedule(a);
-                } catch (IOException failed) { result = "保存失败，原有授权未变"; }
+                } catch (IOException failed) { result = I18n.t("保存失败，原有授权未变"); }
                 final String msg = result;
                 a.runOnUiThread(new Runnable() {
                     public void run() {

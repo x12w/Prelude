@@ -145,7 +145,12 @@ final class OfficialWords {
 
     static final class Http { int code; byte[] body; String etag; long retryAfter; }
 
+    interface Progress { void received(int current,int total); }
     static Http get(String url, String etag, int limit) throws IOException {
+        return get(url,etag,limit,null);
+    }
+
+    static Http get(String url, String etag, int limit, Progress progress) throws IOException {
         HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         try {
             h.setConnectTimeout(15000);
@@ -166,6 +171,7 @@ final class OfficialWords {
                     for (int n; (n = in.read(buf)) != -1; ) {
                         if (out.size() + n > limit) throw new IOException("下载内容超过上限");
                         out.write(buf, 0, n);
+                        if (progress!=null) progress.received(out.size(),declared>0 ? (int)declared : limit);
                     }
                     r.body = out.toByteArray();
                 }

@@ -1,0 +1,251 @@
+package com.shurufa.ime;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+
+/** Shared onboarding/settings picker. Display language and installed keyboards are independent. */
+final class LanguagePanel extends LinearLayout {
+    interface Options { void open(String code); }
+    private final Options options;
+    private final PreludeUi ui;
+    private final SharedPreferences prefs;
+    private final Runnable selection;
+    private final boolean guide;
+    private final LinkedHashMap<String,TextView> actions=new LinkedHashMap<>();
+
+    LanguagePanel(PreludeUi ui, boolean guide, Runnable selection) {
+        this(ui,guide,selection,null);
+    }
+
+    LanguagePanel(PreludeUi ui,boolean guide,Runnable selection,Options options) {
+        super(ui.ctx);
+        this.options=options;
+        this.ui=ui;
+        this.selection=selection;
+        this.guide=guide;
+        prefs=ui.ctx.getSharedPreferences("settings",Context.MODE_PRIVATE);
+        setOrientation(VERTICAL);
+        redraw();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        LanguageDownloads.attach(this);
+        redraw();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        LanguageDownloads.detach(this);
+        super.onDetachedFromWindow();
+    }
+
+    static View displayLanguage(final PreludeUi ui,final Runnable refresh) {
+        final SharedPreferences pref=ui.ctx.getSharedPreferences("settings",Context.MODE_PRIVATE);
+        final int selected=I18n.index(pref.getString(I18n.PREF,""))+1;
+        final String[] names=new String[I18n.NATIVE.length+1];
+        names[0]=I18n.t("系统");
+        System.arraycopy(I18n.NATIVE,0,names,1,I18n.NATIVE.length);
+        LinearLayout row=new LinearLayout(ui.ctx);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(ui.px(16),ui.px(12),ui.px(14),ui.px(12));
+        row.setMinimumHeight(ui.px(58));
+        row.setBackground(ui.ripple(ui.round(ui.card,20)));
+        TextView title=ui.label(I18n.t("界面语言"),16,ui.text,true);
+        row.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        TextView value=ui.label(selected==0 ? I18n.name(I18n.current())+" · "+names[0] : names[selected],14,ui.accent,true);
+        value.setMaxWidth(ui.px(155));
+        value.setPadding(ui.px(6),0,ui.px(8),0);
+        row.addView(value);
+        row.addView(ui.icon(R.drawable.ic_layout_down,ui.dim,18));
+        row.setOnClickListener(new OnClickListener() { public void onClick(View v) {
+            ui.choice(I18n.t("界面语言"),names,selected,new PreludeUi.OnPick() {
+                public void pick(int i) {
+                    if (i==selected) return;
+                    I18n.change(ui.ctx,i==0 ? "" : I18n.CODES[i-1]);
+                    refresh.run();
+                }
+            }).show();
+        } });
+        return row;
+    }
+
+    void changed(String code) {
+        if (!isAttachedToWindow()) return;
+        redraw();
+        if (guide && LanguageDownloads.busy(code)==null) selection.run();
+    }
+
+    void progress(String code,int percent) {
+        TextView label=actions.get(code);
+        if (label!=null) label.setText(percent==100 ? I18n.t("正在验证") : percent+"%");
+    }
+
+    private void redraw() {
+        removeAllViews();
+        actions.clear();
+        boolean en=prefs.getBoolean("start_english",false);
+        String mode=LanguagePacks.mode(ui.ctx);
+        LanguageProfile current=LanguageProfile.get(mode);
+        card("zh",I18n.t("内置")+" · "+I18n.t("拼音、五笔、手写"),!en && current==null,true);
+        card("en",I18n.t("内置")+" · QWERTY",en,true);
+        LinearLayout top=new LinearLayout(ui.ctx);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(ui.px(4),ui.px(8),0,ui.px(2));
+        top.addView(ui.label(I18n.t("语言包")+" · Beta",15,ui.accent,true),new LayoutParams(0,-2,1));
+        boolean fetching=LanguageDownloads.busy(LanguageDownloads.CHECK)!=null;
+        TextView check=ui.pillButton(I18n.t(fetching ? "正在检查" : "检查更新"),0,new OnClickListener(){
+            public void onClick(View v){LanguageDownloads.run(getContext(),LanguageDownloads.CHECK,false);}
+        });
+        check.setTextSize(13);
+        check.setMaxWidth(ui.px(Math.min(175, getResources().getConfiguration().screenWidthDp*43/100)));
+        check.setPadding(ui.px(6),ui.px(6),ui.px(6),ui.px(6));
+        check.setEnabled(!fetching);
+        top.addView(check);
+        addView(top);
+        TextView subtitle=ui.label(I18n.t("按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。"),13,ui.dim,false);
+        subtitle.setLineSpacing(0,1.16f);
+        subtitle.setPadding(ui.px(4),0,ui.px(4),ui.px(12));
+        addView(subtitle);
+        for (String code:LanguagePacks.codes()) {
+            List<LanguageProfile> items=LanguageProfile.forCode(code);
+            LanguagePacks.Item item=LanguagePacks.available(code);
+            StringBuilder hints=new StringBuilder();
+            if (items.isEmpty()) {
+                Locale locale=Locale.forLanguageTag(I18n.current());
+                String name=Locale.forLanguageTag(code).getDisplayLanguage(locale);
+                if (!I18n.name(code).equalsIgnoreCase(name)) hints.append(name);
+                if (item!=null) {
+                    if (hints.length()>0) hints.append(" · ");
+                    hints.append(String.format(locale,"%.1f MB",item.size/1e6));
+                }
+            } else {
+                hints.append("v").append(LanguagePacks.version(ui.ctx,code));
+                for (LanguageProfile p:items) hints.append(" · ").append(p.title);
+            }
+            card(code,hints.toString(),!en && current!=null && code.equals(current.code),false);
+        }
+    }
+
+    private void card(final String code,String sub,boolean selected,boolean builtIn) {
+        List<LanguageProfile> profiles=LanguageProfile.forCode(code);
+        final boolean installed=builtIn || !profiles.isEmpty();
+        LanguagePacks.Item latest=LanguagePacks.available(code);
+        boolean update=latest!=null && latest.version>LanguagePacks.version(ui.ctx,code);
+        Integer percent=LanguageDownloads.busy(code);
+        LinearLayout line=new LinearLayout(ui.ctx);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setMinimumHeight(ui.px(68));
+        line.setPadding(ui.px(13),ui.px(10),ui.px(12),ui.px(10));
+        line.setBackground(ui.ripple(ui.round(selected ? ui.tonal : ui.card,19)));
+        line.setSelected(selected);
+        TextView marker=ui.label(code.toUpperCase(Locale.ROOT),13,selected ? ui.onAccent : ui.accent,true);
+        marker.setGravity(Gravity.CENTER);
+        marker.setBackground(ui.round(selected ? ui.accent : ui.tonal,14));
+        line.addView(marker,new LayoutParams(ui.px(40),ui.px(40)));
+        LinearLayout info=new LinearLayout(ui.ctx);
+        info.setOrientation(VERTICAL);
+        info.setPadding(ui.px(12),0,ui.px(6),0);
+        info.addView(ui.label(I18n.name(code),16,selected ? ui.onTonal : ui.text,true));
+        if (!sub.isEmpty()) {
+            TextView summary=ui.label(sub,12,selected ? ui.onTonal : ui.dim,false);
+            summary.setPadding(0,ui.px(3),0,0);
+            info.addView(summary);
+        }
+        line.addView(info,new LayoutParams(0,-2,1));
+        String action=percent!=null ? percent+"%" : !installed ? "下载" : update ? "可更新" : selected ? "当前" : "使用";
+        TextView label=ui.label(I18n.t(action),13,selected ? ui.onTonal : ui.accent,true);
+        label.setGravity(Gravity.CENTER); label.setMaxWidth(ui.px(104));
+        if (!installed) {
+            label.setBackground(ui.round(ui.tonal,24));
+            label.setPadding(ui.px(12),ui.px(8),ui.px(12),ui.px(8));
+        }
+        line.addView(label);
+        actions.put(code,label);
+        if (installed && !builtIn) line.addView(ui.icon(R.drawable.ic_next,ui.dim,18));
+        if (builtIn && options!=null) {
+            View settings=ui.icon(R.drawable.ic_tune,selected ? ui.onTonal : ui.dim,20);
+            settings.setPadding(ui.px(12),ui.px(12),ui.px(12),ui.px(12));
+            settings.setBackground(ui.ripple(null));
+            settings.setContentDescription(I18n.name(code)+" · "+I18n.t("输入方式设置"));
+            settings.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { options.open(code); }
+            });
+            line.addView(settings,new LayoutParams(ui.px(44),ui.px(44)));
+        }
+        line.setEnabled(percent==null);
+        line.setOnClickListener(new OnClickListener() { public void onClick(View v) {
+            if (LanguageDownloads.busy(code)!=null) return;
+            if (code.equals("en") || code.equals("zh")) {
+                SharedPreferences.Editor edit=prefs.edit().putBoolean("start_english",code.equals("en"));
+                if (code.equals("zh") && LanguageProfile.get(LanguagePacks.mode(ui.ctx))!=null)
+                    edit.putString("mode",prefs.getString("last_chinese","qwerty"));
+                edit.apply();
+                selection.run();
+            } else if (!installed) LanguageDownloads.run(getContext(),code,false);
+            else manage(code);
+        } });
+        LayoutParams lp=new LayoutParams(-1,-2);
+        lp.bottomMargin=ui.px(5);
+        addView(line,lp);
+    }
+
+    private void manage(final String code) {
+        final List<LanguageProfile> profiles=LanguageProfile.forCode(code);
+        if (profiles.isEmpty()) return;
+        final String mode=LanguagePacks.preferred(ui.ctx,code);
+        final LanguagePacks.Item latest=LanguagePacks.available(code);
+        boolean update=latest!=null && latest.version>LanguagePacks.version(ui.ctx,code);
+        int n=profiles.size(), active=-1;
+        final String[] opts=new String[n+(guide?2:3)+(update?1:0)];
+        for (int i=0;i<n;i++) {
+            opts[i]=profiles.get(i).title;
+            if (profiles.get(i).mode.equals(mode) && mode.equals(LanguagePacks.mode(ui.ctx))
+                    && !prefs.getBoolean("start_english",false)) active=i;
+        }
+        if (!guide) opts[n++]=I18n.t("编辑键盘");
+        final int details=n;
+        opts[n++]=I18n.t("数据来源与许可");
+        if (update) opts[n++]=I18n.t("更新语言包");
+        opts[n]=I18n.t("移除语言包");
+        ui.choice(I18n.name(code),opts,active,new PreludeUi.OnPick() { public void pick(int index) {
+            if (index<profiles.size()) {
+                LanguagePacks.select(ui.ctx,profiles.get(index));
+                selection.run();
+            } else if (index<details) {
+                ui.ctx.startActivity(new Intent(ui.ctx,KeyboardSizeActivity.class).putExtra(KeyboardSizeActivity.GUIDE_MODE,mode));
+            } else if (index==details) showNotice(code);
+            else if (index==opts.length-1) {
+                ui.dialog(I18n.t("移除语言包"),I18n.name(code)+"\n"+I18n.t("将删除下载的资源和选词偏好，保留键盘排布。"),null,
+                        new PreludeUi.Btn(I18n.t("取消"),0,null),
+                        new PreludeUi.Btn(I18n.t("移除"),1,new Runnable(){public void run(){
+                            LanguageDownloads.run(getContext(),code,true);
+                        }})).show();
+            } else LanguageDownloads.run(getContext(),code,false);
+        } }).show();
+    }
+
+    private void showNotice(final String code) {
+        LanguagePacks.IO.execute(new Runnable() { public void run() {
+            try {
+                final String text=LanguagePacks.read(ui.ctx,code).notice;
+                post(new Runnable(){public void run(){
+                    if (isAttachedToWindow()) ui.textDialog(I18n.name(code),text).show();
+                }});
+            } catch(IOException bad) {
+                post(new Runnable(){public void run(){
+                    if (isAttachedToWindow()) ui.textDialog(I18n.name(code),I18n.t("本地资源损坏，请移除后重新下载。")).show();
+                }});
+            }
+        } });
+    }
+}

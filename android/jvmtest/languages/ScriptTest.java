@@ -26,6 +26,11 @@ public final class ScriptTest {
         same("が", ScriptInput.modifyKana("か"));
         same("ぱ", ScriptInput.modifyKana("ば"));
         same("っ", ScriptInput.modifyKana("つ"));
+        same("ガ", ScriptInput.modifyKana("カ"));
+        same("ッ", ScriptInput.modifyKana("ツ"));
+        same("パ", ScriptInput.modifyKana("バ"));
+        same("あハ", ScriptInput.modifyKana("あパ"));
+        same("", ScriptInput.modifyKana(""));
         same("ㄱ",ScriptInput.compose("ko","r"));
         same("가",ScriptInput.compose("ko","rk"));
         same("간",ScriptInput.compose("ko","rks"));

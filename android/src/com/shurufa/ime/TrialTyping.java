@@ -27,6 +27,7 @@ final class TrialTyping {
     static final class Result {
         String text = "", composing = "", pinyinInput = "";
         boolean t9;
+        float[] prior;
         int caret = -1;
         final ArrayList<String> labels = new ArrayList<>(), hints = new ArrayList<>();
         List<String> syllables = Collections.emptyList();
@@ -78,7 +79,9 @@ final class TrialTyping {
     }
 
     private void finishWord() {
-        if (shown.labels.isEmpty()) append(raw);
+        LanguageProfile ext = LanguageProfile.get(mode);
+        if (ext != null) append(ScriptInput.compose(ext.code,raw));
+        else if (shown.labels.isEmpty()) append(raw);
         else {
             pick(0);
             if (!raw.isEmpty()) append(raw);
@@ -87,6 +90,8 @@ final class TrialTyping {
     }
 
     Result input(String code, Result visible, List<float[]> strokes) throws Exception {
+        LanguageProfile profile = LanguageProfile.get(mode);
+        if ("LIT:'".equals(code) && profile!=null && profile.japanese() && raw.endsWith("n")) code="'";
         if ("RESET".equals(code)) { text = ""; reset(); }
         else if (code.startsWith("MODE:")) {
             finishWord();
@@ -100,7 +105,7 @@ final class TrialTyping {
             if (visible != shown) return shown;
             pick(Integer.parseInt(code.substring(5)));
         } else if (code.startsWith("CARET:")) {
-            if (visible != shown || mode.equals("t9")) return shown;
+            if (visible != shown || mode.equals("t9") || profile != null) return shown;
             cursor = Math.max(0, Math.min(raw.length(), Integer.parseInt(code.substring(6))));
         } else if (code.equals("INK")) ink = strokes;
         else if (code.equals("DEL") || code.equals("DEL_REPEAT")) {
@@ -124,6 +129,16 @@ final class TrialTyping {
             int end = Math.min(raw.length(), start + syllable.length());
             raw = raw.substring(0, start) + syllable + "'" + raw.substring(end).replaceFirst("^'+", "");
             cursor = raw.length();
+        } else if (profile != null && code.equals("SPACE")) {
+            if (raw.isEmpty()) append(" ");
+            else if (profile.japanese() && !shown.labels.isEmpty()) pick(0);
+            else { finishWord(); append(" "); }
+        } else if (profile != null && code.equals("ENTER")) {
+            if (raw.isEmpty()) append("\n"); else finishWord();
+        } else if (profile != null && ScriptInput.canType(profile,code)) {
+            if (raw.length() >= 64) finishWord();
+            raw = ScriptInput.add(profile,raw,code);
+            cursor = raw.length();
         } else if (code.equals("SPACE")) {
             if (raw.isEmpty() && ink.isEmpty()) append(" ");
             else finishWord();
@@ -131,7 +146,7 @@ final class TrialTyping {
             if (!raw.isEmpty()) { append(raw); reset(); }
             else if (!ink.isEmpty()) finishWord();
             else append("\n");
-        } else if (chinese && (code.matches("[a-z]") || code.matches("T[1-9]") || code.equals("SEP") || code.equals("'"))) {
+        } else if (profile == null && chinese && (code.matches("[a-z]") || code.matches("T[1-9]") || code.equals("SEP") || code.equals("'"))) {
             String letter = code.equals("T1") || code.equals("SEP") ? "'" : code.startsWith("T") ? code.substring(1) : code;
             if (letter.equals("'") && (cursor == 0 || raw.charAt(cursor-1) == '\''
                     || cursor<raw.length() && raw.charAt(cursor)=='\'')) return shown;
@@ -150,7 +165,15 @@ final class TrialTyping {
         result.text = text;
         result.composing = raw;
         shown = result;
-        if (!ink.isEmpty()) {
+        LanguageProfile current = LanguageProfile.get(mode);
+        if (current != null && !raw.isEmpty()) {
+            result.composing = ScriptInput.compose(current.code,raw);
+            LanguageEngine engine = LanguagePacks.engine(context,current.code);
+            LanguageEngine.Result r = engine.predict(current,raw,new String[0],
+                    Collections.<String,Integer>emptyMap(),correction,true,true);
+            result.labels.addAll(r.words);
+            result.prior = r.prior;
+        } else if (!ink.isEmpty()) {
             for (HwCnn.Result item : ShurufaIME.loadHandModel(assets).classify(ink, 20))
                 result.labels.add(item.ch);
         } else if (!raw.isEmpty() && mode.equals("wubi")) {

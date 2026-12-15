@@ -22,6 +22,7 @@ final class ExpressionPanel {
     private float width, height, header, gridTop, gridBottom, cellW, cellH, segment;
     private float[] tabEdges;
     private String[] tabLabels;
+    private String tabLocale;
     private float tabOffset, tabDown, tabViewport;
     private boolean tabTouch;
     private int cols, rows, pressed = NONE, pointer = -1;
@@ -35,7 +36,7 @@ final class ExpressionPanel {
             pressed=NONE;
             pointer=-1;
             view.feedback(null);
-            view.announceForAccessibility("选择肤色");
+            view.announceForAccessibility(I18n.t("选择肤色"));
             view.invalidate();
         }
     };
@@ -89,7 +90,8 @@ final class ExpressionPanel {
     // coordinates for painting and hit testing use the exact same scroll offset.
     private void measureTabs() {
         String[] labels=pages.tabs();
-        if (labels==tabLabels && tabViewport==width) return;
+        if (labels==tabLabels && tabViewport==width && I18n.current().equals(tabLocale)) return;
+        tabLocale=I18n.current();
         if (labels!=tabLabels) tabOffset=0;
         tabViewport=width;
         tabLabels=labels;
@@ -97,7 +99,7 @@ final class ExpressionPanel {
         brush.setTypeface(PreludeUi.MEDIUM);
         brush.setTextSize(14*dp);
         for (int i=0;i<labels.length;i++)
-            tabEdges[i+1]=tabEdges[i]+Math.max(50*dp,brush.measureText(labels[i])+22*dp);
+            tabEdges[i+1]=tabEdges[i]+Math.max(50*dp,brush.measureText(I18n.t(labels[i]))+22*dp);
         float extra=Math.max(0,width-8*dp-tabEdges[labels.length])/labels.length;
         for (int i=1;i<=labels.length;i++) tabEdges[i]+=i*extra;
         revealTab();
@@ -123,15 +125,15 @@ final class ExpressionPanel {
             float x = width/2 + (i-1)*segment;
             rect.set(x+3*dp, 8*dp, x+segment-3*dp, header-8*dp);
             if (selected) fill(c, ui.key, 18);
-            label(c, i==0 ? "Emoji" : "颜文字", 15, selected ? ui.accent : ui.dim, selected);
+            label(c, i==0 ? "Emoji" : I18n.t("颜文字"), 15, selected ? ui.accent : ui.dim, selected);
         }
         rect.set(5*dp,0,Math.min(58*dp,width/2-segment),header);
-        label(c, "符号", 14, pressed==SYMBOL ? ui.accent : ui.dim, true);
+        label(c, I18n.current().equals("zh") ? I18n.t("符号") : I18n.t("符号键"), 14, pressed==SYMBOL ? ui.accent : ui.dim, true);
         if (canHide) view.drawBrandIcon(c, "collapse", width-24*dp, header/2, 22, pressed==HIDE ? ui.accent : ui.dim);
         String[] tabs = pages.tabs();
         if (pages.variantsOpen()) {
             rect.set(4*dp,header,width-4*dp,gridTop);
-            label(c,"选择肤色  ·  点此返回",14,ui.accent,true);
+            label(c,I18n.t("选择肤色  ·  点此返回"),14,ui.accent,true);
         }
         for (int i=0; !pages.variantsOpen() && i<tabs.length; i++) {
             boolean active = i==pages.category();
@@ -139,7 +141,7 @@ final class ExpressionPanel {
             if (r<=0 || l>=width) continue;
             rect.set(l+2*dp,header+2*dp,r-2*dp,gridTop-5*dp);
             if (active || pressed==TAB+i) fill(c,ui.tonal,16);
-            label(c,tabs[i],14,active ? ui.onTonal : ui.dim,active);
+            label(c,I18n.t(tabs[i]),14,active ? ui.onTonal : ui.dim,active);
         }
         if (!pages.variantsOpen() && tabRange()>dp) {
             float track=width-24*dp;
@@ -184,7 +186,7 @@ final class ExpressionPanel {
         if (page<0 || page>=pages.count()) return;
         if (pages.empty()) {
             rect.set(12*dp,gridTop,width-12*dp,gridBottom);
-            label(c,pages.category()==0 ? "还没有最近使用的内容" : "系统字体暂不支持这组表情",14,ui.dim,false);
+            label(c,pages.category()==0 ? I18n.t("还没有最近使用的内容") : I18n.t("系统字体暂不支持这组表情"),14,ui.dim,false);
             return;
         }
         boolean face=pages.kind()==ExpressionPages.KAOMOJI;
@@ -225,7 +227,7 @@ final class ExpressionPanel {
                 if (key==DELETE || key==ENTER) {
                     view.drawBrandIcon(c,key==DELETE ? "backspace" : "enter",rect.centerX(),rect.centerY(),
                             Math.min(22,rect.height()/dp*.76f),key==ENTER && !down ? ui.onAccent : ui.text);
-                } else label(c,key==BACK ? "返回" : "空格",14,ui.text,true);
+                } else label(c,key==BACK ? I18n.t("返回") : I18n.t("空格"),14,ui.text,true);
             }
         }
     }
@@ -257,7 +259,7 @@ final class ExpressionPanel {
         boolean ok=pages.turn(direction);
         animationFrom=drag+(ok ? direction*width : 0);
         animationStart=SystemClock.uptimeMillis();
-        if (ok) view.announceForAccessibility(pages.tabs()[pages.category()] + " 第 " + (pages.page()+1) + " 页");
+        if (ok) view.announceForAccessibility(I18n.t(pages.tabs()[pages.category()]) + " · " + I18n.format("第 %d 页",pages.page()+1));
     }
 
     private void tap(int key) {
@@ -265,7 +267,7 @@ final class ExpressionPanel {
             if (!pages.leaveVariants()) {
                 pages.category(key-TAB);
                 revealTab();
-                view.announceForAccessibility(pages.tabs()[key-TAB]);
+                view.announceForAccessibility(I18n.t(pages.tabs()[key-TAB]));
             }
         }
         else if (key>=0) {

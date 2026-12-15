@@ -43,10 +43,10 @@ public final class AppDownloadService extends Service {
         if (running()) return;
         active = checked;
         percent = -1;
-        summary = "准备下载…";
+        summary = I18n.t("准备下载…");
         try {
             if (c.startForegroundService(new Intent(c, AppDownloadService.class)) == null)
-                throw new IllegalStateException("无法启动下载服务");
+                throw new IllegalStateException(I18n.t("无法启动下载服务"));
             clearResult(c);
         } catch (RuntimeException err) {
             active = null;
@@ -88,18 +88,19 @@ public final class AppDownloadService extends Service {
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        I18n.load(this);
         if (active == null) { stopSelf(); return START_NOT_STICKY; }
         if (task != null) return START_NOT_STICKY;
         task = active;
         try {
             NotificationManager notifications = getSystemService(NotificationManager.class);
-            NotificationChannel channel = new NotificationChannel(CHANNEL, "应用更新", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("安装包下载进度和校验结果");
+            NotificationChannel channel = new NotificationChannel(CHANNEL, I18n.t("应用更新"), NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription(I18n.t("安装包下载进度和校验结果"));
             channel.setShowBadge(false);
             notifications.createNotificationChannel(channel);
             startForeground(PROGRESS, progressNotification(this));
         } catch (RuntimeException unavailable) {
-            finish(null, "无法启动下载，请检查系统设置");
+            finish(null, I18n.t("无法启动下载，请检查系统设置"));
             return START_NOT_STICKY;
         }
         final AppUpdate.Info checked = task;
@@ -117,8 +118,8 @@ public final class AppDownloadService extends Service {
                             main.post(new Runnable() { public void run() { publish(done, total); } });
                         }
                     });
-                } catch (IOException e) { error = e.getMessage(); }
-                catch (RuntimeException e) { error = "下载出错"; }
+                } catch (IOException e) { error = I18n.t(e.getMessage()); }
+                catch (RuntimeException e) { error = I18n.t("下载出错"); }
                 final File file = apk;
                 final String issue = error;
                 main.post(new Runnable() { public void run() { finish(file, issue); } });
@@ -138,7 +139,7 @@ public final class AppDownloadService extends Service {
     }
 
     private static Notification progressNotification(Context c) {
-        Notification.Builder b = notice(c, "正在下载闻弦 " + active.versionName, summary)
+        Notification.Builder b = notice(c, I18n.t("正在下载闻弦 ") + active.versionName, summary)
                 .setCategory(Notification.CATEGORY_PROGRESS).setOngoing(true)
                 .setProgress(100, Math.max(0, percent), percent < 0 || percent == 100);
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
@@ -157,8 +158,8 @@ public final class AppDownloadService extends Service {
             if (saved.isEmpty() || !notificationsOn(c)) return;
             boolean ready = !"failed".equals(saved);
             String name = state(c).getString("download_name", "");
-            Notification.Builder b = notice(c, ready ? "闻弦 " + name + " 已下载" : "更新下载未完成",
-                    ready ? "安装包已校验，点按返回确认安装" : "点按返回重试");
+            Notification.Builder b = notice(c, ready ? I18n.t("闻弦 ") + name + I18n.t(" 已下载") : I18n.t("更新下载未完成"),
+                    ready ? I18n.t("安装包已校验，点按返回确认安装") : I18n.t("点按返回重试"));
             n.notify(RESULT, b.setAutoCancel(true).build());
         } catch (RuntimeException ignored) { } // 通知被系统限制时仍继续下载
     }
@@ -166,7 +167,7 @@ public final class AppDownloadService extends Service {
     private void publish(long done, long total) {
         if (task == null || task != active) return;
         percent = (int) (100L * done / total);
-        String next = done == total ? "正在校验安装包…" : String.format(Locale.ROOT,
+        String next = done == total ? I18n.t("正在校验安装包…") : String.format(Locale.ROOT,
                 "%d%%  ·  %.1f / %.1f MB", percent, done / 1048576.0, total / 1048576.0);
         if (next.equals(summary)) return;
         summary = next;
@@ -184,7 +185,7 @@ public final class AppDownloadService extends Service {
         stopForeground(STOP_FOREGROUND_REMOVE);
         SettingsActivity a = screen.get();
         if (!checked.channel.equals(AppUpdate.channel(this))) {
-            if (a != null) a.handleDownloadResult(null, "更新频道已改变，请重新检查");
+            if (a != null) a.handleDownloadResult(null, I18n.t("更新频道已改变，请重新检查"));
         } else if (a == null || !a.handleDownloadResult(apk, error)) {
             state(this).edit().putString("download_result", apk == null ? "failed" : checked.sha256)
                     .putInt("download_version", checked.versionCode).putString("download_name", checked.versionName)

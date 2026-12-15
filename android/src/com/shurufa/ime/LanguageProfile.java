@@ -105,6 +105,13 @@ final class LanguageProfile {
     boolean kana() { return kind.equals("kana"); }
     boolean japanese() { return code.equals("ja"); }
     String name() { return nativeName(code) + " · " + title; }
+    /** Compact preset title for the editor and the three-way picker in setup. */
+    String shortTitle() {
+        if (kana()) return "かな";
+        if (japanese()) return title;
+        if (korean()) return title.contains("+") ? "두벌식+" : "두벌식";
+        return title.replace(" · ","·").replace("·kompakt","·26");
+    }
     boolean isLetter(String id) { return id.length() == 1 && letters.contains(id); }
     String tag() { return japanese() ? "あ" : korean() ? "한" : code.toUpperCase(Locale.ROOT); }
     String accents(String id) { String s = accents.get(id); return s == null ? "" : s; }

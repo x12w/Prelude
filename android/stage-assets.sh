@@ -3,6 +3,14 @@
 stage_prelude_assets() {
   local data="$1" dest="$2" name
   mkdir -p "$dest"
+  # Keep both packaging paths strict even where the Python source checks are not installed.
+  awk -F '\t' '
+    NR==1 && $0!="# zh\ten\tja\tko\tes\tfr\tde\tpt\tru" { exit 1 }
+    NF!=9 || seen[$1]++ { exit 1 }
+    { for (n=1;n<=9;n++) if (!length($n)) exit 1 }
+    END { if (NR<2) exit 1 }
+  ' i18n/ui.tsv || { echo "检查 android/i18n/ui.tsv 的语言列和重复文案。" >&2; return 1; }
+  cp i18n/ui.tsv "$dest/"
   for name in lexicon.tsv bigram.tsv lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
     cp "$data/$name" "$dest/"
   done

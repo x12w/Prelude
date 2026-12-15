@@ -58,7 +58,25 @@ final class KeyboardArt extends View {
         }
         p.setColor(base);
         c.drawRoundRect(0, 0, 100, 60, 12, 12, p);
-        if ("t9".equals(mode)) {
+        LanguageProfile profile=LanguageProfile.get(mode);
+        if (profile!=null) {
+            int length=0;
+            for (String row:profile.rows) length=Math.max(length,row.length());
+            float cell=86f/length, height=36f/profile.rows.length;
+            p.setColor(cap);
+            for (int j=0;j<profile.rows.length;j++) {
+                int count=profile.rows[j].length();
+                for (int i=0;i<count;i++) {
+                    float left=50+(i-count/2f)*cell, top=7+j*height;
+                    c.drawRoundRect(left+1,top,left+cell-1,top+height-2,2,2,p);
+                }
+            }
+            p.setColor(soft);
+            c.drawRoundRect(7,43,25,53,3,3,p);
+            c.drawRoundRect(75,43,93,53,3,3,p);
+            p.setColor(cap);
+            c.drawRoundRect(28,43,72,53,4,4,p);
+        } else if ("t9".equals(mode)) {
             p.setColor(soft);
             c.drawRoundRect(7, 7, 23, 53, 5, 5, p);
             c.drawRoundRect(77, 7, 93, 28, 5, 5, p);

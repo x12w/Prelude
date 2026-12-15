@@ -16,7 +16,7 @@ final class KeyboardGuideState {
         drafts = new KeyboardDrafts(prefs);
         primary = "qwerty";
         select(prefs.getString("mode", primary));
-        active = primary;
+        active = prefs.getBoolean("start_english",false) ? "english" : primary;
     }
 
     static boolean split(int width, int height) {
@@ -28,7 +28,7 @@ final class KeyboardGuideState {
     KeyboardLayout page() { return drafts.get(active).page; }
 
     void select(String mode) {
-        active = KeyboardLayout.MODES[KeyboardLayout.index(mode)];
+        active = drafts.modes[drafts.index(mode)];
         if (!active.equals("english")) primary = active;
     }
 
@@ -37,7 +37,7 @@ final class KeyboardGuideState {
         page().size = new KeyboardSize(row, s.width, s.bottom, s.align);
     }
 
-    boolean save(SharedPreferences prefs) { return drafts.save(prefs, primary); }
+    boolean save(SharedPreferences prefs) { return drafts.save(prefs, primary,"english".equals(active)); }
 
     String[] snapshot() {
         String[] pages = drafts.snapshot();
@@ -48,7 +48,7 @@ final class KeyboardGuideState {
     }
 
     void restore(String[] state) {
-        int n = KeyboardLayout.MODES.length;
+        int n = drafts.modes.length;
         if (state == null || state.length != n + 2 || !drafts.restore(java.util.Arrays.copyOf(state,n))) return;
         select(state[n]);
         select(state[n+1]);
@@ -72,12 +72,32 @@ final class KeyboardGuideState {
 
     String trialMode() { return task == ENGLISH ? "english" : primary; }
 
+    String taskLabel(int index) {
+        LanguageProfile p = LanguageProfile.get(primary);
+        return index == CHINESE && p != null ? p.tag() : TASKS[index];
+    }
+    String target(int index) {
+        LanguageProfile p = LanguageProfile.get(primary);
+        if (index != CHINESE || p == null) return TARGETS[index];
+        switch (p.code) {
+            case "ja": return "こんにちは";
+            case "ko": return "안녕";
+            case "es": return "hola";
+            case "fr": return "bonjour";
+            case "de": return "hallo";
+            case "pt": return "olá";
+            case "ru": return "привет";
+            default: return p.letters.substring(0,3);
+        }
+    }
+
     int check(String text, boolean composing) {
         if (composing) return WAITING;
         if (text.isEmpty()) return WAITING;
         if (task == SYMBOLS) text = text.replace('?', '？').replace('!', '！');
-        if (task == ENGLISH) text = text.toLowerCase(java.util.Locale.ROOT);
-        String target = TARGETS[task];
+        if (task == ENGLISH || task == CHINESE && LanguageProfile.get(primary)!=null)
+            text = text.toLowerCase(java.util.Locale.ROOT);
+        String target = target(task);
         if (text.equals(target) || (task != SYMBOLS && text.equals(target + " "))) {
             passed |= 1 << task;
             return MATCH;

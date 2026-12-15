@@ -56,7 +56,7 @@ final class Skin {
         if (style < 0 || style >= STYLES.length || palette < 0 || palette >= PreludeUi.COLORS.length) return null;
         Profile p = new Profile();
         p.id = id; p.style = style; p.palette = palette;
-        p.name = PreludeUi.COLORS[palette] + (style == 0 ? "" : " · " + STYLES[style]);
+        p.name = I18n.t(PreludeUi.COLORS[palette]) + (style == 0 ? "" : " · " + I18n.t(STYLES[style]));
         return p;
     }
 
@@ -117,7 +117,7 @@ final class Skin {
         Profile p = new Profile();
         p.id = id;
         if (DEFAULT.equals(id)) {
-            p.name = "默认"; p.palette = prefs(c).getInt("default_palette", PreludeUi.paletteOf(c));
+            p.name = I18n.t("默认"); p.palette = prefs(c).getInt("default_palette", PreludeUi.paletteOf(c));
             p.style = prefs(c).getInt("default_style", 0);
             return p;
         }
@@ -126,7 +126,7 @@ final class Skin {
         if (!f.exists()) return null;
         Properties m = new Properties();
         try (InputStream in = new FileInputStream(f)) { m.load(new java.io.InputStreamReader(in, "UTF-8")); } catch (Exception e) { return null; }
-        p.name = m.getProperty("name", "未命名");
+        p.name = m.getProperty("name", I18n.t("未命名"));
         p.palette = parse(m.getProperty("palette"), 0);
         p.keyAlpha = parse(m.getProperty("keyAlpha"), 80);
         p.textColor = parse(m.getProperty("textColor"), 0);
@@ -231,7 +231,7 @@ final class Skin {
         if (fs != null && fs.length > 0) {
             Profile n = new Profile();
             n.id = "s" + System.currentTimeMillis();
-            n.name = "我的皮肤";
+            n.name = I18n.t("我的皮肤");
             n.created = System.currentTimeMillis();
             n.palette = PreludeUi.paletteOf(c);
             n.keyAlpha = p.getInt("skin_key_alpha", 80);
@@ -266,7 +266,7 @@ final class Skin {
 
     /** 选的图片导入到方案的 slot：背景长边最多 1600px，按键 400px；PNG 保留透明度 */
     static void importImage(Context c, Uri uri, String id, String slot) throws Exception {
-        if (DEFAULT.equals(id) || id.startsWith(PRESET)) throw new Exception("内置方案不能设置图片，请先复制");
+        if (DEFAULT.equals(id) || id.startsWith(PRESET)) throw new Exception(I18n.t("内置方案不能设置图片，请先复制"));
         int max = slot.equals("bg") ? 1600 : 400;
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
@@ -277,7 +277,7 @@ final class Skin {
         o2.inSampleSize = sample;
         Bitmap b;
         try (InputStream in = c.getContentResolver().openInputStream(uri)) { b = BitmapFactory.decodeStream(in, null, o2); }
-        if (b == null) throw new Exception("无法读取图片");
+        if (b == null) throw new Exception(I18n.t("无法读取图片"));
         float k = Math.min(1f, max / (float) Math.max(b.getWidth(), b.getHeight()));
         if (k < 1f) b = Bitmap.createScaledBitmap(b, Math.round(b.getWidth() * k), Math.round(b.getHeight() * k), true);
         try (FileOutputStream out = new FileOutputStream(file(c, id, slot))) { b.compress(Bitmap.CompressFormat.PNG, 100, out); }

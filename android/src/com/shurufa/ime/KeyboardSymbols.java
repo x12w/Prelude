@@ -75,6 +75,12 @@ final class KeyboardSymbols {
         String[] ids = t9 ? new String[]{"T1", "T2", "T3"} : !letters ? new String[]{"COMMA", "DOT"} :
                 index == SPLIT ? new String[]{"q", "w", "e"} : new String[]{"a", "s", "d"};
         String keys = index == SPLIT ? "Q W E" : "A S D";
+        LanguageProfile profile = LanguageProfile.get(mode);
+        if (profile != null) {
+            String line = profile.rows[index == SPLIT ? 0 : 1];
+            ids = new String[]{line.substring(0,1),line.substring(1,2),line.substring(2,3)};
+            keys = profile.label(ids[0],false)+" "+profile.label(ids[1],false)+" "+profile.label(ids[2],false);
+        }
         String base = t9 ? "左栏 " + RAIL[index].substring(0,6) : !letters ?
                 "轻点 " + sample.examples(ids, TAP) : "";
         if (gestures == 0) return letters ? keys + " 预设 " + sample.examples(ids, HOLD) : base;
@@ -114,14 +120,16 @@ final class KeyboardSymbols {
         if (rail(id)) return mode.equals("t9") && gesture == TAP;
         if (shortcut(id) || id.equals("COMMA") || id.equals("DOT")) return true;
         if (gesture == TAP) return false;
+        LanguageProfile p = LanguageProfile.get(mode);
         return digit(id) || (t9(id) && mode.equals("t9")) ||
-                (letter(id) && KeyboardLayout.alphabetic(mode));
+                (p != null ? p.isLetter(id) && !p.kana() : letter(id) && KeyboardLayout.alphabetic(mode));
     }
 
     private static String at(String s, int i) { return s.isEmpty() ? "" : s.substring(i, i + 1); }
 
     private String original(String id, int gesture) {
-        boolean en = mode.equals("english") && preset == DEFAULT;
+        LanguageProfile p = LanguageProfile.get(mode);
+        boolean en = (mode.equals("english") || p != null) && preset == DEFAULT;
         if (rail(id)) return at(RAIL[preset], id.charAt(1) - '0');
         if (shortcut(id)) {
             int i = id.charAt(1) - '1';
@@ -130,6 +138,7 @@ final class KeyboardSymbols {
         }
         if (id.equals("COMMA") || id.equals("DOT")) {
             int i = id.equals("COMMA") ? 0 : 1;
+            if (gesture == TAP && p != null && p.japanese() && preset == DEFAULT) return at("、。",i);
             if (gesture == TAP) return at(BOTTOM[en ? LATIN : preset], i);
             return at(gesture == HOLD ? BOTTOM_HOLD[preset] : BOTTOM_UP[preset], i);
         }
@@ -140,6 +149,15 @@ final class KeyboardSymbols {
             return at(preset == SPLIT ? SHIFTED : RAIL[preset], i);
         }
         int i = LETTERS.indexOf(id);
+        if (p != null) {
+            if (p.kana()) return "";
+            if (p.code.equals("es") && preset==DEFAULT && gesture==HOLD) {
+                if (id.equals("z")) return "¿";
+                if (id.equals("x")) return "¡";
+            }
+            i = p.letters.indexOf(id);
+            if (i < 0 || i >= 26) return "";
+        }
         if (i < 10) return at(preset == SPLIT && gesture == HOLD ? SHIFTED : DIGITS, i);
         return at(en ? "@#$%&*()\"-_:;?!~" : LETTER_MAPS[preset], i - 10);
     }
@@ -149,6 +167,8 @@ final class KeyboardSymbols {
         String value = overrides.get(id + "." + gesture);
         return value == null ? original(id, gesture) : value;
     }
+
+    boolean overridden(String id,int gesture) { return overrides.containsKey(id+"."+gesture); }
 
     void reset(String id) {
         for (int gesture = TAP; gesture <= UP; gesture++) overrides.remove(id + "." + gesture);

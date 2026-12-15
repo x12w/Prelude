@@ -19,7 +19,7 @@ final class KeyboardAlignment {
     static void show(PreludeUi ui, KeyboardLayout page, List<String> keys, KeyboardCanvas.Host host) {
         LinearLayout body = new LinearLayout(ui.ctx);
         body.setOrientation(LinearLayout.VERTICAL);
-        Dialog dialog = ui.dialog("对齐与分布", null, body, new PreludeUi.Btn("取消", 0, null));
+        Dialog dialog = ui.dialog(I18n.t("对齐与分布"), null, body, new PreludeUi.Btn(I18n.t("取消"), 0, null));
         Align[][] groups = {
                 {Align.LEFT, Align.CENTER_X, Align.RIGHT},
                 {Align.TOP, Align.CENTER_Y, Align.BOTTOM},
@@ -40,11 +40,11 @@ final class KeyboardAlignment {
                 tile.setBackground(ui.ripple(ui.round(enabled ? ui.tonal : ui.field, 16)));
                 int color = enabled ? ui.accent : ui.dim;
                 tile.addView(new Icon(ui, how, color), new LinearLayout.LayoutParams(ui.px(24), ui.px(24)));
-                TextView label = ui.label(how.title, 14, color, true);
+                TextView label = ui.label(I18n.t(how.title), 14, color, true);
                 label.setGravity(Gravity.CENTER);
                 label.setPadding(0, ui.px(5), 0, 0);
                 tile.addView(label);
-                tile.setContentDescription(how.title + (enabled ? "" : next == null ? "，空间不足或选区不适用" : "，已对齐"));
+                tile.setContentDescription(I18n.t(how.title) + (enabled ? "" : next == null ? I18n.t("，空间不足或选区不适用") : I18n.t("，已对齐")));
                 tile.setEnabled(enabled);
                 if (enabled) tile.setOnClickListener(new View.OnClickListener() {
                     public void onClick(View view) { dialog.dismiss(); host.commitEdit(next); }
@@ -57,8 +57,8 @@ final class KeyboardAlignment {
             }
             body.addView(row);
         }
-        TextView tip = ui.label(available ? "灰色表示已对齐，或当前选区无法这样排列。等距至少需要三个键。"
-                : "选中的键已对齐或空间不足。试试选中不同行的键做左右对齐，或同一行的键做上下对齐。", 13, ui.dim, false);
+        TextView tip = ui.label(available ? I18n.t("灰色表示已对齐，或当前选区无法这样排列。等距至少需要三个键。")
+                : I18n.t("选中的键已对齐或空间不足。试试选中不同行的键做左右对齐，或同一行的键做上下对齐。"), 13, ui.dim, false);
         tip.setPadding(ui.px(5), ui.px(10), ui.px(5), 0);
         tip.setLineSpacing(0, 1.18f);
         body.addView(tip);

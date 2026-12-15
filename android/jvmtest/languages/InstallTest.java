@@ -82,6 +82,7 @@ public final class InstallTest {
             server.put(ROOT+name,data);
         }
         check(LanguageProfile.all().size()==15,"connected layouts");
+        EditorTest.verify(c);
         LanguageProfile current=LanguageProfile.forCode("ja").get(1);
         LanguagePacks.select(c,current);
         int before=requests.size();

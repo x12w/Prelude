@@ -13,6 +13,21 @@ final class ScriptInput {
     private static final String[] VOWELS = "k o i O j p u P h hk ho hl y n nj np nl b m ml l".split(" ");
     private static final String[] TAIL = " r R rt s sw sg e f fr fa fq ft fx fv fg a q qt t T d w c z x v g".split(" ");
 
+    static boolean canType(LanguageProfile p,String code) {
+        if (code.length()!=1) return false;
+        char c = code.charAt(0);
+        if (p.japanese()) return c>='a' && c<='z' || c>='ぁ' && c<='ゖ' || c>='ァ' && c<='ヶ'
+                || c=='ー' || c=='゛' || c=='\'' || c=='-';
+        if (p.korean()) return (c>='a' && c<='z') || "QWERTOP".indexOf(c)>=0;
+        return Character.isLetter(c);
+    }
+
+    static String add(LanguageProfile p, String raw,String key) {
+        if (!p.kana()) return raw+key;
+        if (!key.equals("゛")) return raw+key;
+        return modifyKana(raw);
+    }
+
     static String compose(String code, String raw) {
         if (code.equals("ko")) return korean(raw);
         if (code.equals("ja")) return japanese(raw);
@@ -180,9 +195,14 @@ final class ScriptInput {
     static String modifyKana(String s) {
         if (s.isEmpty()) return s;
         char last = s.charAt(s.length()-1);
+        boolean katakana = last >= 'ァ' && last <= 'ヶ';
+        if (katakana) last -= 96;
         for (String group : Kana.variants) {
             int index = group.indexOf(last);
-            if (index >= 0) return s.substring(0,s.length()-1) + group.charAt((index+1) % group.length());
+            if (index >= 0) {
+                char next = group.charAt((index+1) % group.length());
+                return s.substring(0,s.length()-1) + (char)(katakana ? next+96 : next);
+            }
         }
         return s;
     }

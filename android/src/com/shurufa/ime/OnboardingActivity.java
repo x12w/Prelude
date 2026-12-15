@@ -23,7 +23,7 @@ import java.util.List;
 /** 首次启动引导。用户也可以从“帮助与反馈”重新试键盘。 */
 public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     static final String DONE = "onboarded";
-    private static final int SETUP = 3, PRACTICE = 4, LOCK = 5, PAGES = LOCK + 1;
+    private static final int LANGUAGES = 2, SETUP = 4, PRACTICE = 5, LOCK = 6, PAGES = LOCK + 1;
     private static final int EDIT_KEYS = 1;
     private KeyboardGuideState keys;
     private KeyboardGuide guide;
@@ -47,6 +47,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         super.onCreate(b);
         prefs = getSharedPreferences("settings", MODE_PRIVATE);
         imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        LanguagePacks.attach(this);
         keys = new KeyboardGuideState(prefs);
         if (b != null) {
             page = b.getInt("page", 0);
@@ -84,9 +85,10 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         inset = Math.max(ui.px(24), (getResources().getDisplayMetrics().widthPixels - ui.px(600)) / 2);
         title = ui.label("", 23, ui.text, true);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        skip = ui.pillButton("跳过", 0, new View.OnClickListener() {
+        skip = ui.pillButton(I18n.t("跳过"), 0, new View.OnClickListener() {
             public void onClick(View v) {
                 if (page == SETUP) { keys = new KeyboardGuideState(prefs); go(PRACTICE); }
+                else if (page == LANGUAGES) go(page+1);
                 else if (page == PRACTICE) go(LOCK);
                 else finishGuide();
             }
@@ -104,19 +106,19 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         keyboard.setGravity(Gravity.BOTTOM);
         bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        back = ui.pillButton("上一步", 0, new View.OnClickListener() { public void onClick(View v) { go(page - 1); } });
+        back = ui.pillButton(I18n.t("上一步"), 0, new View.OnClickListener() { public void onClick(View v) { go(page - 1); } });
         back.setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8));
         bar.addView(back, new LinearLayout.LayoutParams(-2, -2));
         dots = new LinearLayout(this);
         dots.setGravity(Gravity.CENTER);
         bar.addView(dots, new LinearLayout.LayoutParams(0, -2, 1));
-        next = ui.pillButton("下一步", 1, new View.OnClickListener() {
+        next = ui.pillButton(I18n.t("下一步"), 1, new View.OnClickListener() {
             public void onClick(View v) {
                 if (page == LOCK) { finishGuide(); return; }
                 if (page == SETUP) {
                     if (!keys.save(prefs)) {
-                        ui.dialog("键盘设置不完整", "请检查布局并补回必需按键。", null,
-                                new PreludeUi.Btn("知道了", 1, null)).show();
+                        ui.dialog(I18n.t("键盘设置不完整"), I18n.t("请检查布局并补回必需按键。"), null,
+                                new PreludeUi.Btn(I18n.t("知道了"), 1, null)).show();
                         return;
                     }
                     keys.practice(0, 0);
@@ -179,7 +181,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     }
 
     public void practiceProgress() {
-        next.setText(keys.next() < 0 ? "下一步" : "下一项");
+        next.setText(keys.next() < 0 ? I18n.t("下一步") : I18n.t("下一项"));
     }
 
     private void go(int p) {
@@ -190,14 +192,14 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         else getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         body.removeAllViews();
         boolean typing = page == SETUP || page == PRACTICE;
-        title.setText(typing ? page == SETUP ? "调整键盘" : "试试手感" : "");
-        skip.setText(page == SETUP ? "跳过这步" : page == PRACTICE ? "结束试打" : "跳过");
+        title.setText(typing ? page == SETUP ? I18n.t("调整键盘") : I18n.t("试试手感") : "");
+        skip.setText(page == SETUP || page == LANGUAGES ? I18n.t("跳过这步") : page == PRACTICE ? I18n.t("结束试打") : I18n.t("跳过"));
         keyboard.removeAllViews();
         android.content.res.Configuration size = getResources().getConfiguration();
         boolean split = typing && KeyboardGuideState.split(size.screenWidthDp, size.screenHeightDp);
         boolean shortPage = typing && size.screenHeightDp < 580;
         boolean tight = split && size.screenWidthDp < 660;
-        title.setTextSize(tight ? 17 : 23);
+        ui.fit(title, tight ? 12 : 15, tight ? 17 : 23);
         skip.setTextSize(tight ? 13 : 15);
         int pad = ui.px(tight ? 6 : 16);
         skip.setPadding(pad, ui.px(10), pad, ui.px(10));
@@ -210,18 +212,31 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         bar.setPadding(margin - ui.px(8), ui.px(shortPage ? 2 : 8), margin - ui.px(8), ui.px(shortPage ? 4 : 16));
         int width = split ? size.screenWidthDp*4/10-8 : size.screenWidthDp-32;
         int button = ui.px(Math.max(64, Math.min(96, (width - (tight ? 44 : 96)) / 2)));
-        next.setTextSize(tight ? 13 : 15);
-        back.setTextSize(tight ? 13 : 15);
+        ui.fit(next, 11, tight ? 13 : 15);
+        ui.fit(back, 11, tight ? 13 : 15);
         next.getLayoutParams().width = back.getLayoutParams().width = button;
         scroll.setVerticalFadingEdgeEnabled(typing);
         scroll.setFadingEdgeLength(ui.px(8));
         if (typing) body.setPadding(0, 0, 0, 0);
         else body.setPadding(inset, ui.px(4), inset, ui.px(20));
-        next.setText(page == LOCK ? "完成" : "下一步");
+        next.setText(page == LOCK ? I18n.t("完成") : I18n.t("下一步"));
         switch (page) {
             case 0: welcome(); break;
             case 1: enable(); break;
-            case 2: look(); break;
+            case LANGUAGES:
+                title(I18n.t("选择键盘语言"),I18n.t("界面语言和键盘可以分别设置。稍后也能在输入法页修改。"));
+                body.addView(new LanguagePanel(ui,true,new Runnable() {
+                    public void run() {
+                        keys = new KeyboardGuideState(prefs);
+                        if (page==LANGUAGES) {
+                            int y=scroll.getScrollY();
+                            go(LANGUAGES);
+                            PreludeUi.restoreScroll(scroll,y);
+                        }
+                    }
+                }));
+                break;
+            case 3: look(); break;
             case SETUP:
             case PRACTICE:
                 guide = new KeyboardGuide(ui, this, keys, page == PRACTICE, body, scroll, keyboard, split);
@@ -230,7 +245,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         }
         back.setVisibility(page == 0 ? View.INVISIBLE : View.VISIBLE);
         dots.removeAllViews();
-        if (tight) {
+        if (tight || width-2*button/ui.dp < PAGES*14+10) {
             dots.addView(ui.label((page+1) + " / " + PAGES, 12, ui.dim, true));
             return;
         }
@@ -313,17 +328,21 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setLetterSpacing(-.025f);
         names.addView(name);
-        names.addView(ui.label("闻弦输入法", 15, ui.dim, false));
+        names.addView(ui.label(I18n.t("闻弦输入法"), 15, ui.dim, false));
         brand.addView(names);
         body.addView(brand);
+        View language = LanguagePanel.displayLanguage(ui,new Runnable() { public void run() { refreshLook(); } });
+        LinearLayout.LayoutParams langParams=new LinearLayout.LayoutParams(-1,-2);
+        langParams.bottomMargin=ui.px(12);
+        body.addView(language,langParams);
         LinearLayout c = card();
-        item(c, R.drawable.ic_keyboard, "多种输入方式", "全键、九键、五笔、手写和英文");
-        item(c, R.drawable.ic_spark, "离线预测", "整句候选和下一词联想都在本机完成");
-        item(c, R.drawable.ic_history, "个人预测", "选择哪些输入记录用于训练");
-        item(c, R.drawable.ic_shield, "隐私保护", "隐私模式暂停学习，输入记录可加锁");
-        item(c, R.drawable.ic_book, "词库与模型", Endpoints.HOST.isEmpty() ?
-                "使用内置词库与模型，预览版离线运行" : "可分别开启更新，不上传输入记录");
-        item(c, R.drawable.ic_palette, "键盘外观", "自选配色、键位和符号，边试打边调整");
+        item(c, R.drawable.ic_keyboard, I18n.t("多种输入方式"), I18n.t("全键、九键、五笔、手写和英文"));
+        item(c, R.drawable.ic_spark, I18n.t("离线预测"), I18n.t("整句候选和下一词联想都在本机完成"));
+        item(c, R.drawable.ic_history, I18n.t("个人预测"), I18n.t("选择哪些输入记录用于训练"));
+        item(c, R.drawable.ic_shield, I18n.t("隐私保护"), I18n.t("隐私模式暂停学习，输入记录可加锁"));
+        item(c, R.drawable.ic_book, I18n.t("词库与模型"), Endpoints.HOST.isEmpty() ?
+                I18n.t("使用内置词库与模型，预览版离线运行") : I18n.t("可分别开启更新，不上传输入记录"));
+        item(c, R.drawable.ic_palette, I18n.t("键盘外观"), I18n.t("自选配色、键位和符号，边试打边调整"));
         body.addView(c);
     }
 
@@ -338,15 +357,15 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
 
     private void enable() {
         int s = status();
-        title("启用 Prelude", s == 2 ? "已完成设置，可以开始输入。" :
-                "请先在 Android 设置中启用，再切换到 Prelude。系统会提示输入法可能收集内容，学习数据只保存在本机。");
+        title(I18n.t("启用 Prelude"), s == 2 ? I18n.t("已完成设置，可以开始输入。") :
+                I18n.t("请先在 Android 设置中启用，再切换到 Prelude。系统会提示输入法可能收集内容，学习数据只保存在本机。"));
         LinearLayout c = card();
-        LinearLayout a = item(c, s >= 1 ? R.drawable.ic_ok : R.drawable.ic_switch_ime, s >= 1 ? "已启用" : "启用键盘", null);
-        if (s < 1) a.addView(ui.pillButton("去设置", 1, new View.OnClickListener() {
+        LinearLayout a = item(c, s >= 1 ? R.drawable.ic_ok : R.drawable.ic_switch_ime, s >= 1 ? I18n.t("已启用") : I18n.t("启用键盘"), null);
+        if (s < 1) a.addView(ui.pillButton(I18n.t("去设置"), 1, new View.OnClickListener() {
             public void onClick(View v) { startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)); }
         }));
-        LinearLayout b = item(c, s == 2 ? R.drawable.ic_ok : R.drawable.ic_keyboard, s == 2 ? "已设为当前输入法" : "选择输入法", null);
-        if (s < 2) b.addView(ui.pillButton("切换", s >= 1 ? 1 : 0, new View.OnClickListener() {
+        LinearLayout b = item(c, s == 2 ? R.drawable.ic_ok : R.drawable.ic_keyboard, s == 2 ? I18n.t("已设为当前输入法") : I18n.t("选择输入法"), null);
+        if (s < 2) b.addView(ui.pillButton(I18n.t("切换"), s >= 1 ? 1 : 0, new View.OnClickListener() {
             public void onClick(View v) { imm.showInputMethodPicker(); }
         }));
         body.addView(c);
@@ -354,12 +373,12 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
 
     // —— 3 外观 ——
     private void look() {
-        title("选择外观", "点选颜色预览键盘效果。");
+        title(I18n.t("选择外观"), I18n.t("点选颜色预览键盘效果。"));
         LinearLayout modes = new LinearLayout(this);
         int mode = PreludeUi.themeMode(this);
         for (int i = 0; i < PreludeUi.THEME_MODES.length; i++) {
             final int m = i;
-            TextView chip = ui.pillButton(PreludeUi.THEME_MODES[i], i == mode ? 1 : 2, new View.OnClickListener() {
+            TextView chip = ui.pillButton(I18n.t(PreludeUi.THEME_MODES[i]), i == mode ? 1 : 2, new View.OnClickListener() {
                 public void onClick(View v) {
                     if (m == PreludeUi.themeMode(OnboardingActivity.this)) return;
                     prefs.edit().putInt("theme_mode", m).apply();
@@ -369,6 +388,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
             chip.setSelected(i == mode);
             chip.setPadding(ui.px(6), ui.px(8), ui.px(6), ui.px(8));
             chip.setMinWidth(0);
+            ui.fit(chip,11,15);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
             lp.rightMargin = i + 1 < PreludeUi.THEME_MODES.length ? ui.px(8) : 0;
             modes.addView(chip, lp);
@@ -396,8 +416,8 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     private void fillWords(final LinearLayout c) {
         c.removeAllViews();
         final boolean on = OfficialWords.enabled(this);
-        LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? "官方新词已开启" : "官方新词", null);
-        if (!on && !Endpoints.HOST.isEmpty()) r.addView(ui.pillButton("开启", 2, new View.OnClickListener() {
+        LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? I18n.t("官方新词已开启") : I18n.t("官方新词"), null);
+        if (!on && !Endpoints.HOST.isEmpty()) r.addView(ui.pillButton(I18n.t("开启"), 2, new View.OnClickListener() {
             public void onClick(View v) {
                 if (Endpoints.HOST.isEmpty()) return;
                 final Context app = getApplicationContext();
@@ -409,24 +429,24 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
                 fillWords(c);  // 只刷新词库卡片，保留已填的记录锁密码和滚动位置
             }
         }));
-        TextView note = ui.label(Endpoints.HOST.isEmpty() ? "已随应用内置官方词库和拼音适配规则。离线预览版不联网更新。" :
-                "已内置词库和拼音适配规则。开启后从 " + Endpoints.HOST + " 下载新版签名词包（≤512 KB）。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", 13, ui.dim, false);
+        TextView note = ui.label(Endpoints.HOST.isEmpty() ? I18n.t("已随应用内置官方词库和拼音适配规则。离线预览版不联网更新。") :
+                I18n.format("已内置词库和拼音适配规则。开启后从 %s 下载新版签名词包（≤512 KB）。默认只用不计费网络，不上传记录或设备标识。模型更新在“预测引擎”中另行开启。", Endpoints.HOST), 13, ui.dim, false);
         note.setPadding(0, 0, 0, ui.px(10));
         note.setLineSpacing(0, 1.18f);
         c.addView(note);
     }
 
     private void lock() {
-        title("隐私与词库", "输入记录和个人训练数据保存在本机。设置记录锁后，查看和审阅前需要验证身份。");
+        title(I18n.t("隐私与词库"), I18n.t("输入记录和个人训练数据保存在本机。设置记录锁后，查看和审阅前需要验证身份。"));
         LinearLayout c = card();
         if (RecordLock.hasPassword(this)) {
-            item(c, R.drawable.ic_ok, "已设置记录锁密码", "可以在“输入记录”页修改或关闭");
+            item(c, R.drawable.ic_ok, I18n.t("已设置记录锁密码"), I18n.t("可以在“输入记录”页修改或关闭"));
             body.addView(c);
             words();
             return;
         }
-        final EditText pw = ui.passwordField("密码（至少 4 位）");
-        final EditText again = ui.passwordField("再输入一次");
+        final EditText pw = ui.passwordField(I18n.t("密码（至少 4 位）"));
+        final EditText again = ui.passwordField(I18n.t("再输入一次"));
         for (EditText e : new EditText[]{pw, again}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
             lp.topMargin = ui.px(8);
@@ -436,12 +456,12 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         hint.setVisibility(View.GONE);
         hint.setPadding(ui.px(4), ui.px(8), 0, ui.px(4));
         c.addView(hint);
-        TextView set = ui.pillButton("设置记录锁", 2, new View.OnClickListener() {
+        TextView set = ui.pillButton(I18n.t("设置记录锁"), 2, new View.OnClickListener() {
             public void onClick(View v) {
                 String a = pw.getText().toString(), b = again.getText().toString();
                 hint.setVisibility(View.VISIBLE);
-                if (a.length() < 4) { hint.setText("密码至少 4 位"); return; }
-                if (!a.equals(b)) { hint.setText("两次输入不一致"); return; }
+                if (a.length() < 4) { hint.setText(I18n.t("密码至少 4 位")); return; }
+                if (!a.equals(b)) { hint.setText(I18n.t("两次输入不一致")); return; }
                 RecordLock.setPassword(OnboardingActivity.this, a);
                 go(LOCK);
             }
@@ -453,8 +473,8 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         body.addView(c);
         words();
         TextView skip = ui.label(Endpoints.HOST.isEmpty() || OfficialWords.enabled(this)
-                ? "稍后也可以在“输入记录”中设置记录锁。"
-                : "可稍后在“输入记录”中设置记录锁，在“预测引擎”中管理词库更新。", 13, ui.dim, false);
+                ? I18n.t("稍后也可以在“输入记录”中设置记录锁。")
+                : I18n.t("可稍后在“输入记录”中设置记录锁，在“预测引擎”中管理词库更新。"), 13, ui.dim, false);
         skip.setPadding(ui.px(4), 0, 0, 0);
         body.addView(skip);
     }

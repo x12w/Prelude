@@ -57,7 +57,7 @@ final class KeyboardSymbolPicker {
         for (int i = 0; i < SETS.length; i++) {
             if (!current.isEmpty() && SETS[i].contains(current)) start = i;
             final int index = i;
-            TextView tab = ui.label(TABS[i], 14, ui.dim, true);
+            TextView tab = ui.label(I18n.t(TABS[i]), 14, ui.dim, true);
             tab.setGravity(Gravity.CENTER);
             tab.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { drawSet(index); }
@@ -71,7 +71,7 @@ final class KeyboardSymbolPicker {
         box.addView(body);
         drawSet(start);
         if (gesture != KeyboardSymbols.TAP) {
-            both.setText("长按和上滑使用同一个符号");
+            both.setText(I18n.t("长按和上滑使用同一个符号"));
             both.setTextColor(ui.text);
             both.setTextSize(14);
             both.setMinHeight(ui.px(44));
@@ -79,14 +79,14 @@ final class KeyboardSymbolPicker {
             box.addView(both);
         }
         ArrayList<PreludeUi.Btn> actions = new ArrayList<>();
-        actions.add(new PreludeUi.Btn("取消", 0, null));
-        if (gesture != KeyboardSymbols.TAP) actions.add(new PreludeUi.Btn("关闭手势", 0, new Runnable() {
+        actions.add(new PreludeUi.Btn(I18n.t("取消"), 0, null));
+        if (gesture != KeyboardSymbols.TAP) actions.add(new PreludeUi.Btn(I18n.t("关闭手势"), 0, new Runnable() {
             public void run() { choose(""); }
         }));
-        actions.add(new PreludeUi.Btn("其他符号", 2, new Runnable() {
+        actions.add(new PreludeUi.Btn(I18n.t("其他符号"), 2, new Runnable() {
             public void run() { custom(); }
         }));
-        String title = page.label(id) + " · " + KeyboardSymbols.GESTURES[gesture];
+        String title = I18n.status(page.label(id)) + " · " + I18n.t(KeyboardSymbols.GESTURES[gesture]);
         dialog = ui.dialog(title, null, box, actions.toArray(new PreludeUi.Btn[0]));
         dialog.show();
     }
@@ -126,7 +126,7 @@ final class KeyboardSymbolPicker {
 
     private void choose(String value) {
         KeyboardLayout edited = new KeyboardLayout(page);
-        if (!edited.symbols.set(id, gesture, value)) { host.hint("请选择一个有效的符号"); return; }
+        if (!edited.symbols.set(id, gesture, value)) { host.hint(I18n.t("请选择一个有效的符号")); return; }
         if (both.isChecked()) {
             edited.symbols.set(id, KeyboardSymbols.HOLD, value);
             edited.symbols.set(id, KeyboardSymbols.UP, value);
@@ -136,24 +136,24 @@ final class KeyboardSymbolPicker {
     }
 
     private void custom() {
-        final EditText field = ui.field("输入或粘贴一个符号", "");
+        final EditText field = ui.field(I18n.t("输入或粘贴一个符号"), "");
         field.setSingleLine();
         field.setSaveEnabled(false);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         final LinearLayout form = column();
         form.addView(field);
-        TextView add = ui.pillButton("使用此符号", 1, new View.OnClickListener() {
+        TextView add = ui.pillButton(I18n.t("使用此符号"), 1, new View.OnClickListener() {
             public void onClick(View v) {
                 String symbol = field.getText().toString();
                 if (KeyboardSymbols.valid(symbol)) choose(symbol);
-                else field.setError("请输入单个数字、标点或符号");
+                else field.setError(I18n.t("请输入单个数字、标点或符号"));
             }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = ui.px(14);
         form.addView(add, lp);
-        dialog = ui.dialog("其他符号", "支持单个数字、标点、数学符号或单字符表情。", form);
+        dialog = ui.dialog(I18n.t("其他符号"), I18n.t("支持单个数字、标点、数学符号或单字符表情。"), form);
         dialog.show();
         field.requestFocus();
     }
@@ -176,8 +176,8 @@ final class KeyboardSymbolPicker {
             row.setPadding(ui.px(16), ui.px(13), ui.px(14), ui.px(13));
             LinearLayout text = new LinearLayout(ui.ctx);
             text.setOrientation(LinearLayout.VERTICAL);
-            text.addView(ui.label(KeyboardSymbols.NAMES[index], 16, active ? ui.onTonal : ui.text, true));
-            TextView details = ui.label(page.symbols.description(index), 13, active ? ui.onTonal : ui.dim, false);
+            text.addView(ui.label(I18n.t(KeyboardSymbols.NAMES[index]), 16, active ? ui.onTonal : ui.text, true));
+            TextView details = ui.label(I18n.status(page.symbols.description(index)), 13, active ? ui.onTonal : ui.dim, false);
             details.setPadding(0, ui.px(5), 0, 0);
             text.addView(details);
             row.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
@@ -192,9 +192,9 @@ final class KeyboardSymbolPicker {
             lp.bottomMargin = ui.px(4);
             box.addView(row, lp);
         }
-        String hint = page.symbols.gestures() == 0 ? "长按和上滑已关闭，可稍后开启。" : "保留当前手势。";
-        picker[0] = ui.dialog("符号预设", "只换" + page.name() + "的符号位置。" + hint, box,
-                new PreludeUi.Btn("取消", 0, null));
+        String hint = page.symbols.gestures() == 0 ? I18n.t("长按和上滑已关闭，可稍后开启。") : I18n.t("保留当前手势。");
+        picker[0] = ui.dialog(I18n.t("符号预设"), I18n.format("只换%s的符号位置。",I18n.t(page.name())) + hint, box,
+                new PreludeUi.Btn(I18n.t("取消"), 0, null));
         picker[0].show();
     }
 }

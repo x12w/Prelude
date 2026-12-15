@@ -27,11 +27,30 @@ final class LookPicker {
             public float[] keyPrior() { return null; }
             public void onComposeTap(int index) { }
         });
-        v.setChinese(true);
-        v.setMode("qwerty");
-        java.util.ArrayList<String> demo = new java.util.ArrayList<>();
-        for (String s : "你好 您好 你".split(" ")) demo.add(s);
-        v.setState("ni'hao", demo);
+        String mode = LanguagePacks.mode(c);
+        boolean english = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("start_english",false);
+        v.setMode(mode);
+        v.setChinese(!english);
+        LanguageProfile profile = LanguageProfile.get(mode);
+        String letters, words;
+        if (english) { letters="hel"; words="hello help helpful"; }
+        else if (profile!=null) {
+            switch (profile.code) {
+                case "ja": letters="こんに"; words="こんにちは 今日 今月"; break;
+                case "ko": letters="안"; words="안녕 안녕하세요 안내"; break;
+                case "es": letters="hol"; words="hola holas"; break;
+                case "fr": letters="bon"; words="bonjour bon bonne"; break;
+                case "de": letters="hal"; words="hallo halt halten"; break;
+                case "pt": letters="ol"; words="olá olha olho"; break;
+                case "ru": letters="при"; words="привет пример принять"; break;
+                default: letters=""; words="";
+            }
+        } else {
+            letters=mode.equals("wubi") ? "wqvb" : mode.equals("t9") ? "64'426" :
+                    mode.endsWith("hand") ? "" : "ni'hao";
+            words="你好 您好 你";
+        }
+        v.setState(letters, java.util.Arrays.asList(words.split(" ")));
         v.setPreview(p);
         return v;
     }
@@ -71,12 +90,12 @@ final class LookPicker {
             LinearLayout head = new LinearLayout(c);
             head.setGravity(Gravity.CENTER_VERTICAL);
             head.setPadding(ui.px(4), 0, 0, ui.px(2));
-            head.addView(ui.label(Skin.STYLES[style] + "样式", 16, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+            head.addView(ui.label(I18n.t(Skin.STYLES[style]) + (ui.language.equals("zh") ? I18n.t("样式") : ""), 16, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
             // 每张卡预留同样的标记高度，换配色时圆点不会跟着跳动。
-            TextView cur = ui.label(PreludeUi.COLORS[shownPalette], 13, ui.onTonal, true);
+            TextView cur = ui.label(I18n.t(PreludeUi.COLORS[shownPalette]), 13, ui.onTonal, true);
             cur.setCompoundDrawables(ui.glyph(R.drawable.ic_ok, ui.onTonal, 16), null, null, null);
             cur.setCompoundDrawablePadding(ui.px(4));
-            cur.setContentDescription("使用中，" + rep.name);
+            cur.setContentDescription(I18n.t("使用中，") + rep.name);
             cur.setBackground(ui.round(ui.tonal, 16));
             cur.setPadding(ui.px(10), ui.px(5), ui.px(10), ui.px(5));
             cur.setVisibility(here ? View.VISIBLE : View.INVISIBLE);

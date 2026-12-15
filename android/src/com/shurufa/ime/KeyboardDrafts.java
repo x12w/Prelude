@@ -11,7 +11,8 @@ import java.util.List;
 /** 每种输入方式独立的未保存编辑与撤销栈。布局/符号的撤销不改变尺寸。 */
 final class KeyboardDrafts {
     static final int HISTORY = 24;
-    private final Draft[] pages = new Draft[KeyboardLayout.MODES.length];
+    final String[] modes = KeyboardLayout.modes();
+    private final Draft[] pages = new Draft[modes.length];
 
     static final class Draft {
         KeyboardLayout page;
@@ -104,11 +105,10 @@ final class KeyboardDrafts {
     KeyboardDrafts(SharedPreferences prefs, String[] initial) {
         KeyboardLayout[] seed = decodeAll(initial);
         for (int i = 0; i < pages.length; i++)
-            pages[i] = new Draft(seed != null ? seed[i] : KeyboardLayout.read(prefs, KeyboardLayout.MODES[i]));
+            pages[i] = new Draft(seed != null ? seed[i] : KeyboardLayout.read(prefs, modes[i]));
     }
 
-    private static KeyboardLayout[] decodeAll(String[] state) {
-        String[] modes = KeyboardLayout.MODES;
+    private KeyboardLayout[] decodeAll(String[] state) {
         if (state == null || state.length != modes.length) return null;
         KeyboardLayout[] next = new KeyboardLayout[modes.length];
         for (int i = 0; i < modes.length; i++) {
@@ -132,11 +132,23 @@ final class KeyboardDrafts {
     }
 
     boolean save(SharedPreferences prefs, String primary) {
+        return save(prefs,primary,prefs.getBoolean("start_english",false));
+    }
+
+    boolean save(SharedPreferences prefs, String primary, boolean english) {
         if (invalid() != null) return false;
         if (primary != null && ("english".equals(primary)
-                || !KeyboardLayout.MODES[KeyboardLayout.index(primary)].equals(primary))) return false;
+                || !modes[index(primary)].equals(primary))) return false;
         SharedPreferences.Editor editor = prefs.edit();
-        if (primary != null) editor.putString("mode", primary);
+        if (primary != null) {
+            editor.putString("mode",primary).putBoolean("start_english", english);
+            LanguageProfile p = LanguageProfile.get(primary);
+            if (p != null) {
+                String prior=prefs.getString("mode","qwerty");
+                if (!prior.startsWith("ext.")) editor.putString("last_chinese",prior);
+                editor.putString("preferred_"+p.code,primary);
+            }
+        }
         for (Draft d : pages)
             if (d.dirty()) editor.putString(KeyboardLayout.key(d.page.mode), d.page.encode());
         editor.apply();
@@ -145,7 +157,16 @@ final class KeyboardDrafts {
         return true;
     }
 
-    Draft get(String mode) { return pages[KeyboardLayout.index(mode)]; }
+    int index(String mode) {
+        for (int i=0; i<modes.length; i++) if (modes[i].equals(mode)) return i;
+        return 0;
+    }
+    String[] names() {
+        String[] names = new String[modes.length];
+        for (int i=0; i<pages.length; i++) names[i]=pages[i].page.name();
+        return names;
+    }
+    Draft get(String mode) { return pages[index(mode)]; }
 
     boolean dirty() {
         for (Draft draft : pages) if (draft.dirty()) return true;

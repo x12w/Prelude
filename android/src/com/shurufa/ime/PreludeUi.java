@@ -34,6 +34,7 @@ public final class PreludeUi {
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 
     final Context ctx;
+    final String language;
     final float dp;
     final boolean dark;
     final int palette;
@@ -62,6 +63,8 @@ public final class PreludeUi {
 
     /** 指定配色（外观方案预览用） */
     public PreludeUi(Context c, int pal) {
+        I18n.load(c);
+        language=I18n.current();
         ctx = c;
         dp = c.getResources().getDisplayMetrics().density;
         dark = isDark(c);
@@ -147,6 +150,25 @@ public final class PreludeUi {
         return t;
     }
 
+    /** Keep short controls on one line without shrinking paragraphs or user text. */
+    String gesture(int index) {
+        String label=I18n.t(KeyboardSymbols.BATCH[index]);
+        if (index==KeyboardSymbols.UP && label.length()>4) return I18n.t("滑↑");
+        if (index==KeyboardSymbols.HOLD && label.length()>6) return I18n.t("按住");
+        if (index==KeyboardSymbols.BOTH && label.length()>6) return I18n.t("同时");
+        return label;
+    }
+
+    void fit(TextView label, int min, int max) {
+        fitLines(label,min,max,1);
+    }
+
+    void fitLines(TextView label, int min, int max, int lines) {
+        label.setMaxLines(lines);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setAutoSizeTextTypeUniformWithConfiguration(min,max,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+    }
+
     TextView pillButton(String s, int style, View.OnClickListener l) {
         TextView b = label(s, 15, style == 1 ? onAccent : style == 2 ? accent : dim, true);
         b.setGravity(Gravity.CENTER);
@@ -200,7 +222,7 @@ public final class PreludeUi {
         View grip = new View(ctx);
         grip.setBackground(round(blend(surface, dim, .58f), 4));
         target.addView(grip, new FrameLayout.LayoutParams(px(36), px(4), Gravity.CENTER));
-        target.setContentDescription("向下拖动或点按关闭");
+        target.setContentDescription(I18n.t("向下拖动或点按关闭"));
         target.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dialog.cancel(); }
         });
@@ -285,13 +307,26 @@ public final class PreludeUi {
             LinearLayout row = new LinearLayout(ctx);
             row.setPadding(0, px(14), 0, 0);
             row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            int available = Math.min(ctx.getResources().getDisplayMetrics().widthPixels, px(560)) - px(44);
+            TextView sample = label("", 15, text, true);
+            int needed = 0;
+            for (Btn b : buttons)
+                needed += px(6) + Math.max(px(60), px(32) + Math.round(sample.getPaint().measureText(b.text)));
+            boolean stack = needed > available && buttons.length > 1 &&
+                    ctx.getResources().getConfiguration().screenHeightDp >= 490;
+            if (stack) row.setOrientation(LinearLayout.VERTICAL);
+            boolean split = !stack && (buttons.length>2 || needed>available);
             for (final Btn b : buttons) {
                 TextView v = pillButton(b.text, b.style, new View.OnClickListener() {
                     public void onClick(View x) { d.dismiss(); if (b.action != null) b.action.run(); }
                 });
-                if (buttons.length > 2) v.setPadding(px(6), px(10), px(6), px(10));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(buttons.length > 2 ? 0 : -2, -2, buttons.length > 2 ? 1 : 0);
-                lp.leftMargin = px(6);
+                if (split) {
+                    v.setPadding(px(5), px(8), px(5), px(8));
+                    v.setTextSize(13);
+                }
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(stack ? -1 : split ? 0 : -2, -2, split ? 1 : 0);
+                if (stack) lp.topMargin=px(4);
+                else lp.leftMargin=px(6);
                 row.addView(v, lp);
             }
             box.addView(row);
@@ -339,7 +374,7 @@ public final class PreludeUi {
                 lp.rightMargin = px(14);
                 r.addView(dot, lp);
             }
-            r.addView(label(items[i], 16, active ? onTonal : text, active), new LinearLayout.LayoutParams(0, -2, 1));
+            r.addView(label(I18n.t(items[i]), 16, active ? onTonal : text, active), new LinearLayout.LayoutParams(0, -2, 1));
             if (active) r.addView(icon(R.drawable.ic_ok, accent, 22));
             r.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { holder[0].dismiss(); l.pick(idx); }
@@ -348,14 +383,14 @@ public final class PreludeUi {
             lp.bottomMargin = px(3);
             list.addView(r, lp);
         }
-        holder[0] = dialog(title, null, list, new Btn("取消", 0, null));
+        holder[0] = dialog(title, null, list, new Btn(I18n.t("取消"), 0, null));
         return holder[0];
     }
 
     Dialog textDialog(String title, String body) {
         TextView t = label(body, 14, dim, false);
         t.setLineSpacing(0, 1.25f);
-        return dialog(title, null, t, new Btn("好", 1, null));
+        return dialog(title, null, t, new Btn(I18n.t("好"), 1, null));
     }
 
     static String ellipsize(String s, int max) {

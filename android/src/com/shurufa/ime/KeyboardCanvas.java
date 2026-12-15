@@ -180,7 +180,7 @@ final class KeyboardCanvas {
             if (batch != null) host.selectBatch(batch);
             else if (toggle != null) host.selectCell(toggle);
             else if (finalPage != null) host.commitEdit(finalPage);
-            else if (failed) host.hint(resizing ? "已到可调范围" : "此处放不下，试试交换其他按键");
+            else if (failed) host.hint(resizing ? I18n.t("已到可调范围") : I18n.t("此处放不下，试试交换其他按键"));
         }
         return true;
     }

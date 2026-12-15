@@ -42,11 +42,11 @@ final class Feedback {
     /** 上传前给用户看的清单 */
     static String summary(Context c, Item it) {
         StringBuilder b = new StringBuilder();
-        b.append("反馈内容：").append(it.text.length()).append(" 字\n");
-        b.append("联系方式：").append(it.contact.isEmpty() ? "未填写" : it.contact).append('\n');
-        b.append("应用版本：").append(version(c)).append('\n');
-        b.append("机型与系统：").append(it.device ? deviceInfo() : "不附带").append("\n\n");
-        b.append("不包含输入记录、学习数据、词库和剪贴板内容。");
+        b.append(I18n.t("反馈内容：")).append(it.text.length()).append(I18n.t(" 字\n"));
+        b.append(I18n.t("联系方式：")).append(it.contact.isEmpty() ? I18n.t("未填写") : it.contact).append('\n');
+        b.append(I18n.t("应用版本：")).append(version(c)).append('\n');
+        b.append(I18n.t("机型与系统：")).append(it.device ? deviceInfo() : I18n.t("不附带")).append("\n\n");
+        b.append(I18n.t("不包含输入记录、学习数据、词库和剪贴板内容。"));
         return b.toString();
     }
 
@@ -87,10 +87,10 @@ final class Feedback {
     /** 保存到待发队列；服务开通后由 flush 发送。返回给用户的提示 */
     static String submit(Context c, Item it) throws IOException {
         File dir = outbox(c);
-        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("无法保存反馈");
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException(I18n.t("无法保存反馈"));
         File f = new File(dir, it.time + ".json");
         try (Writer w = new OutputStreamWriter(new FileOutputStream(f), "UTF-8")) { w.write(json(c, it)); }
-        return "已保存，正在发送";
+        return I18n.t("已保存，正在发送");
     }
 
     /** 发送结果：已全部送达 / 稍后重试 / 有被服务端拒绝的 */

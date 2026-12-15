@@ -78,7 +78,7 @@ final class Haptics {
             view.setHapticFeedbackEnabled(true);
             boolean ok = view.performHapticFeedback(c, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
                     | HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
-            lastTap = "系统触感 " + (ok ? "系统已接受" : "被拒绝") + (view.isAttachedToWindow() ? "" : "（视图未显示）") + " " + time();
+            lastTap = I18n.t("系统触感 ") + (ok ? I18n.t("系统已接受") : I18n.t("被拒绝")) + (view.isAttachedToWindow() ? "" : I18n.t("（视图未显示）")) + " " + time();
             return ok;
         } catch (Throwable t) { lastError = "performHapticFeedback: " + t; return false; }
     }
@@ -86,7 +86,7 @@ final class Haptics {
     /** 马达直驱通道；返回调用是否成功（系统仍可能静默忽略）。 */
     boolean motor(int level) {
         Object v = vib();
-        if (v == null) { lastError = "没有振动服务"; return false; }
+        if (v == null) { lastError = I18n.t("没有振动服务"); return false; }
         long ms = level <= 1 ? 22 : level == 2 ? 32 : 48;
         int a = level <= 1 ? 140 : level == 2 ? 210 : 255;
         try {
@@ -99,16 +99,16 @@ final class Haptics {
             } else eff = null;
             String how;
             if (eff != null) {
-                if (mVibrateEffVA != null && vibAttr != null) { mVibrateEffVA.invoke(v, eff, vibAttr); how = "马达·物理按键模拟"; }
-                else { mVibrateEff.invoke(v, eff); how = "马达·效果"; }
-            } else { ((android.os.Vibrator) v).vibrate(ms); how = "马达·旧接口"; }
-            lastTap = how + " " + (mPredef != null && !hasAmplitude() ? "预设点击" : ms + "ms/" + a) + " " + time();
+                if (mVibrateEffVA != null && vibAttr != null) { mVibrateEffVA.invoke(v, eff, vibAttr); how = I18n.t("马达·物理按键模拟"); }
+                else { mVibrateEff.invoke(v, eff); how = I18n.t("马达·效果"); }
+            } else { ((android.os.Vibrator) v).vibrate(ms); how = I18n.t("马达·旧接口"); }
+            lastTap = how + " " + (mPredef != null && !hasAmplitude() ? I18n.t("预设点击") : ms + "ms/" + a) + " " + time();
             return true;
         } catch (Throwable t) {
             Throwable c = t instanceof java.lang.reflect.InvocationTargetException && t.getCause() != null ? t.getCause() : t;
             lastError = "Vibrator: " + c;
-            try { ((android.os.Vibrator) v).vibrate(ms); lastTap = "马达·旧接口（回退）" + ms + "ms " + time(); return true; }
-            catch (Throwable t2) { lastError = "Vibrator(旧接口): " + t2; return false; }
+            try { ((android.os.Vibrator) v).vibrate(ms); lastTap = I18n.t("马达·旧接口（回退）") + ms + "ms " + time(); return true; }
+            catch (Throwable t2) { lastError = I18n.t("Vibrator(旧接口): ") + t2; return false; }
         }
     }
 
@@ -126,8 +126,8 @@ final class Haptics {
     static String systemSwitches(Context c) {
         android.content.ContentResolver r = c.getContentResolver();
         StringBuilder b = new StringBuilder();
-        String[][] keys = {{"haptic_feedback_enabled", "触摸反馈"}, {"haptic_feedback_intensity", "触摸振动强度"},
-                {"keyboard_vibration_enabled", "键盘振动"}, {"hardware_haptic_feedback_intensity", "硬件反馈强度"}};
+        String[][] keys = {{"haptic_feedback_enabled", I18n.t("触摸反馈")}, {"haptic_feedback_intensity", I18n.t("触摸振动强度")},
+                {"keyboard_vibration_enabled", I18n.t("键盘振动")}, {"hardware_haptic_feedback_intensity", I18n.t("硬件反馈强度")}};
         for (String[] k : keys) {
             int v;
             try { v = android.provider.Settings.System.getInt(r, k[0], -1); } catch (Throwable t) { v = -1; }
@@ -135,6 +135,6 @@ final class Haptics {
             if (b.length() > 0) b.append("，");
             b.append(k[1]).append("=").append(v);
         }
-        return b.length() == 0 ? "读不到" : b.toString();
+        return b.length() == 0 ? I18n.t("读不到") : b.toString();
     }
 }

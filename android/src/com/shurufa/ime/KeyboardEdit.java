@@ -19,7 +19,12 @@ final class KeyboardEdit {
         if (KeyboardSymbols.digit(id)) return "数字行";
         if (id.equals(PAD) || id.equals(RAIL)) return page.label(id);
         if (KeyboardSymbols.t9(id)) return "九宫格";
-        if (alphabetic(page.mode)) {
+        if (page.profile != null) {
+            String[] rows = page.profile.rows;
+            for (int i=0; i<rows.length; i++) if (rows[i].contains(id))
+                return i == 0 ? "字母上行" : i == rows.length-1 ? "字母下行" : i == 1 ? "字母中行" : "字母第三行";
+            if (id.equals("SHIFT") || id.equals("DEL")) return page.profile.kana() ? "编辑键" : "字母下行";
+        } else if (alphabetic(page.mode)) {
             if (id.equals("SHIFT") || id.equals("DEL") || id.equals("SEP") && SeparatorKey.position(page)==3)
                 return "字母下行";
             if (KeyboardSymbols.letter(id)) {
