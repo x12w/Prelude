@@ -66,7 +66,7 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
         removeAllViews();
         int n=report.differences.size();
         boolean alert=n>0 && !report.kept(prefs) && relevant(report);
-        if (!manual && !alert) { setVisibility(GONE); return; }
+        if (report.total()<2 || !manual && !alert) { setVisibility(GONE); return; }
         setVisibility(VISIBLE);
         String text=n==0 ? I18n.format("%d 个键盘的常用键位置一致",report.total())
                 : I18n.format("%d 个键盘的常用键位置不同",n);
@@ -109,11 +109,24 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
         final LinkedHashMap<String,CheckBox> choices=new LinkedHashMap<>();
         LinearLayout list=host.column();
         boolean hasSize=false;
-        for (KeyboardConsistency.Entry e:report.differences) {
+        final List<String> shortcuts=InputChoices.quick(prefs);
+        List<KeyboardConsistency.Entry> sorted=new ArrayList<>(report.differences);
+        java.util.Collections.sort(sorted,new java.util.Comparator<KeyboardConsistency.Entry>() {
+            private int position(String id) {
+                int index=shortcuts.indexOf(id);
+                return index<0 ? shortcuts.size() : index;
+            }
+            public int compare(KeyboardConsistency.Entry a,KeyboardConsistency.Entry b) {
+                return position(a.page.mode)-position(b.page.mode);
+            }
+        });
+        for (KeyboardConsistency.Entry e:sorted) {
             boolean customized=e.page.preset()<0;
             CheckBox box=choice(list,name(e.page),"align."+e.page.mode,!customized && e.layout);
             choices.put(e.page.mode,box);
             ArrayList<String> parts=new ArrayList<>();
+            int index=shortcuts.indexOf(e.page.mode);
+            if (index>=0) parts.add(I18n.t("点按切换")+" "+(index+1));
             if (customized) parts.add(I18n.t("自定"));
             if (e.size) { parts.add(I18n.t("尺寸")); hasSize=true; }
             for (String id:e.keys) parts.add(I18n.t(id.equals("LANG") ? "切换语言" : e.page.label(id)));

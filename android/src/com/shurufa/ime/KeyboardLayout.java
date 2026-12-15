@@ -116,7 +116,18 @@ final class KeyboardLayout {
         return "qwerty".equals(mode) || "wubi".equals(mode) || "english".equals(mode)
                 || LanguageProfile.get(mode) != null;
     }
-    int baseRows() { return profile != null ? profile.rows.length+1 : mode.equals("fullhand") ? 1 : mode.equals("hand") ? 5 : 4; }
+    int baseRows() { return baseRows(mode,profile); }
+    private static int baseRows(String mode,LanguageProfile profile) {
+        return profile!=null ? profile.rows.length+1 : mode.equals("fullhand") ? 1 : mode.equals("hand") ? 5 : 4;
+    }
+
+    // Budget the same visible row height for enabled layouts in a short window.
+    // Extra custom strips must not shrink the other keyboards in the list.
+    static int commonRows(SharedPreferences prefs) {
+        int rows=1;
+        for (String mode:InputChoices.modes(prefs)) rows=Math.max(rows,baseRows(mode,LanguageProfile.get(mode)));
+        return rows;
+    }
     int height() { return rows * ROW; }
     String name() { return profile == null ? NAMES[index(mode)] : profile.name(); }
 

@@ -297,6 +297,16 @@ public final class LanguageServiceTest {
         switching();
         String[] methods=InputChoices.modes(p);
         InputChoices.activate(p,methods[0]);
+        java.util.List<String> defaults=InputChoices.quick(p);
+        check(defaults.size()==9 && defaults.get(0).equals(methods[0]),"one preferred layout per language");
+        start(TYPE_CLASS_TEXT,0); ready();
+        for (int i=0;i<defaults.size();i++) {
+            ime.onKey("LANG"); ready();
+            String target=defaults.get((i+1)%defaults.size());
+            check(target.equals(view.nativeMode ? view.layout : "english"),"default tap "+target);
+        }
+        finish();
+        check(InputChoices.setQuick(p,java.util.Arrays.asList(methods)),"custom cycle with all variants");
         start(TYPE_CLASS_TEXT,0); ready();
         for (int i=0;i<methods.length;i++) {
             ime.onKey("LANG"); ready();
@@ -305,6 +315,7 @@ public final class LanguageServiceTest {
             check(InputChoices.primary(p).equals(methods[0]),"quick switch stays temporary");
         }
         finish();
+        InputChoices.setQuick(p,null);
         for (String first:methods) {
             check(InputChoices.activate(p,first),"select "+first);
             KeyboardGuideState all=new KeyboardGuideState(p);
@@ -335,6 +346,10 @@ public final class LanguageServiceTest {
                 "Korean script without prediction");
         ime.onTool("mode:english"); ready();
         check(ime.editor.composing.equals("안녕") && view.nativeMode,"disabled keyboard kept out");
+        check(InputChoices.setQuick(p,java.util.Collections.emptyList()),"tap for menu");
+        ime.onKey("LANG"); ready();
+        check(ime.editor.composing.equals("안녕") && view.nativeMode,"menu keeps current composition");
+        InputChoices.setQuick(p,null);
         ime.onKey("SPACE"); ready();
         check(ime.editor.fixed.equals("안녕 "),"raw Hangul commit");
         finish();
@@ -378,6 +393,20 @@ public final class LanguageServiceTest {
         LanguageProfile.register("ko",layouts);
         p.putInt(LanguagePacks.REVISION,4); ready();
         check(!view.nativeMode && InputChoices.primary(p).equals("english"),"repair keeps usable fallback active");
+        check(InputChoices.setQuick(p,java.util.Arrays.asList("english",korean)),"manual choice");
+        ime.onKey("LANG"); ready();
+        check(view.layout.equals(korean),"manual switch to Korean");
+        type("dkssud"); ready();
+        check(InputChoices.disable(p,"ko",false),"suspend active extension");
+        ready();
+        check(!view.nativeMode && ime.editor.composing.isEmpty()
+                && ime.editor.fixed.endsWith("abc안녕"),"switch completes last Korean word once");
+        check(!InputChoices.enabled(p,korean) && !InputChoices.quick(p).contains(korean),"no shortcut into paused pack");
+        check(InputChoices.resume(p,"ko") && InputChoices.quick(p).contains(korean),"resume selected layout");
+        InputChoices.forget(p,"ko");
+        check(!InputChoices.uses(p,"ko") && InputChoices.saved(p,"ko").isEmpty()
+                && !p.getString(InputChoices.TAP,"").contains(korean) && !InputChoices.resume(p,"ko"),
+                "a fresh download cannot reactivate an uninstalled pack");
         finish();
     }
 

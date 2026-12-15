@@ -146,6 +146,7 @@ final class TrialTyping {
     }
 
     Result input(String code, Result visible, List<float[]> strokes) throws Exception {
+        android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
         LanguageProfile profile = chinese ? LanguageProfile.get(mode) : null;
         if ("LIT:'".equals(code) && profile!=null && profile.japanese() && raw.endsWith("n")) code="'";
         if ("RESET".equals(code)) { text = ""; reset(); boundary(); }
@@ -226,7 +227,7 @@ final class TrialTyping {
             String letter = code.equals("T1") || code.equals("SEP") ? "'" : code.startsWith("T") ? code.substring(1) : code;
             if (letter.equals("'") && (cursor == 0 || raw.charAt(cursor-1) == '\''
                     || cursor<raw.length() && raw.charAt(cursor)=='\'')) return shown;
-            if (mode.equals("wubi")) {
+            if (mode.equals("wubi") && InputChoices.enabled(prefs,mode)) {
                 WubiTable codes = ShurufaIME.loadWubi(context);
                 if (raw.length() >= 4 || !codes.hasPrefix(raw + letter)) finishWord();
                 if (!codes.hasPrefix(raw + letter)) letter = "";
@@ -247,16 +248,21 @@ final class TrialTyping {
         result.composing = raw;
         shown = result;
         LanguageProfile current = chinese ? LanguageProfile.get(mode) : null;
+        // A disabled page can be edited and tested for key placement. Do not
+        // start a dictionary, recognition model or predictor until it is enabled.
+        if (!InputChoices.enabled(prefs,chinese ? mode : "english")) {
+            if (current!=null) result.composing=ScriptInput.compose(current.code,raw);
+            return result;
+        }
         if (!chinese) englishPreview(result,code);
         else if (current != null) {
-            android.content.SharedPreferences prefs = context.getSharedPreferences("settings",Context.MODE_PRIVATE);
             boolean personal = !prefs.getBoolean("privacy",false);
             boolean dict=InputChoices.option(prefs,current.code,InputChoices.DICTIONARY);
             boolean model=InputChoices.option(prefs,current.code,InputChoices.CANDIDATES);
             boolean predict = dict && (!raw.isEmpty() || personal && (dialog.isEmpty()
                     ? text.isEmpty() && !code.equals("CLEAR") && PredictionPrefs.enabled(prefs,current.code,"predict_empty")
                     : PredictionPrefs.enabled(prefs,current.code,"predict_next")));
-            boolean touch = personal && PredictionPrefs.enabled(prefs,current.code,"touch_prior");
+            boolean touch = personal && InputChoices.option(prefs,current.code,InputChoices.KEYS);
             result.composing = ScriptInput.compose(current.code,raw);
             if (predict || touch) {
                 LanguageEngine e = LanguagePacks.engine(context,current.code);
@@ -289,7 +295,6 @@ final class TrialTyping {
             for (Engine.Candidate c : result.words) result.labels.add(c.text);
         }
         if (chinese && !result.labels.isEmpty() && (mode.equals("wubi") || !ink.isEmpty())) {
-            android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
             String symbol=SymbolNames.find("zh",result.labels.get(0));
             if (symbol!=null && !prefs.getBoolean("privacy",false) && prefs.getBoolean("symbol_cand",true)
                     && !result.labels.contains(symbol)) {

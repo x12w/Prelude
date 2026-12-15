@@ -51,6 +51,10 @@ final class KeyboardSize {
         return Math.min(row * dp, Math.max(20 * dp, budget / rows));
     }
 
+    int dockBottom(int budgetRows,float visibleRow,float dp,int limit) {
+        return bottomPixels((int)((BAR+2*PAD)*dp+visibleRow*budgetRows),dp,limit);
+    }
+
     int bottomPixels(int keysHeight, float dp, int limit) {
         return Math.min(Math.round(bottom * dp), Math.max(0, limit - keysHeight));
     }

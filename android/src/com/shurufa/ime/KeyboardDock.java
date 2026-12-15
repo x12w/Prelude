@@ -9,12 +9,15 @@ final class KeyboardDock extends ViewGroup {
     private final float dp;
     private KeyboardSize size;
     private int limit;
+    private final android.content.SharedPreferences prefs;
+    private int selection=-1, packs=-1, shared=1;
     private boolean constrained;
 
     KeyboardDock(Context context, KeyboardView keys, KeyboardSize size) {
         super(context);
         this.keys = keys;
         this.size = size;
+        prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
         dp = getResources().getDisplayMetrics().density;
         limit = heightLimit(getResources().getConfiguration().screenHeightDp);
         addView(keys);
@@ -24,6 +27,16 @@ final class KeyboardDock extends ViewGroup {
     void refreshBackground() { setBackgroundColor(keys.keyboardColor()); }
     boolean constrained() { return constrained; }
     int heightLimit() { return limit; }
+
+    int commonRows() {
+        int active=prefs.getInt(InputChoices.REVISION,0), installed=prefs.getInt(LanguagePacks.REVISION,0);
+        if (active!=selection || installed!=packs) {
+            selection=active;
+            packs=installed;
+            shared=KeyboardLayout.commonRows(prefs);
+        }
+        return shared;
+    }
 
     void setSize(KeyboardSize next) {
         if (size.row == next.row && size.width == next.width && size.bottom == next.bottom && size.align == next.align) return;
@@ -46,19 +59,27 @@ final class KeyboardDock extends ViewGroup {
         if (height > 0 && height != limit) { limit = height; requestLayout(); }
     }
 
+    // Reserve only the height budget, never extra blank rows. All bottom-row
+    // controls then share both the same scale and the same remaining inset.
+    private int rows() { return Math.max(keys.keyRows(),commonRows()); }
+
     int desiredHeight() {
-        float row = size.rowPixels(keys.keyRows(), dp, limit);
-        int h = keys.heightFor(row);
-        return h + size.bottomPixels(h, dp, limit);
+        int count=rows();
+        float row=size.rowPixels(count,dp,limit);
+        return keys.heightFor(row)+size.dockBottom(count,row,dp,limit);
     }
 
     @Override protected void onMeasure(int wSpec, int hSpec) {
         int w = MeasureSpec.getSize(wSpec);
         int max = MeasureSpec.getMode(hSpec) == MeasureSpec.UNSPECIFIED ? limit : Math.min(limit, MeasureSpec.getSize(hSpec));
-        float row = size.rowPixels(keys.keyRows(), dp, max);
+        int count=rows();
+        // The IME parent can remeasure at the requested height of just this
+        // keyboard (notably the one-row full-screen handwriting palette).
+        // Budget shared rows against the window only, never against that pass.
+        float row = Math.min(size.rowPixels(count,dp,limit),size.rowPixels(keys.keyRows(),dp,max));
         keys.prepareDockedRow(row);
         int h = keys.heightFor(row);
-        int bottom = size.bottomPixels(h, dp, max);
+        int bottom = Math.min(size.dockBottom(count,row,dp,limit),size.bottomPixels(h,dp,max));
         constrained = row + .5f < size.row * dp || bottom < Math.round(size.bottom * dp);
         keys.measure(MeasureSpec.makeMeasureSpec(size.pixelsWide(w, dp), MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));

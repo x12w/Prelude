@@ -130,8 +130,14 @@ public final class InputSetupTest extends Instrumentation {
                     if (v==null) return;
                     found[0]=true;
                     if (action==0) check(!v.isEnabled() || !v.isShown(),"must be unavailable "+id);
-                    else if (action==1 && v instanceof CheckBox) {
-                        CheckBox box=(CheckBox)v;
+                    else if (action==6) {
+                        android.widget.Switch sw=(android.widget.Switch)v;
+                        check(!sw.isChecked() && sw.isShown(),"pending "+id);
+                        sw.performClick();
+                        check(!sw.isChecked(),"no activation until confirmation "+id);
+                    }
+                    else if (action==1 && v instanceof android.widget.CompoundButton) {
+                        android.widget.CompoundButton box=(android.widget.CompoundButton)v;
                         boolean old=box.isChecked();
                         check(box.isShown() && box.isEnabled(),"unavailable "+id);
                         box.performClick();
@@ -265,12 +271,71 @@ public final class InputSetupTest extends Instrumentation {
         check(!InputChoices.uses(prefs,"ru") && LanguagePacks.version(c,"ru")>0,"disable retains pack");
         tap("selection.ru");
         for (LanguageProfile p:LanguageProfile.forCode("ru")) {
-            step("selection.toggle."+p.mode,2);
+            step("selection.toggle."+p.mode,5);
             choose(p.mode);
         }
         tap("@保存");
         check(InputChoices.modes(prefs).length==21 && "english".equals(InputChoices.primary(prefs)),
                 "restore all layouts without changing primary");
+        shortcuts(c);
+    }
+
+    private void back() {
+        runOnMainSync(new Runnable() { public void run() { current.onBackPressed(); } });
+        settle();
+    }
+
+    private void shortcuts(Context c) {
+        startActivitySync(new Intent().setClassName(c,"com.shurufa.ime.SettingsActivity")
+                .putExtra("tab",1).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK|Intent.FLAG_ACTIVITY_NEW_TASK));
+        settle();
+        check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9,"automatic grouping");
+        tap("switch.list");
+        tap("switch.menu");
+        check(InputChoices.quick(prefs).isEmpty() && !InputChoices.automatic(prefs),"tap for menu");
+        for (String mode:new String[]{"english","qwerty","t9"}) tap("switch.toggle."+mode);
+        tap("switch.up.t9");
+        check(InputChoices.quick(prefs).equals(java.util.Arrays.asList("english","t9","qwerty")),"move up");
+        recreate();
+        tap("switch.down.english");
+        tap("switch.toggle.qwerty");
+        check(InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),"move down and remove");
+        tap("switch.auto"); tap("switch.auto");
+        check(InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),"restore custom after automatic");
+        tap("switch.menu"); recreate(); tap("switch.restore");
+        check(InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),"restore custom after menu");
+        back(); tap("language.zh");
+        tap("selection.layout.t9");
+        check(!InputChoices.enabled(prefs,"t9") && InputChoices.methods(prefs,"zh").size()==4
+                && InputChoices.quick(prefs).equals(java.util.Arrays.asList("english")),"temporarily hide one");
+        tap("method.t9");
+        step("selection.layout.t9",4);
+        back();
+        tap("selection.layout.t9");
+        check(InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),"restore shortcut in place");
+        tap("selection.language.zh");
+        check(!InputChoices.uses(prefs,"zh") && InputChoices.saved(prefs,"zh").size()==5
+                && InputChoices.resources(prefs)==(InputChoices.EN|InputChoices.EN_MODEL|InputChoices.KEY_MODEL),
+                "suspend language without data loss");
+        recreate();
+        tap("selection.language.zh");
+        check(InputChoices.resources(prefs)==31 && InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),
+                "restore after restart");
+        tap("selection.zh"); tap("selection.toggle.fullhand"); tap("selection.toggle.hand"); tap("@保存");
+        step("selection.layout.hand",6);
+        step("selection.toggle.hand",5); step("selection.toggle.writing",2);
+        tap("@取消");
+        check(!InputChoices.enabled(prefs,"hand"),"cancel does not grant recognition");
+        step("selection.layout.hand",6); choose("writing"); tap("@保存");
+        tap("selection.layout.fullhand");
+        check(InputChoices.enabled(prefs,"hand") && InputChoices.enabled(prefs,"fullhand"),"shared writing consent");
+        back();
+        tap("switch.list"); tap("switch.all");
+        check(InputChoices.quick(prefs).size()==21 && InputChoices.quick(prefs).get(0).equals("t9"),
+                "include every variant explicitly and preserve existing order");
+        tap("switch.auto");
+        check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9 && InputChoices.modes(prefs).length==21
+                && "english".equals(InputChoices.primary(prefs)),"reset shortcut order independently");
     }
 
     @Override public void onStart() {

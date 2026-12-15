@@ -11,12 +11,13 @@ import java.util.Set;
 
 import static com.shurufa.ime.KeyboardLayout.*;
 
-/** Compare reachable key centres in a common docked viewport. Script keys, flick
- * gestures, separator and toolbar contents are intentionally language specific. */
+/** Compare physical function-key targets in compact, typical and landscape
+ * windows. Letter order, flick gestures and the SEP/emoji slot stay local. */
 final class KeyboardConsistency {
     static final String KEEP="kept_function_keys";
     private static final String[] KEYS={"LANG","SYM","NUM","SPACE","ENTER","DEL","SHIFT","COMMA","DOT"};
-    private static final int VIEWPORT=360;
+    // dp of the available keyboard area after leaving room for the editor.
+    private static final int[][] WINDOWS={{360,740},{320,580},{720,260}};
     private final List<Entry> pages=new ArrayList<>();
     final List<Entry> differences=new ArrayList<>();
     final String signature;
@@ -88,25 +89,30 @@ final class KeyboardConsistency {
     private static final class Slot {
         final boolean absent;
         final double x,y,w,h;
-        Slot(Box b,int height,KeyboardSize size) {
+        Slot(KeyboardLayout page,String id,KeyboardSize size,int[] window,int commonRows) {
+            Box b=page.cells.get(id);
             absent=b==null;
             if (absent) { x=y=w=h=0; return; }
-            int width=size.pixelsWide(VIEWPORT,1);
+            int width=size.pixelsWide(window[0],1);
+            int count=Math.max(page.rows,commonRows);
             double scale=(width-2.0*KeyboardSize.PAD)/WIDTH;
-            x=size.leftInset(VIEWPORT-width)+KeyboardSize.PAD+(b.x+b.w*.5)*scale;
-            y=size.bottom+(height-b.y-b.h*.5)*size.row/ROW;
+            float row=size.rowPixels(count,1,window[1]);
+            x=size.leftInset(window[0]-width)+KeyboardSize.PAD+(b.x+b.w*.5)*scale;
+            y=size.dockBottom(count,row,1,window[1])+(page.height()-b.y-b.h*.5)*row/ROW;
             w=b.w*scale;
-            h=b.h*(double)size.row/ROW;
+            h=b.h*(double)row/ROW;
         }
         boolean near(Slot b) {
-            return absent==b.absent && Math.abs(x-b.x)<=2 && Math.abs(y-b.y)<=2;
+            return absent==b.absent && Math.abs(x-b.x)<=2 && Math.abs(y-b.y)<=2
+                    && Math.abs(w-b.w)<=2 && Math.abs(h-b.h)<=2;
         }
         boolean matches(Slot b) {
             if (absent || b.absent) return absent==b.absent;
-            // Ignore rounding and modest sizing differences. A touch at a familiar
-            // centre should land comfortably inside the key in both directions.
+            // A substantially smaller target is easy to miss even when its
+            // centre stays put. Ignore small resizing and density rounding.
             return Math.abs(x-b.x)<=Math.min(12,Math.min(w,b.w)*.28)
-                    && Math.abs(y-b.y)<=Math.min(10,Math.min(h,b.h)*.25);
+                    && Math.abs(y-b.y)<=Math.min(10,Math.min(h,b.h)*.25)
+                    && Math.min(w,b.w)>=Math.max(w,b.w)*.72 && Math.min(h,b.h)>=Math.max(h,b.h)*.72;
         }
         void append(StringBuilder s) {
             s.append(':').append(Math.round(2*x)).append(',').append(Math.round(2*y))
@@ -132,13 +138,16 @@ final class KeyboardConsistency {
             pages.add(new Entry(page));
             fingerprints.put(page.mode,new StringBuilder());
         }
-        for (String id:KEYS) {
+        int commonRows=1;
+        for (KeyboardLayout page:layouts) commonRows=Math.max(commonRows,page.baseRows());
+        for (String id:KEYS) for (int[] window:WINDOWS) {
             List<Slot> slots=new ArrayList<>();
             boolean mismatch=false;
             for (Entry e:pages) {
                 if (!e.compares(id)) continue;
-                Slot s=new Slot(e.page.cells.get(id),e.page.height(),e.page.size);
-                s.append(fingerprints.get(e.page.mode));
+                Slot s=new Slot(e.page,id,e.page.size,window,commonRows);
+                // Retain existing "keep" choices for unchanged canvases.
+                if (window==WINDOWS[0]) s.append(fingerprints.get(e.page.mode));
                 for (Slot other:slots) if (!s.matches(other)) mismatch=true;
                 slots.add(s);
             }
@@ -147,13 +156,13 @@ final class KeyboardConsistency {
             // the preset. Once peers disagree, list only pages needing adjustment.
             for (Entry e:pages) if (e.compares(id)) {
                 KeyboardLayout template=e.target();
-                Slot actual=new Slot(e.page.cells.get(id),e.page.height(),e.page.size);
-                Slot uniform=new Slot(template.cells.get(id),template.height(),KeyboardSize.DEFAULT);
-                Slot arranged=new Slot(template.cells.get(id),template.height(),e.page.size);
-                Slot sized=new Slot(e.page.cells.get(id),e.page.height(),KeyboardSize.DEFAULT);
+                Slot actual=new Slot(e.page,id,e.page.size,window,commonRows);
+                Slot uniform=new Slot(template,id,KeyboardSize.DEFAULT,window,commonRows);
+                Slot arranged=new Slot(template,id,e.page.size,window,commonRows);
+                Slot sized=new Slot(e.page,id,KeyboardSize.DEFAULT,window,commonRows);
                 boolean moved=!uniform.near(sized), scaled=!uniform.near(arranged);
                 if (!moved && !scaled && actual.matches(uniform)) continue;
-                e.keys.add(id);
+                if (!e.keys.contains(id)) e.keys.add(id);
                 e.layout|=moved;
                 e.size|=scaled || !moved;
             }
@@ -171,8 +180,9 @@ final class KeyboardConsistency {
 
     static final class Change {
         final Map<String,String> before=new LinkedHashMap<>(),after=new LinkedHashMap<>();
+        String expectedSignature;
         boolean write(SharedPreferences prefs,boolean undo) {
-            if (after.isEmpty()) return false;
+            if (after.isEmpty() || !undo && !new KeyboardConsistency(prefs).signature.equals(expectedSignature)) return false;
             SharedPreferences.Editor editor=prefs.edit();
             for (String mode:after.keySet()) {
                 if (!known(mode)) return false;
@@ -192,6 +202,7 @@ final class KeyboardConsistency {
     Change prepare(SharedPreferences prefs,Set<String> selected,boolean resetSize) {
         Change result=new Change();
         if (!signature.equals(new KeyboardConsistency(prefs).signature)) return result;
+        result.expectedSignature=signature;
         for (Entry e:differences) {
             String mode=e.page.mode;
             if (!selected.contains(mode) || !resetSize && !e.layout) continue;

@@ -44,6 +44,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private static final String[] TABS = {"设置", "输入法", "输入记录", "外观", "预测引擎"};
     private static final int[] TAB_ICONS = {R.drawable.ic_tune, R.drawable.ic_keyboard, R.drawable.ic_history, R.drawable.ic_palette, R.drawable.ic_spark};
     private String language, subMode;
+    private boolean switching;
     private int languageListY, methodsY, reviewY;
     private String reviewLanguage;
     private int tab;
@@ -121,6 +122,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private void intentPage(Intent intent) {
         tab = intent.getIntExtra("tab",0);
         language = intent.getStringExtra("language");
+        switching=false;
         chineseResources=false;
         subMode = null;
         languageListY = methodsY = 0;
@@ -158,6 +160,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (b != null) {
             tab = b.getInt("tab", 0);
             subMode = b.getString("sub");
+            switching = b.getBoolean("switching");
             language = b.getString("language");
             languageListY = b.getInt("languagesY");
             methodsY = b.getInt("methodsY");
@@ -254,6 +257,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         InputSetup.snapshot(ui,out);
         out.putInt("tab", tab);
         out.putString("sub", subMode);
+        out.putBoolean("switching",switching);
         out.putString("language",language);
         out.putInt("languagesY",languageListY);
         out.putInt("methodsY",methodsY);
@@ -276,6 +280,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             language = reviewLanguage;
             showTab(reviewReturn,reviewY);
         } else if (chineseResources) { chineseResources=false; showTab(tab,resourcesY); }
+        else if (switching) { switching=false; showTab(1,languageListY); }
         else if (subMode != null) { subMode = null; showTab(1, methodsY); }
         else if (language != null) { language = null; showTab(tab, languageListY); }
         else if (tab == 3 && lookEdit != null) { lookEdit = null; showTab(3, lookListY); }
@@ -877,7 +882,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             AppDownloadService.clearResult(this);
             refreshLastCheck();
         } else if (InputChoices.REVISION.equals(key)) {
-            if (subMode!=null && !InputChoices.enabled(p,subMode)) subMode=null;
+            if (subMode!=null && !KeyboardLayout.known(subMode)) subMode=null;
             if (tab==1 || tab==0 || tab==TAB_PREDICTION) showTab(tab,content.getScrollY());
         } else if ("mode".equals(key) || "start_english".equals(key) || LanguagePacks.REVISION.equals(key)) {
             if (tab == 0 && modeTitle != null) {
@@ -897,7 +902,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         if (t != 1 && t != TAB_PREDICTION) language=null;
         if (language!=null && !"zh".equals(language) && !"en".equals(language)
                 && !LanguagePacks.codes().contains(language)) language=null;
-        if (t!=1 || language==null || subMode!=null && (!belongsToLanguage(subMode,language) || !InputChoices.enabled(prefs,subMode))) subMode=null;
+        if (t!=1 || language==null || subMode!=null && (!belongsToLanguage(subMode,language) || !KeyboardLayout.known(subMode))) subMode=null;
+        if (t!=1 || language!=null) switching=false;
         if (!"zh".equals(language) || subMode!=null) chineseResources=false;
         if (t != 2) { recordsUnlocked = false; reviewOpen = false; }
         if (t!=2 || reviewOpen) recordTransfer.leave();
@@ -951,8 +957,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
             item.addView(title, new LinearLayout.LayoutParams(-1, -2));
             item.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View x) {
-                    if (idx == tab && language == null && !reviewOpen && lookEdit == null) content.smoothScrollTo(0, 0);
-                    else { language = subMode = lookEdit = null; reviewOpen = false; showTab(idx); }
+                    if (idx == tab && language == null && !switching && !reviewOpen && lookEdit == null) content.smoothScrollTo(0, 0);
+                    else { language = subMode = lookEdit = null; switching=false; reviewOpen = false; showTab(idx); }
                 }
             });
             tabBar.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
@@ -967,6 +973,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 KeyboardConsistency check=new KeyboardConsistency(prefs);
                 boolean notice=!check.differences.isEmpty() && !check.kept(prefs);
                 KeyboardCheckPanel panel=new KeyboardCheckPanel(this,ui,prefs,check,language==null,language,subMode);
+                if (switching) {
+                    page.addView(new SwitchList(this,ui,prefs,panel));
+                    break;
+                }
                 if (notice) page.addView(panel);
                 if (subMode==null) buildMethods(page); else buildMethod(page,subMode);
                 if (!notice) page.addView(panel);
@@ -996,7 +1006,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     private void buildTopBar() {
-        top.setPadding(ui.px(language == null ? 21 : 6), ui.px(10), ui.px(16), ui.px(12));
+        top.setPadding(ui.px(language == null && !switching ? 21 : 6), ui.px(10), ui.px(16), ui.px(12));
         String title = tab == 0 ? "Prelude" : I18n.t(TABS[tab]);
         if (reviewOpen || (tab == 3 && lookEdit != null)) {
             top.setPadding(ui.px(6), ui.px(10), ui.px(16), ui.px(12));
@@ -1009,14 +1019,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
             top.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
             return;
         }
-        if (language != null) {
-            title = chineseResources ? I18n.t("词库与模型") : subMode==null ? I18n.name(language) : methodName(subMode);
+        if (language != null || switching) {
+            title = switching ? I18n.t("切换列表") : chineseResources ? I18n.t("词库与模型") : subMode==null ? I18n.name(language) : methodName(subMode);
             top.addView(action(R.drawable.ic_back, I18n.t("返回"),new View.OnClickListener() {
                 public void onClick(View v) { onBackPressed(); }
             }));
         }
-        TextView name = ui.label(title,language == null ? 29 : 22,ui.text,true);
-        if (language!=null) ui.fitLines(name,15,22,2);
+        TextView name = ui.label(title,language == null && !switching ? 29 : 22,ui.text,true);
+        if (language!=null || switching) ui.fitLines(name,15,22,2);
         name.setMinHeight(ui.px(48));
         name.setGravity(Gravity.CENTER_VERTICAL);
         if (tab == 0) {
@@ -1281,37 +1291,57 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void buildMethods(LinearLayout page) {
         if (language==null) {
+            LinearLayout shortcuts=card();
+            TextView link=row(shortcuts,R.drawable.ic_switch_ime,I18n.t("切换列表"),SwitchList.summary(prefs),
+                    new View.OnClickListener() { public void onClick(View v) {
+                        languageListY=content.getScrollY();
+                        switching=true;
+                        showTab(1);
+                    } });
+            link.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+            ((View)link.getParent()).setTag("switch.list");
+            page.addView(shortcuts);
             page.addView(new LanguagePanel(this,ui,false,null));
             return;
         }
         if (!LanguageProfile.validCode(language) || !LanguageProfile.forCode(language).isEmpty())
             page.addView(InputSetup.manage(this,ui,language));
         LinearLayout layouts = card();
-        for (final String mode:InputChoices.modes(prefs)) {
+        for (final String mode:KeyboardLayout.modes()) {
             if (!belongsToLanguage(mode,language)) continue;
             final KeyboardLayout keys=KeyboardLayout.read(prefs,mode);
             LinearLayout line=rowContainer(new View.OnClickListener() {
                 public void onClick(View x) { openMethod(mode); }
             });
             line.setTag("method."+mode);
+            line.setPadding(line.getPaddingLeft(),ui.px(12),ui.px(8),ui.px(12));
+            line.setBackground(ui.ripple(ui.round(0,18)));
             LinearLayout.LayoutParams artSize=new LinearLayout.LayoutParams(ui.px(compactRows() ? 44 : 56),ui.px(38));
             artSize.rightMargin=ui.px(compactRows() ? 10 : 16);
             line.addView(new KeyboardArt(ui,mode,false),artSize);
-            String detail=I18n.t(keys.presetName())+" · "+keys.size.row+" dp · "+keys.size.width+"%";
+            String detail=I18n.t(keys.presetName())+" · "+keys.size.row+" dp";
+            if (keys.size.width!=100) detail+=" · "+keys.size.width+"%";
             if (mode.equals("hand")) detail=I18n.t("单字识别");
             if (mode.equals("fullhand")) detail=I18n.t("在整个屏幕上书写");
             if (mode.equals("wubi")) detail=I18n.t("86 版")+" · "+I18n.t(keys.presetName());
-            line.addView(textBlock(methodName(mode),detail),new LinearLayout.LayoutParams(0,-2,1));
             if (currentMethod(mode)) {
-                TextView current=ui.label(I18n.t("当前"),13,ui.onTonal,true);
-                current.setBackground(ui.round(ui.tonal,16));
-                current.setPadding(ui.px(10),ui.px(5),ui.px(10),ui.px(5));
-                current.setMaxWidth(ui.px(90));
                 line.setSelected(true);
-                line.addView(current);
+                detail=I18n.t("当前")+" · "+detail;
             }
+            line.addView(textBlock(methodName(mode),detail),new LinearLayout.LayoutParams(0,-2,1));
             line.addView(ui.icon(R.drawable.ic_next,ui.dim,19));
-            layouts.addView(line);
+            LinearLayout item=new LinearLayout(this);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.addView(line,new LinearLayout.LayoutParams(0,-2,1));
+            View divider=new View(this);
+            divider.setBackgroundColor(ui.dim);
+            divider.setAlpha(.24f);
+            item.addView(divider,new LinearLayout.LayoutParams(ui.px(1),ui.px(30)));
+            Switch toggle=InputSetup.toggle(this,ui,language,mode);
+            int gap=ui.px(compactRows() ? 12 : 16);
+            toggle.setPadding(gap,0,gap,0);
+            item.addView(toggle);
+            layouts.addView(item);
         }
         if (layouts.getChildCount()>0) {
             page.addView(header(I18n.t("输入方式")));
@@ -1385,6 +1415,16 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private void buildMethod(LinearLayout page, final String id) {
         final boolean current=currentMethod(id);
         LinearLayout use=card();
+        if (!InputChoices.enabled(prefs,id)) {
+            Switch enable=InputSetup.toggle(this,ui,language,id);
+            TextView status=row(use,R.drawable.ic_keyboard,I18n.t("启用键盘"),methodName(id),new View.OnClickListener() {
+                public void onClick(View v) { enable.toggle(); }
+            });
+            ((LinearLayout)status.getParent()).addView(enable);
+            page.addView(use);
+            keyboardOptions(page,id);
+            return;
+        }
         TextView value=row(use,R.drawable.ic_keyboard,current ? I18n.t("当前正在使用") : I18n.t("使用此键盘"),
                 I18n.name(language)+" · "+methodName(id),current ? null : new View.OnClickListener() {
             public void onClick(View x) {
@@ -2324,7 +2364,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         return thumb;
     }
 
-    private Switch makeSwitch() {
+    Switch makeSwitch() {
         Switch control = new Switch(this);
         int[] checked = {android.R.attr.state_checked};
         GradientDrawable off = ui.round(ui.field, 20);

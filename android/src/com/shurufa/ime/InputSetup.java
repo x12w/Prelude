@@ -7,6 +7,7 @@ import android.content.res.ColorStateList;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.CheckBox;
+import android.widget.Switch;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -15,8 +16,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/** Both onboarding and Settings edit an isolated draft. Saving is the only
- * path from a suggested bundle or an installed layout to an enabled keyboard. */
+/** First use and resource changes use an isolated draft. Existing selections
+ * can be paused and resumed without granting additional resources. */
 final class InputSetup {
     private final PreludeUi ui;
     private final SharedPreferences prefs;
@@ -32,7 +33,14 @@ final class InputSetup {
     static View manage(final SettingsActivity host,final PreludeUi ui,final String code) {
         SharedPreferences prefs=host.getSharedPreferences("settings",Context.MODE_PRIVATE);
         LinearLayout group=host.card();
-        String detail=description(prefs,code);
+        Switch language=toggle(host,ui,code,null);
+        TextView state=host.row(group,R.drawable.ic_switch_ime,I18n.t("启用此语言"),
+                I18n.t("停用会保留键盘、资源和设置。"),new View.OnClickListener() {
+                    public void onClick(View v) { language.toggle(); }
+                });
+        ((LinearLayout)state.getParent()).addView(language);
+        String detail=InputChoices.uses(prefs,code) ? resourceSummary(prefs,code)
+                : I18n.t("选择键盘、词库和预测模型");
         TextView name=host.row(group,R.drawable.ic_tune,I18n.t("键盘与资源"),detail,new View.OnClickListener() {
             public void onClick(View v) {
                 new InputSetup(ui,code,null).show();
@@ -43,10 +51,30 @@ final class InputSetup {
         return group;
     }
 
-    static String description(SharedPreferences prefs,String code) {
-        List<String> selected=InputChoices.methods(prefs,code);
-        if (selected.isEmpty()) return I18n.t("选择键盘、词库和预测模型");
-        return keyboardSummary(prefs,code)+" · "+resourceSummary(prefs,code);
+    /** Language and layout switches share validation and roll back pending
+     * changes until the explicit resource dialog has been confirmed. */
+    static Switch toggle(SettingsActivity host,PreludeUi ui,String code,String mode) {
+        SharedPreferences p=host.getSharedPreferences("settings",Context.MODE_PRIVATE);
+        Switch item=host.makeSwitch();
+        item.setMinHeight(ui.px(48));
+        item.setTag(mode==null ? "selection.language."+code : "selection.layout."+mode);
+        item.setContentDescription(mode==null ? I18n.name(code) : SettingsActivity.methodName(mode));
+        item.setChecked(mode==null ? InputChoices.uses(p,code) : InputChoices.enabled(p,mode));
+        item.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton button,boolean on) {
+                if (mode==null) {
+                    if (on==InputChoices.uses(p,code)) return;
+                    if (on ? InputChoices.resume(p,code) : InputChoices.disable(p,code,false)) return;
+                } else if (InputChoices.setLayout(p,mode,on)) return;
+                item.setChecked(!on);
+                if (!on) { host.toast(I18n.t("请至少选择一种键盘。")); return; }
+                InputSetup draft=new InputSetup(ui,code,null);
+                if (mode!=null) for (String id:draft.modes.keySet())
+                    draft.modes.get(id).setChecked(id.equals(mode) || InputChoices.enabled(p,id));
+                draft.show();
+            }
+        });
+        return item;
     }
 
     static String keyboardSummary(SharedPreferences prefs,String code) {
@@ -88,13 +116,13 @@ final class InputSetup {
         dictionary=resource(InputChoices.DICTIONARY,I18n.t("基础词库"));
         model=resource(InputChoices.CANDIDATES,I18n.t("候选模型"));
         keys=resource(InputChoices.KEYS,I18n.t("按键预测"));
-        writing=row("writing",I18n.t("手写识别"),InputChoices.handwriting(new LinkedHashSet<>(saved)),false);
+        writing=row("writing",I18n.t("手写识别"),InputChoices.writing(prefs),false);
         hint=ui.label("",13,ui.dim,false);
         hint.setPadding(ui.px(6),ui.px(10),ui.px(6),ui.px(6));
         hint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         hint.setTag("selection.hint");
         body.addView(hint);
-        if (!saved.isEmpty() && (guide && !prefs.getBoolean(OnboardingActivity.DONE,false) || InputChoices.codes(prefs).size()>1)) {
+        if (InputChoices.uses(prefs,code) && (guide && !prefs.getBoolean(OnboardingActivity.DONE,false) || InputChoices.codes(prefs).size()>1)) {
             TextView off=ui.pillButton(I18n.t("停用此语言"),0,new View.OnClickListener() {
                 public void onClick(View v) { disable(); }
             });

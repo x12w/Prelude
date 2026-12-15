@@ -31,6 +31,8 @@ public final class SwitchUiTest extends Instrumentation {
     private EditText editor;
     private SharedPreferences prefs;
     private float x,y;
+    private final Map<String,RectF> controls=new java.util.HashMap<>();
+    private int aligned;
     private int checks;
     private Throwable failure;
     private final List<Long> dispatch=new ArrayList<>();
@@ -108,6 +110,28 @@ public final class SwitchUiTest extends Instrumentation {
         finally { e.recycle(); }
     }
 
+    private void positions(String mode,Map<?,?> keys,int[] origin) {
+        LanguageProfile profile=LanguageProfile.get(mode);
+        for (String id:new String[]{"LANG","SYM","NUM","SPACE","ENTER","DEL","SHIFT","COMMA","DOT","EMOJI"}) {
+            if ("fullhand".equals(mode) && (id.equals("DEL") || id.equals("COMMA") || id.equals("DOT"))) continue;
+            if (id.equals("SHIFT") && (!KeyboardLayout.alphabetic(mode) || profile!=null && profile.kana())) continue;
+            Object key=keys.get(id);
+            if (id.equals("EMOJI") && key==null) key=keys.get("SEP");
+            check(key!=null,mode+" missing "+id);
+            RectF frame=new RectF((RectF)get(key,"rect"));
+            frame.offset(origin[0],origin[1]);
+            RectF expected=controls.get(id);
+            if (expected==null) controls.put(id,frame);
+            else {
+                check(Math.abs(frame.centerX()-expected.centerX())<=2 && Math.abs(frame.centerY()-expected.centerY())<=2
+                        && Math.abs(frame.width()-expected.width())<=2 && Math.abs(frame.height()-expected.height())<=2,
+                        mode+" "+id+" expected "+expected+" actual "+frame+" row "+get(keyboard,"rowH")
+                                +" keyboard "+keyboard.getWidth()+"x"+keyboard.getHeight());
+                aligned++;
+            }
+        }
+    }
+
     private void cycle(final String from,final String to,final boolean touch) {
         ui(new Runnable() { public void run() {
             check(from.equals(mode()),"before "+from);
@@ -118,6 +142,7 @@ public final class SwitchUiTest extends Instrumentation {
             int[] origin=new int[2];
             keyboard.getLocationOnScreen(origin);
             if (touch) {
+                positions(from,keys,origin);
                 float centerX=origin[0]+bounds.centerX(),centerY=origin[1]+bounds.centerY();
                 if (x==0) { x=centerX; y=centerY; }
                 check(Math.abs(x-centerX)<=2 && Math.abs(y-centerY)<=2,
@@ -216,21 +241,41 @@ public final class SwitchUiTest extends Instrumentation {
     @Override public void onStart() {
         Bundle out=new Bundle();
         int status=0;
+        String original=null,previous=null;
         try {
             Context target=getTargetContext();
             check(disposable && "com.shurufa.ime.prediction".equals(target.getPackageName()),"preview only");
             prefs=target.getSharedPreferences("settings",Context.MODE_PRIVATE);
+            original=prefs.getString(InputChoices.TAP,null);
+            previous=prefs.getString(InputChoices.LAST_TAP,null);
             check(prefs.getBoolean("onboarded",false),"run InputSetupTest first");
             LanguagePacks.prepare(target);
             String[] ids=InputChoices.modes(prefs);
             check(ids.length==21 && "english".equals(ids[0]),"expected 21 layouts starting with English, got "+ids.length);
             check(ids[0].equals(InputChoices.primary(prefs)),"startup layout changed: "+InputChoices.primary(prefs));
             editor(target);
+            check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9,"one per language");
+            List<String> defaults=InputChoices.quick(prefs);
+            for (int i=0;i<defaults.size();i++) {
+                String to=defaults.get((i+1)%defaults.size());
+                cycle(defaults.get(i),to,true);
+                ready(to);
+            }
+            List<String> custom=java.util.Arrays.asList("english","t9",LanguageProfile.forCode("ja").get(0).mode,"qwerty");
+            check(InputChoices.setQuick(prefs,custom),"short list");
+            for (int i=0;i<custom.size();i++) {
+                String to=custom.get((i+1)%custom.size());
+                cycle(custom.get(i),to,true);
+                ready(to);
+            }
+            dispatch.clear(); resolve.clear();
+            check(InputChoices.setQuick(prefs,java.util.Arrays.asList(ids)),"explicitly include all");
             for (int i=0;i<ids.length;i++) {
                 String to=ids[(i+1)%ids.length];
                 cycle(ids[i],to,true);
                 ready(to);
             }
+            out.putInt("aligned",aligned);
             out.putString("physical",metric(dispatch));
             out.putString("resolve",metric(resolve));
             dispatch.clear();
@@ -251,7 +296,18 @@ public final class SwitchUiTest extends Instrumentation {
                 for (int i=0;i<12;i++) select(i%2==0 ? ja : ko);
                 out.putString("repeat",metric(resolve));
             } finally { select(ids[0]); }
+            check(InputChoices.setQuick(prefs,Collections.singletonList(ids[0])),"single shortcut");
             menu(ids[ids.length-1],ids[0]);
+            check(InputChoices.setQuick(prefs,Collections.<String>emptyList()),"menu only");
+            ui(new Runnable() { public void run() { tap(languageKey()); } });
+            waitForIdleSync();
+            SystemClock.sleep(120);
+            ui(new Runnable() { public void run() {
+                check(((List<?>)get(keyboard,"languageItems")).contains(ids[0]),"tap for menu");
+                tap((RectF)((List<?>)get(keyboard,"modeRects")).get(0));
+            } });
+            ready(ids[0]);
+            InputChoices.setQuick(prefs,null);
             // finish() kills the instrumentation process without a normal
             // activity stop. Let Android finish writing the last menu tap
             // before the next run checks the persisted startup keyboard.
@@ -265,6 +321,10 @@ public final class SwitchUiTest extends Instrumentation {
             java.io.StringWriter trace=new java.io.StringWriter();
             problem.printStackTrace(new java.io.PrintWriter(trace));
             out.putString("failure",trace.toString());
+        } finally {
+            if (disposable && prefs!=null) {
+                prefs.edit().putString(InputChoices.TAP,original).putString(InputChoices.LAST_TAP,previous).commit();
+            }
         }
         out.putInt("checks",checks);
         finish(status,out);

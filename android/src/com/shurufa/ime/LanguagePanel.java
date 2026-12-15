@@ -180,14 +180,22 @@ final class LanguagePanel extends LinearLayout {
         if (!guide) {
             for (String code:selected)
                 card(code,summary(code),code.equals(current),!LanguageProfile.validCode(code));
-            if (selected.containsAll(all)) { listSettings(); return; }
-            addView(host.header(I18n.t("更多语言")));
+            boolean disabled=false, more=false;
+            for (String code:all) {
+                boolean builtIn=!LanguageProfile.validCode(code);
+                if (selected.contains(code)) continue;
+                if (!builtIn && LanguagePacks.version(ui.ctx,code)==0) { more=true; continue; }
+                if (!disabled) addView(host.header(I18n.t("未启用")));
+                disabled=true;
+                card(code,summary(code),false,builtIn);
+            }
+            if (more) addView(host.header(I18n.t("更多语言")));
         }
-        for (String code:new String[]{"zh","en"}) if (guide || !selected.contains(code))
+        for (String code:new String[]{"zh","en"}) if (guide)
             card(code,summary(code),code.equals(current),true);
         for (String code:LanguagePacks.codes()) {
             List<LanguageProfile> items=LanguageProfile.forCode(code);
-            if (!guide && selected.contains(code)) continue;
+            if (!guide && (selected.contains(code) || LanguagePacks.version(ui.ctx,code)>0)) continue;
             LanguagePacks.Item item=LanguagePacks.available(code);
             StringBuilder hints=new StringBuilder();
             if (items.isEmpty()) {

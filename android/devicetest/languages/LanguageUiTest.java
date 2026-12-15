@@ -123,6 +123,20 @@ public final class LanguageUiTest extends Instrumentation {
         field.setAccessible(true);
         final android.widget.ScrollView content=(android.widget.ScrollView)field.get(a);
         final View root=a.getWindow().getDecorView();
+        if (page==1) {
+            String path=locale+"/0/1/switch";
+            String saved=p.getString(InputChoices.TAP,null),previous=p.getString(InputChoices.LAST_TAP,null);
+            try {
+                drill(a,path,"switch.list");
+                drill(a,path+"/all","switch.all");
+                drill(a,path+"/menu","switch.menu");
+                if (!InputChoices.quick(p).isEmpty()) throw new AssertionError(path+" empty list");
+            } finally {
+                p.edit().putString(InputChoices.TAP,saved).putString(InputChoices.LAST_TAP,previous).commit();
+                back(a);
+            }
+            if (root.findViewWithTag("switch.list")==null) throw new AssertionError(path+" back");
+        }
         Set<String> codes=new LinkedHashSet<>();
         codes.add("zh"); codes.add("en"); codes.addAll(LanguagePacks.codes());
         final int[] position=new int[1];
@@ -147,6 +161,8 @@ public final class LanguageUiTest extends Instrumentation {
                     LanguageProfile profile=LanguageProfile.get(keyboard);
                     String owner=profile!=null ? profile.code : "english".equals(keyboard) ? "en" : "zh";
                     boolean belongs=code.equals(owner);
+                    if (belongs!=(root.findViewWithTag("selection.layout."+keyboard)!=null))
+                        throw new AssertionError(path+" missing keyboard switch "+keyboard);
                     if (belongs!=(root.findViewWithTag("method."+keyboard)!=null))
                         throw new AssertionError(path+" unexpected keyboard "+keyboard);
                     if (!belongs) continue;

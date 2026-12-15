@@ -3550,8 +3550,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean resume=!configured && ready && inputViewStarted;
         configured=ready;
         if (fullHand!=null) fullHand.configured(ready);
-        ensureResources();
         if (!ready) {
+            ensureResources();
             if (fieldActive && extensionActive() && !extension.raw.isEmpty()) {
                 InputConnection ic=getCurrentInputConnection();
                 if (ic!=null) ic.finishComposingText();
@@ -3590,13 +3590,19 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (!InputChoices.enabled(p,chinese ? mode : "english")) switchKeyboard(active,false);
             else if (selection && extensionActive()) queryLanguage(true);
         }
+        // switchKeyboard queues the old composition on the same worker. Retire
+        // its dictionary only after that last conversion has been queued.
+        ensureResources();
     }
 
     private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener =
             new SharedPreferences.OnSharedPreferenceChangeListener() {
         public void onSharedPreferenceChanged(SharedPreferences p, String key) {
-            if (InputChoices.managed(p) && ("neural".equals(key) || "en_predict".equals(key)
-                    || "touch_prior".equals(key) || PredictionPrefs.key("en","touch_prior").equals(key)))
+            // SharedPreferences can notify the option keys before REVISION.
+            // Let the revision handler finish a disappearing keyboard first.
+            if (("neural".equals(key) || "en_predict".equals(key)
+                    || "touch_prior".equals(key) || PredictionPrefs.key("en","touch_prior").equals(key))
+                    && InputChoices.managed(p) && (!fieldActive || secureField || InputChoices.enabled(p,chinese ? mode : "english")))
                 ensureResources();
             if (InputChoices.REVISION.equals(key)) updateChoices(p,true);
             else if (LanguagePacks.REVISION.equals(key) && InputChoices.managed(p)) updateChoices(p,false);

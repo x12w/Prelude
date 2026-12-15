@@ -18,6 +18,11 @@ final class LanguageKey {
     }
 
     static KeyboardLayout align(KeyboardLayout source, KeyboardLayout target, int available, float dp, int limit) {
+        return align(source,target,available,dp,limit,1);
+    }
+
+    static KeyboardLayout align(KeyboardLayout source, KeyboardLayout target, int available, float dp, int limit,
+                                int commonRows) {
         if (source == null || source.mode.equals(target.mode)) return target;
         Box a = source.cells.get(ID), b = target.cells.get(ID);
         if (a == null || b == null) return target;
@@ -37,17 +42,18 @@ final class LanguageKey {
         int row = to.row;
         // 与 KeyboardDock 共用可见行高和留白。横屏下偏好值可能已超过窗口高度。
         int used = KeyboardSize.BAR + 2 * KeyboardSize.PAD;
-        float startRow = from.rowPixels(source.rows, dp, limit);
-        float bottom = (from.bottomPixels((int)(used * dp + startRow * source.rows), dp, limit)
+        int sourceRows=Math.max(commonRows,source.rows), targetRows=Math.max(commonRows,target.rows);
+        float startRow = from.rowPixels(sourceRows, dp, limit);
+        float bottom = (from.dockBottom(sourceRows,startRow,dp,limit)
                 + startRow * fromBottom(source, a)) / dp;
-        float cap = Math.max(20, (limit / dp - used) / target.rows);
+        float cap = Math.max(20, (limit / dp - used) / targetRows);
         float visible = Math.min(cap, row);
         float offset = fromBottom(target, b);
         if (bottom < visible * minH(ID) / (2f * ROW)) {
             row = from.row;
             visible = Math.min(cap, row);
         }
-        int room = KeyboardEdit.clamp((int)(limit / dp - used - visible * target.rows), 0, KeyboardSize.MAX_BOTTOM);
+        int room = KeyboardEdit.clamp((int)(limit / dp - used - visible * targetRows), 0, KeyboardSize.MAX_BOTTOM);
         int gap = KeyboardEdit.clamp(Math.round(bottom - visible * offset), 0, room);
         int y = Math.round(target.height() - (bottom - gap) * ROW / visible);
         if (fromBottom(source, a) > target.rows) y = minH(ID)/2;
@@ -74,7 +80,7 @@ final class LanguageKey {
             if (Math.abs(bottom - gap - Math.min(cap, adjusted)*pinned) < Math.abs(bottom - gap - visible*pinned)) {
                 row = adjusted;
                 visible = Math.min(cap, row);
-                room = KeyboardEdit.clamp((int)(limit / dp - used - visible * target.rows), 0, KeyboardSize.MAX_BOTTOM);
+                room = KeyboardEdit.clamp((int)(limit / dp - used - visible * targetRows), 0, KeyboardSize.MAX_BOTTOM);
                 gap = KeyboardEdit.clamp(Math.round(bottom - visible * pinned), 0, room);
             }
         }

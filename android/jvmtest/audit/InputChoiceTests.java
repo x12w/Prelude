@@ -31,6 +31,8 @@ public final class InputChoiceTests {
                 "upgrade preserves active keyboard");
         check(!InputChoices.option(old,"en",InputChoices.KEYS) && !InputChoices.option(old,"zh",InputChoices.CANDIDATES),
                 "upgrade preserves prediction opt-outs");
+        check(InputChoices.quick(old).equals(Arrays.asList("wubi","english")),"respect prior Chinese method");
+        shortcutTests();
         SharedPreferences p=ime.prefs;
         InputChoices.bootstrap(p);
         check(InputChoices.modes(p).length==0 && InputChoices.primary(p).isEmpty(),"nothing enabled");
@@ -48,6 +50,15 @@ public final class InputChoiceTests {
                 && opened.isEmpty(),"unconfigured keyboard does not process input or load assets "+opened);
         finish();
 
+        TrialTyping demo=new TrialTyping(ime,false);
+        for (String layout:new String[]{"qwerty","wubi","hand"}) {
+            demo.input("MODE:"+layout,null,null);
+            TrialTyping.Result result=layout.equals("hand")
+                    ? demo.input("INK",null,java.util.Collections.singletonList(new float[]{2,5,127,4}))
+                    : demo.input("a",null,null);
+            check(opened.isEmpty() && result.labels.isEmpty() && result.prior==null,
+                    "inactive layout editor avoids dictionary and model access "+layout);
+        }
         check(InputChoices.save(p,"en",modes("english"),false,false,false),"English raw input");
         InputChoices.bootstrap(p);
         check(InputChoices.primary(p).equals("english") && p.getString("mode",null)==null,
@@ -119,6 +130,9 @@ public final class InputChoiceTests {
         check(ShurufaIME.engine()!=null && ShurufaIME.engine().neural==null
                 && !opened.contains("model.onnx") && ime.keyPrior()==null && first().equals("你好"),
                 "Pinyin without neural model "+opened);
+        check(InputChoices.setQuick(p,Arrays.asList("english","t9")),"omit current keyboard from custom cycle");
+        settled();
+        check(ime.editor.fixed.isEmpty() && first().equals("你好"),"editing shortcuts does not commit a word");
         ime.onKey("LANG"); settled();
         check(!view.nativeMode && ime.editor.fixed.equals("你好") && InputChoices.primary(p).equals("qwerty"),
                 "finish draft before switching");
@@ -126,6 +140,20 @@ public final class InputChoiceTests {
         ime.onTool("mode:t9"); settled();
         check(view.nativeMode && view.layout.equals("t9") && InputChoices.primary(p).equals("t9"),"menu persists");
         finish();
+        InputChoices.setQuick(p,null);
+        check(InputChoices.activate(p,"qwerty"),"prepare pending phonetic input");
+        normal(); settled();
+        java.util.concurrent.CountDownLatch typing=pause();
+        try {
+            type("nihao");
+            check(InputChoices.disable(p,"zh",false),"suspend during pending phonetic lookup");
+            type("ABC");
+        } finally { typing.countDown(); }
+        settled();
+        check((ime.editor.fixed+ime.editor.composing).equals("你好ABC") && !view.nativeMode && ShurufaIME.engine()==null,
+                "finalize Pinyin before dropping the dictionary "+ime.editor.fixed+"/"+ime.editor.composing);
+        finish();
+        check(InputChoices.resume(p,"zh"),"resume suspended Chinese");
         check(InputChoices.disable(p,"en",false),"disable English");
         check(InputChoices.save(p,"zh",modes("qwerty"),true,true,true),"Chinese models");
         normal(); type("ni"); settled();
@@ -152,6 +180,62 @@ public final class InputChoiceTests {
         check(view.candidates.contains("hello") && ShurufaIME.engine()!=null,"cold retry recovers English only");
         finish();
         System.out.println("PASS "+checks+" explicit input setup and isolated asset checks");
+    }
+
+    private static void shortcutTests() {
+        SharedPreferences p=new SharedPreferences();
+        InputChoices.bootstrap(p);
+        check(InputChoices.automatic(p) && InputChoices.quick(p).isEmpty(),"no choices before setup");
+        check(InputChoices.needsSetup(p,"qwerty") && !InputChoices.setLayout(p,"qwerty",true),"require lexicon choice");
+        check(InputChoices.save(p,"zh",modes("qwerty","t9","hand"),true,true,true)
+                && InputChoices.save(p,"en",modes("english"),true,false,false),"test layouts");
+        check(InputChoices.quick(p).equals(Arrays.asList("qwerty","english")),"one per language");
+        InputChoices.activate(p,"t9");
+        check(InputChoices.quick(p).equals(Arrays.asList("t9","english")),"menu choice sets preferred");
+        int rev=p.getInt(InputChoices.REVISION,0);
+        check(InputChoices.setQuick(p,Arrays.asList("t9","english","qwerty"))
+                && InputChoices.next(p,"hand").equals("t9")
+                && InputChoices.next(p,"qwerty").equals("t9")
+                && InputChoices.next(p,"english").equals("qwerty"),"custom order and omitted current");
+        check(!InputChoices.setQuick(p,Arrays.asList("hand","hand"))
+                && !InputChoices.setQuick(p,Arrays.asList("wubi","ext.xx.unknown"))
+                && p.getInt(InputChoices.REVISION,0)==rev,"reject duplicates and unavailable ids");
+        check(InputChoices.disable(p,"zh",false) && InputChoices.primary(p).equals("english")
+                && InputChoices.modes(p).length==1 && !InputChoices.uses(p,"zh",InputChoices.KEYS)
+                && InputChoices.resources(p)==InputChoices.EN && p.getString("mode",null)==null
+                && !InputChoices.activate(p,"t9") && !InputChoices.disable(p,"en",false),"pause hides all resources");
+        check(InputChoices.setQuick(p,Arrays.asList("english")) && InputChoices.resume(p,"zh")
+                && InputChoices.quick(p).equals(Arrays.asList("t9","english","qwerty"))
+                && InputChoices.primary(p).equals("english"),"resume restores slots without stealing primary");
+        check(InputChoices.setLayout(p,"qwerty",false) && InputChoices.setLayout(p,"t9",false)
+                && InputChoices.methods(p,"zh").equals(Arrays.asList("hand"))
+                && InputChoices.resources(p)==InputChoices.EN && !InputChoices.uses(p,"zh",InputChoices.CANDIDATES),
+                "handwriting cannot keep the phonetic models running");
+        check(InputChoices.setLayout(p,"t9",true) && InputChoices.uses(p,"zh",InputChoices.CANDIDATES)
+                && InputChoices.quick(p).equals(Arrays.asList("t9","english")),"restore individual model and shortcut");
+        check(InputChoices.disable(p,"zh",false) && InputChoices.setLayout(p,"hand",true)
+                && !InputChoices.enabled(p,"t9"),"individual enable while paused is selective");
+        check(InputChoices.setLayout(p,"english",false) && !InputChoices.setLayout(p,"hand",false),
+                "protect last working keyboard");
+        check(InputChoices.resume(p,"en") && InputChoices.setQuick(p,java.util.Collections.emptyList())
+                && InputChoices.next(p,"hand").equals("hand") && !InputChoices.automatic(p),"empty means menu only");
+        check(InputChoices.restoreQuick(p) && InputChoices.quick(p).equals(Arrays.asList("english")),
+                "restore only currently enabled shortcuts");
+        check(InputChoices.setLayout(p,"t9",true) && InputChoices.quick(p).equals(Arrays.asList("t9","english")),
+                "restore suspended slots after leaving menu-only mode");
+        check(InputChoices.setQuick(p,null) && InputChoices.hasPrevious(p) && InputChoices.restoreQuick(p)
+                && InputChoices.quick(p).equals(Arrays.asList("t9","english")),"preserve custom order across automatic");
+        check(InputChoices.setLayout(p,"t9",false),"hide individual before reset");
+        p.putString(InputChoices.TAP,"bad,english,english,,ext.xx.unknown");
+        check(InputChoices.quick(p).equals(Arrays.asList("english")),"skip unavailable and duplicate ids");
+        check(InputChoices.setQuick(p,null) && InputChoices.quick(p).equals(Arrays.asList("hand","english")),
+                "reset to automatic");
+        check(InputChoices.save(p,"zh",modes("hand"),false,false,false)
+                && InputChoices.needsSetup(p,"t9") && !InputChoices.setLayout(p,"t9",true),
+                "no auto-enabling dictionary");
+        check(InputChoices.save(p,"zh",modes("qwerty"),true,true,false)
+                && InputChoices.needsSetup(p,"hand") && !InputChoices.setLayout(p,"hand",true),
+                "no auto-enabling handwriting");
     }
 
     private static void coldShapes(SharedPreferences p) throws Exception {
@@ -181,6 +265,7 @@ public final class InputChoiceTests {
         }
         check(InputChoices.save(p,"zh",modes("hand","fullhand"),false,false,false),"handwriting without Pinyin");
         check(InputChoices.activate(p,"hand") && InputChoices.resources(p)==0,"only handwriting");
+        check(InputChoices.setQuick(p,Arrays.asList("hand","fullhand","english")),"two handwriting variants");
         java.util.concurrent.CountDownLatch gate=pause();
         java.util.List<float[]> line=java.util.Collections.singletonList(new float[]{29,140,126,139,268,140});
         try {

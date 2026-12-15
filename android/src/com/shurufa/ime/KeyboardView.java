@@ -627,7 +627,7 @@ public final class KeyboardView extends View {
         if (floatingOn) return LanguageKey.floating(switchFrom, target);
         KeyboardDock dock = getParent() instanceof KeyboardDock ? (KeyboardDock)getParent() : null;
         return LanguageKey.align(switchFrom, target, dock == null ? getWidth() : dock.getWidth(), dp,
-                dock == null ? Integer.MAX_VALUE : dock.heightLimit());
+                dock == null ? Integer.MAX_VALUE : dock.heightLimit(),dock == null ? 1 : dock.commonRows());
     }
 
     void clearSwitchKey() {

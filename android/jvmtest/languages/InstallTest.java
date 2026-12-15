@@ -201,6 +201,33 @@ public final class InstallTest {
         check(LanguagePacks.action(c,"es")==LanguagePacks.Action.CHECK && LanguagePacks.engine(c,"es")!=null
                 && "prueba".equals(c.getSharedPreferences("settings",0).getString("language_counts_es","")),
                 "verified repair preserves learning");
+        android.content.SharedPreferences choices=c.getSharedPreferences("settings",0);
+        choices.edit().putBoolean("onboarded",false).apply();
+        InputChoices.bootstrap(choices);
+        check(InputChoices.modes(choices).length==0,"available packs cannot opt in on first use");
+        String spanish=LanguageProfile.forCode("es").get(0).mode;
+        check(InputChoices.save(choices,"en",java.util.Collections.singleton("english"),false,false,false)
+                && InputChoices.save(choices,"es",java.util.Collections.singleton(spanish),true,true,true),
+                "enable one installed layout");
+        check(InputChoices.setQuick(choices,Arrays.asList(spanish,"english")) && InputChoices.disable(choices,"es",false),
+                "pause selected pack");
+        LanguagePacks.install(c,"es");
+        check(!InputChoices.uses(choices,"es") && InputChoices.quick(choices).equals(Arrays.asList("english")),
+                "repair cannot re-enable suspended language");
+        coldLanguages();
+        check(!InputChoices.uses(choices,"es") && InputChoices.resume(choices,"es")
+                && InputChoices.quick(choices).equals(Arrays.asList(spanish,"english"))
+                && InputChoices.methods(choices,"es").size()==1
+                && "prueba".equals(choices.getString("language_counts_es","")),"resume one layout, order and learning");
+        check(InputChoices.disable(choices,"es",false),"pause before uninstall");
+        LanguagePacks.remove(c,"es");
+        check(InputChoices.saved(choices,"es").isEmpty() && !choices.getString(InputChoices.TAP,"").contains(spanish)
+                && !InputChoices.option(choices,"es",InputChoices.DICTIONARY),"uninstall removes selection and shortcut");
+        check(LanguagePacks.restore(c),"restore valid catalog");
+        LanguagePacks.install(c,"es");
+        check(!InputChoices.resume(choices,"es") && !InputChoices.uses(choices,"es")
+                && InputChoices.needsSetup(choices,spanish) && choices.getString("language_counts_es","").isEmpty(),
+                "a new download requires a new explicit choice");
         for (String code:LanguageProfile.FIRST) LanguagePacks.remove(c,code);
         check(LanguageProfile.all().isEmpty(),"remove");
         check(c.getFilesDir().toPath().resolve("languages").toFile().list().length==0,"no temp files");

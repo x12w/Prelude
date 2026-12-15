@@ -615,10 +615,55 @@ final class KeyboardLayoutTests {
         check(trial.next()<0,"tests are optional");
     }
 
+    private static void commonPositions(SharedPreferences p) {
+        int rows=KeyboardLayout.commonRows(p);
+        check(rows==5,"five-row handwriting reserves no extra visible row");
+        KeyboardLayout ref=read(p,"english");
+        for (int limit:new int[]{360,416,520,720,1420}) for (String mode:MODES) {
+            KeyboardLayout page=read(p,mode);
+            KeyboardLayout next=LanguageKey.align(ref,page,720,2,limit,rows);
+            check(next.encode().equals(page.encode()),"no transient remapping for aligned "+mode+" "+limit);
+        }
+
+        // Width changes can move the touch boundaries without moving a centre.
+        KeyboardLayout narrow=read(p,"english");
+        Box space=narrow.cells.get("SPACE");
+        narrow.cells.put("SPACE",new Box(space.x+36,space.y,space.w-72,space.h));
+        check(narrow.problem()==null,"valid narrow space");
+        KeyboardConsistency width=new KeyboardConsistency(Arrays.asList(narrow,read(p,"qwerty")));
+        check(width.differences.size()==1 && width.differences.get(0).keys.contains("SPACE"),
+                "warn about a substantially smaller target with the same centre");
+        KeyboardLayout shifted=read(p,"english");
+        Box lang=shifted.cells.get("LANG");
+        shifted.cells.put("LANG",lang.offset(24,0));
+        Box num=shifted.cells.get("NUM");
+        shifted.cells.put("NUM",new Box(num.x+24,num.y,num.w-24,num.h));
+        check(shifted.problem()==null,"valid shifted language key");
+        KeyboardConsistency wide=new KeyboardConsistency(Arrays.asList(shifted,read(p,"qwerty")));
+        check(wide.differences.size()==1 && wide.differences.get(0).keys.contains("LANG"),"wide-screen offset");
+        KeyboardLayout same=read(p,"qwerty");
+        same.cells.put("SPACE",narrow.cells.get("SPACE"));
+        check(new KeyboardConsistency(Arrays.asList(narrow,same)).differences.isEmpty(),
+                "identical custom layouts are not flagged");
+
+        SharedPreferences managed=new SharedPreferences();
+        InputChoices.bootstrap(managed);
+        InputChoices.save(managed,"en",Collections.singleton("english"),false,false,false);
+        InputChoices.save(managed,"zh",new java.util.LinkedHashSet<>(Arrays.asList("qwerty","hand")),true,false,false);
+        managed.putString(key("english"),narrow.encode());
+        KeyboardConsistency report=new KeyboardConsistency(managed);
+        KeyboardConsistency.Change preview=report.prepare(managed,Collections.singleton("english"),false);
+        check(!preview.after.isEmpty(),"adjustable physical size");
+        InputChoices.setLayout(managed,"hand",false);
+        check(KeyboardLayout.commonRows(managed)==4 && !preview.write(managed,false),
+                "disabled keyboard no longer sets height or permits stale alignment");
+    }
+
     private static void consistency() {
         SharedPreferences p=new SharedPreferences();
         KeyboardConsistency initial=new KeyboardConsistency(p);
         check(initial.total()==6 && initial.differences.isEmpty(),"aligned defaults incl handwriting & 9 key");
+        commonPositions(p);
         KeyboardLayout q=read(p,"qwerty"),en=read(p,"english");
         check(q.cells.get("SPACE").equals(en.cells.get("SPACE")) && q.cells.get("SEP").equals(en.cells.get("EMOJI")),
                 "same space centre with native actions");
