@@ -1,6 +1,11 @@
 package com.shurufa.ime;
 
+import java.io.BufferedInputStream;
+import java.io.DataInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.LongBuffer;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.Executor;
@@ -17,12 +22,85 @@ final class KeyPredictor implements AutoCloseable {
     private final OrtEnvironment env;
     private final OrtSession session;
     private volatile boolean failed;
+    private volatile Initials initials;
+
+    /** A small backoff distribution trained on consecutive initial letters.
+     * Only mode and the accepted keys already supplied to this model are used. */
+    private static final class Initials {
+        private static final int BASE=27;
+        private final int[] contexts;
+        private final byte[] root;
+
+        Initials(InputStream input) throws IOException {
+            DataInputStream in=new DataInputStream(new BufferedInputStream(input));
+            if (in.readInt()!=0x504c4931) throw new IOException("PLI1 signature");
+            int n=in.readInt();
+            if (n<=0 || n>24000) throw new IOException("PLI1 size");
+            contexts=new int[n];
+            for (int i=0;i<n;i++) {
+                int key=contexts[i]=in.readInt();
+                if (i==0 ? key!=1 : key<=contexts[i-1] || key>=2*BASE*BASE*BASE*BASE)
+                    throw new IOException("PLI1 key");
+                while (key>=BASE) key/=BASE;
+                if (key!=1) throw new IOException("PLI1 order");
+            }
+            root=new byte[n*26];
+            in.readFully(root);
+            if (in.read()!=-1) throw new IOException("PLI1 trailing bytes");
+            for (int i=0;i<n;i++) {
+                int mass=mass(i);
+                if (mass<63000 || mass>67000) throw new IOException("PLI1 distribution");
+            }
+        }
+
+        private int mass(int row) {
+            int sum=0;
+            for (int i=26*row;i<26*row+26;i++) {
+                int value=root[i]&255;
+                sum+=value*value;
+            }
+            return sum;
+        }
+
+        void apply(String previous, String prefix, float[] probabilities) {
+            int n=previous.length()+prefix.length();
+            if (n<2) return;
+            int context=0;
+            char first=0, last=0;
+            for (int i=0;i<n;i++) {
+                char c=i<previous.length() ? previous.charAt(i) : prefix.charAt(i-previous.length());
+                if (c<'a' || c>'z' || "aeiouv".indexOf(c)>=0) return;
+                if (i==0) first=c;
+                last=c;
+                if (i>=n-4) context=BASE*context+c-'a'+1;
+            }
+            // Do not steer a normal two-letter onset (zh, ch, sh) or ng.
+            if (n==2 && (last=='h' && "zcs".indexOf(first)>=0 || first=='n' && last=='g')) return;
+            int row=-1;
+            for (int power=BASE*BASE*BASE*BASE; power>0 && row<0; power/=BASE)
+                row=Arrays.binarySearch(contexts,power+context%power);
+            float vowels=0;
+            for (int i=0;i<26;i++) if ("aeiouv".indexOf('a'+i)>=0) vowels+=probabilities[i];
+            float weight=(n==2 ? .18f : n==3 ? .42f : .5f)*(1-.65f*vowels);
+            int total=mass(row);
+            for (int i=0;i<26;i++) {
+                int value=root[26*row+i]&255;
+                probabilities[i]=(1-weight)*probabilities[i]+weight*value*value/total;
+            }
+        }
+    }
+
+    void loadInitials(InputStream asset) throws IOException {
+        initials=asset==null ? null : new Initials(asset);
+    }
 
     KeyPredictor(byte[] bytes) throws Exception {
         env = OrtEnvironment.getEnvironment();
         try (OrtSession.SessionOptions o = new OrtSession.SessionOptions()) {
             o.setIntraOpNumThreads(1);
             o.setInterOpNumThreads(1);
+            o.setCPUArenaAllocator(false);
+            o.setMemoryPatternOptimization(false);
             session = env.createSession(bytes, o);
         }
     }
@@ -84,6 +162,8 @@ final class KeyPredictor implements AutoCloseable {
             }
             if (total < .00001 || total > 1.001) throw new IllegalStateException("key mass");
             for (int i=0; i<out.length; i++) out[i] = (float)(.96 * out[i]/total + .04/out.length);
+            Initials prior=initials;
+            if (mode==PINYIN && prior!=null) prior.apply(previous,prefix,out);
             return out;
         } catch (Exception bad) {
             failed = true;
@@ -91,11 +171,33 @@ final class KeyPredictor implements AutoCloseable {
         }
     }
 
+    static double wordFloor(int mode,int length) {
+        return length==0 ? .001 : length==1 ? (mode==ENGLISH ? .03 : .014)
+                : length==2 ? .003 : .0005;
+    }
+
+    // Keep the cached key prior immutable. Weak word matches have little influence.
+    static float[] withWords(float[] prior,float[] evidence,int mode,int length) {
+        if (prior==null || evidence==null || prior.length!=evidence.length) return prior;
+        double mass=0;
+        for (float v:evidence) mass+=v;
+        if (!(mass>0)) return prior;
+        // A shared first letter is weak evidence. After several matching
+        // strokes even a relatively rare spelling can be informative. Keep
+        // a key-only component for misspellings and unknown words.
+        double floor=wordFloor(mode,length);
+        double weight=.90*mass/(mass+floor);
+        float[] result=new float[prior.length];
+        for (int i=0;i<prior.length;i++)
+            result[i]=(float)((1-weight)*prior[i]+weight*evidence[i]/mass);
+        return result;
+    }
+
     // The model also covers uncommon and unfinished words. A known English
     // prefix has an extra source of evidence in the static local spelling list.
     static void blendEnglish(float[] probabilities, float[] lexicon) {
         if (lexicon == null || probabilities.length != 26 || lexicon.length != 26) return;
-        for (int i=0; i<26; ++i) probabilities[i] = .35f * probabilities[i] + .65f * lexicon[i];
+        for (int i=0; i<26; ++i) probabilities[i] = .80f * probabilities[i] + .20f * lexicon[i];
     }
 
     private static final Executor THREAD = Executors.newSingleThreadExecutor(new java.util.concurrent.ThreadFactory() {

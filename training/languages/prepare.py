@@ -166,7 +166,7 @@ def korean_extra(cache):
                     yield text
 
 
-def streams(work, code, samples, indices, training_weight):
+def streams(work, code, samples, indices, training_weight, *, daily_weight=0, repeat=True):
     """Create the two ID streams and the bounded transition table for an ordered vocabulary."""
     out = work / "pack"
     pairs = collections.Counter()
@@ -184,11 +184,15 @@ def streams(work, code, samples, indices, training_weight):
             for index, line in enumerate(stream):
                 sentence = [tuple(item.split(":")) for item in line.split()]
                 values = [indices.get(word, 1) for word in sentence]
-                weight = training_weight(index) if split == "train" else 1
-                if split == "train":
+                weight = training_weight(index) if split == "train" else (
+                    daily_weight if split == "daily.train" else 0)
+                if weight:
                     for a, b in zip(values, values[1:]):
                         if min(a, b) >= 2:
                             pairs[a, b] += weight
+                # Sequence trainers sample strata separately. Pair weights are independent
+                # of whether examples are physically repeated in the training stream.
+                weight = weight if repeat and weight else 1
                 targets.extend([0, *values] * weight)
                 begin = len(strokes)
                 strokes.append(0)

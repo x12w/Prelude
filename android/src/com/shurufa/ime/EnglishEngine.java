@@ -30,7 +30,11 @@ public final class EnglishEngine {
     private int[] freqRank;          // 与 words 对齐：词频名次（0 = 最常用）
     private final HashMap<String, String[]> followers = new HashMap<>();
     private final HashMap<String, int[]> followCounts = new HashMap<>();
+    // The empty prefix spans the entire alphabetically sorted dictionary.
+    // A truncated scan would give almost all first-key mass to A through C.
+    private volatile float[][] starts;
     private double logTotal;
+    private DailyWords daily;
     // 用户习惯（本机）：词次数、二元次数
     private final HashMap<String, Double> userUni = new HashMap<>();
     private final HashMap<String, Double> userBi = new HashMap<>();
@@ -43,6 +47,9 @@ public final class EnglishEngine {
     }
 
     public synchronized void load(InputStream wordsIn, InputStream bigramIn) throws IOException {
+        // The dictionary is reused across settings changes. Retire the
+        // previous scorer, including any native inference session it owns.
+        loadDaily(null);
         BufferedReader r = new BufferedReader(new InputStreamReader(wordsIn, "UTF-8"), 1 << 16);
         final ArrayList<String> ws = new ArrayList<>();
         final ArrayList<Long> fs = new ArrayList<>();
@@ -66,12 +73,25 @@ public final class EnglishEngine {
         logf = new double[ord.length];
         logTotal = Math.log(total);
         freqRank = new int[ord.length];
+        double[][] head=new double[27][26];
         for (int i = 0; i < ord.length; i++) {
             words[i] = ws.get(ord[i]);
             freqRank[i] = ord[i];   // 词表文件按词频降序
             logf[i] = Math.log(fs.get(ord[i])) - logTotal;
             index.put(words[i], i);
+            if (words[i].isEmpty()) continue;
+            int a=words[i].charAt(0)-'a';
+            if (a<0 || a>=26) continue;
+            double w=Math.exp(logf[i]);
+            head[0][a]+=w;
+            if (words[i].length()>1) {
+                int b=words[i].charAt(1)-'a';
+                if (b>=0 && b<26) head[a+1][b]+=w;
+            }
         }
+        float[][] table=new float[head.length][];
+        for (int i=0;i<head.length;i++) table[i]=letterDistribution(head[i]);
+        starts=table;
         r = new BufferedReader(new InputStreamReader(bigramIn, "UTF-8"), 1 << 16);
         HashMap<String, ArrayList<String>> fl = new HashMap<>();
         HashMap<String, ArrayList<Integer>> fc = new HashMap<>();
@@ -92,6 +112,22 @@ public final class EnglishEngine {
     }
 
     public boolean ready() { return words != null; }
+
+    synchronized void loadDaily(InputStream data) throws IOException {
+        DailyWords old = daily;
+        daily = data == null ? null : new DailyWords(data, false);
+        if (old != null) old.close();
+    }
+
+    synchronized float[] keyMass(String previous,String typed) {
+        if (privacy || daily==null || previous==null) return null;
+        DailyWords.Scores scores=daily.cached(WordContext.english(previous));
+        return scores==null ? null : scores.keyMass(null,typed.toLowerCase(java.util.Locale.ROOT).replace("'",""),false);
+    }
+
+    synchronized void clearContext() {
+        if (daily != null) daily.clear();
+    }
 
     private int lowerBound(String key) {
         int lo = 0, hi = words.length;
@@ -148,16 +184,17 @@ public final class EnglishEngine {
         return b;
     }
 
-    /** 候选：补全 + 纠错（输入为小写字母串，prev 为前一个词，可为 null） */
-    public synchronized List<Suggestion> suggest(String typed, String prev, int k) {
-        return suggest(typed,prev,k,false);
+    /** Space uses the separate correction path, independent of the word model. */
+    public synchronized List<Suggestion> suggest(String typed, String context, int k) {
+        String history = privacy ? null : WordContext.english(context);
+        return suggest(typed,WordContext.last(history),k,false,daily == null ? null : daily.next(history));
     }
 
     synchronized List<Suggestion> dictionaryCompletions(String typed,int k) {
-        return suggest(typed,null,k,true);
+        return suggest(typed,null,k,true,null);
     }
 
-    private List<Suggestion> suggest(String typed,String prev,int k,boolean dictionary) {
+    private List<Suggestion> suggest(String typed,String prev,int k,boolean dictionary,DailyWords.Scores scores) {
         ArrayList<Suggestion> out = new ArrayList<>();
         if (!ready() || typed.isEmpty()) return out;
         String in = typed.toLowerCase(Locale.ROOT);
@@ -169,6 +206,7 @@ public final class EnglishEngine {
         for (int i : range) {
             String w = words[i];
             double s = (dictionary ? logf[i] : base(w)+bigram(prev,w)) - 0.25 * (w.length() - in.length()) * (w.equals(in) ? 0 : 1);
+            if (scores != null) s += .82 * Math.log1p(scores.probability(w) / Math.max(1e-7, Math.exp(logf[i])));
             if (w.equals(in)) s += 2; // 原样就是一个词时优先
             put(best, new Suggestion(w, s, false));
         }
@@ -240,7 +278,7 @@ public final class EnglishEngine {
         if (!correction || in.length() < 2 || mixedCase(typed) || (!privacy && userUni.containsKey(in))) return null;
         double typedScore = Double.NEGATIVE_INFINITY;
         Suggestion bestC = null;
-        for (Suggestion s : suggest(in, prev, 8)) {
+        for (Suggestion s : suggest(in, WordContext.last(prev), 8, false, null)) {
             if (s.word.equals(in)) typedScore = s.score;
             else if (s.corrected && bestC == null && !(in.length() <= 3 && s.word.length() < in.length())) bestC = s;
         }
@@ -255,10 +293,12 @@ public final class EnglishEngine {
     static final double AUTO_MARGIN = 5.0;
 
     /** 下一词联想 */
-    public synchronized List<String> predict(String prev, int k) {
+    public synchronized List<String> predict(String context, int k) {
         ArrayList<String> out = new ArrayList<>();
-        if (prev == null || !ready()) return out;
-        prev = prev.toLowerCase(Locale.ROOT);
+        if (privacy || context == null || !ready() || k <= 0) return out;
+        String history = WordContext.english(context);
+        String prev = WordContext.last(history);
+        if (prev == null) return out;
         final HashMap<String, Double> sc = new HashMap<>();
         String[] f = followers.get(prev);
         if (f != null) for (String w : f) sc.put(w, bigram(prev, w) + 0.3 * base(w));
@@ -266,6 +306,17 @@ public final class EnglishEngine {
             String p = prev + " ";
             for (Map.Entry<String, Double> e : userBi.entrySet())
                 if (e.getKey().startsWith(p)) { String w = e.getKey().substring(p.length()); sc.put(w, bigram(prev, w) + 0.3 * base(w)); }
+        }
+        DailyWords.Scores scores = daily == null ? null : daily.next(history);
+        if (scores != null) {
+            for (String w : scores.top)
+                if (index.containsKey(w) && !sc.containsKey(w)) sc.put(w, bigram(prev,w) + .3*base(w));
+            for (Map.Entry<String,Double> entry : sc.entrySet()) {
+                String w = entry.getKey();
+                Double count = privacy ? null : userBi.get(prev+" "+w);
+                double learned = count == null ? 0 : Math.min(.6,.14*count);
+                entry.setValue(scores.probability(w) + .01 * Math.exp(entry.getValue()) + learned);
+            }
         }
         out.addAll(sc.keySet());
         Collections.sort(out, new Comparator<String>() {
@@ -277,9 +328,14 @@ public final class EnglishEngine {
 
     /** P(下一个字母 | 已输入前缀)，供触摸纠错 */
     public float[] nextLetterPrior(String prefix) {
-        float[] out = new float[26];
         if (!ready()) return null;
         String in = prefix.toLowerCase(Locale.ROOT);
+        if (in.isEmpty() || in.length()==1 && in.charAt(0)>='a' && in.charAt(0)<='z') {
+            float[][] table=starts;
+            if (table==null) return null;
+            float[] row=table[in.isEmpty() ? 0 : 1+in.charAt(0)-'a'];
+            return row==null ? null : row.clone();
+        }
         double[] w = new double[26];
         int lo = lowerBound(in), cnt = 0;
         for (int i = lo; i < words.length && words[i].startsWith(in) && cnt < 8000; i++, cnt++) {
@@ -287,6 +343,11 @@ public final class EnglishEngine {
             char c = words[i].charAt(in.length());
             if (c >= 'a' && c <= 'z') w[c - 'a'] += Math.exp(logf[i]);
         }
+        return letterDistribution(w);
+    }
+
+    private static float[] letterDistribution(double[] w) {
+        float[] out = new float[26];
         double tot = 0;
         for (double x : w) tot += x;
         if (tot <= 0) return null;

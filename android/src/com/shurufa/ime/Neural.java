@@ -17,6 +17,7 @@ public final class Neural {
     public volatile String lastError = null;
     private final OrtSession session;
     private final HashMap<Character, Long> stoi = new HashMap<>();
+    private final boolean tree;
     private final int vocabSize;
     private final int ctx = 32;
 
@@ -35,9 +36,117 @@ public final class Neural {
         env = OrtEnvironment.getEnvironment();
         try (OrtSession.SessionOptions o = new OrtSession.SessionOptions()) {
             o.setIntraOpNumThreads(2);
+            o.addConfigEntry("session.intra_op.allow_spinning","0");
             o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             session = env.createSession(model, o);
+            tree = session.getInputNames().contains("targets");
         }
+    }
+
+    // Each unique character prefix is a single causal state, including the
+    // shared history. Only parents with a requested child get an output row.
+    // A full distribution is needed only for nextLogProbs.
+    private final class Tree {
+        static final int LIMIT=160;
+        int nodes=1, rows, count;
+        final long[] tokens=new long[LIMIT], depth=new long[LIMIT], positions=new long[LIMIT];
+        final int[] parent=new int[LIMIT], child=new int[LIMIT], sibling=new int[LIMIT], slot=new int[LIMIT];
+        final long[] targets;
+
+        Tree(int edges) {
+            tokens[0]=BOS;
+            parent[0]=-1;
+            targets=new long[edges];
+        }
+
+        int extend(int p,long token) {
+            for (int i=child[p];i!=0;i=sibling[i]) if (tokens[i]==token) return i;
+            int i=nodes++;
+            tokens[i]=token;
+            depth[i]=depth[p]+1;
+            parent[i]=p;
+            sibling[i]=child[p];
+            child[p]=i;
+            return i;
+        }
+
+        void request(int p,long label) {
+            if (slot[p]==0) {
+                positions[rows]=p;
+                slot[p]=++rows;
+            }
+            targets[count++]=(long)(slot[p]-1)*vocabSize+label;
+        }
+
+        float[] evaluate() throws Exception {
+            float[] mask=new float[nodes*nodes];
+            java.util.Arrays.fill(mask,-10000);
+            for (int i=0;i<nodes;i++)
+                for (int j=i;j>=0;j=parent[j]) mask[i*nodes+j]=0;
+            try (OnnxTensor ids=OnnxTensor.createTensor(env,LongBuffer.wrap(tokens,0,nodes),new long[]{1,nodes});
+                 OnnxTensor levels=OnnxTensor.createTensor(env,LongBuffer.wrap(depth,0,nodes),new long[]{nodes});
+                 OnnxTensor visible=OnnxTensor.createTensor(env,java.nio.FloatBuffer.wrap(mask),new long[]{nodes,nodes});
+                 OnnxTensor selected=OnnxTensor.createTensor(env,LongBuffer.wrap(positions,0,rows),new long[]{rows});
+                 OnnxTensor edges=OnnxTensor.createTensor(env,LongBuffer.wrap(targets,0,count),new long[]{count})) {
+                HashMap<String,OnnxTensor> input=new HashMap<>();
+                input.put("ids",ids);
+                input.put("depth",levels);
+                input.put("mask",visible);
+                input.put("positions",selected);
+                input.put("targets",edges);
+                try (OrtSession.Result result=session.run(input)) {
+                    OnnxTensor scores=(OnnxTensor)result.get(0);
+                    if (!java.util.Arrays.equals(scores.getInfo().getShape(),new long[]{count}))
+                        throw new IllegalStateException("重排分数数量不符");
+                    float[] out=new float[count];
+                    scores.getFloatBuffer().get(out);
+                    for (float value:out) if (!Float.isFinite(value)) throw new IllegalStateException("重排分数无效");
+                    return out;
+                }
+            }
+        }
+    }
+
+    private float[] transitions(long[] inputs,int len,int unique,int[] row,int[] start,int[] end,
+                                long[][] labels,int from) throws Exception {
+        int b=row.length;
+        float[] out=new float[b*ctx];
+        if (!tree) {
+            try (OnnxTensor in=OnnxTensor.createTensor(env,LongBuffer.wrap(inputs,0,unique*len),new long[]{unique,len});
+                 OrtSession.Result result=session.run(Collections.singletonMap("ids",in))) {
+                OnnxTensor t=(OnnxTensor)result.get(0);
+                int v=outputSize(t,unique,len);
+                java.nio.FloatBuffer lp=t.getFloatBuffer();
+                for (int r=0;r<b;r++) {
+                    int offset=row[r]*len+start[r]-1;
+                    for (int k=from;k<end[r];k++)
+                        out[r*ctx+k-from]=lp.get((offset+k-from)*v+(int)labels[r][k]);
+                }
+            }
+            return out;
+        }
+        for (int first=0;first<b;) {
+            Tree query=new Tree(Math.min(16,b-first)*ctx);
+            int stop=first;
+            while (stop<b && stop-first<16 && query.nodes+len<=Tree.LIMIT) {
+                int r=stop++;
+                if (end[r]<=from) continue;
+                int base=row[r]*len, p=0;
+                for (int j=1;j<start[r];j++) p=query.extend(p,inputs[base+j]);
+                for (int k=from;k<end[r];k++) {
+                    query.request(p,labels[r][k]);
+                    if (k+1<end[r]) p=query.extend(p,labels[r][k]);
+                }
+            }
+            if (query.count>0) {
+                float[] scores=query.evaluate();
+                int i=0;
+                for (int r=first;r<stop;r++)
+                    for (int k=from;k<end[r];k++) out[r*ctx+k-from]=scores[i++];
+            }
+            first=stop;
+        }
+        return out;
     }
 
     /** 同时核对批大小、序列长度和字表维数，防止字表索引落入下一个时间步。 */
@@ -132,17 +241,13 @@ public final class Neural {
                     unique++;
                 }
             }
-            try (OnnxTensor in=OnnxTensor.createTensor(env,LongBuffer.wrap(rows,0,unique*len),new long[]{unique,len});
-                 OrtSession.Result res=session.run(Collections.singletonMap("ids",in))) {
-                OnnxTensor t0=(OnnxTensor)res.get(0);
-                int v=outputSize(t0,unique,len);
-                java.nio.FloatBuffer lp=t0.getFloatBuffer();
+            try {
+                float[] scores=transitions(rows,len,unique,row,start,end,cs,from);
                 for (int r=0; r<b; r++) {
                     if (cs[r].length<=from) continue;
-                    int offset=row[r]*len+start[r]-1;
                     for (int k=from; k<end[r]; k++) {
                         int t=(int)cs[r][k];
-                        float value=lp.get((offset+k-from)*v+t)-(t==UNK ? UNK_PENALTY : 0);
+                        float value=scores[r*ctx+k-from]-(t==UNK ? UNK_PENALTY : 0);
                         if (ends!=null) {
                             if (k==0) ends.first[r]=value;
                             if (k+1==cs[r].length) ends.last[r]=value;
@@ -167,6 +272,14 @@ public final class Neural {
     public synchronized float[] nextLogProbs(String context) {
         long[] cx = ids(context);
         int n = Math.min(cx.length, ctx - 1);
+        if (tree) {
+            Tree query=new Tree(vocabSize);
+            int p=0;
+            for (int i=cx.length-n;i<cx.length;i++) p=query.extend(p,cx[i]);
+            for (int i=0;i<vocabSize;i++) query.request(p,i);
+            try { return query.evaluate(); }
+            catch (Exception e) { lastError=e.toString(); return null; }
+        }
         long[] row = new long[n + 1];
         row[0] = BOS;
         System.arraycopy(cx, cx.length - n, row, 1, n);

@@ -29,6 +29,38 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | 英文二元组 | Project Gutenberg 文本（经 NLTK gutenberg 语料） | 公有领域 | 统计二元组生成 `en_bigram.tsv` | — |
 | 中文后缀统计 | [irvin/cc0-sentences](https://github.com/irvin/cc0-sentences) 提交 `b473f2a3ee52920dce26d86cc02117479e257c18` 和 [Common Voice 句子来源说明](https://github.com/common-voice/common-voice#licensing-and-content-source) 提交 `d0e798bd58863940558aba849b68c48a29265cc9` | 所选句子按上游 CC0 声明使用 | 12 份文本去重、转简、统计重复后缀关系，与自编搭配合成 `prediction/context.tsv`。Rust 也内置此表 | 文件清单与逐文件 SHA-256 见 [构建器](training/build_prediction.py)，原始快照不随包分发 |
 
+## 日常用语与长句预测
+
+0.2.4 Beta 重训了 `keys.onnx`、`sentence.bin`，加入 `daily-zh.bin`、`daily-en.bin`、`daily-zh-links.bin` 和 `daily-initials.bin`。下表补充这些文件及 V3 语言包的来源。输入法只加载离线参数、字词表和聚合统计。数据版本与哈希见 [语料清单](training/daily/sources.tsv) 和 [离线模型清单](training/daily/teachers.tsv)。
+
+| 资料与署名 | 用途与处理 |
+| --- | --- |
+| Jack G. M. FitzGerald 等，[MASSIVE 1.1](https://www.amazon.science/code-and-datasets/massive)，© Amazon.com Inc. or its affiliates。原始英语来自 Bastianelli 等的 [SLURP](https://aclanthology.org/2020.emnlp-main.588/)，包括原句和本地化版本。两者均按 [CC BY 4.0](licenses/CC-BY-4.0.txt) 提供 | 筛选九个语言区域的请求文本，规范化、去重、分词、模拟按键并训练。V3 各语言包另附署名 |
+| Wang 等，[LCCC-base](https://github.com/thu-coai/CDial-GPT#disclaimer)，[固定镜像](https://huggingface.co/datasets/silver/lccc/tree/5bd582fa28cd7143f2f9c852e08e23089d677c44) | 删除与验证、测试重叠的句子后，用于中文候选、拼音和九键。延续上表的授权限制，原始对话的商业使用权限未明确。本次 Beta 用于预测效果测试，原始对话不随包发布 |
+| Zhu 等，[CrossWOZ](https://github.com/thu-coai/CrossWOZ/tree/df82c9fdff91b9b130f2d6b89110d3870ba6260e)，[Apache 2.0](LICENSE) | 仅取众包用户请求，过滤、分词并编码为训练样本 |
+| Hyunwoo Kim 等，[SODA](https://huggingface.co/datasets/allenai/soda)，[CC BY 4.0](licenses/CC-BY-4.0.txt) | 英语合成日常对话。按发言切句、过滤、去重并转换成词和按键序列 |
+| [Tatoeba 英语贡献者](licenses/daily-en.txt)，[原始导出](https://downloads.tatoeba.org/exports/per_language/eng/)，[CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/) | 仅使用有作者的句子，经清洗和分词后训练英文模型。作者名单另随包提供 |
+| 北京智源人工智能研究院，[BGE-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5)，[MIT](licenses/FlagEmbedding-MIT.txt) | 仅离线编码固定词表，用相似度调整训练中出现的共现词对。安装包不含编码器及其向量矩阵 |
+| 阿里云通义千问团队，[Qwen3-0.6B-Base](https://huggingface.co/Qwen/Qwen3-0.6B-Base/tree/da87bfb608c14b7cf20ba1ce41287e8de496c0cd)、[Qwen3-1.7B-Base](https://huggingface.co/Qwen/Qwen3-1.7B-Base/tree/ea980cb0a6c2ae4b936e82123acc929f1cec04c1)，[Apache 2.0](LICENSE) | 本地蒸馏实验。用公开训练语料的左侧文字得到候选分布，参与小模型训练。教师模型、分词器和逐句输出不随输入法分发 |
+
+下列来源只用于离线评测。报告保留汇总统计。数据清洗、文字占位符和分词只在训练工作目录内进行，原话、说话人资料和音频不打包。
+
+| 测试场景 | 来源 |
+| --- | --- |
+| 独立交流、提问和翻译文本 | [OpenAssistant OASST2](https://huggingface.co/datasets/OpenAssistant/oasst2)、Bawden 等的 [DiaBLa](https://huggingface.co/datasets/rbawden/DiaBLa)、[OmniL2L](https://huggingface.co/datasets/kalixlouiis/OmniL2L)、智源的 [COIG](https://huggingface.co/datasets/BAAI/COIG) |
+| 中文逐词猜测 | Pan、Yan、Richter、Shu、Kliegl，[北京句子语料库](https://doi.org/10.3758/s13428-021-01730-2)的 [BSC.Word.Info.v2 词表](https://osf.io/vr3k8/)。使用文本、词序与汇总猜中率。未获取眼动记录，未见明确的开放再分发许可 |
+| 英语句末填空 | Peelle 等，[Completion norms for 3085 English sentence contexts](https://doi.org/10.3758/s13428-020-01351-1)，[汇总表](https://osf.io/jnhqb/)，[CC BY 4.0](licenses/CC-BY-4.0.txt)。转为小写并取表中排第一的回答 |
+| 日语逐段猜测 | Hao、Sakai、Li、Yan，[The Japanese Sentence Corpus](https://doi.org/10.3758/s13428-026-03229-0)，[JSC 词表](https://osf.io/4ny5w/)。仅取文字、顺序与汇总估计 |
+| 韩语句末补全 | Song 等，[The Korean Speech Recognition Sentences](https://doi.org/10.1044/2023_JSLHR-23-00137)，补充材料 S1。[CC BY 4.0](licenses/CC-BY-4.0.txt)。使用可预测和中性条件的文字与母语者填空比例 |
+| 俄语逐词猜测 | Laurinavichyute 等，[Russian Sentence Corpus](https://osf.io/x5q2r/)，[CC BY 4.0](licenses/CC-BY-4.0.txt)。仅取词表中的句子、词位和汇总猜中比例 |
+| 法语、德语句末填空 | Brunel 等的[法语句末填空研究](https://doi.org/10.3758/s13428-025-02604-7)及[统计表](https://osf.io/7pc46/)，[CC BY 4.0](licenses/CC-BY-4.0.txt)。Sterner 等的 [Munich Sentence Database](https://doi.org/10.3758/s13428-026-02993-3) 及[统计表](https://osf.io/ktnze/)。仅取文字和最高频回答，未下载音频 |
+| 西班牙语、葡萄牙语句末填空 | Angulo-Chavira 等的[墨西哥西班牙语研究](https://doi.org/10.3758/s13428-023-02160-y)及[汇总表](https://osf.io/js359/)。Frade 等的[欧洲葡萄牙语研究](https://doi.org/10.3758/s13428-023-02196-0)及[汇总表](https://osf.io/85xy3/)。取最高频回答及其比例 |
+| 中文合成日常对话 | OpenCSG [Chinese SmolTalk](https://huggingface.co/datasets/opencsg/smoltalk-chinese/tree/5edf5d0d7b06794755cf78b274a150a4efe1c9d4)，仅取 `everyday` 的模拟用户发言，Apache 2.0 |
+| 中文任务和主题对话 | Quan 等的 [RiSAWOZ](https://huggingface.co/datasets/GEM/RiSAWOZ)，CC BY 4.0。Zhou 等的 [KdConv](https://github.com/thu-coai/KdConv/tree/653db76432de09a004ba708a68f8bbd5500e6bec)，Apache 2.0 |
+| 访谈和中英混说 | Cook 等的 [Corpus of Spoken Mandarin](https://data.mendeley.com/datasets/4nz3mv2bj7/1)，CC BY 4.0。Lovenia 等的 [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND)，仅使用转写文本，CC BY-SA 4.0 |
+| 普通话自发对话 | 北京智源人工智能研究院 [CS-Dialogue](https://huggingface.co/datasets/BAAI/CS-Dialogue/tree/43a8787bd5629fbeea2ea7341adc87125f0d5a1e)，[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)。限本地非商业评测。仅切分转写文本并汇总结果，不使用录音、人口统计信息或原始对话训练模型 |
+| 日文编辑框恢复 | [Universal Dependencies Japanese GSD](https://universaldependencies.org/treebanks/ja_gsd/index.html) 2.17，CC BY-SA 4.0 |
+
 ## 按需下载的语言包
 
 从 0.1.52 起，日语、韩语、西班牙语、法语、德语、葡萄牙语和俄语的版型、词表、表情关键词与模型权重按语言下载。安装后从「输入法 → 键盘语言」点选相应语言，打开「数据来源与许可」即可离线查看包内的 `NOTICE.txt`。原始语料和训练工具不随语言包分发。详见[训练与评测](docs/language-packs.md)、[来源摘要](training/languages/sources.sha256)和[生成脚本](training/languages/prepare.py)。

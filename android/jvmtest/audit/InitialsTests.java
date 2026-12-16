@@ -52,6 +52,16 @@ final class InitialsTests {
         check(h.initialPreference()==0, "cold start");
         h.commit(KIND_PURE,0,false,2,false,false,false);
         check(h.initialPreference()==1, "repeated initials increase weight");
+        check(h.initialKeyPreference()==0,"mixed spellings do not imply consecutive initials");
+        InputHabits keys=new InputHabits();
+        for (int i=0;i<MIN_EVENTS-1;i++) keys.commit(KIND_PURE,0,false,3,false,false,false);
+        check(keys.initialKeyPreference()==0,"no key adaptation before threshold");
+        keys.commit(KIND_PURE,0,false,3,false,false,false);
+        check(keys.initialKeyPreference()==1,"consecutive initials affect second key");
+        for (int i=0;i<250;i++) keys.commit(KIND_MIXED,0,false,3,false,false,false);
+        check(keys.initialKeyPreference()==0 && keys.initialPreference()==1,"switching back to mixed spellings");
+        keys.clearLanguage(false);
+        check(keys.initialKeyPreference()==0 && keys.initialPreference()==0,"clearing habits clears both");
         for (int i=0; i<50; ++i) h.commit(KIND_FULL,0,false,2,false,false,false);
         check(h.initialPreference()>0 && h.initialPreference()<1, "mixed habits reduce bias progressively");
         File path = new File(ime.getFilesDir(),"initials-counters");

@@ -193,6 +193,8 @@ final class DualPredictionTests {
             List<Engine.Candidate> choices=e.predictNext(12);
             check(text(choices).indexOf(pair[1])>=0 && text(choices).indexOf(pair[1])<3, "context "+pair[0]+text(choices));
         }
+        e.setContext("我刚把空调打开了，你出门的时候记得顺手把");
+        check(!text(e.predictNext(12)).contains("芙蓉朝玉京"), "avoid incidental mid-clause verse");
         e.setContext("床前");
         check(e.query("myg").get(0).text.equals("明月光"), "resume mid-line");
         e.offerNext=false;

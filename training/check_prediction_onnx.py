@@ -6,6 +6,7 @@ With --apk it checks the exact bytes loaded by the Android input method.
 """
 import argparse
 from pathlib import Path
+import sys
 from zipfile import ZipFile
 
 import numpy as np
@@ -25,7 +26,21 @@ def session(data):
 
 def difference(net, runtime, ids, shape, atol):
     expected = net(ids).numpy()
-    actual, = runtime.run(None, {"ids": ids.numpy()})
+    feed = {"ids": ids.numpy()}
+    names = {item.name for item in runtime.get_inputs()}
+    if "positions" in names:
+        feed["positions"] = np.arange(ids.shape[1], dtype=np.int64)
+    if "targets" in names:
+        # Use full causal chains and request every log probability. The
+        # Android decoder asks for only the edges of its candidate tree.
+        n = ids.shape[1]
+        feed.update(depth=feed["positions"], targets=np.arange(expected.size, dtype=np.int64),
+                    mask=np.triu(np.full((n, n), -10000, dtype=np.float32), 1))
+    actual, = runtime.run(None, feed)
+    if "targets" in names:
+        if actual.shape != (expected.size,):
+            raise ValueError(f"wrong number of transitions {actual.shape}")
+        actual = actual.reshape(shape)
     if actual.shape != shape or expected.shape != shape:
         raise ValueError(f"wrong output dimensions {actual.shape}, {expected.shape}, expected {shape}")
     if not np.isfinite(actual).all():
@@ -40,25 +55,36 @@ def compare(lm_path, key_path, apk):
     torch.set_num_threads(1)
     if apk:
         with ZipFile(apk) as z:
-            if z.read("assets/vocab.txt") != (lm_path / "vocab.txt").read_bytes():
-                raise ValueError("APK vocabulary differs from the training vocabulary")
-            decoder = session(z.read("assets/model.onnx"))
+            if lm_path:
+                if z.read("assets/vocab.txt") != (lm_path / "vocab.txt").read_bytes():
+                    raise ValueError("APK vocabulary differs from the training vocabulary")
+                decoder = session(z.read("assets/model.onnx"))
             predictor = session(z.read("assets/keys.onnx"))
     else:
-        decoder = session((lm_path / "model.onnx").read_bytes())
+        if lm_path:
+            decoder = session((lm_path / "model.onnx").read_bytes())
         predictor = session((key_path / "keys.onnx").read_bytes())
-    base, _ = load(lm_path)
-    lm = ExportWrapper(base.eval())
-    keys = Keys(heads=True)
-    keys.load_state_dict(torch.load(key_path / "keys.pt", map_location="cpu", weights_only=True))
+    if lm_path:
+        base, _ = load(lm_path)
+        lm = ExportWrapper(base.eval())
+    state = torch.load(key_path / "keys.pt", map_location="cpu", weights_only=True)
+    if 'head.weight' in state:
+        sys.path.insert(0,str(Path(__file__).resolve().with_name("daily")))
+        from rotkey import RotaryKeys
+        depth = sum(key.endswith('.qkv.weight') for key in state)
+        keys = RotaryKeys(width=state["emb.weight"].size(1),depth=depth)
+    else:
+        keys = Keys(heads=True, width=96, depth=4) if state["token.weight"].size(1)==96 else Keys(heads=True)
+    keys.load_state_dict(state)
     last = LastPosition(keys.eval())
-    largest = 0.0
-    for n in range(1, 33):
-        batch = (1, 4, 16)[n % 3]
-        x = torch.randint(3, 4264, (batch, n))
-        x[:, 0] = BOS
-        largest = max(largest, difference(lm, decoder, x, (batch, n, 4264), .0002))
-    print(f"candidate lengths=32 max_abs_error={largest:.8g}")
+    if lm_path:
+        largest = 0.0
+        for n in range(1, 33):
+            batch = (1, 4, 16)[n % 3]
+            x = torch.randint(3, 4264, (batch, n))
+            x[:, 0] = BOS
+            largest = max(largest, difference(lm, decoder, x, (batch, n, 4264), .0002))
+        print(f"candidate lengths=32 max_abs_error={largest:.8g}")
     largest = 0.0
     for mode in (PINYIN, ENGLISH, T9):
         lo, hi = (30, 38) if mode == T9 else (4, 30)
@@ -77,7 +103,9 @@ def compare(lm_path, key_path, apk):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--lm", type=Path, required=True)
+    source = ap.add_mutually_exclusive_group(required=True)
+    source.add_argument("--lm", type=Path)
+    source.add_argument("--keys-only", action="store_true", help="check an independently trained key model")
     ap.add_argument("--keys", type=Path, required=True, help="output of train_keys.py --heads")
     ap.add_argument("--apk", type=Path)
     args = ap.parse_args()

@@ -123,9 +123,9 @@ final class LanguagePanel extends LinearLayout {
             String title=I18n.name(code)+" · "+I18n.t("语言包");
             if (item!=null) title=I18n.name(code)+String.format(Locale.forLanguageTag(I18n.current()),
                     " · %.1f\u202fMB",item.size/1e6);
-            ui.dialog(title,I18n.t("按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。"),null,
+            ui.dialog(title,I18n.t(LanguageSource.BUNDLED ? "从预览包安装键盘和预测模型，无需联网。" : "按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。"),null,
                     new PreludeUi.Btn(I18n.t("取消"),0,null),
-                    new PreludeUi.Btn(I18n.t("下载"),1,new Runnable() { public void run() {
+                    new PreludeUi.Btn(I18n.t(LanguageSource.BUNDLED ? "安装" : "下载"),1,new Runnable() { public void run() {
                         install(code);
                     } })).show();
         } });
@@ -257,7 +257,7 @@ final class LanguagePanel extends LinearLayout {
             info.addView(summary);
         }
         line.addView(info,new LayoutParams(0,-2,1));
-        String action=percent!=null ? percent+"%" : !installed ? (guide && next==LanguagePacks.Action.INSTALL ? "下载" : "")
+        String action=percent!=null ? percent+"%" : !installed ? (guide && next==LanguagePacks.Action.INSTALL ? (LanguageSource.BUNDLED ? "安装" : "下载") : "")
                 : update && !guide ? "可更新" : selected ? "当前" : enabled && guide ? "已启用" : guide ? "选择" : "";
         TextView label=ui.label(I18n.t(action),13,selected ? ui.onTonal : ui.accent,true);
         label.setGravity(Gravity.CENTER); label.setMaxWidth(ui.px(104));
@@ -342,14 +342,17 @@ final class LanguagePanel extends LinearLayout {
         final Integer percent=LanguageDownloads.busy(code);
         boolean checking=LanguageDownloads.busy(LanguageDownloads.CHECK)!=null;
         boolean busy=checking || percent!=null;
-        boolean offline=Endpoints.BASE.isEmpty();
+        boolean offline=!LanguageSource.BUNDLED && Endpoints.BASE.isEmpty();
         String shown=installed ? " · v"+version : "";
         addView(host.header(I18n.t("语言包")+("beta".equals(LanguagePacks.CHANNEL) ? " · Beta" : "")+shown));
         LinearLayout tools=host.card();
         String action=I18n.t("检查更新");
         String sub=I18n.t(installed ? "键盘、词库和两套预测模型一起更新" : "按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。");
         switch (next) {
-            case INSTALL: action=I18n.t("下载语言包"); break;
+            case INSTALL:
+                action=I18n.t(LanguageSource.BUNDLED ? "安装" : "下载语言包");
+                if (LanguageSource.BUNDLED) sub=I18n.t("从预览包安装键盘和预测模型，无需联网。");
+                break;
             case UPDATE: action=I18n.t("更新语言包"); break;
             case REPAIR: action=I18n.t("重新下载"); sub=I18n.t("需要修复"); break;
             case APP: action=I18n.t("应用更新"); sub=I18n.t("请先更新应用"); break;

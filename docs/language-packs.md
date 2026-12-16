@@ -21,17 +21,17 @@
 
 - 手动统一检查只查询应用和语言包的版本。如果开启了中文订阅，先列出涉及的项目，确认后才按原设置检查、下载和应用。个人词库文件和历史记录不参与这次检查。
 - 语言列表底部的「自动检查语言包」默认关闭。开启后，浏览列表时每天最多通过非计费网络自动检查一次目录。不会自动下载新版，也不会开启其他订阅。收到签名撤回时继续按原策略停用被撤回的资源。
-- 仅安装了韩语 v1 的设备可单独升级到 v2。需要新版应用时先提示更新应用。下载中断或校验失败时保留可用的原包。检查发现本地文件损坏时，直接重新下载即可保留学习计数和键位。不要先移除语言包。
+- 0.2.4 Beta 使用测试语言目录。先更新应用，再打开「输入法 → 键盘语言 → 检查更新」，按需升级到 V3。每种语言可以单独更新。原来停用的键盘保持停用。下载中断或校验失败时保留可用的原包。检查发现本地文件损坏时，直接重新下载即可保留学习计数和键位。不要先移除语言包。
 
-| 键盘 | 可选版型 | 试打 | 下载 MB |
-| --- | --- | --- | ---: |
-| 日本語 | 罗马字 QWERTY、十二键假名 | 输入 `konnichiha` 选「こんにちは」，或滑动假名，输入 `toukyou` 试转「東京」 | 1.21 |
-| 한국어 | 两套式、带扩展行的两套式 | 依次输入 ㅇ ㅏ ㄴ ㄴ ㅕ ㅇ 组成「안녕」，退格检查拆分 | 1.51 |
-| Español | 带 Ñ 的 QWERTY、国际 QWERTY | 输入 `espanol` 找 español，或直接打 ñ | 1.23 |
-| Français | AZERTY、QWERTY | 输入 `bonj` 找 bonjour，长按 e 选 é | 1.34 |
-| Deutsch | 带变音字母或紧凑的 QWERTZ、QWERTY | 试试 `grü` 及长按 s 选 ß | 1.40 |
-| Português | 带 Ç 的 QWERTY、国际 QWERTY | 输入 `ola` 选 olá，试用 ã 和 ç | 1.21 |
-| Русский | ЙЦУКЕН、带 Ё 的 ЙЦУКЕН | 输入 `прив` 找 привет，输入 `ежик` 找 ёжик | 1.46 |
+| 键盘 | 可选版型 | 试打 | 稳定版 MB | Beta V3 MB |
+| --- | --- | --- | ---: | ---: |
+| 日本語 | 罗马字 QWERTY、十二键假名 | 输入 `konnichiha` 选「こんにちは」，或滑动假名，输入 `toukyou` 试转「東京」 | 1.21 | 1.60 |
+| 한국어 | 两套式、带扩展行的两套式 | 依次输入 ㅇ ㅏ ㄴ ㄴ ㅕ ㅇ 组成「안녕」，退格检查拆分 | 1.84 | 2.01 |
+| Español | 带 Ñ 的 QWERTY、国际 QWERTY | 输入 `espanol` 找 español，或直接打 ñ | 1.23 | 1.72 |
+| Français | AZERTY、QWERTY | 输入 `bonj` 找 bonjour，长按 e 选 é | 1.34 | 1.80 |
+| Deutsch | 带变音字母或紧凑的 QWERTZ、QWERTY | 试试 `grü` 及长按 s 选 ß | 1.40 | 1.88 |
+| Português | 带 Ç 的 QWERTY、国际 QWERTY | 输入 `ola` 选 olá，试用 ã 和 ç | 1.21 | 1.67 |
+| Русский | ЙЦУКЕН、带 Ё 的 ЙЦУКЕН | 输入 `прив` 找 привет，输入 `ежик` 找 ёжик | 1.46 | 1.95 |
 
 初始设置的[试打题](keyboard-guide-and-testing.md)覆盖每个已选语言的问候语，以及数字和符号。试打不学习。长按有变体的字母可滑选变音符号，单独改过的长按映射优先。十二键假名保留方向滑动。显示和触发区域跟随编辑后的键位，配色仍由「外观」独立管理。
 
@@ -45,10 +45,10 @@
 
 ## 候选、按键和个人偏好
 
-每个下载语言有两套独立训练的模型。同一种语言的多个版型共享对应的权重和词表，以稳定的版型 ID 分别保存键盘设置。中文沿用[现有双模型](dual-prediction.md)，内置英文沿用原有预测路径。
+每个下载语言有两套独立训练的模型。同一种语言的多个版型共享对应的权重和词表，以稳定的版型 ID 分别保存键盘设置。内置中英文和七种下载语言的新版评测见[长句候选与下一键预测](daily-prediction.md)。
 
-- **候选模型**读取至多八个已接受的词。空白起句可用常用开头，有上文时结合下一词概率、词间搭配和固定短语。输入词首后加入前缀匹配、读音、重音、相邻错序和已授权的选词偏好。词表可召回模型直接输出范围以外的词，保留原输入选项。日语支持假名、片假名和部分多词转换，韩语支持音节合成、拆分和初声匹配。空格确认与点选补全分别处理，避免把还没打完的词强行补全。
-- **按键模型**读取最近至多 16 个归一化键位，包括前文与本次输入。词首匹配有余下字母时，把模型分布和候选续键分布按 76% 和 24% 混合，映射到当前键盘。仅在邻键交界辅助判断，不移动键帽。开关位于「预测引擎 → 语言 → 按键预测 → 智能按键识别」。
+- **候选模型**在 V3 读取至多 16 个前词，V1、V2 最多 8 个。空白起句可用常用开头，有上文时结合下一词概率、词间搭配和固定短语。输入词首后加入前缀匹配、读音、重音、相邻错序和已授权的选词偏好。词表可召回模型直接输出范围以外的词，保留原输入选项。日语支持假名、片假名和部分多词转换，韩语支持音节合成、拆分和初声匹配。空格确认与点选补全分别处理，避免把还没打完的词强行补全。
+- **按键模型**在 V3 读取最近至多 24 个归一化键位，V1、V2 最多 16 个，包括前文与本次输入。词首匹配有余下字母时，把模型分布和候选续键分布按 76% 和 24% 混合，映射到当前键盘。仅在邻键交界辅助判断，不移动键帽。开关位于「预测引擎 → 语言 → 按键预测 → 智能按键识别」。
 - **隐私**　「预测引擎 → 语言 → 个人学习 → 学习选词偏好」默认关闭。升级时继承旧开关的实际授权状态。之后各语言单独授权。每种语言只保留最近最多 96 个主动选中的词典词或表情及其计数，单项计数上限为 8。快速撤销会回退刚才的学习。「清除选词偏好」只清理当前语言。隐私模式、受限制的编辑框及引导练习不积累偏好。下载请求只取目录和指定资源，键盘输入留在本机。
 - **其他设置**　可以按语言调整单词补全、空白预测、后续联想和表情候选。拉丁字母和西里尔字母键盘还提供拼写纠错。关闭单词补全后保留完整输入匹配。表情按关键词和个人选择排序，横栏最多两个，展开后可查看更多。中文的拼音分词、五笔和手写仍有独立的输入逻辑。
 
@@ -105,7 +105,7 @@
 
 ## 扩展接口
 
-[LanguagePacks](../android/src/com/shurufa/ime/LanguagePacks.java)从 0.2.0 起默认读取 `/prelude/languages/v1/stable/manifest.json`，编译时可通过 `PRELUDE_LANGUAGE_CHANNEL=beta` 选择 `/prelude/languages/v1/beta/manifest.json`。两个目录独立签名和计数。正式版可用原签名回执离线恢复已安装的测试包，检查新版本只使用正式目录。已安装的同版本、同摘要资源无须重新下载。签名目录上限 32 KiB，外层字段为 `keyId`、`payload` 和 `signature`。密钥 ID 是公钥 DER 的 SHA-256 前 16 个十六进制字符。后两个字段为 Base64，对解码后的原始载荷做 SHA-256 / ECDSA 验签。目录示意如下，尖括号内为替换项。
+[LanguagePacks](../android/src/com/shurufa/ime/LanguagePacks.java)从 0.2.0 起默认读取 `/prelude/languages/v1/stable/manifest.json`，编译时可通过 `PRELUDE_LANGUAGE_CHANNEL=beta` 选择 `/prelude/languages/v1/beta/manifest.json`。两个目录独立签名和计数。从 0.2.4 起，无论原安装来自稳定频道还是测试频道，均可用签名回执及匹配的摘要、版本离线恢复已安装的包。新下载和缓存的更新提示只接受当前构建所选频道。已安装的同版本、同摘要资源无须重新下载。签名目录上限 32 KiB，外层字段为 `keyId`、`payload` 和 `signature`。密钥 ID 是公钥 DER 的 SHA-256 前 16 个十六进制字符。后两个字段为 Base64，对解码后的原始载荷做 SHA-256 / ECDSA 验签。目录示意如下，尖括号内为替换项。
 
 ```json
 {
@@ -132,11 +132,13 @@
 | `words.tsv` | 3 MiB | 表记、读音、正频次，按频次降序。首行词 ID 为 2，0 表示句首补齐，1 表示未知 |
 | `pairs.tsv` | 2 MiB | 前词 ID、后词 ID、频次，按 ID 对升序。带 `@` 前缀的前词 ID 表示接续提示，第三列使用千分权重，`@0` 用于开头 |
 | `emoji.tsv` | 768 KiB | 关键词、表情序列，每个归一化词最多保留 48 个不同表情 |
-| `words.bin` | 1 MiB | 候选模型的 PLT1 权重 |
-| `keys.bin` | 64 KiB | 按键模型的 PLT1 权重 |
+| `words.bin` | 1 MiB | V1、V2 使用 PLT1。V3 韩语使用 PLG1，其他六种使用 PLT2 |
+| `keys.bin` | 64 KiB | V1、V2 使用 PLT1。V3 使用 PLG1 |
 | `NOTICE.txt` | 192 KiB | 本语言的署名、原始数据链接、加工说明和许可 |
 
 [版型解析](../android/src/com/shurufa/ime/LanguageProfile.java)支持 `latin`、`cyrillic`、`romaji`、`kana`、`hangul`。版型 ID 与语言代码组成持久化键 `ext.<code>.<id>`，更新时应保持语义稳定。可以给符合现有输入类型的字母键盘添加数据。新的文字系统或组合输入规则需要同步更新客户端 [ScriptInput](../android/src/com/shurufa/ime/ScriptInput.java)、训练端读音转换和测试。增加界面语言还需更新[界面表](../android/i18n/ui.tsv)。包内 PLT1 只存维度、缩放值和定长权重，张量写入与读取顺序见[训练脚本](../training/languages/learn.py)和[推理实现](../android/src/com/shurufa/ime/LanguageNetwork.java)。
+
+[PLT2](../android/src/com/shurufa/ime/DailyCompact.java) 为量化 Transformer，[PLG1](../android/src/com/shurufa/ime/RecurrentNetwork.java) 为量化 GRU。两者仍使用原有 PLP1 容器，在线目录的 `minApp` 至少为 59。旧版读取器支持 PLT1，无法解析这两种新权重。
 
 ## 复现步骤
 
@@ -182,6 +184,14 @@ python3 "$src/catalog.py" "$work/stable" --pub "$PUB" --channel stable
 
 续期使用 `--catalog-only --previous` 并提高目录序号。撤回时再加 `--revoke <摘要>`。这两种情况下仍需传入 `--version`，保留条目的版本不会变化。续期或更新稳定目录时传入 `--channel stable`，`--previous` 指向上一个稳定目录。单独发布测试语言包不会改变 APK、中文词库、独立模型或稳定频道。
 
+发布 V3 时须指定 `--min-app 59`。以下示例沿用已验证的 Beta 目录，生产密钥保存在仓库之外。
+
+```bash
+python3 "$src/package.py" "$daily/out" "$work/signed-v3" --key "$KEY" --channel beta \
+  --previous "$work/signed-v2" --version 3 --serial 3 --min-app 59
+python3 "$src/catalog.py" "$work/signed-v3" --pub "$PUB" --previous "$work/signed-v2" --channel beta
+```
+
 ### Android 设备检查
 
 在一次性模拟器中使用独立签名预览包，预览配置设置为 `server=https://preview.invalid`。使用与预览包相同的测试签名构建 [instrumentation](../android/devicetest/languages/LanguageBenchmark.java)。测试 APK 内置已经签名的测试目录与七个包，生产 APK 不含它们。设备检查需要预览版信任该目录的公钥，预览版与测试目录应使用相同频道。以下示例使用默认的稳定频道。
@@ -211,6 +221,8 @@ adb -s "$DEVICE" shell am instrument -w -e disposable yes "$runner.SwitchUiTest"
 adb -s "$DEVICE" shell am instrument -w -e disposable yes -e editing yes "$runner.SwitchUiTest"
 adb -s "$DEVICE" shell am instrument -w -e disposable yes -e locale zh "$runner.EditingUiTest"
 ```
+
+使用包含离线语言资产的独立预览 APK 时，在两条 `InputSetupTest` 命令里都加上 `-e transport bundled`。它会检查预览应用没有联网权限、每份语言资源需要手动安装和选用，以及七份回执与包内目录一致。普通模拟下载、失败重试和联网测试仍用各自的预览包。
 
 - [InputSetupTest](../android/devicetest/languages/InputSetupTest.java)先检查空配置、资源依赖、取消与旋转、内置键盘离线启用和下载失败重试，再启用全部版型。第二次启动阻止网络访问，验证重启恢复、两个设置入口、语言暂停、单独启停版型、切换列表的编辑与恢复。两次都会逐个核对七份安装回执与测试 APK 中的签名目录。联网设备的单次下载等待上限为十分钟，只影响测试程序。可以在新的模拟器环境中替换 `-e locale zh` 分别测试其余八种语言。
 - [EditingUiTest](../android/devicetest/languages/EditingUiTest.java)在预览应用中检查按键库、拖入与取消、整行插入、换位、尺寸警告、自动调整、撤销及保存。还会载入两键过窄的旧布局，核对首页入口、修复后提醒消失和「大写右侧」选项。可通过 `-e locale` 指定界面语言。运行时使用临时全键拼音布局，结束后恢复原配置。

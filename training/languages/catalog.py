@@ -34,6 +34,75 @@ def public_der(key, private=False):
     return subprocess.run(command, check=True, capture_output=True).stdout
 
 
+def network(data, keys, alphabet, words, min_app, *, offline_preview=False):
+    """Enforce the same shape, length and scale bounds as the Android reader."""
+    if data.startswith(b'PLT1'):
+        return  # Original format. Its fixed Transformer reader is still supported.
+    # The isolated previews carried an early reader. The first public build
+    # with PLG1/PLT2 support is 0.2.4, including on the Beta channel.
+    if min_app < (57 if offline_preview else 59):
+        raise ValueError('unsupported minimum app version')
+
+    def vector(n, scales=False):
+        nonlocal at
+        if len(data) < at+4*n:
+            raise ValueError('truncated model')
+        values = struct.unpack_from('>'+str(n)+'f', data, at)
+        if not all((0 < x < .25 if scales else abs(x) < 64) for x in values):
+            raise ValueError('invalid model parameter')
+        at += 4*n
+
+    def matrix(n, d):
+        nonlocal at
+        vector(n, True)
+        at += n*d
+
+    if data.startswith(b'PLT2'):
+        if (keys or words<8190 or len(data)<12
+                or struct.unpack_from('>4H',data,4)!=(8192,80,16,4)):
+            raise ValueError('compact word model shape')
+        at=12
+        vector(8190)
+        matrix(8192,80)
+        for _ in range(4):
+            vector(320)
+            matrix(240,80)
+            matrix(80,80)
+            matrix(240,80)
+            vector(240)
+            matrix(80,240)
+            vector(80)
+        vector(160)
+        if at!=len(data):
+            raise ValueError('unexpected compact model size')
+        return
+
+    if len(data) < 24 or not data.startswith(b'PLG1'):
+        raise ValueError('unsupported network format or minimum app version')
+    size, dim, hidden, window, flag = struct.unpack_from('>5I', data, 4)
+    shape = (size, dim, hidden, window, flag)
+    if keys:
+        if not 2 <= alphabet <= 64 or shape != (alphabet+2, 32, 112, 24, 1):
+            raise ValueError('key model shape')
+    elif words < 8190 or shape != (8192, 96, 160, 16, 0):
+        raise ValueError('candidate model shape')
+    at = 24
+
+    matrix(size, dim)
+    matrix(3*hidden, dim)
+    matrix(3*hidden, hidden)
+    vector(3*hidden)
+    vector(3*hidden)
+    outputs = alphabet if keys else dim
+    matrix(outputs, hidden)
+    vector(outputs)
+    if not keys:
+        vector(2*dim)
+        vector(size-2)
+    if at != len(data):
+        raise ValueError('unexpected model size')
+
+
 def validate(doc, now, channel="beta"):
     if channel not in ("stable", "beta") or doc["format"] != "PreludeLanguages1" or doc["channel"] != channel:
         raise ValueError("wrong channel or format")
@@ -60,7 +129,7 @@ def validate(doc, now, channel="beta"):
         hashes.add(sha)
 
 
-def inspect(path, item):
+def inspect(path, item, *, offline_preview=False):
     if path.is_symlink() or path.stat().st_size != item["size"]:
         raise ValueError("size mismatch")
     if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
@@ -70,6 +139,7 @@ def inspect(path, item):
     with gzip.open(path, "rb") as stream:
         if stream.read(len(header)) != header:
             raise ValueError("invalid archive header")
+        alphabet = words = 0
         for name, limit in PARTS.items():
             length, = struct.unpack(">I", stream.read(4))
             if not 0 < length <= limit:
@@ -78,15 +148,19 @@ def inspect(path, item):
             if len(data) != length:
                 raise ValueError(f"truncated {name}")
             if name.endswith(".bin"):
-                if not data.startswith(b"PLT1"):
-                    raise ValueError(f"invalid {name} header")
+                network(data, name == 'keys.bin', alphabet, words, item['minApp'],
+                        offline_preview=offline_preview)
             else:
-                data.decode("utf-8")
+                text = data.decode("utf-8")
+                if name == 'alphabet.txt':
+                    alphabet = len(text)
+                if name == 'words.tsv':
+                    words = len(text.splitlines())
         if stream.read(1):
             raise ValueError("trailing archive data")
 
 
-def verify(folder, public, allow_expired=False, channel="beta"):
+def verify(folder, public, allow_expired=False, channel="beta", *, offline_preview=False):
     path = folder / "manifest.json"
     if path.is_symlink() or path.stat().st_size > 32768:
         raise ValueError("invalid manifest")
@@ -106,7 +180,7 @@ def verify(folder, public, allow_expired=False, channel="beta"):
     doc = json.loads(message)
     validate(doc, None if allow_expired else int(time.time()), channel)
     for item in doc["packs"]:
-        inspect(folder / (item["sha256"] + ".plp"), item)
+        inspect(folder / (item["sha256"] + ".plp"), item, offline_preview=offline_preview)
     return doc
 
 

@@ -154,6 +154,181 @@ public final class DeviceBenchmark extends Instrumentation {
         engine.t9=false;
     }
 
+    private boolean dailyOnly, memory;
+    private Object[] retained;
+
+    // Run separately from the timing trials. Keep the same engines alive before
+    // and after collection, including JNI sessions whose last use was earlier.
+    private void memory(Bundle result,String stage,Object... engines) {
+        if (!memory) return;
+        retained=engines;
+        Runtime runtime=Runtime.getRuntime();
+        long before=(runtime.totalMemory()-runtime.freeMemory())/1024;
+        System.gc();
+        System.runFinalization();
+        System.gc();
+        android.os.SystemClock.sleep(150);
+        long live=(runtime.totalMemory()-runtime.freeMemory())/1024;
+        long nativeHeap=android.os.Debug.getNativeHeapAllocatedSize()/1024;
+        android.os.Debug.MemoryInfo info=new android.os.Debug.MemoryInfo();
+        android.os.Debug.getMemoryInfo(info);
+        result.putString("memory-kib-"+stage,before+" "+live+" "+nativeHeap+" "
+                +info.getTotalPss()+" "+info.getTotalPrivateDirty());
+    }
+
+    private static void optional(AssetManager assets,Object engine,String name,String method) throws Exception {
+        // A single instrumentation APK must be usable with the preceding preview as well.
+        if (!Arrays.asList(assets.list("")).contains(name)) return;
+        try (InputStream model=assets.open(name)) {
+            engine.getClass().getDeclaredMethod(method,InputStream.class).invoke(engine,model);
+        }
+    }
+
+    private void longCandidates(Engine e, Bundle result) {
+        String[] left={
+            "昨天你跟我说现在下班回家的路上有很多车，特别是晚上那条路上总是有点暗，过马路的时候一定要",
+            "我本来以为今天不需要加班了，临时通知我们晚上还得再开一次会，估计到不了那么早，你能不能再",
+            "我们明天还有好多事情要一起做，今天先不聊了，你要是准备明天一大早就出发，记得早点",
+            "本来是打算自己坐公交车过去的，不过我刚看到你说车站就在你家附近，你能不能顺路开车送我去",
+            "明天你从家里出发的时候给我打个电话，等你到了之后我再安排人去接你，到时候我们就在",
+            "不好意思我刚从地铁里出来，刚才一直都没有信号，所以现在才看到你之前发过来的消息，真的非常",
+            "我本来以为你今天下午要去参加公司的活动，所以没有提前订票，如果你明天有空的话我们可以一起",
+            "今天早上的会议提前结束了，我想先把昨天没有做完的事情处理一下，麻烦你把之前的文件再"
+        };
+        String[] code={"zyaq","dwyh","huijiaxiuxi","huochezhan","dtzk","gxn","qkdyy","fgwyf"};
+        long[] next=new long[120],first=new long[120],rerank=new long[120],total=new long[120];
+        for (int i=-32;i<next.length;i++) {
+            int j=(i+32)%left.length;
+            e.setContext(left[j]);
+            long start=System.nanoTime();
+            List<Engine.Candidate> words=e.predictNext(12);
+            long typed=System.nanoTime();
+            List<Engine.Candidate> candidates=e.query(code[j],false);
+            long middle=System.nanoTime();
+            List<Engine.Candidate> last=e.rerankCopy(candidates);
+            long end=System.nanoTime();
+            if (words.isEmpty() || candidates.isEmpty() || last==null || last.isEmpty())
+                throw new AssertionError("missing long candidate");
+            if (i>=0) {
+                next[i]=typed-start;
+                first[i]=middle-typed;
+                rerank[i]=end-middle;
+                total[i]=end-typed;
+                if (i<left.length) result.putString("typed-"+j,code[j]+" "+last.get(0).text);
+            }
+        }
+        result.putString("p50-p95-zh-40plus",timing(next));
+        result.putString("p50-p95-zh-typed-first",timing(first));
+        result.putString("p50-p95-zh-typed-rerank",timing(rerank));
+        result.putString("p50-p95-zh-typed-total",timing(total));
+        compositions(e,left,result);
+    }
+
+    /** Separate latency for a long uncommitted string after a long message.
+     * Measure the two passes independently, with next-word suggestions warm. */
+    private void compositions(Engine e,String[] left,Bundle result) {
+        String[] phrases={
+            "zhu yi an quan dao le jia gei wo fa ge xiao xi",
+            "deng wo yi hui wo ma shang jiu yao xia ban le",
+            "hui jia xiu xi ming tian yi zao hai yao qi chuang",
+            "huo che zhan wo men ke yi yi qi guo qu",
+            "di tie zhan chu kou pang bian na jia ka fei dian jian mian ba",
+            "gan xie ni zhe me wan hai zai che zhan deng wo",
+            "qu kan dian ying ran hou yi qi chi wan fan",
+            "fa gei wo yi fen wo xiang zai kan yi xia you mei you wen ti"
+        };
+        String[] pinyin=new String[phrases.length], initials=new String[phrases.length];
+        for (int i=0;i<phrases.length;i++) {
+            pinyin[i]=phrases[i].replace(" ","");
+            StringBuilder first=new StringBuilder();
+            for (String syllable:phrases[i].split(" ")) first.append(syllable.charAt(0));
+            initials[i]=first.toString();
+        }
+        boolean original=e.t9;
+        try {
+            for (String group:new String[]{"full","t9","initial"}) {
+                e.t9=group.equals("t9");
+                long[] first=new long[96],total=new long[96];
+                for (int i=-24;i<total.length;i++) {
+                    int j=(i+24)%pinyin.length;
+                    e.setContext(left[j]);
+                    e.predictNext(12);
+                    String code=e.t9 ? Engine.toT9(pinyin[j]) : group.equals("initial") ? initials[j] : pinyin[j];
+                    long start=System.nanoTime();
+                    List<Engine.Candidate> candidates=e.query(code,false);
+                    long middle=System.nanoTime();
+                    List<Engine.Candidate> last=e.rerankCopy(candidates);
+                    long end=System.nanoTime();
+                    if (candidates.isEmpty() || last==null || last.isEmpty())
+                        throw new AssertionError("empty composition");
+                    if (i>=0) {
+                        first[i]=middle-start;
+                        total[i]=end-start;
+                    }
+                }
+                result.putString("p50-p95-zh-sentence-"+group+"-first",timing(first));
+                result.putString("p50-p95-zh-sentence-"+group+"-total",timing(total));
+            }
+        } finally {
+            e.t9=original;
+        }
+    }
+
+    private void daily(Engine e, AssetManager assets, Bundle result) throws Exception {
+        String[] contexts={
+            "明天下午开完会之后我再给你发个", "路上车很多，过马路的时候一定要注意",
+            "今天晚上加班回来我想好好休息", "晚上的电影开场之前我们先去吃",
+            "如果明天上午还是一直下雨的话我们就", "现在有点忙，等我到家之后再和你",
+            "昨天晚上和同事一起去了附近的一家", "出了地铁以后你在路口等我一"
+        };
+        String[] english={
+            "i am sorry but i will have to", "can you tell me how to get to the",
+            "i was wondering if you would like to", "when you get home can you give me a",
+            "i forgot to set my alarm for tomorrow", "thank you so much for taking the time to",
+            "do you know what time the train will", "i would like to make a reservation for"
+        };
+        EnglishEngine en=new EnglishEngine();
+        try (InputStream words=assets.open("en_words.tsv");InputStream pairs=assets.open("en_bigram.tsv")) {
+            en.load(words,pairs);
+        }
+        optional(assets,en,"daily-en.bin","loadDaily");
+        memory(result,"english",e,en);
+        boolean trained=Arrays.asList(assets.list("")).contains("daily-zh.bin");
+        result.putBoolean("daily",trained);
+        try (KeyPredictor keys=new KeyPredictor(read(assets,"keys.onnx"))) {
+            optional(assets,keys,"daily-initials.bin","loadInitials");
+            memory(result,"keys",e,en,keys);
+            long[] cn=new long[160], us=new long[160], stroke=new long[160], repeat=new long[160];
+            for (int i=-40;i<cn.length;i++) {
+                int j=(i+40)%contexts.length;
+                e.setContext(contexts[j]);
+                long start=System.nanoTime();
+                List<Engine.Candidate> next=e.predictNext(12);
+                long middle=System.nanoTime();
+                String context=trained ? english[j] : english[j].substring(english[j].lastIndexOf(' ')+1);
+                List<String> predicted=en.predict(context,10);
+                long more=System.nanoTime();
+                en.suggest("th",context,10);
+                long finish=System.nanoTime();
+                float[] prior=keys.next(1+(i+40)%3,"",(i+40)%3==2 ? "926" : "wan");
+                long end=System.nanoTime();
+                if (next.isEmpty() || predicted.isEmpty() || prior==null) throw new AssertionError("empty predictions");
+                if (i>=0) {
+                    cn[i]=middle-start; us[i]=more-middle; repeat[i]=finish-more; stroke[i]=end-finish;
+                    if (i<contexts.length) result.putString("first-"+i,next.get(0).text+" "+predicted.get(0));
+                }
+            }
+            result.putString("p50-p95-zh-long",timing(cn));
+            result.putString("p50-p95-en-long",timing(us));
+            result.putString("p50-p95-en-prefix",timing(repeat));
+            result.putString("p50-p95-keys",timing(stroke));
+            longCandidates(e,result);
+            memory(result,"warm",e,en,keys);
+            result.putLong("pss-kib",android.os.Debug.getPss());
+            retained=null;
+        }
+    }
+
     private void bench(Bundle result) throws Exception {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
@@ -175,9 +350,19 @@ public final class DeviceBenchmark extends Instrumentation {
         }
         long t2 = System.nanoTime();
         e.neural = new Neural(read(a, "model.onnx"), new String(read(a, "vocab.txt"), StandardCharsets.UTF_8));
+        memory(result,"dictionary",e);
+        optional(a,e,"daily-zh.bin","loadDaily");
+        optional(a,e,"daily-zh-links.bin","loadDailyLinks");
+        memory(result,"chinese",e);
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);
+        if (dailyOnly) {
+            daily(e,a,result);
+            e.neural.close();
+            return;
+        }
         try (KeyPredictor keys = new KeyPredictor(read(a,"keys.onnx"))) {
+            optional(a,keys,"daily-initials.bin","loadInitials");
             result.putLong("load-keys-ms",(System.nanoTime()-t3)/1000000);
             extended(e, keys, result);
         }
@@ -219,7 +404,11 @@ public final class DeviceBenchmark extends Instrumentation {
         if (model.terms.terms.isEmpty()) throw new AssertionError("No personal terms");
     }
 
-    @Override public void onCreate(Bundle args) { start(); }
+    @Override public void onCreate(Bundle args) {
+        memory=args!=null && "true".equals(args.getString("memory"));
+        dailyOnly=memory || args!=null && "true".equals(args.getString("daily"));
+        start();
+    }
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {

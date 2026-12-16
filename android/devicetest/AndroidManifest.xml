@@ -1,6 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.shurufa.preview.bench">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
-    <application android:allowBackup="false" android:label="Prelude prediction benchmark" />
+    <application android:allowBackup="false" android:label="Prelude prediction benchmark">
+        <activity android:name="com.shurufa.ime.ContextFixture" android:exported="true"
+            android:excludeFromRecents="true" android:launchMode="singleTop"
+            android:windowSoftInputMode="stateAlwaysVisible|adjustResize" />
+    </application>
     <instrumentation android:name="com.shurufa.ime.DeviceBenchmark"
+        android:targetPackage="com.shurufa.ime.prediction" />
+    <instrumentation android:name="com.shurufa.ime.ContextBenchmark"
         android:targetPackage="com.shurufa.ime.prediction" />
 </manifest>

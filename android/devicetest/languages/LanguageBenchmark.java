@@ -21,11 +21,12 @@ public final class LanguageBenchmark extends Instrumentation {
     private static final String[] WANT = {"こんにちは", "안녕", "español", "école", "Straße", "olá", "привет"};
     private static final String PREVIEW="https://preview.invalid/prelude/languages/v1/"+LanguagePacks.CHANNEL+"/";
 
-    private boolean live, incremental;
+    private boolean live, incremental, bundled;
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         live=args!=null && "https".equals(args.getString("transport",""));
+        bundled=args!=null && "bundled".equals(args.getString("transport",""));
         incremental=args!=null && "yes".equals(args.getString("incremental",""));
         start();
     }
@@ -71,11 +72,17 @@ public final class LanguageBenchmark extends Instrumentation {
         try {
             Context c=getTargetContext();
             if (!c.getPackageName().equals("com.shurufa.ime.prediction")) throw new AssertionError("preview only");
-            if (!live) fixture();
+            if (bundled) {
+                // The test APK and target are compiled separately. Verify the
+                // actual target asset instead of inlining a build-time flag.
+                try (InputStream manifest=c.getAssets().open("languages/manifest.json")) {
+                    if (manifest.read()==-1) throw new AssertionError("empty bundled catalog");
+                }
+            } else if (!live) fixture();
             else if (LanguagePacks.BASE.equals(PREVIEW) || !LanguagePacks.BASE.startsWith("https://")
                     || !LanguagePacks.BASE.endsWith("/prelude/languages/v1/"+LanguagePacks.CHANNEL+"/"))
                 throw new AssertionError("use a connected preview pointing to the correct channel");
-            out.putString("transport",live ? "https" : "fixture");
+            out.putString("transport",bundled ? "bundled" : live ? "https" : "fixture");
             LanguagePacks.attach(c);
             out.putInt("prior_layouts",LanguageProfile.all().size());
             for (String existing:LanguageProfile.FIRST) {

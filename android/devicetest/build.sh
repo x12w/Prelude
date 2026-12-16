@@ -14,12 +14,12 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{bin,apk} "$(dirname "$out")"
-# The desktop jar is for type checking. Only the instrumentation class is packaged.
-javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$sdk" -cp "$jar" \
-  -sourcepath ../src -d "$tmp/bin" DeviceBenchmark.java
+# The desktop jar is for type checking. Only the tests and editor fixture are packaged.
+javac --release 8 -nowarn -encoding UTF-8 -cp "$sdk:$jar" \
+  -sourcepath ../src -d "$tmp/bin" DeviceBenchmark.java ContextBenchmark.java ContextFixture.java
 "$bt/aapt" package -f -M AndroidManifest.xml -I "$sdk" -F "$tmp/test.apk"
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$sdk" \
-  --output "$tmp/apk" "$tmp/bin/com/shurufa/ime/DeviceBenchmark.class"
+  --output "$tmp/apk" "$tmp/bin/com/shurufa/ime/"{DeviceBenchmark,ContextFixture,ContextBenchmark}*.class
 (cd "$tmp/apk" && zip -q ../test.apk classes.dex)
 "$bt/zipalign" -f 4 "$tmp/test.apk" "$tmp/aligned.apk"
 java -jar "$bt/lib/apksigner.jar" sign --ks "$key" --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \

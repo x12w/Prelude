@@ -20,9 +20,13 @@ def main():
         raise ValueError("rank file lengths must match the fixed test set")
     corpus = set((args.data / "corpus.txt").read_text(encoding="utf-8").splitlines())
     # EvalJvm's separate compatibility run reuses 300 study items from the same review pool.
-    items = [row[2] for row in read(args.data / "test.tsv") if len(row) == 4 and 4 <= len(row[2]) <= 12]
-    legacy = items[::max(1, len(items) // 300)][:300]
-    legacy_prefixes = {s[:i] for s in legacy for i in range(1, len(s)+1)}
+    # Only Review samples use that exclusion. Standalone chat runs do not
+    # require a copy of the unrelated review corpus.
+    legacy_prefixes = set()
+    if any(sample[0] == "Review" for sample in test):
+        items = [row[2] for row in read(args.data / "test.tsv") if len(row) == 4 and 4 <= len(row[2]) <= 12]
+        legacy = items[::max(1, len(items) // 300)][:300]
+        legacy_prefixes = {s[:i] for s in legacy for i in range(1, len(s)+1)}
     groups = defaultdict(lambda: [0]*6)
     for i, (sample, old, new) in enumerate(zip(test, before, after)):
         if sample[:2] != old[:2] or sample[:2] != new[:2] or len(sample) != 5:

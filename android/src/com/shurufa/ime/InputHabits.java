@@ -114,6 +114,13 @@ final class InputHabits {
         return clamp((abbrevShare() - 0.15) / 0.50, 0, 1);
     }
 
+    // A mixed abbreviation often starts with a full syllable. Only a
+    // preference for pure initials justifies expecting another onset now.
+    synchronized double initialKeyPreference() {
+        if (!confident() || pure + mixed + full < MIN_EVENTS * .8 || pure < 5) return 0;
+        return clamp((pureShare() - .15) / .50, 0, 1);
+    }
+
     synchronized double ninePreference() {
         if (!confident() || nineSamples < MIN_EVENTS * .8 || nineOmitted < 5) return 0;
         return clamp((nineOmitted/nineSamples - .15)/.50, 0, 1);

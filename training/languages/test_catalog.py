@@ -4,14 +4,38 @@ import argparse
 import base64
 import json
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from catalog import public_der, verify
+from catalog import network, public_der, verify
 from package import build
+
+
+class ReaderVersionTest(unittest.TestCase):
+    def test_new_formats_require_the_first_public_reader(self):
+        def matrix(rows, columns):
+            return struct.pack(">f", .01) * rows + bytes(rows * columns)
+
+        keys = (struct.pack(">4s5I", b"PLG1", 28, 32, 112, 24, 1) + matrix(28, 32)
+                + matrix(336, 32) + matrix(336, 112) + bytes(4 * 672)
+                + matrix(26, 112) + bytes(4 * 26))
+        layer = (bytes(4 * 320) + matrix(240, 80) + matrix(80, 80)
+                 + matrix(240, 80) + bytes(4 * 240) + matrix(80, 240) + bytes(4 * 80))
+        words = (struct.pack(">4s4H", b"PLT2", 8192, 80, 16, 4) + bytes(4 * 8190)
+                 + matrix(8192, 80) + layer * 4 + bytes(4 * 160))
+        for data, is_key in ((keys, True), (words, False)):
+            with self.subTest(format=data[:4]):
+                for version in (57, 58):
+                    with self.assertRaisesRegex(ValueError, "unsupported minimum"):
+                        network(data, is_key, 26, 8190, version)
+                network(data, is_key, 26, 8190, 59)
+                network(data, is_key, 26, 8190, 57, offline_preview=True)
+                with self.assertRaises(ValueError):
+                    network(data[:-1], is_key, 26, 8190, 57, offline_preview=True)
 
 
 class CatalogTest(unittest.TestCase):

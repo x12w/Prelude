@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  * Offline fixture by default. Live transport is a separate, explicit check. */
 public final class InputSetupTest extends Instrumentation {
     private String locale;
-    private boolean disposable, restart, live;
+    private boolean disposable, restart, live, bundled;
     private volatile int downloads, requests;
     private volatile boolean interrupted;
     private int checks;
@@ -54,6 +54,7 @@ public final class InputSetupTest extends Instrumentation {
         disposable=args!=null && "yes".equals(args.getString("disposable"));
         restart=args!=null && "yes".equals(args.getString("restart"));
         live=args!=null && "https".equals(args.getString("transport"));
+        bundled=args!=null && "bundled".equals(args.getString("transport"));
         locale=args==null ? "zh" : args.getString("locale","zh");
         start();
     }
@@ -206,7 +207,7 @@ public final class InputSetupTest extends Instrumentation {
         tap("@保存"); idleIO();
         check(InputChoices.methods(prefs,"zh").size()==5 && requests==0 && InputChoices.resources(prefs)==31,
                 "built-in Chinese and English need no connection");
-        if (!live) {
+        if (!live && !bundled) {
             String code=LanguageProfile.FIRST[0];
             tap("language."+code); tap("@取消");
             check(requests==0,"cancelled download");
@@ -218,7 +219,7 @@ public final class InputSetupTest extends Instrumentation {
         }
         for (String code:LanguageProfile.FIRST) {
             tap("language."+code);
-            tap("@下载"); idleIO();
+            tap(bundled ? "@安装" : "@下载"); idleIO();
             check(!LanguageProfile.forCode(code).isEmpty(),"pack "+code);
             check(!InputChoices.uses(prefs,code),"download does not select "+code);
             final boolean[] open={false};
@@ -232,7 +233,8 @@ public final class InputSetupTest extends Instrumentation {
             tap("@保存");
             check(InputChoices.uses(prefs,code),"enable "+code);
         }
-        check(live || downloads==8,"seven requested packs and a failed attempt");
+        if (bundled) check(downloads==0 && requests==0,"no downloads for assets");
+        else check(live || downloads==8,"seven requested packs and a failed attempt");
         check(InputChoices.modes(prefs).length==21,"all selected");
         tap("guide.next"); tap("guide.next"); tap("guide.next");
         step("guide.page.4",4);
@@ -388,7 +390,10 @@ public final class InputSetupTest extends Instrumentation {
         try {
             Context c=getTargetContext();
             check(disposable && "com.shurufa.ime.prediction".equals(c.getPackageName()),"disposable preview only");
-            if (!live || restart) fixture();
+            if (bundled) {
+                check(c.checkSelfPermission("android.permission.INTERNET")==android.content.pm.PackageManager.PERMISSION_DENIED,
+                        "offline preview has no network permission");
+            } else if (!live || restart) fixture();
             else check(!LanguagePacks.BASE.startsWith("https://preview.invalid/"),"connected build required");
             prefs=c.getSharedPreferences("settings",Context.MODE_PRIVATE);
             if (!restart) check(!prefs.getBoolean("onboarded",false) && !InputChoices.managed(prefs),"new preview only");
@@ -406,7 +411,8 @@ public final class InputSetupTest extends Instrumentation {
             if (restart) settings(c);
             check(InputChoices.codes(prefs).size()==9,"all languages available");
             String expected;
-            try (InputStream input=getContext().getAssets().open("manifest.json")) {
+            try (InputStream input=bundled ? c.getAssets().open("languages/manifest.json")
+                    : getContext().getAssets().open("manifest.json")) {
                 expected=new String(ShurufaIME.readAll(input),java.nio.charset.StandardCharsets.UTF_8);
             }
             SharedPreferences receipts=c.getSharedPreferences("prelude_languages",Context.MODE_PRIVATE);
@@ -418,7 +424,7 @@ public final class InputSetupTest extends Instrumentation {
             }
             check(!restart || requests==0,"no second download");
             out.putInt("verifiedReceipts",LanguageProfile.FIRST.length);
-            out.putString("transport",restart ? "offline" : live ? "https" : "fixture");
+            out.putString("transport",restart ? "offline" : bundled ? "bundled" : live ? "https" : "fixture");
             out.putString("result","ok");
             result=-1;
         } catch (Throwable failure) {

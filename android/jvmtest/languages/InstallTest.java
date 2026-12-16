@@ -142,14 +142,25 @@ public final class InstallTest {
         c.getSharedPreferences("settings",0).edit().putString("mode","t9").apply();
         LanguagePacks.select(c,current);
         android.content.SharedPreferences receipts=c.getSharedPreferences("prelude_languages",0);
-        if (CHANNEL.equals("stable")) {
-            String beta=catalog.replace("\"stable\"","\"beta\"");
-            receipts.edit().putString("signed_ja",new String(signed(beta),UTF_8)).apply();
-            check(LanguagePacks.read(c,"ja")!=null,"stable restores a previously verified beta pack");
-            server.put(INDEX,signed(beta));
-            reject(()->LanguagePacks.check(c));
-            server.put(INDEX,clean);
-        }
+        String other=CHANNEL.equals("stable") ? "beta" : "stable";
+        String fromOther=catalog.replace("\""+CHANNEL+"\"","\""+other+"\"");
+        byte[] prior=signed(fromOther);
+        int requestsBeforeRestore=requests.size();
+        receipts.edit().putString("signed_ja",new String(prior,UTF_8)).apply();
+        coldLanguages();
+        LanguagePacks.verifyInstalled(c);
+        check(!receipts.getBoolean("damaged_ja",false) && LanguagePacks.engine(c,"ja")!=null
+                && requests.size()==requestsBeforeRestore,CHANNEL+" restores installed "+other+" keyboard offline");
+        receipts.edit().putString("signed_ja",new String(signed(fromOther.replace(
+                "\""+other+"\"","\"unknown\"")),UTF_8)).apply();
+        reject(()->LanguagePacks.read(c,"ja"));
+        receipts.edit().putString("signed_ja",new String(signed(fromOther.replace(
+                index.packs.get("ja").sha,index.packs.get("ko").sha)),UTF_8)).apply();
+        reject(()->LanguagePacks.read(c,"ja"));
+        receipts.edit().putString("signed_ja",new String(prior,UTF_8)).apply();
+        server.put(INDEX,prior);
+        reject(()->LanguagePacks.check(c));
+        server.put(INDEX,clean);
         LanguageEngine j=LanguagePacks.engine(c,"ja");
         LanguageEngine k=LanguagePacks.engine(c,"ko");
         check(!j.code.equals(k.code) && LanguagePacks.engine(c,"ja").code.equals("ja"),"alternating languages");

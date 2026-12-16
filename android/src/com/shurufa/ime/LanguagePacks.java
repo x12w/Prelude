@@ -58,15 +58,15 @@ final class LanguagePacks {
 
         @SuppressWarnings("unchecked")
         private Index(byte[] bytes,long now,boolean receipt) throws IOException {
-            Map<String,Object> o = OfficialWords.Manifest.payload(bytes,OfficialWords.KEYS);
+            Map<String,Object> o = OfficialWords.Manifest.payload(bytes,LanguageSource.KEYS);
             envelope = new String(bytes,StandardCharsets.UTF_8);
             serial = OfficialWords.Manifest.integer(o,"serial");
             long issued = OfficialWords.Manifest.num(o,"issued");
             expires = OfficialWords.Manifest.num(o,"expires");
-            // Retain already accepted, signed beta receipts across an app
-            // upgrade. A live response or cached offer must match this build.
+            // Only a receipt for the installed digest may cross release channels.
+            // Cached offers and network responses must match this build.
             boolean channel=CHANNEL.equals(o.get("channel"))
-                    || receipt && "stable".equals(CHANNEL) && "beta".equals(o.get("channel"));
+                    || receipt && ("stable".equals(o.get("channel")) || "beta".equals(o.get("channel")));
             if (!FORMAT.equals(o.get("format")) || !channel || serial < 1
                     || issued < 0 || issued >= expires || expires-issued > 366*86400L
                     || now > 0 && (issued > now+86400 || expires <= now)) throw new IOException("catalog");
@@ -274,16 +274,9 @@ final class LanguagePacks {
         e.putInt(REVISION,p.getInt(REVISION,0)+1).apply();
     }
 
-    private static byte[] download(String name,int limit,OfficialWords.Progress callback) throws IOException {
-        if (Endpoints.BASE.isEmpty()) throw new IOException("offline");
-        OfficialWords.Http reply = OfficialWords.get(BASE+name, null,limit,callback);
-        if (reply.code!=200 || reply.body==null) throw new IOException("HTTP " + reply.code);
-        return reply.body;
-    }
-
     // Serialize catalog acceptance, installs, and removals on IO. Network calls never hold the inference lock.
     static Index check(Context c) throws IOException {
-        Index next = new Index(download("manifest.json",OfficialWords.Manifest.MAX,null),System.currentTimeMillis()/1000);
+        Index next = new Index(LanguageSource.read(c,"manifest.json",OfficialWords.Manifest.MAX,null),System.currentTimeMillis()/1000);
         SharedPreferences s = state(c);
         int prior=s.getInt(FEED+"serial",0);
         if (next.serial < prior || (next.serial==prior && !next.envelope.equals(s.getString(FEED+"catalog",""))))
@@ -314,7 +307,7 @@ final class LanguagePacks {
         if (item==null || item.minApp>AppUpdate.installedVersion(c) || item.version<version(c,code)
                 || item.version==version(c,code) && !item.sha.equals(sha(c,code)))
             throw new IOException("unsupported");
-        byte[] bytes = download(item.sha+".plp",item.size,callback);
+        byte[] bytes = LanguageSource.read(c,item.sha+".plp",item.size,callback);
         if (bytes.length != item.size) throw new IOException("short pack");
         LanguageArchive pack = new LanguageArchive(code,item.version,item.sha,bytes);
         new LanguageEngine(pack); // Parse all data and both tensors before switching the active file.

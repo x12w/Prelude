@@ -16,8 +16,10 @@ stage_prelude_assets() {
   done
   cp ../prediction/candidates.onnx "$dest/model.onnx"
   cp ../prediction/shapes.tsv ../prediction/classics.bin ../prediction/sentence.bin "$dest/"
+  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials}.bin "$dest/"
   # Keep attribution and license terms alongside the resources in both APKs.
   mkdir -p "$dest/licenses"
+  cp ../licenses/{daily-en,FlagEmbedding-MIT}.txt "$dest/licenses/"
   cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$dest/"
   cp ../licenses/{onnxruntime-MIT,onnxruntime-ThirdPartyNotices,zinnia-BSD}.txt \
      ../licenses/{CC-BY-4.0,CC-BY-SA-4.0,LGPL-2.1,LGPL-3.0,GPL-3.0}.txt \

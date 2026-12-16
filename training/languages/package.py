@@ -14,7 +14,7 @@ from pathlib import Path
 
 from prepare import ROOT, LANGS
 
-from catalog import PARTS, LIMIT, code_ok, public_der, validate, verify, upgrade
+from catalog import PARTS, LIMIT, code_ok, inspect, public_der, validate, verify, upgrade
 
 
 def pack(directory, code, version):
@@ -97,6 +97,7 @@ def build(args):
             path.write_bytes(blobs[sha])
         else:
             shutil.copyfile(args.previous / path.name, path)
+        inspect(path, item)
     payload = json.dumps(data, separators=(',', ':'), sort_keys=True).encode()
     if not args.key:
         (args.out / 'UNSIGNED.json').write_bytes(payload)

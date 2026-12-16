@@ -1,0 +1,13 @@
+# local file	sha256	URL
+bge-small-zh-v1.5/config.json	3853a7979202c348751b753e36f579c41d8da7d36af617d3d907e1fc9b441f2a	https://huggingface.co/BAAI/bge-small-zh-v1.5/resolve/7999e1d3359715c523056ef9478215996d62a620/config.json
+bge-small-zh-v1.5/tokenizer_config.json	e6f3b96db926a37d4039995fbf5ad17de158dfb8f6343d607e4dbaad18d75f5a	https://huggingface.co/BAAI/bge-small-zh-v1.5/resolve/7999e1d3359715c523056ef9478215996d62a620/tokenizer_config.json
+bge-small-zh-v1.5/tokenizer.json	48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26	https://huggingface.co/BAAI/bge-small-zh-v1.5/resolve/7999e1d3359715c523056ef9478215996d62a620/tokenizer.json
+bge-small-zh-v1.5/model.safetensors	354763b9b1357bc9c44f62c6be2276321081ed2567773608c0d0785b61d5a026	https://huggingface.co/BAAI/bge-small-zh-v1.5/resolve/7999e1d3359715c523056ef9478215996d62a620/model.safetensors
+Qwen3-0.6B-Base/config.json	504a6b58c4271583724e66584b6b7698aea18450209df6b2f7582df0e89cee59	https://huggingface.co/Qwen/Qwen3-0.6B-Base/resolve/da87bfb608c14b7cf20ba1ce41287e8de496c0cd/config.json
+Qwen3-0.6B-Base/tokenizer_config.json	3c04ed3ca964ea2f6b2b5faf0dc4d31aec1cb1e8b4bcf63f402d295046b422b5	https://huggingface.co/Qwen/Qwen3-0.6B-Base/resolve/da87bfb608c14b7cf20ba1ce41287e8de496c0cd/tokenizer_config.json
+Qwen3-0.6B-Base/tokenizer.json	c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539	https://huggingface.co/Qwen/Qwen3-0.6B-Base/resolve/da87bfb608c14b7cf20ba1ce41287e8de496c0cd/tokenizer.json
+Qwen3-0.6B-Base/model.safetensors	cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba	https://huggingface.co/Qwen/Qwen3-0.6B-Base/resolve/da87bfb608c14b7cf20ba1ce41287e8de496c0cd/model.safetensors
+Qwen3-1.7B-Base/config.json	1bb33a92c3548fbc68b889b490e810440435253598835bd71dff0396060c12db	https://huggingface.co/Qwen/Qwen3-1.7B-Base/resolve/ea980cb0a6c2ae4b936e82123acc929f1cec04c1/config.json
+Qwen3-1.7B-Base/tokenizer_config.json	3c04ed3ca964ea2f6b2b5faf0dc4d31aec1cb1e8b4bcf63f402d295046b422b5	https://huggingface.co/Qwen/Qwen3-1.7B-Base/resolve/ea980cb0a6c2ae4b936e82123acc929f1cec04c1/tokenizer_config.json
+Qwen3-1.7B-Base/tokenizer.json	c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539	https://huggingface.co/Qwen/Qwen3-1.7B-Base/resolve/ea980cb0a6c2ae4b936e82123acc929f1cec04c1/tokenizer.json
+Qwen3-1.7B-Base/model.safetensors	6df85b39330e5a425ee36253d0f894e4387e4f0a15b9c53cb467d668e6b3a841	https://huggingface.co/Qwen/Qwen3-1.7B-Base/resolve/ea980cb0a6c2ae4b936e82123acc929f1cec04c1/model.safetensors

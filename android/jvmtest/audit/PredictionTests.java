@@ -56,6 +56,17 @@ final class PredictionTests {
         check(pack.matches("xinghean").size()==1,"rare longer spelling is still reachable");
         check(pack.completions("xing").size()==WordPack.MATCH_LIMIT,"bounded completions");
         check(pack.after("星").size()==WordPack.MATCH_LIMIT,"bounded continuations");
+        WordPack phrases=WordPack.parse(pack("动漫周边\tdong man zhou bian\t60\n动作\tdong zuo\t60\n"));
+        Map<String,Double> hints=new HashMap<>();
+        PredictionModel.addEndings(phrases,"我有什么活动",hints,false);
+        check(hints.containsKey("作") && !hints.containsKey("漫周边"),"weak public prefix");
+        PredictionModel.addEndings(phrases,"我想买动漫",hints,false);
+        check(hints.containsKey("周边"),"long public prefix");
+        PredictionModel.addEndings(phrases,"我想买动",hints,true);
+        check(hints.containsKey("漫周边"),"explicit local pack");
+        hints.clear();
+        PredictionModel.addEndings(phrases.markOfficial(),"我有什么活动",hints,true);
+        check(!hints.containsKey("漫周边"),"official update also requires two characters");
         e.install(pack); e.setContext("");
         for (String key : new String[]{"xinghe","xing'he","woyongxinghe","xinghexinghexinghe"}) {
             List<Engine.Candidate> c = e.query(key,false);
@@ -93,6 +104,13 @@ final class PredictionTests {
             check(e.pinyinOf(first).equals("xing'he'gong'fang"), "preview reading");
         }
         check(text(e.query("xinghe")).subList(0,5).contains("星河工坊"),"extension prefix");
+        e.setContext("明天早上的安排已经确定了我们先一起去");
+        List<Engine.Candidate> pending=e.query("xhgf",false);
+        for (List<Engine.Candidate> row:Arrays.asList(pending,e.rerankCopy(pending),e.query("xhgf"))) {
+            Engine.Candidate c=row.get(0);
+            check("星河工坊".equals(c.text) && !c.completion && c.consumed==4,
+                    "long context preserves an installed abbreviation "+c.text);
+        }
         check(next(e,"星河").equals("工坊"),"extension next");
         e.setContext("");
         e.t9=true;

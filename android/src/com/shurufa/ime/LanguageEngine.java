@@ -37,6 +37,7 @@ final class LanguageEngine {
     final String code, alphabet;
     final LanguageNetwork candidates, keyNet;
     final Entry[] entries;
+    private final byte[] initialKeys;
     private final Entry[] order, byInitials;
     private final Map<String,Integer> lookup = new HashMap<>();
     private final Map<String,Entry> shortReadings = new HashMap<>();
@@ -48,6 +49,14 @@ final class LanguageEngine {
     private final long total;
     private int[] lastContext;
     private float[] probs;
+
+    synchronized void clearContext() {
+        lastContext=null;
+        probs=null;
+        hints=null;
+        candidates.clear();
+        keyNet.clear();
+    }
 
     LanguageEngine(LanguageArchive a) throws IOException {
         code = a.code; alphabet = a.alphabet;
@@ -94,6 +103,13 @@ final class LanguageEngine {
         });
         candidates = new LanguageNetwork(a.candidates, order.length, false);
         keyNet = new LanguageNetwork(a.keys,alphabet.length(),true);
+        // Word IDs and folded keyboard readings share a fixed order in a
+        // pack. Store alphabet indices, not profile-specific physical keys.
+        initialKeys = candidates.window>8 ? new byte[candidates.size-2] : null;
+        if (initialKeys!=null) for (int j=0;j<initialKeys.length;j++) {
+            char first=Character.toLowerCase(entries[j+2].key.charAt(0));
+            initialKeys[j]=(byte)alphabet.indexOf(first);
+        }
         pairs = new int[entries.length][];
         mass = new int[entries.length];
         try (BufferedReader in = rows(a.pairs)) {
@@ -168,9 +184,73 @@ final class LanguageEngine {
     }
 
     int[] context(String[] previous) {
-        int[] ids = new int[Math.min(8,previous.length)];
+        int[] ids = new int[Math.min(candidates.window,previous.length)];
         for (int i=0; i<ids.length; i++) ids[i] = wordId(previous[previous.length-ids.length+i]);
         return ids;
+    }
+
+    private static final class Segment {
+        final String word;
+        final int id;
+        final double score;
+        final Segment previous, alternative;
+        Segment(String word, int id, double score, Segment previous, Segment alternative) {
+            this.word=word;
+            this.id=id;
+            this.score=score;
+            this.previous=previous;
+            this.alternative=alternative;
+        }
+    }
+
+    // The Japanese conversion dictionary also contains whole phrases. Greedy
+    // longest-match loses particles in e.g. 私の or は好きです, while the model
+    // was trained on individual words. Recover boundaries with a small Viterbi
+    // search using the existing unigram and pair tables, on the language worker.
+    private Segment japaneseTail(String text) {
+        int offset=Math.max(0,text.length()-WordContext.CHARACTERS);
+        Segment[] paths=new Segment[text.length()-offset+1];
+        paths[0]=new Segment("",0,0,null,null);
+        for (int end=1; end<paths.length; end++) {
+            for (int start=Math.max(0,end-10); start<end; start++) {
+                String word=text.substring(offset+start,offset+end);
+                int id=wordId(word);
+                if (id==1 && end-start>1) continue;
+                int count=id==1 ? 0 : entries[id].count;
+                // Conversion-only phrases have no observed followers. Prefer
+                // ordinary tokens but retain a one-character escape everywhere.
+                double prior=Math.log((count+.06)/total)+(mass[id]>0 || end-start==1 ? 4 : 0);
+                Segment best=null;
+                double value=Double.NEGATIVE_INFINITY;
+                for (Segment p=paths[start]; p!=null; p=p.alternative) {
+                    double score=p.score+prior;
+                    if (id>=2 && p.id>=2) {
+                        int n=pair(p.id,id), sum=mass[p.id];
+                        double expected=sum*(double)count/total;
+                        score+=.55*(Math.log1p(n/(2+expected))-Math.log1p(sum/200.));
+                    }
+                    if (score>value) { value=score; best=p; }
+                }
+                paths[end]=new Segment(word,id,value,best,paths[end]);
+            }
+        }
+        Segment best=paths[paths.length-1];
+        for (Segment p=best.alternative;p!=null;p=p.alternative) if (p.score>best.score) best=p;
+        return best;
+    }
+
+    // Preserve previously selected words. All temporary paths are local to
+    // this call and no new text is kept in the engine after segmentation.
+    String[] japaneseContext(String[] previous) {
+        ArrayList<String> pieces=new ArrayList<>();
+        int limit=candidates.window;
+        for (int i=previous.length-1; i>=0 && pieces.size()<limit; --i) {
+            String text=previous[i];
+            if (text.length()<=1 || wordId(text)>1) { pieces.add(0,text); continue; }
+            for (Segment p=japaneseTail(text);p.id!=0 && pieces.size()<limit;p=p.previous)
+                pieces.add(0,p.word);
+        }
+        return pieces.toArray(new String[0]);
     }
 
     private int lower(String prefix) {
@@ -206,10 +286,19 @@ final class LanguageEngine {
         int count = pair(last,e.id);
         double linked = count > 0 ? count / (80. + mass[last]) : 0;
         double chat = dialogWeight(e.id);
-        if (last == 0 && typed) return .88 * unigram + .12 * neural + .02 * chat;
+        // With no preceding word, a typed prefix need not begin a greeting.
+        // Use the broader dictionary prior until context is available.
+        if (last == 0 && typed)
+            return candidates.window>8 ? unigram + .02 * chat : .88 * unigram + .12 * neural + .02 * chat;
+        // A single greeting has explicit replies in the pack. With several
+        // words, let the compact model use the entire phrase instead.
+        if (!typed && probs!=null && candidates.compact() && lastContext.length>1)
+            return .03 * unigram + .90 * neural + .07 * linked;
         // Keep a greeting available without letting the fixed opening phrases
         // occupy the front of the strip in every Korean conversation.
         if (last == 0 && code.equals("ko")) chat *= .15;
+        if (last != 0 && probs!=null && candidates.window>8)
+            return .06 * unigram + .83 * neural + .11 * linked + (typed ? .12 : 1) * chat;
         return .16 * unigram + .65 * neural + .19 * linked + (typed ? .12 : 1) * chat;
     }
 
@@ -343,11 +432,11 @@ final class LanguageEngine {
         return count == null ? 1 : 1 + Math.min(90, count*12);
     }
 
-    private static double exactWeight(int length, boolean japanese, boolean korean) {
+    private double exactWeight(int length, boolean japanese, boolean korean) {
         // A two-letter word is also a common start of a longer word. Keep completions
         // competitive until enough keys have arrived to disambiguate a full spelling.
         if (japanese) return length < 4 ? 2 : length < 6 ? 6 : 20;
-        if (korean) return length < 4 ? 1.4 : length < 6 ? 3.5 : 9;
+        if (korean) return length < 4 ? 1.4 : length < 6 ? 3.5 : candidates.window > 8 ? 13 : 9;
         return length < 3 ? 1.15 : length < 4 ? 2.4 : length < 5 ? 5 : 10;
     }
 
@@ -371,10 +460,11 @@ final class LanguageEngine {
             plain.conversion=ScriptInput.compose(code,raw);
             if (wantKeys) {
                 int[] unknown=new int[previous.length];
-                plain.prior=profile.priors(alphabet,keyProbabilities(unknown,previous,ScriptInput.strokes(code,raw),new Top()));
+                plain.prior=profile.priors(alphabet,keyProbabilities(unknown,previous,ScriptInput.strokes(code,raw),new Top(),null));
             }
             return plain;
         }
+        if (profile.japanese()) previous=japaneseContext(previous);
         int[] ids = context(previous);
         int last = ids.length == 0 ? 0 : ids[ids.length-1];
         if (!Arrays.equals(lastContext,ids) || useModel!=(probs!=null)) {
@@ -430,7 +520,9 @@ final class LanguageEngine {
                     // its final consonant. Avoid a large exact-match bonus mid-word.
                     if (ko && length < 6 && personal == 1) {
                         if (last == 0) value *= length <= 2 ? .4 : length == 3 ? 1.1 : 1.5;
-                        else value *= length <= 3 ? .9 : 2;
+                        // Longer-context packs assign more mass to continuations.
+                        // Restore complete spellings once the onset is unambiguous.
+                        else value *= length <= 3 ? .9 : candidates.window > 8 ? 3.5 : 2;
                     } else value = (value + (length < 4 ? .000005 : .00004))*exactWeight(length,japanese,ko);
                     if (latin && e.word.equalsIgnoreCase(typed)) value *= 1.45;
                 } else if (latin && e.word.regionMatches(true,0,typed,0,typed.length())) value *= 1.3;
@@ -505,11 +597,11 @@ final class LanguageEngine {
                 result.placeEmoji();
             }
         }
-        if (wantKeys) result.prior = profile.priors(alphabet,keyProbabilities(ids,previous,prefix,top));
+        if (wantKeys) result.prior = profile.priors(alphabet,keyProbabilities(ids,previous,prefix,top,probs));
         return result;
     }
 
-    private float[] keyProbabilities(int[] ids, String[] previous, String prefix, Top top) {
+    private float[] keyProbabilities(int[] ids, String[] previous, String prefix, Top top, float[] words) {
         StringBuilder history = new StringBuilder();
         for (int i=0; i<ids.length; i++) {
             if (ids[i] >= 2) history.append(entries[ids[i]].key);
@@ -521,7 +613,24 @@ final class LanguageEngine {
         for (int i=0; i<codes.length; i++)
             codes[i] = alphabet.indexOf(strokes.charAt(strokes.length()-codes.length+i)) + 2;
         float[] p = keyNet.next(codes);
-        if (prefix.isEmpty()) return p;
+        if (prefix.isEmpty()) {
+            // Only use probabilities already computed for this context. In
+            // particular, a dictionary-off request must not use cached words.
+            if (ids.length>0 && initialKeys!=null && words!=null) {
+                float[] first=new float[p.length];
+                float sum=0;
+                for (int i=0;i<initialKeys.length;i++) {
+                    int k=initialKeys[i];
+                    if (k<0) continue;
+                    first[k]+=words[i];
+                    sum+=words[i];
+                }
+                float w=code.equals("ko") ? .60f : .80f;
+                if (sum>0) for (int k=0;k<p.length;k++)
+                    p[k]=(1-w)*p[k]+w*first[k]/sum;
+            }
+            return p;
+        }
         float[] lex = new float[p.length];
         double sum = 0;
         for (int i=0; i<top.count; i++) {

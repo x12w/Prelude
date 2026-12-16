@@ -5,18 +5,67 @@ import java.io.DataInputStream;
 import java.io.IOException;
 import java.util.Arrays;
 
+/** Fixed readers for PLT1, PLG1 and PLT2. Downloaded packs contain tensors only. */
+final class LanguageNetwork {
+    final int size, window;
+    private final RecurrentNetwork recurrent;
+    private final DailyCompact compact;
+    private final LanguageTransformer legacy;
+
+    LanguageNetwork(byte[] weights, int classes, boolean keys) throws IOException {
+        DataInputStream in = new DataInputStream(new ByteArrayInputStream(weights));
+        int format=in.readInt();
+        if (format==DailyCompact.MAGIC) {
+            if (keys || classes<8190) throw new IOException("PLT2 classes");
+            compact=new DailyCompact(in);
+            recurrent=null;
+            legacy=null;
+            size=DailyCompact.SIZE;
+            window=DailyCompact.WINDOW;
+        } else if (format==RecurrentNetwork.MAGIC) {
+            compact=null;
+            if (keys ? classes < 2 || classes > 64 : classes < 8190)
+                throw new IOException("PLG1 classes");
+            recurrent = keys ? new RecurrentNetwork(in, classes + 2, 32, 112, 24, true)
+                             : new RecurrentNetwork(in, 8192, 96, 160, 16, false);
+            legacy = null;
+            size = recurrent.size;
+            window = recurrent.window;
+        } else {
+            compact=null;
+            legacy = new LanguageTransformer(weights, classes, keys);
+            recurrent = null;
+            size = legacy.size;
+            window = legacy.window;
+        }
+    }
+
+    boolean compact() { return compact!=null; }
+
+    float[] next(int[] ids) {
+        if (compact!=null) return compact.next(ids);
+        return recurrent != null ? recurrent.next(ids) : legacy.next(ids);
+    }
+
+    void clear() {
+        if (compact!=null) compact.clear();
+        else if (recurrent!=null) recurrent.clear();
+        else legacy.clear();
+    }
+}
+
 /**
  * Inference for learn.py. A PLT1 file contains signed 16-bit tensor values only.
  * Shape, operators, memory limits and the last-position causal query are fixed here.
  * Instances belong to the language worker. The returned probabilities never alias scratch space.
  */
-final class LanguageNetwork {
+final class LanguageTransformer {
     private static final int HEADS = 4;
     final int size, width, window;
     private final float[] embed, position, x, q, k, v, alpha, context, y, z, ff;
     private final Layer query, key, value, out, norm, hidden, back, last, head;
 
-    LanguageNetwork(byte[] weights, int classes, boolean keys) throws IOException {
+    LanguageTransformer(byte[] weights, int classes, boolean keys) throws IOException {
         DataInputStream in = new DataInputStream(new ByteArrayInputStream(weights));
         if (in.readInt() != 0x504c5431) throw new IOException("PLT1");
         size = in.readInt();
@@ -41,6 +90,10 @@ final class LanguageNetwork {
         x = new float[n]; q = new float[d]; k = new float[n]; v = new float[n];
         alpha = new float[window]; context = new float[d]; y = new float[d];
         z = new float[d]; ff = new float[2*d];
+    }
+
+    void clear() {
+        for (float[] scratch : new float[][]{x,q,k,v,alpha,context,y,z,ff}) Arrays.fill(scratch,0);
     }
 
     private static float[] tensor(DataInputStream in, int n) throws IOException {

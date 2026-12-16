@@ -295,6 +295,11 @@ final class Classics {
                 if (j != n) continue;
                 boolean full = length(i) == n;
                 if (!full && n == 2 && common.frequent(lead)) continue;
+                // In running prose, two unrelated characters can form the
+                // opening of a poem (e.g. the end of “顺手把”). Preserve
+                // deliberate line starts, longer matches and typed continuations.
+                if (search==null && n==2 && !full && kind(i)==LINE && at>0 &&
+                        "，。！？；：、,.!?;:《“‘「『 \n\r\t".indexOf(before.charAt(at-1))<0) continue;
                 if (!full && (kind(i)==TITLE || punctuation)) continue;
                 int row = full ? next(i) : i;
                 if (row < 0) continue;

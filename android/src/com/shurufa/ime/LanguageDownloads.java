@@ -156,7 +156,7 @@ final class LanguageDownloads {
 
     static void run(Context c,final String code,final boolean remove) {
         if (CHECK.equals(code)) {
-            if (Endpoints.BASE.isEmpty()) {
+            if (!LanguageSource.BUNDLED && Endpoints.BASE.isEmpty()) {
                 Toast.makeText(c,I18n.t("离线版无法下载语言包"),Toast.LENGTH_SHORT).show();
                 return;
             }
@@ -191,7 +191,7 @@ final class LanguageDownloads {
                     msg=updating ? "语言包已更新" : "已安装，点选版型即可使用";
                 }
             } catch (IOException | RuntimeException failure) {
-                msg=remove ? "移除失败，请重试" : Endpoints.BASE.isEmpty() ? "离线版无法下载语言包"
+                msg=remove ? "移除失败，请重试" : !LanguageSource.BUNDLED && Endpoints.BASE.isEmpty() ? "离线版无法下载语言包"
                         : "无法验证或下载语言包，请稍后重试";
             }
             final String outcome=msg;

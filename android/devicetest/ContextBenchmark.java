@@ -1,0 +1,318 @@
+package com.shurufa.ime;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.RectF;
+import android.inputmethodservice.InputMethodService;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Optional end-to-end check for an isolated preview emulator. The fixture
+ * activity belongs to the benchmark package, outside the IME's process.
+ * Never inspect or edit any other app or log text from the editor.
+ */
+public final class ContextBenchmark extends Instrumentation {
+    private static final String HOST="com.shurufa.preview.bench";
+    private static final String EARLY=ContextFixture.EARLY;
+    private static final String FLIGHT=ContextFixture.FLIGHT;
+    private static final String DOCUMENT=ContextFixture.DOCUMENT;
+    private static final String CALL=ContextFixture.CALL;
+    private static final int PHONE=CALL.length()*2+1;
+    private static final int WARNING=PHONE+1+EARLY.length();
+    private static final int AIR=WARNING+1+FLIGHT.length();
+    private String step="launch";
+    private boolean matched;
+    private Throwable error;
+    private boolean enabled, measure;
+    private int interval=60;
+    private long tappedAt, movedAfter;
+    private String timing;
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        enabled=args!=null && "true".equals(args.getString("fixture"));
+        measure=enabled && "true".equals(args.getString("timing"));
+        start();
+    }
+
+    private void fixture(String action) {
+        getTargetContext().startActivity(new Intent(action)
+                .setClassName(HOST,ContextFixture.class.getName())
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+
+    private static Object read(Class<?> type,Object o,String name) throws Exception {
+        Field field=type.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(o);
+    }
+
+    private interface Action {
+        boolean run(InputMethodService ime, InputConnection editor, View view) throws Exception;
+    }
+
+    private void await(String label,Action test) throws Throwable {
+        step=label;
+        long deadline=SystemClock.elapsedRealtime()+12000;
+        do {
+            matched=false;
+            runOnMainSync(()->{
+                try {
+                    InputMethodService ime=(InputMethodService)read(Class.forName("com.shurufa.ime.ShurufaIME"),null,"live");
+                    if (ime==null || !ime.isInputViewShown()) return;
+                    EditorInfo info=ime.getCurrentInputEditorInfo();
+                    if (info==null || !HOST.equals(info.packageName)) return;
+                    InputConnection ic=ime.getCurrentInputConnection();
+                    View view=(View)read(Class.forName("com.shurufa.ime.ShurufaIME"),ime,"view");
+                    if (ic!=null && view!=null && view.isShown()) matched=test.run(ime,ic,view);
+                } catch (Throwable t) { error=t; }
+            });
+            if (error!=null) throw error;
+            if (matched) return;
+            SystemClock.sleep(interval);
+        } while (SystemClock.elapsedRealtime()<deadline);
+        throw new AssertionError(label);
+    }
+
+    private static boolean ends(InputConnection ic,String text) {
+        CharSequence read=ic.getTextBeforeCursor(text.length(),0);
+        return read!=null && text.contentEquals(read);
+    }
+
+    private static List<?> labels(View view) throws Exception {
+        return (List<?>)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"candidates");
+    }
+
+    private static boolean visible(View view,int where,String text) throws Exception {
+        List<?> current=labels(view);
+        List<?> painted=(List<?>)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"paintedLabels");
+        List<?> rects=(List<?>)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"candRects");
+        return current.size()>where && text.equals(current.get(where)) && painted!=null
+                && painted.size()>where && text.equals(painted.get(where)) && rects.size()>where
+                && ((RectF)rects.get(where)).right<=view.getWidth();
+    }
+
+    private static void tap(View view,int index) throws Exception {
+        RectF rect=(RectF)((List<?>)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"candRects")).get(index);
+        float x=rect.centerX(), y=rect.centerY();
+        long down=SystemClock.uptimeMillis();
+        for (int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}) {
+            MotionEvent e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+            try { view.dispatchTouchEvent(e); } finally { e.recycle(); }
+        }
+    }
+
+    // Includes cross-process selection, IME refresh, drawing and the polling
+    // interval. No network, app text or real user events are involved.
+    private void timePaints() throws Throwable {
+        long[] samples=new long[40], start=new long[1];
+        interval=4;
+        for (int i=-6;i<samples.length;i++) {
+            boolean train=(i&1)==0;
+            int position=train ? DOCUMENT.length() : AIR;
+            String first=train ? "火车站" : "机场";
+            await("time selection",(ime,ic,v)->{
+                start[0]=System.nanoTime();
+                return ic.setSelection(position,position);
+            });
+            await("time candidate",(ime,ic,v)->visible(v,0,first));
+            if (i>=0) samples[i]=System.nanoTime()-start[0];
+        }
+        interval=60;
+        Arrays.sort(samples);
+        timing=String.format(Locale.ROOT,"%.3f %.3f",samples[19]/1e6,samples[37]/1e6);
+        // A burst of cursor moves ends on the other line. Wait past the
+        // longer debounce and verify that no superseded result replaces it.
+        for (int i=0;i<9;i++) {
+            int position=(i&1)==0 ? DOCUMENT.length() : AIR;
+            await("rapid move",(ime,ic,v)->ic.setSelection(position,position));
+            SystemClock.sleep(8);
+        }
+        await("settled train",(ime,ic,v)->ends(ic,ContextFixture.TRAIN) && visible(v,0,"火车站"));
+        SystemClock.sleep(240);
+        await("no stale flight",(ime,ic,v)->{
+            if (!visible(v,0,"火车站")) throw new AssertionError(step);
+            return ic.setSelection(AIR,AIR);
+        });
+        await("return to flight",(ime,ic,v)->ends(ic,FLIGHT) && visible(v,0,"机场"));
+    }
+
+    private boolean inFirstThree(View view,String text) throws Exception {
+        int index=labels(view).indexOf(text);
+        return index>=0 && index<3 && visible(view,index,text);
+    }
+
+    private void key(String code) throws Throwable {
+        await("send "+code,(ime,ic,v)->{
+            ime.getClass().getMethod("onKey",String.class).invoke(ime,code);
+            return true;
+        });
+    }
+
+    private static float[] prior(InputMethodService ime) throws Exception {
+        return (float[])ime.getClass().getMethod("keyPrior").invoke(ime);
+    }
+
+    // Wait for the separately computed key model *and* its matching visible
+    // suggestions. The dictionary fallback alone cannot satisfy this check.
+    private static boolean projected(InputMethodService ime,String prefix) throws Exception {
+        Object state=read(ime.getClass(),ime,"keyState");
+        Method get=state.getClass().getDeclaredMethod("current",int.class,String.class);
+        get.setAccessible(true);
+        float[] keys=(float[])get.invoke(state,1,prefix);
+        if (keys==null) return false;
+        float[] mixed=prior(ime);
+        if (mixed==null || mixed.length!=26 || Arrays.equals(keys,mixed)) return false;
+        float target=mixed["dianhua".charAt(prefix.length())-'a'];
+        int rank=1;
+        double mass=0;
+        for (float value:mixed) {
+            if (value>target) rank++;
+            if (!(value>=0)) throw new AssertionError("key probability");
+            mass+=value;
+        }
+        if (Math.abs(mass-1)>.0001) throw new AssertionError("key normalization");
+        return prefix.isEmpty() ? rank<=3 : prefix.length()<6 || rank==1;
+    }
+
+    private void checkProtectedEditors() throws Throwable {
+        // Do not inspect the text here. Even the benchmark's own ends()
+        // would count as an unexpected read in the fixture process.
+        for (String mode:new String[]{"protected","noLearning"}) {
+            fixture(mode);
+            await("enter "+mode,(ime,ic,v)->mode.equals(ime.getCurrentInputEditorInfo().privateImeOptions)
+                    && labels(v).isEmpty() && ic.setSelection(CALL.length()-1,CALL.length()-1));
+            SystemClock.sleep(250);
+            await("move in "+mode,(ime,ic,v)->mode.equals(ime.getCurrentInputEditorInfo().privateImeOptions)
+                    && labels(v).isEmpty() && ic.setSelection(CALL.length(),CALL.length()));
+            SystemClock.sleep(250);
+            await("stay empty "+mode,(ime,ic,v)->mode.equals(ime.getCurrentInputEditorInfo().privateImeOptions)
+                    && labels(v).isEmpty() && prior(ime)==null);
+        }
+        fixture("return");
+        await("return to normal editor",(ime,ic,v)->{
+            String mode=ime.getCurrentInputEditorInfo().privateImeOptions;
+            if ("unexpectedRead".equals(mode)) throw new AssertionError(step);
+            return "return".equals(mode) && visible(v,0,"机场");
+        });
+    }
+
+    private void check() throws Throwable {
+        step="configure test IME";
+        SharedPreferences settings=getTargetContext().getSharedPreferences("settings",0);
+        // A missing list denotes a legacy installation with every layout.
+        // Initialize the dedicated fixture through the normal fresh-start
+        // path before selecting QWERTY so the second run sees one layout.
+        Class<?> choices=Class.forName("com.shurufa.ime.InputChoices");
+        if (!settings.contains("input_modes_v1")) {
+            Method init=choices.getDeclaredMethod("bootstrap",SharedPreferences.class);
+            init.setAccessible(true);
+            init.invoke(null,settings);
+        }
+        String layouts=settings.getString("input_modes_v1","");
+        if (layouts.isEmpty()) {
+            Method save=choices.getDeclaredMethod(
+                    "save",SharedPreferences.class,String.class,java.util.Set.class,
+                    boolean.class,boolean.class,boolean.class);
+            save.setAccessible(true);
+            if (!Boolean.TRUE.equals(save.invoke(null,settings,"zh",Collections.singleton("qwerty"),
+                    true,true,true))) throw new AssertionError(step);
+        } else if (!"qwerty".equals(layouts)) throw new AssertionError("use a clean emulator");
+        fixture("open");
+        await("open document",(ime,ic,v)->ends(ic,ContextFixture.TRAIN));
+        await("train first",(ime,ic,v)->visible(v,0,"火车站"));
+        await("select text",(ime,ic,v)->ic.setSelection(AIR-3,AIR));
+        await("hide while selected",(ime,ic,v)->{
+            CharSequence text=ic.getSelectedText(0);
+            return text!=null && text.length()==3 && labels(v).isEmpty();
+        });
+        await("move to same suffix",(ime,ic,v)->ic.setSelection(AIR,AIR));
+        await("flight first",(ime,ic,v)->ends(ic,FLIGHT) && visible(v,0,"机场"));
+        fixture("reopen");
+        SystemClock.sleep(350);
+        await("restored flight",(ime,ic,v)->ends(ic,FLIGHT) && visible(v,0,"机场"));
+        if (measure) timePaints();
+        await("touch first",(ime,ic,v)->{
+            if (!visible(v,0,"机场")) return false;
+            tappedAt=SystemClock.elapsedRealtime();
+            tap(v,0);
+            return true;
+        });
+        await("commit exactly once",(ime,ic,v)->ends(ic,FLIGHT+"机场"));
+        await("move to early prefix",(ime,ic,v)->{
+            movedAfter=SystemClock.elapsedRealtime()-tappedAt;
+            return ic.setSelection(WARNING,WARNING);
+        });
+        await("early word",(ime,ic,v)->ends(ic,EARLY) && labels(v).contains("安全"));
+        await("type first letter",(ime,ic,v)->{ ime.getClass().getMethod("onKey",String.class).invoke(ime,"a"); return true; });
+        await("touch third",(ime,ic,v)->{
+            if (!visible(v,2,"安全")) return false;
+            tap(v,2);
+            return true;
+        });
+        await("tap-only completion",(ime,ic,v)->ends(ic,EARLY+"安全"));
+        // The same prediction must survive a partial spelling. Check that
+        // the IME has accepted the new prefix before reading the painted row.
+        await("move to call",(ime,ic,v)->ic.setSelection(PHONE,PHONE));
+        await("call prediction",(ime,ic,v)->ends(ic,CALL) && inFirstThree(v,"电话"));
+        await("call first key",(ime,ic,v)->projected(ime,""));
+        for (int i=1;i<"dianhua".length();i++) {
+            String prefix="dianhua".substring(0,i);
+            key(prefix.substring(i-1));
+            await("call prefix "+i,(ime,ic,v)->prefix.equals(read(Class.forName("com.shurufa.ime.ShurufaIME"),ime,"candsFor"))
+                    && inFirstThree(v,"电话"));
+            await("call next key "+i,(ime,ic,v)->projected(ime,prefix));
+        }
+        await("touch matching word",(ime,ic,v)->{
+            if (!inFirstThree(v,"电话")) return false;
+            tap(v,labels(v).indexOf("电话"));
+            return true;
+        });
+        await("call committed once",(ime,ic,v)->ends(ic,CALL+"电话"));
+
+        await("move for automatic choice",(ime,ic,v)->ic.setSelection(CALL.length(),CALL.length()));
+        await("call before space",(ime,ic,v)->ends(ic,CALL) && inFirstThree(v,"电话"));
+        key("d");
+        await("manual choice beside automatic",(ime,ic,v)->"d".equals(read(Class.forName("com.shurufa.ime.ShurufaIME"),ime,"candsFor"))
+                && visible(v,0,"的") && visible(v,2,"电话"));
+        key("SPACE");
+        await("space keeps the direct choice",(ime,ic,v)->ends(ic,CALL+"的"));
+    }
+
+    @Override public void onStart() {
+        Bundle result=new Bundle();
+        if (!enabled || !HOST.equals(getContext().getPackageName())) {
+            finish(Activity.RESULT_CANCELED,result);
+            return;
+        }
+        try {
+            check();
+            checkProtectedEditors();
+            result.putString("editor","ok");
+            result.putString("protected-editor","ok");
+            result.putString("key-prediction","ok");
+            result.putString("prefix-tap-space","ok");
+            result.putLong("move-after-tap-ms",movedAfter);
+            if (timing!=null) result.putString("p50-p95-selection-to-paint-ms",timing);
+        } catch (Throwable t) {
+            result.putString("failed",step);
+            result.putString("type",t.getClass().getSimpleName());
+        } finally {
+            fixture("close");
+        }
+        finish(result.containsKey("failed") ? Activity.RESULT_CANCELED : Activity.RESULT_OK,result);
+    }
+}

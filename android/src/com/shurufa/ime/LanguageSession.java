@@ -30,6 +30,8 @@ final class LanguageSession {
     private Query pending;
     int conversions;
     int boundaryId, selectionId;
+    // Accessed on TASKS only. Do not keep a removed pack alive.
+    private java.lang.ref.WeakReference<LanguageEngine> recent;
 
     // A reserved conversion shares the exact same snapshot as the last suggestion job.
     // Only TASKS invokes get(). A Space arriving mid-query never runs a second inference.
@@ -136,6 +138,11 @@ final class LanguageSession {
         ticket++; boundaryId++;
         pending=null;
         previous.clear(); result=new LanguageEngine.Result();
+        TASKS.execute(new Runnable() { public void run() {
+            LanguageEngine engine=recent==null ? null : recent.get();
+            if (engine!=null) engine.clearContext();
+            recent=null;
+        } });
         loading=false;
         undo=null; autoSpace=false;
         if (!raw.isEmpty()) privateSpan=true;
@@ -170,7 +177,7 @@ final class LanguageSession {
         undo=null;
         if (!active) { previous.clear(); return; }
         if (!emoji) {
-            if (previous.size()>=8) previous.remove(0);
+            if (previous.size()>=WordContext.LIMIT) previous.remove(0);
             previous.add(word);
         }
         // Only a selected dictionary candidate or selected emoji can enter this bounded local list.
@@ -249,6 +256,8 @@ final class LanguageSession {
             LanguageEngine.Result compute() {
                 try {
                     LanguageEngine engine=LanguagePacks.engine(context,profile.code);
+                    if (recent==null || recent.get()!=engine)
+                        recent=new java.lang.ref.WeakReference<>(engine);
                     LanguageEngine.Result r=engine.predict(profile,input,prior,usage,correction,emoji,touch,complete,dictionary,model);
                     if (dictionary) decorate(r,profile.code,input,symbols);
                     if (!predict) r.words.clear();

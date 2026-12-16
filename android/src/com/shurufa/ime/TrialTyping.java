@@ -96,7 +96,7 @@ final class TrialTyping {
         append(word + (space ? " " : ""));
         autoSpace = space;
         if (!emoji && !word.isEmpty()) {
-            if (dialog.size() >= 8) dialog.remove(0);
+            if (dialog.size() >= WordContext.LIMIT) dialog.remove(0);
             dialog.add(word);
         }
         reset();

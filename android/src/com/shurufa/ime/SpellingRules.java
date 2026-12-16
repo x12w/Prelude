@@ -29,12 +29,12 @@ final class SpellingRules {
             "wozai", "zaide", "zenme", "zenmele", "zenmo", "zenmole", "dengxia", "dengyixia"));
 
     static final class Rule {
-        final String key;
+        final String[] canonical;
         final boolean whole;
         final WordPack.Term form;
         final double adjustment;
         Rule(String[] row, int weight) {
-            key = row[0] + "|" + row[1];
+            canonical = row[1].split(" ");
             form = new WordPack.Term(row[0], row[2], 0);
             whole = row[3].equals("whole");
             adjustment = weight / 10.0;

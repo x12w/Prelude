@@ -6,6 +6,7 @@ import java.util.List;
 /** 固定大小的全拼索引。只查主词表中 2–6 个音节的整词，不为每个编辑变体再跑一次解码。 */
 final class WordRepair {
     static final int MAX_LENGTH = 18;
+    static final double EXTRA_KEY = 4.2;
     private static final int MASK = (1 << 17) - 1;
     private final int[] head = new int[MASK + 1], next;
     private final List<short[]> readings;
@@ -52,6 +53,23 @@ final class WordRepair {
         Match(int id, double cost, boolean tail) { this.id = id; this.cost = cost; this.tail = tail; }
     }
 
+    // The sentence search may need this result before the normal repair
+    // pass. Share one lookup only for the lifetime of the current query.
+    final class Query {
+        private final String code;
+        private ArrayList<Match> edits;
+
+        Query(String code) { this.code=code; }
+
+        List<Match> matches() {
+            if (edits==null) {
+                edits=new ArrayList<>();
+                find(code,edits);
+            }
+            return edits;
+        }
+    }
+
     // 同一串输入只容许一次编辑。漏打尾字母由严格的尾音分支处理，避免重复奖励。
     void find(String code, ArrayList<Match> out) {
         int n = code.length();
@@ -77,7 +95,7 @@ final class WordRepair {
             if (n > 4 && (i == 0 || buf[i - 1] != c)) {
                 boolean repeat = i + 1 < n && buf[i + 1] == c;
                 System.arraycopy(buf, i + 1, buf, i, n - i - 1);
-                lookup(buf, n - 1, i, repeat ? 1.35 : 4.2, out, repeat);
+                lookup(buf, n - 1, i, repeat ? 1.35 : EXTRA_KEY, out, repeat);
                 System.arraycopy(buf, i, buf, i + 1, n - i - 1);
                 buf[i] = c;
             }

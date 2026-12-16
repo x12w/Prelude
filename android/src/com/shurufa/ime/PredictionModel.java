@@ -247,6 +247,10 @@ final class PredictionModel {
             List<WordPack.Term> matches = pack.after(ctx.substring(ctx.length()-n));
             if (matches.isEmpty()) continue;
             for (WordPack.Term term : matches) {
+                // A single shared character often ends an unrelated word.
+                // Require two for longer public terms. Explicit local packs
+                // retain their one-character completions.
+                if (n==1 && term.word.length()>2 && (!strong || term.official)) continue;
                 double p = (n == 1 ? .011 : n == 2 ? .067 : .16) * (strong ? 1.6 : 1);
                 p *= (term.weight / 30.0) / Math.sqrt(matches.size());
                 boost(hints, term.word.substring(n), Math.min(.65, p));

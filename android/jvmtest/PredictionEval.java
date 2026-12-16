@@ -51,6 +51,10 @@ public final class PredictionEval {
     }
 
     static Engine load(String[] args) throws Exception {
+        return load(args,!Boolean.getBoolean("noDaily") && !Boolean.getBoolean("previous"));
+    }
+
+    static Engine load(String[] args,boolean daily) throws Exception {
         Path data = Paths.get(args[0]);
         Engine e = new Engine();
         try (InputStream lex = Files.newInputStream(data.resolve("lexicon.tsv"));
@@ -90,6 +94,15 @@ public final class PredictionEval {
             Path sentence = Paths.get(args[2], "sentence.bin");
             if (Files.isRegularFile(sentence)) try (InputStream in = Files.newInputStream(sentence)) {
                 Engine.class.getDeclaredMethod("loadSentencePrior", InputStream.class).invoke(e, in);
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+            Path words = Paths.get(args[2], "daily-zh.bin");
+            if (daily && Files.isRegularFile(words)) try (InputStream in = Files.newInputStream(words)) {
+                Engine.class.getDeclaredMethod("loadDaily",InputStream.class).invoke(e,in);
+                Path pairs = Paths.get(args[2],"daily-zh-links.bin");
+                if (Files.isRegularFile(pairs) && !Boolean.getBoolean("noLinks"))
+                    try (InputStream table=Files.newInputStream(pairs)) {
+                        Engine.class.getDeclaredMethod("loadDailyLinks",InputStream.class).invoke(e,table);
+                    }
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path classics = Paths.get(args[2], "classics.bin");
             if (Files.isRegularFile(classics)) try (InputStream in = Files.newInputStream(classics)) {
@@ -138,11 +151,44 @@ public final class PredictionEval {
         return e;
     }
 
+    // Isolate tap-only insertions. The existing UI switch also controls a
+    // separate decoder for partially spelled last syllables (e.g. niha).
+    private static void checkTaps(Engine e,List<Engine.Candidate> first,List<Engine.Candidate> ranked) {
+        if (first.isEmpty()) return;
+        if (first.get(0).completion || ranked.get(0).completion)
+            throw new AssertionError("completion displaced the automatic choice");
+        ArrayList<Engine.Candidate> direct=new ArrayList<>();
+        for (Engine.Candidate c:first) if (!c.completion) direct.add(c);
+        if (direct.size()==first.size()) return;
+        List<Engine.Candidate> again=e.rerankCopy(direct);
+        Engine.Candidate expected=(again==null ? direct : again).get(0);
+        if (!expected.text.equals(ranked.get(0).text) || expected.consumed!=ranked.get(0).consumed)
+            throw new AssertionError("tap-only insertion affected the automatic choice");
+    }
+
+    private static void checkManual(Engine e,String code,List<Engine.Candidate> result) {
+        if (!result.isEmpty() && result.get(0).completion) throw new AssertionError("automatic completion");
+        boolean offered=false;
+        for (Engine.Candidate c:result) offered|=c.completion;
+        if (!offered) return;
+        e.offerCompletions=false;
+        try {
+            List<Engine.Candidate> first=e.query(code,false);
+            List<Engine.Candidate> second=e.rerankCopy(first);
+            List<Engine.Candidate> direct=second==null ? first : second;
+            for (Engine.Candidate c:direct) if (c.completion) throw new AssertionError("completion switch");
+            if (direct.isEmpty() || !result.get(0).text.equals(direct.get(0).text)
+                    || result.get(0).consumed!=direct.get(0).consumed)
+                throw new AssertionError("automatic choice changed");
+        } finally { e.offerCompletions=true; }
+    }
+
     public static void main(String[] args) throws Exception {
         Engine e = load(args);
         Map<String, Stats> groups = new LinkedHashMap<>();
         e.query("jintian"); e.predictNext(12);
         boolean deferred = Boolean.getBoolean("deferred");
+        boolean edits = Boolean.getBoolean("pairedEdits");
         String outcomes = System.getProperty("outcomes");
         List<String> ranks = new ArrayList<>();
         int limit = Integer.getInteger("limit", Integer.MAX_VALUE);
@@ -159,16 +205,22 @@ public final class PredictionEval {
             e.t9 = p[1].equals("t9") || p[1].startsWith("t9_");
             String code = e.t9 ? Engine.toT9(p[3]) : p[3];
             long start = System.nanoTime();
-            List<Engine.Candidate> result;
+            List<Engine.Candidate> result,first=null;
             if (code.isEmpty()) result = e.predictNext(12);
             else if (deferred) {
                 // Match the two-stage keyboard path, including completion/symbol reinsertion.
-                List<Engine.Candidate> first = e.query(code, false);
+                first = e.query(code, false);
                 List<Engine.Candidate> second = e.rerankCopy(first);
                 result = second == null ? first : second;
             } else result = e.query(code);
             int rank = s.count(result, code, p[4], System.nanoTime() - start);
-            if (outcomes != null) ranks.add(key + "\t" + rank + "\t" + (result.isEmpty() ? "0" : "1"));
+            if (first!=null && Boolean.getBoolean("checkTaps")) checkTaps(e,first,result);
+            if (Boolean.getBoolean("checkManual")) checkManual(e,code,result);
+            if (outcomes != null) {
+                String rowResult=key+"\t"+rank+"\t"+(result.isEmpty() ? "0" : "1");
+                if (edits) rowResult+="\t"+Stats.distance(p[4],result.isEmpty() ? "" : result.get(0).text);
+                ranks.add(rowResult);
+            }
         }
         if (outcomes != null) Files.write(Paths.get(outcomes), ranks, java.nio.charset.StandardCharsets.UTF_8);
         for (Map.Entry<String, Stats> item : groups.entrySet()) item.getValue().print(item.getKey());

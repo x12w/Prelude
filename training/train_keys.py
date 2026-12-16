@@ -78,13 +78,12 @@ def population(args):
 
 
 class Keys(nn.Module):
-    def __init__(self, heads=False):
+    def __init__(self, heads=False, width=64, depth=3):
         super().__init__()
         self.heads = heads
-        width = 64
         self.token = nn.Embedding(len(KEYS)+4, width)
         self.pos = nn.Embedding(CONTEXT, width)
-        self.blocks = nn.ModuleList(Block(width, 4, CONTEXT) for _ in range(3))
+        self.blocks = nn.ModuleList(Block(width, 4, CONTEXT) for _ in range(depth))
         self.output = nn.Sequential(nn.LayerNorm(width), nn.Linear(width, len(KEYS) + (26 if heads else 0)))
         self.register_buffer("positions", torch.arange(CONTEXT), persistent=False)
 

@@ -20,15 +20,17 @@ public final class LanguageTest {
         String spec=Files.readAllLines(folder.resolve("pack.log")).stream()
                 .filter(s -> s.startsWith(code+" ")).findFirst().get();
         String sha = spec.split(" ")[2];
-        byte[] blob=Files.readAllBytes(folder.resolve("v1/"+sha+".plp"));
+        int version=Integer.getInteger("languageVersion",1);
+        Path archive=folder.resolve(System.getProperty("languageDirectory","v1"));
+        byte[] blob=Files.readAllBytes(archive.resolve(sha+".plp"));
         check(blob.length==Integer.parseInt(spec.split(" ")[1]),"length");
-        LanguageArchive pack = new LanguageArchive(code,1,sha,blob);
+        LanguageArchive pack = new LanguageArchive(code,version,sha,blob);
         for (int i=0; i<4; i++) {
             try {
                 byte[] corrupted = blob.clone();
                 if (i==0) corrupted[corrupted.length/2] ^= 1;
                 if (i==1) corrupted = Arrays.copyOf(corrupted, corrupted.length/2);
-                new LanguageArchive(i==2 ? "zz" : code, i==3 ? 2 : 1,
+                new LanguageArchive(i==2 ? "zz" : code, i==3 ? version+1 : version,
                         i==1 ? LanguageArchive.digest(corrupted) : sha,corrupted);
                 throw new AssertionError("corruption: "+i);
             } catch (IOException expected) { checks++; }
@@ -80,6 +82,16 @@ public final class LanguageTest {
             check(e.predict(p,sample[5],none,empty,true,false,false).emojis.isEmpty(),"no emoji");
         }
         if (p.japanese()) {
+            String[] recovered=e.japaneseContext(new String[]{"私は日本語が好きです"});
+            check(String.join("",recovered).equals("私は日本語が好きです") &&
+                    Arrays.asList(recovered).contains("が") &&
+                    recovered[recovered.length-1].equals("です"),"Japanese editor phrase boundaries");
+            String[] chosen={"日本","語","です"};
+            check(Arrays.equals(chosen,e.japaneseContext(chosen)),"known selections stay separate");
+            char[] longInput=new char[320];
+            Arrays.fill(longInput,'鿿');
+            check(e.japaneseContext(new String[]{new String(longInput)}).length==e.candidates.window,
+                    "unknown Japanese text bounded");
             check(e.predict(p,"konn",none,empty,true,true,false).conversion.equals("こん"),"no suffix on Space");
             check(e.predict(p,"konnichih",none,empty,true,true,false).conversion.equals("こんにちh"),"unresolved consonant");
             check(e.predict(p,"toukyou",none,empty,true,true,false).conversion.equals("東京"),"kana conversion");
@@ -176,6 +188,19 @@ public final class LanguageTest {
                 check(n.words.size()>=10 && n.prior.length==alt.letters.length(),"cold start");
                 LanguageEngine.Result follow = engine.predict(alt,"",new String[]{n.words.get(0)},learned,true,true,true);
                 check(!n.words.equals(follow.words),"context");
+                String[] context={n.words.get(0),follow.words.get(0)};
+                float[] fused=engine.predict(alt,"",context,learned,true,false,true).prior;
+                float[] single=engine.predict(alt,"",context,learned,true,false,true,true,true,false).prior;
+                check(!Arrays.equals(fused,single)==(engine.candidates.window>8),"versioned first-key model");
+                check(Arrays.equals(engine.predict(alt,"",context,learned,true,false,true).prior,fused),
+                        "restore candidate probabilities after disabling");
+                float[] plain=engine.predict(alt,"",context,learned,true,false,true,true,false,false).prior;
+                engine.predict(alt,"",new String[]{n.words.get(1)},learned,true,false,true);
+                check(Arrays.equals(engine.predict(alt,"",context,learned,true,false,true,true,false,true).prior,plain),
+                        "dictionary disabled ignores earlier words");
+                engine.clearContext();
+                check(Arrays.equals(engine.predict(alt,"",previous,learned,true,false,true).prior,n.prior),
+                        "fresh field has no previous first-key context");
                 String chosen = n.words.get(3);
                 learned.put(chosen,8);
                 check(engine.predict(alt,"",previous,learned,true,true,true).words.indexOf(chosen)<3,"learning");
