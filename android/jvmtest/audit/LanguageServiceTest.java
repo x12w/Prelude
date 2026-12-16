@@ -71,6 +71,12 @@ public final class LanguageServiceTest {
         if (p.japanese()) {
             s=t.input("SPACE",s,null);
             check(s.text.equals("こん"),"practice Space omits untyped ending");
+            s=t.input("RESET",s,null);
+            for (char key:"kyo".toCharArray()) s=t.input(""+key,s,null);
+            s=t.input("MOVE:-1",s,null);
+            check(s.composing.equals("きょ") && s.caret==1,"practice caret between contracted kana");
+            s=t.input("a",s,null);
+            check(s.composing.equals("きあょ") && s.caret==2,"practice insert between contracted kana");
         } else {
             s=t.input("PICK:"+s.labels.indexOf(complete),s,null);
             check(s.text.equals("bonjour ") && !s.labels.isEmpty(),"practice selection space and follow-up");
@@ -427,6 +433,12 @@ public final class LanguageServiceTest {
             type(keys); ready();
             check(view.composing.equals(ScriptInput.compose(code,keys)),code+" composing "+view.composing);
             check(view.composing.equals(ime.editor.composing),code+" editor composing");
+            String shown=view.composing;
+            ime.onCursorMove(-1); ready();
+            check(view.composeCursor==shown.length()-1 && ime.editor.composing.equals(shown),code+" visible caret");
+            check(ime.keyPrior()==null,code+" do not use word-final prior in the middle");
+            ime.onCursorMove(1); ready();
+            check(view.composeCursor==shown.length() && ime.editor.composing.equals(shown),code+" move to end");
             ime.prefs.putInt(LanguagePacks.REVISION,ime.prefs.getInt(LanguagePacks.REVISION,0)+1);
             check(view.composing.equals(ime.editor.composing) && ime.editor.fixed.isEmpty()
                     && !view.composing.isEmpty(),code+" unrelated install keeps current draft");

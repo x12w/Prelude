@@ -224,7 +224,8 @@ final class KeyboardLayout {
             rows=baseRows();
             uniform(preset);
         } else populate(preset, false);
-        if (mode.equals("qwerty") && sep!=0) SeparatorKey.place(this,sep<0 ? 1 : sep);
+        if ((mode.equals("qwerty") && sep!=0) || (mode.equals("t9") && sep==2))
+            SeparatorKey.place(this,sep<0 ? 1 : sep);
     }
 
     private void populate(int preset, boolean legacy) {
@@ -318,7 +319,7 @@ final class KeyboardLayout {
         KeyboardLayout template = new KeyboardLayout(mode);
         int sep=SeparatorKey.position(this);
         if (sep<0) return -1;
-        if (mode.equals("qwerty") && sep!=0) SeparatorKey.place(template,sep);
+        if ((mode.equals("qwerty") && sep!=0) || (mode.equals("t9") && sep==2)) SeparatorKey.place(template,sep);
         for (int i = 0; i < PRESETS.length; i++) {
             if (i > 0) template.presetCells(i);
             if (cells.equals(template.cells)) return i;
@@ -434,7 +435,16 @@ final class KeyboardLayout {
             case "LANG": return "切换语言";
             case "SHIFT": return "大写";
             case "SEP": return "分词";
-            case "T1": return digitOne ? "数字 1" : "1 · 分词";
+            case "MODE": return "输入方式";
+            case "CLIP": return "剪贴板";
+            case "QUICK": return "快速输入";
+            case "HIDE": return "收起键盘";
+            case "PRIVACY": return "隐私模式";
+            case "SETTINGS": return "设置";
+            case "FLOAT": return "悬浮键盘";
+            case "LEFT": return "光标左移";
+            case "RIGHT": return "光标右移";
+            case "T1": return digitOne || cells.containsKey("SEP") ? "数字 1" : "1 · 分词";
             case "SPACE": return "空格";
             case "SYM": return "符号";
             case "EMOJI": return "表情面板";
@@ -461,7 +471,9 @@ final class KeyboardLayout {
     static int minH(String id) { return PAD.equals(id) ? 170 : RAIL.equals(id) ? 110 : 68; }
 
     boolean allowed(String id) {
-        if (id.equals("SEP")) return mode.equals("qwerty");
+        if (id.equals("SEP")) return SeparatorKey.supported(mode);
+        if (KeyboardLibrary.tool(id)!=null) return !(id.equals("FLOAT") && mode.equals("fullhand"));
+        if (id.equals("LEFT") || id.equals("RIGHT")) return true;
         if (KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id)) return true;
         if (profile != null && id.length()==1) return profile.isLetter(id);
         if (KeyboardSymbols.letter(id) || id.equals("SHIFT")) return alphabetic(mode);
@@ -474,7 +486,7 @@ final class KeyboardLayout {
     }
 
     static boolean optional(String id) {
-        return "SEP".equals(id) || "EMOJI".equals(id) || "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
+        return KeyboardLibrary.tool(id)!=null || "LEFT".equals(id) || "RIGHT".equals(id) || "SEP".equals(id) || "EMOJI".equals(id) || "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
                 || KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id);
     }
 
@@ -535,7 +547,7 @@ final class KeyboardLayout {
         if (packed == null || packed.length() > 8192) return null;
         try {
             String[] parts = packed.split("\\|", -1);
-            if (parts.length < 4 || parts.length > 64 || (!parts[0].equals("1") && !parts[0].equals("2")
+            if (parts.length < 4 || parts.length > 96 || (!parts[0].equals("1") && !parts[0].equals("2")
                     && !(parts[0].equals("3") && mode.equals("t9"))) || !parts[1].equals(mode)) return null;
             KeyboardLayout out = new KeyboardLayout(mode);
             if (!out.mode.equals(mode)) return null;
@@ -569,6 +581,7 @@ final class KeyboardLayout {
             if (saved != null) {
                 if (value.startsWith("1|")) saved.upgradeDefault();
                 saved.upgradeUniform();
+                SeparatorKey.upgrade(saved);
                 return saved;
             }
         } catch (ClassCastException ignored) { }

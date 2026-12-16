@@ -137,6 +137,15 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
             public void onClick(View v) {
                 if (page == LOCK) { finishGuide(); return; }
                 if (page == SETUP) {
+                    android.content.res.Configuration config=getResources().getConfiguration();
+                    KeyboardDrafts.Draft small=keys.drafts.tooSmall(config.screenWidthDp,config.screenHeightDp,
+                            KeyboardLayout.commonRows(prefs));
+                    if (small!=null) {
+                        ui.dialog(I18n.t("按键过小"),I18n.t(small.page.name())+" · "+I18n.t("请调整标出的按键后再保存"),null,
+                                new PreludeUi.Btn(I18n.t("取消"),0,null),
+                                new PreludeUi.Btn(I18n.t("调整布局"),1,new Runnable() { public void run() { editKeyboard(small.page.mode); } })).show();
+                        return;
+                    }
                     if (!keys.save(prefs)) {
                         ui.dialog(I18n.t("键盘设置不完整"), I18n.t("请检查布局并补回必需按键。"), null,
                                 new PreludeUi.Btn(I18n.t("知道了"), 1, null)).show();
@@ -189,10 +198,12 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         super.onDestroy();
     }
 
-    public void editKeyboard() {
+    public void editKeyboard() { editKeyboard(keys.page().mode); }
+
+    private void editKeyboard(String mode) {
         startActivityForResult(new Intent(this, KeyboardSizeActivity.class)
                 .putExtra(KeyboardSizeActivity.GUIDE_DRAFT, keys.drafts.snapshot())
-                .putExtra(KeyboardSizeActivity.GUIDE_MODE, keys.page().mode), EDIT_KEYS);
+                .putExtra(KeyboardSizeActivity.GUIDE_MODE, mode), EDIT_KEYS);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {

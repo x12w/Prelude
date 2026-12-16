@@ -18,6 +18,7 @@ final class KeyboardCanvas {
         void selectBatch(List<String> keys);
         void commitEdit(KeyboardLayout next);
         void hint(String message);
+        KeyboardFit fit(KeyboardLayout page);
     }
 
     private final KeyboardView view;
@@ -27,6 +28,11 @@ final class KeyboardCanvas {
     private final RectF rect = new RectF();
     private final int slop;
     private KeyboardLayout base, preview;
+    private KeyboardFit fit;
+    private List<String> adding;
+    private final int[] screen=new int[2];
+    private boolean inside;
+    private int insertY;
     private List<String> selected, beforeSweep;
     private boolean modules, symbols, multiple, dragging, resizing, reverseX, reverseY, showHandle;
     private boolean sweeping;
@@ -47,6 +53,7 @@ final class KeyboardCanvas {
 
     void bind(KeyboardLayout page, String selection, boolean group, boolean mapping, List<String> batch) {
         base = page;
+        fit=host.fit(page);
         railSlot = mapping && KeyboardSymbols.rail(selection) ? selection.charAt(1) - '0' : -1;
         String id = railSlot >= 0 ? KeyboardLayout.RAIL : selection;
         multiple = batch != null && !mapping;
@@ -73,8 +80,66 @@ final class KeyboardCanvas {
         c.drawRoundRect(rect, radius, radius, pen);
     }
 
+    /** Convert raw screen coordinates so a palette beside or above the keyboard
+     * works with a narrowed or right-aligned preview. Never resize it mid-drag. */
+    KeyboardLayout drag(KeyboardLibrary.Item item,float rawX,float rawY) {
+        view.getLocationOnScreen(screen);
+        int x=view.canvasX(rawX-screen[0]), y=view.canvasY(rawY-screen[1]);
+        inside=x>=0 && y>=0 && x<KeyboardLayout.WIDTH && y<base.height();
+        KeyboardLayout next=inside ? item.drop(base,x,y,fit) : null;
+        if (next!=null && next.rows!=base.rows) insertY=KeyboardPacking.cut(base,y);
+        dragging=inside;
+        adding=inside ? item.keys : null;
+        ghost=inside && next==null ? new Box(KeyboardEdit.clamp(x-54,0,KeyboardLayout.WIDTH-108),
+                KeyboardEdit.clamp(y-50,0,base.height()-100),108,100) : null;
+        boolean wasShowing=preview!=null && preview.rows==base.rows;
+        if (next!=null && next.rows==base.rows) view.showDraft(next);
+        else if (wasShowing) view.showDraft(base);
+        preview=next;
+        view.invalidate();
+        return next;
+    }
+
+    boolean overBoard() { return inside; }
+
+    private void guide(Canvas c,KeyboardLayout page,List<String> keys,Box target) {
+        // Show an alignment line only when the moving group actually shares
+        // an edge or a centre with another key. Limit the stroke to the span.
+        Box xMate=null, yMate=null;
+        int x=0,y=0;
+        for (String id:page.cells.keySet()) {
+            if (keys.contains(id)) continue;
+            Box b=page.cells.get(id);
+            if (xMate==null) {
+                if (target.x==b.x || target.x==b.right()) { xMate=b; x=target.x; }
+                else if (target.right()==b.right() || target.right()==b.x) { xMate=b; x=target.right(); }
+                else if (Math.abs(target.x*2+target.w-2*b.x-b.w)<=1) { xMate=b; x=target.x+target.w/2; }
+            }
+            if (yMate==null) {
+                if (target.y==b.y || target.y==b.bottom()) { yMate=b; y=target.y; }
+                else if (target.bottom()==b.bottom() || target.bottom()==b.y) { yMate=b; y=target.bottom(); }
+                else if (Math.abs(target.y*2+target.h-2*b.y-b.h)<=1) { yMate=b; y=target.y+target.h/2; }
+            }
+            if (xMate!=null && yMate!=null) break;
+        }
+        pen.setStyle(Paint.Style.STROKE);
+        pen.setColor((ui.accent&0xffffff)|0xb0000000);
+        pen.setStrokeWidth(ui.px(1));
+        if (xMate!=null) {
+            Box span=xMate.union(target);
+            view.cellRect(new Box(x,span.y,0,span.h),rect);
+            c.drawLine(rect.left,rect.top,rect.left,rect.bottom,pen);
+        }
+        if (yMate!=null) {
+            Box span=yMate.union(target);
+            view.cellRect(new Box(span.x,y,span.w,0),rect);
+            c.drawLine(rect.left,rect.top,rect.right,rect.top,pen);
+        }
+    }
+
     void draw(Canvas c) {
-        KeyboardLayout visible = preview == null ? base : preview;
+        if (base==null || selected==null) return;
+        KeyboardLayout visible = preview==null || preview.rows!=base.rows ? base : preview;
         int accent = ui.accent;
         if (dragging && !sweeping) {
             pen.setStyle(Paint.Style.FILL);
@@ -85,11 +150,33 @@ final class KeyboardCanvas {
             if (ghost != null) outline(c, ghost, ui.danger, true);
         }
         showHandle = false;
+        if (!symbols) {
+            for (String key:visible.cells.keySet()) {
+                Box b=visible.cells.get(key);
+                if (!fit.fits(key,b)) outline(c,b,ui.danger,true);
+            }
+        }
+        if (adding!=null) {
+            if (preview!=null && preview.rows!=base.rows) {
+                view.cellRect(new Box(0,insertY,KeyboardLayout.WIDTH,0),rect);
+                pen.setColor(accent);
+                pen.setStrokeWidth(ui.px(3));
+                c.drawLine(rect.left,rect.top,rect.right,rect.top,pen);
+            } else if (preview!=null) {
+                guide(c,visible,adding,KeyboardEdit.bounds(visible,adding));
+                for (String key:adding) outline(c,visible.cells.get(key),accent,true);
+            }
+            return;
+        }
         Box bounds = KeyboardEdit.bounds(visible, selected);
         if (bounds == null) return;
+        if (dragging && !sweeping && preview!=null) guide(c,visible,selected,bounds);
         if (multiple) {
             // 逐键标出离散选区，不能让选区中的空洞看起来也被选中了。
-            for (String key : selected) outline(c, visible.cells.get(key), accent, true);
+            for (String key : selected) {
+                Box b=visible.cells.get(key);
+                outline(c,b,fit.fits(key,b)?accent:ui.danger,true);
+            }
             view.cellRect(bounds, rect);
             rect.inset(ui.px(1), ui.px(1));
         } else if (selected.size() > 1) {
@@ -101,7 +188,8 @@ final class KeyboardCanvas {
                 c.drawRoundRect(rect, ui.px(10), ui.px(10), pen);
             }
         }
-        if (!multiple) outline(c, bounds, accent, selected.size() == 1);
+        if (!multiple) outline(c,bounds,selected.size()==1 && !fit.fits(selected.get(0),bounds) ? ui.danger : accent,
+                selected.size()==1);
         if (symbols || sweeping) return;
         if (!dragging) {
             reverseX = bounds.x > KeyboardLayout.WIDTH - bounds.right();
@@ -208,13 +296,14 @@ final class KeyboardCanvas {
             int dh = Math.abs(y - downY) < slop ? 0 : reverseY ? -dy : dy;
             next = KeyboardEdit.resizeToFit(base, selected, origin.w + dw, origin.h + dh);
         } else {
-            next = KeyboardEdit.move(base, selected, dx, dy);
-            if (next == null) {
-                String target = base.at(view.canvasX(x), view.canvasY(y));
-                if (target != null && (multiple || !selected.contains(target)))
-                    next = multiple ? KeyboardEdit.swapBatch(base, selected, pressed, target)
-                            : KeyboardEdit.swap(base, selected, KeyboardEdit.select(base, target, modules));
-            }
+            int px=view.canvasX(x),py=view.canvasY(y);
+            boolean outside=px<0 || py<0 || px>=KeyboardLayout.WIDTH || py>=base.height();
+            if (outside) next=null;
+            else if (multiple) {
+                next=KeyboardEdit.move(base,selected,dx,dy);
+                String hit=base.at(px,py);
+                if (next==null && hit!=null) next=KeyboardEdit.swapBatch(base,selected,pressed,hit);
+            } else next=KeyboardLibrary.move(base,selected,pressed,px,py,dx,dy,modules,fit);
         }
         ghost = next == null && !resizing ? origin.offset(dx, dy) : null;
         if (next != null || preview != null) view.showDraft(next == null ? base : next);
@@ -231,6 +320,8 @@ final class KeyboardCanvas {
 
     private void finish() {
         pointer = -1;
+        adding=null;
+        inside=false;
         preview = null;
         ghost = null;
         dragging = false;

@@ -44,7 +44,10 @@ final class KeyboardGuideState {
     boolean preset(int index,boolean all) {
         if (index<0 || index>=KeyboardLayout.PRESETS.length) return false;
         if (!all) {
-            page().presetCells(index);
+            KeyboardLayout next=new KeyboardLayout(page());
+            next.presetCells(index);
+            if (next.problem()!=null || !KeyboardFit.reference(next).small(next).isEmpty()) return false;
+            drafts.get(active).page=next;
             return true;
         }
         // Only the choices made in this setup session are included. Nothing
@@ -53,7 +56,7 @@ final class KeyboardGuideState {
         for (int i=0;i<drafts.modes.length;i++) {
             KeyboardLayout next=new KeyboardLayout(drafts.get(drafts.modes[i]).page);
             next.presetCells(index,true);
-            if (next.problem()!=null) return false;
+            if (next.problem()!=null || !KeyboardFit.reference(next).small(next).isEmpty()) return false;
             pending[i]=next.encode();
         }
         return drafts.restore(pending);

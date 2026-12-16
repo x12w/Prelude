@@ -11,10 +11,114 @@ final class EditorTest {
         n++;
         if (!ok) throw new AssertionError(why);
     }
+    private static int switchX(KeyboardLayout layout,int width) {
+        int w=layout.size.pixelsWide(width,2);
+        KeyboardLayout.Box b=layout.cells.get("LANG");
+        return layout.size.leftInset(width-w)+6+Math.round((w-12)*(b.x+b.w/2f)/KeyboardLayout.WIDTH);
+    }
+
+    private static float switchY(KeyboardLayout layout,int limit,int sharedRows) {
+        int n=Math.max(layout.rows,sharedRows);
+        float row=layout.size.rowPixels(n,2,limit);
+        KeyboardLayout.Box b=layout.cells.get("LANG");
+        return layout.size.dockBottom(n,row,2,limit)+row*(layout.height()-b.y-b.h/2f)/KeyboardLayout.ROW;
+    }
+
+    private static KeyboardLayout example(java.util.Random r,String[] modes) {
+        KeyboardLayout page=new KeyboardLayout(modes[r.nextInt(modes.length)]);
+        page.presetCells(r.nextInt(KeyboardLayout.PRESETS.length),r.nextBoolean());
+        if (SeparatorKey.supported(page.mode)) SeparatorKey.place(page,r.nextInt(SeparatorKey.choices(page).length));
+        if (r.nextInt(6)==0) page=KeyboardEdit.addStrip(page,r.nextBoolean());
+        if (r.nextInt(12)==0 && page.rows==page.baseRows()) page=KeyboardEdit.addStrip(KeyboardEdit.addStrip(page,false),true);
+        page.size=new KeyboardSize(44+r.nextInt(29),75+r.nextInt(26),r.nextInt(65),r.nextInt(3));
+        return page;
+    }
+
+    /** Every pair of different modes across all preset combinations, with
+     * the separate split key alongside Shift even on language switches. */
+    private static void presetSizes(String[] modes) {
+        int[][] windows={{320,568},{360,720},{740,320}};
+        int checked=0;
+        for (boolean custom:new boolean[]{false,true}) {
+            java.util.List<KeyboardLayout> pages=new java.util.ArrayList<>();
+            for (String mode:modes) for (int preset=0;preset<KeyboardLayout.PRESETS.length;preset++) {
+                KeyboardLayout page=new KeyboardLayout(mode);
+                page.presetCells(preset);
+                if (mode.equals("qwerty")) check(SeparatorKey.place(page,3),"split preset "+preset);
+                pages.add(page);
+            }
+            KeyboardSize source=custom ? new KeyboardSize(44,80,4,KeyboardSize.LEFT) : KeyboardSize.DEFAULT;
+            KeyboardSize target=custom ? new KeyboardSize(62,98,30,KeyboardSize.CENTER) : KeyboardSize.DEFAULT;
+            for (KeyboardLayout a:pages) for (KeyboardLayout b:pages) {
+                if (a.mode.equals(b.mode)) continue;
+                a.size=source;
+                b.size=target;
+                for (int[] window:windows) {
+                    int width=window[0], height=window[1], limit=2*KeyboardSize.heightLimit(height);
+                    KeyboardLayout actual=LanguageKey.align(a,b,2*width,2,limit,5);
+                    KeyboardFit fit=new KeyboardFit(actual,width,height,5);
+                    java.util.List<String> small=fit.small(actual);
+                    check(small.isEmpty() && actual.geometryProblem()==null,a.mode+" -> "+b.mode+
+                            " at "+width+" dp: "+small);
+                    check(Math.abs(switchX(a,width*2)-switchX(actual,width*2))<=2 &&
+                            Math.abs(switchY(a,limit,5)-switchY(actual,limit,5))<=2,
+                            "preset switch moved "+a.mode+" -> "+b.mode+" at "+width+" dp");
+                    checked++;
+                }
+            }
+        }
+        System.out.println(checked+" preset transitions checked");
+    }
+
+    private static void switches() {
+        java.util.Random r=new java.util.Random(8262);
+        String[] modes=KeyboardLayout.modes();
+        for (int i=0;i<10000;i++) {
+            int width=544+2*r.nextInt(670),limit=360+2*r.nextInt(610);
+            KeyboardLayout a=example(r,modes), b=example(r,modes);
+            if (a.mode.equals(b.mode)) { i--; continue; }
+            String saved=b.encode();
+            int common=Math.max(a.baseRows(),b.baseRows());
+            KeyboardLayout actual=LanguageKey.align(a,b,width,2,limit,common);
+            String label="temporary targets "+a.mode+" -> "+b.mode+" "+width+"/"+limit;
+            KeyboardFit fit=new KeyboardFit(actual,width/2,limit/2+60,common);
+            check(actual.problem()==null && fit.small(actual).isEmpty() && saved.equals(b.encode()),label);
+            check(Math.abs(switchX(a,width)-switchX(actual,width))<=2 &&
+                    Math.abs(switchY(a,limit,common)-switchY(actual,limit,common))<=2,label+" switch position");
+        }
+        System.out.println("10000 temporary boards checked");
+    }
+
+    private static void caret(LanguageProfile p) {
+        String raw=p.korean() ? "dkssudgktpdy" : p.japanese() ? p.kana() ? "こんにちは" : "konnichiha" :
+                p.code.equals("ru") ? "привет" : "test";
+        String visible=ScriptInput.compose(p.code,raw);
+        for (int i=0;i<=visible.length();i++) {
+            String inserted=p.korean()?"dk":p.japanese()?"あ":p.code.equals("ru")?"а":"x";
+            ScriptInput.Edit edit=ScriptInput.edit(p,raw,i,inserted);
+            String want=visible.substring(0,i)+ScriptInput.compose(p.code,inserted)+visible.substring(i);
+            check(ScriptInput.compose(p.code,edit.raw).equals(want),p.mode+" edit "+i);
+            check(edit.caret==i+1,p.mode+" caret "+i);
+        }
+        if (p.japanese() && !p.kana()) {
+            for (String syllable:new String[]{"kyo","gakkou","shashin","shinnyou"}) {
+                String shown=ScriptInput.japanese(syllable);
+                for (int i=1;i<shown.length();i++) {
+                    ScriptInput.Edit edit=ScriptInput.edit(p,syllable,i,"あ");
+                    check(edit.caret==i+1,syllable+" mapped caret "+i);
+                    check(ScriptInput.japanese(edit.raw).equals(shown.substring(0,i)+"あ"+shown.substring(i)),
+                            syllable+" insert "+i);
+                }
+            }
+        }
+    }
+
     static void verify(Context c) {
         SharedPreferences prefs=c.getSharedPreferences("editor-test",0);
         KeyboardDrafts batch=new KeyboardDrafts(prefs);
         check(batch.modes.length==21,"base + downloaded layouts");
+        presetSizes(batch.modes);
+        switches();
         KeyboardConsistency initial=new KeyboardConsistency(prefs);
         check(initial.total()==21 && initial.differences.isEmpty(),"consistent across all installed layouts");
         java.util.List<KeyboardLayout> shuffled=new java.util.ArrayList<>();
@@ -56,6 +160,7 @@ final class EditorTest {
             check(plan.write(prefs,true) && new KeyboardConsistency(prefs).differences.isEmpty(),"undo layout group");
         }
         for (LanguageProfile p: LanguageProfile.all()) {
+            caret(p);
             KeyboardLayout page=batch.get(p.mode).page;
             check(page.name().equals(p.name()) && page.profile==p,p.mode);
             SharedPreferences active=c.getSharedPreferences("layout-check-"+p.mode,0);
@@ -74,6 +179,21 @@ final class EditorTest {
                 KeyboardLayout copy=new KeyboardLayout(page);
                 copy.presetCells(preset);
                 check(copy.preset()==preset && copy.problem()==null,p.mode+": "+copy.problem());
+                for (int width:new int[]{272,320,360,720}) {
+                    KeyboardFit fit=new KeyboardFit(copy,width,width==720?300:600,5);
+                    check(fit.small(copy).isEmpty(),"undersized "+p.mode+" "+width+" "+fit.small(copy));
+                }
+                java.util.Set<String> available=new java.util.HashSet<>();
+                for (java.util.List<KeyboardLibrary.Item> items:new KeyboardLibrary(copy).sections.values())
+                    for (KeyboardLibrary.Item item:items) {
+                        if (!item.module) available.addAll(item.keys);
+                        if (item.missing(copy).isEmpty() && !item.blank()) continue;
+                        KeyboardFit narrow=new KeyboardFit(copy,272,500,5);
+                        KeyboardLayout added=item.add(new KeyboardDrafts.Draft(copy),narrow);
+                        check(added!=null && added.problem()==null && narrow.small(added).isEmpty(),
+                                "unusable "+p.mode+"/"+preset+" "+item.title+" "+(added==null?"no space":narrow.small(added)));
+                    }
+                check(available.containsAll(copy.cells.keySet()) && !available.contains("SEP"),p.mode+" key library");
                 KeyboardLayout decoded=KeyboardLayout.decode(p.mode,copy.encode(),false);
                 check(decoded!=null && decoded.encode().equals(copy.encode()),p.mode+" reload");
                 for (String id:copy.cells.keySet()) {

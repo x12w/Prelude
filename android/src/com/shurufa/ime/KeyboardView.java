@@ -39,6 +39,8 @@ public final class KeyboardView extends View {
         default boolean learnOffset() { return false; }
         /** 点了输入行：index 为点到的字符边界（0..输入行长度） */
         void onComposeTap(int index);
+        /** Relative grapheme movement, shared by the space bar and the composition line. */
+        default void onCursorMove(int steps) { }
     }
 
     // —— 自定义皮肤 ——
@@ -81,6 +83,7 @@ public final class KeyboardView extends View {
 
     void setEditor(KeyboardCanvas next) {
         if (!trial || editor == next) return;
+        cursorSwipe.cancel();
         handler.removeCallbacks(repeat);
         handler.removeCallbacks(longPress);
         pressed = null;
@@ -196,8 +199,10 @@ public final class KeyboardView extends View {
             case "ENTER": return "enter";
             case "SHIFT": return isCapsLock() ? "capslock" : isShift() ? "shift_on" : "shift";
             case "EMOJI": return "emoji";
+            case "HIDE": return "collapse";
+            case "PRIVACY": return privacyOn ? "privacy_on" : "privacy";
             case "LANG": return keyboard != null && keyboard.profile != null ? null : chinese ? "lang_zh" : "lang_en";
-            default: return null;
+            default: return KeyboardLibrary.tool(k.code);
         }
     }
 
@@ -495,7 +500,7 @@ public final class KeyboardView extends View {
         }
         if (KeyboardSymbols.t9(id)) {
             int n = id.charAt(1) - '0';
-            if (n==1 && keyboard.digitOne) return new Key("1",KeyboardSymbols.literal("1"),1,false);
+            if (n==1 && (keyboard.digitOne || keyboard.cells.containsKey("SEP"))) return new Key("1",KeyboardSymbols.literal("1"),1,false);
             String label = KeyboardLayout.T9_LETTERS[n];
             String caption=n==1 ? I18n.t("分词") : upper ? label : label.toLowerCase(java.util.Locale.ROOT);
             Key k = new Key(caption, id, 1, false);
@@ -515,6 +520,8 @@ public final class KeyboardView extends View {
             case "DEL": label = "⌫"; break;
             case "LANG": label = p != null ? p.tag() : chinese ? "中" : "En"; break;
             case "EMOJI": label = "☺\uFE0E"; break;
+            case "LEFT": label = "←"; break;
+            case "RIGHT": label = "→"; break;
             case "SEP": label = I18n.current().equals("zh") ? "分词" : "ʼ"; break;
             case "SYM": label = I18n.current().equals("zh") ? I18n.t("符号") : I18n.t("符号键"); break;
             case "NUM": label = "123"; break;
@@ -1624,6 +1631,17 @@ public final class KeyboardView extends View {
             stroke.setStrokeWidth(1.5f * dp);
             c.drawRoundRect(k.rect.left + dp, k.rect.top + dp, k.rect.right - dp, k.rect.bottom - dp, rad, rad, stroke);
         }
+        if (space && cursorSwipe.active() && cursorSwipe.anchorIndex()<0) {
+            float x=k.rect.centerX(),y=k.rect.centerY(),a=Math.min(7*dp,Math.min(k.rect.width()*.15f,k.rect.height()*.23f));
+            stroke.setColor(fg);
+            stroke.setStrokeWidth(1.8f*dp);
+            c.drawLine(x,y-a,x,y+a,stroke);
+            for (float d:new float[]{-a,a}) {
+                c.drawLine(x+d,y-a*.65f,x+d*1.65f,y,stroke);
+                c.drawLine(x+d,y+a*.65f,x+d*1.65f,y,stroke);
+            }
+            return;
+        }
         if (keyStyle == Skin.CLASSIC && space) {
             float x = k.rect.centerX(), y = k.rect.centerY() + k.rect.height() * .12f;
             float r = Math.min(19 * dp, k.rect.width() * .28f);
@@ -2158,6 +2176,39 @@ public final class KeyboardView extends View {
     // ================= 多指连按 =================
     // 快速输入时第二根手指常在第一根抬起前落下：此时先结算第一根手指的键，再开始新的按键，避免漏键。
     private int activePointer = -1;
+    private final CursorSwipe cursorSwipe = new CursorSwipe();
+
+    private void startCursor(float x,float y) {
+        cursorSwipe.cancel();
+        boolean space=(touchArea==2 || touchArea==3 && gridPanel()) && pressed!=null && "SPACE".equals(pressed.code);
+        boolean line=touchArea==1 && showingCandidates() && !composing.isEmpty()
+                && y<composeBottom && x<candListRight && !hideRect.contains(x,y)
+                && !moreRect.contains(x,y) && !toolsRect.contains(x,y);
+        if ((space || line) && getContext().getSharedPreferences("settings",Context.MODE_PRIVATE)
+                .getBoolean(TextEditing.SWIPE,true))
+            cursorSwipe.start(x,y,dp,line ? composeIndexAt(x) : -1);
+    }
+
+    private boolean moveCursor(float x,float y,boolean up) {
+        boolean was=cursorSwipe.active();
+        int steps=cursorSwipe.travel(x,y);
+        if (!cursorSwipe.active()) {
+            if (up) cursorSwipe.cancel();
+            return false;
+        }
+        if (!was) {
+            candidatePress=null;
+            handler.removeCallbacks(longPress);
+            handler.removeCallbacks(repeat);
+            handler.removeCallbacks(showFlick);
+            alternate=null;
+            if (cursorSwipe.anchorIndex()>=0) listener.onComposeTap(cursorSwipe.anchorIndex());
+        }
+        if (steps!=0) listener.onCursorMove(steps);
+        if (up) cancelTouch();
+        invalidate();
+        return true;
+    }
 
     private void pressKey(float x, float y) {
         downX = lastX = x; downY = lastY = y; dragging = false; alternate = null;
@@ -2195,6 +2246,7 @@ public final class KeyboardView extends View {
     }
 
     void cancelTouch() {
+        cursorSwipe.cancel();
         handler.removeCallbacks(showFlick);
         flickPopup=false;
         expressions.cancel();
@@ -2233,6 +2285,7 @@ public final class KeyboardView extends View {
         if (isEmoji()) return expressions.touch(e);
         int am = e.getActionMasked();
         if (am == MotionEvent.ACTION_POINTER_DOWN) {
+            if (cursorSwipe.active()) { cancelTouch(); invalidate(); return true; }
             int pi = e.getActionIndex();
             float nx = e.getX(pi), ny = e.getY(pi);
             if (inKeyArea(nx, ny)) {
@@ -2240,12 +2293,16 @@ public final class KeyboardView extends View {
                 touchArea = 2;
                 activePointer = e.getPointerId(pi);
                 pressKey(nx, ny);
+                startCursor(nx,ny);
                 invalidate();
             }
             return true;
         }
         if (am == MotionEvent.ACTION_POINTER_UP) {
-            if (e.getPointerId(e.getActionIndex()) == activePointer && touchArea == 2) {
+            if (e.getPointerId(e.getActionIndex()) == activePointer && cursorSwipe.active()) {
+                cancelTouch(); invalidate();
+            } else if (e.getPointerId(e.getActionIndex()) == activePointer && touchArea == 2) {
+                cursorSwipe.cancel();
                 releaseKey();
                 touchArea = 0;
                 activePointer = -1;
@@ -2263,6 +2320,8 @@ public final class KeyboardView extends View {
         }
         if (idx < 0) idx = 0;
         float x = e.getX(idx), y = e.getY(idx);
+        if ((am==MotionEvent.ACTION_MOVE || am==MotionEvent.ACTION_UP) && cursorSwipe.armed()
+                && moveCursor(x,y,am==MotionEvent.ACTION_UP)) return true;
         switch (am) {
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x; downY = lastY = y; dragging = false; alternate = null;
@@ -2296,6 +2355,7 @@ public final class KeyboardView extends View {
                         for (int i = 0; i < symRects.size(); i++) if (symRects.get(i).contains(x, y)) pressedSym = i;
                     }
                 }
+                startCursor(x,y);
                 invalidate();
                 return true;
             case MotionEvent.ACTION_MOVE:
@@ -2333,7 +2393,7 @@ public final class KeyboardView extends View {
                     // 上划：显示并输入符号
                     alternate = pressed.up;
                     handler.removeCallbacks(longPress);
-                } else if (touchArea == 2 && pressed != null && !pressed.code.equals("DEL") && alternate == null && pressed.alt == null && !pressed.symbolSlot) {
+                } else if (!cursorSwipe.armed() && touchArea == 2 && pressed != null && !pressed.code.equals("DEL") && alternate == null && pressed.alt == null && !pressed.symbolSlot) {
                     Key k = keyAt(x, y);
                     if (k != pressed) pressed = k;
                 }

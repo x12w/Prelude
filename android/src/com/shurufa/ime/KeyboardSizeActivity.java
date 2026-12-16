@@ -6,7 +6,6 @@ import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.os.Bundle;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -18,14 +17,14 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 
 /** 输入法设置和初始引导共用的键盘编辑器。输入法只读取已经验证并保存的布局。 */
-public final class KeyboardSizeActivity extends Activity implements KeyboardTrial.Host, KeyboardCanvas.Host {
+public final class KeyboardSizeActivity extends Activity implements KeyboardTrial.Host, KeyboardCanvas.Host, KeyboardPalette.Host {
     static final String GUIDE_DRAFT = "guide_draft", GUIDE_MODE = "guide_mode";
     static final String EDIT_MODE = "edit_layout";
+    static final String OPEN_LAYOUT = "keyboard_layout";
     static final String OPEN_SCHEMES = "keyboard_schemes";
     static final String OPEN_SYMBOLS = "keyboard_symbols";
     private static final int SCHEME = 0, SIZE = 1, LAYOUT = 2, SYMBOL = 3;
@@ -40,10 +39,18 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     private KeyboardSize size;
     private KeyboardTrial trial;
     private KeyboardCanvas canvas;
+    private KeyboardPalette palette;
+    private boolean libraryOpen;
+    private String librarySection;
+    private LinearLayout workspace;
+    private FrameLayout keyboard;
+    private TextView boardHealth, quickHealth;
+    private LinearLayout quickActions;
     private HandOverlay paper;
     private LinearLayout header, tabs, controls, alignment, editBar, field, schemeBar;
     private ScrollView scroll;
-    private TextView restore, output;
+    private TextView restore;
+    private TrialText output;
     private int tab, activePreset, minimumWidth, widthDp, heightDp;
     private boolean compact, dense, testing, modules, multiple, inline, shortScheme;
     private View spacer;
@@ -68,11 +75,13 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         if (mode == null) mode = prefs.getString("mode", "qwerty");
         tab = getIntent().getBooleanExtra(OPEN_SCHEMES, false) ? SCHEME
                 : getIntent().getBooleanExtra(OPEN_SYMBOLS, false) ? SYMBOL
-                : getIntent().hasExtra(GUIDE_DRAFT) ? LAYOUT : SIZE;
+                : getIntent().hasExtra(GUIDE_DRAFT) || getIntent().getBooleanExtra(OPEN_LAYOUT,false) ? LAYOUT : SIZE;
         if (saved != null) {
             mode = saved.getString("mode", mode);
             tab = KeyboardEdit.clamp(saved.getInt("tab"), SCHEME, SYMBOL);
             testing = saved.getBoolean("testing");
+            libraryOpen=saved.getBoolean("library");
+            librarySection=saved.getString("section");
             modules = saved.getBoolean("modules");
             multiple = saved.getBoolean("multiple");
             for (String key : drafts.modes) {
@@ -109,6 +118,9 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         boolean oldCompact = compact, oldInline = inline, oldDense = dense, wide = widthDp > 640;
         readWindow(config);
         if (oldCompact != compact || oldInline != inline || oldDense != dense || wide != (widthDp > 640)) {
+            librarySection=palette.section();
+            palette.cancel();
+            canvas.cancel();
             ((LinearLayout) output.getParent()).removeView(output);
             ((FrameLayout) trial.dock.getParent()).removeView(trial.dock);
             setupEditor();
@@ -124,7 +136,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         page.setBackgroundColor(ui.bg);
         page.setGravity(Gravity.CENTER_HORIZONTAL);
         if (trial == null) {
-            output = ui.label("", 17, ui.text, false);
+            output = new TrialText(ui);
             trial = new KeyboardTrial(ui, output, this);
             trial.keys.fixedTrial = drafts.modes.length == 1;
             canvas = new KeyboardCanvas(trial.keys, ui, this);
@@ -142,11 +154,15 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 public void pick(int index) { changeTab(index); }
             });
             LinearLayout tabBar = line();
-            tabBar.setPadding(ui.px(16), 0, ui.px(16), ui.px(4));
+            int margin=ui.px(compact && widthDp<360 ? 8 : 16);
+            tabBar.setPadding(margin, 0, margin, ui.px(4));
             tabBar.addView(tabs, new LinearLayout.LayoutParams(0, -2, 1));
             if (compact) tabBar.addView(adjustButton());
             page.addView(tabBar, contentWidth(widthDp));
         }
+        quickActions = column();
+        quickActions.setPadding(ui.px(16), ui.px(3), ui.px(16), ui.px(5));
+        page.addView(quickActions, contentWidth(widthDp));
         scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setVerticalFadingEdgeEnabled(true);
@@ -165,17 +181,26 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         spacer = new View(this);
         page.addView(spacer, new LinearLayout.LayoutParams(-1, 0, 1));
         if (!inline) page.addView(field, contentWidth(widthDp));
-        FrameLayout keyboard = new FrameLayout(this);
+        workspace=new LinearLayout(this);
+        workspace.setOrientation(inline?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        workspace.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        palette=new KeyboardPalette(ui,this,canvas);
+        palette.restore(librarySection);
+        workspace.addView(palette);
+        keyboard = new FrameLayout(this);
+        keyboard.setTag("layout.board");
         keyboard.addView(trial.dock, new FrameLayout.LayoutParams(-1, -2));
         editBar = line();
         editBar.setPadding(ui.px(10), 0, ui.px(6), 0);
         keyboard.addView(editBar, new FrameLayout.LayoutParams(-1, ui.px(KeyboardSize.BAR)));
-        page.addView(keyboard, new LinearLayout.LayoutParams(-1, -2));
+        workspace.addView(keyboard);
+        page.addView(workspace,new LinearLayout.LayoutParams(-1,-2));
         setContentView(page);
         render();
     }
 
     private void changeTab(int index) {
+        libraryOpen=false;
         tab = index;
         testing = false;
         render();
@@ -195,17 +220,28 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
 
     public void hint(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 
+    private void showMissing(KeyboardDrafts.Draft invalid) {
+        current = invalid;
+        changeTab(LAYOUT);
+        ui.dialog(I18n.t(page().name()) + " · " + I18n.t("还不能保存"), I18n.status(page().problem()) + I18n.t("。请先补回必需按键。"), null,
+                new PreludeUi.Btn(I18n.t("继续编辑"), 0, null),
+                new PreludeUi.Btn(I18n.t("补回按键"), 1, new Runnable() {
+                    public void run() { addKeys(page().missing()); }
+                })).show();
+    }
+
     private void save() {
         if (!KeyboardLayout.known(page().mode)) { finish(); return; }
         KeyboardDrafts.Draft invalid = drafts.invalid();
         if (invalid != null) {
-            current = invalid;
-            changeTab(LAYOUT);
-            ui.dialog(I18n.t(page().name()) + " · " + I18n.t("还不能保存"), I18n.status(page().problem()) + I18n.t("。请先补回必需按键。"), null,
-                    new PreludeUi.Btn(I18n.t("继续编辑"), 0, null),
-                    new PreludeUi.Btn(I18n.t("补回按键"), 1, new Runnable() {
-                        public void run() { addKeys(page().missing()); }
-                    })).show();
+            showMissing(invalid);
+            return;
+        }
+        KeyboardDrafts.Draft small=drafts.tooSmall(widthDp,heightDp,trial.dock.commonRows());
+        if (small==null && !fit(page()).small(page()).isEmpty()) small=current;
+        if (small!=null) {
+            current=small;
+            showFitProblem(true);
             return;
         }
         if (getIntent().hasExtra(GUIDE_DRAFT))
@@ -218,6 +254,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     @Override public void onBackPressed() {
+        if (libraryOpen && !testing) { closePalette(); return; }
         if (testing) { testing = false; render(); return; }
         if (!drafts.dirty()) { finish(); return; }
         ui.dialog(I18n.t("放弃未保存的修改？"), drafts.modes.length==1 ? I18n.t(page().name()) : I18n.t("离开后，各键盘的草稿都会丢失。"), null,
@@ -306,10 +343,19 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             save.setPadding(ui.px(10), 0, ui.px(10), 0);
             save.setMaxWidth(ui.px(108));
         }
+        save.setTag("layout.save");
         header.addView(save);
     }
 
+    private boolean showingLibrary() { return libraryOpen && tab==LAYOUT && editing(); }
+
+    private int paletteWidth() {
+        return inline ? Math.min(320,Math.max(208,(int)(widthDp*.36f))) : Math.min(640,widthDp-24);
+    }
+
     private void render() {
+        palette.cancel();
+        canvas.cancel();
         schemeBindings.clear();
         if (inspector != null && inspector.isShowing()) inspector.dismiss();
         size = page().size;
@@ -321,14 +367,32 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         trial.setHint(compact ? I18n.t("试打") : tab == SCHEME && shortSchemeTip() ? I18n.t("试打，保存后生效") : I18n.t("在下方键盘试打"));
         field.setVisibility(editing() ? View.GONE : View.VISIBLE);
         paper.setVisibility(writing ? View.VISIBLE : View.GONE);
-        spacer.setVisibility(compact && !writing ? View.VISIBLE : View.GONE);
+        boolean open=showingLibrary();
+        // A short portrait window still has room for the report and the parts
+        // library. Keep the complete set of sliders in the bottom sheet.
+        boolean quick=compact && !inline && heightDp>=390 && editing() && tab==LAYOUT && !open;
+        boardHealth=quickHealth=null;
+        quickActions.removeAllViews();
+        quickActions.setVisibility(quick ? View.VISIBLE : View.GONE);
+        if (quick) quickHealth=healthRow(quickActions);
+        palette.setVisibility(open ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams panel=inline ? new LinearLayout.LayoutParams(ui.px(paletteWidth()),-1)
+                : new LinearLayout.LayoutParams(ui.px(paletteWidth()),0,1);
+        panel.setMargins(0,ui.px(4),0,ui.px(6));
+        palette.setLayoutParams(panel);
+        keyboard.setLayoutParams(inline && open ? new LinearLayout.LayoutParams(0,-2,1) :
+                new LinearLayout.LayoutParams(-1,-2));
+        workspace.setLayoutParams(open ? new LinearLayout.LayoutParams(-1,0,1) : new LinearLayout.LayoutParams(-1,-2));
+        spacer.setVisibility(compact && !writing && !open ? View.VISIBLE : View.GONE);
         editBar.setVisibility(editing() ? View.VISIBLE : View.GONE);
-        scroll.setVisibility(compact ? View.GONE : View.VISIBLE);
+        scroll.setVisibility(compact || open ? View.GONE : View.VISIBLE);
         boolean strip = inline && tab == SCHEME;
         schemeBar.setVisibility(strip ? View.VISIBLE : View.GONE);
         int reserve = compact ? 52 + (strip ? 52 : inline ? 0 : editing() ? 52 : 100) :
                 tab == SCHEME ? Math.min(426, heightDp - 185) :
                 editing() && tab == LAYOUT ? 310 : editing() ? 190 : 242;
+        if (quick) reserve+=56;
+        if (open && !inline) reserve=heightDp<414 ? 216 : Math.min(320,Math.max(265,heightDp-310));
         trial.dock.setPreviewLimit(ui.px(Math.max(150, heightDp - reserve)));
         if (!inline) choose(tabs, tab);
         updateEditor();
@@ -347,11 +411,15 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
 
     private void updateEditor() {
         if (editing()) {
+            if (inline) quickHealth=null;
             canvas.bind(page(), current.selection, modules, tab == SYMBOL, tab == LAYOUT && multiple ? selection() : null);
             drawEditBar();
         }
-        if (inline && tab == SCHEME) drawSchemeBar();
+        if (showingLibrary() && (inspector==null || !inspector.isShowing()))
+            palette.bind(page(),selection(),paletteWidth(),!inline && heightDp<414);
+        else if (inline && tab == SCHEME) drawSchemeBar();
         else if (!compact || inspector != null && inspector.isShowing()) drawControls();
+        else if (quickHealth!=null) updateBoardHealth(page());
         trial.keys.invalidate();
     }
 
@@ -450,7 +518,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             public void onClick(View v) { chooseCell(); }
         });
         drop(selected, ui.accent);
-        int space = ui.px(widthDp - 16 - 4 * 48);
+        int space = ui.px(widthDp-(showingLibrary() && inline ? paletteWidth() : 0)-16-4*48);
+        selected.setMinWidth(Math.min(ui.px(72),space));
         if (tab == LAYOUT && multiple && selected.getPaint().measureText(selectionName()) +
                 selected.getCompoundPaddingLeft() + selected.getCompoundPaddingRight() > space) {
             selected.setContentDescription(selectionName());
@@ -466,18 +535,26 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             selected.setText(page().symbols.get(current.selection,KeyboardSymbols.TAP));
         }
         ui.fitLines(selected,11,15,2);
-        selected.setMaxWidth(ui.px(170));
+        selected.setMaxWidth(Math.max(ui.px(72),Math.min(ui.px(170),space)));
         FrameLayout slot = new FrameLayout(this);
         slot.addView(selected, new FrameLayout.LayoutParams(-2, -2));
         editBar.addView(slot, new LinearLayout.LayoutParams(0, -2, 1));
+        if (inline && tab==LAYOUT && !showingLibrary()) {
+            quickHealth=healthLabel();
+            quickHealth.setGravity(Gravity.CENTER);
+            editBar.addView(quickHealth,new LinearLayout.LayoutParams(ui.px(158),-2));
+        }
         drawHistory(editBar);
         if (tab == LAYOUT) {
-            editBar.addView(action(R.drawable.ic_layout_add, I18n.t("添加按键或模块"), new View.OnClickListener() {
-                public void onClick(View v) { addMenu(); }
-            }));
+            ImageView add=action(showingLibrary()?R.drawable.ic_close:R.drawable.ic_layout_add,
+                    I18n.t(showingLibrary()?"关闭按键库":"添加按键或模块"),new View.OnClickListener() { public void onClick(View v) { addMenu(); } });
+            add.setTag("layout.add");
+            add.setTooltipText(add.getContentDescription());
+            editBar.addView(add);
             ImageView remove = action(R.drawable.ic_delete, I18n.t("移除选中项"), new View.OnClickListener() {
                 public void onClick(View v) { commitEdit(KeyboardEdit.remove(page(), selection())); }
             });
+            remove.setTag("layout.remove");
             remove.setEnabled(!selection().isEmpty());
             if (!remove.isEnabled()) remove.setAlpha(.35f);
             editBar.addView(remove);
@@ -534,7 +611,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
 
     private void addKeys(List<String> keys) {
         if (keys.isEmpty()) return;
-        KeyboardLayout next = current.restoreOrAdd(keys);
+        KeyboardLayout next = current.restoreOrAdd(keys,fit(page()));
         if (next == null) { hint(I18n.t("空间不足，先缩小或移除其他按键")); return; }
         current.edit(next);
         current.selection = keys.get(0);
@@ -543,62 +620,137 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     private void addMenu() {
-        final ArrayList<String> names = new ArrayList<>();
-        final ArrayList<Runnable> actions = new ArrayList<>();
-        final List<String> required = page().missing();
-        if (!required.isEmpty()) {
-            names.add(I18n.t("补回全部必需键  ·  ") + required.size());
-            actions.add(new Runnable() { public void run() { addKeys(required); } });
-        }
-        final ArrayList<String> ids = new ArrayList<>(new KeyboardLayout(page().mode).cells.keySet());
-        ids.addAll(Arrays.asList("SEP", "COMMA", "DOT", "CLEAR", "NUM", "EMOJI"));
-        for (int i = 1; i <= 10; i++) ids.add("D" + (i % 10));
-        for (int i = 1; i <= 8; i++) ids.add("K" + i);
-        final ArrayList<String> missing = new ArrayList<>(), labels = new ArrayList<>();
-        boolean digit = false, extra = false;
-        for (String id : ids) if (page().allowed(id) && !page().cells.containsKey(id) && !missing.contains(id)) {
-            missing.add(id);
-            labels.add(I18n.status(page().label(id)) + (KeyboardLayout.optional(id) ? "" : I18n.t("  ·  必需")));
-            digit |= KeyboardSymbols.digit(id);
-            extra |= KeyboardSymbols.shortcut(id);
-        }
-        if (digit) {
-            names.add(I18n.t("数字行  ·  1 – 0"));
-            actions.add(new Runnable() { public void run() { addStrip(true); } });
-        }
-        if (extra) {
-            names.add(I18n.t("快捷符号行  ·  8 个键位"));
-            actions.add(new Runnable() { public void run() { addStrip(false); } });
-        }
-        if (!missing.isEmpty()) {
-            names.add(I18n.t("选择单个按键"));
-            actions.add(new Runnable() {
-                public void run() {
-                    ui.choice(I18n.t("添加按键"), labels.toArray(new String[0]), -1, new PreludeUi.OnPick() {
-                        public void pick(int i) { modules = false; addKeys(Collections.singletonList(missing.get(i))); }
-                    }).show();
-                }
-            });
-        }
-        if (names.isEmpty()) { hint(I18n.t("所有可用按键都已添加")); return; }
-        ui.choice(I18n.t("添加按键或模块"), names.toArray(new String[0]), -1, new PreludeUi.OnPick() {
-            public void pick(int index) { actions.get(index).run(); }
-        }).show();
+        libraryOpen=!libraryOpen;
+        render();
     }
 
-    private void addStrip(boolean digits) {
-        KeyboardLayout next = KeyboardEdit.addStrip(page(), digits);
-        if (next != null) {
-            current.selection = digits ? "D1" : "K1";
-            modules = true;
-            multiple = false;
+    @Override public void closePalette() {
+        libraryOpen=false;
+        render();
+    }
+
+    @Override public void usePart(KeyboardLibrary.Item item,KeyboardLayout drop) {
+        KeyboardLayout next=drop==null ? item.add(current,fit(page())) : drop;
+        if (next==null) { hint(I18n.t("此处空间不足")); return; }
+        if (page()!=next) current.edit(next);
+        if (item.blank()) {
+            refreshDraft();
+            return;
         }
-        commitEdit(next);
+        current.selection=item.keys.get(0);
+        modules=item.module;
+        multiple=false;
+        if (modules && !new java.util.HashSet<>(selection()).equals(new java.util.HashSet<>(item.keys))) {
+            // Custom keys can make a named group span more than the template.
+            modules=false;
+            multiple=true;
+            current.selectBatch(item.keys);
+        }
+        refreshDraft();
+    }
+
+    @Override public KeyboardFit fit(KeyboardLayout page) {
+        return new KeyboardFit(page,widthDp,heightDp,trial.dock.commonRows());
+    }
+
+    private String sizeReport(List<String> keys,KeyboardFit fit) {
+        java.util.Map<String,StringBuilder> groups=new java.util.LinkedHashMap<>();
+        for (String id:keys) {
+            KeyboardLayout.Box box=page().cells.get(id);
+            String size=fit.faceWidth(box)+" × "+fit.faceHeight(box)+" dp";
+            StringBuilder names=groups.get(size);
+            if (names==null) { names=new StringBuilder(); groups.put(size,names); }
+            if (names.length()>0) names.append(" · ");
+            if (KeyboardSymbols.shortcut(id)) names.append(page().symbols.get(id,KeyboardSymbols.TAP));
+            else names.append(I18n.status(page().label(id)));
+        }
+        StringBuilder report=new StringBuilder(I18n.t("可见键面尺寸"));
+        for (String size:groups.keySet()) report.append("\n\n").append(size).append("\n").append(groups.get(size));
+        return report.toString();
+    }
+
+    private void showFitProblem(boolean saving) {
+        KeyboardFit fit=fit(page());
+        List<String> small=fit.small(page());
+        if (small.isEmpty()) {
+            if (!page().missing().isEmpty()) {
+                showMissing(current);
+                return;
+            }
+            List<String> keys=new ArrayList<>(page().cells.keySet());
+            for (String id:new String[]{"DEL","SPACE","SEP","SHIFT"})
+                if (keys.remove(id)) keys.add(0,id);
+            ui.dialog(I18n.t("盘面检查通过"),sizeReport(keys,fit),null,
+                    new PreludeUi.Btn(I18n.t("完成"),1,null)).show();
+            return;
+        }
+        KeyboardLayout fixed=fit.repair(page());
+        current.selection=small.get(0);
+        modules=multiple=false;
+        changeTab(LAYOUT);
+        String details=sizeReport(small,fit)+"\n\n"+I18n.t(fixed==null ?
+                "本行空间不足，请移走部分按键或增加一行" : "重新分配同一行列的空间，可撤销");
+        String title=I18n.t(page().name())+" · "+I18n.t(saving?"还不能保存":"按键过小");
+        PreludeUi.Btn edit=new PreludeUi.Btn(I18n.t("继续编辑"),0,null);
+        if (fixed!=null) ui.dialog(title,details,null,edit,new PreludeUi.Btn(I18n.t("自动调整"),1,
+                new Runnable() { public void run() { commitEdit(fixed); } })).show();
+        else ui.dialog(title,details,null,edit).show();
+    }
+
+    private TextView healthLabel() {
+        TextView label=ui.label("",13,ui.dim,true);
+        label.setTag("layout.check");
+        ui.fitLines(label,11,13,2);
+        label.setPadding(ui.px(4),0,ui.px(5),0);
+        label.setMinHeight(ui.px(43));
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        label.setBackground(ui.ripple(null));
+        label.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { showFitProblem(false); } });
+        return label;
+    }
+
+    private TextView healthRow(LinearLayout card) {
+        LinearLayout row=line();
+        row.setMinimumHeight(ui.px(43));
+        TextView label=healthLabel();
+        row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        if (tab==LAYOUT) {
+            TextView open=button(I18n.t("按键库"),2,new View.OnClickListener() { public void onClick(View v) { addMenu(); } });
+            open.setTag("layout.open");
+            open.setCompoundDrawables(ui.glyph(R.drawable.ic_layout_add,ui.onTonal,17),null,null,null);
+            open.setCompoundDrawablePadding(ui.px(4));
+            int space=ui.px(Math.min(widthDp,640)-(compact ? 32 : 64));
+            if (open.getPaint().measureText(open.getText().toString())+
+                    open.getCompoundPaddingLeft()+open.getCompoundPaddingRight()>space*.5f) {
+                open.setContentDescription(I18n.t("按键库"));
+                open.setText(I18n.t("按键"));
+            }
+            row.addView(open);
+        }
+        card.addView(row);
+        return label;
+    }
+
+    private void showBoardHealth(LinearLayout card) {
+        boardHealth=healthRow(card);
+        updateBoardHealth(page());
+    }
+
+    private void updateBoardHealth(KeyboardLayout draft) {
+        if (boardHealth==null && quickHealth==null) return;
+        List<String> small=fit(draft).small(draft);
+        boolean complete=draft.missing().isEmpty();
+        String status=(small.isEmpty() ? I18n.t(complete?"盘面检查通过":"缺少必需按键")
+                : I18n.t("按键过小")+" · "+small.size())+"\u00a0›";
+        int color=small.isEmpty() && complete ? ui.dim : ui.danger;
+        if (boardHealth!=null) { boardHealth.setText(status); boardHealth.setTextColor(color); }
+        if (quickHealth!=null) { quickHealth.setText(status); quickHealth.setTextColor(color); }
     }
 
     private void drawControls() {
         schemeBindings.clear();
         controls.removeAllViews();
+        boardHealth=null;
         restore = null;
         alignment = null;
         LinearLayout card = column();
@@ -607,6 +759,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         controls.addView(card, new LinearLayout.LayoutParams(-1, -2));
         if (tab == SCHEME) drawSchemes(card);
         else if (tab == SIZE) {
+            showBoardHealth(card);
             for (int item = ROW; item <= BOTTOM; item++) card.addView(slider(item));
             LinearLayout position = line();
             position.setMinimumHeight(ui.px(dense ? 44 : 52));
@@ -687,13 +840,13 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 ui.choice(I18n.t("分词键"), SeparatorKey.choices(page()), SeparatorKey.position(page()), new PreludeUi.OnPick() {
                     public void pick(int position) {
                         KeyboardLayout next=new KeyboardLayout(page());
-                        if (!SeparatorKey.place(next,position)) {
+                        if (!SeparatorKey.place(next,position,fit(next))) {
                             hint(I18n.t("预设位置空间不足，可在布局中添加并拖动分词键"));
                             return;
                         }
                         if (position!=0 && tab==LAYOUT) {
                             multiple=modules=false;
-                            current.selection=next.mode.equals("t9") ? "T1" : "SEP";
+                            current.selection=next.mode.equals("t9") && position==1 ? "T1" : "SEP";
                         }
                         commitEdit(next);
                     }
@@ -728,6 +881,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         reset.setTextColor(ui.accent);
         top.addView(reset);
         card.addView(top);
+        showBoardHealth(card);
         separatorRow(card);
         List<String> keys = selection();
         if (multiple) card.addView(batchActions(keys.size()));
@@ -780,7 +934,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         }
         final int lower = Math.min(initial, min);
         final LinearLayout row = line();
-        final String name = each ? horizontal ? I18n.t("键宽") : I18n.t("键高") : horizontal ? I18n.t("宽度") : I18n.t("高度");
+        final String name = each ? horizontal ? I18n.t("键宽") : I18n.t("键高")
+                : horizontal ? I18n.t("触区宽") : I18n.t("触区高");
         row.addView(ui.label(name, 15, ui.text, true));
         String sizeText = upper < lower ? I18n.t("不可统一") : mixed ? I18n.t("混合") : Math.round(initial * scale) + " dp";
         final TextView value = ui.label(sizeText, 14, upper < lower ? ui.dim : ui.accent, true);
@@ -799,6 +954,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 if (pending == null) return;
                 value.setText(Math.round(n * scale) + " dp");
                 trial.show(pending);
+                updateBoardHealth(pending);
                 if (editing()) canvas.bind(pending, current.selection, modules, false, each ? keys : null);
                 if (!touching) commitEdit(pending);
             }
@@ -853,6 +1009,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 undo.setAlpha(enabled ? 1 : .35f);
             } };
             if (tab == SCHEME) bindScheme(update); else update.run();
+            undo.setTag(redo?"layout.redo":"layout.undo");
             row.addView(undo);
         }
     }
@@ -1047,7 +1204,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         LinearLayout field = line();
         field.setBackground(ui.round(ui.field, 20));
         output.setSingleLine(true);
-        output.setEllipsize(TextUtils.TruncateAt.START);
+        output.setEllipsize(null);
         output.setSaveEnabled(false);
         output.setHintTextColor(ui.dim);
         output.setGravity(Gravity.CENTER_VERTICAL);
@@ -1073,13 +1230,21 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 option.setContentDescription(I18n.t(names[i]));
                 option.setText(ui.gesture(i));
             }
-            ui.fitLines(option,10,14,2);
+            ui.fitLines(option,10,14,names==TABS ? 1 : 2);
             option.setGravity(Gravity.CENTER);
             option.setMinHeight(ui.px(38));
             option.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { listener.pick(index); }
             });
-            options.addView(option, new LinearLayout.LayoutParams(0, -2, 1));
+            // Short labels stay balanced, longer translations get enough
+            // width to avoid breaking a single tab name in the middle of a word.
+            float weight=1;
+            if (names==TABS) {
+                float em=option.getPaint().measureText(option.getText().toString())/option.getTextSize();
+                weight=Math.max(3.1f,em+.72f);
+                option.setPadding(ui.px(3),0,ui.px(3),0);
+            }
+            options.addView(option, new LinearLayout.LayoutParams(0, -2, weight));
         }
         choose(options, selected);
         return options;
@@ -1141,6 +1306,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     private void refreshSize() {
         page().size = size;
         trial.dock.setSize(size);
+        updateBoardHealth(page());
         boolean movable = Math.max(minimumWidth, size.width) < 100;
         if (alignment != null) {
             alignment.setAlpha(movable ? 1 : .46f);
@@ -1163,6 +1329,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         b.putBoolean("modules", modules);
         b.putBoolean("multiple", multiple);
         b.putBoolean("testing", testing);
+        b.putBoolean("library",libraryOpen);
+        b.putString("section",palette.section());
         for (String key : drafts.modes) {
             KeyboardDrafts.Draft draft = drafts.get(key);
             b.putString(key, draft.page.encode());
@@ -1174,6 +1342,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     @Override protected void onDestroy() {
+        if (palette!=null) palette.cancel();
         if (trial != null) trial.close();
         super.onDestroy();
     }

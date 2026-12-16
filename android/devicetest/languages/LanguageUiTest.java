@@ -99,7 +99,27 @@ public final class LanguageUiTest extends Instrumentation {
     }
 
     private void back(final Activity a) {
-        runOnMainSync(new Runnable() { public void run() { a.onBackPressed(); } });
+        // The app restores the old position on the first pre-draw after the
+        // new page is measured. A fixed sleep can observe a partial page.
+        final java.util.concurrent.CountDownLatch drawn=new java.util.concurrent.CountDownLatch(1);
+        runOnMainSync(new Runnable() { public void run() {
+            a.onBackPressed();
+            final View root=a.getWindow().getDecorView();
+            root.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                public boolean onPreDraw() {
+                    root.getViewTreeObserver().removeOnPreDrawListener(this);
+                    drawn.countDown();
+                    return true;
+                }
+            });
+            root.invalidate();
+        } });
+        try {
+            if (!drawn.await(4,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("back did not draw");
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(interrupted);
+        }
         settle();
     }
 
@@ -198,9 +218,12 @@ public final class LanguageUiTest extends Instrumentation {
                 }
             }
             back(a);
-            if (content.getScrollY()!=position[0] || !mode.equals(p.getString("mode","qwerty"))
-                    || english!=p.getBoolean("start_english",false))
-                throw new AssertionError(path+" changed selection or lost scroll");
+            final int[] restored=new int[1];
+            runOnMainSync(new Runnable() { public void run() { restored[0]=content.getScrollY(); } });
+            if (restored[0]!=position[0])
+                throw new AssertionError(path+" scroll expected "+position[0]+" got "+restored[0]);
+            if (!mode.equals(p.getString("mode","qwerty")) || english!=p.getBoolean("start_english",false))
+                throw new AssertionError(path+" changed selection");
         }
     }
 
@@ -488,6 +511,13 @@ public final class LanguageUiTest extends Instrumentation {
                 if (i==0 && (page==1 || page==4)) languages(a,locale,page);
                 if (i==0 && page==1) consistency(a,locale);
                 if (i==2 && page==0) englishCase(a);
+                if (i==2 && page==2) {
+                    String path=locale+"/2/2/library";
+                    drill(a,path,"layout.add");
+                    for (String group:new String[]{"模块","九宫格","数字","符号","工具栏"})
+                        drill(a,path+"/"+group,"library.section."+group);
+                    drill(a,path+"/back","layout.add");
+                }
             }
         } finally {
             runOnMainSync(new Runnable(){ public void run(){ a.finish(); }});

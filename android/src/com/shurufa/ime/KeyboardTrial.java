@@ -5,7 +5,6 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
-import android.widget.TextView;
 
 import java.util.Collections;
 import java.util.List;
@@ -25,7 +24,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private final Host host;
     private final PreludeUi ui;
     final KeyboardView keys;
-    private final TextView output;
+    private final TrialText output;
     final KeyboardDock dock;
     private final TrialTyping typing;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -38,7 +37,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private int sequence;
     private String hint;
 
-    KeyboardTrial(PreludeUi ui, TextView output, Host host) {
+    KeyboardTrial(PreludeUi ui, TrialText output, Host host) {
         this.host = host;
         this.ui = ui;
         this.output = output;
@@ -54,7 +53,9 @@ final class KeyboardTrial implements KeyboardView.Listener {
         keys.reloadSkin();
         dock = new KeyboardDock(c, keys, KeyboardSize.DEFAULT);
         lastChinese = prefs.getString("mode", "qwerty");
-        output.setSaveEnabled(false);
+        TrialText.attach(output,new TrialText.Pick() {
+            public void at(int index) { send("TEXT_AT:"+index,null); }
+        });
         output.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { dock.setVisibility(View.VISIBLE); output.setHint(hint); }
         });
@@ -70,7 +71,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     void clear() {
         keys.hidePanel();
         keys.clearInk();
-        output.setText("");
+        output.present("",0);
         send("RESET", null);
     }
 
@@ -116,7 +117,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                     main.post(new Runnable() { public void run() {
                         if (closed || ticket != sequence) return;
                         shown = next;
-                        output.setText(next.text);
+                        output.present(next.text,next.textCaret);
                         String line = next.englishSuffix.isEmpty() ? next.composing : next.englishSuffix;
                         if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
@@ -145,7 +146,14 @@ final class KeyboardTrial implements KeyboardView.Listener {
     }
 
     public void onKey(String code) {
+        if (code.equals("LEFT") || code.equals("RIGHT")) { onCursorMove(code.equals("LEFT") ? -1 : 1); return; }
         if (code.equals("EMOJI")) { onTool("emoji"); return; }
+        String tool=KeyboardLibrary.tool(code);
+        if (tool!=null) {
+            if (tool.equals("mode") || tool.equals("hide")) onTool(tool);
+            else android.widget.Toast.makeText(ui.ctx,I18n.t("试打时不打开此工具"),android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (code.equals("SHIFT")) { keys.toggleShift(); return; }
         if (code.equals("HW_DOWN")) return;
         if (code.equals("SYM")) { keys.showSymbols(); return; }
@@ -203,8 +211,9 @@ final class KeyboardTrial implements KeyboardView.Listener {
         else if ("tools".equals(tool)) onKey("CLEAR");
     }
 
+    public void onCursorMove(int steps) { send("MOVE:"+steps,null); }
     public void onComposeTap(int index) {
-        if (!pinyin.text().isEmpty()) index = ShurufaIME.rawIndex(pinyin.text(), shown.pinyinInput, index);
+        if (!pinyin.text().isEmpty()) index = TextEditing.rawIndex(pinyin.text(),shown.pinyinInput,index,shown.t9);
         send("CARET:" + index, null);
     }
     public void onStrokes(List<float[]> strokes, float side) { send("INK", strokes); }

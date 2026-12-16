@@ -11,4 +11,6 @@
         android:targetPackage="com.shurufa.ime.prediction" />
     <instrumentation android:name="com.shurufa.ime.SwitchUiTest"
         android:targetPackage="com.shurufa.ime.prediction" />
+    <instrumentation android:name="com.shurufa.ime.EditingUiTest"
+        android:targetPackage="com.shurufa.ime.prediction" />
 </manifest>

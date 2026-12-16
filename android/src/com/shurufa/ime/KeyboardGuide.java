@@ -1,7 +1,6 @@
 package com.shurufa.ime;
 
 import android.content.res.ColorStateList;
-import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -27,7 +26,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
     private final LinearLayout controls;
     private final ScrollView scroll;
     private final FrameLayout paper;
-    private final TextView output;
+    private final TrialText output;
     private final TextView[] tasks;
     private final int side;
     private TextView feedback, help;
@@ -46,9 +45,9 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
         controls = column();
         controls.setPadding(side, ui.px(4), side, ui.px(4));
         body.addView(controls);
-        output = ui.label("", 17, ui.text, false);
+        output = new TrialText(ui);
         output.setSingleLine();
-        output.setEllipsize(TextUtils.TruncateAt.START);
+        output.setEllipsize(null);
         output.setHintTextColor(ui.dim);
         output.setGravity(Gravity.CENTER_VERTICAL);
         trial = new KeyboardTrial(ui, output, this);
@@ -264,7 +263,13 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
                 public void onClick(View v) {
                     ui.choice(I18n.t("分词键"),SeparatorKey.choices(page),SeparatorKey.position(page),new PreludeUi.OnPick() {
                         public void pick(int index) {
-                            if (SeparatorKey.place(page,index)) refresh();
+                            KeyboardLayout next=new KeyboardLayout(page);
+                            android.content.res.Configuration config=ui.ctx.getResources().getConfiguration();
+                            KeyboardFit fit=new KeyboardFit(next,config.screenWidthDp,config.screenHeightDp,trial.dock.commonRows());
+                            if (SeparatorKey.place(next,index,fit) && next.problem()==null && fit.small(next).isEmpty()) {
+                                state.drafts.get(page.mode).page=next;
+                                refresh();
+                            }
                             else android.widget.Toast.makeText(ui.ctx,I18n.t("请在键盘自定义中为分词键留出空间"),android.widget.Toast.LENGTH_SHORT).show();
                         }
                     }).show();

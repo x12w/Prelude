@@ -39,14 +39,15 @@ final class KeyboardDock extends ViewGroup {
     }
 
     void setSize(KeyboardSize next) {
-        if (size.row == next.row && size.width == next.width && size.bottom == next.bottom && size.align == next.align) return;
+        if (size.row == next.row && size.width == next.width && size.bottom == next.bottom
+                && size.align == next.align && size.alignmentRows==next.alignmentRows) return;
         size = next;
         requestLayout();
     }
 
     // 横屏和分屏时给编辑器留一行文字。
     private int heightLimit(int screenDp) {
-        return Math.round(Math.max(180, screenDp - 60) * dp);
+        return Math.round(KeyboardSize.heightLimit(screenDp) * dp);
     }
 
     void setViewport(int available) {

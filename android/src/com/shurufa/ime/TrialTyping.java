@@ -16,7 +16,9 @@ final class TrialTyping {
     private WordPack installed;
     private java.util.Set<String> suppressed;
     private String text = "", raw = "", mode = "qwerty";
-    private int cursor;
+    private int cursor, position;
+    private String closing="";
+    private boolean pairs;
     private boolean chinese = true;
     private boolean autoSpace;
     private final ArrayList<String> dialog = new ArrayList<>();
@@ -30,7 +32,7 @@ final class TrialTyping {
         String englishSuffix="";
         LanguageEngine.Result language;
         float[] prior;
-        int caret = -1;
+        int caret = -1, textCaret;
         final ArrayList<String> labels = new ArrayList<>(), hints = new ArrayList<>();
         List<String> syllables = Collections.emptyList();
         List<Engine.Candidate> words = Collections.emptyList();
@@ -60,8 +62,28 @@ final class TrialTyping {
     }
 
     private void append(String s) {
-        text += s;
-        if (text.length() > 512) text = text.substring(text.offsetByCodePoints(text.length(), -256));
+        text=text.substring(0,position)+s+text.substring(position);
+        position+=s.length();
+        if (text.length()>512) {
+            int left=TextEditing.move(text,position,-128), right=TextEditing.move(text,position,128);
+            text=text.substring(left,right);
+            position-=left;
+        }
+    }
+
+    private void typeSymbol(String s) {
+        if (!pairs || !TextEditing.punctuation(s)) { append(s); return; }
+        if (closing.startsWith(s) && text.startsWith(s,position)) {
+            position+=s.length();
+            closing=closing.substring(s.length());
+            return;
+        }
+        String right=TextEditing.closing(s,text.substring(0,position),text.substring(position));
+        append(s);
+        if (!right.isEmpty()) {
+            text=text.substring(0,position)+right+text.substring(position);
+            closing=right+closing.substring(0,Math.min(15,closing.length()));
+        }
     }
 
     private void reset() {
@@ -88,27 +110,29 @@ final class TrialTyping {
     // English practice displays letters directly to keep the onboarding tests
     // instant. Replace just the current suffix when a literal was explicitly picked.
     private void pickEnglish(String value) {
-        if (shown.englishSuffix.isEmpty() || !text.endsWith(shown.englishSuffix)) return;
-        text=text.substring(0,text.length()-shown.englishSuffix.length());
-        append(value);
+        int start=position-shown.englishSuffix.length();
+        if (shown.englishSuffix.isEmpty() || !text.startsWith(shown.englishSuffix,start)) return;
+        text=text.substring(0,start)+text.substring(position);
+        position=start;
+        typeSymbol(value);
     }
 
     private void englishPreview(Result result,String code) throws java.io.IOException {
         if (!code.equals("DEL") && !code.equals("DEL_REPEAT")
                 && !(code.length()==1 && Character.isLetter(code.charAt(0)))) return;
-        int start=text.length();
+        int start=position;
         while (start>0) {
             char c=text.charAt(start-1);
             if (!(c>='a' && c<='z' || c>='A' && c<='Z' || c=='\'')) break;
-            if (text.length()-start>=40) return;
+            if (position-start>=40) return;
             start--;
         }
-        if (text.length()-start<2) return;
+        if (position-start<2) return;
         android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
         if (prefs.getBoolean("privacy",false) || !InputChoices.uses(prefs,"en",InputChoices.DICTIONARY)) return;
         boolean emoji=PredictionPrefs.enabled(prefs,"en","emoji_cand");
         if (emoji && !Emoji.hasEnglishIndex()) Emoji.loadEnglish(context.getAssets().open("emoji-en.tsv"));
-        String word=text.substring(start);
+        String word=text.substring(start,position);
         LanguageEngine.Result matches=EnglishCandidates.build(null,word,null,false,false,
                 PredictionPrefs.enabled(prefs,"en","symbol_cand"),emoji,Collections.<String>emptyList());
         if (matches.words.size()<2) return;
@@ -123,10 +147,11 @@ final class TrialTyping {
         if (shown.language != null) {
             String word = shown.labels.get(index);
             boolean literal = shown.language.literal(word);
-            accept(word,literal,!mode.startsWith("ext.ja.") && !literal);
+            if (literal) { typeSymbol(word); reset(); boundary(); }
+            else accept(word,false,!mode.startsWith("ext.ja."));
             return;
         }
-        append(shown.labels.get(index));
+        typeSymbol(shown.labels.get(index));
         int used = index < shown.words.size() ? shown.words.get(index).consumed : raw.length();
         raw = raw.substring(used).replaceFirst("^'+", "");
         cursor = raw.length();
@@ -147,9 +172,12 @@ final class TrialTyping {
 
     Result input(String code, Result visible, List<float[]> strokes) throws Exception {
         android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
+        pairs=prefs.getBoolean(TextEditing.PAIRS,true) && !prefs.getBoolean("privacy",false);
+        if (!pairs) closing="";
         LanguageProfile profile = chinese ? LanguageProfile.get(mode) : null;
         if ("LIT:'".equals(code) && profile!=null && profile.japanese() && raw.endsWith("n")) code="'";
-        if ("RESET".equals(code)) { text = ""; reset(); boundary(); }
+        int draftLength=profile==null ? raw.length() : ScriptInput.compose(profile.code,raw).length();
+        if ("RESET".equals(code)) { text = ""; position=0; closing=""; reset(); boundary(); }
         else if (code.startsWith("MODE:")) {
             finishWord();
             boundary();
@@ -169,23 +197,41 @@ final class TrialTyping {
         } else if (code.startsWith("PICK:")) {
             if (visible != shown) return shown;
             pick(Integer.parseInt(code.substring(5)));
+        } else if (code.startsWith("TEXT_AT:")) {
+            position=Math.max(0,Math.min(text.length(),Integer.parseInt(code.substring(8))));
+            boundary();
+            closing="";
+        } else if (code.startsWith("MOVE:")) {
+            int delta=Integer.parseInt(code.substring(5));
+            if (raw.isEmpty()) {
+                position=TextEditing.move(text,position,delta);
+                boundary();
+                closing="";
+            } else cursor=Math.max(0,Math.min(draftLength,cursor+delta));
         } else if (code.startsWith("CARET:")) {
-            if (visible != shown || mode.equals("t9")
-                    || profile != null && (profile.japanese() || profile.korean())) return shown;
-            cursor = Math.max(0, Math.min(raw.length(), Integer.parseInt(code.substring(6))));
+            if (visible!=shown) return shown;
+            int index=Integer.parseInt(code.substring(6));
+            if (!chinese && !shown.englishSuffix.isEmpty())
+                position=Math.max(0,position-shown.englishSuffix.length()+Math.min(index,shown.englishSuffix.length()));
+            else cursor=Math.max(0,Math.min(draftLength,index));
         } else if (code.equals("INK")) ink = strokes;
         else if (code.equals("DEL") || code.equals("DEL_REPEAT")) {
-            if (mode.equals("t9") && raw.endsWith("'") && cursor >= 2 && Character.isLetter(raw.charAt(cursor-2))) {
+            if (mode.equals("t9") && cursor==raw.length() && raw.endsWith("'") && cursor >= 2 && Character.isLetter(raw.charAt(cursor-2))) {
                 int start = cursor-1;
                 while (start > 0 && Character.isLetter(raw.charAt(start-1))) start--;
                 raw = raw.substring(0, start) + Engine.toT9(raw.substring(start, cursor-1));
                 cursor = raw.length();
+            } else if (profile!=null && cursor>0) {
+                ScriptInput.Edit edit=ScriptInput.edit(profile,raw,cursor,null);
+                raw=edit.raw; cursor=edit.caret;
             } else if (cursor > 0) {
                 raw = raw.substring(0, cursor-1) + raw.substring(cursor);
                 cursor--;
-            } else if (raw.isEmpty() && !text.isEmpty()) {
+            } else if (raw.isEmpty() && position>0) {
                 boundary();
-                text = text.substring(0, text.offsetByCodePoints(text.length(), -1));
+                int left=TextEditing.move(text,position,-1);
+                text=text.substring(0,left)+text.substring(position);
+                position=left;
             }
         } else if (code.startsWith("PY:")) {
             if (visible != shown) return shown;
@@ -209,13 +255,8 @@ final class TrialTyping {
         } else if (profile != null && ScriptInput.canType(profile,code)) {
             if (raw.length() >= 64) finishWord();
             autoSpace=false;
-            if (cursor<raw.length() && !profile.japanese() && !profile.korean()) {
-                raw=raw.substring(0,cursor)+code+raw.substring(cursor);
-                cursor+=code.length();
-            } else {
-                raw = ScriptInput.add(profile,raw,code);
-                cursor = raw.length();
-            }
+            ScriptInput.Edit edit=ScriptInput.edit(profile,raw,cursor,code);
+            raw=edit.raw; cursor=edit.caret;
         } else if (code.equals("SPACE")) {
             if (raw.isEmpty() && ink.isEmpty()) append(" ");
             else finishWord();
@@ -227,24 +268,29 @@ final class TrialTyping {
             String letter = code.equals("T1") || code.equals("SEP") ? "'" : code.startsWith("T") ? code.substring(1) : code;
             if (letter.equals("'") && (cursor == 0 || raw.charAt(cursor-1) == '\''
                     || cursor<raw.length() && raw.charAt(cursor)=='\'')) return shown;
-            if (mode.equals("wubi") && InputChoices.enabled(prefs,mode)) {
+            if (mode.equals("wubi") && cursor==raw.length() && InputChoices.enabled(prefs,mode)) {
                 WubiTable codes = ShurufaIME.loadWubi(context);
                 if (raw.length() >= 4 || !codes.hasPrefix(raw + letter)) finishWord();
                 if (!codes.hasPrefix(raw + letter)) letter = "";
-            } else if (raw.length() >= 32) finishWord();
+            } else if (mode.equals("wubi") && raw.length()>=4) return shown;
+            else if (raw.length() >= 32) finishWord();
             raw = raw.substring(0, cursor) + letter + raw.substring(cursor);
             cursor += letter.length();
         } else {
             finishWord();
             if (profile!=null) {
-                if (autoSpace && ".,?!;:".contains(code) && text.endsWith(" "))
-                    text=text.substring(0,text.length()-1);
+                if (autoSpace && ".,?!;:".contains(code) && position>0 && text.charAt(position-1)==' ') {
+                    text=text.substring(0,position-1)+text.substring(position);
+                    position--;
+                }
                 boundary();
             }
-            append(code.startsWith("EMO:") || code.startsWith("KAO:") || code.equals("LIT:'") ? code.substring(4) : code);
+            if (code.startsWith("EMO:") || code.startsWith("KAO:")) append(code.substring(4));
+            else typeSymbol(code.equals("LIT:'") ? "'" : code);
         }
         Result result = new Result();
         result.text = text;
+        result.textCaret=position;
         result.composing = raw;
         shown = result;
         LanguageProfile current = chinese ? LanguageProfile.get(mode) : null;
@@ -252,6 +298,7 @@ final class TrialTyping {
         // start a dictionary, recognition model or predictor until it is enabled.
         if (!InputChoices.enabled(prefs,chinese ? mode : "english")) {
             if (current!=null) result.composing=ScriptInput.compose(current.code,raw);
+            if (cursor<result.composing.length()) result.caret=cursor;
             return result;
         }
         if (!chinese) englishPreview(result,code);
@@ -273,7 +320,7 @@ final class TrialTyping {
                 if (dict) LanguageSession.decorate(result.language,current.code,raw,
                         personal && PredictionPrefs.enabled(prefs,current.code,"symbol_cand"));
                 if (predict) result.labels.addAll(result.language.words);
-                if (cursor==raw.length()) result.prior=result.language.prior;
+                if (cursor==result.composing.length()) result.prior=result.language.prior;
             }
         } else if (!ink.isEmpty()) {
             for (HwCnn.Result item : ShurufaIME.loadHandModel(context).classify(ink, 20))
@@ -302,9 +349,9 @@ final class TrialTyping {
                 if (!result.hints.isEmpty()) result.hints.add(1,"");
             }
         }
-        if (cursor < raw.length()) {
-            result.composing = raw;
-            result.caret = cursor;
+        if (cursor<(current==null ? raw.length() : result.composing.length())) {
+            if (current==null) result.composing=raw;
+            result.caret=cursor;
         }
         return result;
     }

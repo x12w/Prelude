@@ -11,8 +11,16 @@ final class KeyboardSize {
     static final KeyboardSize DEFAULT = new KeyboardSize(BASE_ROW, 100, 0, CENTER);
     private static final String PREFIX = "keyboard_size_";
     final int row, width, bottom, align;
+    // A language switch can briefly share the previous window's row budget.
+    // This value is never encoded or written back to the user's preferences.
+    final int alignmentRows;
 
     KeyboardSize(int row, int width, int bottom, int align) {
+        this(row,width,bottom,align,1);
+    }
+
+    KeyboardSize(int row,int width,int bottom,int align,int alignmentRows) {
+        this.alignmentRows=alignmentRows;
         this.row = Math.max(MIN_ROW, Math.min(MAX_ROW, row));
         this.width = Math.max(MIN_WIDTH, Math.min(100, width));
         this.bottom = Math.max(0, Math.min(MAX_BOTTOM, bottom));
@@ -45,10 +53,12 @@ final class KeyboardSize {
 
     int leftInset(int free) { return align == LEFT ? 0 : align == RIGHT ? free : free / 2; }
 
+    static int heightLimit(int screenDp) { return Math.max(180,screenDp-60); }
+
     /** 高度不足时先减少底部留白，再压缩按键行。候选栏独立保留。 */
     float rowPixels(int rows, float dp, int limit) {
         float budget = limit - (BAR + PAD * 2) * dp;
-        return Math.min(row * dp, Math.max(20 * dp, budget / rows));
+        return Math.min(row * dp, Math.max(20 * dp, budget / Math.max(rows,alignmentRows)));
     }
 
     int dockBottom(int budgetRows,float visibleRow,float dp,int limit) {

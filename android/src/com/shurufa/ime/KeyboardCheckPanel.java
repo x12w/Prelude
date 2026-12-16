@@ -44,7 +44,7 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
         super.onDetachedFromWindow();
     }
     @Override public void onSharedPreferenceChanged(SharedPreferences p,String key) {
-        if (KeyboardSize.setting(key) || LanguagePacks.REVISION.equals(key) || KeyboardConsistency.KEEP.equals(key)) {
+        if (KeyboardSize.setting(key) || InputChoices.REVISION.equals(key) || LanguagePacks.REVISION.equals(key) || KeyboardConsistency.KEEP.equals(key)) {
             removeCallbacks(update);
             post(update);
         }
@@ -66,8 +66,33 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
         removeAllViews();
         int n=report.differences.size();
         boolean alert=n>0 && !report.kept(prefs) && relevant(report);
-        if (report.total()<2 || !manual && !alert) { setVisibility(GONE); return; }
+        android.content.res.Configuration screen=getResources().getConfiguration();
+        List<KeyboardLayout> small=new ArrayList<>();
+        if (mode==null) for (KeyboardLayout page:report.crowded(screen.screenWidthDp,screen.screenHeightDp))
+            if (language==null || language.equals(owner(page))) small.add(page);
         setVisibility(VISIBLE);
+        if (!small.isEmpty()) {
+            final String[] labels=new String[small.size()];
+            for (int i=0;i<labels.length;i++) labels[i]=name(small.get(i));
+            final PreludeUi.OnPick open=new PreludeUi.OnPick() { public void pick(int index) {
+                host.openKeyboardEditor(small.get(index).mode,KeyboardSizeActivity.OPEN_LAYOUT);
+            } };
+            LinearLayout issues=host.card();
+            TextView item=host.row(issues,R.drawable.ic_tune,I18n.t("按键过小")+" · "+labels.length,
+                    labels.length==1 ? labels[0] : I18n.t("调整布局"),new OnClickListener() {
+                public void onClick(View v) {
+                    if (labels.length==1) open.pick(0);
+                    else ui.choice(I18n.t("按键过小"),labels,-1,open).show();
+                }
+            });
+            item.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.danger,19),null);
+            ((View)item.getParent()).setTag("keyboard.small");
+            addView(issues);
+        }
+        if (report.total()<2 || !manual && !alert) {
+            if (small.isEmpty()) setVisibility(GONE);
+            return;
+        }
         String text=n==0 ? I18n.format("%d 个键盘的常用键位置一致",report.total())
                 : I18n.format("%d 个键盘的常用键位置不同",n);
         if (alert) text+="\n"+I18n.t("查看差异，选择保留或调整");

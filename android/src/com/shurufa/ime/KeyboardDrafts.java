@@ -53,6 +53,10 @@ final class KeyboardDrafts {
 
         /** 补回时优先使用删除前的自定义位置，其他编辑与符号映射保持不变。 */
         KeyboardLayout restoreOrAdd(List<String> keys) {
+            return restoreOrAdd(keys,KeyboardFit.reference(page));
+        }
+
+        KeyboardLayout restoreOrAdd(List<String> keys,KeyboardFit fit) {
             for (Iterator<String> it = undo.descendingIterator(); it.hasNext();) {
                 KeyboardLayout prior = KeyboardLayout.decode(page.mode, layoutOf(it.next()), true);
                 if (prior == null || prior.rows != page.rows || !prior.cells.keySet().containsAll(keys)) continue;
@@ -68,7 +72,7 @@ final class KeyboardDrafts {
                 }
                 break; // 旧位置已被占用，按当前画布找空位。
             }
-            return KeyboardEdit.add(page, keys);
+            return KeyboardEdit.add(page, keys, fit);
         }
 
         boolean dirty() { return !original.equals(page.encode()); }
@@ -142,7 +146,9 @@ final class KeyboardDrafts {
     }
 
     boolean save(SharedPreferences prefs, String primary, boolean english) {
-        if (invalid() != null) return false;
+        // Each UI checks its actual viewport first. Even callers without a
+        // screen must respect the minimum proportions on a roomy tablet.
+        if (invalid()!=null || tooSmall(840,1000,1)!=null) return false;
         if (primary != null && ("english".equals(primary)
                 || !modes[index(primary)].equals(primary))) return false;
         SharedPreferences.Editor editor = prefs.edit();
@@ -177,6 +183,14 @@ final class KeyboardDrafts {
     boolean dirty() {
         for (Draft draft : pages) if (draft.dirty()) return true;
         return false;
+    }
+
+    // Check only boards being written. An unrelated legacy layout must never
+    // prevent the user from changing another language or repairing one board.
+    Draft tooSmall(int widthDp,int heightDp,int sharedRows) {
+        for (Draft draft:pages) if (draft.dirty() && !new KeyboardFit(draft.page,widthDp,heightDp,sharedRows)
+                .small(draft.page).isEmpty()) return draft;
+        return null;
     }
 
     /** 一次验证所有草稿，检查通过才交给同一个 SharedPreferences.Editor。 */

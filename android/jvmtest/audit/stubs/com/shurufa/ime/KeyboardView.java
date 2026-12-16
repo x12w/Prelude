@@ -9,6 +9,7 @@ public class KeyboardView extends android.view.View {
         void onStrokes(List<float[]> strokes,float side);
         float[] keyPrior();
         void onComposeTap(int index);
+        default void onCursorMove(int steps) { }
     }
     public List<String> candidates=new ArrayList<>(),clips=new ArrayList<>();
     public String composing="";

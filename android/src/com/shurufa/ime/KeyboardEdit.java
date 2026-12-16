@@ -15,6 +15,8 @@ final class KeyboardEdit {
     private KeyboardEdit() { }
 
     static String module(KeyboardLayout page, String id) {
+        if (KeyboardLibrary.tool(id)!=null) return "工具栏";
+        if (id.equals("LEFT") || id.equals("RIGHT")) return "光标键";
         if (KeyboardSymbols.shortcut(id)) return "快捷符号行";
         if (KeyboardSymbols.digit(id)) return "数字行";
         if (id.equals(PAD) || id.equals(RAIL)) return page.label(id);
@@ -89,11 +91,11 @@ final class KeyboardEdit {
         for (Map.Entry<String, Box> entry : page.cells.entrySet()) {
             if (keys.contains(entry.getKey())) continue;
             Box b = entry.getValue();
-            for (int edge : new int[]{b.x, b.right(), b.x - box.w, b.right() - box.w}) {
+            for (int edge : new int[]{b.x, b.right(), b.x - box.w, b.right() - box.w, b.x + (b.w - box.w)/2}) {
                 int dist = Math.abs(x - edge);
                 if (dist < tx && edge >= 0 && edge + box.w <= WIDTH) { sx = edge; tx = dist; }
             }
-            for (int edge : new int[]{b.y, b.bottom(), b.y - box.h, b.bottom() - box.h}) {
+            for (int edge : new int[]{b.y, b.bottom(), b.y - box.h, b.bottom() - box.h, b.y + (b.h - box.h)/2}) {
                 int dist = Math.abs(y - edge);
                 if (dist < ty && edge >= 0 && edge + box.h <= page.height()) { sy = edge; ty = dist; }
             }
@@ -309,15 +311,37 @@ final class KeyboardEdit {
         KeyboardLayout out = new KeyboardLayout(page);
         if (keys.size()==1 && keys.contains("SEP")) SeparatorKey.remove(out);
         else for (String key : keys) out.cells.remove(key);
-        // 删除整条附加行后收回空白。经过混排的画布只折叠完全空出的行。
-        for (int y = 0; y < out.height() && out.rows > out.baseRows();) {
-            Box row = new Box(0, y, WIDTH, ROW);
-            if (!free(out, row)) { y += ROW; continue; }
-            for (Map.Entry<String, Box> e : out.cells.entrySet())
-                if (e.getValue().y > y) e.setValue(e.getValue().offset(0, -ROW));
-            out.rows--;
-        }
+        compactRows(out,page);
         return out;
+    }
+
+    /** Null means there is no complete empty row to reclaim. */
+    static KeyboardLayout withoutEmptyRows(KeyboardLayout page) {
+        if (page.rows<=page.baseRows()) return null;
+        KeyboardLayout out=new KeyboardLayout(page);
+        compactRows(out,null);
+        return out.rows==page.rows ? null : out;
+    }
+
+    /** Follow actual cell edges. A row inserted below a resized group can
+     * start between grid lines. An unrelated deletion must leave intentional
+     * spaces alone, while the explicit clean-up may close every empty row. */
+    private static void compactRows(KeyboardLayout out,KeyboardLayout before) {
+        int y=0,removed=0;
+        while (out.rows>out.baseRows() && y+ROW<=out.height()) {
+            int next=y;
+            for (Box b:out.cells.values())
+                if (b.y<y+ROW && b.bottom()>y) next=Math.max(next,b.bottom());
+            if (next!=y) { y=next; continue; }
+            if (before!=null && free(before,new Box(0,y+removed,WIDTH,ROW))) {
+                y+=ROW;
+                continue;
+            }
+            for (Map.Entry<String,Box> e:out.cells.entrySet())
+                if (e.getValue().y>=y+ROW) e.setValue(e.getValue().offset(0,-ROW));
+            out.rows--;
+            removed+=ROW;
+        }
     }
 
     private static boolean free(KeyboardLayout page, Box box) {
@@ -357,12 +381,16 @@ final class KeyboardEdit {
 
     /** 优先放回原位，再找最近的空位。整批操作成功后才替换用户草稿。 */
     static KeyboardLayout add(KeyboardLayout page, List<String> keys) {
+        return add(page,keys,KeyboardFit.reference(page));
+    }
+
+    static KeyboardLayout add(KeyboardLayout page,List<String> keys,KeyboardFit fit) {
         KeyboardLayout out = new KeyboardLayout(page);
         KeyboardLayout template = new KeyboardLayout(page.mode);
         for (String id : keys) {
             if (!page.allowed(id)) return null;
             if (out.cells.containsKey(id)) continue;
-            if (id.equals("SEP") && SeparatorKey.place(out,1)) continue;
+            if (id.equals("SEP") && SeparatorKey.place(out, page.mode.equals("t9") ? 2 : 1,fit)) continue;
             Box original = template.cells.get(id);
             if (original != null) original = original.offset(0, (out.rows - out.baseRows()) * ROW);
             else if (KeyboardSymbols.shortcut(id) || KeyboardSymbols.digit(id)) {
@@ -374,8 +402,13 @@ final class KeyboardEdit {
                 }
                 original = new Box(digits.indexOf(id.charAt(1)) * width, top, width, ROW);
             } else original = new Box(0, 0, 108, ROW);
-            Box slot = vacancy(out, original, minW(id), minH(id));
-            if (slot == null && newRow(out)) slot = vacancy(out, original, minW(id), minH(id));
+            // A gap can be legal in a legacy file yet too small for a new
+            // key. Never suggest a slot the current board check will reject.
+            int minWidth=fit.width(id), minHeight=fit.height(id);
+            if (original.w<minWidth || original.h<minHeight)
+                original=new Box(original.x,original.y,Math.max(original.w,minWidth),Math.max(original.h,minHeight));
+            Box slot=vacancy(out,original,minWidth,minHeight);
+            if (slot==null && newRow(out)) slot=vacancy(out,original,minWidth,minHeight);
             if (slot == null) return null;
             out.cells.put(id, slot);
         }
@@ -383,7 +416,7 @@ final class KeyboardEdit {
     }
 
     private static Box vacancy(KeyboardLayout page, Box want, int minW, int minH) {
-        if (free(page, want)) return want;
+        if (want.x>=0 && want.y>=0 && want.right()<=WIDTH && want.bottom()<=page.height() && free(page,want)) return want;
         LinkedHashSet<Integer> xs = new LinkedHashSet<>(), ys = new LinkedHashSet<>();
         xs.add(0);
         ys.add(0);

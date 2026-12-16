@@ -1,0 +1,168 @@
+package com.shurufa.ime;
+
+import android.view.inputmethod.InputConnection;
+import android.os.Build;
+import java.util.concurrent.CountDownLatch;
+
+import static android.text.InputType.TYPE_CLASS_TEXT;
+import static com.shurufa.ime.ImeProbe.*;
+import static com.shurufa.ime.PredictionProbe.*;
+
+/** Punctuation insertion, draft edits and native cursor fallbacks on isolated fields. */
+final class EditingTests {
+    private static void field(String left,String right) {
+        check(left.equals(ime.editor.fixed) && right.equals(ime.editor.after),
+                "expected "+left+"|"+right+" got "+ime.editor.fixed+"|"+ime.editor.after);
+        check(ime.editor.batch==0,"balanced editor edit");
+    }
+
+    private static void rules() {
+        for (String pair : new String[]{"()","[]","{}","<>","（）","【】","「」","『』","《》","〈〉","〔〕",
+                "［］","｛｝","＜＞","〖〗","〘〙","〚〛","｢｣","｟｠","〝〞",
+                "“”","‘’","«»","‹›","„“","‚‘","＂＂","＇＇","''","\"\"","``"}) {
+            String l=pair.substring(0,1),r=pair.substring(1);
+            check(TextEditing.closing(l,"","").equals(r),"empty "+pair);
+            check(TextEditing.closing(l,"","右").equals(r),"start "+pair);
+            check(TextEditing.closing(l,"。","").equals(r),"end "+pair);
+            check(TextEditing.closing(l,"左","右").isEmpty(),"interior "+pair);
+            check(TextEditing.closing(l,null,"").isEmpty(),"unknown left "+pair);
+            check(TextEditing.closing(l,"",null).isEmpty(),"unknown right "+pair);
+        }
+        check(TextEditing.closing("。","","").isEmpty() && TextEditing.closing("'","l","").isEmpty(),
+                "ordinary punctuation and apostrophe");
+        check(TextEditing.closing("\"","文字","").equals("\"") &&
+                TextEditing.closing("'","文","").equals("'"),"quote after ordinary text");
+        String[] clusters={"a","测","e\u0301","👍🏿","👩‍👩‍👧‍👦","🇨🇳","🇫🇷","1️⃣","🧑🏽‍💻","㊗️","\r\n","b"};
+        String all=String.join("",clusters);
+        int at=0;
+        for (String c:clusters) {
+            int end=at+c.length();
+            check(TextEditing.move(all,at,1)==end,"forward "+c);
+            check(TextEditing.move(all,end,-1)==at,"backward "+c);
+            at=end;
+        }
+        check(TextEditing.move(all,0,-40)==0 && TextEditing.move(all,0,40)==at,"clamp");
+        CursorSwipe swipe=new CursorSwipe();
+        swipe.start(240,40,2,-1);
+        check(swipe.travel(255,42)==0 && !swipe.active(),"small motion is a tap");
+        check(swipe.travel(263,41)==1 && swipe.active(),"cross space threshold");
+        check(swipe.travel(309,39)==2 && swipe.travel(261,46)==-2,"direction change");
+        swipe.cancel();
+        check(!swipe.active() && swipe.travel(21,42)==0,"cancel");
+        swipe.start(300,30,2,2);
+        check(swipe.travel(296,93)==0 && !swipe.armed(),"vertical leaves gesture");
+        swipe.start(300,3,2,2);
+        check(swipe.travel(249,8)==-3 && swipe.anchorIndex()==2,"text drag");
+        check(TextEditing.rawIndex("ni'hao","64426",4,true)==3,"T9 display to digits");
+    }
+
+    private static void host() throws Exception {
+        ime.prefs.putString("mode","qwerty").putBoolean("start_english",false).putBoolean(TextEditing.PAIRS,true);
+        normal(); ime.onKey("（");field("（","）");
+        type("nihao"); ime.onKey("SPACE"); settled();field("（你好","）");
+        ime.onKey("）");field("（你好）","");
+        finish();normal();
+        int api=Build.VERSION.SDK_INT;
+        try {
+            Build.VERSION.SDK_INT=26;
+            ime.onKey("[");field("[","]");
+            ime.onKey("]");field("[]","");
+            check(ime.editor.arrows==1,"legacy overtype uses a single right arrow");
+        } finally { Build.VERSION.SDK_INT=api; }
+        finish();normal();ime.editor.permitsSelection=false;
+        ime.onKey("“");field("“","”");
+        ime.onKey("”");field("“”","");
+        check(ime.editor.arrows==1,"editor rejecting setSelection can skip a generated closer");
+        finish();normal();ime.editor.after="）";ime.onKey("（");field("（","）");
+        finish();normal();ime.editor.fixed="左";ime.editor.after="右";ime.onKey("【");field("左【","右");
+        finish();normal();ime.editor.after="原文";ime.onKey("「");field("「","」原文");
+        finish();normal();ime.editor.fixed="原文";ime.onKey("《");field("原文《","》");
+        finish();normal();ime.editor.selected="选择";ime.onKey("(");field("(","");
+        finish();normal();ime.editor.after=null;ime.onKey("【");
+        check(ime.editor.fixed.equals("【") && ime.editor.after==null,"editor refused context");
+        finish();normal();ime.editor.accepts=false;ime.onKey("{");field("","");
+        ime.editor.accepts=true;ime.editor.acceptsClose=false;ime.onKey("{");field("{","");
+        finish();normal();ime.prefs.putBoolean(TextEditing.PAIRS,false);ime.onKey("[");field("[","");
+        ime.prefs.putBoolean(TextEditing.PAIRS,true);
+        finish();start(PASSWORD,0);type("a(");ime.onCursorMove(-1);field("a","(");
+        check(ime.editor.reads==0 && ime.editor.arrows==1,"secure field never read");
+        finish();start(TYPE_CLASS_TEXT,PRIVATE);ime.onKey("【");ime.onCursorMove(-1);field("","【");
+        check(ime.editor.reads==0,"private field never read");
+        finish();normal();
+        CountDownLatch gate=pause();
+        try {
+            type("nihao");ime.onKey("【");ime.onKey("A");
+            field("","");
+        } finally {gate.countDown();}
+        settled();field("你好【A","】");
+        finish();normal();ime.editor.after="右";
+        gate=pause();
+        try {type("nihao");ime.onKey("（");} finally {gate.countDown();}
+        settled();field("你好（","右");
+        finish();normal();type("zuokuohao");settled();
+        int i=view.candidates.indexOf("（");
+        check(i>=0,"left bracket candidate");
+        ime.onCandidate(i);settled();field("（","）");
+        finish();normal();type("nihao");settled();ime.onCursorMove(-2);
+        check(view.composeCursor==3 && view.composing.equals("nihao"),"cursor ignores automatic split");
+        ime.onKey("DEL");ime.onKey("h");settled();
+        check(view.composing.equals("nihao") && view.composeCursor==3,"edit spelling in place");
+        ime.onKey("SPACE");settled();field("你好","");
+        finish();normal();gate=pause();
+        try {type("nihao");ime.onKey("SPACE");ime.onCursorMove(-1);ime.onKey("X");} finally {gate.countDown();}
+        settled();field("你X","好");
+        finish();normal();ime.editor.fixed="文🧑🏽‍💻";ime.editor.after="🇩🇪𠮷";ime.onCursorMove(-1);field("文","🧑🏽‍💻🇩🇪𠮷");
+        ime.onCursorMove(2);field("文🧑🏽‍💻🇩🇪","𠮷");ime.onCursorMove(4);field("文🧑🏽‍💻🇩🇪𠮷","");
+        finish();normal();ime.editor.fixed="前";ime.editor.selected="段";ime.editor.after="后";
+        ime.onCursorMove(-1);field("前","段后");
+        finish();normal();String longText=new String(new char[240]).replace('\0','字');ime.editor.fixed=longText+"abc";
+        ime.onCursorMove(-2);field(longText+"a","bc");
+        int sdk=Build.VERSION.SDK_INT;
+        try {Build.VERSION.SDK_INT=26;ime.onCursorMove(1);field(longText+"ab","c");}
+        finally {Build.VERSION.SDK_INT=sdk;}
+        ime.editor.permitsSelection=false;ime.onCursorMove(-1);field(longText+"a","bc");
+        ime.editor.unknownOffset=true;ime.onCursorMove(1);field(longText+"ab","c");
+        check(ime.editor.arrows==3,"legacy, unsupported and offset fallback");
+        finish();ime.prefs.putString("mode","t9");normal();
+        for (char c:"64426".toCharArray()) ime.onKey("T"+c);
+        settled();ime.onCursorMove(-2);check(view.composeCursor==3,"T9 cursor");
+        ime.onKey("DEL");ime.onKey("T4");settled();
+        check(view.composing.equals("64426") && view.composeCursor==3,"T9 insert");
+        finish();ime.prefs.putString("mode","qwerty").putBoolean("start_english",true);normal();
+        type("hllo");ime.onCursorMove(-3);ime.onKey("e");settled();
+        check(ime.editor.composing.equals("hello") && view.composeCursor==2,"English draft correction");
+        ime.onKey("(");settled();field("hello(",")");
+        finish();ime.prefs.putBoolean("start_english",false);
+        ShurufaIME.engine().user.clear();
+    }
+
+    private static void trial() throws Exception {
+        TrialTyping t=new TrialTyping(new android.content.Context(),true);
+        TrialTyping.Result r=t.input("MODE:english",null,null);
+        r=t.input("【",r,null);
+        check(r.text.equals("【】") && r.textCaret==1,"trial pair");
+        r=t.input("A",r,null);r=t.input("】",r,null);
+        check(r.text.equals("【A】") && r.textCaret==3,"trial overtype");
+        r=t.input("MOVE:-1",r,null);r=t.input("(",r,null);
+        check(r.text.equals("【A(】") && r.textCaret==3,"trial middle");
+        r=t.input("TEXT_AT:0",r,null);r=t.input("EMO:👩‍💻",r,null);
+        r=t.input("MOVE:-1",r,null);
+        check(r.textCaret==0,"trial emoji caret");
+        r=t.input("MOVE:1",r,null);r=t.input("DEL",r,null);
+        check(r.text.equals("【A(】") && r.textCaret==0,"trial deletes emoji as a unit");
+        r=t.input("RESET",r,null);r=t.input("MODE:qwerty",r,null);
+        for (char c:"niao".toCharArray()) r=t.input(String.valueOf(c),r,null);
+        r=t.input("MOVE:-2",r,null);r=t.input("h",r,null);
+        check(r.composing.equals("nihao") && r.caret==3,"trial draft");
+        r=t.input("SPACE",r,null);r=t.input("（",r,null);
+        check(r.text.equals("你好（）") && r.textCaret==3,"trial draft then symbol");
+    }
+
+    static void run() throws Exception {
+        int before=checks;
+        rules();
+        host();
+        trial();
+        System.out.println("Symbol pairing / cursor "+(checks-before)+" assertions");
+    }
+}

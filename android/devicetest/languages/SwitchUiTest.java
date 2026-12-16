@@ -25,7 +25,7 @@ import java.util.Map;
 /** After InputSetupTest on a disposable emulator. Measure dispatch separately
  * from waiting for a cold, signed resource to become available on the worker. */
 public final class SwitchUiTest extends Instrumentation {
-    private boolean disposable;
+    private boolean disposable,editing;
     private InputMethodService ime;
     private View keyboard;
     private EditText editor;
@@ -41,6 +41,7 @@ public final class SwitchUiTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         disposable=args!=null && "yes".equals(args.getString("disposable"));
+        editing=args!=null && "yes".equals(args.getString("editing"));
         start();
     }
 
@@ -264,6 +265,161 @@ public final class SwitchUiTest extends Instrumentation {
                 n,samples.get(n/2)/1e6,samples.get((int)Math.ceil(n*.95)-1)/1e6,samples.get(n-1)/1e6);
     }
 
+    private void key(final String code) {
+        ui(new Runnable() { public void run() {
+            try { ime.getClass().getMethod("onKey",String.class).invoke(ime,code); }
+            catch (Exception e) { throw new AssertionError(e); }
+        }});
+        waitForIdleSync();
+    }
+
+    private void text(final String value,final int cursor) {
+        ui(new Runnable() { public void run() {
+            editor.setText(value);
+            editor.setSelection(cursor);
+        }});
+        waitForIdleSync();
+        SystemClock.sleep(150);
+    }
+
+    private void expect(final String text,final int caret) {
+        final String[] actual={""};
+        for (int i=0;i<45;i++) {
+            waitForIdleSync();
+            ui(new Runnable() { public void run() {
+                actual[0]=editor.getText()+"@"+editor.getSelectionStart()+","+editor.getSelectionEnd();
+            }});
+            if (actual[0].equals(text+"@"+caret+","+caret)) { checks++; return; }
+            SystemClock.sleep(40);
+        }
+        throw new AssertionError("expected "+text+"@"+caret+" got "+actual[0]);
+    }
+
+    private void swipe(final float dx,final boolean line) {
+        ui(new Runnable() { public void run() {
+            RectF bounds=(RectF)get(((Map<?,?>)get(keyboard,"keys")).get("SPACE"),"rect");
+            float dp=keyboard.getResources().getDisplayMetrics().density;
+            float left=line ? 13*dp : bounds.centerX();
+            float top=line ? 9*dp : bounds.centerY();
+            if (line) check((Float)get(keyboard,"composeBottom")>top,"composition has a visible row");
+            event(MotionEvent.ACTION_DOWN,left,top);
+            event(MotionEvent.ACTION_MOVE,left+dx*dp*.5f,top);
+            event(MotionEvent.ACTION_MOVE,left+dx*dp,top);
+            event(MotionEvent.ACTION_UP,left+dx*dp,top);
+        }});
+        waitForIdleSync();
+        SystemClock.sleep(150);
+    }
+
+    private void verifyFaces(final KeyboardLayout layout) {
+        ui(new Runnable() { public void run() {
+            float dp=keyboard.getResources().getDisplayMetrics().density;
+            int width=Math.round(keyboard.getWidth()/dp);
+            int height=keyboard.getResources().getConfiguration().screenHeightDp;
+            KeyboardFit fit=new KeyboardFit(layout,width,height,KeyboardLayout.commonRows(prefs));
+            Map<?,?> keys=(Map<?,?>)get(keyboard,"keys");
+            check(fit.small(layout).isEmpty(),"all targets fit");
+            for (String id:layout.cells.keySet()) {
+                check(keys.containsKey(id),"missing rendered key "+id);
+                RectF key=(RectF)get(keys.get(id),"rect");
+                KeyboardLayout.Box b=layout.cells.get(id);
+                check(Math.abs(key.width()/dp-fit.faceWidth(b))<=1,"reported width "+id);
+                check(Math.abs(key.height()/dp-fit.faceHeight(b))<=1,"reported height "+id);
+            }
+            RectF shift=(RectF)get(keys.get("SHIFT"),"rect"), split=(RectF)get(keys.get("SEP"),"rect");
+            check(shift.right<split.left && shift.width()>split.width(),"two independent targets");
+            tap(split);
+        }});
+        waitForIdleSync();
+        check("shu'".equals(get(ime,"input")),"split tap did not type Shift");
+    }
+
+    private void insertion() {
+        String original=mode();
+        String layoutKey=KeyboardLayout.key("qwerty");
+        String originalLayout=prefs.getString(layoutKey,null);
+        boolean pairs=prefs.getBoolean(TextEditing.PAIRS,true);
+        boolean sliding=prefs.getBoolean(TextEditing.SWIPE,true);
+        try {
+            KeyboardLayout split=new KeyboardLayout("qwerty");
+            check(SeparatorKey.place(split,3),"prepare Shift + split");
+            prefs.edit().putString(layoutKey,split.encode()).putBoolean(TextEditing.PAIRS,true)
+                    .putBoolean(TextEditing.SWIPE,true).commit();
+            select("qwerty");
+            text("",0);
+            key("s"); key("h"); key("u");
+            verifyFaces(split);
+            key("CLEAR");
+            text("",0);
+            key("（"); expect("（）",1);
+            key("X"); expect("（X）",2);
+            key("）"); expect("（X）",3);
+            text("左右",1);
+            key("【"); expect("左【右",2);
+            text("右",0);
+            key("「"); expect("「」右",1);
+            text("左",1);
+            key(KeyboardSymbols.literal("《")); expect("左《》",2);
+            prefs.edit().putBoolean(TextEditing.PAIRS,false).commit();
+            text("",0); key("("); expect("(",1);
+            prefs.edit().putBoolean(TextEditing.PAIRS,true).commit();
+            text("ABCDEF",4);
+            swipe(-24,false); expect("ABCDEF",2);
+            swipe(13,false); expect("ABCDEF",3);
+            text("文🧑🏽‍💻🇩🇪末",1);
+            swipe(23,false); expect("文🧑🏽‍💻🇩🇪末","文🧑🏽‍💻🇩🇪".length());
+            swipe(-23,false); expect("文🧑🏽‍💻🇩🇪末",1);
+            text("",0);
+            for (char c:"nihao".toCharArray()) key(String.valueOf(c));
+            SystemClock.sleep(290);
+            swipe(-24,false);
+            check((Integer)get(ime,"cur")==3 && "nihao".equals(get(ime,"input")),"move in uncommitted spelling");
+            swipe(17,true);
+            check((Integer)get(ime,"cur")==2 && "nihao".equals(get(ime,"input")),"drag on composition text");
+            key("SPACE"); expect("你好",2);
+            text("",0);
+            for (char c:"nihao".toCharArray()) key(String.valueOf(c));
+            key("【"); expect("你好【】",3);
+            select("t9");
+            text("",0); key("T6"); key("T4"); key("T4");
+            swipe(-13,false);
+            check((Integer)get(ime,"cur")==2 && "644".equals(get(ime,"input")),"nine-key local move");
+            key("CLEAR");
+            select(LanguageProfile.forCode("ja").get(0).mode);
+            text("",0);
+            for (char c:"kyo".toCharArray()) key(String.valueOf(c));
+            swipe(-13,false);
+            check("きょ".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==1,
+                    "move between contracted kana");
+            key("a");
+            check("きあょ".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==2,
+                    "insert between contracted kana");
+            key("CLEAR");
+            select(LanguageProfile.forCode("ko").get(0).mode);
+            text("",0);
+            for (char c:"gksrmf".toCharArray()) key(String.valueOf(c));
+            swipe(-13,false);
+            check("한글".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==1,
+                    "move between syllables");
+            key("CLEAR");
+            select("english");
+            text("test",4);
+            swipe(-13,false); expect("test",3);
+            key("RIGHT"); expect("test",4);
+            key("LEFT"); expect("test",3);
+            key("RIGHT"); expect("test",4);
+            key("["); expect("test[]",5);
+            text("",0);
+            swipe(2,false); expect(" ",1);
+            prefs.edit().putBoolean(TextEditing.SWIPE,false).commit();
+            text("xy",2); swipe(-13,false); expect("xy ",3);
+        } finally {
+            prefs.edit().putString(layoutKey,originalLayout).putBoolean(TextEditing.PAIRS,pairs)
+                    .putBoolean(TextEditing.SWIPE,sliding).commit();
+            if (!original.equals(mode())) select(original);
+        }
+    }
+
     @Override public void onStart() {
         Bundle out=new Bundle();
         int status=0;
@@ -280,70 +436,76 @@ public final class SwitchUiTest extends Instrumentation {
             check(ids.length==21 && "english".equals(ids[0]),"expected 21 layouts starting with English, got "+ids.length);
             check(ids[0].equals(InputChoices.primary(prefs)),"startup layout changed: "+InputChoices.primary(prefs));
             editor(target);
-            check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9,"one per language");
-            List<String> defaults=InputChoices.quick(prefs);
-            for (int i=0;i<defaults.size();i++) {
-                String to=defaults.get((i+1)%defaults.size());
-                cycle(defaults.get(i),to,true);
-                ready(to);
+            if (editing) {
+                insertion();
+                out.putString("result","editing ok");
+                status=-1;
+            } else {
+                check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9,"one per language");
+                List<String> defaults=InputChoices.quick(prefs);
+                for (int i=0;i<defaults.size();i++) {
+                    String to=defaults.get((i+1)%defaults.size());
+                    cycle(defaults.get(i),to,true);
+                    ready(to);
+                }
+                List<String> custom=java.util.Arrays.asList("english","t9",LanguageProfile.forCode("ja").get(0).mode,"qwerty");
+                check(InputChoices.setQuick(prefs,custom),"short list");
+                for (int i=0;i<custom.size();i++) {
+                    String to=custom.get((i+1)%custom.size());
+                    cycle(custom.get(i),to,true);
+                    ready(to);
+                }
+                dispatch.clear(); resolve.clear();
+                check(InputChoices.setQuick(prefs,java.util.Arrays.asList(ids)),"explicitly include all");
+                for (int i=0;i<ids.length;i++) {
+                    String to=ids[(i+1)%ids.length];
+                    cycle(ids[i],to,true);
+                    ready(to);
+                }
+                out.putInt("aligned",aligned);
+                out.putString("physical",metric(dispatch));
+                out.putString("resolve",metric(resolve));
+                dispatch.clear();
+                for (int turn=0;turn<4;turn++)
+                    for (int i=0;i<ids.length;i++) cycle(ids[i],ids[(i+1)%ids.length],false);
+                SystemClock.sleep(650);
+                ready(ids[0]);
+                ui(new Runnable() { public void run() {
+                    check(editor.getText().length()==0,"unexpected commit");
+                    check("english".equals(InputChoices.primary(prefs)),"temporary switching affected the primary");
+                }});
+                out.putString("overlap",metric(dispatch));
+                presetCycles(ids,out);
+                String ja=LanguageProfile.forCode("ja").get(0).mode;
+                String ko=LanguageProfile.forCode("ko").get(0).mode;
+                try {
+                    select(ja); select(ko);
+                    resolve.clear();
+                    for (int i=0;i<12;i++) select(i%2==0 ? ja : ko);
+                    out.putString("repeat",metric(resolve));
+                } finally { select(ids[0]); }
+                check(InputChoices.setQuick(prefs,Collections.singletonList(ids[0])),"single shortcut");
+                menu(ids[ids.length-1],ids[0]);
+                check(InputChoices.setQuick(prefs,Collections.<String>emptyList()),"menu only");
+                ui(new Runnable() { public void run() { tap(languageKey()); } });
+                waitForIdleSync();
+                SystemClock.sleep(120);
+                ui(new Runnable() { public void run() {
+                    check(((List<?>)get(keyboard,"languageItems")).contains(ids[0]),"tap for menu");
+                    tap((RectF)((List<?>)get(keyboard,"modeRects")).get(0));
+                } });
+                ready(ids[0]);
+                InputChoices.setQuick(prefs,null);
+                // finish() kills the instrumentation process without a normal
+                // activity stop. Let Android finish writing the last menu tap
+                // before the next run checks the persisted startup keyboard.
+                check(prefs.edit().commit(),"flush pending menu writes");
+                check(ids[0].equals(InputChoices.primary(prefs)),"menu selection reverted");
+                Runtime vm=Runtime.getRuntime();
+                out.putString("heapMB",((vm.totalMemory()-vm.freeMemory())>>20)+"/"+(vm.maxMemory()>>20));
+                out.putString("result","ok");
+                status=-1;
             }
-            List<String> custom=java.util.Arrays.asList("english","t9",LanguageProfile.forCode("ja").get(0).mode,"qwerty");
-            check(InputChoices.setQuick(prefs,custom),"short list");
-            for (int i=0;i<custom.size();i++) {
-                String to=custom.get((i+1)%custom.size());
-                cycle(custom.get(i),to,true);
-                ready(to);
-            }
-            dispatch.clear(); resolve.clear();
-            check(InputChoices.setQuick(prefs,java.util.Arrays.asList(ids)),"explicitly include all");
-            for (int i=0;i<ids.length;i++) {
-                String to=ids[(i+1)%ids.length];
-                cycle(ids[i],to,true);
-                ready(to);
-            }
-            out.putInt("aligned",aligned);
-            out.putString("physical",metric(dispatch));
-            out.putString("resolve",metric(resolve));
-            dispatch.clear();
-            for (int turn=0;turn<4;turn++)
-                for (int i=0;i<ids.length;i++) cycle(ids[i],ids[(i+1)%ids.length],false);
-            SystemClock.sleep(650);
-            ready(ids[0]);
-            ui(new Runnable() { public void run() {
-                check(editor.getText().length()==0,"unexpected commit");
-                check("english".equals(InputChoices.primary(prefs)),"temporary switching affected the primary");
-            }});
-            out.putString("overlap",metric(dispatch));
-            presetCycles(ids,out);
-            String ja=LanguageProfile.forCode("ja").get(0).mode;
-            String ko=LanguageProfile.forCode("ko").get(0).mode;
-            try {
-                select(ja); select(ko);
-                resolve.clear();
-                for (int i=0;i<12;i++) select(i%2==0 ? ja : ko);
-                out.putString("repeat",metric(resolve));
-            } finally { select(ids[0]); }
-            check(InputChoices.setQuick(prefs,Collections.singletonList(ids[0])),"single shortcut");
-            menu(ids[ids.length-1],ids[0]);
-            check(InputChoices.setQuick(prefs,Collections.<String>emptyList()),"menu only");
-            ui(new Runnable() { public void run() { tap(languageKey()); } });
-            waitForIdleSync();
-            SystemClock.sleep(120);
-            ui(new Runnable() { public void run() {
-                check(((List<?>)get(keyboard,"languageItems")).contains(ids[0]),"tap for menu");
-                tap((RectF)((List<?>)get(keyboard,"modeRects")).get(0));
-            } });
-            ready(ids[0]);
-            InputChoices.setQuick(prefs,null);
-            // finish() kills the instrumentation process without a normal
-            // activity stop. Let Android finish writing the last menu tap
-            // before the next run checks the persisted startup keyboard.
-            check(prefs.edit().commit(),"flush pending menu writes");
-            check(ids[0].equals(InputChoices.primary(prefs)),"menu selection reverted");
-            Runtime vm=Runtime.getRuntime();
-            out.putString("heapMB",((vm.totalMemory()-vm.freeMemory())>>20)+"/"+(vm.maxMemory()>>20));
-            out.putString("result","ok");
-            status=-1;
         } catch (Throwable problem) {
             java.io.StringWriter trace=new java.io.StringWriter();
             problem.printStackTrace(new java.io.PrintWriter(trace));

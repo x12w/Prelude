@@ -34,6 +34,37 @@ final class ScriptInput {
         return raw;
     }
 
+    /** Keep the caret in visible characters. Retain raw keystrokes for
+     * prediction until the user actually edits a syllable. */
+    static final class Edit {
+        final String raw;
+        final int caret;
+        Edit(String raw,int caret) { this.raw=raw; this.caret=caret; }
+    }
+
+    /** A null key deletes one keystroke. Some kana pairs (kyo -> きょ) have no
+     * independent raw-key boundary in the middle. In that case materialise
+     * the displayed reading so an edit never changes either neighbouring kana. */
+    static Edit edit(LanguageProfile p,String raw,int caret,String key) {
+        String shown=compose(p.code,raw);
+        int at=caret<0 ? shown.length() : Math.min(shown.length(),caret);
+        int index=at;
+        if (at==shown.length()) index=raw.length();
+        else if (at>0 && (p.japanese() || p.korean())) {
+            String prefix=shown.substring(0,at),suffix=shown.substring(at);
+            index=raw.length()-1;
+            while (index>0) {
+                if (compose(p.code,raw.substring(0,index)).equals(prefix) &&
+                        compose(p.code,raw.substring(index)).equals(suffix)) break;
+                index--;
+            }
+            if (index==0) { raw=shown; index=at; }
+        }
+        String left=key==null ? raw.substring(0,Math.max(0,index-1)) : add(p,raw.substring(0,index),key);
+        String next=left+raw.substring(index);
+        return new Edit(next,Math.min(compose(p.code,left).length(),compose(p.code,next).length()));
+    }
+
     static String fold(String code, String text) {
         if (code.equals("ja")) return roma(text);
         if (code.equals("ko")) return twoSet(text);

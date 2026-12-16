@@ -57,6 +57,10 @@ final class KeyboardFlow {
     private final List<Point> graph = new ArrayList<>();
 
     KeyboardFlow(KeyboardLayout page, boolean vertical, Map<String, Integer> lengths) {
+        this(page,vertical,lengths,null);
+    }
+
+    KeyboardFlow(KeyboardLayout page, boolean vertical, Map<String, Integer> lengths, KeyboardFit fit) {
         this.vertical = vertical;
         limit = vertical ? page.height() : WIDTH;
         Point start = new Point(), end = new Point();
@@ -68,7 +72,9 @@ final class KeyboardFlow {
             String id = entry.getKey();
             Cell cell = new Cell(id, entry.getValue(), vertical);
             Integer fixed = lengths.get(id);
-            cell.b.after(cell.a, fixed == null ? vertical ? minH(id) : minW(id) : fixed,
+            int minimum=fit==null ? (vertical ? minH(id) : minW(id)) :
+                    (vertical ? fit.height(id) : fit.width(id));
+            cell.b.after(cell.a, fixed == null ? minimum : fixed,
                     fixed == null ? cell.end - cell.start : 0);
             cells.add(cell);
             if (!cuts.contains(cell.cross)) cuts.add(cell.cross);

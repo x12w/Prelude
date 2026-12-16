@@ -1129,6 +1129,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         panel.addView(intro);
         if (ready) {
             final EditText edit = homeTrial = ui.field(I18n.t("点此试打"), "");
+            TrialText.attach(edit,new TrialText.Pick() {
+                public void at(int index) { edit.setSelection(index); edit.setCursorVisible(true); }
+            });
             edit.setOnKeyListener(new View.OnKeyListener() {
                 @Override public boolean onKey(View v, int key, android.view.KeyEvent e) {
                     if (e.getAction() == android.view.KeyEvent.ACTION_DOWN
@@ -1197,6 +1200,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }));
         page.addView(header(I18n.t("键盘")));
         LinearLayout p = card();
+        switchRow(p,R.drawable.ic_text,I18n.t("自动补全成对符号"),I18n.t("输入左括号或引号时补齐另一半，光标两侧都有文字时除外"),TextEditing.PAIRS,true);
+        switchRow(p,R.drawable.ic_edit,I18n.t("滑动移动光标"),I18n.t("在空格键或输入行上左右滑动"),TextEditing.SWIPE,true);
         switchRow(p, R.drawable.ic_keyboard, I18n.t("输入时显示收起键"), I18n.t("在候选栏右侧显示收起键盘按钮"), "show_hide_key", true);
         page.addView(p);
 
@@ -1356,17 +1361,25 @@ public final class SettingsActivity extends Activity implements SharedPreference
         page.addView(new LanguagePanel(this,ui,false,language));
     }
 
+    void openKeyboardEditor(String mode,String start) {
+        Intent edit=new Intent(this,KeyboardSizeActivity.class).putExtra(KeyboardSizeActivity.EDIT_MODE,mode);
+        if (start!=null) edit.putExtra(start,true);
+        startActivityForResult(edit,REQ_SIZE);
+    }
+
     private void editKeyboard(LinearLayout group,int icon,String title,String detail,final String mode,
                               final String start) {
         TextView link=row(group,icon,title,detail,new View.OnClickListener() {
             public void onClick(View v) {
-                Intent edit=new Intent(SettingsActivity.this,KeyboardSizeActivity.class)
-                        .putExtra(KeyboardSizeActivity.EDIT_MODE,mode);
-                if (start!=null) edit.putExtra(start,true);
-                startActivityForResult(edit,REQ_SIZE);
+                openKeyboardEditor(mode,start);
             }
         });
         link.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+    }
+
+    private KeyboardFit keyboardFit(KeyboardLayout page) {
+        android.content.res.Configuration config=getResources().getConfiguration();
+        return new KeyboardFit(page,config.screenWidthDp,config.screenHeightDp,KeyboardLayout.commonRows(prefs));
     }
 
     private void keyboardOptions(LinearLayout page,final String mode) {
@@ -1376,7 +1389,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
         editKeyboard(box,R.drawable.ic_spark,I18n.t("键位预设"),I18n.t(keys.presetName()),
                 mode,KeyboardSizeActivity.OPEN_SCHEMES);
         String size=I18n.t("尺寸、布局与试打")+" · "+keys.size.row+" dp · "+keys.size.width+"%";
-        editKeyboard(box,R.drawable.ic_keyboard,I18n.t("键盘自定义"),size,mode,null);
+        boolean crowded=!keyboardFit(keys).small(keys).isEmpty();
+        editKeyboard(box,R.drawable.ic_keyboard,I18n.t("键盘自定义"),
+                crowded ? I18n.t("按键过小")+" · "+I18n.t("调整布局") : size,
+                mode,crowded ? KeyboardSizeActivity.OPEN_LAYOUT : null);
         editKeyboard(box,R.drawable.ic_layout_add,I18n.t("符号映射"),I18n.status(keys.symbols.summary()),
                 mode,KeyboardSizeActivity.OPEN_SYMBOLS);
         if (TouchCalibration.supported(mode)) {
@@ -1406,7 +1422,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 ui.choice(I18n.t("分词键"),SeparatorKey.choices(page),SeparatorKey.position(page),new PreludeUi.OnPick() {
                     public void pick(int index) {
                         KeyboardLayout next=new KeyboardLayout(page);
-                        if (!SeparatorKey.place(next,index) || next.problem()!=null) {
+                        KeyboardFit fit=keyboardFit(next);
+                        if (!SeparatorKey.place(next,index,fit) || next.problem()!=null || !fit.small(next).isEmpty()) {
                             toast(I18n.t("预设位置空间不足，可在布局中添加并拖动分词键"));
                             return;
                         }

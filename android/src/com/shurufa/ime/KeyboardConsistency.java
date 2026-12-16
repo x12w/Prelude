@@ -185,6 +185,19 @@ final class KeyboardConsistency {
         signature=WordPack.sha256(hash.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /** A board can have undersized keys even when it is the only layout or
+     * all peers use exactly the same control positions. */
+    List<KeyboardLayout> crowded(int widthDp,int heightDp) {
+        int shared=1;
+        for (Entry e:pages) shared=Math.max(shared,e.page.baseRows());
+        List<KeyboardLayout> affected=new ArrayList<>();
+        for (Entry e:pages) {
+            KeyboardFit fit=new KeyboardFit(e.page,widthDp,heightDp,shared);
+            if (!fit.small(e.page).isEmpty()) affected.add(e.page);
+        }
+        return affected;
+    }
+
     int total() { return pages.size(); }
     boolean kept(SharedPreferences prefs) { return signature.equals(prefs.getString(KEEP,"")); }
     void keep(SharedPreferences prefs) { prefs.edit().putString(KEEP,signature).apply(); }
@@ -253,7 +266,7 @@ final class KeyboardConsistency {
                 if (!known(mode) || !page.encode().equals(KeyboardLayout.read(prefs,mode).encode())) return null;
                 KeyboardLayout next=new KeyboardLayout(page);
                 next.presetCells(preset,align);
-                if (next.problem()!=null) return null;
+                if (next.problem()!=null || !KeyboardFit.reference(next).small(next).isEmpty()) return null;
                 if (next.cells.equals(page.cells) && next.rows==page.rows) continue;
                 try { result.before.put(mode,prefs.getString(KeyboardLayout.key(mode),null)); }
                 catch (ClassCastException bad) { return null; }
@@ -272,6 +285,7 @@ final class KeyboardConsistency {
             if (!selected.contains(mode) || !resetSize && !e.layout) continue;
             KeyboardLayout next=e.aligned(resetSize && e.size);
             if (next.problem()!=null || !e.page.encode().equals(KeyboardLayout.read(prefs,mode).encode())) return new Change();
+            if (!KeyboardFit.reference(next).small(next).isEmpty()) return new Change();
             if (next.encode().equals(e.page.encode())) continue;
             try { result.before.put(mode,prefs.getString(KeyboardLayout.key(mode),null)); }
             catch (ClassCastException bad) { return new Change(); }

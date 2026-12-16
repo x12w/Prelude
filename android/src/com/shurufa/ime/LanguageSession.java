@@ -144,17 +144,18 @@ final class LanguageSession {
     String display() { return ScriptInput.compose(profile.code,raw); }
     void type(String key) {
         if (caret>=0) {
-            raw=raw.substring(0,caret)+key+raw.substring(caret);
-            caret+=key.length();
+            ScriptInput.Edit edit=ScriptInput.edit(profile,raw,caret,key);
+            raw=edit.raw;
+            caret=edit.caret;
         } else raw=ScriptInput.add(profile,raw,key);
         autoSpace=false;
     }
     void erase() {
-        int i=caret<0 ? raw.length() : Math.min(caret,raw.length());
-        if (i>0) {
-            raw=raw.substring(0,i-1)+raw.substring(i);
-            if (caret>=0) caret--;
-        }
+        if (caret>=0) {
+            ScriptInput.Edit edit=ScriptInput.edit(profile,raw,caret,null);
+            raw=edit.raw;
+            caret=edit.caret;
+        } else if (!raw.isEmpty()) raw=raw.substring(0,raw.length()-1);
         if (raw.isEmpty()) { caret=-1; privateSpan=false; }
     }
 
