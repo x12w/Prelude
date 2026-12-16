@@ -92,12 +92,20 @@ public final class PredictionEval {
                 Engine.class.getDeclaredField("preferChat").setBoolean(e, !Boolean.getBoolean("formal"));
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path sentence = Paths.get(args[2], "sentence.bin");
+            Path spellingPrior=Paths.get(args[2],"chat-spellings.bin");
+            if (Files.isRegularFile(spellingPrior)) try (InputStream in=Files.newInputStream(spellingPrior)) {
+                Engine.class.getDeclaredMethod("loadChatSpellings",InputStream.class).invoke(e,in);
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             if (Files.isRegularFile(sentence)) try (InputStream in = Files.newInputStream(sentence)) {
                 Engine.class.getDeclaredMethod("loadSentencePrior", InputStream.class).invoke(e, in);
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path words = Paths.get(args[2], "daily-zh.bin");
             if (daily && Files.isRegularFile(words)) try (InputStream in = Files.newInputStream(words)) {
                 Engine.class.getDeclaredMethod("loadDaily",InputStream.class).invoke(e,in);
+                Path aligned=Paths.get(args[2],"aligned-zh.bin");
+                if (Files.isRegularFile(aligned)) try (InputStream dataIn=Files.newInputStream(aligned)) {
+                    Engine.class.getDeclaredMethod("loadAligned",InputStream.class).invoke(e,dataIn);
+                }
                 Path pairs = Paths.get(args[2],"daily-zh-links.bin");
                 if (Files.isRegularFile(pairs) && !Boolean.getBoolean("noLinks"))
                     try (InputStream table=Files.newInputStream(pairs)) {

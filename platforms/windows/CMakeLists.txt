@@ -1,0 +1,36 @@
+enable_language(RC)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "$<1:${CMAKE_BINARY_DIR}>")
+set(ICONS "${ROOT}/android/res/mipmap-mdpi/ic_launcher.png"
+          "${ROOT}/android/res/mipmap-xhdpi/ic_launcher.png"
+          "${ROOT}/android/res/mipmap-xxxhdpi/ic_launcher.png")
+add_custom_command(OUTPUT prelude.rc prelude.ico
+  COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/icon.py"
+          "${CMAKE_CURRENT_BINARY_DIR}" ${ICONS}
+  DEPENDS icon.py ${ICONS} VERBATIM)
+add_library(Prelude SHARED server.cpp service.cpp panel.cpp prelude.def prelude.rc)
+target_include_directories(Prelude PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+set_target_properties(Prelude PROPERTIES PREFIX "")
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+  set_target_properties(Prelude PROPERTIES OUTPUT_NAME Prelude32)
+  if(MINGW)
+    # COM looks up the undecorated names from prelude.def on x86 too.
+    target_link_options(Prelude PRIVATE -Wl,--enable-stdcall-fixup)
+  endif()
+endif()
+target_compile_definitions(Prelude PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00 UNICODE _UNICODE NOMINMAX)
+target_link_libraries(Prelude PRIVATE prelude_core gdi32)
+add_dependencies(Prelude resources)
+install(TARGETS Prelude RUNTIME DESTINATION .)
+install(DIRECTORY "${ASSETS}/" DESTINATION data)
+install(FILES register.cmd unregister.cmd DESTINATION .)
+if(BUILD_TESTING)
+  add_executable(tsf-test ../tests/tsf.cpp)
+  target_compile_definitions(tsf-test PRIVATE WINVER=0x0A00 _WIN32_WINNT=0x0A00 UNICODE _UNICODE NOMINMAX)
+  target_include_directories(tsf-test PRIVATE "${ROOT}/engine/include" ".")
+  target_link_libraries(tsf-test PRIVATE ole32 oleaut32 uuid)
+  if(MINGW)
+    target_link_options(tsf-test PRIVATE -static)
+  endif()
+  add_dependencies(tsf-test Prelude)
+  add_test(NAME windows-tsf COMMAND tsf-test)
+endif()

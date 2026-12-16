@@ -1,0 +1,280 @@
+# 闻弦 · 桌面与 iOS 预览版
+
+在普通文本框中输入 `nihao` 或 `nh`，按空格上屏“你好”。试试 `xi'an` 分开音节、`nihoa` 纠正相邻字母错序，或在“人工”后按 `Ctrl + ;` 查看联想。iOS 在键盘左上角切换拼音、九键、五笔 86 和英文。
+
+本轮本地预览包位于项目的 `dist/prelude-0.2.5-preview/`，附有 `SHA256SUMS` 和可独立构建的 `Prelude-Native-Source.zip`。桌面包已包含增强模型，运行不需要 Python、显卡或网络连接。安装只需选择自己正在使用的平台和输入法框架。原生包仍使用独立的 0.1.0 预览版号。
+
+| 平台 | 从哪里开始 | 验证范围 |
+| --- | --- | --- |
+| Linux / Ubuntu 24.04 amd64 | `deb/` 中的数据、设置工具和一个框架包 | 在隔离环境安装。用 Fcitx 5 和 IBus 分别在 X11 的 GTK 3 输入框试打。未在 Wayland 桌面实测 |
+| Linux / NixOS | 源码中的 `platforms/linux/default.nix` | 构建 Nix 包，实测框架的按键、候选、提交与隐私事件 |
+| Windows x64、x86 | `Prelude-Windows.zip` | 在 Wine WoW64 注册两种位数的 DLL，以 COM 测试宿主试打并注销。未在原生 Windows 桌面实测 |
+| macOS 12 及以上 | `Prelude-Xcode.zip` 中的 `PreludeMac` 方案 | Apple Silicon 和 Intel 核心静态库。尚未用 Apple SDK 构建或实机启用 |
+| iOS / iPadOS 15 及以上 | 同一工程中的 `Prelude` 方案 | arm64 真机、arm64 和 x86_64 模拟器核心静态库。尚未签名或实机启用 |
+
+Windows 包未签名。Apple 包为带预编译核心、词库和源码的 Xcode 工程。已检查工程引用、扩展嵌入、启动方案、属性列表、Mach-O 目标与接口符号。用替代声明做的 Objective-C 编译和链接检查不能验证 Apple 系统框架行为。所有预览包均供本地试用，未更改当前系统的默认输入法。
+
+## 电脑键盘
+
+| 操作 | 按键 |
+| --- | --- |
+| 拼音和五笔 86 切换 | `Ctrl + Shift + F12`。部分键盘还需按 Fn。macOS 菜单也可切换 |
+| 切换英文直通 | 单按 Shift，再按返回上次输入方式。Fcitx 5 默认备用切换键也可切到系统键盘 |
+| 开关英文预测 | `Ctrl + Shift + E`。试输入 `good mor`，按 Tab 补为 `good morning`。按空格和标点保留原拼写，支持大小写 |
+| 中文选词 | 空格确认高亮项，数字 1～9 或鼠标选本页对应项。每页最多 9 项 |
+| 中文候选和翻页 | ↑、↓、Tab、Shift + Tab 移动高亮。Page Up、Page Down 或 `-`、`=` 翻页 |
+| 修改组词 | ←、→、Home、End 移动拼音光标，Backspace、Delete 编辑。单引号分词 |
+| 分段选择 | 输入 `shihao` 点“是”，再选“好”。剩余拼音的开头按退格可撤销前一段 |
+| 原码和取消 | 回车保留已经选好的字及剩余原码。Esc 放弃当前组词或关闭联想 |
+| 标点 | `Ctrl + .` 切换中文与英文标点。数字后的小数点保留半角 |
+| 下一词 | 空闲时按 `Ctrl + ;` 打开或收起，空格或数字选词。正常打字时自动结合前文排序和补全 |
+
+- 全拼、首字母简拼和混拼可以连用。`nihaom` 可找“你好吗”，`wxhn` 可找“我喜欢你”。用 v 表示 ü，如 `nv` 输入“女”、`lvyou` 输入“旅游”。`lue` 和 `lve` 均可找“略”。
+- 补全项会标出剩余拼音。尝试 `niha`、`zhonguo`、`shennme` 和 `nihap`。程序允许补全词尾，或在末词尝试一次漏键、多键、相邻颠倒或 QWERTY 邻键修正。有分词符时关闭纠错。需要原码时按回车。
+- 输入完整音节后继续翻页可找低频同音字和补充表里的字，如 `yi` 下的“旖”“燚”。同一个候选只显示一次。五笔输入 `wqvb` 可选“你好”或“您好”，四码只有一个精确结果时自动上屏，例如 `lgyi` 输入“国”。
+- 每次最多组合 64 个编码字符，继续输入会先确认前一段。英文词典和模型支持[独立检查、安装、恢复](english-resources.md)。
+
+## 未完成的输入
+
+「切换输入方式」与「收起键盘或结束组词」分别设置。假设先选了「你」，还剩 `hao`，可以保留「你好」「你hao」或「你」。两个设置初始都用首选。不主动选中空输入联想，也不会撤回已确认的文字。
+
+| 选择 | Linux 或 Windows 命令 | 结果 |
+| --- | --- | --- |
+| 首选上屏 | `prelude-settings switch first` | 切换时采用第一项 |
+| 原文上屏 | `prelude-settings switch raw` | 切换时保留剩余编码 |
+| 舍弃剩余输入 | `prelude-settings close discard` | 结束时只保留选好的部分 |
+
+`switch` 和 `close` 均接受 `first`、`raw`、`discard`。省略最后的参数可查看当前选择。在 Windows 解压目录内用 `.\prelude-settings.exe`。macOS 在输入法菜单设置，iOS 在宿主应用选择。iOS 英文字母已经直接写入，点选候选只补全后缀。
+
+只有当前输入框仍有效、前端明确报告了操作，才能处理草稿。Fcitx 5 的备用切换键和轮换归入切换，主触发键关闭和明确停用归入关闭。IBus 在仍有焦点的停用事件中按关闭处理。macOS 响应系统请求结束组词，iOS 可从键盘菜单收起。Windows 支持输入法内的模式切换。系统地球键、进程退出、切换焦点或直接卸载输入服务可能没有可靠的结束事件，此时清理未确认部分，避免跨输入框提交。
+
+## Linux
+
+### Ubuntu 24.04
+
+检查桌面正在使用 Fcitx 5 还是 IBus，在 `deb/` 目录运行对应的一条命令。
+
+```sh
+# Fcitx 5
+sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./fcitx5-prelude_*_amd64.deb
+
+# IBus
+sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./ibus-prelude_*_amd64.deb
+```
+
+保存正在编辑的内容，重新登录桌面。在 Fcitx 5 配置工具里添加“闻弦 / Prelude”。使用 IBus 时在 GNOME 的“键盘 → 输入源”或 `ibus-setup` 的中文列表中添加“闻弦”。框架提供候选面板、选词和光标附近的预编辑显示，显示效果会随桌面和主题而异。
+
+卸载时先从列表移除输入法，再用 `sudo apt remove fcitx5-prelude` 或 `sudo apt remove ibus-prelude`。两种框架都不用后可移除 `prelude-ime-data` 和 `prelude-ime-tools`。其他发行版可从源码构建，避免混装不同发行版的动态库。
+
+### NixOS
+
+在完整源码目录里用当前 nixpkgs 构建。`nixos` 是本机的 Nix 存储链接，跨机器请用源码包重新构建。
+
+```sh
+nix-build -E 'let pkgs = import <nixpkgs> {}; in pkgs.callPackage ./platforms/linux {}'
+```
+
+把源码放在系统配置可以引用的位置。例如源码目录与配置文件同级且命名为 `Prelude-Native-Source`，Fcitx 5 的模块片段如下。
+
+```nix
+{ pkgs, ... }:
+{
+  i18n.inputMethod.fcitx5.addons = [
+    (pkgs.callPackage ./Prelude-Native-Source/platforms/linux { withIBus = false; })
+  ];
+}
+```
+
+使用 IBus 时改为 `i18n.inputMethod.ibus.engines`，参数改为 `{ withFcitx5 = false; }`。保留系统原有输入法配置，重建系统并重新登录后再添加闻弦。移除时删去这项配置并重建。使用 flake 时，确保实际传入的目录包含 `data/` 中的资源。打包表达式只收集所需源码、词库、模型和许可文件。
+
+## Windows
+
+1. 完整解压 `Prelude-Windows.zip`。将 `Prelude-Windows` 目录放到稳定、普通用户不能改写的位置，例如 `C:\Program Files\Prelude-Windows`。保留两个 DLL、`data` 子目录和脚本之间的相对路径。
+2. 在管理员终端运行该目录中的 `register.cmd`。64 位 Windows 同时注册 x64 和 x86 组件。脚本只注册输入服务，输入语言和默认键盘仍由用户选择。
+3. 打开系统“时间和语言 → 语言和区域”，在“中文（简体）”的语言选项中添加“闻弦输入法”。重新打开目标程序，使用 Win + 空格切换。必要时退出登录再进入。
+4. 卸载前切换到其他输入法，在语言选项中移除闻弦，再以管理员身份运行原目录中的 `unregister.cmd`。关闭仍加载 DLL 的程序之后才可移动或删除目录。
+
+预览版面向传统 Windows 桌面程序。组词和候选显示在随插入点移动的浮窗里，确认后经 TSF 编辑会话写入选区。尚未验证 ARM64 原生程序、受限应用与远程桌面。
+
+## macOS 和 iOS
+
+解压 `Prelude-Xcode.zip`，用 Xcode 打开 `Prelude.xcodeproj`。这个压缩包已含各架构静态库和资源。以下命令均在工程所在目录执行。
+
+### macOS
+
+```sh
+xcodebuild -project Prelude.xcodeproj -scheme PreludeMac -configuration Release \
+  -derivedDataPath build/mac build
+mkdir -p "$HOME/Library/Input Methods"
+ditto "build/mac/Build/Products/Release/PreludeMac.app" \
+  "$HOME/Library/Input Methods/PreludeMac.app"
+```
+
+退出登录再进入，在系统设置的键盘输入源中添加闻弦。开发构建使用本机临时签名。升级前先切换到其他输入源并退出正在运行的旧版。卸载时移除该输入源，再移走上面的应用包。未提供开发者签名或公证安装包。
+
+### iPhone 与 iPad
+
+1. 选择 `Prelude` 方案。真机运行时给 `Prelude` 和 `PreludeKeyboard` 选择同一个开发团队，在项目构建设置里把 `PRELUDE_IOS_ID` 设为自己的唯一标识。扩展自动使用它加 `.keyboard`。为两个目标注册同一 App Group `group.$(PRELUDE_IOS_ID)`，用以共享英文更新和两项组词设置。
+2. 运行宿主应用，在“设置 → 通用 → 键盘 → 键盘 → 添加新键盘”中选择闻弦。扩展不要求“允许完全访问”。回到宿主的试打区，通过系统地球键切换。
+3. 拼音键盘点“分词”断开音节。九键拼音用 2～9 输入，1 分词，`64426` 可找“你好”。点选候选或按空格确认，“原码”保留编码，× 取消。候选条可横滑，箭头翻页。上屏后的联想需要点选，空格仍输入空格。
+4. 长按退格连续删除，横滑空格或组词行移动光标。英文键盘点一次 Shift 临时大写，双击锁定。菜单可选英文预测或直通。数字、网址和邮箱输入框临时切换布局。移除键盘后可卸载宿主应用。
+
+仅编译模拟器版本可运行以下命令。
+
+```sh
+xcodebuild -project Prelude.xcodeproj -scheme Prelude -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+```
+
+## 输入范围与隐私
+
+新前端覆盖中文拼音、五笔 86、英文直通和英文预测。九键仅在 iOS 界面提供。Android 的手写、七种可下载语言、按键布局编辑、个人词频学习、剪贴板和历史迁移尚未移植。
+
+- 资源只读。组词和上下文属于当前输入会话，临时前文最多 64 个字符。切换输入框或隐私级别时清理组词、候选和前文。宿主不提供光标前文字时，长上下文联想可能较弱。
+- 当系统明确标记密码或安全输入时，桌面端放行按键。Linux 和 Windows 另对明确标记的敏感或私密输入框停用前文读取与下一词联想。宿主未正确告知字段类型时，输入法无法自行识别全部敏感内容。
+- 输入过程中不联网、不读剪贴板，不保存用户打字内容。英文资源由独立设置工具或宿主应用按需下载，键盘只读已验证文件。训练只使用项目既有训练分区。词库、五笔和训练用中文数据的许可说明见随包 `THIRD_PARTY_NOTICES.md`。LCCC 原始对话的商业使用权限尚未明确。
+
+
+## 桌面预测
+
+桌面增强版和 iOS 轻量版共用输入状态机。拼音树同时保留全拼、声母和未输完的最后一个音节，按读音切分、词频、前文和整句概率共同排序。每次只把当前页交给系统，完整拼音的低频同音字用独立列表保留，避免被整句搜索截掉。
+
+| 模块 | 轻量版 | 桌面增强版 |
+| --- | --- | --- |
+| 整句搜索 | 每个中间位置保留 6 条路径 | 通常保留 24 条。长串纯声母有专用模型时，原搜索保留 6 条无上文或 10 条有上文路径 |
+| 汉字语言模型 | WX01 三元模型，约 2.5 MiB | WX05 五元模型，约 23.2 MiB。用最近 4 个字估计下一个字，未见组合退回短上下文 |
+| 联想与补全 | 搭配表和汉字模型 | 加入 PWW1，6 层、6 个注意力头、宽度 192，最多读取 64 字，预测 16,382 个汉字或词。组词期间复用相同前文的计算结果 |
+| 按键模型 | 关闭 | PSP1，4 层双向 Transformer，宽度 192，约 228 万参数，量化后 2.26 MiB。结合最近 8 个汉字和当前编码，判断各键更可能开始一个汉字，还是继续前一个音节 |
+| 整句简拼 | 词典与三元模型 | 加入 PIN1，6 层、宽度 192，以已解出的前两个字辅助后续位置，保留多音字的合法读音 |
+| 英文 | 内置 PLE1 词典、搭配、候选和按键模型，支持按需更新 | 相同的资源，支持 Shift 直通、英文预测和补全 |
+| 补充词表 | 11,915 条单字读音，含九键映射 | 586,838 条单字和词组读音，按完整拼音查找 |
+| 资源目录大小 | 约 18.4 MiB | 约 63.7 MiB |
+
+键盘模型只在 8 键及以上、含元音且未手动分词的字母输入中启用。日常短码和纯声母受它的帮助较少。词库仍决定拼音与候选能否匹配，五笔走独立查表路径。所有推理在 CPU 上完成。Windows 每个加载输入服务的进程各自持有资源，进程内的会话共享只读数据。表中为文件体积，内存占用另计。
+
+### 预测效果
+
+用项目既有中文 `test` 分区，在同一原生实现上切换配置，每组运行 42,262 个查询。每个测试目标都单独给出前文，无个人词库。命中要求候选与目标完全相同，且消费全部已输入编码。“前三”表示目标在第 1～3 个候选中。下表是 LCCC 长聊天位置和聊天整句的结果，比较对象为新内核的轻量配置。不能据此推断 Android 成品键盘的效果。
+
+| 任务 | 样本量 | 轻量首选 | 桌面首选 | 轻量前三 | 桌面前三 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 未打字时联想下一词 | 3,536 | 9.7% | 23.4% | 17.6% | **34.8%** |
+| 输入一半拼音补全词 | 3,438 | 33.0% | 40.2% | 45.8% | **61.3%** |
+| 单词完整拼音 | 3,536 | 87.2% | 90.1% | 95.5% | 95.9% |
+| 整句全拼 | 512 | 54.3% | 59.2% | 72.1% | **77.3%** |
+| 整句混拼 | 512 | 15.8% | 19.5% | 24.2% | 32.6% |
+| 整句首字母简拼 | 512 | 0.98% | 6.25% | 2.54% | 9.57% |
+
+半拼取编码长度的一半并向下取整，跳过不足 2 键的目标。全拼整句首选的字符错误率从 7.06% 降到 6.25%。长句纯声母仍有大量歧义，建议在关键位置补一两个完整音节。各类文本差别明显。旅行领域 343 句全拼中，桌面前三命中 323 句。日常领域样本只有 42 句，命中 32 句。不同来源的分数不能直接当作实际使用时的命中率。
+
+| 逐项增加计算量 | 全拼整句前三 / 512 | 混拼整句前三 / 512 | 下一词前三 / 3,536 |
+| --- | ---: | ---: | ---: |
+| `light`，轻量资源和 6 路搜索 | 369 | 124 | 624 |
+| `wide`，改为 24 路 | 375 | 127 | 624 |
+| `five`，使用桌面词表和 WX05 | 382 | 155 | 802 |
+| `words`，再加 PWW1 | 382 | 157 | 1,231 |
+| `desktop`，再加 PSP1 和 PIN1 | 396 | 167 | 1,231 |
+
+联想收益主要来自词预测网络。按键模型对长句排序有帮助，短词的首选率变动很小。所有来源、配置、任务的原始命中数和首选字符错误率都保存在源码包的 `docs/native-evaluation.tsv`。一条样本生成多种输入方式，计数之间有重叠。
+
+另取 8,049 个无上文的聊天首句，桌面整句简拼前三从改动前的 692 增至 1,127。897 个有上文的整句简拼前三从 233 增至 334。日常词和短语的 5,772 个连按样例中，前三从 3,444 增至 3,618。样本组成和限制见[长简拼回放](cold-initials.md)。
+
+### 逐键耗时与回归检查
+
+在 Linux x86_64、Ryzen 9 7945HX 上锁定一个逻辑 CPU，以 Release 程序逐键重放上述 512 个全拼句，共 17,851 次按键。每句新建会话，表中不含框架和绘制开销。两种配置的首选与前三命中数都与整串查询一致。
+
+| 本次测量 | 轻量版 | 桌面增强版 |
+| --- | ---: | ---: |
+| 一次资源加载 | 39.9 ms | 118.2 ms |
+| 首键 P50 / P95 | 0.09 / 0.14 ms | 2.74 / 4.23 ms |
+| 后续键 P50 / P95 | 0.66 / 1.47 ms | 4.07 / 8.94 ms |
+| 后续键 P99 | 1.87 ms | 11.27 ms |
+
+- 主表 15,762 条单字读音、补充表 11,915 条单字读音及其对应九键、87,461 条五笔记录都能找到消费完整编码的候选。读音计数包含多音字。
+- 在同一批 8,129 个常用词上合成一次内部按键错误，桌面版前三命中率分别为连按 98.1%、多键 95.8%、漏键 65.8%。相邻交换去掉不改变编码的情况后剩 8,112 例，命中率 96.3%。正确拼写的首选命中数与扩展纠错之前相同，均为 7,267。这组数据来自词典，用于诊断纠错，不属于留出测试。
+- 用 ONNX Runtime CPU 对照词预测网络。在 8,209 个验证位置中，两端有 2 个位置均无预测，其余 8,207 个位置的前三项及其顺序全部相同。最高 10 项顺序一致的有 8,204 个位置，量化和运算顺序会造成细小的概率差。
+
+## 从源码构建
+
+解压 `Prelude-Native-Source.zip` 并进入根目录，下面所有路径均相对于源码根目录。包内已有源词表、静态资源、训练好的模型、平台代码和测试，编译输入法不需要训练环境。项目工作区里的 `data/` 通常在版本控制之外，只有代码的检出目录需要先恢复这些资源。源码包不含原始对话、训练流和验证、测试文本。
+
+构建使用 Python 3.10 及以上版本的标准库、Rust 1.89 及以上版本、Cargo 和目标平台标准库。Linux 与 Windows 另需 CMake 3.20 及以上版本和 C++20 编译器。平台层通过 `platforms/Cargo.lock` 固定签名验证和解压依赖。离线构建前可先运行 `cargo fetch --locked --manifest-path platforms/Cargo.toml` 填充缓存。应用英文模型在本地执行。
+
+### Linux 编译和测试
+
+Ubuntu 上需要 `build-essential`、`cmake`、`pkg-config`、`libfcitx5core-dev` 和 `libibus-1.0-dev`。框架集成测试还需要 `ibus-daemon`、`dbus-run-session` 和 Bash。Fcitx 5 最低版本 5.0.20，IBus 最低版本 1.5.26。以下操作全部在单独前缀下进行。
+
+```sh
+cmake -S platforms -B build/linux -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX="$PWD/build/stage" -DPRELUDE_INTEGRATION=ON
+cmake --build build/linux --parallel 4
+cmake --install build/linux
+ctest --test-dir build/linux --output-on-failure
+```
+
+- 只构建一种框架时加 `-DPRELUDE_IBUS=OFF` 或 `-DPRELUDE_FCITX5=OFF`。测试宿主从上面配置的前缀加载插件，务必先安装到该测试前缀。Nix 上如果编译器没有自动设置运行时库路径，可加 `-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON`。
+- Debian 系发行版安装 `dpkg-dev` 后可运行 `bash platforms/linux/package-deb.sh`。脚本在临时目录用 `DESTDIR` 打包，默认生成 `dist/native/deb/` 下的三个包。安装时只选数据包和当前框架。
+- 安装系统包后，按框架运行 `bash platforms/tests/gtk-test.sh fcitx` 或 `bash platforms/tests/gtk-test.sh ibus`。脚本在独立的 Xvfb、D-Bus 和临时用户目录里向 GTK 3 输入框发送测试按键。Ubuntu 另需 `python3-gi gir1.2-gtk-3.0 xvfb xauth xdotool dbus-x11` 和对应的 `fcitx5-frontend-gtk3` 或 `ibus-gtk3`。
+- `-DPRELUDE_LIGHT=ON` 只打包 WX01 和轻量补充表。此时电脑仍使用 24 路搜索，对应评测中的 `wide`。`-DPRELUDE_SPELLING=OFF` 只关闭按键模型。缺少 `data/desktop.bin` 会退回 WX01。切换配置请使用空的安装目录，避免旧资源残留。
+
+### Windows 编译和测试
+
+可在装有 Windows SDK 和 Visual Studio C++ 工具的开发者终端按以下方式分别生成两个目标。命令使用 PowerShell。当前分发 DLL 用 MinGW-w64 交叉编译和 Wine 测试，未在 Visual Studio 实机验证。
+
+```powershell
+rustup target add x86_64-pc-windows-msvc i686-pc-windows-msvc
+cmake -S platforms -B build/win64 -A x64 -DPRELUDE_RUST_TARGET=x86_64-pc-windows-msvc
+cmake -S platforms -B build/win32 -A Win32 -DPRELUDE_RUST_TARGET=i686-pc-windows-msvc
+foreach ($arch in @("win64", "win32")) {
+    cmake --build build/$arch --config Release
+    ctest --test-dir build/$arch -C Release --output-on-failure
+    cmake --install build/$arch --config Release --prefix "$PWD/build/$arch-stage"
+}
+Copy-Item build/win32-stage/Prelude32.dll build/win64-stage/
+python platforms/package.py --windows build/win64-stage
+```
+
+### Apple 工程
+
+从完整源码重建全部静态库并装配资源时运行以下命令。日常试用 `Prelude-Xcode.zip` 可跳过这步。
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin \
+  aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+python3 platforms/apple/prepare.py
+```
+
+可在准备脚本后加 `macos`、`ios` 或 `simulator` 只构建需要的目标。打开 `platforms/apple/Prelude.xcodeproj`，按本文前面的说明操作。完整增强版的五个目标库备好后，用 `python3 platforms/package.py --apple --source` 生成工程和源码压缩包。
+
+### 模型与测试复现
+
+```sh
+cargo test --manifest-path engine/Cargo.toml --locked --no-default-features
+cargo build --manifest-path engine/Cargo.toml --locked --release --no-default-features --bin native-eval
+python3 platforms/prepare.py build/assets --desktop data/desktop.bin --spelling data/spelling.bin
+PRELUDE_TEST_ASSETS="$PWD/build/assets" cargo test --manifest-path platforms/Cargo.toml --locked --release
+engine/target/release/native-eval build/assets 24 --check-dictionary data
+printf 'nihao\nlvyou\nhj\t我想\nz\t人工\n' | engine/target/release/native-eval build/assets
+python3 training/desktop/evaluate.py --source typos --profiles desktop
+```
+
+上面可在源码包内直接运行。Windows 上将程序名换成 `native-eval.exe`。`--check-dictionary` 遍历主词表的全部单字拼音、对应的九键码及五笔记录，要求存在完整消费编码的候选。纠错诊断用固定种子在常用词表内生成，不依赖额外语料。
+
+在带有 `data/daily/{valid,test}/` 和 `data/daily/out/zh/` 的完整训练工作区还可运行以下命令。推理对照需要 NumPy 和 ONNX Runtime，按键训练需要 NumPy 和支持 `scaled_dot_product_attention` 的 PyTorch 2.x。训练命令将更新 `data/` 下的模型，可用 `--output` 另存。
+
+```sh
+python3 training/desktop/check_words.py build/assets
+python3 training/desktop/evaluate.py --split test --source all --profiles light wide five words desktop
+python3 training/desktop/evaluate.py --split test --source lccc --keystrokes
+python3 training/desktop/train.py
+python3 training/desktop/spelling.py --device cuda
+```
+
+五元索引与拼写模型的训练脚本核对 `docs/daily-prediction/streams.sha256` 并使用相同的四个中文训练流，分别为 `train.lines`、`general.train.lines`、`daily.train.lines`、`travel.train.lines`。五元索引重复构建的 SHA-256 一致。拼写模型本次训练打乱一次，共 61,494 步，使用 PyTorch 2.13 和 CUDA。可用 `--device cpu` 训练，或用 `--steps 10 --output build/smoke.bin` 做小规模检查。不同设备重训的权重可能不同。三阶段简拼训练、导出和聊天词频的复现步骤见[长简拼回放](cold-initials.md#在完整训练工作区复测)。
+
+## 接口与参考
+
+- `engine/include/prelude.h` 定义共享只读资源和每个输入上下文独立的会话。按键探测不改变状态。处理成功后只投递一次提交串，点击候选时带上显示时的版本号。光标位置按 Unicode 标量计，Linux 和 Apple 前端分别转换为框架需要的字节或 UTF-16 下标。
+- Linux 接口参考 [Fcitx 5 输入法开发](https://www.fcitx-im.org/wiki/Develop_an_simple_input_method) 和 [IBusEngine](https://ibus.github.io/docs/ibus-1.5/IBusEngine.html)。集成测试在隔离环境里创建输入上下文，IBus 测试使用专用 D-Bus 会话。
+- Windows 通过 [ITfKeyEventSink](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nn-msctf-itfkeyeventsink) 探测和处理按键，经 [RequestEditSession](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontext-requesteditsession) 写入。注册方式参考 [TSF 文本服务注册](https://learn.microsoft.com/en-us/windows/win32/tsf/text-service-registration) 与 [64 位平台注意事项](https://learn.microsoft.com/en-us/windows/win32/tsf/64-bit-platform-considerations)。
+- macOS 的 [IMKServer](https://developer.apple.com/documentation/inputmethodkit/imkserver/init%28name%3Abundleidentifier%3A%29?language=objc) 使用输入源标识和连接名。iOS 参考 [自定义键盘扩展](https://developer.apple.com/documentation/uikit/creating-a-custom-keyboard) 和 [键盘界面配置](https://developer.apple.com/documentation/uikit/configuring-a-custom-keyboard-interface)。系统或应用限制第三方键盘的输入框可能切回系统键盘。

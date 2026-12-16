@@ -12,6 +12,80 @@ import static com.shurufa.ime.ImeProbe.*;
 import static com.shurufa.ime.PredictionProbe.*;
 
 public final class InputChoiceTests {
+    private static void unfinished(SharedPreferences p) throws Exception {
+        final String sw=CompositionExit.SWITCH, hide=CompositionExit.HIDE;
+        final String[] outcomes={"你好","nihao",""};
+        check(CompositionExit.read(p,sw)==0 && CompositionExit.read(p,hide)==0,"default first choice");
+        for(int item=0;item<3;item++) {
+            int other=(item+1)%3;
+            p.edit().putInt(sw,item).putInt(hide,other).apply();
+            check(InputChoices.activate(p,"qwerty"),"prepare switching");
+            normal();
+            type("nihao"); settled();
+            ime.onKey("LANG"); settled();
+            check(ime.editor.fixed.equals(outcomes[item]) && !view.nativeMode,"switch "+item+" "+ime.editor.fixed);
+            finish(); normal();
+            type("nihao"); settled();
+            ime.onTool("hide"); ime.onFinishInputView(false); ime.onWindowHidden(); settled();
+            check(ime.editor.fixed.equals(outcomes[other]),"hide once "+other+" "+ime.editor.fixed);
+            finish(); normal();
+            type("nihao"); settled();
+            ime.onFinishInputView(false); ime.onWindowHidden(); settled();
+            check(ime.editor.fixed.equals(outcomes[other]),"system back "+other+" "+ime.editor.fixed);
+            finish(); normal();
+            type("nihao"); settled();
+            ime.onTool("mode:t9"); settled();
+            check(ime.editor.fixed.equals(outcomes[item]),"layout menu "+item);
+            finish(); normal();
+            for(char n:"64426".toCharArray()) ime.onKey("T"+n);
+            settled();
+            String expected=item==0 ? first() : item==1 ? "64426" : "";
+            ime.onTool("mode:qwerty"); settled();
+            check(ime.editor.fixed.equals(expected),"nine key "+item+" "+ime.editor.fixed);
+            finish(); normal();
+            ime.onKey("LANG"); type("Teh"); settled();
+            String eng=item==0 ? first() : item==1 ? "Teh" : "";
+            check(!ime.editor.composing.isEmpty(),"English span");
+            ime.onKey("LANG"); settled();
+            check(ime.editor.fixed.equals(eng) && ime.editor.composing.isEmpty(),
+                    "English switch "+item+" "+ime.editor.fixed);
+            finish(); normal();
+            ime.onKey("LANG"); type("Teh"); settled();
+            eng=other==0 ? first() : other==1 ? "Teh" : "";
+            ime.onFinishInputView(false); ime.onWindowHidden(); settled();
+            check(ime.editor.fixed.equals(eng) && ime.editor.composing.isEmpty(),
+                    "English close "+other+" "+ime.editor.fixed);
+            finish(); normal();
+            java.util.concurrent.CountDownLatch gate=pause();
+            try { type("nihao"); ime.onKey("LANG"); type("X"); } finally { gate.countDown(); }
+            settled();
+            check((ime.editor.fixed+ime.editor.composing).equals(outcomes[item]+"X"),"queued switch "+item);
+            finish();
+        }
+        p.edit().putInt(sw,1).putInt(hide,2).apply();
+        normal(); type("xi'an"); ime.onKey("LANG"); settled();
+        check("xi'an".equals(ime.editor.fixed),"preserve typed separators");
+        finish(); normal(); type("v1+2"); ime.onKey("LANG"); settled();
+        check("v1+2".equals(ime.editor.fixed),"literal tool code");
+        finish(); normal(); type("nihao"); settled();
+        ime.editor=new android.view.inputmethod.InputConnection();
+        ime.onFinishInputView(false); ime.onWindowHidden(); settled();
+        check(ime.editor.fixed.isEmpty() && ime.editor.composing.isEmpty(),"old editor must not target new field");
+        finish();
+        p.edit().putInt(sw,0).putInt(hide,0).apply();
+        normal();
+        java.util.concurrent.CountDownLatch gate=pause();
+        try {
+            type("nihao"); ime.onTool("hide");
+            ime.editor=new android.view.inputmethod.InputConnection();
+            ime.onStartInput(new android.view.inputmethod.EditorInfo(),false);
+        } finally { gate.countDown(); }
+        settled();
+        check(ime.editor.fixed.isEmpty(),"queued conversion cannot cross onStartInput");
+        finish(); normal(); ime.onTool("hide"); settled();
+        check(ime.editor.fixed.isEmpty(),"never accept starter on hide");
+        finish();
+    }
     private static LinkedHashSet<String> modes(String... values) {
         return new LinkedHashSet<>(Arrays.asList(values));
     }
@@ -140,6 +214,7 @@ public final class InputChoiceTests {
         ime.onTool("mode:t9"); settled();
         check(view.nativeMode && view.layout.equals("t9") && InputChoices.primary(p).equals("t9"),"menu persists");
         finish();
+        unfinished(p);
         InputChoices.setQuick(p,null);
         check(InputChoices.activate(p,"qwerty"),"prepare pending phonetic input");
         normal(); settled();
@@ -178,6 +253,27 @@ public final class InputChoiceTests {
         check(InputChoices.activate(p,"english"),"return to English");
         normal(); type("hello"); settled();
         check(view.candidates.contains("hello") && ShurufaIME.engine()!=null,"cold retry recovers English only");
+        finish();
+        LanguagePacks.testEnglish="local-test";
+        check(InputChoices.save(p,"en",modes("english"),true,true,true),"separate English model");
+        normal(); type("hel"); settled();
+        Field keys=ShurufaIME.class.getDeclaredField("englishKeys");
+        keys.setAccessible(true);
+        KeyPredictor previous=(KeyPredictor)keys.get(null);
+        check(previous!=null && previous.available(),"English revision loaded");
+        finish();
+        android.content.res.AssetManager.unavailable="en_words.tsv";
+        try {
+            LanguagePacks.testEnglish="";
+            p.edit().putInt(LanguagePacks.REVISION,p.getInt(LanguagePacks.REVISION,0)+1).apply();
+            normal(); settled();
+            check(!previous.available() && keys.get(null)==null && ShurufaIME.english()==null,
+                    "no stale English model when restoring built-in data fails");
+            check(previous.next(KeyPredictor.ENGLISH,"","h")==null,"pending key request cancelled");
+            finish();
+        } finally { android.content.res.AssetManager.unavailable=null; }
+        normal(); type("hello"); settled();
+        check(ShurufaIME.english()!=null && view.candidates.contains("hello"),"offline retry after removal");
         finish();
         System.out.println("PASS "+checks+" explicit input setup and isolated asset checks");
     }

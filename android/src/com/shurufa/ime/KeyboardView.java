@@ -229,7 +229,27 @@ public final class KeyboardView extends View {
     }
 
     // 符号走键盘上的"符"键，顶栏这格给快速输入
-    private static final String[] TOOLS = {"mode", "clipboard", "quick", "emoji", "privacy", "float", "settings", "hide"};
+    private static final String[] TOOLS = KeyboardTools.IDS;
+    private static final int TOOL_NEXT=TOOLS.length+2;
+    private final RectF toolMore=new RectF();
+    private int toolStart,toolNext,selectedTool=-1;
+    private boolean pasteLayout;
+    private float pasteLeft,pasteRight;
+    private KeyboardTools lastTools;
+    private PreludeUi.OnPick toolPreview;
+
+    void previewTools(PreludeUi.OnPick preview,int selected) {
+        if (!trial) return;
+        toolPreview=preview;
+        selectedTool=selected;
+        if (preview!=null) hidePanel();
+        layoutTools(getWidth());
+        if (preview!=null && selected>=0 && toolRects[selected].isEmpty() && !toolMore.isEmpty()) {
+            toolStart=Math.max(0,keyboard.tools.index(selected));
+            layoutTools(getWidth());
+        }
+        invalidate();
+    }
     /** 输入方式：id、名称、卡片上的字 */
     static final String[][] MODES = {{"qwerty", "全键拼音", "拼"}, {"t9", "九键拼音", "九"}, {"wubi", "五笔", "五"}, {"hand", "手写", "写"}, {"fullhand", "全屏手写", "全"}};
     // 五笔 86 键名字根（a..z，z 为学习键）
@@ -707,6 +727,8 @@ public final class KeyboardView extends View {
     public void setSecure(boolean on) {
         cancelTouch();
         secure = on;
+        toolStart=0;
+        layoutTools(getWidth());
         setUtility("");
         clearSwitchKey();
         resetCandidateSurface();
@@ -1025,7 +1047,7 @@ public final class KeyboardView extends View {
     }
 
     private boolean showingCandidates() {
-        return !showingPaste() && (!composing.isEmpty() || !candidates.isEmpty() || holdingCands);
+        return toolPreview==null && !showingPaste() && (!composing.isEmpty() || !candidates.isEmpty() || holdingCands);
     }
     /** 候选栏正显示候选（重新联想时据此决定是否先保留旧显示） */
     public boolean showingCandidatesNow() { return showingCandidates(); }
@@ -1060,21 +1082,46 @@ public final class KeyboardView extends View {
             cellRect(entry.getValue(), rect, w);
             rect.inset(pad, pad);
         }
-        // 模式键显示当前布局，其余按钮均匀分配剩余宽度，整列都能响应点击。
-        float first = Math.min(90 * dp, w * (isFullHand() ? .34f : .255f));
-        float step = (w - first - 12 * dp) / (toolRects.length - 1);
-        toolRects[0].set(6 * dp, 0, 6 * dp + first, barH);
-        for (int i = 1; i < toolRects.length; i++) {
-            float left = 6 * dp + first + (i - 1) * step;
-            toolRects[i].set(left, 0, left + step, barH);
-            if (trial) {
-                if (TOOLS[i].equals("hide")) toolRects[i].set(w - 46 * dp, 0, w, barH);
-                else if (TOOLS[i].equals("emoji")) toolRects[i].set(w - 92 * dp, 0, w - 46 * dp, barH);
-                else toolRects[i].setEmpty();
-            }
-        }
+        layoutTools(w);
         if (panel == PANEL_NUMBERS) layoutNumbers(w);
         if (panel == PANEL_SYM) layoutSymbols(w);
+    }
+
+    private void layoutTools(int w) {
+        if (w<=0 || keyboard==null) return;
+        for (RectF r:toolRects) r.setEmpty();
+        toolMore.setEmpty();
+        // The password strip and ephemeral paste offer have their own hit
+        // maps. They must never reuse a hidden or reordered button's rectangle.
+        KeyboardTools tools=keyboard.tools;
+        if (tools!=lastTools) { toolStart=0; lastTools=tools; }
+        pasteLayout=showingPaste();
+        float first=Math.min(90*dp,w*(isFullHand()?.34f:.255f));
+        if (secure) {
+            toolRects[KeyboardTools.HIDE].set(w-46*dp,0,w,barH);
+        } else if (trial && toolPreview==null && tools.standard()) {
+            toolRects[0].set(6*dp,0,6*dp+first,barH);
+            toolRects[3].set(w-92*dp,0,w-46*dp,barH);
+            toolRects[KeyboardTools.HIDE].set(w-46*dp,0,w,barH);
+        } else if (pasteLayout) {
+            pasteLeft=6*dp;
+            pasteRight=w-6*dp;
+            if (tools.has(KeyboardTools.HIDE)) {
+                pasteRight=w-46*dp;
+                toolRects[KeyboardTools.HIDE].set(pasteRight,0,w,barH);
+            }
+            if (tools.has(KeyboardTools.MODE) && pasteRight-first>132*dp) {
+                toolRects[0].set(pasteLeft,0,pasteLeft+first,barH);
+                pasteLeft+=first;
+            }
+        } else {
+            KeyboardTools.Strip strip=tools.strip(w/dp,toolStart);
+            toolStart=strip.start;
+            toolNext=strip.next;
+            if (strip.paged) toolMore.set(strip.more*dp,0,w,barH);
+            for (int i=0;i<TOOLS.length;i++) if (strip.right[i]>strip.left[i])
+                toolRects[i].set(strip.left[i]*dp,0,strip.right[i]*dp,barH);
+        }
     }
 
     // 全屏手写的主键盘只有一行。切换面板后即使视图大小没变，底栏也要按面板行数重算。
@@ -1238,7 +1285,7 @@ public final class KeyboardView extends View {
     }
 
     private void drawPaste(Canvas c) {
-        float left = toolRects[0].right + 3*dp, right = toolRects[TOOLS.length-2].left - 3*dp;
+        float left = pasteLeft + 3*dp, right = pasteRight - 3*dp;
         float cy = barH/2+dp, r = 17*dp;
         if (right <= left) return;
         float close = Math.min(37*dp, (right-left)*.30f);
@@ -1280,9 +1327,10 @@ public final class KeyboardView extends View {
     }
 
     private void drawToolbar(Canvas c) {
+        if (pasteLayout!=showingPaste()) layoutTools(getWidth());
         if (secure) {
             // 密码框：顶栏明确提示已自动进入隐私保护，只保留收起按钮
-            RectF last = toolRects[TOOLS.length - 1];
+            RectF last = toolRects[KeyboardTools.HIDE];
             RectF pill = new RectF(10 * dp, barH / 2 - 16 * dp, last.left - 6 * dp, barH / 2 + 16 * dp);
             paint.setColor(theme.tonal);
             c.drawRoundRect(pill, 16 * dp, 16 * dp, paint);
@@ -1293,11 +1341,11 @@ public final class KeyboardView extends View {
             String secureLabel=I18n.t("密码输入 · 不显示候选，不记录");
             fitLabel(secureLabel,pill.width()-46*dp);
             c.drawText(secureLabel, pill.left + 36 * dp, centerY(pill), textPaint);
-            boolean p = pressedTool == TOOLS.length - 1;
+            boolean p = pressedTool == KeyboardTools.HIDE;
             drawBrandIcon(c, "collapse", last.centerX(), last.centerY() + dp, 23, p ? barFg() : barDim());
             return;
         }
-        if (trial) {
+        if (trial && toolPreview==null && keyboard.tools.standard()) {
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setTextSize(13 * dp);
             textPaint.setColor(barDim());
@@ -1310,13 +1358,18 @@ public final class KeyboardView extends View {
         }
         boolean paste = showingPaste();
         if (paste) drawPaste(c);
+        if (!toolMore.isEmpty()) {
+            int tint=pressedTool==TOOL_NEXT ? barFg():barDim();
+            paint.setColor(tint);
+            for (int i=-1;i<=1;i++) c.drawCircle(toolMore.centerX()+i*6*dp,toolMore.centerY(),1.7f*dp,paint);
+        }
         for (int i = 0; i < TOOLS.length; i++) {
-            if (paste && i>0 && i<TOOLS.length-2) continue;
             RectF r = toolRects[i];
             if (r.isEmpty()) continue;
             float x = r.centerX(), y = r.centerY() + dp;
             boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP) || (TOOLS[i].equals("quick") && panel == PANEL_QUICK)
                     || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("emoji") && panel == PANEL_EMOJI) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
+            if (toolPreview!=null) active=i==selectedTool;
             if (i == 0 || i == pressedTool || active) {
                 float half = i == 0 ? r.width() * .5f - 3 * dp : Math.min(19 * dp, r.width() * .5f);
                 paint.setColor(i == pressedTool ? theme.keyPressed : active ? theme.accent : theme.tonal);
@@ -1328,7 +1381,7 @@ public final class KeyboardView extends View {
                 textPaint.setTextSize(14 * dp);
                 textPaint.setColor(tint);
                 String label = modeLabel();
-                if (fixedTrial) {
+                if (fixedTrial && toolPreview==null) {
                     fitLabel(label, r.width()-14*dp);
                     c.drawText(label,x-textPaint.measureText(label)/2,centerY(r)+dp,textPaint);
                     continue;
@@ -2138,11 +2191,13 @@ public final class KeyboardView extends View {
     }
 
     private int toolAt(float x, float y) {
-        if (showingPaste() && x>=toolRects[0].right && x<toolRects[TOOLS.length-2].left) {
+        if (pasteLayout!=showingPaste()) return -1;
+        if (toolMore.contains(x,y)) return TOOL_NEXT;
+        if (pasteLayout && x>=pasteLeft && x<pasteRight) {
             if (paintedPaste!=pasteOffer || y<0 || y>=barH) return -1;
             return x>=pasteClose.left ? PASTE_CLOSE : PASTE_NOW;
         }
-        for (int i = 0; i < toolRects.length; i++) if (toolRects[i].contains(x, y)) return secure && i != toolRects.length - 1 ? -1 : i;
+        for (int i = 0; i < toolRects.length; i++) if (toolRects[i].contains(x, y)) return secure && i != KeyboardTools.HIDE ? -1 : i;
         return -1;
     }
 
@@ -2344,7 +2399,7 @@ public final class KeyboardView extends View {
                     curStroke.add(x); curStroke.add(y);
                 } else if (touchArea == 1 && !showingCandidates()) {
                     pressedTool = toolAt(x, y);
-                    pressedPaste = pressedTool>=PASTE_NOW ? pasteOffer : null;
+                    pressedPaste = pressedTool==PASTE_NOW || pressedTool==PASTE_CLOSE ? pasteOffer : null;
                 } else if (touchArea == 2) {
                     pressKey(x, y);
                 } else if (touchArea == 3 && panel == PANEL_MORE) {
@@ -2478,9 +2533,15 @@ public final class KeyboardView extends View {
                         }
                     } else {
                         int t = toolAt(x, y);
-                        if (t >= 0 && t < TOOLS.length && t == pressedTool) {
+                        if (t==TOOL_NEXT && t==pressedTool && !dragging) {
                             feedback(null);
-                            listener.onTool(TOOLS[t]);
+                            toolStart=toolNext;
+                            layoutTools(getWidth());
+                            invalidate();
+                        } else if (t >= 0 && t < TOOLS.length && t == pressedTool && !dragging) {
+                            feedback(null);
+                            if (toolPreview!=null) toolPreview.pick(t);
+                            else listener.onTool(TOOLS[t]);
                         }
                     }
                 } else if (touchArea == 3 && panel == PANEL_QUICK && !dragging) {

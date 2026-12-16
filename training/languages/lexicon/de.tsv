@@ -1,0 +1,19 @@
+# topic	priority (3=common, 1=niche)	terms
+culture	3	Ragebait Peak Crashout Aura cringe wild lost stabil Ehrenmann Ehrenfrau gönnen
+culture	2	Jugendwort Triggerwarnung matchen Flex flexen ghosten swipen Hype viral Meme Memes Influencer Influencerin Follower posten getriggert
+culture	1	Anpassungskrise Zeitenwende Selbstoptimierung Achtsamkeit Workation Fernweh Reisewarnung Flugscham Klimakrise Klimawandel Klimaschutz Wärmepumpe Photovoltaik Solaranlage Balkonkraftwerk Strompreis Stromkosten Hitzewelle Starkregen Extremwetter Eilmeldung
+ai	3	Chatbot Chatbots Prompt Prompts künstliche Intelligenz generative Sprachmodell Spracherkennung Bilderkennung Bildgenerierung
+ai	2	Sprachmodelle Datenanalyse Datensatz Trainingsdaten maschinelles Lernen neuronale Netzwerke automatisieren Automatisierung Algorithmus Algorithmen generieren generiert zusammenfassen Zusammenfassung Übersetzer Übersetzung Echtzeit Agenten KI
+ai	1	Halluzinationen Deepfake Deepfakes Desinformation Falschmeldung Faktencheck Faktenchecker Urheberrecht Bildbearbeitung Rechenzentrum Assistent Assistentin Videoerstellung transkribieren Transkription Sprachassistent
+social	3	Sprachnachricht Sprachnachrichten Nachricht Nachrichten Gruppenchat Videoanruf Messenger Gruppenanruf Profilbild Screenshot Screenshots Benachrichtigung Benachrichtigungen Emoji Emojis
+social	2	Podcast Podcasts Livestream Streaming streamen abonnieren Abonnement Abonnenten Hashtag Hashtags Datenschutz Datensicherheit Benutzername Link teilen weiterleiten hochladen herunterladen liken stummschalten blockieren entsperren kontaktieren
+work	3	Homeoffice Videokonferenz Besprechung Feierabend Terminvorschlag Projektplanung Kalender Einladung Rückmeldung kurzfristig unterwegs
+work	2	Arbeitszeit Gleitzeit Teilzeit Elternzeit Krankheitstag Krankmeldung Krankschreibung Fortbildung Dienstreise Bürotag Bildschirmfreigabe Anhang Besprechungstermin Verfügbarkeit Überstunden Onlinekurs Weiterbildung nachfragen Bescheid
+mobile	3	Smartphone Handy Handynummer Telefonnummer Ladegerät Ladekabel Kopfhörer Akku Akkustand Passwort Passwörter anmelden Anmeldung abmelden WLAN App Apps Update aktualisieren
+mobile	2	Netzabdeckung Mobilfunk Datenvolumen Datenverbrauch Flugmodus Energiesparmodus Dunkelmodus Hintergrundbild Zugangsdaten Bestätigungscode Passkey Gesichtserkennung Fingerabdruck Sicherheitscode Datensicherung Speicherplatz Betriebssystem Bildschirmzeit Einstellungen Synchronisierung Standort Standortfreigabe
+mobile	1	Sperrbildschirm
+typing	2	Tastatur Bildschirmtastatur Tastaturlayout Eingabemethode Wörterbuch Wortvorschläge Textvorschläge Autokorrektur Rechtschreibprüfung Zwischenablage Spracheingabe Großschreibung Kleinschreibung Großbuchstaben Umlaute Tastenkombination Einfügen
+daily	3	Deutschlandticket Nahverkehr Verspätung Zugausfall Fahrplan Bahnsteig Anschlusszug Lieferzeit Lieferadresse Lieferung Rücksendung Rückerstattung Bestellung
+daily	2	Fahrgemeinschaft Mitfahrgelegenheit Ladepunkt Ladesäule Elektroauto Elektromobilität Fahrradstraße Straßenbahn Haltestelle Fußweg Bürgerbüro Bürgergeld Personalausweis Überweisung Überweisungsbeleg kontaktlos Bezahlung Rechnung Rechnungsnummer Sendungsverfolgung Paketstation Abholstation Abholcode Zustellung Zustellzeit Einkaufsliste Pfandflasche Wochenmarkt Mehrwegbecher
+chat	2	Dankeschön Glückwunsch Glückwünsche Grüße Tschüss schönen wunderschön großartig unglaublich selbstverständlich sagen gleich Wochenende verspäte glücklicherweise gemütlich passt definitiv alles klar gute Besserung
+work	2	voraussichtliche virtuelle Realität künstlicher

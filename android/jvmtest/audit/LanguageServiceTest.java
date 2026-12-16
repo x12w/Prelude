@@ -428,6 +428,22 @@ public final class LanguageServiceTest {
             LanguageProfile p=LanguageProfile.forCode(code).get(0);
             if (code.equals("fr") || code.equals("ja")) practice(p);
             ime.prefs.putString("mode",p.mode).putBoolean("predict_empty",false);
+            for (int action=0;action<3;action++) {
+                for (boolean hide:new boolean[]{false,true}) {
+                    String event=hide?CompositionExit.HIDE:CompositionExit.SWITCH;
+                    ime.prefs.putInt(event,action);
+                    start(TYPE_CLASS_TEXT,0); type(keys); ready();
+                    String expected=action==0 ? first() : action==1 ? keys : "";
+                    if (hide) {
+                        ime.onTool("hide"); ime.onFinishInputView(false); ime.onWindowHidden();
+                    } else ime.onKey("LANG");
+                    ready();
+                    check(ime.editor.fixed.equals(expected) && ime.editor.composing.isEmpty(),
+                            code+" "+event+" "+action+" "+ime.editor.fixed);
+                    finish();
+                }
+            }
+            ime.prefs.putInt(CompositionExit.HIDE,0).putInt(CompositionExit.SWITCH,0);
             start(TYPE_CLASS_TEXT,0); ready();
             check(view.candidates.isEmpty(),code+" empty predictions off");
             type(keys); ready();

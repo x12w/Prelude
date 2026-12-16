@@ -2,10 +2,23 @@
 
 闻弦是一款以离线预测为主的输入法。Android 版内置全键拼音、九键拼音、五笔、手写和英文。日语、韩语、西班牙语、法语、德语、葡萄牙语和俄语键盘可单独下载。界面语言与打字用的键盘可以自由组合。
 
+## [桌面与 iOS 预览版](docs/native-input.md)
+
+- Linux 提供 Fcitx 5 插件和 IBus 引擎，Windows 提供 x64、x86 的 TSF 服务，macOS 使用 InputMethodKit。iPhone 和 iPad 提供带试打页的系统键盘扩展。
+- 桌面支持全拼、简拼、混拼、五笔 86、英文直通与英文预测。输入 `nihao` 或 `nh` 后按空格试打。单按 Shift 临时直通，按 Ctrl+Shift+E 进入英文预测，Tab 接受补全。按 Ctrl+Shift+F12 切换拼音和五笔，按 Ctrl+; 查看下一词。iOS 还提供九键拼音。
+- 桌面可加载更大的离线整句与补全模型。iOS 使用轻量词库和整句索引。新前端按输入框隔离临时状态，不保存个人输入。查看[安装和卸载、功能范围、模型评测](docs/native-input.md)。
+
+## Android 0.2.5 Beta
+
+- **[预测评测](docs/cold-initials.md)**　试试用 `wmyqqcfb` 输入「我们一起去吃饭吧」。本版调整了长简拼整句、重排、重复按键与九键的处理。
+- **[英文词库与模型](docs/english-resources.md)**　随包保留离线 v1。Android 0.2.5 Beta 可在「输入法 → English → 检查更新」按需下载 v2，新增 122 个单词和 37 组搭配，随时可以恢复内置版。
+- **[键盘与工具栏](docs/keyboard-layouts.md#移除与填满)**　在 Android 的「键盘自定义」中删键自动补位，也能手动填满一行、一列或全盘。每块键盘的工具可以单独增删、排序和调宽。
+- **[未完成的输入与互动教程](docs/whats-new.md)**　在 Android 设置里分别选择切换或收起时保留哪些内容。首次打开看本版公告，点首页书本图标可以重新练习。公告可关闭。
+
 ## Android 0.2.4 Beta
 
 - **[长句候选与下一键预测](docs/daily-prediction.md)**　中文会结合刚才提到的事物和光标附近的用词，分别建议下一个词或还没打完的词尾。中英文更新随应用安装。
-- **[七种语言包 V3](docs/language-packs.md#语言资源更新)**　日、韩、西、法、德、葡、俄语分别更新候选和按键模型。先安装 0.2.4，再到「输入法 → 键盘语言」检查更新，按需下载。离线时可继续使用已安装的旧包。
+- **[七种语言的词库更新](docs/language-packs.md#语言资源更新)**　日、韩、葡语包更新到 V4，西、法、德、俄语包更新到 V5。共补入 869 个词条和 180 组搭配，沿用 V3 的候选与按键模型。安装 0.2.4 Beta 后，到「输入法 → 键盘语言」检查更新，按需下载。离线时可继续使用已安装的旧包。
 
 ## Android 0.2.3 Beta
 
@@ -90,9 +103,9 @@
 
 [Android 构建与版本说明](android/README.md) · [预测、训练与隐私](docs/prediction-updates.md) · [词库格式](docs/word-pack-format.md) · [组件与数据来源](THIRD_PARTY_NOTICES.md)
 
-Android 键盘使用 Java 引擎和 ONNX Runtime。Rust 提供跨平台原型、命令行演示和 C 接口，两端共享通用预测表。下文介绍 Rust 原型和早期实验。另见[架构草案](docs/architecture.md)、[0.1.21 历史评测](docs/prediction-evaluation.md)和[复现说明](docs/prediction-reproduce.md)。
+Android 键盘使用 Java 引擎和 ONNX Runtime。桌面和 iOS 使用 [Rust 原生输入会话](engine/src/native/mod.rs) 和 [C 接口](engine/include/prelude.h)。下文介绍独立的 Rust 命令行原型和早期实验。另见[架构草案](docs/architecture.md)、[0.1.21 历史评测](docs/prediction-evaluation.md)和[复现说明](docs/prediction-reproduce.md)。
 
-## 快速开始
+## 命令行原型快速开始
 
 ```bash
 # 1. 准备数据：词典见 training/build_lexicon.py；二元组与 LM 语料只用 CC0 句子

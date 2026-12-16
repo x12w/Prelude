@@ -106,6 +106,8 @@ final class KeyPredictor implements AutoCloseable {
     }
 
     @Override public synchronized void close() {
+        // A queued key request can outlive a resource swap.
+        failed=true;
         try { session.close(); } catch (Exception ignored) { }
     }
 

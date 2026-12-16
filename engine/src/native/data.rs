@@ -1,0 +1,314 @@
+//! Portable, read-only indexes. The OS input method owns one copy, shared by
+//! all its clients. No paths in a client process are searched for user data.
+use super::initials::Initials;
+use super::model::Model;
+use super::spelling::Spelling;
+use super::words::Words;
+use std::{
+    fs,
+    io::{self, Read},
+    path::Path,
+    sync::Arc,
+};
+
+pub(super) fn invalid(s: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, s)
+}
+
+pub(super) fn read_blob(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let file = fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    if size > limit as u64 {
+        return Err(invalid("large resource"));
+    }
+    let mut data = Vec::with_capacity(size as usize);
+    file.take(limit as u64 + 1).read_to_end(&mut data)?;
+    if data.len() > limit {
+        return Err(invalid("large resource"));
+    }
+    Ok(data)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Node {
+    pub syllable: u16,
+    first: u32,
+    offset: u32,
+}
+
+pub(super) struct Trie {
+    pub syllables: Vec<String>,
+    pub digits: Vec<String>,
+    nodes: Vec<Node>,
+    pool: Vec<u8>,
+    layered: bool,
+}
+
+pub(super) fn t9(s: &str) -> String {
+    s.bytes()
+        .map(|c| b"22233344455566677778889999"[(c - b'a') as usize] as char)
+        .collect()
+}
+
+fn u32at(buf: &[u8]) -> u32 {
+    u32::from_le_bytes(buf[..4].try_into().unwrap())
+}
+
+impl Trie {
+    fn parse(mut data: Vec<u8>) -> io::Result<Self> {
+        let layered = data.starts_with(b"PYP2");
+        if data.len() < 12 || (!layered && &data[..4] != b"PYP1") {
+            return Err(invalid("bad pinyin header"));
+        }
+        let len = u32at(&data[4..]) as usize;
+        let count = u32at(&data[8..]) as usize;
+        if !(1..=32768).contains(&len)
+            || !(2..=1_000_000).contains(&count)
+            || data.len() < 12 + len + (count + 1) * 10
+        {
+            return Err(invalid("invalid pinyin size"));
+        }
+        let syllables: Vec<String> = std::str::from_utf8(&data[12..12 + len])
+            .map_err(|_| invalid("invalid syllables"))?
+            .split(' ')
+            .map(str::to_owned)
+            .collect();
+        if !syllables.windows(2).all(|pair| pair[0] < pair[1])
+            || syllables
+                .iter()
+                .any(|s| s.is_empty() || s.len() > 8 || !s.bytes().all(|c| c.is_ascii_lowercase()))
+        {
+            return Err(invalid("invalid syllables"));
+        }
+        let digits = syllables.iter().map(|s| t9(s)).collect();
+        let pool_start = 12 + len + (count + 1) * 10;
+        let nodes: Vec<_> = data[12 + len..pool_start]
+            .as_chunks::<10>()
+            .0
+            .iter()
+            .map(|n| Node {
+                syllable: u16::from_le_bytes([n[0], n[1]]),
+                first: u32at(&n[2..]),
+                offset: u32at(&n[6..]),
+            })
+            .collect();
+        data.drain(..pool_start);
+        data.shrink_to_fit();
+        let mut end = 0;
+        for (i, pair) in nodes.windows(2).enumerate() {
+            let (n, next) = (pair[0], pair[1]);
+            if n.syllable as usize >= syllables.len()
+                || n.first as usize <= i
+                || n.first > next.first
+                || next.first as usize > count
+                || n.offset as usize != end
+                || next.offset as usize > data.len()
+            {
+                return Err(invalid("bad trie offset"));
+            }
+            while end < next.offset as usize {
+                let row = &data[end..next.offset as usize];
+                if row.len() < 6 || layered && row[4] & 0xc0 == 0xc0 {
+                    return Err(invalid("bad word flag"));
+                }
+                let size = if layered { row[4] & 63 } else { row[4] } as usize;
+                if size == 0
+                    || row.len() < 5 + size
+                    || !(-100.0..=0.0).contains(&f32::from_bits(u32at(row)))
+                {
+                    return Err(invalid("bad word record"));
+                }
+                let text = &row[5..5 + size];
+                if text.contains(&0) || std::str::from_utf8(text).is_err() {
+                    return Err(invalid("invalid word"));
+                }
+                end += text.len() + 5;
+            }
+        }
+        if nodes[0].first != 1
+            || nodes[count].first as usize != count
+            || end != data.len()
+            || data.is_empty()
+        {
+            return Err(invalid("trailing pinyin data"));
+        }
+        Ok(Self {
+            syllables,
+            digits,
+            nodes,
+            pool: data,
+            layered,
+        })
+    }
+
+    pub fn children(&self, id: usize) -> impl Iterator<Item = (usize, u16)> + '_ {
+        (self.nodes[id].first as usize..self.nodes[id + 1].first as usize)
+            .map(move |i| (i, self.nodes[i].syllable))
+    }
+
+    pub fn words(&self, id: usize) -> impl Iterator<Item = (&str, f32)> {
+        self.readings(id, true)
+    }
+
+    pub fn readings(&self, id: usize, chat: bool) -> impl Iterator<Item = (&str, f32)> {
+        let mut rows =
+            &self.pool[self.nodes[id].offset as usize..self.nodes[id + 1].offset as usize];
+        let skip = if !self.layered {
+            0
+        } else if chat {
+            64
+        } else {
+            128
+        };
+        let mask = if self.layered { 63 } else { 255 };
+        std::iter::from_fn(move || loop {
+            if rows.is_empty() {
+                return None;
+            }
+            let end = (rows[4] & mask) as usize + 5;
+            let (row, next) = rows.split_at(end);
+            rows = next;
+            if row[4] & skip == 0 {
+                return Some((
+                    std::str::from_utf8(&row[5..]).unwrap(),
+                    f32::from_bits(u32at(row)),
+                ));
+            }
+        })
+    }
+}
+
+/// Sorted (key, word, weight) rows. Keep only byte offsets, including for
+/// replacement Wubi tables, instead of allocating a String per column.
+pub(super) struct Table {
+    text: String,
+    starts: Vec<u32>,
+}
+
+impl Table {
+    fn load(path: &Path) -> io::Result<Self> {
+        let text = String::from_utf8(read_blob(path, 16 << 20)?)
+            .map_err(|_| invalid("invalid text table encoding"))?;
+        if text.is_empty() || text.contains('\0') {
+            return Err(invalid("invalid text table"));
+        }
+        let mut starts = Vec::new();
+        let mut offset = 0;
+        let mut prev = "";
+        for row in text.split_inclusive('\n') {
+            let mut fields = row.trim_end().split('\t');
+            let key = fields.next().unwrap_or("");
+            let word = fields.next().unwrap_or("");
+            if key < prev
+                || key.is_empty()
+                || word.is_empty()
+                || word.len() > 256
+                || fields.next().and_then(|s| s.parse::<u64>().ok()).is_none()
+                || fields.next().is_some()
+            {
+                return Err(invalid("bad table row"));
+            }
+            prev = key;
+            starts.push(offset);
+            offset += row.len() as u32;
+        }
+        starts.push(offset);
+        Ok(Self { text, starts })
+    }
+
+    fn row(&self, i: usize) -> &str {
+        self.text[self.starts[i] as usize..self.starts[i + 1] as usize].trim_end()
+    }
+
+    pub fn lookup<'a>(
+        &'a self,
+        key: &'a str,
+        prefix: bool,
+    ) -> impl Iterator<Item = (&'a str, &'a str, u64)> {
+        let n = self.starts.len() - 1;
+        let i = self.starts[..n]
+            .partition_point(|&pos| self.text[pos as usize..].split_once('\t').unwrap().0 < key);
+        (i..n).map_while(move |i| {
+            let (k, rest) = self.row(i).split_once('\t')?;
+            if k != key && !(prefix && k.starts_with(key)) {
+                return None;
+            }
+            let (word, w) = rest.split_once('\t')?;
+            Some((k, word, w.parse().ok()?))
+        })
+    }
+}
+
+/// Immutable resources may be shared, including across independent input contexts.
+pub struct Resources {
+    pub(super) english: super::english::EnglishSource,
+    pub(super) exits: std::sync::OnceLock<Box<dyn Fn(bool) -> super::ExitAction + Send + Sync>>,
+    pub(super) trie: Trie,
+    pub(super) repairs: super::correction::Repairs,
+    pub(super) model: Model,
+    pub(super) links: Table,
+    pub(super) wubi: Table,
+    pub(super) rare: Option<Table>,
+    pub(super) words: Option<Words>,
+    pub(super) spelling: Option<Spelling>,
+    pub(super) initials: Option<Initials>,
+}
+
+impl Resources {
+    pub fn load(dir: &Path) -> io::Result<Arc<Self>> {
+        let model = Model::load(&dir.join("sentence.bin"))?;
+        let words = dir.join("words.bin");
+        let words = if model.order() == 5 && words.try_exists()? {
+            Some(Words::load(&words)?)
+        } else {
+            None
+        };
+        let trie = Trie::parse(read_blob(&dir.join("pinyin.bin"), 32 << 20)?)?;
+        let rare = dir.join("rare.tsv");
+        let rare = if rare.try_exists()? {
+            Some(Table::load(&rare)?)
+        } else {
+            None
+        };
+        let spelling = dir.join("spelling.bin");
+        let spelling = if model.order() == 5 && spelling.try_exists()? {
+            Some(Spelling::load(&spelling, &trie, &model)?)
+        } else {
+            None
+        };
+        let initials = dir.join("initials.bin");
+        let initials = match &spelling {
+            Some(s) if initials.try_exists()? => Some(Initials::load(&initials, s)?),
+            _ => None,
+        };
+        Ok(Arc::new(Self {
+            english: super::english::EnglishSource::new(dir),
+            exits: std::sync::OnceLock::new(),
+            repairs: super::correction::Repairs::new(&trie),
+            trie,
+            model,
+            words,
+            spelling,
+            initials,
+            rare,
+            links: Table::load(&dir.join("links.tsv"))?,
+            wubi: Table::load(&dir.join("wubi.tsv"))?,
+        }))
+    }
+
+    pub fn order(&self) -> usize {
+        self.model.order()
+    }
+
+    pub fn has_word_model(&self) -> bool {
+        self.words.is_some()
+    }
+
+    pub fn has_spelling_model(&self) -> bool {
+        self.spelling.is_some()
+    }
+
+    pub fn has_initials_model(&self) -> bool {
+        self.initials.is_some()
+    }
+}

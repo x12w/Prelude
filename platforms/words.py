@@ -1,0 +1,163 @@
+"""Pack the pinned daily-zh PLQ3 constants for the desktop word predictor.
+
+Only reads raw initializer bytes. No graph execution or ONNX library is needed
+to build an IME. Keep in sync with training/daily/attention_export.py.
+"""
+from collections.abc import Iterator
+from pathlib import Path
+import struct
+
+
+# Match Engine.usesUmlaut on Android. The source lexicon uses both u and v
+# for ü. A global lu -> lv substitution would also return 路 for lv.
+UMLAUT = {
+    'nu': '女衄钕釹籹恧朒衂',
+    'lu': '率旅律绿虑吕滤履侣铝氯屡驴捋缕榈闾褛葎閭垏嵂膂箻繂櫚鋁菉慺馿侶梠呂屢慮濾稆絽綠緑縷藘褸郘鑢驢',
+}
+
+
+def canonical(word, key):
+    return tuple(s[0] + 'v' if ch in UMLAUT.get(s, '') else s for ch, s in zip(word, key))
+
+
+def _blobs(data: memoryview, number: int) -> Iterator[memoryview]:
+    """Read a repeated bytes/message field of the known protobuf snapshot."""
+    i = 0
+
+    def varint():
+        nonlocal i
+        value = 0
+        for shift in range(0, 64, 7):
+            b = data[i]
+            i += 1
+            value |= (b & 127) << shift
+            if b < 128:
+                return value
+        raise ValueError('varint overflow')
+
+    while i < len(data):
+        key = varint()
+        wire = key & 7
+        if wire == 0:
+            varint()
+        elif wire in (1, 5):
+            i += 8 if wire == 1 else 4
+        elif wire == 2:
+            length = varint()
+            if key >> 3 == number:
+                yield data[i:i + length]
+            i += length
+        else:
+            raise ValueError('unexpected wire type')
+    if i != len(data):
+        raise ValueError('truncated constants')
+
+
+def _initializers(model: memoryview):
+    graph, = _blobs(model, 7)          # ModelProto.graph
+    tensors = {}
+    for tensor in _blobs(graph, 5):     # GraphProto.initializer
+        name, = _blobs(tensor, 8)
+        raw, = _blobs(tensor, 9)
+        key = name.tobytes().decode()
+        if key in tensors:
+            raise ValueError('duplicate tensor')
+        tensors[key] = raw
+    return tensors
+
+
+def pack_initials(source: Path, dest: Path) -> None:
+    """Extract the fixed PIS1 operators. The native host never executes an ONNX graph."""
+    data = memoryview(source.read_bytes())
+    offset = 4 + 4095 * 2 + 3 * 4096 * (128 + 4)
+    if (len(data) <= offset + 4 or data[:4] != b'PIS1'
+            or struct.unpack_from('<I', data, offset)[0] != len(data)-offset-4):
+        raise ValueError('bad PIS1 encoder size')
+    tensors = _initializers(data[offset+4:])
+    with dest.open('wb') as out:
+        out.write(b'PIN1')
+        out.write(data[4:offset])
+
+        def field(name, n):
+            value = tensors[name]
+            if len(value) != n:
+                raise ValueError('unexpected dimensions of ' + name)
+            out.write(value)
+
+        def matrix(name, rows, cols, bias=False):
+            field(name + '.weight', rows * cols)
+            field(name + '.weight.scale', rows * 4)
+            if bias:
+                field(name + '.bias', rows * 4)
+
+        def norm(name):
+            field(name + '.weight', 192 * 4)
+            field(name + '.bias', 192 * 4)
+
+        matrix('condition', 128, 192, True)
+        field('bias', 4096 * 4)
+        matrix('emb', 4096 + 26, 192)
+        for i in range(6):
+            p = f'layers.{i}.'
+            norm(p + 'norm')
+            norm(p + 'ffnorm')
+            matrix(p + 'qkv', 576, 192)
+            matrix(p + 'out', 192, 192)
+            matrix(p + 'up', 576, 192, True)
+            matrix(p + 'down', 192, 576, True)
+        norm('norm')
+        field('cos', 65 * 16 * 4)
+        field('sin', 65 * 16 * 4)
+
+
+def pack(source: Path, lexicon: Path, dest: Path) -> None:
+    # Caller verifies the SHA-256 digest against the same manifest as Android.
+    data = memoryview(source.read_bytes())
+    magic, n = struct.unpack_from('>6sI', data)
+    kind, vocab, window, length = struct.unpack_from('>4sIII', data, 10 + n)
+    if (magic, kind, vocab, window, length) != (b'PLW1zh', b'PLQ3', 16384, 64, len(data) - 26 - n):
+        raise ValueError('expected the Mandarin PLQ3 network')
+    tensors = _initializers(data[26+n:])
+    labels = data[10:10+n].tobytes().decode().splitlines()
+    codes = dict.fromkeys(labels)
+    with lexicon.open(encoding='utf-8') as lines:
+        for line in lines:
+            word, spelling, count = line.rstrip().split('\t')
+            if word in codes and (not codes[word] or int(count) > codes[word][0]):
+                codes[word] = (int(count), ''.join(canonical(word, spelling.split())))
+    if not all(codes.values()):
+        raise ValueError('missing word pronunciation')
+    vocabulary = ''.join(f'{word}\t{codes[word][1]}\n' for word in labels).encode()
+    with dest.open('wb') as out:
+        out.write(struct.pack('<4sI', b'PWW1', len(vocabulary)))
+        out.write(vocabulary)
+
+        def field(name, size):
+            raw = tensors[name]
+            if len(raw) != size:
+                raise ValueError(f'unexpected {name} dimensions')
+            out.write(raw)
+
+        def norm(name):
+            field(name + '.weight', 192 * 4)
+            field(name + '.bias', 192 * 4)
+
+        def matrix(name, rows, columns, scale, bias=False):
+            field(name + '.weight', rows * columns)
+            field(f'c{scale}', rows * 4)
+            if bias:
+                field(name + '.bias', rows * 4)
+
+        field('bias', 16382 * 4)
+        matrix('emb', 16384, 192, 2)
+        for i in range(6):
+            prefix = f'layers.{i}.'
+            norm(prefix + 'norm')
+            norm(prefix + 'ffnorm')
+            matrix(prefix + 'qkv', 576, 192, 8 + 14*i)
+            matrix(prefix + 'out', 192, 192, 10 + 14*i)
+            matrix(prefix + 'up', 576, 192, 12 + 14*i, True)
+            matrix(prefix + 'down', 192, 576, 15 + 14*i, True)
+        norm('out')
+        for rotary in ('c91', 'c92'):
+            field(rotary, 65 * 16 * 4)

@@ -17,8 +17,18 @@ javac --release 8 -nowarn -encoding UTF-8 -d "$W/classes" -cp "$AJ:$2" \
 java -cp "$CP" com.shurufa.ime.NetworkTest "$1"/out/{ja,ko,es,fr,de,pt,ru}
 java -cp "$CP" com.shurufa.ime.ScriptTest
 java -cp "$CP" com.shurufa.ime.LanguageTest "$1"
+PROJECT=$(cd "$ROOT/../.." && pwd)
+export ENGLISH_DATA="${ENGLISH_DATA:-$PROJECT/data}"
+if [[ -f "$ENGLISH_DATA/en_words.tsv" ]]; then
+  mkdir -p "$W/assets"
+  cp "$ENGLISH_DATA"/en_{words,bigram}.tsv "$PROJECT"/android/models/{en-slots.bin,keys.onnx} "$PROJECT/prediction/daily-en.bin" "$W/assets/"
+  python3 -B "$PROJECT/training/languages/test_english_pack.py" --fixtures "$W/fixtures"
+fi
 for channel in beta stable; do
   echo "Language install suite ($channel)"
+  if [[ -d "$W/fixtures" ]]; then
+    java -Dprelude.channel="$channel" -cp "$CP" com.shurufa.ime.EnglishInstallTest "$W/$channel" "$W/assets" "$W/fixtures"
+  fi
   java -Dprelude.channel="$channel" -cp "$CP" com.shurufa.ime.InstallTest "$1/v1" "$W/$channel" ${KOREAN_V2:+"$KOREAN_V2"}
 done
 if [[ ${EVAL_SPLIT:-} ]]; then java -cp "$CP" com.shurufa.ime.LanguageEval "$1" "$EVAL_SPLIT"; fi

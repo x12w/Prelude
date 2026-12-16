@@ -1,0 +1,165 @@
+//! Shared native loader and offline PLE1 verifier. The only network clients
+//! are the separate command-line utility and the iOS containing app.
+mod catalog;
+pub mod composition;
+mod file;
+mod store;
+
+pub use catalog::{ARCHIVE, MANIFEST};
+use shurufa_engine::native::ffi::{prelude_load, Shared};
+use std::{
+    ffi::{c_char, CStr},
+    panic::catch_unwind,
+    path::PathBuf,
+    slice,
+};
+pub use store::{Info, Store};
+
+pub fn default_directory() -> Option<PathBuf> {
+    #[cfg(target_os = "ios")]
+    {
+        None
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join("Prelude"))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join("Library/Application Support/Prelude"))
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "windows", target_os = "macos")))]
+    {
+        std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|p| p.is_absolute())
+                    .map(|p| p.join(".local/share"))
+            })
+            .map(|p| p.join("prelude"))
+    }
+}
+
+unsafe fn directory(path: *const c_char) -> Option<PathBuf> {
+    if path.is_null() {
+        return default_directory();
+    }
+    let dir = PathBuf::from(CStr::from_ptr(path).to_str().ok()?);
+    dir.is_absolute().then_some(dir)
+}
+
+/// # Safety
+/// dir and user must be UTF-8 C strings or NULL. Same ownership as prelude_load.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_load_user(dir: *const c_char, user: *const c_char) -> *mut Shared {
+    let resources = prelude_load(dir);
+    if let Some(handle) = resources.as_ref() {
+        if let Ok(Some(path)) = catch_unwind(|| directory(user)) {
+            handle.configure_english(path.join(store::FILE), store::read_verified);
+            handle.configure_exits(move |closing| composition::read(&path, closing));
+        }
+    }
+    resources
+}
+
+/// # Safety
+/// user is either NULL or a valid UTF-8 C string for the user's own directory.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_composition_action(
+    user: *const c_char,
+    event: i32,
+    choice: i32,
+) -> i32 {
+    catch_unwind(|| {
+        let Some(path) = directory(user) else {
+            return -1;
+        };
+        if !(0..=1).contains(&event) {
+            return -1;
+        }
+        if choice != -1 && composition::set(&path, event == 1, choice).is_err() {
+            return -1;
+        }
+        composition::read(&path, event == 1) as i32
+    })
+    .unwrap_or(-1)
+}
+
+#[repr(C)]
+pub struct EnglishInfo {
+    current: u32,
+    available: u32,
+    size: u32,
+    compatible: u32,
+    damaged: u32,
+    sha: [u8; 65],
+}
+
+/// # Safety
+/// user must be a C string or NULL. Each non-empty input must point to a
+/// readable slice of that length. out is writable and does not alias input.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_english_update(
+    user: *const c_char,
+    action: u32,
+    beta: u32,
+    manifest: *const u8,
+    len: usize,
+    archive: *const u8,
+    size: usize,
+    out: *mut EnglishInfo,
+) -> i32 {
+    if out.is_null() || len > MANIFEST || size > ARCHIVE || beta > 1 {
+        return 0;
+    }
+    catch_unwind(|| {
+        let Some(path) = directory(user) else {
+            return 0;
+        };
+        let store = Store::new(&path);
+        let status = match action {
+            0 => store.status(),
+            1 | 2 if !manifest.is_null() && len > 0 => {
+                let bytes = if action == 2 {
+                    if archive.is_null() || size == 0 {
+                        return 0;
+                    }
+                    Some(slice::from_raw_parts(archive, size))
+                } else {
+                    None
+                };
+                store.update(
+                    if beta == 1 { "beta" } else { "stable" },
+                    slice::from_raw_parts(manifest, len),
+                    bytes,
+                )
+            }
+            3 => store.restore(),
+            _ => return 0,
+        };
+        let Ok(status) = status else {
+            return 0;
+        };
+        let mut sha = [0; 65];
+        sha[..status.sha.len()].copy_from_slice(status.sha.as_bytes());
+        out.write(EnglishInfo {
+            current: status.current,
+            available: status.available,
+            size: status.size as u32,
+            compatible: status.compatible as u32,
+            damaged: status.damaged as u32,
+            sha,
+        });
+        1
+    })
+    .unwrap_or(0)
+}

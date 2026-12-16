@@ -52,14 +52,14 @@ final class LanguageArchive {
         }
     }
 
-    private static byte[] part(DataInputStream in, int max) throws IOException {
+    static byte[] part(DataInputStream in, int max) throws IOException {
         int n = in.readInt();
         if (n < 1 || n > max) throw new IOException("PLP1 size");
         byte[] a = new byte[n];
         in.readFully(a);
         return a;
     }
-    private static String utf8(byte[] data) throws IOException {
+    static String utf8(byte[] data) throws IOException {
         return StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(data)).toString();
     }
 }

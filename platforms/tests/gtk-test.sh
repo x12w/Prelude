@@ -1,0 +1,149 @@
+#!/usr/bin/env bash
+# Exercise the installed input method in a real GTK 3 widget. Always isolate
+# both the display and session bus before starting a daemon or sending keys.
+set -euo pipefail
+case "$1" in fcitx|ibus) ;; *) echo "Usage: $0 fcitx|ibus" >&2; exit 2;; esac
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS IBUS_ADDRESS XAUTHORITY
+export HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
+export XDG_DATA_HOME="$work/data"
+export XDG_RUNTIME_DIR="$work/runtime" IBUS_ADDRESS_FILE="$work/ibus.addr"
+export LC_ALL=C.UTF-8 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 NO_AT_BRIDGE=1 GSETTINGS_BACKEND=memory
+mkdir -p "$XDG_CONFIG_HOME/fcitx5" "$XDG_CACHE_HOME"
+mkdir -m 700 "$XDG_RUNTIME_DIR"
+xvfb-run -a dbus-run-session -- bash -seu -- "$1" <<'TEST'
+if [[ $1 == fcitx ]]; then
+    export GTK_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
+    cat > "$XDG_CONFIG_HOME/fcitx5/profile" <<'PROFILE'
+[Groups/0]
+Name=Default
+Default Layout=us
+DefaultIM=prelude
+[Groups/0/Items/0]
+Name=keyboard-us
+Layout=
+[Groups/0/Items/1]
+Name=prelude
+Layout=
+[GroupOrder]
+0=Default
+PROFILE
+    fcitx5 -D --disable=clipboard,notificationitem,notifications,wayland,waylandim,ibusfrontend >"$HOME/daemon" 2>&1 &
+else
+    export GTK_IM_MODULE=ibus XMODIFIERS=@im=ibus IBUS_ADDRESS="unix:path=$HOME/socket"
+    ibus-daemon --address="$IBUS_ADDRESS" --single --emoji-extension=disable \
+        --panel=disable --config=disable --cache=none >"$HOME/daemon" 2>&1 &
+fi
+daemon=$!
+gui=
+cleanup() {
+    if [[ $? -ne 0 ]]; then tail -30 "$HOME/daemon"; fi
+    if [[ $gui ]]; then kill "$gui" 2>/dev/null || true; fi
+    kill "$daemon" 2>/dev/null || true
+    wait || true
+}
+trap cleanup EXIT
+python3 - <<'PY' &
+import gi, os
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk, GLib
+
+window = Gtk.Window(title="Prelude GTK test")
+box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+window.add(box)
+text, password = Gtk.Entry(), Gtk.Entry()
+password.set_visibility(False)
+password.set_input_purpose(Gtk.InputPurpose.PASSWORD)
+box.add(text)
+box.add(password)
+path = os.path.join(os.environ['HOME'], 'result')
+
+def snapshot():
+    with open(path + '.tmp', 'w') as out:
+        out.write(text.get_text() + ('|direct' if password.get_text() == 'nihao' else '|'))
+    os.replace(path + '.tmp', path)
+    return True
+
+window.show_all()
+text.grab_focus()
+GLib.timeout_add(50, snapshot)
+GLib.timeout_add_seconds(45, Gtk.main_quit)
+Gtk.main()
+PY
+gui=$!
+window=$(timeout 8 xdotool search --sync --onlyvisible --name '^Prelude GTK test$')
+xdotool windowfocus --sync "$window"
+# Do not switch engines until the widget has entered the GTK main loop.
+for i in {1..50}; do if [[ -s $HOME/result ]]; then break; fi; sleep .1; done
+[[ -s $HOME/result ]]
+if [[ $1 == fcitx ]]; then
+    for i in {1..50}; do
+        if fcitx5-remote -s prelude && fcitx5-remote -o; then break; fi
+        sleep .1
+    done
+    active() { fcitx5-remote -n; }
+else
+    for i in {1..50}; do if [[ -s $IBUS_ADDRESS_FILE ]]; then break; fi; sleep .1; done
+    # Some versions return nonzero even after switching. Verify active ID.
+    ibus engine prelude || true
+    active() { ibus engine; }
+fi
+for i in {1..50}; do if [[ $(active) == prelude ]]; then break; fi; sleep .1; done
+[[ $(active) == prelude ]]
+expect_text() {
+    local expected=$1
+    for i in {1..20}; do
+        sleep .1
+        if [[ $(cat "$HOME/result") == "$expected" ]]; then return; fi
+    done
+    echo "Expected $expected, got $(cat "$HOME/result")" >&2
+    return 1
+}
+check() {
+    local expected=$1
+    shift
+    [[ $(xdotool getwindowfocus) == "$window" ]]
+    xdotool key --delay 50 "$@"
+    expect_text "$expected"
+}
+check '你好|' n i h a o space
+check '你好中国|' z h o n g u o space
+check '你好中国，|' comma
+check '你好中国，|' n i Escape
+check '你好中国，国|' ctrl+shift+F12 l g y i
+check '你好中国，国你好|' w q v b space
+check 'abc|' ctrl+shift+F12 ctrl+a BackSpace Shift_L a b c
+check 'abc北京|' Shift_L b e i j i n g 1
+check 'thank you|' ctrl+a BackSpace ctrl+shift+e t h a n k space Tab
+check 'thank you!|' Shift_L exclam Shift_L
+check 'good morning|' ctrl+a BackSpace g o o d space m o r Tab
+check 'teh |' ctrl+a BackSpace t e h space Escape
+check 'teh 你好|' ctrl+shift+e n i h a o space
+check '是|' ctrl+a BackSpace s h i Page_Down Page_Up space
+check '人工|' ctrl+a BackSpace r e n g o n g space
+check '人工智能|' ctrl+semicolon 1
+if command -v prelude-settings >/dev/null; then
+    # Shift can be an engine key (IBus) or an alternative trigger (Fcitx).
+    # Keep the two preferences different and preserve the surrounding text.
+    prelude-settings switch raw
+    check 'Xnihao|' ctrl+a BackSpace Shift_L shift+x Shift_L n i h a o Shift_L
+    check 'Xnihao!|' exclam Shift_L
+    prelude-settings switch discard
+    check 'Xnihao!e|' n i h a o Shift_L e Shift_L
+    prelude-settings switch first
+    check 'Xnihao!e你好|' n i h a o Shift_L Shift_L
+    if [[ $1 == fcitx ]]; then
+        prelude-settings close raw
+        xdotool key --delay 50 ctrl+a BackSpace n i h a o
+        fcitx5-remote -c
+        expect_text 'nihao|'
+        fcitx5-remote -o
+        for i in {1..50}; do if [[ $(active) == prelude ]]; then break; fi; sleep .1; done
+        [[ $(active) == prelude ]]
+    fi
+    check '人工智能|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
+fi
+check '人工智能|direct' Tab n i h a o
+echo "OK: $1 in GTK 3, conversion, English prediction and passthrough, paging, context and password bypass"
+TEST

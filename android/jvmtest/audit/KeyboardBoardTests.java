@@ -169,9 +169,117 @@ final class KeyboardBoardTests {
         check(KeyboardPacking.place(hand,"LEFT",550,220,KeyboardFit.reference(hand))==null,"do not split pad blindly");
     }
 
+    private static int area(KeyboardLayout layout) {
+        int total=0;
+        for (Box b:layout.cells.values()) total+=b.w*b.h;
+        return total;
+    }
+
+    private static void fill() {
+        for (String mode:KeyboardLayout.modes()) {
+            KeyboardLayout layout=new KeyboardLayout(mode);
+            for (int preset=0;preset<PRESETS.length;preset++) {
+                layout.presetCells(preset);
+                KeyboardLayout filled=KeyboardFill.fill(layout,new java.util.ArrayList<>(layout.cells.keySet()),true,true);
+                check(filled!=null && filled.problem()==null && area(filled)==WIDTH*filled.height(),"cover "+mode+preset);
+                for (String id:layout.cells.keySet()) {
+                    List<String> selected=Collections.singletonList(id);
+                    KeyboardLayout kept=KeyboardFill.remove(layout,selected,false);
+                    check(kept.at(layout.cells.get(id).x,layout.cells.get(id).y)==null,"keep gap "+mode+id);
+                    KeyboardLayout out=KeyboardFill.remove(layout,selected,true);
+                    check(out.geometryProblem()==null && !out.cells.containsKey(id),"removed "+mode+id);
+                    check(area(out)>=area(kept),"grow only "+mode+id);
+                    check((out.problem()==null)==optional(id),"minimal requirements "+mode+id);
+                    KeyboardDrafts.Draft draft=new KeyboardDrafts.Draft(layout);
+                    draft.edit(out);
+                    KeyboardLayout restored=draft.restoreOrAdd(selected);
+                    check(restored!=null && restored.encode().equals(layout.encode()),"restore "+mode+id);
+                }
+            }
+        }
+        KeyboardLayout q=new KeyboardLayout("qwerty");
+        List<String> punctuation=Arrays.asList("DOT","COMMA","LANG");
+        KeyboardLayout filled=KeyboardFill.remove(q,punctuation,true);
+        check(filled.cells.get("a").equals(q.cells.get("a")),"keep untouched margins");
+        for (int x=0;x<WIDTH;++x) check(filled.at(x,350)!=null,"no gaps on bottom");
+        KeyboardLayout gap=KeyboardFill.remove(q,Collections.singletonList("DOT"),false);
+        KeyboardLayout isolated=KeyboardFill.fill(gap,Collections.singletonList("SPACE"),true,false);
+        check(isolated.cells.get("SPACE").w==q.cells.get("SPACE").w+q.cells.get("DOT").w,"space claims vacancy");
+        KeyboardLayout t9=KeyboardFill.remove(new KeyboardLayout("t9"),Collections.singletonList(RAIL),true);
+        check(t9.problem()==null && area(t9)==WIDTH*t9.height(),"three independent rows reclaim the rail");
+        for (int i=0;i<3;i++) check(t9.cells.get("T"+(1+3*i)).x==0,"no empty edge");
+        check(KeyboardLayout.decode("t9",t9.encode(),false).cells.equals(t9.cells),"no rail on reload");
+        KeyboardLayout req=KeyboardFill.remove(q,Arrays.asList("LANG","SYM","NUM"),true);
+        check(req.missing().equals(Collections.singletonList("SYM")),"symbol fallback absent");
+        req.tools=req.tools.add(KeyboardTools.SYMBOLS).remove(0);
+        check(req.missing().equals(Collections.singletonList("LANG")),"mode fallback absent");
+        req.tools=req.tools.add(0);
+        check(req.problem()==null,"toolbar provides alternative entry points");
+    }
+
+    private static void toolbar() {
+        KeyboardTools base=KeyboardTools.DEFAULT;
+        KeyboardTools.Strip normal=base.strip(320,0), wider=base.resize(1,250).strip(320,0);
+        check(wider.right[1]-wider.left[1]>normal.right[1]-normal.left[1]+20,
+                "toolbar weights have a visible effect on small phones");
+        KeyboardTools tools=base.remove(4).resize(1,215).move(1,6).add(8).add(4);
+        check(base.weight(1)==100 && base.index(1)==1 && tools.id(6)==1 && tools.weight(1)==215,"stable identity");
+        check(tools.move(1,0).id(0)==1 && tools.move(1,0).id(1)==0,"move both directions");
+        for (String malformed:new String[]{"0:50.0:50","0:49","2:251","x:10","9:100","1:050","0:100."}) {
+            try { KeyboardTools.decode(malformed); check(false,"malformed "+malformed); }
+            catch (IllegalArgumentException expected) { check(true,"malformed rejected"); }
+        }
+        for (int width:new int[]{120,155,200,225,280,320,360,441,850}) {
+            Set<Integer> seen=new LinkedHashSet<>();
+            int from=0;
+            do {
+                KeyboardTools.Strip s=tools.strip(width,from);
+                float x=6;
+                for (int i=0;i<tools.size();i++) {
+                    int id=tools.id(i);
+                    if (s.right[id]<=0) continue;
+                    check(seen.add(id) && x==s.left[id] && s.right[id]>s.left[id],"toolbar order "+width);
+                    x=s.right[id];
+                }
+                check(Math.abs(x-(s.paged?s.more:width-6))<.01,"toolbar trailing edge");
+                from=s.next;
+            } while (from>0);
+            check(seen.size()==tools.size(),"all tools visible "+width);
+        }
+        for (String mode:KeyboardLayout.modes()) {
+            KeyboardLayout page=new KeyboardLayout(mode);
+            page.digitOne=mode.equals("t9");
+            String old=page.encode();
+            KeyboardDrafts.Draft draft=new KeyboardDrafts.Draft(page);
+            KeyboardLayout changed=new KeyboardLayout(page);
+            changed.tools=tools;
+            draft.edit(changed);
+            String saved=draft.page.encode();
+            check(saved.startsWith("4|") && decode(mode,saved,false).encode().equals(saved),"tool round trip");
+            draft.step(false);
+            check(old.equals(draft.page.encode()),"restore toolbar via undo");
+            draft.step(true);
+            check(saved.equals(draft.page.encode()),"redo toolbar");
+            draft.page.presetCells(UNIFIED);
+            check(draft.page.tools.encode().equals(tools.encode()),"presets do not overwrite toolbar");
+        }
+    }
+
+
+    private static void bulletin() {
+        SharedPreferences p=new SharedPreferences();
+        check(!UpdateBulletin.pending(p,0) && UpdateBulletin.pending(p,60),"first launch is eligible");
+        check(UpdateBulletin.visit(p,60) && !UpdateBulletin.visit(p,60),"one visit per version");
+        p.edit().putBoolean(UpdateBulletin.ENABLED,false).apply();
+        check(!UpdateBulletin.visit(p,61),"muted while upgrading");
+        p.edit().putBoolean(UpdateBulletin.ENABLED,true).apply();
+        check(!UpdateBulletin.visit(p,61) && !UpdateBulletin.visit(p,60),"reenable without replay");
+        check(UpdateBulletin.visit(p,62) && !UpdateBulletin.pending(p,62),"next update announced");
+    }
+
     static void run() {
         int before=PredictionProbe.checks;
-        presets(); legacy(); library(); packing();
+        presets(); legacy(); library(); packing(); fill(); toolbar(); bulletin();
         System.out.println("Keyboard board / library "+(PredictionProbe.checks-before)+" assertions");
     }
 

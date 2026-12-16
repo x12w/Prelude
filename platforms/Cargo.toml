@@ -1,0 +1,26 @@
+[package]
+name = "prelude-platform"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+# Keep the general-purpose engine's optional ONNX runtime out of the IME.
+# Both the offline reader and the separate update client check the same receipt.
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "prelude-settings"
+path = "src/main.rs"
+
+[dependencies]
+shurufa-engine = { path = "core", default-features = false }
+base64 = "0.22"
+p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
+sha2 = "0.10"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+serde_json = "1"
+
+[profile.release]
+lto = "thin"

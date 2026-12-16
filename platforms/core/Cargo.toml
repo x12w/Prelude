@@ -1,0 +1,16 @@
+# The Android/standalone manifest also emits a cdylib. Link the identical
+# source as an rlib only, so cross-building an iOS archive never requires
+# linking an unrelated executable, dylib, or optional inference runtime.
+[package]
+name = "shurufa-engine"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+path = "../../engine/src/lib.rs"
+crate-type = ["rlib"]
+
+[features]
+neural = []

@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  * Offline fixture by default. Live transport is a separate, explicit check. */
 public final class InputSetupTest extends Instrumentation {
     private String locale;
-    private boolean disposable, restart, live, bundled;
+    private boolean disposable, restart, live, bundled, builtin, englishFixture;
     private volatile int downloads, requests;
     private volatile boolean interrupted;
     private int checks;
@@ -55,6 +55,8 @@ public final class InputSetupTest extends Instrumentation {
         restart=args!=null && "yes".equals(args.getString("restart"));
         live=args!=null && "https".equals(args.getString("transport"));
         bundled=args!=null && "bundled".equals(args.getString("transport"));
+        builtin=args!=null && "builtin".equals(args.getString("transport"));
+        englishFixture=args!=null && "yes".equals(args.getString("englishFixture"));
         locale=args==null ? "zh" : args.getString("locale","zh");
         start();
     }
@@ -207,6 +209,11 @@ public final class InputSetupTest extends Instrumentation {
         tap("@保存"); idleIO();
         check(InputChoices.methods(prefs,"zh").size()==5 && requests==0 && InputChoices.resources(prefs)==31,
                 "built-in Chinese and English need no connection");
+        if (builtin) {
+            check(InputChoices.modes(prefs).length==6,"only bundled layouts selected");
+            finishSetup();
+            return;
+        }
         if (!live && !bundled) {
             String code=LanguageProfile.FIRST[0];
             tap("language."+code); tap("@取消");
@@ -236,6 +243,10 @@ public final class InputSetupTest extends Instrumentation {
         if (bundled) check(downloads==0 && requests==0,"no downloads for assets");
         else check(live || downloads==8,"seven requested packs and a failed attempt");
         check(InputChoices.modes(prefs).length==21,"all selected");
+        finishSetup();
+    }
+
+    private void finishSetup() {
         tap("guide.next"); tap("guide.next"); tap("guide.next");
         step("guide.page.4",4);
         tap("guide.presets"); tap("@百度输入法"); tap("@全部已选键盘");
@@ -384,29 +395,108 @@ public final class InputSetupTest extends Instrumentation {
                 && "english".equals(InputChoices.primary(prefs)),"reset shortcut order independently");
     }
 
+    private static Object field(Object owner,String name) throws Exception {
+        java.lang.reflect.Field f=(owner==null ? ShurufaIME.class : owner.getClass()).getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(owner);
+    }
+
+    private EnglishEngine waitEnglish(boolean updated) throws Exception {
+        for (int i=0;i<160;i++) {
+            settle();
+            EnglishEngine e=(EnglishEngine)field(null,"en");
+            if (e!=null && e.ready() && e.known("preludefixture")==updated
+                    && (field(null,"englishKeys")!=null)==updated) return e;
+        }
+        throw new AssertionError("English keyboard snapshot not ready, update="+updated
+                +" mask="+field(null,"resourceMask")+" requested="+InputChoices.resources(prefs)
+                +" service="+(field(null,"live")!=null)+" error="+field(null,"loadError"));
+    }
+
+    // Only the isolated offline preview built with test_english_pack.py --fixtures.
+    private void englishUpdate(Context c,Intent open) throws Exception {
+        check(bundled && !live && !restart && InputChoices.save(prefs,"en",
+                java.util.Collections.singleton("english"),true,true,true),"English-only fixture");
+        prefs.edit().putBoolean("onboarded",true).commit();
+        final Activity a=startActivitySync(open);
+        settle();
+        final View input=(View)field(a,"homeTrial");
+        check(input!=null,"enable and select the preview IME first");
+        runOnMainSync(new Runnable() { public void run() {
+            input.requestFocus();
+            ((android.view.inputmethod.InputMethodManager)a.getSystemService(Context.INPUT_METHOD_SERVICE))
+                    .showSoftInput(input,0);
+        }});
+        EnglishEngine initial=waitEnglish(false);
+        check(LanguagePacks.version(c,"en")==1 && field(null,"shared")==null,"offline English only");
+        KeyPredictor original=(KeyPredictor)field(null,"keyPredictor");
+        check(original!=null && original.next(KeyPredictor.ENGLISH,"","he")[25]<.5,"original key weights");
+        initial.learn("hi","personalfixture");
+        startActivitySync(new Intent(open).putExtra("language","en").putExtra("tab",4));
+        settle();
+        tap("resources.action.en");
+        for (int i=0;i<60 && LanguagePacks.available("en")==null;i++) settle();
+        settle();
+        check(LanguagePacks.action(c,"en")==LanguagePacks.Action.UPDATE && !initial.known("preludefixture"),
+                "explicit update required");
+        tap("resources.action.en");
+        EnglishEngine next=waitEnglish(true);
+        KeyPredictor active=(KeyPredictor)field(null,"englishKeys");
+        check(next==initial && next.hasUserWord("personalfixture") && "tomorrow".equals(next.predict("how are",1).get(0)),
+                "live English update");
+        check(active.next(KeyPredictor.ENGLISH,"","he")[25]>.92 && original==field(null,"keyPredictor"),
+                "English key weights isolated");
+        startActivitySync(new Intent(open).putExtra("language","en").putExtra("tab",1));
+        settle();
+        tap("resources.remove.en");
+        tap("@移除");
+        EnglishEngine restored=waitEnglish(false);
+        check(restored==initial && restored.hasUserWord("personalfixture") && restored.probe()
+                && !LanguagePacks.downloadedEnglish(c) && InputChoices.primary(prefs).equals("english")
+                && field(null,"shared")==null,"restore while English is the only keyboard");
+    }
+
     @Override public void onStart() {
         Bundle out=new Bundle();
         int result=0;
         try {
             Context c=getTargetContext();
             check(disposable && "com.shurufa.ime.prediction".equals(c.getPackageName()),"disposable preview only");
-            if (bundled) {
+            if (bundled || builtin) {
                 check(c.checkSelfPermission("android.permission.INTERNET")==android.content.pm.PackageManager.PERMISSION_DENIED,
                         "offline preview has no network permission");
             } else if (!live || restart) fixture();
             else check(!LanguagePacks.BASE.startsWith("https://preview.invalid/"),"connected build required");
             prefs=c.getSharedPreferences("settings",Context.MODE_PRIVATE);
-            if (!restart) check(!prefs.getBoolean("onboarded",false) && !InputChoices.managed(prefs),"new preview only");
+            if (!restart) check(!prefs.getBoolean("onboarded",false) && (!InputChoices.managed(prefs)
+                    || englishFixture && InputChoices.primary(prefs).isEmpty()),"new preview only");
             I18n.change(c,locale);
             Intent open=new Intent().setClassName(c,"com.shurufa.ime.SettingsActivity")
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            if (englishFixture) {
+                englishUpdate(c,open);
+                out.putInt("checks",checks);
+                out.putString("english","ok");
+                finish(-1,out);
+                return;
+            }
             Activity a=startActivitySync(open);
             settle();
             if (!restart) setup();
             else {
-                check(prefs.getBoolean("onboarded",false) && InputChoices.modes(prefs).length==21,"offline restore");
+                check(prefs.getBoolean("onboarded",false) && InputChoices.modes(prefs).length==(builtin ? 6 : 21),"offline restore");
                 check("english".equals(InputChoices.primary(prefs)),"primary restored");
                 check(requests==0,"no traffic on restart");
+            }
+            if (builtin) {
+                check(InputChoices.codes(prefs).size()==2 && InputChoices.uses(prefs,"en")
+                        && InputChoices.uses(prefs,"zh") && LanguagePacks.version(c,"en")==1
+                        && !LanguagePacks.downloadedEnglish(c),"only the offline pair");
+                out.putString("transport","builtin");
+                out.putInt("checks",checks);
+                out.putString("result","ok");
+                finish(-1,out);
+                return;
             }
             if (restart) settings(c);
             check(InputChoices.codes(prefs).size()==9,"all languages available");

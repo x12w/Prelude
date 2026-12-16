@@ -49,9 +49,9 @@ final class DailyAttention {
             o.setIntraOpNumThreads(paths ? 2 : 1);
             o.setInterOpNumThreads(1);
             o.addConfigEntry("session.intra_op.allow_spinning","0");
-            // A rare wide branch should not reserve its peak scratch space
-            // for the lifetime of the keyboard.
-            o.setCPUArenaAllocator(false);
+            // Only PLQ3 repeatedly scores branches. DailyPaths caps the tree
+            // at 72 states plus history, so its scratch buffer can be reused.
+            o.setCPUArenaAllocator(paths);
             o.setMemoryPatternOptimization(false);
             env=OrtEnvironment.getEnvironment();
             OrtSession created=env.createSession(asset,o);

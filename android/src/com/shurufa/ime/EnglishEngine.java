@@ -24,12 +24,12 @@ import java.util.Map;
  * 词频来自 wordfreq（CC BY-SA 4.0 数据），二元组来自 Gutenberg 公有领域语料。
  */
 public final class EnglishEngine {
-    private String[] words;          // 按字母序
+    private volatile String[] words; // 按字母序
     private double[] logf;           // 与 words 对齐
-    private final HashMap<String, Integer> index = new HashMap<>();
+    private HashMap<String, Integer> index = new HashMap<>();
     private int[] freqRank;          // 与 words 对齐：词频名次（0 = 最常用）
-    private final HashMap<String, String[]> followers = new HashMap<>();
-    private final HashMap<String, int[]> followCounts = new HashMap<>();
+    private HashMap<String, String[]> followers = new HashMap<>();
+    private HashMap<String, int[]> followCounts = new HashMap<>();
     // The empty prefix spans the entire alphabetically sorted dictionary.
     // A truncated scan would give almost all first-key mass to A through C.
     private volatile float[][] starts;
@@ -113,6 +113,28 @@ public final class EnglishEngine {
 
     public boolean ready() { return words != null; }
 
+    // Take ownership of a private, fully prepared snapshot. The live object
+    // also owns imported records and learning; neither is replaced on update.
+    synchronized void adopt(EnglishEngine prepared) {
+        if (prepared==this) return;
+        DailyWords prior=daily;
+        daily=prepared.daily;
+        prepared.daily=null;
+        logf=prepared.logf;
+        index=prepared.index;
+        freqRank=prepared.freqRank;
+        followers=prepared.followers;
+        followCounts=prepared.followCounts;
+        starts=prepared.starts;
+        logTotal=prepared.logTotal;
+        words=prepared.words;
+        if (prior!=null) prior.close();
+    }
+
+    synchronized boolean probe() {
+        return daily!=null && daily.next(daily.word(2))!=null;
+    }
+
     synchronized void loadDaily(InputStream data) throws IOException {
         DailyWords old = daily;
         daily = data == null ? null : new DailyWords(data, false);
@@ -145,7 +167,7 @@ public final class EnglishEngine {
         return dictionaryRank(l);
     }
 
-    // Mixed Chinese typing can see the bundled English lexicon only. Never
+    // Mixed Chinese typing can see the active English lexicon only. Never
     // toggle the shared model's privacy flag or read learned words and pairs.
     synchronized int dictionaryRank(String word) {
         Integer i = index.get(word.toLowerCase(Locale.ROOT));
@@ -173,7 +195,7 @@ public final class EnglishEngine {
         String[] f = followers.get(prev);
         if (f != null) {
             int[] c = followCounts.get(prev);
-            int sum = 0;
+            long sum = 0;
             for (int x : c) sum += x;
             for (int i = 0; i < f.length; i++) if (f[i].equals(w)) { b = Math.log(1 + 20.0 * c[i] / sum); break; }
         }
@@ -317,6 +339,16 @@ public final class EnglishEngine {
                 double learned = count == null ? 0 : Math.min(.6,.14*count);
                 entry.setValue(scores.probability(w) + .01 * Math.exp(entry.getValue()) + learned);
             }
+            // A new collocation may have no label in the model yet. Give
+            // a concentrated dictionary distribution a small share when
+            // there is only one word of context. Shrink low-count evidence.
+            if (f!=null && f.length<=8 && scores.length==1) {
+                int[] counts=followCounts.get(prev);
+                long mass=16;
+                for (int c:counts) mass+=c;
+                for (int i=0;i<f.length;i++)
+                    sc.put(f[i],sc.get(f[i])+.09*counts[i]/mass);
+            }
         }
         out.addAll(sc.keySet());
         Collections.sort(out, new Comparator<String>() {
@@ -336,6 +368,11 @@ public final class EnglishEngine {
             float[] row=table[in.isEmpty() ? 0 : 1+in.charAt(0)-'a'];
             return row==null ? null : row.clone();
         }
+        return longerPrefix(in);
+    }
+
+    private synchronized float[] longerPrefix(String in) {
+        if (!ready()) return null;
         double[] w = new double[26];
         int lo = lowerBound(in), cnt = 0;
         for (int i = lo; i < words.length && words[i].startsWith(in) && cnt < 8000; i++, cnt++) {

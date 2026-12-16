@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Build portable preview ZIPs from a native install and/or prepared Xcode project.
+
+Explicit input lists keep build trees, app signing material, test hosts, training
+streams, Xcode user state and local input history out of the packages.
+"""
+import argparse
+from hashlib import sha256
+from pathlib import Path
+import posixpath
+import re
+import tempfile
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+
+ROOT = Path(__file__).resolve().parents[1]
+APPLE = ROOT / 'platforms/apple'
+GUIDE = ROOT / 'docs/native-input.md'
+GUIDE_FILES = ('native-evaluation.tsv', 'english-resources.md', 'cold-initials.md',
+               'cold-native.tsv', 'cold-android.tsv')
+ASSETS = ('pinyin.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
+               'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
+               'Prelude.xcodeproj/xcshareddata/xcschemes/*.xcscheme')
+
+
+def matches(base, patterns):
+    for pattern in patterns:
+        files = sorted(base.glob(pattern))
+        if not files:
+            raise FileNotFoundError(base / pattern)
+        for path in files:
+            yield path, path.relative_to(base).as_posix()
+
+
+def assets(base, desktop):
+    for name in ASSETS:
+        yield base / name
+    if desktop:
+        for name in ('words.bin', 'spelling.bin', 'initials.bin'):
+            yield base / name
+    for notice in sorted((ROOT / 'licenses').glob('*.txt')):
+        yield base / 'licenses' / notice.name
+    for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+        if (base / name).read_bytes() != (ROOT / name).read_bytes():
+            raise ValueError(f'Rebuild with current notices: {base}')
+    expected = ROOT / ('data/desktop.bin' if desktop else 'prediction/sentence.bin')
+    if (base / 'sentence.bin').read_bytes() != expected.read_bytes():
+        raise ValueError(f'Unexpected character model: {base}')
+    if desktop and (base / 'spelling.bin').read_bytes() != (ROOT / 'data/spelling.bin').read_bytes():
+        raise ValueError(f'Unexpected spelling model: {base}')
+
+
+def manual():
+    yield GUIDE, 'README.md'
+    yield from matches(GUIDE.parent, GUIDE_FILES)
+
+
+def windows(folder):
+    yield from manual()
+    yield from matches(folder, ['Prelude.dll', 'Prelude32.dll', 'prelude-settings.exe', 'register.cmd', 'unregister.cmd'])
+    for p in assets(folder / 'data', True):
+        yield p, p.relative_to(folder).as_posix()
+
+
+def apple():
+    yield from manual()
+    yield from matches(APPLE, APPLE_FILES)
+    built = APPLE / 'Generated'
+    for sdk in ('macosx', 'iphoneos', 'iphonesimulator'):
+        for arch in (['arm64'] if sdk == 'iphoneos' else ['arm64', 'x86_64']):
+            p = built / sdk / arch / 'libprelude.a'
+            yield p, p.relative_to(APPLE).as_posix()
+    for sdk in ('macosx', 'ios'):
+        for p in assets(built / sdk / 'data', sdk == 'macosx'):
+            yield p, p.relative_to(APPLE).as_posix()
+    yield from matches(APPLE, ['Generated/Prelude.png', 'Generated/include/prelude.h', 'Generated/include/prelude_platform.h'])
+
+
+def source():
+    patterns = [
+        'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/*.txt',
+        'docs/native-input.md', 'docs/daily-prediction/streams.sha256',
+        'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude.h', 'engine/include/prelude_platform.h',
+        'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs',
+        'engine/src/*.rs', 'engine/src/native/*.rs', 'engine/src/bin/*.rs', 'engine/tests/*.rs',
+        'platforms/CMakeLists.txt', 'platforms/*.py', 'platforms/apple/prepare.py',
+        'platforms/apple/.gitignore', 'platforms/linux/CMakeLists.txt', 'platforms/linux/*.conf',
+        'platforms/linux/*.cpp', 'platforms/linux/*.h', 'platforms/linux/*.sh',
+        'platforms/linux/prelude.xml.in', 'platforms/linux/default.nix',
+        'platforms/tests/*.cpp', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh',
+        'platforms/windows/CMakeLists.txt', 'platforms/windows/*.cpp', 'platforms/windows/*.h',
+        'platforms/windows/*.cmd', 'platforms/windows/*.def', 'platforms/windows/icon.py',
+        'training/desktop/*.py', 'training/desktop/*.rs',
+        'android/models/prediction.sha256', 'data/lm/vocab.txt',
+        'data/lexicon.tsv', 'data/bigram.tsv', 'data/wubi.tsv', 'data/desktop.bin', 'data/spelling.bin',
+        'prediction/sentence.bin', 'prediction/daily-zh.bin', 'prediction/aligned-zh.bin', 'prediction/words.tsv',
+        'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
+        'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv',
+        'prediction/chat-spellings.bin', 'android/models/en-slots.bin', 'android/models/keys.onnx',
+        'prediction/daily-en.bin', 'data/en_words.tsv', 'data/en_bigram.tsv', 'training/languages/english_pack.py',
+        'training/daily/cold_cases.py', 'training/daily/overlap.rs', 'training/daily/spelling_prior.py',
+        'training/daily/mandarin.py', 'training/daily/sources.py', 'training/daily/sources.tsv',
+    ]
+    patterns.extend('docs/' + name for name in GUIDE_FILES)
+    patterns.extend(f'android/res/mipmap-{size}/ic_launcher.png' for size in ('mdpi', 'xhdpi', 'xxxhdpi'))
+    patterns.extend('platforms/apple/' + pattern for pattern in APPLE_FILES)
+    yield from matches(ROOT, patterns)
+
+
+def portable_guide(file, relative, files):
+    """Resolve included pages after relocation and label repo-only references."""
+    def link(match):
+        title, url = match.groups()
+        if url.startswith(('#', 'https://', 'http://')):
+            return match[0]
+        path, sep, anchor = url.partition('#')
+        source = Path(posixpath.normpath((file.parent / path).as_posix()))
+        if source in files:
+            target = posixpath.relpath(files[source], posixpath.dirname(relative) or '.')
+            return f'[{title}]({target}{sep}{anchor})'
+        return f'{title}（完整仓库中的 {source.relative_to(ROOT).as_posix()}）'
+    return re.sub(r'\[([^]\n]+)\]\(([^)\n]+)\)', link, file.read_text(encoding='utf-8')).encode('utf-8')
+
+
+def archive(dest, name, entries):
+    entries = list(entries)
+    files = dict(entries)
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        path = Path(tmp) / f'Prelude-{name}.zip'
+        with ZipFile(path, 'w') as out:
+            for file, relative in entries:
+                if file.is_symlink() or not file.is_file():
+                    raise FileNotFoundError(file)
+                entry = ZipInfo(f'Prelude-{name}/{relative}')
+                entry.create_system = 3
+                entry.external_attr = (0o100755 if relative.endswith('.sh') else 0o100644) << 16
+                if file == GUIDE or (file.parent == GUIDE.parent and file.suffix == '.md'):
+                    data = portable_guide(file, relative, files)
+                else:
+                    data = file.read_bytes()
+                if relative.endswith('.cmd'):
+                    data = data.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+                out.writestr(entry, data, compress_type=ZIP_DEFLATED, compresslevel=6)
+        with ZipFile(path) as check:
+            bad = check.testzip()
+            if bad:
+                raise ValueError(f'Archive CRC mismatch: {bad}')
+        target = dest / path.name
+        path.replace(target)
+    print(f'{target}  {sha256(target.read_bytes()).hexdigest()}')
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--dest', type=Path, default=ROOT / 'dist/native')
+    cli.add_argument('--windows', type=Path, help='Combined x64 and x86 install folder')
+    cli.add_argument('--apple', action='store_true', help='Include prepared SDK-specific Rust archives')
+    cli.add_argument('--source', action='store_true', help='Portable build snapshot with local resources')
+    args = cli.parse_args()
+    if not (args.windows or args.apple or args.source):
+        cli.error('Select one or more archive types')
+    args.dest.mkdir(parents=True, exist_ok=True)
+    if args.windows:
+        archive(args.dest, 'Windows', windows(args.windows))
+    if args.apple:
+        archive(args.dest, 'Xcode', apple())
+    if args.source:
+        archive(args.dest, 'Native-Source', source())

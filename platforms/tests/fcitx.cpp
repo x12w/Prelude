@@ -1,0 +1,115 @@
+// Run only with a staging prefix. fcitx-utils isolates config and addon lookup.
+#include <fcitx-utils/testing.h>
+#include <fcitx/addonmanager.h>
+#include <fcitx/inputcontext.h>
+#include <fcitx/inputmethodmanager.h>
+#include <fcitx/inputmethodgroup.h>
+#include <fcitx/inputpanel.h>
+#include <fcitx/instance.h>
+#include <fcitx/surroundingtext.h>
+#include <cstdio>
+#include <cstdlib>
+using namespace fcitx;
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"FAILED %d: %s\n",__LINE__,#x); std::exit(1); } } while (0)
+
+struct Client final : InputContext {
+    explicit Client(Instance &instance) : InputContext(instance.inputContextManager(), "prelude-test") { created(); }
+    ~Client() override { destroy(); }
+    const char *frontend() const override { return "prelude-test"; }
+    void commitStringImpl(const std::string &text) override { commit += text; }
+    void forwardKeyImpl(const ForwardKeyEvent &) override {}
+    void deleteSurroundingTextImpl(int,unsigned) override {}
+    void updatePreeditImpl() override {}
+    std::string commit;
+    bool send(KeySym sym, KeyStates mods = KeyStates(), bool up = false) {
+        KeyEvent ev(this,Key(sym, mods),up);
+        return keyEvent(ev);
+    }
+    void type(const char *s) {
+        for (; *s; s++) CHECK(send(static_cast<KeySym>(*s)));
+    }
+};
+
+int main(int argc, char **argv) {
+    CHECK(argc==4);
+    setupTestingEnvironment(argv[1], {argv[2]}, {argv[3]});
+    char arg0[]="prelude-test", arg1[]="--disable=all", arg2[]="--enable=keyboard,prelude";
+    char *args[]={arg0,arg1,arg2,nullptr};
+    Instance instance(3,args);
+    instance.addonManager().registerDefaultLoader(nullptr);
+    instance.initialize();
+    auto &manager=instance.inputMethodManager();
+    CHECK(manager.entry("prelude"));
+    auto group=manager.currentGroup();
+    group.inputMethodList().emplace_back("prelude");
+    group.setDefaultInputMethod("prelude");
+    manager.setGroup(std::move(group));
+    Client client(instance);
+    client.focusIn();
+    instance.setCurrentInputMethod(&client,"prelude",true);
+    CHECK(instance.inputMethod(&client)=="prelude");
+    client.setCapabilityFlags(CapabilityFlag::Preedit);
+    client.type("nihao");
+    auto &panel=client.inputPanel();
+    CHECK(panel.clientPreedit().toString()=="nihao");
+    auto list=panel.candidateList();
+    CHECK(list && list->candidate(0).text().toString()=="你好");
+    list->candidate(0).select(&client);
+    CHECK(client.commit=="你好" && !panel.candidateList());
+    client.type("shi");
+    list->candidate(0).select(&client);
+    CHECK(client.commit=="你好");
+    auto page=panel.candidateList();
+    CHECK(page && page->toPageable() && page->toPageable()->hasNext());
+    page->toPageable()->next();
+    auto next=panel.candidateList();
+    CHECK(next && next->toPageable()->currentPage()==1);
+    auto word=next->candidate(0).text().toString();
+    CHECK(client.send(FcitxKey_1) && client.commit=="你好"+word);
+    client.type("shihao");
+    list=panel.candidateList();
+    bool selected=false;
+    for (int i=0;i<list->size();i++) {
+        if (list->candidate(i).text().toString()=="是") {
+            list->candidate(i).select(&client); selected=true; break;
+        }
+    }
+    CHECK(selected && panel.clientPreedit().toString()=="是hao" && panel.clientPreedit().cursor()==6);
+    CHECK(client.send(FcitxKey_space) && client.commit=="你好"+word+"是好");
+    client.type("beij");
+    client.reset();
+    CHECK(panel.clientPreedit().empty());
+    CHECK(!client.send(FcitxKey_c,KeyState::Ctrl));
+    client.type("nihao");
+    list = panel.candidateList();
+    CHECK(list);
+    const auto saved = client.commit;
+    client.setCapabilityFlags(CapabilityFlag::Password);
+    CHECK(!panel.candidateList());
+    list->candidate(0).select(&client);
+    CHECK(client.commit == saved && !client.send(FcitxKey_n));
+    client.setCapabilityFlags(CapabilityFlags(CapabilityFlag::Sensitive) | CapabilityFlag::SurroundingText);
+    client.surroundingText().setText("我想喝",3,3);
+    CHECK(!client.send(FcitxKey_semicolon,KeyState::Ctrl));
+    client.type("nh");
+    CHECK(client.send(FcitxKey_space) && client.commit == saved + "你好");
+    client.setCapabilityFlags(CapabilityFlag::SurroundingText);
+    client.surroundingText().setText("我想喝",3,3);
+    CHECK(client.send(FcitxKey_semicolon,KeyState::Ctrl));
+    CHECK(panel.candidateList() && panel.candidateList()->candidate(0).text().toString()=="咖啡");
+    client.send(FcitxKey_Escape);
+    client.send(FcitxKey_Shift_L);
+    client.send(FcitxKey_Shift_L,KeyState::Shift,true);
+    CHECK(!client.send(FcitxKey_x));
+    client.send(FcitxKey_Shift_L);
+    client.send(FcitxKey_Shift_L,KeyState::Shift,true);
+    client.send(FcitxKey_Shift_L);
+    CHECK(!client.send(FcitxKey_X,KeyState::Shift));
+    client.send(FcitxKey_Shift_L,KeyState::Shift,true);
+    client.type("zhong");
+    CHECK(panel.candidateList());
+    client.focusOut(); client.focusIn();
+    CHECK(!panel.candidateList());
+    client.focusOut();
+    std::puts("OK: Fcitx 5 loaded the addon and delivered key, click, page, focus and privacy events");
+}

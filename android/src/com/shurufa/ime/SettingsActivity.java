@@ -54,6 +54,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     private EditText homeTrial;
     private boolean keyboardVisible;
     private int setupState = -1;
+    private boolean showNews;
     private TextView modeTitle;
     private TextView lastUpdateCheck;
     private int lookListY;
@@ -199,6 +200,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
         watchKeyboard(root);
         setContentView(root);
         prefs.registerOnSharedPreferenceChangeListener(this);
+        Intent launch=getIntent();
+        if (b!=null) showNews=b.getBoolean("showNews") && prefs.getBoolean(UpdateBulletin.ENABLED,true);
+        else if (tab==0 && (launch==null || !launch.hasExtra("tab") &&
+                (launch.getAction()==null || Intent.ACTION_MAIN.equals(launch.getAction())))) {
+            try {
+                int version=getPackageManager().getPackageInfo(getPackageName(),0).versionCode;
+                showNews=UpdateBulletin.visit(prefs,version);
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
+        }
         showTab(tab, b == null || tab == 2 ? 0 : b.getInt("scrollY", 0));
         if (language!=null) InputSetup.restore(ui,b,language,null);
         if (b!=null && tab==1 && b.containsKey("presetChoice")) presetSheet.open(b);
@@ -264,6 +274,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         out.putString("sub", subMode);
         out.putBoolean("switching",switching);
         out.putString("language",language);
+        out.putBoolean("showNews",showNews);
         out.putInt("languagesY",languageListY);
         out.putInt("methodsY",methodsY);
         out.putInt("resourcesY",resourcesY);
@@ -858,6 +869,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (UpdateBulletin.ENABLED.equals(key) && !p.getBoolean(key,true)) {
+            showNews=false;
+            View news=content.findViewWithTag("news.card");
+            if (news!=null) news.setVisibility(View.GONE);
+        }
         if (PredictionUpdates.MODEL_DAYS.equals(key) || PredictionUpdates.WORD_DAYS.equals(key)) {
             PredictionUpdates.onUse(this);
             refreshPrediction();   // 更新"下次自动训练"时间
@@ -904,6 +920,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private void showTab(int t, int scrollY) {
         if (t < 0 || t >= TABS.length) t = 0;
+        if (t!=0) showNews=false;
         if (t != 1 && t != TAB_PREDICTION) language=null;
         if (language!=null && !"zh".equals(language) && !"en".equals(language)
                 && !LanguagePacks.codes().contains(language)) language=null;
@@ -1059,6 +1076,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         top.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
         LinearLayout actions = new LinearLayout(this);
         actions.setBackground(ui.round(ui.card, 30));
+        View tutorial=action(R.drawable.ic_book,I18n.t("互动教程"),new View.OnClickListener() {
+            public void onClick(View v) { openTour(); }
+        });
+        tutorial.setTag("news.shortcut");
+        actions.addView(tutorial);
         actions.addView(action(R.drawable.ic_switch_ime, I18n.t("管理系统输入法"), new View.OnClickListener() {
             public void onClick(View v) {
                 ui.choice(I18n.t("管理输入法"), new String[]{I18n.t("系统输入法设置"), I18n.t("切换当前输入法")}, -1, new PreludeUi.OnPick() {
@@ -1192,8 +1214,52 @@ public final class SettingsActivity extends Activity implements SharedPreference
         new File(getFilesDir(), "clips.txt").delete();
     }
 
+    private void openTour() {
+        showNews=false;
+        View news=content.findViewWithTag("news.card");
+        if (news!=null) news.setVisibility(View.GONE);
+        startActivity(new Intent(this,FeatureTourActivity.class));
+    }
+
+    private void versionNews(LinearLayout page) {
+        final LinearLayout box=column();
+        box.setTag("news.card");
+        box.setBackground(ui.ripple(ui.round(ui.card,24)));
+        box.setPadding(ui.px(17),ui.px(8),ui.px(12),ui.px(12));
+        LinearLayout line=new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title=ui.label(I18n.t("本版更新"),18,ui.text,true);
+        line.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        ImageView close=ui.icon(R.drawable.ic_close,ui.dim,19);
+        close.setPadding(ui.px(12),ui.px(12),ui.px(12),ui.px(12));
+        close.setContentDescription(I18n.t("知道了"));
+        close.setTag("news.close");
+        close.setBackground(ui.ripple(null));
+        close.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { showNews=false; box.setVisibility(View.GONE); }
+        });
+        line.addView(close,new LinearLayout.LayoutParams(ui.px(44),ui.px(44)));
+        box.addView(line);
+        TextView body=ui.label(I18n.t(UpdateBulletin.SUMMARY),14,ui.dim,false);
+        body.setPadding(0,0,ui.px(6),ui.px(12));
+        body.setLineSpacing(0,1.13f);
+        box.addView(body);
+        View.OnClickListener open=new View.OnClickListener() {
+            public void onClick(View v) { openTour(); }
+        };
+        box.setOnClickListener(open);
+        box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        TextView visit=ui.pillButton(I18n.t("试试新功能"),2,open);
+        visit.setTag("news.try");
+        box.addView(visit,new LinearLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(-1,-2);
+        space.bottomMargin=ui.px(12);
+        page.addView(box,space);
+    }
+
     private void buildSettings(LinearLayout page) {
         setupPanel(page);
+        if (showNews && prefs.getBoolean(UpdateBulletin.ENABLED,true)) versionNews(page);
         page.addView(new KeyboardCheckPanel(this,ui,prefs,new KeyboardConsistency(prefs),false,null,null));
         page.addView(LanguagePanel.displayLanguage(ui,new Runnable() {
             public void run() { repaintPage(); }
@@ -1204,6 +1270,22 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switchRow(p,R.drawable.ic_edit,I18n.t("滑动移动光标"),I18n.t("在空格键或输入行上左右滑动"),TextEditing.SWIPE,true);
         switchRow(p, R.drawable.ic_keyboard, I18n.t("输入时显示收起键"), I18n.t("在候选栏右侧显示收起键盘按钮"), "show_hide_key", true);
         page.addView(p);
+
+        page.addView(header(I18n.t("未完成的输入")));
+        LinearLayout unfinished=card();
+        for (final String event:new String[]{CompositionExit.SWITCH,CompositionExit.HIDE}) {
+            boolean switching=CompositionExit.SWITCH.equals(event);
+            choiceRow(unfinished,switching ? R.drawable.ic_keyboard : R.drawable.ic_layout_down,
+                    I18n.t(switching ? "切换输入法时" : "收起键盘时"),null,CompositionExit.LABELS,
+                    CompositionExit.read(prefs,event),new PreludeUi.OnPick() {
+                public void pick(int i) { prefs.edit().putInt(event,i).apply(); }
+            });
+            unfinished.getChildAt(unfinished.getChildCount()-1).setTag(event);
+        }
+        page.addView(unfinished);
+        TextView explanation=ui.label(I18n.t("保留已选的词，只处理还没确认的部分。"),13,ui.dim,false);
+        explanation.setPadding(ui.px(14),ui.px(6),ui.px(14),0);
+        page.addView(explanation);
 
         page.addView(header(I18n.t("按键反馈")));
         LinearLayout f = card();
@@ -1862,6 +1944,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
         hero.addView(names, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         id.addView(hero);
         page.addView(id);
+
+        page.addView(header(I18n.t("功能教程")));
+        LinearLayout guide=card();
+        row(guide,R.drawable.ic_keyboard,I18n.t("互动教程"),I18n.t("查看本版更新，练习输入和键盘编辑"),new View.OnClickListener() {
+            public void onClick(View v) { openTour(); }
+        });
+        guide.getChildAt(0).setTag("news.open");
+        switchRow(guide,R.drawable.ic_spark,I18n.t("更新公告"),I18n.t("安装或升级后首次打开时在首页显示"),UpdateBulletin.ENABLED,true);
+        page.addView(guide);
 
         if (!Endpoints.HOST.isEmpty()) {
             page.addView(header(I18n.t("更新")));

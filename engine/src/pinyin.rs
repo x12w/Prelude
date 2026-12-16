@@ -36,7 +36,7 @@ pub struct Syllabifier {
     max_len: usize,
 }
 
-const INITIALS: &[&str] = &[
+pub(crate) const INITIALS: &[&str] = &[
     "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "zh", "ch", "sh", "r",
     "z", "c", "s", "y", "w",
 ];

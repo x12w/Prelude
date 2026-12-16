@@ -1,0 +1,253 @@
+// Drive the real in-process TSF DLL without installing it or changing the
+// machine's input profile. The small test host can also deny an edit lock.
+#include <initguid.h>
+#include "win.h"
+#include <bit>
+#include <cstdio>
+#include <cstdlib>
+using namespace prelude;
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
+
+struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelection,
+                    ITfRange, ITfSource, ITfInputScope, ITfReadOnlyProperty {
+    ULONG refs = 1;
+    ComPtr<ITfKeyEventSink> keys;
+    ComPtr<IUnknown> threadSink, editSink;
+    ComPtr<ITfEditSession> pending;
+    std::wstring text;
+    bool locked = false, readonly = false;
+    InputScope scope = IS_DEFAULT;
+    int reads = 0, writes = 0;
+
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++refs; }
+    ULONG STDMETHODCALLTYPE Release() override { return --refs; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
+        *out = nullptr;
+        if (iid == IID_ITfThreadMgr || iid == IID_IUnknown) *out = static_cast<ITfThreadMgr *>(this);
+        else if (iid == IID_ITfKeystrokeMgr) *out = static_cast<ITfKeystrokeMgr *>(this);
+        else if (iid == IID_ITfInsertAtSelection) *out = static_cast<ITfInsertAtSelection *>(this);
+        else if (iid == IID_ITfInputScope) *out = static_cast<ITfInputScope *>(this);
+        else if (iid == IID_ITfSource) *out = static_cast<ITfSource *>(this);
+        else return E_NOINTERFACE;
+        AddRef();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE AdviseSink(REFIID iid, IUnknown *sink, DWORD *cookie) override {
+        *cookie = iid == IID_ITfThreadMgrEventSink ? 1 : 2;
+        (*cookie == 1 ? threadSink : editSink) = sink;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE UnadviseSink(DWORD cookie) override {
+        (cookie == 1 ? threadSink : editSink).Reset();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE AdviseKeyEventSink(TfClientId, ITfKeyEventSink *sink, BOOL) override {
+        keys = sink;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE UnadviseKeyEventSink(TfClientId) override { keys.Reset(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE RequestEditSession(TfClientId, ITfEditSession *e, DWORD flags, HRESULT *out) override {
+        if (locked) return E_ACCESSDENIED;
+        if (flags & TF_ES_ASYNC) {
+            pending = e;
+            *out = S_FALSE;
+        } else *out = e->DoEditSession(42);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetSelection(TfEditCookie ec, ULONG, ULONG, TF_SELECTION *s, ULONG *n) override {
+        CHECK(ec == 42);
+        s->range = this;
+        AddRef();
+        *n = 1;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetStatus(TF_STATUS *status) override {
+        status->dwDynamicFlags = readonly ? TF_SD_READONLY : 0;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetAppProperty(REFGUID id, ITfReadOnlyProperty **prop) override {
+        CHECK(id == GUID_PROP_INPUTSCOPE);
+        *prop = this;
+        AddRef();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetValue(TfEditCookie, ITfRange *, VARIANT *v) override {
+        v->vt = VT_UNKNOWN;
+        v->punkVal = static_cast<ITfInputScope *>(this);
+        AddRef();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetInputScopes(InputScope **list, UINT *n) override {
+        *list = static_cast<InputScope *>(CoTaskMemAlloc(sizeof(InputScope)));
+        **list = scope;
+        *n = 1;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Clone(ITfRange **r) override { *r = this; AddRef(); return S_OK; }
+    HRESULT STDMETHODCALLTYPE Collapse(TfEditCookie, TfAnchor) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE ShiftStart(TfEditCookie, LONG, LONG *n, const TF_HALTCOND *) override {
+        *n = -LONG(text.size());
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetText(TfEditCookie, DWORD, WCHAR *p, ULONG size, ULONG *n) override {
+        CHECK(scope == IS_DEFAULT);
+        ++reads;
+        *n = ULONG(text.copy(p, size));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE InsertTextAtSelection(TfEditCookie ec, DWORD flags, const WCHAR *s, LONG n, ITfRange **) override {
+        CHECK(ec == 42 && flags == TF_IAS_NOQUERY);
+        ++writes;
+        text.append(s, n);
+        return S_OK;
+    }
+
+    bool key(WPARAM k) {
+        BOOL eaten = FALSE;
+        auto before = writes;
+        for (int i = 0; i < 2; ++i) CHECK(keys->OnTestKeyDown(this, k, 0, &eaten) == S_OK);
+        CHECK(writes == before);
+        if (eaten) CHECK(keys->OnKeyDown(this, k, 0, &eaten) == S_OK);
+        return eaten;
+    }
+    void shift() {
+        CHECK(!key(VK_SHIFT));
+        BOOL eaten = FALSE;
+        CHECK(keys->OnTestKeyUp(this, VK_SHIFT, 0, &eaten) == S_OK && eaten);
+        CHECK(keys->OnKeyUp(this, VK_SHIFT, 0, &eaten) == S_OK && eaten);
+    }
+    void click() {
+        HWND panel = nullptr;
+        do {
+            panel = FindWindowExW(nullptr, panel, L"Static", L"");
+        } while (panel && (GetWindowThreadProcessId(panel, nullptr) != GetCurrentThreadId() || !IsWindowVisible(panel)));
+        CHECK(panel && IsWindowVisible(panel) && (GetWindowLongPtrW(panel, GWL_EXSTYLE) & WS_EX_NOACTIVATE));
+        RECT r{};
+        GetClientRect(panel, &r);
+        SendMessageW(panel, WM_LBUTTONDOWN, 0, MAKELPARAM(8, r.bottom * 3 / 20));
+        CHECK(pending);
+    }
+
+#define STUB(name, args) HRESULT STDMETHODCALLTYPE name args override { return E_NOTIMPL; }
+    STUB(Activate, (TfClientId *))
+    STUB(Deactivate, ())
+    STUB(CreateDocumentMgr, (ITfDocumentMgr **))
+    STUB(EnumDocumentMgrs, (IEnumTfDocumentMgrs **))
+    STUB(GetFocus, (ITfDocumentMgr **))
+    STUB(SetFocus, (ITfDocumentMgr *))
+    STUB(AssociateFocus, (HWND, ITfDocumentMgr *, ITfDocumentMgr **))
+    STUB(IsThreadFocus, (BOOL *))
+    STUB(GetFunctionProvider, (REFCLSID, ITfFunctionProvider **))
+    STUB(EnumFunctionProviders, (IEnumTfFunctionProviders **))
+    STUB(GetGlobalCompartment, (ITfCompartmentMgr **))
+    STUB(GetForeground, (CLSID *))
+    STUB(TestKeyDown, (WPARAM, LPARAM, BOOL *))
+    STUB(TestKeyUp, (WPARAM, LPARAM, BOOL *))
+    STUB(KeyDown, (WPARAM, LPARAM, BOOL *))
+    STUB(KeyUp, (WPARAM, LPARAM, BOOL *))
+    STUB(GetPreservedKey, (ITfContext *, const TF_PRESERVEDKEY *, GUID *))
+    STUB(IsPreservedKey, (REFGUID, const TF_PRESERVEDKEY *, BOOL *))
+    STUB(PreserveKey, (TfClientId, REFGUID, const TF_PRESERVEDKEY *, const WCHAR *, ULONG))
+    STUB(UnpreserveKey, (REFGUID, const TF_PRESERVEDKEY *))
+    STUB(SetPreservedKeyDescription, (REFGUID, const WCHAR *, ULONG))
+    STUB(GetPreservedKeyDescription, (REFGUID, BSTR *))
+    STUB(SimulatePreservedKey, (ITfContext *, REFGUID, BOOL *))
+    STUB(InWriteSession, (TfClientId, BOOL *))
+    STUB(SetSelection, (TfEditCookie, ULONG, const TF_SELECTION *))
+    STUB(GetStart, (TfEditCookie, ITfRange **))
+    STUB(GetEnd, (TfEditCookie, ITfRange **))
+    STUB(GetActiveView, (ITfContextView **))
+    STUB(EnumViews, (IEnumTfContextViews **))
+    STUB(GetProperty, (REFGUID, ITfProperty **))
+    STUB(TrackProperties, (const GUID **, ULONG, const GUID **, ULONG, ITfReadOnlyProperty **))
+    STUB(EnumProperties, (IEnumTfProperties **))
+    STUB(GetDocumentMgr, (ITfDocumentMgr **))
+    STUB(CreateRangeBackup, (TfEditCookie, ITfRange *, ITfRangeBackup **))
+    STUB(InsertEmbeddedAtSelection, (TfEditCookie, DWORD, IDataObject *, ITfRange **))
+    STUB(SetText, (TfEditCookie, DWORD, const WCHAR *, LONG))
+    STUB(GetFormattedText, (TfEditCookie, IDataObject **))
+    STUB(GetEmbedded, (TfEditCookie, REFGUID, REFIID, IUnknown **))
+    STUB(InsertEmbedded, (TfEditCookie, DWORD, IDataObject *))
+    STUB(ShiftEnd, (TfEditCookie, LONG, LONG *, const TF_HALTCOND *))
+    STUB(ShiftStartToRange, (TfEditCookie, ITfRange *, TfAnchor))
+    STUB(ShiftEndToRange, (TfEditCookie, ITfRange *, TfAnchor))
+    STUB(ShiftStartRegion, (TfEditCookie, TfShiftDir, BOOL *))
+    STUB(ShiftEndRegion, (TfEditCookie, TfShiftDir, BOOL *))
+    STUB(IsEmpty, (TfEditCookie, BOOL *))
+    STUB(IsEqualStart, (TfEditCookie, ITfRange *, TfAnchor, BOOL *))
+    STUB(IsEqualEnd, (TfEditCookie, ITfRange *, TfAnchor, BOOL *))
+    STUB(CompareStart, (TfEditCookie, ITfRange *, TfAnchor, LONG *))
+    STUB(CompareEnd, (TfEditCookie, ITfRange *, TfAnchor, LONG *))
+    STUB(AdjustForInsert, (TfEditCookie, ULONG, BOOL *))
+    STUB(GetGravity, (TfGravity *, TfGravity *))
+    STUB(SetGravity, (TfEditCookie, TfGravity, TfGravity))
+    STUB(GetContext, (ITfContext **))
+    STUB(GetPhrase, (BSTR **, UINT *))
+    STUB(GetRegularExpression, (BSTR *))
+    STUB(GetSRGS, (BSTR *))
+    STUB(GetXML, (BSTR *))
+    STUB(GetType, (GUID *))
+    STUB(EnumRanges, (TfEditCookie, IEnumTfRanges **, ITfRange *))
+#undef STUB
+};
+
+int main(int argc, char **argv) {
+    CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
+    HMODULE dll = LoadLibraryW(sizeof(void *) == 4 ? L"Prelude32.dll" : L"Prelude.dll");
+    CHECK(dll);
+    CHECK(FindResourceW(dll, MAKEINTRESOURCEW(1), RT_GROUP_ICON));
+    auto factoryFor = std::bit_cast<decltype(&DllGetClassObject)>(GetProcAddress(dll, "DllGetClassObject"));
+    auto idle = std::bit_cast<decltype(&DllCanUnloadNow)>(GetProcAddress(dll, "DllCanUnloadNow"));
+    CHECK(factoryFor && idle && idle() == S_OK);
+    ComPtr<IClassFactory> factory;
+    CHECK(factoryFor(GUID{}, IID_IClassFactory, &factory) == CLASS_E_CLASSNOTAVAILABLE);
+    CHECK(factoryFor(ServiceID, IID_IClassFactory, &factory) == S_OK && idle() == S_FALSE);
+    ComPtr<ITfTextInputProcessor> service;
+    CHECK(factory->CreateInstance(nullptr, IID_ITfTextInputProcessor, &service) == S_OK);
+    factory.Reset();
+    Host host;
+    CHECK(service->Activate(&host, 17) == S_OK && host.keys);
+    CHECK(!host.key(VK_SPACE));
+    CHECK(host.key('N') && host.key('H') && host.writes == 0);
+    CHECK(host.key(VK_SPACE) && host.text == L"你好" && host.writes == 1);
+    CHECK(host.key('P') && host.key(VK_ESCAPE) && !host.key(VK_SPACE));
+    CHECK(host.key('P') && host.key(VK_RETURN) && host.text == L"你好p");
+    host.shift();
+    CHECK(!host.key('X'));
+    host.shift();
+    CHECK(host.key('N') && host.key('H'));
+    host.click();
+    CHECK(host.pending->DoEditSession(42) == S_OK && host.text == L"你好p你好");
+    host.pending.Reset();
+    CHECK(host.key('N') && host.key('H'));
+    host.click();
+    host.keys->OnSetFocus(FALSE);
+    CHECK(host.pending->DoEditSession(42) == S_FALSE && host.writes == 3);
+    host.pending.Reset();
+    CHECK(!host.key(VK_SPACE));
+    int reads = host.reads;
+    host.scope = IS_PASSWORD;
+    CHECK(!host.key('N'));
+    host.scope = IS_PRIVATE;
+    CHECK(host.key('N') && host.key('H') && host.key(VK_SPACE) && host.writes == 4);
+    CHECK(host.reads == reads);
+    host.scope = IS_DEFAULT;
+    host.readonly = true;
+    CHECK(!host.key('C'));
+    host.readonly = false;
+    host.locked = true;
+    CHECK(!host.key('A'));
+    CHECK(service->Deactivate() == S_OK && !host.keys && !host.editSink && !host.threadSink);
+    service.Reset();
+    CHECK(idle() == S_OK && host.refs == 1);
+    if (argc == 2 && std::string(argv[1]) == "--registered") {
+        CHECK(CoCreateInstance(ServiceID, nullptr, CLSCTX_INPROC_SERVER,
+                               IID_ITfTextInputProcessor, &service) == S_OK);
+        CHECK(idle() == S_FALSE);
+        service.Reset();
+        CHECK(idle() == S_OK);
+    }
+    FreeLibrary(dll);
+    CoUninitialize();
+    puts("Windows TSF service, edit locks, delayed clicks, privacy and unload OK");
+}

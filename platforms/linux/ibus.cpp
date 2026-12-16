@@ -1,0 +1,190 @@
+#include <ibus.h>
+#include <algorithm>
+#include <cstdio>
+#include <memory>
+#define XK(name) IBUS_KEY_##name
+#include "keys.h"
+
+namespace {
+constexpr char SERVICE[] = "org.freedesktop.IBus.Prelude";
+PreludeResources *resources = nullptr;
+
+struct State {
+    PreludeSession *session = prelude_create(resources, 0);
+    LinuxKeys keys;
+    uint64_t shown = 0;
+    int privacy = PRE_NORMAL;
+    bool focused = false;
+    guint timeout = 0;
+    void stopNotice() {
+        if (timeout) { g_source_remove(timeout); timeout = 0; }
+    }
+    ~State() { stopNotice(); prelude_destroy(session); }
+};
+
+struct PreludeEngine { IBusEngine parent; State *state; };
+struct PreludeEngineClass { IBusEngineClass parent; };
+G_DEFINE_TYPE(PreludeEngine, prelude_engine, IBUS_TYPE_ENGINE)
+
+State &get(IBusEngine *engine) {
+    return *reinterpret_cast<PreludeEngine *>(engine)->state;
+}
+
+void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
+    auto &state = get(engine);
+    state.stopNotice();
+    PreludeView v{};
+    prelude_view(state.session, &v);
+    state.shown = v.revision;
+    if (deliver && *v.commit) {
+        auto revision = v.revision;
+        ibus_engine_commit_text(engine, ibus_text_new_from_string(v.commit));
+        if (!prelude_view(state.session, &v) || v.revision != revision) return;
+    }
+    auto *preedit = ibus_text_new_from_string(v.preedit);
+    if (v.composing)
+        ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, -1);
+    ibus_engine_update_preedit_text_with_mode(engine, preedit, v.cursor, v.composing, IBUS_ENGINE_PREEDIT_CLEAR);
+    if (v.count) {
+        auto *table = ibus_lookup_table_new(PRE_PAGE_SIZE, v.highlighted, TRUE, FALSE);
+        ibus_lookup_table_set_orientation(table, IBUS_ORIENTATION_HORIZONTAL);
+        for (int i = 0; i < v.count; ++i)
+            ibus_lookup_table_append_candidate(table, ibus_text_new_from_string(label(v, i).c_str()));
+        ibus_engine_update_lookup_table(engine, table, TRUE);
+    } else {
+        ibus_engine_hide_lookup_table(engine);
+    }
+    if (v.total > PRE_PAGE_SIZE) {
+        std::string page = std::to_string(v.page+1) + "/" +
+                           std::to_string((v.total+PRE_PAGE_SIZE-1)/PRE_PAGE_SIZE);
+        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(page.c_str()), TRUE);
+    } else if (modeChanged && !v.composing) {
+        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(modeName(v).c_str()), TRUE);
+        state.timeout = g_timeout_add(750, [](gpointer user) -> gboolean {
+            auto *engine = IBUS_ENGINE(user);
+            get(engine).timeout = 0;
+            ibus_engine_hide_auxiliary_text(engine);
+            return G_SOURCE_REMOVE;
+        }, engine);
+    } else {
+        ibus_engine_hide_auxiliary_text(engine);
+    }
+}
+
+void reset(IBusEngine *engine) {
+    auto &state = get(engine);
+    state.keys = {};
+    prelude_reset(state.session);
+    render(engine, false);
+}
+
+void contentType(IBusEngine *engine, guint purpose, guint hints) {
+    auto &state = get(engine);
+    const bool secure = purpose == IBUS_INPUT_PURPOSE_PASSWORD || purpose == IBUS_INPUT_PURPOSE_PIN ||
+                        purpose == IBUS_INPUT_PURPOSE_DIGITS || purpose == IBUS_INPUT_PURPOSE_NUMBER ||
+                        purpose == IBUS_INPUT_PURPOSE_PHONE;
+    const int privacy = secure ? PRE_SECURE : (hints & IBUS_INPUT_HINT_PRIVATE) ? PRE_PRIVATE : PRE_NORMAL;
+    if (state.privacy != privacy) {
+        state.privacy = privacy;
+        state.keys = {};
+        prelude_privacy(state.session, privacy);
+        render(engine, false);
+    }
+}
+
+void readContext(IBusEngine *engine) {
+    auto &state = get(engine);
+    if (state.privacy != PRE_NORMAL || !(engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT)) return;
+    IBusText *text = nullptr;
+    guint cursor = 0, anchor = 0;
+    ibus_engine_get_surrounding_text(engine, &text, &cursor, &anchor);
+    if (!text || !text->text) return;
+    const guint end = std::min(cursor, anchor);
+    if (end > ibus_text_get_length(text)) return;
+    const char *first = g_utf8_offset_to_pointer(text->text, end > 64 ? end-64 : 0);
+    const char *last = g_utf8_offset_to_pointer(first, std::min(end, 64u));
+    prelude_context(state.session, std::string(first, last).c_str());
+}
+
+gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
+    auto &state = get(engine);
+    if (state.privacy == PRE_SECURE) return FALSE;
+    const bool release = mask & IBUS_RELEASE_MASK;
+    PreludeView before{};
+    prelude_view(state.session, &before);
+    if (needsContext(before, sym, mask, release)) readContext(engine);
+    if (!state.keys.dispatch(state.session, sym, mask & ~IBUS_RELEASE_MASK, release)) {
+        if (!release && before.count && !before.composing &&
+            !(sym >= IBUS_KEY_Shift_L && sym <= IBUS_KEY_Hyper_R)) reset(engine);
+        return FALSE;
+    }
+    PreludeView now{};
+    prelude_view(state.session, &now);
+    render(engine, true, now.mode != before.mode || now.punctuation != before.punctuation);
+    return TRUE;
+}
+
+template<unsigned key> void navigate(IBusEngine *engine) {
+    if (prelude_key(get(engine).session, key, 0)) render(engine, false);
+}
+
+void prelude_engine_init(PreludeEngine *self) { self->state = new State; }
+
+void prelude_engine_class_init(PreludeEngineClass *cls) {
+    G_OBJECT_CLASS(cls)->finalize = [](GObject *object) {
+        delete reinterpret_cast<PreludeEngine *>(object)->state;
+        G_OBJECT_CLASS(prelude_engine_parent_class)->finalize(object);
+    };
+    auto *base = IBUS_ENGINE_CLASS(cls);
+    base->process_key_event = keyEvent;
+    base->set_content_type = contentType;
+    base->enable = [](IBusEngine *engine) {
+        if (get(engine).privacy == PRE_NORMAL)
+            ibus_engine_get_surrounding_text(engine, nullptr, nullptr, nullptr);
+    };
+    base->disable = [](IBusEngine *engine) {
+        auto &state = get(engine);
+        if (state.focused && state.privacy == PRE_NORMAL && prelude_key(state.session, PRE_CLOSE, 0))
+            render(engine, true);
+        reset(engine);
+    };
+    base->reset = reset;
+    base->focus_out = [](IBusEngine *engine) { get(engine).focused = false; reset(engine); };
+    base->focus_in = [](IBusEngine *engine) {
+        guint purpose = 0, hints = 0;
+        ibus_engine_get_content_type(engine, &purpose, &hints);
+        contentType(engine, purpose, hints);
+        reset(engine);
+        get(engine).focused = true;
+    };
+    base->page_up = navigate<PRE_PAGE_UP>;
+    base->page_down = navigate<PRE_PAGE_DOWN>;
+    base->cursor_up = navigate<PRE_UP>;
+    base->cursor_down = navigate<PRE_DOWN>;
+    base->candidate_clicked = [](IBusEngine *engine, guint index, guint button, guint) {
+        auto &state = get(engine);
+        if (button == 1 && index < PRE_PAGE_SIZE &&
+            prelude_choose(state.session, state.shown, index)) render(engine, true);
+    };
+}
+} // namespace
+
+int main() {
+    ibus_init();
+    std::unique_ptr<PreludeResources, decltype(&prelude_unload)> data(prelude_load_user(PRELUDE_DATA_DIR,nullptr), prelude_unload);
+    if (!data) {
+        std::fprintf(stderr, "Cannot load Prelude resources in %s\n", PRELUDE_DATA_DIR);
+        return 1;
+    }
+    resources = data.get();
+    auto *bus = ibus_bus_new();
+    if (!ibus_bus_is_connected(bus)) { g_object_unref(bus); return 1; }
+    g_signal_connect(bus, "disconnected", G_CALLBACK(ibus_quit), nullptr);
+    auto *factory = ibus_factory_new(ibus_bus_get_connection(bus));
+    ibus_factory_add_engine(factory, "prelude", prelude_engine_get_type());
+    const auto result = ibus_bus_request_name(bus, SERVICE, IBUS_BUS_NAME_FLAG_DO_NOT_QUEUE);
+    if (result == IBUS_BUS_REQUEST_NAME_REPLY_PRIMARY_OWNER) ibus_main();
+    g_object_unref(factory);
+    g_object_unref(bus);
+    return result == IBUS_BUS_REQUEST_NAME_REPLY_PRIMARY_OWNER ? 0 : 1;
+}

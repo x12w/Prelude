@@ -80,7 +80,7 @@ final class PredictionSettings {
         page.addView(a.header(I18n.t("按键预测")));
         LinearLayout keys=a.card();
         String status=LanguageProfile.validCode(code) ? I18n.t("语言包")+" · v"+LanguagePacks.version(a,code)
-                : I18n.status(ShurufaIME.keyModelStatus());
+                : I18n.status(ShurufaIME.keyModelStatus("en".equals(code)));
         if ("zh".equals(code) && !InputChoices.phonetic(InputChoices.saved(prefs(),code)))
             status=I18n.t("五笔")+" · "+I18n.t("基础词库");
         if (!InputChoices.uses(prefs(),code,InputChoices.KEYS)) status=I18n.t("已关闭");

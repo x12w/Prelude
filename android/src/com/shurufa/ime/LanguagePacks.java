@@ -37,13 +37,14 @@ final class LanguagePacks {
     static final class Item {
         final String code, sha;
         final int version, minApp, size;
-        Item(Map<String,Object> row) throws IOException {
+        Item(Map<String,Object> row,boolean english) throws IOException {
             code = OfficialWords.Manifest.str(row,"code");
             sha = OfficialWords.Manifest.str(row,"sha256");
             version = OfficialWords.Manifest.integer(row,"version");
             minApp = OfficialWords.Manifest.integer(row,"minApp");
             size = OfficialWords.Manifest.integer(row,"size");
-            if (!LanguageProfile.validCode(code) || !sha.matches("[0-9a-f]{64}") || version < 1
+            if ((english ? !"en".equals(code) || version<=EnglishArchive.BUILTIN || minApp<60 : !LanguageProfile.validCode(code))
+                    || !sha.matches("[0-9a-f]{64}") || version < 1
                     || minApp < 1 || size < 1 || size > LanguageArchive.MAX_BYTES) throw new IOException("item");
         }
     }
@@ -79,9 +80,18 @@ final class LanguagePacks {
             }
             for (Object v : (List<?>)o.get("packs")) {
                 if (!(v instanceof Map)) throw new IOException("catalog item");
-                Item i = new Item((Map<String,Object>)v);
+                Item i = new Item((Map<String,Object>)v,false);
                 if (packs.put(i.code,i) != null || packs.size() > 48 || revoked.contains(i.sha))
                     throw new IOException("duplicate or revoked pack");
+            }
+            // Older apps reject reserved language codes in 'packs'. Keep the
+            // optional English offer inside the same signed payload, alongside it.
+            if (o.containsKey("english")) {
+                Object v=o.get("english");
+                if (!(v instanceof Map)) throw new IOException("English offer");
+                Item i=new Item((Map<String,Object>)v,true);
+                if (revoked.contains(i.sha)) throw new IOException("revoked English offer");
+                packs.put(i.code,i);
             }
         }
     }
@@ -117,7 +127,27 @@ final class LanguagePacks {
         } catch (IllegalArgumentException bad) { throw new IOException("layout",bad); }
     }
 
-    static int version(Context c,String code) { return state(c).getInt("installed_"+code,0); }
+    static int version(Context c,String code) {
+        int v=state(c).getInt("installed_"+code,0);
+        return "en".equals(code) ? Math.max(v,EnglishArchive.BUILTIN) : v;
+    }
+
+    static boolean downloadedEnglish(Context c) { return version(c,"en")>EnglishArchive.BUILTIN; }
+
+    static String englishToken(Context c) {
+        return downloadedEnglish(c) && !state(c).getBoolean("damaged_en",false) ? sha(c,"en") : "";
+    }
+
+    static void englishFailed(Context c,String digest) {
+        // Serialized with updates. A failed load of a superseded revision
+        // must never disable the new one.
+        IO.execute(new Runnable() { public void run() {
+            if (!digest.isEmpty() && digest.equals(englishToken(c))) {
+                state(c).edit().putBoolean("damaged_en",true).apply();
+                changed(c,"en");
+            }
+        } });
+    }
     static Item available(String code) {
         Index ix=catalog;
         return ix==null || ix.expires<=System.currentTimeMillis()/1000 ? null : ix.packs.get(code);
@@ -132,12 +162,13 @@ final class LanguagePacks {
         Item item=available(code);
         Index ix=catalog;
         boolean stored=version(c,code)>0;
-        if (item==null && ix!=null && ix.expires>System.currentTimeMillis()/1000) return Action.UNAVAILABLE;
+        boolean english="en".equals(code);
+        if (item==null && ix!=null && ix.expires>System.currentTimeMillis()/1000 && !english) return Action.UNAVAILABLE;
         if (item!=null && stored && item.version==version(c,code) && !item.sha.equals(sha(c,code)))
             return Action.UNAVAILABLE;
         if (item!=null && item.minApp>AppUpdate.installedVersion(c)) return Action.APP;
         if (!stored) return Action.INSTALL;
-        if (LanguageProfile.forCode(code).isEmpty()
+        if (!english && LanguageProfile.forCode(code).isEmpty()
                 || state(c).getBoolean("damaged_"+code,false)) return Action.REPAIR;
         if (item!=null && item.version>version(c,code)) return Action.UPDATE;
         return Action.CHECK;
@@ -164,7 +195,18 @@ final class LanguagePacks {
                 result.putBoolean("damaged_"+code,true);
             }
         }
+        boolean wasDamaged=s.getBoolean("damaged_en",false);
+        if (downloadedEnglish(c)) {
+            try {
+                EnglishArchive pack=readEnglish(c,sha(c,"en"));
+                if (wasDamaged) pack.verify(); else pack.validateText();
+                result.remove("damaged_en");
+            } catch (IOException | RuntimeException | LinkageError bad) {
+                result.putBoolean("damaged_en",true);
+            }
+        }
         UpdateChecks.save(result);
+        if (wasDamaged!=s.getBoolean("damaged_en",false)) changed(c,"en");
     }
 
     /** Invoked on IO when a language picker opens. No network or automatic downloads. */
@@ -219,6 +261,7 @@ final class LanguagePacks {
         Index ix=catalog;
         if (ix!=null && ix.expires>System.currentTimeMillis()/1000) codes.addAll(ix.packs.keySet());
         for (LanguageProfile p:LanguageProfile.all()) codes.add(p.code);
+        codes.remove("en"); // Native English already has a permanent row and layout.
         return codes;
     }
 
@@ -309,8 +352,13 @@ final class LanguagePacks {
             throw new IOException("unsupported");
         byte[] bytes = LanguageSource.read(c,item.sha+".plp",item.size,callback);
         if (bytes.length != item.size) throw new IOException("short pack");
-        LanguageArchive pack = new LanguageArchive(code,item.version,item.sha,bytes);
-        new LanguageEngine(pack); // Parse all data and both tensors before switching the active file.
+        LanguageArchive pack=null;
+        if ("en".equals(code)) {
+            new EnglishArchive(assets(c),item.version,item.sha,bytes).verify();
+        } else {
+            pack=new LanguageArchive(code,item.version,item.sha,bytes);
+            new LanguageEngine(pack);
+        }
         if (index != catalog || System.currentTimeMillis()/1000 >= index.expires) throw new IOException("stale");
         File file = path(c,item.sha);
         File temp = File.createTempFile("language-", ".part",file.getParentFile());
@@ -320,28 +368,31 @@ final class LanguagePacks {
                 out.write(bytes); out.getFD().sync();
             }
             if (!temp.renameTo(file)) throw new IOException("install");
-            UpdateChecks.save(state(c).edit().putString("active_"+code,item.sha)
-                    .putString("layout_"+code,"v1:"+java.util.Base64.getEncoder()
-                            .encodeToString(pack.layout.getBytes(StandardCharsets.UTF_8)))
+            SharedPreferences.Editor edit=state(c).edit().putString("active_"+code,item.sha)
                     .putString("signed_"+code,index.envelope)
-                    .remove("damaged_"+code).putInt("installed_"+code,item.version));
+                    .remove("damaged_"+code).putInt("installed_"+code,item.version);
+            if (pack!=null) edit.putString("layout_"+code,"v1:"+java.util.Base64.getEncoder()
+                    .encodeToString(pack.layout.getBytes(StandardCharsets.UTF_8)));
+            UpdateChecks.save(edit);
         } finally { if (temp.exists()) temp.delete(); }
         invalidate(code);
-        LanguageProfile.register(code,pack.profiles);
+        if (pack!=null) LanguageProfile.register(code,pack.profiles);
         changed(c,code);
         if (!old.isEmpty() && !old.equals(item.sha)) path(c,old).delete();
     }
 
     static void remove(Context c,String code) throws IOException {
-        if (!LanguageProfile.validCode(code)) throw new IOException("code");
+        if (!"en".equals(code) && !LanguageProfile.validCode(code)) throw new IOException("code");
         String digest = sha(c,code);
         UpdateChecks.save(state(c).edit().remove("active_"+code).remove("signed_"+code)
                 .remove("damaged_"+code).remove("installed_"+code).remove("layout_"+code));
         invalidate(code);
-        InputChoices.forget(prefs(c),code);
-        PredictionPrefs.clearPack(prefs(c),code);
-        ExpressionHistory.clear(prefs(c),code);
-        LanguageProfile.register(code,Collections.<LanguageProfile>emptyList());
+        if (!"en".equals(code)) {
+            InputChoices.forget(prefs(c),code);
+            PredictionPrefs.clearPack(prefs(c),code);
+            ExpressionHistory.clear(prefs(c),code);
+            LanguageProfile.register(code,Collections.<LanguageProfile>emptyList());
+        }
         changed(c,code);
         if (!digest.isEmpty()) path(c,digest).delete();
     }
@@ -375,11 +426,27 @@ final class LanguagePacks {
 
     static LanguageArchive read(Context c,String code) throws IOException {
         String digest=sha(c,code);
+        int v=version(c,code);
+        return new LanguageArchive(code,v,digest,readBytes(c,code,v,digest));
+    }
+
+    static EnglishArchive.Assets assets(final Context c) {
+        return new EnglishArchive.Assets() {
+            public java.io.InputStream open(String name) throws IOException { return c.getAssets().open(name); }
+        };
+    }
+
+    static EnglishArchive readEnglish(Context c,String digest) throws IOException {
+        int v=version(c,"en");
+        return new EnglishArchive(assets(c),v,digest,readBytes(c,"en",v,digest));
+    }
+
+    private static byte[] readBytes(Context c,String code,int v,String digest) throws IOException {
         if (digest.isEmpty() || UpdateChecks.revoked(state(c)).contains(digest)) throw new IOException("removed");
         // Offline installations remain usable after the download window expires.
         String signed=state(c).getString("signed_"+code,"");
         Item item=new Index(signed.getBytes(StandardCharsets.UTF_8),0,true).packs.get(code);
-        if (item==null || !digest.equals(item.sha) || item.version!=version(c,code)
+        if (item==null || !digest.equals(item.sha) || item.version!=v
                 || item.minApp>AppUpdate.installedVersion(c)) throw new IOException("installed metadata");
         File file=path(c,digest);
         if (file.length()!=item.size) throw new IOException("installed size");
@@ -388,7 +455,7 @@ final class LanguagePacks {
             in.readFully(bytes);
             if (in.read()!=-1) throw new IOException("installed trailing data");
         }
-        return new LanguageArchive(code,item.version,item.sha,bytes);
+        return bytes;
     }
 
     static LanguageEngine engine(Context c,String code) throws IOException {

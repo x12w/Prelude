@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.inputmethodservice.InputMethodService;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.view.MotionEvent;
@@ -61,6 +62,11 @@ public final class EditingUiTest extends Instrumentation {
 
     private View tag(String name) {
         View v=editor.getWindow().getDecorView().findViewWithTag(name);
+        // Compact phones put the inspector in a separate bottom sheet.
+        if (v==null || !v.isShown()) for (View root:WindowInspector.getGlobalWindowViews()) {
+            View other=root.findViewWithTag(name);
+            if (other!=null && other.isShown()) { v=other; break; }
+        }
         check(v!=null && v.isShown() && v.getHeight()>0,"control "+name);
         return v;
     }
@@ -155,6 +161,68 @@ public final class EditingUiTest extends Instrumentation {
         settle();
         board=(View)get(get(editor,"trial"),"keys");
         check(board.getWidth()>0 && board.getHeight()>0 && board.isShown(),"visible canvas");
+    }
+
+    private void toolTab() {
+        final boolean inline=(Boolean)get(editor,"inline");
+        ui(new Runnable() { public void run() {
+            check(pressLabel(editor.getWindow().getDecorView(),inline?"布局":"工具栏"),"tools tab");
+        }});
+        settle();
+        if (inline) dialog("工具栏");
+        tag("tools.slot.clipboard");
+    }
+
+    private void closeInspector() {
+        android.app.Dialog sheet=(android.app.Dialog)get(editor,"inspector");
+        if (sheet!=null && sheet.isShowing()) dialog("完成");
+    }
+
+    /** Save in the regular editor and read back both geometry and actions.
+     * The tutorial exercises use a separate, deliberately non-persistent path. */
+    private void toolbar(Context target,SharedPreferences p) {
+        String other=KeyboardLayout.key("english");
+        String english=p.getString(other,null);
+        open(target);
+        toolTab();
+        click("tools.slot.clipboard");
+        click("tools.right");
+        for (int i=0;i<6;i++) {
+            ui(new Runnable() { public void run() {
+                tag("tools.width").dispatchKeyEvent(new android.view.KeyEvent(
+                        android.view.KeyEvent.ACTION_DOWN,android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
+            }});
+            settle();
+        }
+        check(current().tools.index(1)==2 && current().tools.weight(1)>130,"position and width");
+        click("tools.slot.privacy");
+        click("tools.remove");
+        click("tools.add");
+        dialog("符号");
+        check(current().tools.has(8) && !current().tools.has(4),"replace privacy with symbols");
+        String saved=current().encode();
+        click("layout.undo");
+        check(!current().tools.has(8),"undo add");
+        click("layout.redo");
+        check(current().encode().equals(saved),"redo add");
+        closeInspector();
+        click("layout.save");
+        check(KeyboardLayout.read(p,"qwerty").encode().equals(saved),"toolbar saved");
+        check(java.util.Objects.equals(english,p.getString(other,null)),"other keyboard unchanged");
+        open(target);
+        check(current().encode().equals(saved),"reopen with custom toolbar");
+        toolTab();
+        click("tools.slot.clipboard");
+        closeInspector();
+        RectF[] buttons=(RectF[])get(board,"toolRects");
+        check(buttons[4].isEmpty() && buttons[1].left>=buttons[2].right
+                && buttons[1].width()>buttons[2].width(),"rendered order, removal and width");
+        int[] screen=new int[2];
+        board.getLocationOnScreen(screen);
+        float[] quick={screen[0]+buttons[2].centerX(),screen[1]+buttons[2].centerY()};
+        drag(quick,quick,false,false);
+        check((Integer)get(editor,"selectedTool")==2,"tap targets follow the reordered toolbar");
+        closeInspector();
     }
 
     private void exercise(final SharedPreferences p) {
@@ -292,6 +360,374 @@ public final class EditingUiTest extends Instrumentation {
                 && KeyboardFit.reference(result).small(result).isEmpty(),"settings uses the same row budget");
     }
 
+    private Activity follow(String action,String simpleName) {
+        Activity parent=editor;
+        ActivityMonitor monitor=addMonitor("com.shurufa.ime."+simpleName,null,false);
+        try {
+            click(action);
+            Activity child=waitForMonitorWithTimeout(monitor,4000);
+            check(child!=null,"open "+simpleName);
+            editor=child;
+            settle();
+        } finally { removeMonitor(monitor); }
+        return parent;
+    }
+
+    private void toggleNews() {
+        ui(new Runnable() { public void run() {
+            check(pressLabel(editor.getWindow().getDecorView(),"更新公告"),"toggle announcement row");
+        }});
+        settle();
+    }
+
+    // The instrumentation class path contains only the updater's lightweight
+    // IME stub. Dispatch to the real preview service at run time.
+    private static void dispatch(InputMethodService service,String name,String key) {
+        try { service.getClass().getMethod(name,String.class).invoke(service,key); }
+        catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+    }
+
+    private void writeCross(InputMethodService service,boolean full) {
+        try {
+            java.util.List<float[]> strokes=java.util.Arrays.asList(
+                    new float[]{12,41,30,41,48,40,71,40,89,39},
+                    new float[]{49,10,49,27,49,48,48,71,48,91});
+            service.getClass().getMethod("onStrokes",java.util.List.class,float.class)
+                    .invoke(service,strokes,full ? -1f : 100f);
+        } catch (ReflectiveOperationException error) { throw new AssertionError(error); }
+    }
+
+    private void selectPrefix(final InputMethodService service, final boolean nine) {
+        ui(new Runnable() { public void run() {
+            android.view.inputmethod.InputConnection input=service.getCurrentInputConnection();
+            try {
+                if (nine) {
+                    java.lang.reflect.Method lock=service.getClass().getDeclaredMethod("lockT9Syllable",
+                            android.view.inputmethod.InputConnection.class,String.class);
+                    lock.setAccessible(true);
+                    lock.invoke(service,input,"ni");
+                    check(get(service,"input").toString().startsWith("ni'"),"locked nine-key reading");
+                    return;
+                }
+                java.lang.reflect.Method pick=service.getClass().getDeclaredMethod("pickEngine",
+                        android.view.inputmethod.InputConnection.class,Engine.Candidate.class,String.class);
+                pick.setAccessible(true);
+                for (Object item:(java.util.List<?>)get(service,"cands")) {
+                    Engine.Candidate choice=(Engine.Candidate)item;
+                    if (choice.consumed!=2 || !"你".equals(choice.text)) continue;
+                    pick.invoke(service,input,choice,"nihao");
+                    check("你".equals(get(service,"pendingLocal")) && "hao".equals(get(service,"input")),
+                            "remaining keys after selecting a prefix");
+                    return;
+                }
+                throw new AssertionError("missing partial candidate");
+            } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        }});
+    }
+
+    /** Use a real Android EditText in the isolated preview. Only run when
+     * this disposable package is both the default IME and the editor. */
+    private void exits(Context c,SharedPreferences prefs) throws Exception {
+        // The instrumented activity has not been created yet. Restore
+        // profile IDs before enumerating the installed keyboards.
+        LanguagePacks.attach(c);
+        Map<String,?> old=prefs.getAll();
+        String primary=InputChoices.primary(prefs);
+        String[] results={"你好","nihao",""};
+        final boolean edges="yes".equals(args.getString("edges"));
+        String[] delays={KeyboardLayout.delayKey("hand"),KeyboardLayout.delayKey("fullhand")};
+        String dictionary=InputChoices.key("en",InputChoices.DICTIONARY);
+        Intent home=new Intent().setClassName(c,"com.shurufa.ime.SettingsActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        try {
+            check(InputChoices.enabled(prefs,"english") && InputChoices.activate(prefs,"qwerty"),"two keyboards");
+            check(prefs.edit().putBoolean(dictionary,true).commit(),"enable mirrored English text");
+            final boolean detailed="yes".equals(args.getString("details"));
+            java.util.List<String> methods=new java.util.ArrayList<>(java.util.Arrays.asList("qwerty","english"));
+            java.util.List<String> sequences=new java.util.ArrayList<>(java.util.Arrays.asList("nihao","teh"));
+            if (detailed) {
+                methods.addAll(java.util.Arrays.asList("t9","qwerty","wubi","qwerty"));
+                sequences.addAll(java.util.Arrays.asList("64426","nihao","wq","v1+2"));
+                for (String code:LanguageProfile.FIRST) {
+                    for (LanguageProfile profile:LanguageProfile.forCode(code)) {
+                        if (profile.kana() || !InputChoices.enabled(prefs,profile.mode)) continue;
+                        methods.add(profile.mode);
+                        sequences.add(profile.japanese() ? "konnichiha" : profile.korean() ? "dkssud"
+                                : code.equals("ru") ? "прив" : "bon");
+                        break;
+                    }
+                }
+                if ("yes".equals(args.getString("allLanguages")))
+                    check(methods.size()==6+LanguageProfile.FIRST.length,"all seven installed keyboards");
+            }
+            final int extra=methods.size();
+            if (edges) {
+                // Do not race the recognition timeout on a busy emulator.
+                check(prefs.edit().putInt(delays[0],10000).putInt(delays[1],10000).commit(),"ink timeout");
+                methods.addAll(java.util.Arrays.asList("hand","fullhand","qwerty","qwerty"));
+                sequences.addAll(java.util.Arrays.asList("","","nihao",""));
+            }
+            for (int mode=0;mode<methods.size();mode++) for(int which=0;which<3;which++) for(int i=0;i<3;i++) {
+                final boolean english=mode==1;
+                final boolean nine=mode==2;
+                final boolean pen=mode==extra || mode==extra+1, full=mode==extra+1;
+                final boolean immediate=mode==extra+2, idle=mode==extra+3;
+                final String tool=which==0 ? (english?"mode:qwerty":"mode:english") : "hide";
+                final boolean shortcut=immediate && which!=2;
+                final String prefix=mode==0 ? "" : "OK ";
+                final String typed=sequences.get(mode);
+                check(InputChoices.activate(prefs,methods.get(mode)),"choose keyboard "+mode);
+                editor=startActivitySync(home);
+                settle();
+                String setting=which==0?CompositionExit.SWITCH:CompositionExit.HIDE;
+                if (which<2 && mode==0) {
+                    click(setting);
+                    dialog(CompositionExit.LABELS[i]);
+                } else prefs.edit().putInt(setting,i).commit();
+                check(prefs.getInt(setting,-1)==i,"exit choice saved");
+                final android.widget.EditText text=(android.widget.EditText)get(editor,"homeTrial");
+                check(text!=null,"enable and select the preview IME first");
+                ui(new Runnable() { public void run() {
+                    text.setText(prefix);
+                    text.setSelection(prefix.length());
+                    text.requestFocus();
+                    android.view.inputmethod.InputMethodManager imm=editor.getSystemService(android.view.inputmethod.InputMethodManager.class);
+                    imm.showSoftInput(text,0);
+                }});
+                Field field=ShurufaIME.class.getDeclaredField("live");
+                field.setAccessible(true);
+                InputMethodService current=null;
+                if (which==0 && i==0 && mode==0 && "yes".equals(args.getString("rebind"))) {
+                    Bundle info=new Bundle();
+                    info.putString("stage","bind");
+                    sendStatus(1,info);
+                    SystemClock.sleep(800);
+                }
+                for (int retry=0;retry<90;retry++) {
+                    settle();
+                    current=(InputMethodService)field.get(null);
+                    if (current!=null && current.isInputViewShown() && (Boolean)get(current,"inputViewStarted")
+                            && current.getCurrentInputEditorInfo()!=null &&
+                            c.getPackageName().equals(current.getCurrentInputEditorInfo().packageName)) break;
+                }
+                final InputMethodService ime=current;
+                check(ime!=null && ime.isInputViewShown() && text.hasFocus() && c.getPackageName()
+                        .equals(ime.getCurrentInputEditorInfo().packageName),"preview input active");
+                ui(new Runnable() { public void run() {
+                    if (pen) { writeCross(ime,full); return; }
+                    for (char k:typed.toCharArray()) dispatch(ime,"onKey",nine ? "T"+k : String.valueOf(k));
+                    if (shortcut) dispatch(ime,"onTool",tool);
+                }});
+                String expected=results[i];
+                if (pen) {
+                    int kind=(Integer)get(ime,"KIND_HAND");
+                    for (int retry=0;retry<55 && (Integer)get(ime,"candKind")!=kind;retry++) settle();
+                    java.util.List<?> choices=(java.util.List<?>)get(ime,"simple");
+                    check((Integer)get(ime,"candKind")==kind && !choices.isEmpty()
+                            && text.getText().toString().equals(prefix),"waiting for handwriting confirmation");
+                    expected=prefix+(i==CompositionExit.FIRST ? choices.get(0).toString() : "");
+                } else if (immediate) {
+                    expected=prefix+results[i];
+                } else if (idle) {
+                    settle();
+                    expected=prefix;
+                } else if (mode>=6) {
+                    LanguageSession active=(LanguageSession)get(ime,"extension");
+                    check(active!=null && typed.equals(active.raw),"external keys "+mode);
+                    for (int retry=0;retry<40 && (active.loading ||
+                            !text.getText().toString().equals(prefix+active.display()));retry++) settle();
+                    check(!active.loading && text.getText().toString().equals(prefix+active.display()),
+                            "language composition "+mode);
+                    String first=active.result.words.isEmpty()?active.display():active.result.words.get(0);
+                    expected=CompositionExit.resolve(i,prefix,typed,first);
+                } else if (mode==4 || mode==5) {
+                    String fieldName=mode==4 ? "simple" : "toolValues";
+                    for (int retry=0;retry<35 && ((java.util.List<?>)get(ime,fieldName)).isEmpty();retry++) settle();
+                    java.util.List<?> words=(java.util.List<?>)get(ime,fieldName);
+                    check(!words.isEmpty() && typed.equals(get(ime,mode==4 ? "input" : "toolCode")),
+                            "pending Wubi or expression "+mode);
+                    expected=CompositionExit.resolve(i,prefix,typed,words.get(0).toString());
+                } else if (mode==2 || mode==3) {
+                    for (int retry=0;retry<35 && !typed.equals(get(ime,"candsFor"));retry++) settle();
+                    selectPrefix(ime,nine);
+                    String left=get(ime,"input").toString();
+                    for (int retry=0;retry<35 && !left.equals(get(ime,"candsFor"));retry++) settle();
+                    check(left.equals(get(ime,"candsFor")) && text.getText().toString().equals(prefix),
+                            "pending selection "+mode);
+                    expected=prefix+(nine ? new String[]{"你好","64426",""} : new String[]{"你好","你hao","你"})[i];
+                } else if (english) {
+                    for (int retry=0;retry<35 && !text.getText().toString().equals(prefix+typed);retry++) settle();
+                    check(typed.equals(get(ime,"enWord")) && text.getText().toString().equals(prefix+typed),"mirrored only");
+                    java.util.List<?> words=(java.util.List<?>)get(ime,"simple");
+                    expected=prefix+(i==CompositionExit.DISCARD ? "" :
+                            i==CompositionExit.FIRST && !words.isEmpty() ? words.get(0).toString() : typed);
+                } else {
+                    for (int retry=0;retry<35 && !typed.equals(get(ime,"candsFor"));retry++) settle();
+                    check(typed.equals(get(ime,"input")) && text.length()==0,"pending only");
+                }
+                if (which==2) sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);
+                else if (!shortcut) {
+                    ui(new Runnable() { public void run() { dispatch(ime,"onTool",tool); }});
+                }
+                for (int retry=0;retry<18 && (which!=0 && ime.isInputViewShown() ||
+                        !text.getText().toString().equals(expected));retry++) settle();
+                settle();
+                check(which==0 ? english==(Boolean)get(ime,"chinese") : !ime.isInputViewShown(),"completed exit "+which);
+                check(text.getText().toString().equals(expected),"editor result "+mode+"/"+which+"/"+i+" "+text.getText());
+            }
+        } finally {
+            InputChoices.activate(prefs,primary);
+            SharedPreferences.Editor rollback=prefs.edit();
+            if (edges) for (String key:delays) {
+                if (old.containsKey(key)) rollback.putInt(key,(Integer)old.get(key)); else rollback.remove(key);
+            }
+            if (old.containsKey(dictionary)) rollback.putBoolean(dictionary,(Boolean)old.get(dictionary));
+            else rollback.remove(dictionary);
+            for (String k:new String[]{CompositionExit.SWITCH,CompositionExit.HIDE}) {
+                if (old.containsKey(k)) rollback.putInt(k,(Integer)old.get(k));
+                else rollback.remove(k);
+            }
+            rollback.commit();
+        }
+    }
+
+    private void tour(Context c,SharedPreferences prefs) throws Exception {
+        String seen="seen_version_news", enabled="show_version_news";
+        Map<String,?> old=prefs.getAll();
+        int version=c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionCode;
+        Intent home=new Intent().setClassName(c,"com.shurufa.ime.SettingsActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        try {
+            check(prefs.edit().remove(seen).remove(enabled).commit(),"new install");
+            editor=startActivitySync(new Intent(home).putExtra("tab",1));
+            settle();
+            check(!prefs.contains(seen),"deep link is not a home visit");
+            editor=startActivitySync(home);
+            settle();
+            check(prefs.getInt(seen,0)==version,"home visit");
+            tag("news.card");
+            stage("news");
+            Activity settings=follow("news.try","FeatureTourActivity");
+            stage("lessons");
+            click("tour.3");
+            for (int i=0;i<8;i++) click("initial."+i);
+            View root=editor.getWindow().getDecorView();
+            for (int i=0;i<100 && root.findViewWithTag("initial.pick.0")==null;i++) SystemClock.sleep(60);
+            settle();
+            stage("initials");
+            check("我们一起去吃饭吧".contentEquals(((TextView)tag("initial.pick.0")).getText()),"offline model");
+            click("initial.pick.0");
+            check(((Integer)get(editor,"completed")&8)!=0,"finish the example");
+            click("tour.back");
+            for (int lesson=1;lesson<=2;lesson++) {
+                Activity parent=follow("tour."+lesson,"KeyboardSizeActivity");
+                dialog("知道了");
+                stage(lesson==1?"remove":"toolbar");
+                if (lesson==1) {
+                    int count=current().cells.size();
+                    click("layout.remove");
+                    check(current().cells.size()==count-1 && current().problem()==null,"remove in lesson");
+                } else {
+                    click("tools.slot.clipboard");
+                    click("tools.right");
+                    check(current().tools.index(1)==2,"toolbar reorder");
+                    click("tools.left");
+                    ui(new Runnable() { public void run() {
+                        View slider=tag("tools.width");
+                        slider.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN,
+                                android.view.KeyEvent.KEYCODE_DPAD_RIGHT));
+                    }});
+                    settle();
+                    check(current().tools.weight(1)>100,"width changed");
+                    click("tools.remove");
+                    check(!current().tools.has(1),"removed");
+                    click("tools.add");
+                    dialog("剪贴板");
+                    check(current().tools.index(1)==7,"re-add");
+                    click("layout.undo");
+                    check(!current().tools.has(1),"undo");
+                    closeInspector();
+                }
+                click("layout.save");
+                editor=parent;
+                settle();
+                check(((Integer)get(editor,"completed") & 1<<lesson)!=0,"finished lesson "+lesson);
+            }
+            click("tour.4");
+            check(get(editor,"guide")!=null,"existing practice");
+            stage("practice");
+            click("tour.back");
+            click("tour.6");
+            click("tour.pair");
+            check((Integer)get(editor,"caret")==1,"inside the pair");
+            click("tour.emoji");
+            check((Integer)get(editor,"caret")==3,"past the whole emoji");
+            click("tour.left");
+            check((Integer)get(editor,"caret")==1,"swipe does not split a surrogate pair");
+            click("tour.right");
+            ui(new Runnable() { public void run() {
+                View v=tag("tour.space");
+                v.requestRectangleOnScreen(new Rect(0,0,v.getWidth(),v.getHeight()),true);
+            }});
+            settle();
+            stage("cursor");
+            float[] start=centre(tag("tour.space"));
+            drag(start,new float[]{start[0]+tag("tour.space").getWidth()*.38f,start[1]},false,false);
+            check((Integer)get(editor,"caret")==4,"gesture moves past closing punctuation");
+            click("tour.edit.done");
+            click("tour.7");
+            String[] results={"我们","我men","我"};
+            for (int i=0;i<3;i++) {
+                click("tour.exit."+i);
+                check(results[i].contentEquals(((TextView)tag("tour.exit.output")).getText()),"exit preview "+i);
+                check(java.util.Objects.equals(old.get(CompositionExit.SWITCH),prefs.getAll().get(CompositionExit.SWITCH)) &&
+                        java.util.Objects.equals(old.get(CompositionExit.HIDE),prefs.getAll().get(CompositionExit.HIDE)),
+                        "exit preview doesn't change settings");
+            }
+            stage("unfinished");
+            click("tour.exit.done");
+            Activity parent=follow("tour.5","SettingsActivity");
+            check((Integer)get(editor,"tab")==1 && "en".equals(get(editor,"language")),"English resources");
+            ui(new Runnable() { public void run() { editor.finish(); }});
+            editor=parent;
+            settle();
+            for (String mode:KeyboardLayout.modes()) {
+                String key=KeyboardLayout.key(mode);
+                check(java.util.Objects.equals(old.get(key),prefs.getAll().get(key)),"no write for "+mode);
+            }
+            click("tour.back");
+            editor=settings;
+            settle();
+            editor=startActivitySync(home);
+            settle();
+            check(editor.getWindow().getDecorView().findViewWithTag("news.card")==null,"no replay");
+            tag("news.shortcut");
+            toggleNews();
+            check(!prefs.getBoolean(enabled,true),"muted");
+            prefs.edit().putInt(seen,version-1).commit();
+            editor=startActivitySync(home);
+            settle();
+            check(editor.getWindow().getDecorView().findViewWithTag("news.card")==null &&
+                    prefs.getInt(seen,0)==version,"mute update");
+            settings=follow("news.open","FeatureTourActivity");
+            tag("tour.4");
+            click("tour.back");
+            editor=settings;
+            settle();
+            toggleNews();
+            prefs.edit().putInt(seen,version-1).commit();
+            editor=startActivitySync(home);
+            settle();
+            click("news.close");
+            check(!(Boolean)get(editor,"showNews"),"dismiss");
+        } finally {
+            SharedPreferences.Editor rollback=prefs.edit().remove(seen).remove(enabled);
+            if (old.containsKey(seen)) rollback.putInt(seen,(Integer)old.get(seen));
+            if (old.containsKey(enabled)) rollback.putBoolean(enabled,(Boolean)old.get(enabled));
+            rollback.commit();
+        }
+    }
+
     @Override public void onStart() {
         Bundle out=new Bundle();
         int status=0;
@@ -310,9 +746,14 @@ public final class EditingUiTest extends Instrumentation {
             KeyboardLayout fresh=new KeyboardLayout("qwerty");
             fresh.presetCells(KeyboardLayout.UNIFIED);
             check(prefs.edit().putString(key,fresh.encode()).commit(),"prepare board");
-            open(c);
-            exercise(prefs);
-            settings(c,prefs);
+            if ("yes".equals(args.getString("exits"))) exits(c,prefs);
+            else if ("yes".equals(args.getString("tour"))) tour(c,prefs);
+            else {
+                open(c);
+                exercise(prefs);
+                toolbar(c,prefs);
+                settings(c,prefs);
+            }
             out.putString("result","ok");
             status=-1;
         } catch (Throwable t) {

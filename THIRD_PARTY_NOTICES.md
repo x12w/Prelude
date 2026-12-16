@@ -1,7 +1,16 @@
 # 第三方组件与数据
 
-Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发布，全文见 [LICENSE](LICENSE)。
-桌面前端若 fork 小狼毫 / 鼠须管，该前端按 GPL-3.0 单独发布（全文见 [licenses/GPL-3.0.txt](licenses/GPL-3.0.txt)）。
+Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以 Apache-2.0 发布，全文见 [LICENSE](LICENSE)。
+
+## 桌面与 iOS 预览版
+
+- Linux 通过系统 Fcitx 5 或 IBus 库加载。Windows 使用系统 TSF 和 COM。Apple 工程使用 InputMethodKit、AppKit 与 UIKit。图标复用项目的 Android 启动图。
+- `pinyin.bin` 合并下文列出的基础拼音词典、项目词表、官方新词和读音规则。`links.tsv` 合并上下文与二元搭配。五笔 86 单独存放于 `wubi.tsv`，沿用下文 rime-wubi 的署名与 LGPL-3.0 许可。[转换程序](platforms/prepare.py) 把列重排为编码、词、权重，并按编码排序，允许独立替换。
+- 原生资源中的 `rare.tsv` 来自下文生僻词补充表。按拼音、单字九键编码重排并附音节边界，保留原有许可和署名。轻量版仅使用单字部分。
+- 轻量版复用 Android 的 WX01 整句索引。桌面 WX05 索引和 PSP1 按键模型来自项目中文训练分区。PWW1 词预测模型由内置 `daily-zh.bin` 的已量化权重和词典读音重新打包。[日常用语与长句预测](#日常用语与长句预测) 中的中文数据来源和限制同样适用。仅供本地预览与效果评估，LCCC 原始对话的商业使用权限未明确。
+- 桌面版的 PIN1 与 Android 的 PIS1 同源，使用 PSP1 的标签顺序。英文 PLE1 复用下文的英文词频、二元组和 Android 的两套英文权重。转换时只保留推理所需的表格、参数和署名。
+- 原生资源校验器和设置工具使用 [Cargo.lock](platforms/Cargo.lock) 固定依赖。各版本的 MIT 和 BSD-3-Clause 条款、署名见[原生组件许可](licenses/native-verifier.txt)。
+- 随包提供模型、词表、许可和署名。训练对话原文、测试样本、个人历史及上游训练用模型均不包含在输入法中。
 
 下表列出安卓测试包和数据包用到的第三方内容。从 0.1.51 起，APK 内的 `assets/THIRD_PARTY_NOTICES.md`、`assets/LICENSE` 和 `assets/licenses/` 提供署名、来源与许可文本。转换脚本可在 [Prelude 源码库](https://github.com/x12w/Prelude) 中找到。
 
@@ -30,6 +39,8 @@ Prelude 自研代码（`engine/`、`android/`、`training/`）以 Apache-2.0 发
 | 中文后缀统计 | [irvin/cc0-sentences](https://github.com/irvin/cc0-sentences) 提交 `b473f2a3ee52920dce26d86cc02117479e257c18` 和 [Common Voice 句子来源说明](https://github.com/common-voice/common-voice#licensing-and-content-source) 提交 `d0e798bd58863940558aba849b68c48a29265cc9` | 所选句子按上游 CC0 声明使用 | 12 份文本去重、转简、统计重复后缀关系，与自编搭配合成 `prediction/context.tsv`。Rust 也内置此表 | 文件清单与逐文件 SHA-256 见 [构建器](training/build_prediction.py)，原始快照不随包分发 |
 
 ## 日常用语与长句预测
+
+0.2.5 开发版增加了长简拼模型 `aligned-zh.bin` 和词典统计表 `chat-spellings.bin`。前者在原中文训练分区上以拼音首字母为输入训练，后者只记录已有词典读音的索引和量化频次。开发版延续下文所列中文来源与限制。[无上文评测](docs/cold-initials.md) 中新增的 CS-Dialogue 与 ASCEND 样本只用于离线对比。
 
 0.2.4 Beta 重训了 `keys.onnx`、`sentence.bin`，加入 `daily-zh.bin`、`daily-en.bin`、`daily-zh-links.bin` 和 `daily-initials.bin`。下表补充这些文件及 V3 语言包的来源。输入法只加载离线参数、字词表和聚合统计。数据版本与哈希见 [语料清单](training/daily/sources.tsv) 和 [离线模型清单](training/daily/teachers.tsv)。
 

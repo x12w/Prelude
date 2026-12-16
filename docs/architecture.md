@@ -1,5 +1,7 @@
 # Prelude / 闻弦 · 跨平台输入法架构草案
 
+> 2026 年 12 月 16 日更新。Linux（Fcitx 5、IBus）、Windows TSF、macOS InputMethodKit 和 iOS 键盘扩展已接入 [Rust 原生会话](../engine/src/native/mod.rs)。前端代码在 [platforms](../platforms/)，构建、操作、评测和验证范围见[预览版说明](native-input.md)。下文的框架选型、个性化与联网功能为早期设想。
+
 > 截至 0.1.52，Android 使用 Java 和 ONNX Runtime，Rust 仍为独立原型。两端共享静态预测表。Android 已支持本机个人训练、文件跟踪、官方新词和通用重排模型的独立更新。中英键盘内置，七种可选语言通过[签名语言包](language-packs.md)安装。Java 代码负责组合输入与张量计算，语言包提供声明式布局、词表和两组模型权重。后文保留初期设计假设，实际行为参见[当前使用说明](prediction-updates.md)、[词库格式](word-pack-format.md)和 [Android 版本记录](../android/README.md)。
 
 > 状态：草案 v0.1（2026-12-12）。标注【假设】的条目需要你确认；标注【待验证】的条目尚未实测。

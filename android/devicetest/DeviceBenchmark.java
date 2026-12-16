@@ -246,14 +246,15 @@ public final class DeviceBenchmark extends Instrumentation {
         }
         boolean original=e.t9;
         try {
-            for (String group:new String[]{"full","t9","initial"}) {
+            for (String group:new String[]{"full","t9","initial","cold-initial"}) {
+                boolean cold=group.equals("cold-initial");
                 e.t9=group.equals("t9");
-                long[] first=new long[96],total=new long[96];
+                long[] first=new long[96],rerank=new long[96],total=new long[96];
                 for (int i=-24;i<total.length;i++) {
                     int j=(i+24)%pinyin.length;
-                    e.setContext(left[j]);
-                    e.predictNext(12);
-                    String code=e.t9 ? Engine.toT9(pinyin[j]) : group.equals("initial") ? initials[j] : pinyin[j];
+                    e.setContext(cold ? "" : left[j]);
+                    if (!cold) e.predictNext(12);
+                    String code=e.t9 ? Engine.toT9(pinyin[j]) : group.endsWith("initial") ? initials[j] : pinyin[j];
                     long start=System.nanoTime();
                     List<Engine.Candidate> candidates=e.query(code,false);
                     long middle=System.nanoTime();
@@ -263,10 +264,12 @@ public final class DeviceBenchmark extends Instrumentation {
                         throw new AssertionError("empty composition");
                     if (i>=0) {
                         first[i]=middle-start;
+                        rerank[i]=end-middle;
                         total[i]=end-start;
                     }
                 }
                 result.putString("p50-p95-zh-sentence-"+group+"-first",timing(first));
+                result.putString("p50-p95-zh-sentence-"+group+"-rerank",timing(rerank));
                 result.putString("p50-p95-zh-sentence-"+group+"-total",timing(total));
             }
         } finally {
@@ -353,6 +356,8 @@ public final class DeviceBenchmark extends Instrumentation {
         memory(result,"dictionary",e);
         optional(a,e,"daily-zh.bin","loadDaily");
         optional(a,e,"daily-zh-links.bin","loadDailyLinks");
+        optional(a,e,"chat-spellings.bin","loadChatSpellings");
+        optional(a,e,"aligned-zh.bin","loadAligned");
         memory(result,"chinese",e);
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.shurufa.ime"
-    android:versionCode="59"
-    android:versionName="0.2.4">
+    android:versionCode="60"
+    android:versionName="0.2.5">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -37,6 +37,12 @@
         <activity
             android:name=".OnboardingActivity"
             android:label="@string/app_name"
+            android:exported="false" />
+
+        <activity
+            android:name=".FeatureTourActivity"
+            android:label="@string/app_name"
+            android:windowSoftInputMode="stateAlwaysHidden"
             android:exported="false" />
 
         <activity

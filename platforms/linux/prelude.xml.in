@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component>
+  <name>org.freedesktop.IBus.Prelude</name>
+  <description>Prelude Chinese input method</description>
+  <exec>"@CMAKE_INSTALL_FULL_LIBEXECDIR@/ibus-engine-prelude" --ibus</exec>
+  <version>0.1.0</version>
+  <author>Prelude</author>
+  <license>Apache-2.0</license>
+  <homepage>https://github.com/x12w/Prelude</homepage>
+  <engines>
+    <engine>
+      <name>prelude</name>
+      <longname>闻弦 · Prelude</longname>
+      <description>拼音、五笔与英文</description>
+      <language>zh_CN</language>
+      <license>Apache-2.0</license>
+      <author>Prelude</author>
+      <icon>@CMAKE_INSTALL_FULL_DATADIR@/icons/hicolor/48x48/apps/prelude.png</icon>
+      <layout>default</layout>
+      <symbol>弦</symbol>
+    </engine>
+  </engines>
+</component>

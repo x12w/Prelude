@@ -165,6 +165,19 @@ final class InitialsTests {
 
         ime.prefs.putLong("habit_clear_epoch",32L);
         normal();
+        for (int action:new int[]{CompositionExit.RAW,CompositionExit.DISCARD}) {
+            ime.prefs.putInt(CompositionExit.SWITCH,action);
+            type("shsh"); flush(); ime.onTool("expand"); flush();
+            int first=view.groups.get(0).indexOf("说");
+            check(first>=0,"partial for switch");
+            ime.onTool("more:0:"+first); flush();
+            ime.onKey("LANG"); settled();
+            check(ime.editor.fixed.equals(action==CompositionExit.RAW?"说sh":"说"),
+                    "retain partial conversion "+action+" "+ime.editor.fixed);
+            check(!file.exists(),"do not learn discarded or literal suffix");
+            finish(); normal();
+        }
+        ime.prefs.putInt(CompositionExit.SWITCH,CompositionExit.FIRST);
         type("shsh"); flush(); ime.onTool("expand"); flush();
         int i=view.groups.get(0).indexOf("说");
         check(i>=0,"partial initial selection");

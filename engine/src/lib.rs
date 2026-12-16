@@ -11,12 +11,14 @@
 //! - `cloud`   联网预测预留接口
 //! - `engine`  融合解码与上屏流程
 //! - `ffi`     C ABI，供 Windows/macOS/Linux/Android/iOS 前端调用
+//! - `native`  桌面与 iOS 系统键盘使用的只读资源、独立会话和 prelude.h 接口
 
 pub mod cloud;
 pub mod engine;
 pub mod ffi;
 pub mod lexicon;
 pub mod lm;
+pub mod native;
 pub mod neural;
 pub mod pinyin;
 mod prediction;

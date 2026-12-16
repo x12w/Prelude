@@ -6,6 +6,14 @@ final class LanguagePacks {
     static final java.util.Map<String,LanguageEngine> installed=new java.util.HashMap<>();
     static void prepare(Context c) { }
     static void trim() { }
+    static volatile String testEnglish="";
+    static String englishToken(Context c) { return testEnglish; }
+    static EnglishArchive.Assets assets(Context c) { return c.getAssets()::open; }
+    static EnglishArchive readEnglish(Context c,String sha) throws java.io.IOException {
+        if (sha.equals("local-test")) return new EnglishArchive(assets(c));
+        throw new java.io.IOException("no downloaded English fixture");
+    }
+    static void englishFailed(Context c,String sha) { throw new AssertionError("unexpected English download"); }
     static String mode(Context c){
         android.content.SharedPreferences p=c.getSharedPreferences("settings",0);
         return InputChoices.managed(p) ? InputChoices.primary(p) : p.getString("mode","qwerty");

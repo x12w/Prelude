@@ -14,10 +14,13 @@ from pathlib import Path
 
 from prepare import ROOT, LANGS
 
-from catalog import PARTS, LIMIT, code_ok, inspect, public_der, validate, verify, upgrade
+from catalog import PARTS, LIMIT, code_ok, inspect, items, public_der, validate, verify, upgrade
 
 
 def pack(directory, code, version):
+    if code == "en":
+        import english_pack
+        return english_pack.pack(directory, version)
     layout = "".join(row + "\n" for row in (ROOT / 'layouts.tsv').read_text().splitlines()
                      if row.startswith(code + "\t"))
     if layout:
@@ -51,7 +54,7 @@ def build(args):
     if args.min_app < 53:
         raise ValueError("language packs require Prelude 0.1.52 or later")
     codes = [] if args.catalog_only else args.code or list(LANGS)
-    if len(set(codes)) != len(codes) or not all(code_ok(code) for code in codes):
+    if len(set(codes)) != len(codes) or not all(code_ok(code) or code == "en" for code in codes):
         raise ValueError("invalid or repeated language")
     if args.previous and not args.key:
         raise ValueError("an incremental release requires the signing key")
@@ -67,12 +70,12 @@ def build(args):
     blobs = {}
     if old:
         revoked.update(old["revoked"])
-        for item in old["packs"]:
+        for item in items(old):
             if item["sha256"] not in revoked:
                 entries[item["code"]] = item
     if tested:
         revoked.update(tested["revoked"])
-        for item in tested["packs"]:
+        for item in items(tested):
             if item["sha256"] in revoked:
                 raise ValueError("cannot promote a revoked pack")
             entries[item["code"]] = dict(item, minApp=max(item["minApp"], args.min_app))
@@ -85,7 +88,9 @@ def build(args):
         blobs[sha] = blob
     issued = int(time.time())
     data = dict(format="PreludeLanguages1", channel=channel, serial=args.serial, issued=issued,
-                expires=issued+86400*args.days, packs=list(entries.values()), revoked=sorted(revoked))
+                expires=issued+86400*args.days, packs=[v for k,v in entries.items() if k!="en"], revoked=sorted(revoked))
+    if "en" in entries:
+        data["english"] = entries["en"]
     validate(data, issued, channel)
     if old:
         upgrade(old, data)
@@ -129,5 +134,5 @@ if __name__ == "__main__":
     p.add_argument("--catalog-only", action="store_true", help="Refresh expiry or revoke packs without repacking")
     p.add_argument("--previous", type=Path, help="Verified release to preserve all untouched languages")
     p.add_argument("--revoke", default=[], action='append')
-    for entry in build(p.parse_args())["packs"]:
+    for entry in items(build(p.parse_args())):
         print(entry["code"], entry["size"], entry["sha256"])

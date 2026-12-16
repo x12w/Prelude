@@ -13,7 +13,7 @@ import time
 from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'training/languages'))
-from catalog import inspect, public_der, upgrade, validate, verify
+from catalog import inspect, items, public_der, upgrade, validate, verify
 
 
 def sign_preview(doc, channel):
@@ -69,7 +69,7 @@ def check_preview(record, target, doc, channel):
             raise ValueError('unexpected preview key')
         (target/'manifest.json').write_bytes(item['manifest'].encode('utf-8'))
         signed = verify(target, public, allow_expired=pos > 0, channel=channel, offline_preview=True)
-        if signed['packs'] != doc['packs'] or signed['revoked'] != doc['revoked']:
+        if list(items(signed)) != list(items(doc)) or signed['revoked'] != doc['revoked']:
             raise ValueError('preview does not match the supplied language packs')
         if pos:
             upgrade(signed, current)
@@ -89,7 +89,7 @@ def build(folder, tmp, channel, catalog=None):
     target.mkdir()
     manifest = ElementTree.parse(tmp/'AndroidManifest.xml').getroot()
     version = int(manifest.attrib['{http://schemas.android.com/apk/res/android}versionCode'])
-    for item in doc['packs']:
+    for item in items(doc):
         if item['minApp'] > version:
             raise ValueError('newer app required')
         path = folder/(item['sha256']+'.plp')

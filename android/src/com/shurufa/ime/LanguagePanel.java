@@ -113,7 +113,7 @@ final class LanguagePanel extends LinearLayout {
             line.requestRectangleOnScreen(new android.graphics.Rect(0,-ui.px(12),
                     line.getWidth(),line.getHeight()+ui.px(12)),true);
             if (LanguageDownloads.busy(code)!=null) return;
-            if (!LanguageProfile.forCode(code).isEmpty()) { manage(code); return; }
+            if ("en".equals(code) || !LanguageProfile.forCode(code).isEmpty()) { manage(code); return; }
             if (requiresApp(code)) return;
             if (LanguagePacks.action(ui.ctx,code)==LanguagePacks.Action.UNAVAILABLE) {
                 android.widget.Toast.makeText(ui.ctx,I18n.t("当前没有可下载的版本"),android.widget.Toast.LENGTH_SHORT).show();
@@ -149,7 +149,7 @@ final class LanguagePanel extends LinearLayout {
         actions.clear();
         if (detail!=null) {
             setTag("resources."+detail);
-            if (LanguageProfile.validCode(detail)) packControls();
+            if ("en".equals(detail) || LanguageProfile.validCode(detail)) packControls();
             else builtinControls();
             return;
         }
@@ -227,10 +227,11 @@ final class LanguagePanel extends LinearLayout {
     private void card(final String code,String sub,boolean selected,boolean builtIn) {
         List<LanguageProfile> profiles=LanguageProfile.forCode(code);
         final boolean installed=builtIn || !profiles.isEmpty() || !guide && LanguagePacks.version(ui.ctx,code)>0;
-        LanguagePacks.Action next=builtIn ? null : LanguagePacks.action(ui.ctx,code);
+        boolean chinese="zh".equals(code);
+        LanguagePacks.Action next=chinese ? null : LanguagePacks.action(ui.ctx,code);
         boolean enabled=InputChoices.uses(prefs,code);
-        boolean update=builtIn ? !AppUpdate.available(ui.ctx).isEmpty()
-                || "zh".equals(code) && (OfficialWords.hasPending(ui.ctx) || ModelUpdates.hasPending(ui.ctx))
+        boolean update=chinese ? !AppUpdate.available(ui.ctx).isEmpty()
+                || OfficialWords.hasPending(ui.ctx) || ModelUpdates.hasPending(ui.ctx)
                 : next==LanguagePacks.Action.UPDATE;
         if (next==LanguagePacks.Action.APP) sub=I18n.t("请先更新应用");
         if (next==LanguagePacks.Action.REPAIR) sub=I18n.t("需要修复");
@@ -284,7 +285,8 @@ final class LanguagePanel extends LinearLayout {
 
     private String summary(String code) {
         if (InputChoices.uses(prefs,code)) {
-            String edition=LanguageProfile.validCode(code) ? "v"+LanguagePacks.version(ui.ctx,code) : I18n.t("内置");
+            String edition=LanguageProfile.validCode(code) || "en".equals(code) && LanguagePacks.downloadedEnglish(ui.ctx)
+                    ? "v"+LanguagePacks.version(ui.ctx,code) : I18n.t("内置");
             if (prediction) return edition+" · "+InputSetup.resourceSummary(prefs,code);
             java.util.List<String> selected=InputChoices.methods(prefs,code);
             if (guide || selected.size()==1) return edition+" · "+InputSetup.keyboardSummary(prefs,code);
@@ -296,26 +298,25 @@ final class LanguagePanel extends LinearLayout {
         if (code.equals("zh")) return prediction ? I18n.t("我的词库")+" · "+I18n.t("个人模型训练")
                 : I18n.t("内置")+" · "+I18n.t("拼音、五笔、手写");
         if (code.equals("en")) return prediction ? I18n.t("英文单词候选")+" · "+I18n.t("下一词联想")
-                : I18n.t("内置")+" · QWERTY";
+                : (LanguagePacks.downloadedEnglish(ui.ctx) ? "v"+LanguagePacks.version(ui.ctx,"en") : I18n.t("内置"))+" · QWERTY";
         return I18n.t("语言包")+" · v"+LanguagePacks.version(ui.ctx,code);
     }
 
     private void builtinControls() {
         addView(host.header(I18n.t("语言资源")+" · "+I18n.t("内置")));
         LinearLayout group=host.card();
-        boolean chinese="zh".equals(detail);
         boolean busy=LanguageDownloads.checkingBuiltins();
         boolean offline=Endpoints.BASE.isEmpty();
         String next=AppUpdate.available(ui.ctx);
         String title=busy ? I18n.t("正在检查") : next.isEmpty() ? I18n.t("应用更新") : I18n.t("可更新")+" · "+next;
-        String desc=I18n.t(chinese ? "键盘与按键模型随应用更新" : "键盘、词库与预测模型随应用更新");
+        String desc=I18n.t("键盘与按键模型随应用更新");
         if (offline) desc+=" · "+I18n.t("离线");
         desc+="\nPrelude "+host.versionText();
         TextView app=host.row(group,R.drawable.ic_download,title,desc,busy || offline ? null : new OnClickListener() {
             public void onClick(View v) { host.checkAppUpdate(); }
         });
         if (!busy && !offline) arrow(app);
-        if (chinese && InputChoices.uses(prefs,"zh",InputChoices.DICTIONARY)) {
+        if (InputChoices.uses(prefs,"zh",InputChoices.DICTIONARY)) {
             int version=OfficialWords.installedV2(ui.ctx);
             String state=I18n.t("官方新词")+(version>0 ? " · v"+version : "");
             if (InputChoices.uses(prefs,"zh",InputChoices.CANDIDATES))
@@ -337,6 +338,8 @@ final class LanguagePanel extends LinearLayout {
         final String code=detail;
         final int version=LanguagePacks.version(ui.ctx,code);
         final boolean installed=version>0;
+        final boolean english="en".equals(code);
+        final boolean bundled=english && !LanguagePacks.downloadedEnglish(ui.ctx);
         final LanguagePacks.Item latest=LanguagePacks.available(code);
         final LanguagePacks.Action next=LanguagePacks.action(ui.ctx,code);
         final Integer percent=LanguageDownloads.busy(code);
@@ -344,17 +347,22 @@ final class LanguagePanel extends LinearLayout {
         boolean busy=checking || percent!=null;
         boolean offline=!LanguageSource.BUNDLED && Endpoints.BASE.isEmpty();
         String shown=installed ? " · v"+version : "";
+        if (bundled) shown=" · "+I18n.t("内置")+shown;
         addView(host.header(I18n.t("语言包")+("beta".equals(LanguagePacks.CHANNEL) ? " · Beta" : "")+shown));
         LinearLayout tools=host.card();
         String action=I18n.t("检查更新");
-        String sub=I18n.t(installed ? "键盘、词库和两套预测模型一起更新" : "按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。");
+        String sub=I18n.t(english ? "词库、候选模型和按键模型一起更新"
+                : installed ? "键盘、词库和两套预测模型一起更新" : "按需下载键盘和两套预测模型。安装后可离线使用，输入内容不会上传。");
         switch (next) {
             case INSTALL:
                 action=I18n.t(LanguageSource.BUNDLED ? "安装" : "下载语言包");
                 if (LanguageSource.BUNDLED) sub=I18n.t("从预览包安装键盘和预测模型，无需联网。");
                 break;
             case UPDATE: action=I18n.t("更新语言包"); break;
-            case REPAIR: action=I18n.t("重新下载"); sub=I18n.t("需要修复"); break;
+            case REPAIR:
+                if (latest!=null) action=I18n.t("重新下载");
+                sub=I18n.t(english ? "资源损坏，正在使用内置版本" : "需要修复");
+                break;
             case APP: action=I18n.t("应用更新"); sub=I18n.t("请先更新应用"); break;
             case UNAVAILABLE: sub=I18n.t("当前没有可下载的版本"); break;
             case CHECK: break;
@@ -372,7 +380,8 @@ final class LanguagePanel extends LinearLayout {
         TextView status=host.row(tools,download ? R.drawable.ic_download : R.drawable.ic_spark,
                 action,sub,busy || offline ? null : new OnClickListener() {
             public void onClick(View v) {
-                if (next==LanguagePacks.Action.CHECK || next==LanguagePacks.Action.UNAVAILABLE)
+                if (next==LanguagePacks.Action.CHECK || next==LanguagePacks.Action.UNAVAILABLE
+                        || next==LanguagePacks.Action.REPAIR && latest==null)
                     LanguageDownloads.run(ui.ctx,LanguageDownloads.CHECK,false);
                 else install(code);
             }
@@ -383,23 +392,26 @@ final class LanguagePanel extends LinearLayout {
         else if (checking) status.setText(I18n.t("正在检查"));
         else if (!offline) arrow(status);
         actions.put(code,status);
-        if (installed) {
+        if (installed && !bundled) {
             arrow(host.row(tools,R.drawable.ic_book,I18n.t("数据来源与许可"),null,new OnClickListener() {
                 public void onClick(View v) { showNotice(code); }
             }));
-            host.row(tools,R.drawable.ic_delete,I18n.t("移除语言包"),null,busy ? null : new OnClickListener() {
+            TextView remove=host.row(tools,R.drawable.ic_delete,I18n.t(english ? "恢复内置版本" : "移除语言包"),null,busy ? null : new OnClickListener() {
                 public void onClick(View v) { removePack(code); }
             });
+            ((View)remove.getParent()).setTag("resources.remove."+code);
         }
         addView(tools);
     }
 
     private void removePack(final String code) {
-        if (InputChoices.uses(prefs,code) && InputChoices.codes(prefs).size()==1) {
+        boolean english="en".equals(code);
+        if (!english && InputChoices.uses(prefs,code) && InputChoices.codes(prefs).size()==1) {
             android.widget.Toast.makeText(ui.ctx,I18n.t("请至少选择一种键盘。"),android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
-        ui.dialog(I18n.t("移除语言包"),I18n.name(code)+"\n"+I18n.t("将删除下载的资源和选词偏好，保留键盘排布。"),null,
+        ui.dialog(I18n.t(english ? "恢复内置版本" : "移除语言包"),I18n.name(code)+"\n"+I18n.t(english
+                        ? "移除下载的资源，保留键盘设置和个人记录。" : "将删除下载的资源和选词偏好，保留键盘排布。"),null,
                 new PreludeUi.Btn(I18n.t("取消"),0,null),
                 new PreludeUi.Btn(I18n.t("移除"),1,new Runnable() {
                     public void run() { LanguageDownloads.run(ui.ctx,code,true); }
@@ -414,7 +426,8 @@ final class LanguagePanel extends LinearLayout {
     private void showNotice(final String code) {
         LanguagePacks.IO.execute(new Runnable() { public void run() {
             try {
-                final String text=LanguagePacks.read(ui.ctx,code).notice;
+                final String text="en".equals(code) ? LanguagePacks.readEnglish(ui.ctx,LanguagePacks.englishToken(ui.ctx)).notice
+                        : LanguagePacks.read(ui.ctx,code).notice;
                 post(new Runnable(){public void run(){
                     if (isAttachedToWindow()) ui.textDialog(I18n.name(code),text).show();
                 }});

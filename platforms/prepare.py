@@ -1,0 +1,297 @@
+#!/usr/bin/env python3
+"""Build the read-only resources for the native IMEs. Python 3.9+, no network."""
+import argparse
+from collections import defaultdict, deque
+import hashlib
+import math
+import os
+from pathlib import Path
+import shutil
+import struct
+import sys
+import tempfile
+if __package__:
+    from .words import canonical, pack, pack_initials
+else:
+    from words import canonical, pack, pack_initials
+
+ROOT = Path(__file__).resolve().parents[1]
+BASE = ROOT / 'prediction'
+DESKTOP_SHA = 'ef00a8f97dc53ef1767a56d4afce1ec6abd249b0499efba9358e7691bec8afbb'
+RARE_SHA = '3e0de305ddbcbd517413b54cabcb519e9fe1cbeb997f0c19af9220423faccdb0'
+
+
+def english(data, dest, pins):
+    """Bundle v1 in the exact uncompressed PLE1 format consumed after a signed update."""
+    sys.path.insert(0, str(ROOT / 'training/languages'))
+    try:
+        from english_pack import encode
+    finally:
+        sys.path.pop(0)
+    models = ROOT / 'android/models'
+    validate(models / 'en-slots.bin', pins['en-slots.bin'])
+    validate(models / 'keys.onnx', pins['keys.onnx'])
+    validate(BASE / 'daily-en.bin', pins['daily-en.bin'])
+    validate(data / 'en_words.tsv', '82d314e7b1d23c6705e654e037a5b9a9f40944af388e482751c2c0fe63aa15e3')
+    validate(data / 'en_bigram.tsv', '4676e00b3bda0deea71ccf976224393da381405f1eb474abb761b65f056d9329')
+    raw = encode((data / 'en_words.tsv').read_bytes(), (data / 'en_bigram.tsv').read_bytes(),
+                 (BASE / 'daily-en.bin').read_bytes(), (models / 'keys.onnx').read_bytes(),
+                 (ROOT / 'THIRD_PARTY_NOTICES.md').read_bytes(), 1)
+    dest.write_bytes(raw)
+
+
+def rows(path, skip=0):
+    with path.open(encoding='utf-8') as lines:
+        for _ in range(skip):
+            next(lines)
+        for line in lines:
+            yield line.rstrip('\n').split('\t')
+
+
+def validate(path, sha):
+    if hashlib.sha256(path.read_bytes()).hexdigest() != sha:
+        raise ValueError(f'Unexpected version of {path}. Check the source snapshot before packaging.')
+
+
+def chat_priors(path, lexicon):
+    """Build optional PCS1 counts for the spelling, T9 and single-edit trie.
+    Only the existing dictionary can provide text and pronunciations.
+    """
+    blob = path.read_bytes()
+    if len(blob) < 12:
+        raise ValueError('Truncated PCS1')
+    magic, size, count = struct.unpack_from('>4sII', blob)
+    if magic != b'PCS1' or size != len(lexicon) or not 1 <= count <= 65535:
+        raise ValueError('PCS1 lexicon mismatch')
+    pos = 12
+    for _ in range(count):
+        if pos + 3 > len(blob):
+            raise ValueError('Truncated PCS1 row')
+        overall, initial, n = struct.unpack_from('>BBB', blob, pos)
+        pos += 3
+        if not 1 <= n <= 5 or pos + 4*n > len(blob) or not overall or initial > overall:
+            raise ValueError('Invalid PCS1 row')
+        ids = struct.unpack_from('>' + 'I'*n, blob, pos)
+        pos += 4*n
+        if any(i >= size for i in ids):
+            raise ValueError('Unknown PCS1 entry')
+        word = ''.join(lexicon[i][0] for i in ids)
+        key = tuple(' '.join(lexicon[i][1] for i in ids).split())
+        if not 2 <= len(word) <= 5 or n not in (1, len(word)) or len(key) != len(word):
+            raise ValueError('Invalid PCS1 term')
+        # Same log-frequency bins and opening bonus as ChatSpellings.
+        mass = math.exp(overall/16) + 4*math.expm1(initial/16)
+        # This is a floor for rare paths. Keep high frequency complete
+        # spellings ahead of colloquial repairs (e.g. wanshan -> 完善).
+        yield word, key, min(math.exp(-10.5), mass * math.exp(1.5 - 18.6))
+    if pos != len(blob):
+        raise ValueError('Trailing PCS1 data')
+
+
+def build_dictionary(data, out, chat=True):
+    # Compact breadth-first trie. Each node points to the first child and to
+    # a slice of the word pool. The next node gives both exclusive upper bounds.
+    entries = defaultdict(dict)
+    chars = set()
+    total = 0
+
+    def add(word, py, count):
+        key = tuple(py.split())
+        if not (0 < len(key) == len(word) <= 16 and count > 0
+                and all(x.isascii() and x.isalpha() and x.islower() for x in key)):
+            raise ValueError(f'Invalid entry: {word!r}, {py!r}')
+        entries[key][word] = entries[key].get(word, 0) + count
+        chars.update(key)
+        # Preserve legacy input, but also accept nv/lv and both nue/nve
+        # and lue/lve. Do not count an alias towards the corpus total.
+        if any(s in ('nu', 'lu', 'nve', 'lve') for s in key):
+            regular = canonical(word, key)
+            for alias in {regular, tuple({'nve': 'nue', 'lve': 'lue'}.get(s, s) for s in regular)}:
+                if alias != key:
+                    chars.update(alias)
+                    entries[alias][word] = max(entries[alias].get(word, 0), entries[key][word])
+
+    lexicon = []
+    for w, py, count in rows(data / 'lexicon.tsv'):
+        add(w, py, int(count))
+        total += int(count)
+        if chat:
+            lexicon.append((w, py))
+    boosts = defaultdict(dict)
+    if chat:
+        for word, key, prior in chat_priors(BASE / 'chat-spellings.bin', lexicon):
+            delta = max(1, round(total * prior)) - entries[key].get(word, 0)
+            if delta > 0:
+                boosts[key][word] = max(boosts[key].get(word, 0), delta)
+        del lexicon
+
+    # Keep the same prior as the Rust prototype for the shared word list.
+    for name in ['words.tsv', 'official.tsv']:
+        for w, py, weight, *_ in rows(BASE / name, 1):
+            prior = math.exp(-10.0 - 1.75 * (len(w) - 2))
+            add(w, py, max(1, round(total * prior * float(weight) / 30)))
+    for w, py, alternative, _, _ in rows(BASE / 'spellings.tsv', 1):
+        normal = entries.get(tuple(py.split()), {}).get(w, 0)
+        if normal:
+            add(w, alternative, max(1, normal // 3))
+
+    # Some entries only occur as prefixes of the longer dictionary words.
+    children = defaultdict(set)
+    for key in entries:
+        for i, syl in enumerate(key):
+            children[key[:i]].add(syl)
+    syllables = sorted(chars)
+    ids = {sy: i for i, sy in enumerate(syllables)}
+    queue = deque([()])
+    index, pool = bytearray(), bytearray()
+    while queue:
+        key = queue.popleft()
+        child = len(index) // 10 + 1 + len(queue)
+        index += struct.pack('<HII', ids[key[-1]] if key else 0, child, len(pool))
+        queue.extend(key + (syl,) for syl in sorted(children.get(key, ())))
+        # PYP2 stores a sorted union. An unchanged word is written once.
+        # The high bits of its byte length select baseline or chat-only
+        # records. This leaves long numeric and mixed input independent of
+        # frequency adjustments intended for a short ambiguous spelling.
+        base = entries.get(key, {})
+        extra = boosts.get(key, {})
+        records = [(-n, w, 64 if w in extra else 0) for w, n in base.items()]
+        records.extend((-(base.get(w, 0) + n), w, 128) for w, n in extra.items())
+        for negative, word, flag in sorted(records):
+            encoded = word.encode()
+            if len(encoded) > 63:
+                raise ValueError('Oversize pinyin word')
+            pool += struct.pack('<fB', math.log(-negative / total), flag | len(encoded)) + encoded
+    size = len(index) // 10
+    index += struct.pack('<HII', 0, size, len(pool))
+    with (out / 'pinyin.bin').open('wb') as dest:
+        header = ' '.join(syllables).encode('ascii')
+        dest.write(struct.pack('<4sII', b'PYP2' if chat else b'PYP1', len(header), size))
+        dest.write(header)
+        dest.write(index)
+        dest.write(pool)
+
+
+def build_tables(data, out):
+    # Sorted, replaceable data. Do not bake Wubi or any user state into the library.
+    with (out / 'wubi.tsv').open('w', encoding='utf-8', newline='\n') as dest:
+        for code, weight, word in sorted((c, -int(n), w) for w, c, n in rows(data / 'wubi.tsv')):
+            dest.write(f'{code}\t{word}\t{-weight}\n')
+    links = defaultdict(dict)
+    for key, word, n in rows(BASE / 'context.tsv'):
+        links[key][word] = int(n)
+    for key, word, n in rows(data / 'bigram.tsv'):
+        links[key].setdefault(word, min(24, int(n)))
+    with (out / 'links.tsv').open('w', encoding='utf-8', newline='\n') as dest:
+        for key, bucket in sorted(links.items()):
+            for word, n in sorted(bucket.items(), key=lambda x: (-x[1], x[0]))[:24]:
+                dest.write(f'{key}\t{word}\t{n}\n')
+
+
+def build_supplement(out, phrases):
+    # Exact lookups only. A bit at each syllable boundary preserves explicit
+    # separators without generating every possible combination of apostrophes.
+    t9 = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
+    items = []
+    for reading, words in rows(BASE / 'rare.tsv'):
+        parts = reading.split()
+        if len(parts) > 1 and not phrases:
+            continue
+        key = ''.join(parts)
+        mask = offset = 0
+        for part in parts[:-1]:
+            offset += len(part)
+            mask |= 1 << offset
+        for word in words.split():
+            items.append((key, word, mask))
+            if len(parts) == 1:
+                items.append((key.translate(t9), word, 0))
+    items.sort(key=lambda row: row[0])
+    with (out / 'rare.tsv').open('w', encoding='utf-8', newline='\n') as dest:
+        for key, word, mask in items:
+            dest.write(f'{key}\t{word}\t{mask}\n')
+
+
+def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=True, chat=True):
+    data, dest = data.resolve(), dest.resolve()
+    if dest in (data, BASE, ROOT, ROOT / 'android/models'):
+        raise ValueError('Choose a separate output directory, outside the source dictionaries')
+    dest.mkdir(parents=True, exist_ok=True)
+    pins = {name: sha for sha, name in (line.split() for line in
+            (ROOT / 'android/models/prediction.sha256').read_text().splitlines())}
+    for name in ['sentence.bin', 'context.tsv', 'words.tsv']:
+        validate(BASE / name, pins[name])
+    validate(data / 'lexicon.tsv', pins['lexicon.tsv'])
+    if chat:
+        validate(BASE / 'chat-spellings.bin', pins['chat-spellings.bin'])
+    validate(BASE / 'rare.tsv', RARE_SHA)
+    if desktop:
+        validate(desktop, DESKTOP_SHA)
+        if transformer:
+            validate(BASE / 'daily-zh.bin', pins['daily-zh.bin'])
+    if spelling:
+        if not desktop or not transformer:
+            raise ValueError('--spelling requires --desktop and the word predictor')
+        if initials:
+            validate(BASE / 'aligned-zh.bin', pins['aligned-zh.bin'])
+        # Training on different GPUs can change individual weights. Check the
+        # format and character ID mapping here, and every layer at load time.
+        with spelling.open('rb') as inp:
+            if (spelling.stat().st_size != 2366058 or inp.read(4) != b'PSP1'
+                    or hashlib.sha256(inp.read(8190)).hexdigest() !=
+                    '97af9fece49bb6e73f534d0d153e19a5c20a3de1469b03e056bf67fb7d922753'):
+                raise ValueError('Unexpected desktop spelling model')
+    with tempfile.TemporaryDirectory(dir=dest) as directory:
+        tmp = Path(directory)
+        english(data, tmp / 'english.bin', pins)
+        build_dictionary(data, tmp, chat)
+        build_tables(data, tmp)
+        build_supplement(tmp, desktop is not None)
+        shutil.copyfile(desktop or BASE / 'sentence.bin', tmp / 'sentence.bin')
+        if desktop and transformer:
+            pack(BASE / 'daily-zh.bin', data / 'lexicon.tsv', tmp / 'words.bin')
+        if spelling:
+            shutil.copyfile(spelling, tmp / 'spelling.bin')
+            if initials:
+                pack_initials(BASE / 'aligned-zh.bin', tmp / 'initials.bin')
+        for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
+            shutil.copyfile(ROOT / name, tmp / name)
+        (tmp / 'licenses').mkdir()
+        for path in (ROOT / 'licenses').glob('*.txt'):
+            shutil.copyfile(path, tmp / 'licenses' / path.name)
+        for file in sorted(tmp.rglob('*')):
+            if file.is_file():
+                path = dest / file.relative_to(tmp)
+                path.parent.mkdir(exist_ok=True)
+                os.replace(file, path)
+        for name, magic, enabled in [('words.bin', b'PWW1', desktop and transformer),
+                                     ('spelling.bin', b'PSP1', spelling),
+                                     ('initials.bin', b'PIN1', spelling and initials)]:
+            old = dest / name
+            if not enabled and old.is_file():
+                with old.open('rb') as src:
+                    ours = src.read(4) == magic
+                if ours:
+                    old.unlink()
+    model = '5-gram' if desktop else '3-gram'
+    if desktop and transformer:
+        model += ' + words'
+    if spelling:
+        model += ' + spelling'
+        if initials:
+            model += ' + initials'
+    print(f'{dest} ({model})')
+
+
+if __name__ == '__main__':
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('dest', type=Path)
+    cli.add_argument('--data', type=Path, default=ROOT / 'data')
+    cli.add_argument('--desktop', type=Path, help='WX05 model from training/desktop/train.py')
+    cli.add_argument('--spelling', type=Path, help='PSP1 model from training/desktop/spelling.py')
+    cli.add_argument('--no-transformer', action='store_true', help='Stage WX05 alone for comparison')
+    cli.add_argument('--no-initials', action='store_true', help='Compare the desktop encoder without PIN1')
+    cli.add_argument('--no-chat-priors', action='store_true', help='Compare the original dictionary counts')
+    args = cli.parse_args()
+    stage(args.data, args.dest, args.desktop, not args.no_transformer, args.spelling,
+          not args.no_initials, not args.no_chat_priors)

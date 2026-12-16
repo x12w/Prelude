@@ -36,6 +36,7 @@ final class KeyboardLayout {
     final LanguageProfile profile;
     final LinkedHashMap<String, Box> cells = new LinkedHashMap<>();
     final KeyboardSymbols symbols;
+    KeyboardTools tools=KeyboardTools.DEFAULT;
     KeyboardSize size;
     int rows;
 
@@ -77,6 +78,7 @@ final class KeyboardLayout {
         size = source.size;
         rows = source.rows;
         digitOne = source.digitOne;
+        tools = source.tools;
         cells.putAll(source.cells);
         symbols = new KeyboardSymbols(source.symbols);
     }
@@ -486,7 +488,8 @@ final class KeyboardLayout {
     }
 
     static boolean optional(String id) {
-        return KeyboardLibrary.tool(id)!=null || "LEFT".equals(id) || "RIGHT".equals(id) || "SEP".equals(id) || "EMOJI".equals(id) || "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
+        return "SHIFT".equals(id) || "LANG".equals(id) || "SYM".equals(id) || "T1".equals(id) || RAIL.equals(id)
+                || KeyboardLibrary.tool(id)!=null || "LEFT".equals(id) || "RIGHT".equals(id) || "SEP".equals(id) || "EMOJI".equals(id) || "COMMA".equals(id) || "DOT".equals(id) || "CLEAR".equals(id) || "NUM".equals(id)
                 || KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id);
     }
 
@@ -494,6 +497,12 @@ final class KeyboardLayout {
         List<String> result = new ArrayList<>();
         for (String id : new KeyboardLayout(mode).cells.keySet())
             if (!optional(id) && !cells.containsKey(id)) result.add(id);
+        // Require a route to both menus, not a particular button. A long
+        // press on LANG opens the mode list and 123 leads to symbols.
+        if (!tools.has(KeyboardTools.MODE) && !cells.containsKey("MODE") && !cells.containsKey("LANG"))
+            result.add("LANG");
+        if (!tools.has(KeyboardTools.SYMBOLS) && !cells.containsKey("NUM") && !cells.containsKey("SYM"))
+            result.add("SYM");
         return result;
     }
 
@@ -532,9 +541,13 @@ final class KeyboardLayout {
     static String key(String mode) { return PREFIX + mode; }
 
     String encode() {
-        StringBuilder out = new StringBuilder(digitOne ? "3|" : "2|").append(mode).append('|').append(size.row).append(',')
+        boolean custom=!tools.standard();
+        StringBuilder out = new StringBuilder(custom ? "4|" : digitOne ? "3|" : "2|").append(mode).append('|').append(size.row).append(',')
                 .append(size.width).append(',').append(size.bottom).append(',').append(size.align).append(',')
-                .append(rows).append(digitOne ? ",1" : "").append('|').append(symbols.encode());
+                .append(rows);
+        if (custom || digitOne) out.append(digitOne ? ",1" : ",0");
+        if (custom) out.append(',').append(tools.encode());
+        out.append('|').append(symbols.encode());
         for (Map.Entry<String, Box> e : cells.entrySet()) {
             Box b = e.getValue();
             out.append('|').append(e.getKey()).append(',').append(b.x).append(',').append(b.y)
@@ -547,14 +560,16 @@ final class KeyboardLayout {
         if (packed == null || packed.length() > 8192) return null;
         try {
             String[] parts = packed.split("\\|", -1);
-            if (parts.length < 4 || parts.length > 96 || (!parts[0].equals("1") && !parts[0].equals("2")
+            boolean custom=parts[0].equals("4");
+            if (parts.length < 4 || parts.length > 96 || (!custom && !parts[0].equals("1") && !parts[0].equals("2")
                     && !(parts[0].equals("3") && mode.equals("t9"))) || !parts[1].equals(mode)) return null;
             KeyboardLayout out = new KeyboardLayout(mode);
             if (!out.mode.equals(mode)) return null;
             String[] s = parts[2].split(",", -1);
-            if (parts[0].equals("3")) {
-                if (s.length!=6 || !(s[5].equals("0") || s[5].equals("1"))) return null;
+            if (custom || parts[0].equals("3")) {
+                if (s.length!=(custom?7:6) || !(s[5].equals("0") || s[5].equals("1") && mode.equals("t9"))) return null;
                 out.digitOne=s[5].equals("1");
+                if (custom) out.tools=KeyboardTools.decode(s[6]);
             } else if (s.length != 5) return null;
             out.size = new KeyboardSize(Integer.parseInt(s[0]), Integer.parseInt(s[1]),
                     Integer.parseInt(s[2]), Integer.parseInt(s[3]));
@@ -580,8 +595,10 @@ final class KeyboardLayout {
             KeyboardLayout saved = decode(mode, value, false);
             if (saved != null) {
                 if (value.startsWith("1|")) saved.upgradeDefault();
-                saved.upgradeUniform();
-                SeparatorKey.upgrade(saved);
+                if (!value.startsWith("4|")) {
+                    saved.upgradeUniform();
+                    SeparatorKey.upgrade(saved);
+                }
                 return saved;
             }
         } catch (ClassCastException ignored) { }
@@ -595,7 +612,7 @@ final class KeyboardLayout {
     static boolean customized(SharedPreferences prefs) {
         for (String mode : modes()) {
             KeyboardLayout layout = read(prefs, mode);
-            if (!layout.size.isDefault() || layout.preset() < 0) return true;
+            if (!layout.size.isDefault() || layout.preset() < 0 || !layout.tools.standard()) return true;
         }
         return false;
     }

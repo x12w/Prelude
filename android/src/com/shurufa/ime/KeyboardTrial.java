@@ -195,9 +195,15 @@ final class KeyboardTrial implements KeyboardView.Listener {
     public void onTool(String tool) {
         if ("mode".equals(tool)) {
             host.chooseKeyboard();
+        } else if ("symbols".equals(tool)) {
+            keys.showSymbols();
+        } else if ("clipboard".equals(tool) || "privacy".equals(tool) || "float".equals(tool)
+                || "settings".equals(tool) || "quick".equals(tool)) {
+            android.widget.Toast.makeText(ui.ctx,I18n.t("试打时不打开此工具"),android.widget.Toast.LENGTH_SHORT).show();
         } else if ("emoji".equals(tool)) {
             if (keys.isEmoji()) keys.hidePanel(); else keys.showEmoji();
         } else if ("hide".equals(tool)) {
+            send("HIDE",null);
             dock.setVisibility(View.GONE);
             output.setHint(I18n.t("点此继续试打"));
         } else if ("expand".equals(tool)) {

@@ -24,11 +24,15 @@ import java.util.List;
 public final class KeyboardSizeActivity extends Activity implements KeyboardTrial.Host, KeyboardCanvas.Host, KeyboardPalette.Host {
     static final String GUIDE_DRAFT = "guide_draft", GUIDE_MODE = "guide_mode";
     static final String EDIT_MODE = "edit_layout";
+    static final String EXERCISE = "tutorial_exercise";
+    private int exercise;
     static final String OPEN_LAYOUT = "keyboard_layout";
     static final String OPEN_SCHEMES = "keyboard_schemes";
     static final String OPEN_SYMBOLS = "keyboard_symbols";
-    private static final int SCHEME = 0, SIZE = 1, LAYOUT = 2, SYMBOL = 3;
-    private static final String[] TABS = {"预设", "尺寸", "布局", "符号"};
+    private static final int SCHEME = 0, SIZE = 1, LAYOUT = 2, SYMBOL = 3, TOOLS = 4;
+    private static final String[] TABS = {"预设", "尺寸", "布局", "符号", "工具栏"};
+    private int selectedTool;
+    private boolean closeGaps=true;
     private static final String[] POSITIONS = {"靠左", "居中", "靠右"};
     private static final String[] ITEMS = {"按键行高", "键盘宽度", "底部留白"};
     private static final int ROW = 0, WIDTH = 1, BOTTOM = 2;
@@ -71,14 +75,26 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         String only = getIntent().hasExtra(GUIDE_DRAFT) ? null : getIntent().getStringExtra(EDIT_MODE);
         if (only != null && !KeyboardLayout.known(only)) { finish(); return; }
         drafts = new KeyboardDrafts(prefs, getIntent().getStringArrayExtra(GUIDE_DRAFT),only);
+        exercise=getIntent().getIntExtra(EXERCISE,0);
+        if (exercise!=0) {
+            // The tutorial works on a disposable preset, never a saved draft.
+            if (only==null || drafts.modes.length!=1) { finish(); return; }
+            KeyboardLayout sample=new KeyboardLayout(only);
+            sample.presetCells(KeyboardLayout.UNIFIED);
+            drafts.restore(new String[]{sample.encode()});
+            drafts.get(only).selection=sample.cells.containsKey("DOT")?"DOT":"NUM";
+        }
         String mode = only != null ? only : getIntent().getStringExtra(GUIDE_MODE);
         if (mode == null) mode = prefs.getString("mode", "qwerty");
         tab = getIntent().getBooleanExtra(OPEN_SCHEMES, false) ? SCHEME
                 : getIntent().getBooleanExtra(OPEN_SYMBOLS, false) ? SYMBOL
                 : getIntent().hasExtra(GUIDE_DRAFT) || getIntent().getBooleanExtra(OPEN_LAYOUT,false) ? LAYOUT : SIZE;
+        if (exercise!=0) tab=exercise==2 ? TOOLS : LAYOUT;
         if (saved != null) {
             mode = saved.getString("mode", mode);
-            tab = KeyboardEdit.clamp(saved.getInt("tab"), SCHEME, SYMBOL);
+            tab = KeyboardEdit.clamp(saved.getInt("tab"), SCHEME, TOOLS);
+            selectedTool=saved.getInt("tool",0);
+            closeGaps=saved.getBoolean("closeGaps",true);
             testing = saved.getBoolean("testing");
             libraryOpen=saved.getBoolean("library");
             librarySection=saved.getString("section");
@@ -99,6 +115,14 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         current = drafts.get(mode);
         readWindow(getResources().getConfiguration());
         setupEditor();
+        if (exercise!=0 && saved==null) {
+            ui.dialog(I18n.t("练习模式"),I18n.t(exercise==2 ?
+                    "点按一个工具，用左右箭头移动它，或调节相对宽度。点完成退出，练习不会改变设置。" :
+                    "点按移除按钮，观察同一行的按键如何填满空位。点完成退出，练习不会改变设置。"),
+                    null,new PreludeUi.Btn(I18n.t("知道了"),1,new Runnable() {
+                        public void run() { if (compact && tab==TOOLS) showInspector(); }
+                    })).show();
+        }
     }
 
     private void readWindow(Configuration config) {
@@ -204,6 +228,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         tab = index;
         testing = false;
         render();
+        if (compact && index==TOOLS) showInspector();
     }
 
     public void chooseKeyboard() {
@@ -231,6 +256,15 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     private void save() {
+        if (exercise!=0) {
+            KeyboardLayout sample=new KeyboardLayout(page().mode);
+            sample.presetCells(KeyboardLayout.UNIFIED);
+            boolean changed=exercise==2 ? !page().tools.standard() :
+                    !page().cells.containsKey(sample.cells.containsKey("DOT")?"DOT":"NUM");
+            setResult(changed?RESULT_OK:RESULT_CANCELED);
+            finish();
+            return;
+        }
         if (!KeyboardLayout.known(page().mode)) { finish(); return; }
         KeyboardDrafts.Draft invalid = drafts.invalid();
         if (invalid != null) {
@@ -256,7 +290,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     @Override public void onBackPressed() {
         if (libraryOpen && !testing) { closePalette(); return; }
         if (testing) { testing = false; render(); return; }
-        if (!drafts.dirty()) { finish(); return; }
+        if (exercise!=0 || !drafts.dirty()) { finish(); return; }
         ui.dialog(I18n.t("放弃未保存的修改？"), drafts.modes.length==1 ? I18n.t(page().name()) : I18n.t("离开后，各键盘的草稿都会丢失。"), null,
                 new PreludeUi.Btn(I18n.t("继续编辑"), 0, null),
                 new PreludeUi.Btn(I18n.t("放弃修改"), 2, new Runnable() { public void run() { finish(); } })).show();
@@ -336,7 +370,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 header.addView(test);
             }
         }
-        TextView save = button(getIntent().hasExtra(GUIDE_DRAFT) ? I18n.t("完成") : I18n.t("保存"), 1, new View.OnClickListener() {
+        TextView save = button(getIntent().hasExtra(GUIDE_DRAFT) || exercise!=0 ? I18n.t("完成") : I18n.t("保存"), 1, new View.OnClickListener() {
             public void onClick(View v) { save(); }
         });
         if (tightActions) {
@@ -410,6 +444,9 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     }
 
     private void updateEditor() {
+        if (tab==TOOLS && !page().tools.has(selectedTool))
+            selectedTool=page().tools.size()==0 ? -1 : page().tools.id(0);
+        trial.keys.previewTools(tab==TOOLS ? previewTool : null,tab==TOOLS ? selectedTool : -1);
         if (editing()) {
             if (inline) quickHealth=null;
             canvas.bind(page(), current.selection, modules, tab == SYMBOL, tab == LAYOUT && multiple ? selection() : null);
@@ -552,7 +589,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             add.setTooltipText(add.getContentDescription());
             editBar.addView(add);
             ImageView remove = action(R.drawable.ic_delete, I18n.t("移除选中项"), new View.OnClickListener() {
-                public void onClick(View v) { commitEdit(KeyboardEdit.remove(page(), selection())); }
+                public void onClick(View v) { commitEdit(KeyboardFill.remove(page(), selection(),closeGaps)); }
             });
             remove.setTag("layout.remove");
             remove.setEnabled(!selection().isEmpty());
@@ -774,6 +811,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             });
             refreshSize();
         } else if (tab == LAYOUT) drawLayout(card);
+        else if (tab == TOOLS) drawTools(card);
         else drawSymbols(card);
     }
 
@@ -864,6 +902,187 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         card.addView(row);
     }
 
+    private void drawFill(LinearLayout card,final List<String> keys) {
+        LinearLayout row=line();
+        row.addView(ui.label(I18n.t("移除后填满空位"),14,ui.text,true),new LinearLayout.LayoutParams(0,-2,1));
+        android.widget.Switch toggle=new android.widget.Switch(this);
+        toggle.setTag("layout.closeGaps");
+        toggle.setContentDescription(I18n.t("移除后填满空位"));
+        toggle.setChecked(closeGaps);
+        toggle.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(android.widget.CompoundButton view,boolean on) { closeGaps=on; }
+        });
+        row.addView(toggle,new LinearLayout.LayoutParams(-2,ui.px(44)));
+        card.addView(row);
+        LinearLayout actions=line();
+        String[] names={"横向填满","纵向填满","填满键盘"};
+        for (int i=0;i<names.length;i++) {
+            final KeyboardLayout next=KeyboardFill.fill(page(),i==2?new ArrayList<>(page().cells.keySet()):keys,i!=1,i!=0);
+            TextView fill=button(I18n.t(names[i]),2,new View.OnClickListener() {
+                public void onClick(View v) { commitEdit(next); }
+            });
+            fill.setTag("layout.fill."+i);
+            fill.setPadding(ui.px(3),0,ui.px(3),0);
+            ui.fitLines(fill,10,14,2);
+            boolean enabled=next!=null && !next.cells.equals(page().cells);
+            fill.setEnabled(enabled);
+            fill.setAlpha(enabled?1:.45f);
+            actions.addView(fill,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        card.addView(actions);
+    }
+
+    private final PreludeUi.OnPick previewTool=new PreludeUi.OnPick() {
+        public void pick(int id) {
+            if (tab!=TOOLS || !page().tools.has(id)) return;
+            selectedTool=id;
+            updateEditor();
+            if (compact && (inspector==null || !inspector.isShowing())) showInspector();
+        }
+    };
+
+    private void editTools(KeyboardTools tools,int selected) {
+        KeyboardLayout next=new KeyboardLayout(page());
+        next.tools=tools;
+        selectedTool=selected;
+        commitEdit(next);
+    }
+
+    private void drawTools(LinearLayout card) {
+        final KeyboardTools tools=page().tools;
+        final int id=selectedTool;
+        final int position=tools.index(id);
+        LinearLayout header=line();
+        TextView add=button(I18n.t("添加工具"),2,new View.OnClickListener() { public void onClick(View v) {
+            List<String> titles=new ArrayList<>();
+            List<Integer> ids=new ArrayList<>();
+            for (int i=0;i<KeyboardTools.IDS.length;i++) if (!tools.has(i)) {
+                titles.add(I18n.t(KeyboardTools.TITLES[i]));
+                ids.add(i);
+            }
+            if (ids.isEmpty()) return;
+            ui.choice(I18n.t("添加工具"),titles.toArray(new String[0]),-1,new PreludeUi.OnPick() {
+                public void pick(int i) {
+                    int added=ids.get(i);
+                    editTools(tools.add(added),added);
+                }
+            }).show();
+        }});
+        add.setTag("tools.add");
+        add.setCompoundDrawables(ui.glyph(R.drawable.ic_layout_add,ui.accent,20),null,null,null);
+        add.setCompoundDrawablePadding(ui.px(5));
+        add.setEnabled(tools.size()<KeyboardTools.IDS.length);
+        if (!add.isEnabled()) add.setAlpha(.4f);
+        header.addView(add,new LinearLayout.LayoutParams(0,-2,1));
+        drawHistory(header);
+        card.addView(header);
+
+        if (position>=0) {
+            final android.widget.HorizontalScrollView strip=new android.widget.HorizontalScrollView(this);
+            strip.setHorizontalScrollBarEnabled(false);
+            strip.setHorizontalFadingEdgeEnabled(true);
+            strip.setFadingEdgeLength(ui.px(12));
+            LinearLayout chips=line();
+            for (int i=0;i<tools.size();i++) {
+                final int key=tools.id(i), to=i;
+                final TextView chip=button(I18n.t(KeyboardTools.TITLES[key]),key==id?1:0,new View.OnClickListener() {
+                    public void onClick(View v) { previewTool.pick(key); }
+                });
+                chip.setTag("tools.slot."+KeyboardTools.IDS[key]);
+                chip.setSelected(key==id);
+                chip.setOnLongClickListener(new View.OnLongClickListener() {
+                    public boolean onLongClick(View v) { return v.startDragAndDrop(
+                            android.content.ClipData.newPlainText("",""),new View.DragShadowBuilder(v),v,0); }
+                });
+                chip.setOnDragListener(new View.OnDragListener() {
+                    public boolean onDrag(View target,android.view.DragEvent event) {
+                    if (!(event.getLocalState() instanceof View)) return false;
+                    View source=(View)event.getLocalState();
+                    if (source.getParent()!=chips) return false;
+                    switch (event.getAction()) {
+                        case android.view.DragEvent.ACTION_DRAG_ENTERED: target.setAlpha(.55f); break;
+                        case android.view.DragEvent.ACTION_DRAG_EXITED:
+                        case android.view.DragEvent.ACTION_DRAG_ENDED: target.setAlpha(1); break;
+                        case android.view.DragEvent.ACTION_DROP:
+                            int from=chips.indexOfChild(source);
+                            if (from<0 || from>=tools.size()) return false;
+                            int moving=tools.id(from);
+                            editTools(tools.move(moving,to),moving);
+                            break;
+                    }
+                    return true;
+                }});
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,ui.px(42));
+                lp.setMargins(ui.px(2),ui.px(4),ui.px(2),ui.px(4));
+                chips.addView(chip,lp);
+                if (key==id) strip.post(new Runnable() {
+                    public void run() { strip.scrollTo(Math.max(0,chip.getLeft()-(strip.getWidth()-chip.getWidth())/2),0); }
+                });
+            }
+            strip.addView(chips);
+            card.addView(strip);
+            LinearLayout row=line();
+            for (int dir:new int[]{-1,1}) {
+                int to=position+dir;
+                ImageView move=action(dir<0?R.drawable.ic_back:R.drawable.ic_next,I18n.t(dir<0?"左移":"右移"),
+                        new View.OnClickListener() { public void onClick(View v) { editTools(tools.move(id,to),id); } });
+                move.setTag(dir<0?"tools.left":"tools.right");
+                move.setEnabled(to>=0 && to<tools.size());
+                if (!move.isEnabled()) move.setAlpha(.35f);
+                row.addView(move);
+                if (dir<0) {
+                    TextView name=ui.label(I18n.t(KeyboardTools.TITLES[id]),15,ui.text,true);
+                    ui.fitLines(name,11,15,2);
+                    name.setGravity(Gravity.CENTER);
+                    row.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+                }
+            }
+            ImageView remove=action(R.drawable.ic_delete,I18n.t("移除选中项"),new View.OnClickListener() { public void onClick(View v) {
+                KeyboardTools out=tools.remove(id);
+                editTools(out,out.size()==0 ? -1 : out.id(Math.min(position,out.size()-1)));
+            }});
+            remove.setTag("tools.remove");
+            row.addView(remove);
+            card.addView(row);
+            LinearLayout widths=line();
+            widths.addView(ui.label(I18n.t("相对宽度"),14,ui.text,true));
+            TextView percent=ui.label(tools.weight(id)+"%",14,ui.accent,true);
+            percent.setMinWidth((int)Math.ceil(percent.getPaint().measureText("250%")));
+            percent.setGravity(Gravity.END);
+            SeekBar slider=seek(I18n.t("相对宽度"),KeyboardTools.MAX-KeyboardTools.MIN,tools.weight(id)-KeyboardTools.MIN);
+            slider.setTag("tools.width");
+            slider.setEnabled(tools.size()>1);
+            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                boolean touching;
+                public void onStartTrackingTouch(SeekBar view) { touching=true; }
+                public void onProgressChanged(SeekBar view,int progress,boolean user) {
+                    if (!user) return;
+                    int weight=progress+KeyboardTools.MIN;
+                    percent.setText(weight+"%");
+                    KeyboardLayout sample=new KeyboardLayout(page());
+                    sample.tools=tools.resize(id,weight);
+                    trial.keys.showDraft(sample);
+                    trial.keys.previewTools(previewTool,id);
+                    if (!touching) editTools(sample.tools,id);
+                }
+                public void onStopTrackingTouch(SeekBar view) {
+                    touching=false;
+                    editTools(tools.resize(id,view.getProgress()+KeyboardTools.MIN),id);
+                }
+            });
+            widths.addView(slider,new LinearLayout.LayoutParams(0,ui.px(48),1));
+            widths.addView(percent);
+            card.addView(widths);
+        }
+        resetRow(I18n.t("仅调整")+I18n.t(page().name()),I18n.t("恢复默认"),new View.OnClickListener() {
+            public void onClick(View v) { editTools(KeyboardTools.DEFAULT,0); }
+        });
+        setRestoreEnabled(!tools.standard());
+        if (page().problem()!=null) tip(I18n.status(page().problem()));
+        tip(I18n.t("点按预览选中工具。长按名称拖动排序，也可用左右箭头移动。窄屏点省略号翻页。"));
+    }
+
+
     private void drawLayout(LinearLayout card) {
         LinearLayout top = line();
         top.setPadding(0, ui.px(4), 0, ui.px(5));
@@ -890,6 +1109,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             card.addView(cellSlider(keys, box, true));
             card.addView(cellSlider(keys, box, false));
         }
+        drawFill(card,keys);
         String warning = I18n.status(page().problem());
         if (warning != null) {
             LinearLayout row = line();
@@ -1329,6 +1549,8 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         b.putBoolean("modules", modules);
         b.putBoolean("multiple", multiple);
         b.putBoolean("testing", testing);
+        b.putInt("tool",selectedTool);
+        b.putBoolean("closeGaps",closeGaps);
         b.putBoolean("library",libraryOpen);
         b.putString("section",palette.section());
         for (String key : drafts.modes) {

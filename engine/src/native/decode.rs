@@ -1,0 +1,710 @@
+//! Bounded search for system keyboards. Words and hypotheses borrow the
+//! read-only trie. Only the short list survives a keystroke.
+use super::{data::Trie, model::History, Resources};
+use crate::pinyin::INITIALS;
+
+pub const LIMIT: usize = 64;
+const RANKED: usize = 45;
+// Preserve exact single characters even when the sentence beam is full.
+// The largest T9 syllable group in the pinned dictionary has 419 readings.
+const EXACT_LIMIT: usize = 512;
+
+#[derive(Debug, Clone)]
+pub struct Choice {
+    pub text: String,
+    pub consumed: usize,
+    pub hint: String,
+}
+
+impl Choice {
+    fn new(text: &str, consumed: usize) -> Self {
+        Self {
+            text: text.into(),
+            consumed,
+            hint: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Edge<'a> {
+    end: usize,
+    word: &'a str,
+    lexical: f32,
+    penalty: f32,
+    starts: u64,
+}
+
+struct Search<'a> {
+    input: &'a str,
+    trie: &'a Trie,
+    t9: bool,
+    chat: bool,
+    initials_only: bool,
+    allow_tail: bool,
+    edges: Vec<Edge<'a>>,
+    completions: Vec<(&'a str, f32, &'a str)>,
+    start: usize,
+}
+
+impl<'a> Search<'a> {
+    // Match complete syllables, initials and unfinished tails in the same
+    // traversal. E.g. "n" can be BOTH a syllable (嗯) and an initial (你).
+    fn visit(&mut self, node: usize, pos: usize, starts: u64, penalty: f32) {
+        if starts.count_ones() >= 16 || self.edges.len() >= 8192 {
+            return;
+        }
+        let starts = starts | (1 << pos);
+        let input = self.input;
+        let rest = &input[pos..];
+        let codes = if self.t9 {
+            &self.trie.digits
+        } else {
+            &self.trie.syllables
+        };
+        let part = rest.split_once('\'').map_or(rest, |r| r.0);
+        for (child, id) in self.trie.children(node) {
+            let code = codes[id as usize].as_str();
+            if code.as_bytes()[0] != rest.as_bytes()[0] {
+                continue;
+            }
+            let mut routes = [(0usize, 0f32); 3];
+            if part.starts_with(code) {
+                routes[0] = (code.len(), 0.);
+            } else if code.starts_with(part)
+                && !part.is_empty()
+                && (rest.len() == part.len() || (!self.t9 && INITIALS.contains(&part)))
+            {
+                let penalty = if part.len() == 1 {
+                    2.1
+                } else if !self.t9
+                    && self
+                        .trie
+                        .syllables
+                        .binary_search_by(|s| s.as_str().cmp(part))
+                        .is_ok()
+                {
+                    // niha can finish 你好, but meiti must keep 媒体
+                    // ahead of 每天 when a complete word is available.
+                    if self.allow_tail && self.start == 0 && node != 0 && part.len() == 2 {
+                        2.5
+                    } else {
+                        4.25
+                    }
+                } else {
+                    1.15
+                };
+                routes[0] = (part.len(), penalty);
+            }
+            if !self.t9 && code.len() > 1 && part.len() > 1 && INITIALS.contains(&&code[..1]) {
+                routes[1] = (1, 3.15);
+                if code.len() > 2
+                    && part.len() > 2
+                    && code.as_bytes()[1] == b'h'
+                    && code.as_bytes()[0] != b'h'
+                    && part.starts_with(&code[..2])
+                {
+                    routes[2] = (2, 2.1);
+                }
+            }
+            for (size, cost) in routes {
+                if size == 0 {
+                    continue;
+                }
+                let mut end = pos + size;
+                if input.as_bytes().get(end) == Some(&b'\'') {
+                    end += 1;
+                }
+                // In an unbroken run of initials, treating zh/ch/sh or hm
+                // as one syllable should not automatically beat two words.
+                let penalty = penalty
+                    + if self.initials_only && size == 1 && cost > 0. {
+                        -1.5
+                    } else {
+                        cost
+                    };
+                let take = if self.start == 0 { 90 } else { 24 };
+                for (word, lexical) in self.trie.readings(child, self.chat).take(take) {
+                    self.edges.push(Edge {
+                        end,
+                        word,
+                        lexical,
+                        penalty,
+                        starts,
+                    });
+                }
+                if end < input.len() {
+                    self.visit(child, end, starts, penalty);
+                } else if self.start == 0 && penalty == 0. && input.len() >= 2 {
+                    for (next, id) in self.trie.children(child) {
+                        let hint = codes[id as usize].as_str();
+                        self.completions.extend(
+                            self.trie
+                                .readings(next, self.chat)
+                                .take(2)
+                                .map(|(word, score)| (word, score, hint)),
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Path<'a> {
+    history: History,
+    score: f32,
+    adjustment: f32,
+    exact: bool,
+    prev: usize,
+    rank: usize,
+    word: &'a str,
+    first: &'a str,
+    first_end: usize,
+    hash: u64,
+}
+
+impl<'a> Path<'a> {
+    fn text(self, beams: &[Vec<Self>]) -> String {
+        let mut pieces = Vec::new();
+        let mut step = self;
+        while !step.word.is_empty() {
+            pieces.push(step.word);
+            step = beams[step.prev][step.rank];
+        }
+        pieces.reverse();
+        pieces.concat()
+    }
+}
+
+fn retain<'a>(beam: &mut Vec<Path<'a>>, limit: usize, path: Path<'a>) {
+    if beam.len() == limit && beam[limit - 1].score >= path.score {
+        return;
+    }
+    // The same text may come from a phrase, single characters, or two
+    // different syllable boundaries. Don't let it occupy the whole beam.
+    if let Some(i) = beam.iter().position(|p| p.hash == path.hash) {
+        if beam[i].score >= path.score {
+            return;
+        }
+        beam.remove(i);
+    }
+    let i = beam.partition_point(|p| p.score >= path.score);
+    beam.insert(i, path);
+    beam.truncate(limit);
+}
+
+fn add(choices: &mut Vec<Choice>, text: &str, end: usize) {
+    if choices.len() < RANKED && !choices.iter().any(|item| item.text == text) {
+        choices.push(Choice::new(text, end));
+    }
+}
+
+// A partial pick can also be the exact reading of a polyphone.
+// Selecting 劲 after jing must not leave the g from jin unconsumed.
+fn append_exact<'a>(
+    choices: &mut Vec<Choice>,
+    end: usize,
+    words: impl Iterator<Item = &'a str> + Clone,
+) {
+    let mut pending: std::collections::HashSet<_> = words.clone().collect();
+    if pending.is_empty() {
+        return;
+    }
+    for c in choices.iter_mut() {
+        if pending.remove(c.text.as_str()) {
+            c.consumed = end;
+        }
+    }
+    for word in words {
+        if pending.remove(word) {
+            choices.push(Choice::new(word, end));
+        }
+    }
+}
+
+impl Trie {
+    fn append_homophones(&self, choices: &mut Vec<Choice>, input: &str, t9: bool) {
+        let key = input.strip_suffix('\'').unwrap_or(input);
+        if key.len() > 8 || key.contains('\'') {
+            return;
+        }
+        let codes = if t9 { &self.digits } else { &self.syllables };
+        let mut matches: Vec<_> = self
+            .children(0)
+            .filter(|&(_, id)| codes[id as usize] == key)
+            .flat_map(|(node, _)| self.words(node))
+            .take(EXACT_LIMIT)
+            .collect();
+        if matches.is_empty() {
+            return;
+        }
+        if t9 {
+            matches.sort_by(|a, b| b.1.total_cmp(&a.1));
+        }
+        append_exact(choices, input.len(), matches.iter().map(|e| e.0));
+    }
+}
+
+impl Resources {
+    fn supplement(&self, choices: &mut Vec<Choice>, input: &str) {
+        let Some(table) = &self.rare else { return };
+        let mut required = 0u64;
+        let mut position = 0;
+        let code = input.strip_suffix('\'').unwrap_or(input);
+        let joined;
+        let key = if code.contains('\'') {
+            for c in code.bytes() {
+                if c == b'\'' {
+                    required |= 1 << position;
+                } else {
+                    position += 1;
+                }
+            }
+            joined = code.replace('\'', "");
+            &joined
+        } else {
+            code
+        };
+        let words: Vec<_> = table
+            .lookup(key, false)
+            .filter(|&(_, _, mask)| mask & required == required)
+            .take(EXACT_LIMIT)
+            .map(|(_, word, _)| word)
+            .collect();
+        append_exact(choices, input.len(), words.iter().copied());
+    }
+
+    pub fn next_words(&self, context: &str) -> Vec<(String, f32)> {
+        self.words
+            .as_ref()
+            .map(|w| {
+                w.next(context)
+                    .into_iter()
+                    .map(|(word, p)| (word.to_owned(), p))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn hints<'a>(&'a self, context: &'a str) -> Vec<(&'a str, f32)> {
+        let mut items = Vec::new();
+        for (k, (pos, _)) in context.char_indices().rev().take(6).enumerate() {
+            for (_, w, n) in self.links.lookup(&context[pos..], false) {
+                let boost = (1. + n as f32).ln() * [0.18, 0.6, 0.85][k.min(2)];
+                items.push((w, boost));
+            }
+        }
+        items
+    }
+
+    pub fn predict(&self, context: &str) -> Vec<Choice> {
+        let ctx = super::session::tail(context).trim_end();
+        let neural = self.next_words(ctx);
+        if !neural.is_empty() {
+            return neural
+                .into_iter()
+                .take(18)
+                .map(|(w, _)| Choice::new(&w, 0))
+                .collect();
+        }
+        if crate::prediction::at_start(ctx) {
+            return self
+                .links
+                .lookup("*", false)
+                .map(|(_, w, _)| Choice::new(w, 0))
+                .collect();
+        }
+        let hist = self.model.history(ctx);
+        let mut scores: Vec<(String, f32)> = self
+            .model
+            .followers(hist, 20)
+            .into_iter()
+            .map(|(ch, s)| (ch.to_string(), s))
+            .collect();
+        for (word, bonus) in self.hints(ctx) {
+            let (_, score) = self.model.score(hist, word);
+            let n = word.chars().count() as f32;
+            scores.push((word.into(), score / n.sqrt() + bonus + 0.8 * (n - 1.)));
+        }
+        scores.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut choices = Vec::new();
+        for (text, _) in scores {
+            add(&mut choices, &text, 0);
+        }
+        choices.truncate(18);
+        choices
+    }
+
+    pub fn wubi(&self, code: &str) -> Vec<Choice> {
+        if code.is_empty() {
+            return Vec::new();
+        }
+        let mut items: Vec<_> = self.wubi.lookup(code, true).collect();
+        let compare = |a: &(&str, &str, u64), b: &(&str, &str, u64)| {
+            (a.0 != code)
+                .cmp(&(b.0 != code))
+                .then(b.2.cmp(&a.2))
+                .then(a.1.cmp(b.1))
+        };
+        // Four-key Wubi codes have no longer completions. The symbol
+        // groups in particular can contain more than five pages.
+        let cap = if code.len() == 4 { EXACT_LIMIT } else { RANKED };
+        if items.len() > cap * 2 {
+            items.select_nth_unstable_by(cap * 2, compare);
+            items.truncate(cap * 2);
+        }
+        items.sort_by(compare);
+        let mut seen = std::collections::HashSet::new();
+        items
+            .into_iter()
+            .filter(|(_, w, _)| seen.insert(*w))
+            .take(cap)
+            .map(|(key, word, _)| Choice {
+                text: word.into(),
+                consumed: code.len(),
+                hint: key[code.len()..].into(),
+            })
+            .collect()
+    }
+
+    pub fn query(&self, input: &str, context: &str, t9: bool, width: usize) -> Vec<Choice> {
+        let context = super::session::tail(context);
+        self.decode(input, context, t9, width, &self.next_words(context))
+    }
+
+    pub(super) fn decode(
+        &self,
+        input: &str,
+        context: &str,
+        t9: bool,
+        width: usize,
+        predicted: &[(String, f32)],
+    ) -> Vec<Choice> {
+        let n = input.len();
+        if n == 0
+            || n > LIMIT
+            || input.starts_with('\'')
+            || input.contains("''")
+            || !input.bytes().all(|b| {
+                b == b'\''
+                    || if t9 {
+                        (b'2'..=b'9').contains(&b)
+                    } else {
+                        b.is_ascii_lowercase()
+                    }
+            })
+        {
+            return Vec::new();
+        }
+        let width = width.clamp(2, 64);
+        // Short numeric strings benefit from intact words. Once there is
+        // enough text, let the five-gram history disambiguate the reading.
+        // The three-gram model has less context, so keep its long path.
+        let long = n.saturating_sub(16).min(8) as f32 / 8.;
+        let short = 16usize.saturating_sub(n).min(8) as f32 / 8.;
+        let (weight, word_bias, context_bias) = if !t9 {
+            (0.30, 0., 0.)
+        } else if self.order() >= 5 {
+            (0.32 + 0.08 * short - 0.06 * long, 1., 1.)
+        } else {
+            (0.30 + 0.10 * short, 1. - long, short)
+        };
+        let initials_only = !t9 && n >= 3 && !input.contains(['a', 'e', 'i', 'o', 'u', 'v', '\'']);
+        // PIN1 supplies an independent beam and reranks up to four paths
+        // from this one. Spend less work on the competing character LM
+        // only for unambiguous long abbreviations with the model present.
+        let aligned = initials_only && self.initials.is_some() && super::initials::accepts(input);
+        let width = if aligned {
+            width.min(if context.is_empty() { 6 } else { 10 })
+        } else {
+            width
+        };
+        // Short and pure-initial codes are particularly sensitive to a rare
+        // phrase being displaced by much more frequent single characters.
+        let spelling = self
+            .spelling
+            .as_ref()
+            .filter(|_| !t9 && n >= 8 && !initials_only && !input.contains('\''))
+            .map(|m| m.scores(context, input));
+        let hist = self.model.history(context);
+        let hints = self.hints(context);
+        let plain = !t9 && !initials_only && !input.contains('\'');
+        let allow_tail = plain && !self.repairs.contains(input.as_bytes());
+        let mut search = Search {
+            input,
+            t9,
+            // With only a trigram of history the chat prior can displace
+            // a good continuation. Keep the general readings in that case.
+            chat: (initials_only && (context.is_empty() || self.order() >= 5))
+                || (t9 && word_bias > 0.),
+            initials_only,
+            allow_tail,
+            trie: &self.trie,
+            edges: vec![],
+            completions: vec![],
+            start: 0,
+        };
+        let mut beams = vec![Vec::new(); n + 1];
+        beams[0].push(Path {
+            history: hist,
+            exact: true,
+            ..Path::default()
+        });
+        let mut partial = Vec::new();
+        for start in 0..n {
+            if beams[start].is_empty() {
+                continue;
+            }
+            search.start = start;
+            search.edges.clear();
+            search.visit(0, start, 0, 0.);
+            // Prune each spelling separately. A common short spelling must
+            // not evict every longer one, especially for initials and T9.
+            let cap = if start == 0 { 120 } else { 12 + width };
+            let order = |a: &Edge, b: &Edge| {
+                (b.lexical - b.penalty)
+                    .total_cmp(&(a.lexical - a.penalty))
+                    .then_with(|| a.word.cmp(b.word))
+            };
+            // Long initials often yield hundreds of edges for the same
+            // span. Partition by end, then sort only the prefix the beam
+            // will actually consume. Keep the original cap and tie-break.
+            let prune = aligned && search.edges.len() > cap * 2;
+            if prune {
+                search.edges.sort_unstable_by_key(|edge| edge.end);
+            } else {
+                search
+                    .edges
+                    .sort_unstable_by(|a, b| a.end.cmp(&b.end).then_with(|| order(a, b)));
+            }
+            for group in search.edges.chunk_by_mut(|a, b| a.end == b.end) {
+                let keep = group.len().min(cap);
+                if prune {
+                    if group.len() > cap {
+                        group.select_nth_unstable_by(cap, order);
+                    }
+                    group[..keep].sort_unstable_by(order);
+                }
+                for &edge in &group[..keep] {
+                    let mut lexical = weight * edge.lexical - edge.penalty;
+                    if word_bias > 0. {
+                        let chars = edge.word.chars().count() as f32;
+                        // Avoid splitting a common word into isolated
+                        // characters. Do not penalize an unfinished tail.
+                        if chars == 1. {
+                            lexical -= 0.55 * word_bias;
+                        }
+                        lexical += 0.25 * chars * context_bias;
+                        if start == 0 {
+                            lexical += 0.5 * (chars - 1.).min(3.) * context_bias;
+                        }
+                    }
+                    let adjustment = spelling.as_ref().map_or(0., |s| {
+                        // The network sees the unsegmented spelling, so halve
+                        // the fixed penalty for omitted finals on this path.
+                        0.25 * s.score(edge.starts, edge.word) + 0.5 * edge.penalty
+                    });
+                    if start == 0 {
+                        let before_context = lexical;
+                        if let Some((_, p)) = predicted.iter().find(|(w, _)| w == edge.word) {
+                            lexical += (1. + 200. * p).ln();
+                        }
+                        lexical += hints
+                            .iter()
+                            .filter(|(word, _)| *word == edge.word)
+                            .map(|(_, score)| *score)
+                            .fold(0f32, f32::max);
+                        if edge.word.len() >= 6 && context.contains(edge.word) {
+                            lexical += 1.;
+                        }
+                        if context_bias > 0. {
+                            lexical += (lexical - before_context) * 0.35 * context_bias;
+                        }
+                    }
+                    let (left, right) = beams.split_at_mut(edge.end);
+                    let limit = if edge.end == n { RANKED } else { width };
+                    for (rank, path) in left[start].iter().enumerate() {
+                        let (history, lm) = self.model.score(path.history, edge.word);
+                        let score = path.score + lexical + (1. - weight) * lm + adjustment;
+                        let hash = edge
+                            .word
+                            .bytes()
+                            .fold(path.hash, |h, b| h.wrapping_mul(257).wrapping_add(b as u64));
+                        let next = Path {
+                            history,
+                            score,
+                            adjustment: path.adjustment + adjustment,
+                            exact: path.exact && edge.penalty == 0.,
+                            prev: start,
+                            rank,
+                            word: edge.word,
+                            hash,
+                            first: if start == 0 { edge.word } else { path.first },
+                            first_end: if start == 0 { edge.end } else { path.first_end },
+                        };
+                        retain(&mut right[0], limit, next);
+                        if start == 0 && edge.end < n {
+                            partial.push((edge, score));
+                        }
+                    }
+                }
+            }
+        }
+        let mut choices = Vec::new();
+
+        // Compare both readings before the neural adjustment. A model that
+        // saw the original keystrokes cannot also score edited keystrokes.
+        if allow_tail && n >= 4 && !beams[n].first().is_some_and(|p| p.prev == 0 && p.exact) {
+            let natural = beams[n]
+                .iter()
+                .map(|p| p.score - p.adjustment)
+                .fold(f32::NEG_INFINITY, f32::max);
+            let mut guesses = Vec::new();
+            for (start, paths) in beams[..=n - 4]
+                .iter()
+                .enumerate()
+                .skip(n.saturating_sub(super::correction::LIMIT))
+            {
+                let Some(prefix) = paths.iter().find(|p| p.exact) else {
+                    continue;
+                };
+                self.repairs
+                    .visit(&input.as_bytes()[start..], |node, penalty, chat| {
+                        for (w, prior) in self.trie.readings(node, chat).take(3) {
+                            let score = prefix.score - prefix.adjustment - penalty
+                                + weight * prior
+                                + (1. - weight) * self.model.score(prefix.history, w).1;
+                            if score > natural - 2. {
+                                guesses.push((score, *prefix, w));
+                            }
+                        }
+                    });
+            }
+            guesses.sort_by(|a, b| b.0.total_cmp(&a.0));
+            if let Some(&(best, prefix, word)) = guesses.first() {
+                let text = prefix.text(&beams) + word;
+                // Give a clean full spelling priority even if a nearby
+                // high-frequency phrase looks more likely in this context.
+                if best <= natural
+                    || (beams[n].first().is_some_and(|p| p.exact)
+                        && (n > super::correction::LIMIT || best < natural + 3.5))
+                {
+                    for path in beams[n].iter().take(2) {
+                        add(&mut choices, &path.text(&beams), n);
+                    }
+                }
+                add(&mut choices, &text, n);
+                // Keep the original interpretation directly selectable.
+                // One further correction can help when a key is missing.
+                if let Some(path) = beams[n].first() {
+                    add(&mut choices, &path.text(&beams), n);
+                }
+                for &(score, prefix, word) in guesses.iter().skip(1) {
+                    if choices.len() >= 3 || score < best - 3. {
+                        break;
+                    }
+                    add(&mut choices, &(prefix.text(&beams) + word), n);
+                }
+            }
+        }
+        for (i, path) in beams[n].iter().enumerate() {
+            add(&mut choices, &path.text(&beams), n);
+            // Keep whole-sentence choices accessible and make the matching
+            // first word selectable without confirming the entire sentence.
+            if i == 2 || i == 5 || i == 8 {
+                for route in beams[n].iter().take(i + 1) {
+                    if route.first_end < n {
+                        add(&mut choices, route.first, route.first_end);
+                    }
+                }
+            }
+            if i == 2 {
+                search.completions.sort_by(|a, b| b.1.total_cmp(&a.1));
+                for &(word, _, hint) in search.completions.iter().take(2) {
+                    let position = choices.len();
+                    add(&mut choices, word, n);
+                    if let Some(c) = choices.get_mut(position) {
+                        c.hint = hint.into();
+                    }
+                }
+            }
+            if i == 9 {
+                break;
+            }
+        }
+        // Prefer the earliest syllable of the best segmentation over a
+        // fragment that only happens to have a high standalone frequency.
+        let first_end = beams[n].first().map(|p| p.first_end);
+        partial.sort_by(|(a, x), (b, y)| {
+            (Some(b.end) == first_end)
+                .cmp(&(Some(a.end) == first_end))
+                .then_with(|| (y / b.end as f32).total_cmp(&(x / a.end as f32)))
+        });
+        for (edge, _) in partial.into_iter().take(12) {
+            add(&mut choices, edge.word, edge.end);
+        }
+        for path in &beams[n] {
+            add(&mut choices, &path.text(&beams), n);
+        }
+        // Keep the best conversion in position one. A highly likely next
+        // word can remain visible as a completion as the user starts typing.
+        if let Some(words) = self.words.as_ref() {
+            let mut pos = 1;
+            for (word, p) in predicted {
+                if *p < 0.008 || pos >= 3 || pos > choices.len() {
+                    break;
+                }
+                if word.len() < 6 || choices[..pos].iter().any(|c| &c.text == word) {
+                    continue;
+                }
+                let spelling = words.spelling(word);
+                let digits;
+                let code = if t9 {
+                    digits = super::data::t9(spelling);
+                    &digits
+                } else {
+                    spelling
+                };
+                let Some(rest) = code.strip_prefix(input).filter(|rest| !rest.is_empty()) else {
+                    continue;
+                };
+                choices.retain(|c| &c.text != word);
+                choices.insert(
+                    pos,
+                    Choice {
+                        text: word.clone(),
+                        consumed: n,
+                        hint: rest.to_owned(),
+                    },
+                );
+                pos += 1;
+            }
+            choices.truncate(RANKED);
+        }
+        // An 'a', 'e' or 'o' amongst consonants can be an initial or a vowel.
+        // A compact full-span reading, including a one-edit repair, should
+        // not be displaced by a sentence one character per key.
+        if !t9
+            && super::initials::accepts(input)
+            && !beams[n].first().is_some_and(|p| p.exact)
+            && (initials_only
+                || !choices
+                    .first()
+                    .is_some_and(|c| c.consumed == n && c.text.chars().count() * 2 <= n))
+        {
+            if let (Some(model), Some(spelling)) = (&self.initials, &self.spelling) {
+                let sentences = model.predict(spelling, &self.model, context, input, &choices);
+                for (pos, text) in sentences.into_iter().enumerate() {
+                    choices.retain(|c| c.text != text);
+                    choices.insert(pos, Choice::new(&text, n));
+                }
+                choices.truncate(RANKED);
+            }
+        }
+        self.trie.append_homophones(&mut choices, input, t9);
+        self.supplement(&mut choices, input);
+        choices
+    }
+}

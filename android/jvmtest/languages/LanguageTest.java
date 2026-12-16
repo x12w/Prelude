@@ -20,7 +20,8 @@ public final class LanguageTest {
         String spec=Files.readAllLines(folder.resolve("pack.log")).stream()
                 .filter(s -> s.startsWith(code+" ")).findFirst().get();
         String sha = spec.split(" ")[2];
-        int version=Integer.getInteger("languageVersion",1);
+        // A catalog can update only some languages. Keep the common version as a fallback.
+        int version=Integer.getInteger("languageVersion."+code,Integer.getInteger("languageVersion",1));
         Path archive=folder.resolve(System.getProperty("languageDirectory","v1"));
         byte[] blob=Files.readAllBytes(archive.resolve(sha+".plp"));
         check(blob.length==Integer.parseInt(spec.split(" ")[1]),"length");

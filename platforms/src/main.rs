@@ -1,0 +1,180 @@
+//! Explicit opt-in. No keyboard subprocess ever spawns this program.
+use prelude_platform::{composition, default_directory, Info, Store, MANIFEST};
+use std::{
+    env,
+    fs::File,
+    io::{self, Read},
+    path::PathBuf,
+    process::{Command, ExitCode, Stdio},
+};
+
+const HELP:&str="Usage: prelude-settings switch|close [first|raw|discard]\n\
+  first accepts the first candidate. raw keeps the remaining keystrokes.\n\
+  discard keeps only words already selected. With no value, show the current choice.\n\
+  prelude-settings english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]\n\
+  status and restore are offline. check and install use the official HTTPS catalog\n\
+  unless --catalog points to a local copy. All downloads require a signed receipt.";
+
+struct Source {
+    folder: Option<PathBuf>,
+    channel: String,
+}
+
+fn limited(reader: impl Read, cap: usize) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take(cap as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > cap {
+        return Err(io::Error::other("response exceeds size limit"));
+    }
+    Ok(bytes)
+}
+
+impl Source {
+    fn read(&self, name: &str, cap: usize) -> io::Result<Vec<u8>> {
+        if let Some(root) = &self.folder {
+            return limited(File::open(root.join(name))?, cap);
+        }
+        let url = format!(
+            "https://apps.x12w.com/prelude/languages/v1/{}/{name}",
+            self.channel
+        );
+        let curl = option_env!("PRELUDE_CURL").unwrap_or(if cfg!(target_os = "macos") {
+            "/usr/bin/curl"
+        } else {
+            "curl"
+        });
+        let mut child = Command::new(curl)
+            .args([
+                "--disable",
+                "--proto",
+                "=https",
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--connect-timeout",
+                "10",
+                "--max-time",
+                "90",
+                "--max-filesize",
+                &cap.to_string(),
+                "--url",
+                &url,
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let data = limited(child.stdout.take().unwrap(), cap);
+        if data.is_err() {
+            let _ = child.kill();
+        }
+        let exit = child.wait()?;
+        let bytes = data?;
+        if !exit.success() {
+            return Err(io::Error::other(
+                "could not retrieve the English catalog or archive",
+            ));
+        }
+        Ok(bytes)
+    }
+}
+
+fn print_info(info: &Info) {
+    let source = if info.current == 1 {
+        "bundled"
+    } else {
+        "verified update"
+    };
+    println!("English v{} ({source})", info.current);
+    if info.damaged {
+        eprintln!("The installed update failed verification. Using bundled data.");
+    }
+    if info.available > 0 {
+        println!(
+            "Catalog v{} ({} bytes){}",
+            info.available,
+            info.size,
+            if !info.compatible {
+                " — incompatible or older"
+            } else {
+                ""
+            }
+        );
+    }
+}
+
+fn run() -> io::Result<()> {
+    let mut args = env::args_os().skip(1);
+    let mut op = args.next().unwrap_or_else(|| "status".into());
+    if op == "--help" || op == "-h" {
+        println!("{HELP}");
+        return Ok(());
+    }
+    let dir = default_directory().ok_or_else(|| io::Error::other("missing per-user directory"))?;
+    if op == "close" || op == "switch" {
+        let closing = op == "close";
+        if let Some(value) = args.next() {
+            let index = composition::OPTIONS
+                .iter()
+                .position(|v| value == *v)
+                .filter(|_| args.next().is_none())
+                .ok_or_else(|| io::Error::other(HELP))?;
+            composition::set(&dir, closing, index as i32)?;
+        }
+        println!(
+            "{} {}",
+            op.to_string_lossy(),
+            composition::OPTIONS[composition::read(&dir, closing) as usize]
+        );
+        return Ok(());
+    }
+    if op == "english" {
+        op = args.next().unwrap_or_else(|| "status".into());
+    }
+    let mut source = Source {
+        folder: None,
+        channel: "stable".into(),
+    };
+    while let Some(name) = args.next() {
+        let value = args.next().ok_or_else(|| io::Error::other(HELP))?;
+        if name == "--catalog" {
+            source.folder = Some(value.into());
+        } else if name == "--channel" && (value == "stable" || value == "beta") {
+            source.channel = value.into_string().unwrap();
+        } else {
+            return Err(io::Error::other(HELP));
+        }
+    }
+    let store = Store::new(&dir);
+    match op.to_str() {
+        Some("status") => print_info(&store.status()?),
+        Some("restore") => print_info(&store.restore()?),
+        Some("check" | "install") => {
+            let raw = source.read("manifest.json", MANIFEST)?;
+            let info = store.update(&source.channel, &raw, None)?;
+            if op == "check" || !info.damaged && info.current == info.available {
+                print_info(&info);
+                if info.available == 0 {
+                    println!("No English update in this catalog.");
+                }
+            } else {
+                if !info.compatible {
+                    return Err(io::Error::other("no compatible English update"));
+                }
+                let bytes = source.read(&format!("{}.plp", info.sha), info.size)?;
+                print_info(&store.update(&source.channel, &raw, Some(&bytes))?);
+            }
+        }
+        _ => return Err(io::Error::other(HELP)),
+    }
+    Ok(())
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("prelude-settings: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

@@ -61,6 +61,13 @@ final class KeyboardDrafts {
                 KeyboardLayout prior = KeyboardLayout.decode(page.mode, layoutOf(it.next()), true);
                 if (prior == null || prior.rows != page.rows || !prior.cells.keySet().containsAll(keys)) continue;
                 KeyboardLayout out = new KeyboardLayout(page);
+                // If closing the holes is the only geometric change, put back
+                // the entire affected row. Keep later toolbar and symbol edits.
+                if (KeyboardFill.remove(prior,keys,true).cells.equals(page.cells)) {
+                    out.cells.clear();
+                    out.cells.putAll(prior.cells);
+                    return out;
+                }
                 for (String id : keys) if (!out.cells.containsKey(id)) out.cells.put(id, prior.cells.get(id));
                 if (out.geometryProblem() == null) {
                     // 仅撤回删除时也恢复原来的序列化顺序，避免产生未保存的假变更。

@@ -114,7 +114,7 @@ final class LanguageDownloads {
 
         String message(Context c,boolean all) {
             if (!failures.isEmpty()) return I18n.t("检查失败")+" · "+String.join(" · ",failures);
-            int count=0;
+            int count=LanguagePacks.attention(c,"en") ? 1 : 0;
             for (String code:LanguagePacks.codes()) if (LanguagePacks.attention(c,code)) count++;
             if (all) {
                 if (!AppUpdate.available(c).isEmpty()) count++;
@@ -172,7 +172,7 @@ final class LanguageDownloads {
             try {
                 if (remove) {
                     LanguagePacks.remove(app,code);
-                    msg="语言包已移除";
+                    msg="en".equals(code) ? "已恢复内置版本" : "语言包已移除";
                 } else {
                     boolean updating=LanguagePacks.version(app,code)>0;
                     LanguagePacks.install(app,code,new OfficialWords.Progress() {

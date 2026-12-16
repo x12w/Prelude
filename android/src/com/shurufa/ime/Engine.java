@@ -60,7 +60,7 @@ public final class Engine {
         final LastInitial last;
         final String pending;
         final float[] keyMass;
-        final boolean enhanced, chatEnabled, corrections, completions, classics, nine, next, paths;
+        final boolean enhanced, chatEnabled, corrections, completions, classics, nine, next, starters, paths;
         Origin(Engine e, IncompleteRanker.Input incomplete, String pending, LastInitial last,
                boolean paths, float[] keys) {
             keyMass=keys;
@@ -74,6 +74,7 @@ public final class Engine {
             corrections = e.correction;
             completions = e.offerCompletions;
             next = e.offerNext;
+            starters = e.offerStarters;
             classics = e.offerClassics;
             pack = e.queryPack; rows = e.trained;
             context = e.contextRevision; privacy = e.privacy; revision = e.installRevision;
@@ -109,6 +110,7 @@ public final class Engine {
     }
     private final HashMap<String, Double> hints = new HashMap<>();
     private DailyWords daily;
+    private AlignedInitials aligned;
     private int[][] dailyReadings;
 
     void loadDaily(InputStream data) throws IOException {
@@ -116,6 +118,13 @@ public final class Engine {
         daily = data == null ? null : new DailyWords(data, true);
         dailyReadings=daily==null ? null : completionReadings(daily);
         if (daily!=null) daily.readings(this);
+        if (old!=null) old.close();
+        if (data==null) loadAligned(null);
+    }
+
+    void loadAligned(InputStream data) throws IOException {
+        AlignedInitials old=aligned;
+        aligned=data==null ? null : new AlignedInitials(data,words,syls,sylNames,baseEntries);
         if (old!=null) old.close();
     }
 
@@ -128,6 +137,11 @@ public final class Engine {
     volatile boolean enhanceIncomplete = true, preferChat = true;
     IncompleteRanker incompleteRanker;
     private ChatPrior chat = ChatPrior.EMPTY;
+    private ChatSpellings chatSpellings;
+
+    void loadChatSpellings(InputStream in) throws IOException {
+        chatSpellings=in==null ? null : new ChatSpellings(in,baseEntries,syls,sylNames);
+    }
     private PredictionModel dialogue = PredictionModel.EMPTY;
     private Classics classics;
 
@@ -769,15 +783,29 @@ public final class Engine {
 
     private ArrayList<Seg>[] lattice(String in) {
         int n = in.length();
+        boolean bounce=!t9 && !curPure && correction && fuzzyLattice && n>maxSylLen
+                && ChatSpellings.hasRepeat(in);
         @SuppressWarnings("unchecked") ArrayList<Seg>[] lat = new ArrayList[n + 1];
         for (int i = 0; i <= n; i++) lat[i] = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             if (in.charAt(i) == '\'') { lat[i].add(new Seg(i + 1, "", false)); continue; }
             boolean dg = isDigit(in.charAt(i));
-            for (int j = i + 1; j <= Math.min(n, i + maxSylLen); j++) {
+            int limit=Math.min(n,i+maxSylLen+(bounce && !dg ? 1 : 0));
+            for (int j = i + 1; j <= limit; j++) {
                 String piece = in.substring(i, j);
                 char lastc = piece.charAt(piece.length() - 1);
                 if (lastc == '\'' || isDigit(lastc) != dg) break;
+                // The longest valid syllable plus one bounced key is one
+                // letter longer than the ordinary lattice window.
+                if (j-i>maxSylLen) {
+                    for (int k=1;k<piece.length();k++) {
+                        if (piece.charAt(k)==piece.charAt(k-1) && (k<2 || piece.charAt(k)!=piece.charAt(k-2))) {
+                            String py=piece.substring(0,k)+piece.substring(k+1);
+                            if (sylId.containsKey(py)) lat[i].add(prep(new Seg(j,py,true,false,.6)));
+                        }
+                    }
+                    continue;
+                }
                 boolean atEnd = j == n || in.charAt(j) == '\'' || isDigit(in.charAt(j)) != dg;
                 if (dg) {
                     if (t9Codes.contains(piece)) lat[i].add(new Seg(j, piece, true, true));
@@ -1225,7 +1253,7 @@ public final class Engine {
         if (origin != null && origin.pending != null && origin.context == contextRevision && origin.nine==t9
                 && current(src.get(0)) && (origin.enhanced != enhanceIncomplete
                 || origin.chatEnabled != preferChat || origin.corrections != correction || origin.completions != offerCompletions
-                || origin.classics != offerClassics || origin.next != offerNext))
+                || origin.classics != offerClassics || origin.next != offerNext || origin.starters != offerStarters))
             return query(origin.pending);
         ArrayList<Candidate> out = new ArrayList<>(), completions = new ArrayList<>();
         Candidate symbol = null;
@@ -1240,14 +1268,26 @@ public final class Engine {
             out.add(d);
         }
         boolean currentContext = origin != null && origin.context == contextRevision;
-        rerank(out, currentContext ? origin.incomplete : null, currentContext ? origin.last : null,
-                currentContext && origin.paths && origin.nine==t9);
+        boolean alignedResult = currentContext && origin.nine==t9 && origin.pending!=null
+                && current(src.get(0)) && rankAligned(norm(origin.pending),out);
+        if (!alignedResult)
+            rerank(out, currentContext ? origin.incomplete : null, currentContext ? origin.last : null,
+                    currentContext && origin.paths && origin.nine==t9);
+        else {
+            // The first pass could already have offered a generated sentence
+            // as a tap-only completion. Keep the fully aligned path instead.
+            for (int i=completions.size()-1;i>=0;i--) {
+                for (int j=0;j<Math.min(3,out.size());j++) {
+                    if (completions.get(i).text.equals(out.get(j).text)) { completions.remove(i); break; }
+                }
+            }
+        }
         insertCompletions(out, completions);
         if (currentContext && origin.nine==t9 && !privacy && offerCompletions && offerNext) keepContinuation(out);
         if (t9 && origin!=null && origin.pending!=null) keepSpelling(out,norm(origin.pending));
         // Apply the same post-completion cap as query(). Preserve the optional
         // exact-character appendix, and count the tap-only symbol separately.
-        if (origin != null && origin.last != null) {
+        if (alignedResult || origin != null && origin.last != null) {
             int keep=Math.max(maxCandidates,src.size()-(symbol==null ? 0 : 1));
             if (out.size()>keep) out.subList(keep,out.size()).clear();
         }
@@ -1310,6 +1350,7 @@ public final class Engine {
         }
         if (initials) preferInitials(in, result);
         if (assistTyping()) repairWords(in, result, initials, edits);
+        recallChatSpellings(in,result);
         if (last != null) {
             protectLastInitial(last, result);
             if (last.retro != null) protectLastInitial(last.retro, result);
@@ -1324,7 +1365,7 @@ public final class Engine {
         IncompleteRanker.Input profile = initials && assistTyping() ? incompleteInput(in, result) : null;
         boolean paths=pathModel && scores!=null && scores.length>=3 || abbreviatedOpening
                 || opening && in.length()>=6 && (smartInput() || !t9 && !initials);
-        if (doRerank) rerank(result, profile, last, paths);
+        if (doRerank && !rankAligned(in,result)) rerank(result, profile, last, paths);
         demoteSuppressed(result);
         // A single key may expose one tap-only continuation.
         boolean firstKey=in.length()==1 && offerCompletions && scores!=null && scores.length>=5
@@ -2158,6 +2199,62 @@ public final class Engine {
             if (++added==16) break;
         }
         Collections.sort(result,BY_CAND);
+    }
+
+    /** A whole numeric spelling and a single accidental bounce have reliable
+     * word boundaries. Keep those readings alive alongside partial spellings.
+     * Never reinterpret a locked syllable, explicit correction or learned word. */
+    private void recallChatSpellings(String code,List<Candidate> result) {
+        if (chatSpellings==null || !smartInput() || !preferChat || code.length()<4
+                || code.length()>ChatSpellings.MAX || code.indexOf('\'')>=0
+                || !t9 && (!correction || !fuzzyLattice || isPureInitials(code)
+                    || sylId.containsKey(code) || !ChatSpellings.hasRepeat(code))) return;
+        boolean start=offerStarters && PredictionModel.atStart(fullContext());
+        List<ChatSpellings.Match> matches=chatSpellings.find(code,t9,start);
+        if (matches.isEmpty() && (t9 || code.length()<11)) return;
+        Candidate head=result.isEmpty() ? null : result.get(0);
+        boolean protect=head!=null && (head.entered!=null || head.extra!=null
+                || hasLiveCounts && user.knows(head.text)
+                || !t9 && !head.corrected && head.consumed==code.length()
+                    && code.equals(pinyinOf(head).replace("'","")));
+        double limit=protect ? head.score-2.5 : Double.POSITIVE_INFINITY;
+        boolean changed=false;
+        if (!t9 && !protect && code.length()>=11) {
+            // Reward one exact repair inside a multi-word sentence. Do not
+            // lower edit costs across the lattice: that would displace legal
+            // combinations of partial initials, doubled syllables and locks.
+            for (Candidate c:result) {
+                if (!c.corrected || c.extra!=null || c.entered!=null || c.entries.length<2
+                        || c.consumed!=code.length() || c.text.length()<4 || c.omitted!=0) continue;
+                if (ChatSpellings.bounced(code,pinyinOf(c).replace("'",""))) {
+                    c.score+=1.8;
+                    changed=true;
+                }
+            }
+        }
+        rows: for (ChatSpellings.Match m:matches) {
+            StringBuilder b=new StringBuilder();
+            for (int id:m.ids) {
+                if (hidden(id) || rareHidden(id)) continue rows;
+                b.append(words.get(id));
+            }
+            String word=b.toString();
+            if (WordPack.suppressedWords.contains(word)) continue;
+            double score=Math.min(limit,m.prior+(t9 ? 1.45 : -.15));
+            Candidate old=null;
+            for (Candidate c:result) if (c.text.equals(word)) { old=c; break; }
+            if (old!=null) {
+                if (old.extra!=null || old.entered!=null || old.score>=score || old.classic
+                        || !t9 && old.omitted>0 || old.consumed<code.length()
+                        || hasLiveCounts && user.knows(word)) continue;
+                result.remove(old);
+            }
+            Candidate c=new Candidate(word,word,code.length(),score,m.ids,m.prior,false);
+            c.corrected=!t9;
+            result.add(c);
+            changed=true;
+        }
+        if (changed) Collections.sort(result,BY_CAND);
     }
 
     private void promoteNineChat(String code, List<Candidate> result) {
@@ -3231,6 +3328,146 @@ public final class Engine {
         if (best == null) return null;
         return new IncompleteRanker.Input(in, fullParse(in, true, false), PredictionModel.atStart(fullContext()),
                 count, first.omitted, first.score - best.score, best.omitted < 0, initialPreference);
+    }
+
+    // A single keystroke per character. Do not consume an apostrophe, a
+    // locked T9 syllable, or a fully spelled syllable as several initials.
+    private boolean initialSequence(String input) {
+        int n=input.length();
+        if (n<AlignedInitials.MIN || n>AlignedInitials.MAX) return false;
+        int vowels=0;
+        for (int i=0;i<n;i++) {
+            char key=input.charAt(i);
+            if (key<'a' || key>'z' || "iuv".indexOf(key)>=0) return false;
+            if ("aeo".indexOf(key)>=0) vowels++;
+        }
+        return vowels*5<=n && (vowels==0 || !fullParse(input,true,false));
+    }
+
+    // Restore dictionary IDs, including the correct readings of polyphones.
+    // Prefer a whole term to a row of single characters when learning from
+    // a subsequent confirmed selection. This lookup never creates entries.
+    private int[] alignedEntries(String text,String code) {
+        int n=text.length(), count=0, mask=wordSlots.length-1;
+        int[] path=new int[n];
+        for (int pos=0;pos<n;) {
+            int pick=-1;
+            for (int end=Math.min(n,pos+maxWordSyl);end>pos && pick<0;end--) {
+                String term=text.substring(pos,end);
+                slots: for (int slot=firstSlot(term,mask);wordSlots[slot]!=0;slot=(slot+1)&mask) {
+                    int id=wordSlots[slot]-1;
+                    if (id>=baseEntries || !term.equals(words.get(id)) || hidden(id) || rareHidden(id)) continue;
+                    short[] py=syls.get(id);
+                    if (py.length!=term.length()) continue;
+                    for (int j=0;j<py.length;j++)
+                        if (sylNames.get(py[j]).charAt(0)!=code.charAt(pos+j)) continue slots;
+                    if (pick<0 || freq[id]>freq[pick]) pick=id;
+                }
+            }
+            if (pick<0) return null;
+            path[count++]=pick;
+            pos+=syls.get(pick).length;
+        }
+        return java.util.Arrays.copyOf(path,count);
+    }
+
+    // A vowel in an otherwise consonant-heavy code is ambiguous. "ng" can
+    // be two initials, but is also the end of many long syllables. Preserve
+    // a compact mixed reading or one edit of a complete pinyin spelling.
+    // Merely having a correction in the beam is not evidence against a
+    // sentence: a true initial sequence often has such paths too.
+    private boolean compactReading(String code,Candidate head) {
+        if (head.consumed!=code.length() || head.text.length()>=code.length()
+                || isPureInitials(code)) return false;
+        String reading=pinyinOf(head);
+        if (head.text.length()*2>code.length()) {
+            // A few initials followed by a long final syllable or its
+            // unfinished prefix. Require every preceding onset to agree.
+            int offset=0, pos=0;
+            for (;;) {
+                int end=reading.indexOf('\'',offset);
+                if (end<0) break;
+                if (end==offset || pos>=code.length() || code.charAt(pos++)!=reading.charAt(offset))
+                    return false;
+                offset=end+1;
+            }
+            int remaining=code.length()-pos;
+            return pos>0 && remaining>=4 && reading.regionMatches(offset,code,pos,remaining);
+        }
+        if (!head.corrected && head.omitted>0) return true;
+        String full=reading.replace("'","");
+        String shorter=code.length()<=full.length()?code:full;
+        String longer=code.length()<=full.length()?full:code;
+        int n=shorter.length();
+        if (n==0 || longer.length()-n>1) return false;
+        int i=0;
+        while (i<n && shorter.charAt(i)==longer.charAt(i)) i++;
+        if (i==n) return true;
+        if (longer.length()!=n) return shorter.regionMatches(i,longer,i+1,n-i);
+        if (shorter.regionMatches(i+1,longer,i+1,n-i-1)) return true;
+        return i+1<n && shorter.charAt(i)==longer.charAt(i+1)
+                && shorter.charAt(i+1)==longer.charAt(i)
+                && shorter.regionMatches(i+2,longer,i+2,n-i-2);
+    }
+
+    private boolean rankAligned(String code,List<Candidate> list) {
+        if (aligned==null || list.isEmpty() || !assistTyping() || !preferChat || !offerNext
+                || !initialSequence(code) || hasWholeReading(code)) return false;
+        String left=fullContext();
+        if (left.isEmpty() && !offerStarters) return false;
+        Candidate head=list.get(0);
+        if (compactReading(code,head)) return false;
+        ArrayList<String> seeds=new ArrayList<>();
+        for (int i=0;i<Math.min(8,list.size());i++) {
+            Candidate c=list.get(i);
+            if (c.classic || c.extra!=null || c.entered!=null || hasLiveCounts && user.knows(c.text)) return false;
+            for (int id:c.entries) if (userOnly.get(id)) return false;
+            if (seeds.size()<4 && !c.corrected && c.text.length()==code.length()
+                    && c.consumed==code.length()) seeds.add(c.text);
+        }
+        AlignedInitials.Result r=aligned.predict(left,code,seeds);
+        if (r==null || r.text.length==0) return false;
+        int history=sentence==null ? 0 : sentence.advance(0,left);
+        ArrayList<Candidate> pool=new ArrayList<>();
+        HashSet<String> seen=new HashSet<>();
+        for (int i=0;i<r.text.length;i++) {
+            String text=r.text[i];
+            if (!seen.add(text) || WordPack.suppressedWords.contains(text)) continue;
+            int[] path=alignedEntries(text,code);
+            if (path==null) continue;
+            double lm=sentence==null ? 0 : sentence.score(history,text);
+            Candidate c=new Candidate(text,text,code.length(),r.score[i]+(left.isEmpty() ? .32 : .18)*lm,path,lm,false);
+            c.omitted=code.length();
+            c.origin=head.origin;
+            pool.add(c);
+        }
+        if (pool.isEmpty()) return false;
+        Collections.sort(pool,BY_CAND);
+        // Compare a small shortlist only when history can help. If the
+        // decoder agrees with a confident prediction, skip a second graph.
+        if (daily!=null && !left.isEmpty() && code.length()<=DailyPaths.MAX_LENGTH && pool.size()>=2
+                && (pool.get(0).score-pool.get(1).score<4 || !pool.get(0).text.equals(head.text))) {
+            int k=Math.min(pool.size(),Math.min(6,(DailyPaths.MAX_STATES-1)/(code.length()-1)));
+            double[] weights=scorePaths(pool,k,left.substring(Math.max(0,left.length()-wordContextChars)),16);
+            if (weights!=null) {
+                for (int i=0;i<k;i++) pool.get(i).score+=.75*weights[i];
+                Collections.sort(pool.subList(0,k),BY_CAND);
+                pool.subList(k,pool.size()).clear();
+            }
+        }
+        int n=Math.min(3,Math.min(maxCandidates,pool.size()));
+        if (n==0) return false;
+        // Both scores are log probabilities, but over different spaces.
+        // Keep the old tail in order below the promoted shortlist.
+        double floor=pool.get(n-1).score, lead=head.score;
+        for (int j=0;j<n;j++) {
+            Candidate c=pool.get(j);
+            for (int i=list.size()-1;i>=0;i--) if (list.get(i).text.equals(c.text)) list.remove(i);
+            c.score=lead+(c.score-floor);
+            list.add(j,c);
+        }
+        if (list.size()>maxCandidates) list.subList(maxCandidates,list.size()).clear();
+        return true;
     }
 
     private void rerank(List<Candidate> cands, IncompleteRanker.Input profile, LastInitial last, boolean paths) {

@@ -1,0 +1,64 @@
+// Prelude native input session. All strings are UTF-8, all indexes zero based.
+// A resource set is immutable and may be shared. A session is single-threaded
+// and belongs to exactly one input context. No clipboard, network or history.
+#ifndef PRELUDE_NATIVE_H
+#define PRELUDE_NATIVE_H
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct PreludeResources PreludeResources;
+typedef struct PreludeSession PreludeSession;
+// PRE_ENGLISH stays literal (solitary Shift). Prediction is opt-in.
+enum PreludeMode { PRE_PINYIN = 0, PRE_ENGLISH = 1, PRE_WUBI = 2, PRE_T9 = 3, PRE_ENGLISH_PREDICT = 4 };
+enum PreludeOptions { PRE_TOUCH = 1, PRE_LIGHT = 2 };
+enum PreludePrivacy { PRE_NORMAL = 0, PRE_PRIVATE = 1, PRE_SECURE = 2 };
+enum PreludeModifiers { PRE_SHIFT = 1, PRE_CTRL = 2, PRE_ALT = 4, PRE_META = 8, PRE_CAPS = 16 };
+// Send printable ASCII (including space) as its actual character. Send
+// PRE_TOGGLE only on a solitary Shift release, never for a Shift chord.
+enum PreludeKey {
+    PRE_BACKSPACE = 256, PRE_DELETE, PRE_RETURN, PRE_ESCAPE, PRE_LEFT, PRE_RIGHT,
+    PRE_HOME, PRE_END, PRE_UP, PRE_DOWN, PRE_PAGE_UP, PRE_PAGE_DOWN, PRE_TAB,
+    PRE_TOGGLE, PRE_PUNCTUATION, PRE_PREDICT, PRE_SCHEME, PRE_F12,
+    PRE_SET_PINYIN, PRE_SET_ENGLISH, PRE_SET_WUBI, PRE_SET_T9, PRE_FINISH,
+    PRE_SET_ENGLISH_PREDICT, PRE_CLOSE, PRE_SWITCH_OUT
+};
+enum { PRE_PAGE_SIZE = 9 };
+typedef struct PreludeView {
+    uint64_t revision;
+    int32_t mode, punctuation, composing, cursor, total, page, highlighted, count;
+    const char *preedit, *commit;
+    const char *words[PRE_PAGE_SIZE], *hints[PRE_PAGE_SIZE];
+} PreludeView;
+
+// dir must point to a prepared resource directory. NULL on invalid/missing
+// resources. Sessions retain their own reference to the data.
+PreludeResources *prelude_load(const char *dir);
+void prelude_unload(PreludeResources *data);
+PreludeSession *prelude_create(const PreludeResources *data, uint32_t options);
+void prelude_destroy(PreludeSession *s);
+// Reset cancels composition and drops all context. Privacy changes do likewise.
+// PRE_PRIVATE still converts, PRE_SECURE passes every event through.
+void prelude_reset(PreludeSession *s);
+void prelude_privacy(PreludeSession *s, int32_t privacy);
+// Call when idle, with at most 64 preceding characters. Ignored in private mode.
+void prelude_context(PreludeSession *s, const char *before);
+// Touch clients with immediate insertion only. A choice appends a suffix.
+// Recheck the document context before choosing and reset on selection changes.
+int32_t prelude_english_after(PreludeSession *s, const char *before);
+// Writes 26 A-Z probabilities on success. No output in private/secure fields.
+int32_t prelude_english_keys(const PreludeSession *s, float out[26]);
+// test is side-effect free. key and choose return 1 on success. Only deliver
+// view.commit after that success, once, before showing the next preedit.
+// choose rejects stale UI callbacks and out-of-page indexes.
+int32_t prelude_test(const PreludeSession *s, uint32_t key, uint32_t modifiers);
+int32_t prelude_key(PreludeSession *s, uint32_t key, uint32_t modifiers);
+int32_t prelude_choose(PreludeSession *s, uint64_t revision, int32_t index);
+// Borrowed strings are valid until the next mutating call. Do not free them.
+// cursor counts Unicode scalars, highlighted and index are page-relative.
+int32_t prelude_view(const PreludeSession *s, PreludeView *out);
+#ifdef __cplusplus
+}
+#endif
+#endif

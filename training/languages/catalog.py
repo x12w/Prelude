@@ -103,6 +103,14 @@ def network(data, keys, alphabet, words, min_app, *, offline_preview=False):
         raise ValueError('unexpected model size')
 
 
+def items(doc):
+    # Older PLP1 readers ignore unknown envelope fields. Keeping English
+    # outside 'packs' prevents them rejecting *all* seven existing languages.
+    yield from doc["packs"]
+    if "english" in doc:
+        yield doc["english"]
+
+
 def validate(doc, now, channel="beta"):
     if channel not in ("stable", "beta") or doc["format"] != "PreludeLanguages1" or doc["channel"] != channel:
         raise ValueError("wrong channel or format")
@@ -117,12 +125,20 @@ def validate(doc, now, channel="beta"):
     if not isinstance(doc["packs"], list) or len(doc["packs"]) > 48:
         raise ValueError("invalid pack list")
     codes, hashes = set(), set(doc["revoked"])
-    for item in doc["packs"]:
+    for pos, item in enumerate(items(doc)):
+        if not isinstance(item, dict):
+            raise ValueError("invalid pack row")
         code, sha = item["code"], item["sha256"]
-        if not code_ok(code) or code in codes or not digest_ok(sha) or sha in hashes:
+        is_english = pos == len(doc["packs"])
+        if (not (code == "en" if is_english else code_ok(code))
+                or code in codes or not digest_ok(sha) or sha in hashes):
             raise ValueError("invalid, repeated or withdrawn pack")
         if not all(type(item[k]) is int and 1 <= item[k] < 2**31 for k in ("version", "minApp", "size")):
             raise ValueError("invalid pack metadata")
+        if is_english and item["version"] < 2:
+            raise ValueError("the built-in English version is reserved")
+        if is_english and item["minApp"] < 60:
+            raise ValueError("English updates require a reader newer than Prelude 0.2.4")
         if item["size"] > LIMIT:
             raise ValueError("pack too large")
         codes.add(code)
@@ -134,6 +150,9 @@ def inspect(path, item, *, offline_preview=False):
         raise ValueError("size mismatch")
     if hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
         raise ValueError("digest mismatch")
+    if item["code"] == "en":
+        import english_pack
+        return english_pack.inspect(path, item["version"])
     code = item["code"].encode("ascii")
     header = struct.pack(">4sIB", b"PLP1", item["version"], len(code)) + code
     with gzip.open(path, "rb") as stream:
@@ -179,7 +198,7 @@ def verify(folder, public, allow_expired=False, channel="beta", *, offline_previ
             raise ValueError("signature mismatch")
     doc = json.loads(message)
     validate(doc, None if allow_expired else int(time.time()), channel)
-    for item in doc["packs"]:
+    for item in items(doc):
         inspect(folder / (item["sha256"] + ".plp"), item, offline_preview=offline_preview)
     return doc
 
@@ -189,8 +208,8 @@ def upgrade(old, new):
         raise ValueError("wrong channel")
     if new["serial"] <= old["serial"] or not set(old["revoked"]) <= set(new["revoked"]):
         raise ValueError("catalog rollback")
-    index = {i["code"]: i for i in new["packs"]}
-    for item in old["packs"]:
+    index = {i["code"]: i for i in items(new)}
+    for item in items(old):
         nxt = index.get(item["code"])
         if nxt is None:
             if item["sha256"] not in new["revoked"]:
@@ -211,5 +230,5 @@ if __name__ == "__main__":
     if args.previous:
         upgrade(verify(args.previous, key, True, channel=args.channel), doc)
     print("Verified", args.channel, "catalog", doc["serial"])
-    for pack in doc["packs"]:
+    for pack in items(doc):
         print(pack["code"], pack["version"], pack["size"], pack["sha256"])

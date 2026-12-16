@@ -2,6 +2,7 @@ package android.content;
 import java.io.*;
 import android.content.res.AssetManager;
 public class Context {
+    public Context getApplicationContext(){return this;}
     public static final String CLIPBOARD_SERVICE="clipboard";
     public static final int MODE_PRIVATE=0;
     public ClipboardManager clipboardService = new ClipboardManager();

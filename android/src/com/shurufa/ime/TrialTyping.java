@@ -170,6 +170,22 @@ final class TrialTyping {
         reset();
     }
 
+    private void settle(int action) {
+        // Direct English practice has already inserted its letters. Only
+        // this trial's own conversion buffer may be changed at a boundary.
+        if (chinese && (!raw.isEmpty() || !ink.isEmpty())) {
+            if (action==CompositionExit.FIRST && LanguageProfile.get(mode)==null) finishWord();
+            else {
+                String keys=mode.equals("t9") ? Engine.toT9(raw.replace("'","")) : raw;
+                String first=!shown.labels.isEmpty() ? shown.labels.get(0) : LanguageProfile.get(mode)==null
+                        ? keys : ScriptInput.compose(LanguageProfile.get(mode).code,raw);
+                append(CompositionExit.resolve(action,"",keys,first));
+            }
+        }
+        reset();
+        boundary();
+    }
+
     Result input(String code, Result visible, List<float[]> strokes) throws Exception {
         android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
         pairs=prefs.getBoolean(TextEditing.PAIRS,true) && !prefs.getBoolean("privacy",false);
@@ -178,14 +194,13 @@ final class TrialTyping {
         if ("LIT:'".equals(code) && profile!=null && profile.japanese() && raw.endsWith("n")) code="'";
         int draftLength=profile==null ? raw.length() : ScriptInput.compose(profile.code,raw).length();
         if ("RESET".equals(code)) { text = ""; position=0; closing=""; reset(); boundary(); }
+        else if ("HIDE".equals(code)) settle(CompositionExit.read(prefs,CompositionExit.HIDE));
         else if (code.startsWith("MODE:")) {
-            finishWord();
-            boundary();
+            settle(CompositionExit.read(prefs,CompositionExit.SWITCH));
             mode = code.substring(5);
             chinese = !mode.equals("english");
         } else if ("LANG".equals(code)) {
-            finishWord();
-            boundary();
+            settle(CompositionExit.read(prefs,CompositionExit.SWITCH));
             chinese = !chinese;
         } else if ("CLEAR".equals(code)) reset();
         else if (code.startsWith("PICK_EMO:")) {

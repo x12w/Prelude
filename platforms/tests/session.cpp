@@ -1,0 +1,308 @@
+// Exercise the public ABI, including the lifetime and event rules native hosts rely on.
+#include "prelude_platform.h"
+#include <chrono>
+#include <filesystem>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #expr); std::exit(1); } } while (0)
+
+struct Client {
+    PreludeSession *s;
+    explicit Client(PreludeResources *data, unsigned options = 0) : s(prelude_create(data,options)) { CHECK(s); }
+    Client(const Client &) = delete;
+    ~Client() { prelude_destroy(s); }
+    PreludeView view() const {
+        PreludeView v{};
+        CHECK(prelude_view(s,&v));
+        CHECK(v.preedit && v.commit && v.count>=0 && v.count<=PRE_PAGE_SIZE);
+        CHECK(v.count==0 ? v.highlighted==0 : v.highlighted<v.count);
+        CHECK(v.total>=v.count + v.page*PRE_PAGE_SIZE);
+        return v;
+    }
+    PreludeView key(unsigned code, unsigned mods=0) {
+        const auto rev = view().revision;
+        CHECK(prelude_test(s,code,mods));
+        CHECK(view().revision==rev);
+        CHECK(prelude_key(s,code,mods));
+        CHECK(view().revision!=rev);
+        return view();
+    }
+    void pass(unsigned code, unsigned mods=0) {
+        const auto rev=view().revision;
+        CHECK(!prelude_test(s,code,mods));
+        CHECK(!prelude_key(s,code,mods));
+        CHECK(rev==view().revision);
+    }
+    void type(const char *raw) {
+        while (*raw) key(*raw++);
+    }
+    void select(const char *word) {
+        auto v=view();
+        for (int i=0;i<v.count;i++) {
+            if (std::strcmp(v.words[i],word)) continue;
+            CHECK(prelude_choose(s,v.revision,i));
+            CHECK(!prelude_choose(s,v.revision,i));
+            return;
+        }
+        std::fprintf(stderr,"Missing %s for %s\n",word,v.preedit);
+        std::exit(1);
+    }
+    void expect(const char *raw, const char *commit) {
+        prelude_reset(s);
+        type(raw);
+        auto v=key(' ');
+        if (std::strcmp(v.commit,commit)) {
+            std::fprintf(stderr,"%s gave %s instead of %s\n",raw,v.commit,commit);
+            std::exit(1);
+        }
+        CHECK(!v.composing && !*v.preedit);
+    }
+    void laterPage(const char *raw, const char *word) {
+        prelude_reset(s);
+        type(raw);
+        auto v=view();
+        CHECK(v.total>45);
+        for (int page=0; page*PRE_PAGE_SIZE<v.total; ++page) {
+            CHECK(v.page==page);
+            for (int i=0;i<v.count;++i) {
+                if (std::strcmp(v.words[i], word)) continue;
+                CHECK(prelude_choose(s,v.revision,i));
+                CHECK(!view().composing && std::string(view().commit)==word);
+                return;
+            }
+            v=key(PRE_PAGE_DOWN);
+        }
+        std::fprintf(stderr, "Missing exact match %s for %s\n", word, raw);
+        std::exit(1);
+    }
+};
+
+static void english(PreludeResources *data) {
+    Client desk(data), touch(data,PRE_TOUCH|PRE_LIGHT);
+    CHECK(desk.key(PRE_TOGGLE).mode==PRE_ENGLISH);
+    desk.pass('n'); desk.pass('Y',PRE_SHIFT); desk.pass(PRE_TAB);
+    CHECK(desk.key('E',PRE_CTRL|PRE_SHIFT).mode==PRE_ENGLISH_PREDICT);
+    desk.type("thank");
+    auto v=desk.key(' ');
+    CHECK(std::string(v.commit)=="thank " && v.count>0 && std::string(v.words[0])=="you");
+    CHECK(std::string(desk.key(PRE_TAB).commit)=="you");
+    desk.type("teh");
+    CHECK(std::string(desk.key('.').commit)=="teh.");
+    desk.type("iPh");
+    CHECK(std::string(desk.key(PRE_TOGGLE).commit)=="iPh");
+    desk.pass('x');
+    CHECK(desk.key(PRE_TOGGLE).mode==PRE_ENGLISH_PREDICT);
+    prelude_context(desk.s,"good ");
+    desk.key('M',PRE_CAPS); desk.type("or");
+    desk.select("Morning");
+    CHECK(std::string(desk.view().commit)=="Morning");
+    desk.type("WORL");
+    desk.select("WORLD");
+    desk.type("don't"); CHECK(std::string(desk.key('!').commit)=="don't!");
+    CHECK(desk.key('e',PRE_CTRL|PRE_SHIFT).mode==PRE_PINYIN);
+    desk.expect("nihao","你好");
+    CHECK(touch.key(PRE_SET_ENGLISH_PREDICT).mode==PRE_ENGLISH_PREDICT);
+    CHECK(prelude_english_after(touch.s,"good mor"));
+    float p[26]{};
+    CHECK(prelude_english_keys(touch.s,p) && p['n'-'a']>.48f && p['n'-'a']<.49f);
+    touch.select("morning");
+    CHECK(std::string(touch.view().commit)=="ning");
+    CHECK(prelude_english_after(touch.s,"thank "));
+    touch.select("you");
+    CHECK(std::string(touch.view().commit)=="you");
+    CHECK(prelude_english_after(touch.s,"name@exa") && !touch.view().count);
+    CHECK(prelude_english_after(touch.s,"how are ") && touch.view().count);
+    auto old=touch.view().revision;
+    prelude_privacy(touch.s,PRE_PRIVATE);
+    CHECK(!prelude_choose(touch.s,old,0) && !prelude_english_after(touch.s,"how are "));
+    CHECK(!prelude_english_keys(touch.s,p));
+    prelude_privacy(touch.s,PRE_SECURE); touch.pass('n');
+}
+
+static void boundaries(const char *assets) {
+    namespace fs = std::filesystem;
+    auto dir=fs::temp_directory_path() / ("prelude-session-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    CHECK(fs::create_directory(dir));
+    auto utf8=dir.u8string();
+    auto path=reinterpret_cast<const char *>(utf8.c_str());
+    auto *data=prelude_load_user(assets,path);
+    CHECK(data);
+    Client client(data,PRE_TOUCH);
+    prelude_unload(data);
+    CHECK(prelude_composition_action(path,PRE_ON_SWITCH,-1)==PRE_FIRST);
+    CHECK(prelude_composition_action(path,PRE_ON_CLOSE,-1)==PRE_FIRST);
+    CHECK(prelude_composition_action(path,3,PRE_RAW)==-1);
+    CHECK(prelude_composition_action(path,PRE_ON_SWITCH,3)==-1);
+    client.type("nihao");
+    CHECK(std::string(client.key(PRE_SWITCH_OUT).commit)=="你好");
+    CHECK(prelude_composition_action(path,PRE_ON_SWITCH,PRE_RAW)==PRE_RAW);
+    CHECK(prelude_composition_action(path,PRE_ON_CLOSE,PRE_DISCARD)==PRE_DISCARD);
+    client.type("nihao");
+    CHECK(client.key(PRE_SET_PINYIN).composing);
+    CHECK(std::string(client.key(PRE_TOGGLE).commit)=="nihao");
+    client.key(PRE_TOGGLE);
+    client.type("nihao");
+    auto v=client.key(PRE_CLOSE);
+    CHECK(!*v.commit && !v.composing && !v.count);
+    client.pass(PRE_CLOSE);
+    client.key(PRE_SET_T9);
+    client.type("64426");
+    CHECK(std::string(client.key(PRE_SWITCH_OUT).commit)=="64426");
+    client.key(PRE_SET_ENGLISH_PREDICT);
+    client.type("Hel");
+    CHECK(std::string(client.key(PRE_SET_PINYIN).commit)=="Hel");
+    client.type("nihao");
+    CHECK(prelude_composition_action(path,PRE_ON_CLOSE,PRE_FIRST)==PRE_FIRST);
+    CHECK(std::string(client.key(PRE_CLOSE).commit)=="你好");
+    client.type("nihao");
+    prelude_privacy(client.s,PRE_SECURE);
+    client.pass(PRE_CLOSE);
+    client.pass(PRE_SWITCH_OUT);
+    CHECK(!*client.view().commit && !client.view().composing);
+    fs::remove_all(dir);
+}
+
+int main(int argc, char **argv) {
+    CHECK(argc==2);
+    CHECK(!prelude_load(nullptr) && !prelude_load("") && !prelude_create(nullptr,0));
+    CHECK(!prelude_test(nullptr,'a',0) && !prelude_key(nullptr,'a',0));
+    CHECK(!prelude_choose(nullptr,1,0) && !prelude_view(nullptr,nullptr));
+    prelude_unload(nullptr);
+    prelude_destroy(nullptr);
+    boundaries(argv[1]);
+    auto *data=prelude_load_user(argv[1],""); // do not access a user's updates
+    CHECK(data);
+    english(data);
+    Client a(data),b(data),touch(data,PRE_TOUCH|PRE_LIGHT);
+    prelude_unload(data); // Clients must keep their own references.
+    a.pass(' '); a.pass(PRE_BACKSPACE); a.pass(PRE_RETURN); a.pass(PRE_LEFT);
+    a.pass('v',PRE_CTRL); a.pass('s',PRE_META); a.pass('Q',PRE_SHIFT); a.pass('x',PRE_ALT);
+    a.pass('n',PRE_CAPS); a.pass('5');
+    for (auto raw:{"nihao","nh","nih","niha","nhao","nihoa","nihap","nihso"}) a.expect(raw,"你好");
+    a.expect("zhonguo","中国");
+    a.expect("zaijain","再见");
+    a.expect("shennme","什么");
+#ifdef PRELUDE_TEST_INITIALS
+    a.expect("mmingtian","明天");
+    a.expect("njtwscsm","你今天晚上吃什么");
+    a.expect("wmyqqcfb","我们一起去吃饭吧");
+    a.expect("wmyqqkdym","我们一起去看电影吗");
+#endif
+    a.expect("womenqushangabn","我们去上班");
+    a.expect("fangjianhenganjjing","房间很干净");
+    a.expect("wanshan","完善");
+    a.expect("meiti","媒体");
+    a.expect("shiji","实际");
+    a.expect("wsh","晚上好");
+    prelude_reset(a.s);
+    a.type("ni'ho'a");
+    // A partial match for ni'h is valid, but correction must never
+    // consume the letters on the other side of an explicit boundary.
+    a.select("你好");
+    CHECK(a.view().composing && !*a.view().commit && std::string(a.view().preedit)=="你好o'a");
+    a.expect("beijing","北京");
+    a.expect("xi'an","西安");
+    a.expect("nv","女");
+    a.expect("nvpengyou","女朋友");
+    a.expect("lvyou","旅游");
+    a.expect("lvse","绿色");
+    a.expect("nuli","努力");
+    a.expect("lu","路");
+    for (auto raw:{"lve","lue"}) a.expect(raw,"略");
+    for (auto raw:{"nve","nue"}) a.expect(raw,"虐");
+    a.laterPage("yi","旖");
+    a.laterPage("yi","燚");
+    a.expect("shenmo","什么");
+    a.expect("nihaom","你好吗");
+    a.expect("enhaode","嗯好的");
+    a.expect("wxhn","我喜欢你");
+    a.expect("nihaoshijie","你好世界");
+    a.expect("zhongguo","中国");
+    a.expect("rengongzhineng","人工智能");
+    a.expect("jintiantianqizhenhao","今天天气真好");
+    prelude_reset(a.s);
+    a.type("shihao");
+    auto v=a.view();
+    CHECK(!prelude_choose(a.s,v.revision,-1) && !prelude_choose(a.s,v.revision,v.count));
+    a.select("是");
+    CHECK(a.view().composing && !*a.view().commit && std::string(a.view().preedit)=="是hao");
+    CHECK(a.view().cursor==4 && !*b.view().preedit);
+    a.key(PRE_HOME);
+    CHECK(a.view().cursor==1);
+    CHECK(std::string(a.key(PRE_BACKSPACE).preedit)=="shihao");
+    a.select("是");
+    a.select("好");
+    CHECK(std::string(a.view().commit)=="是好");
+    a.pass(' ');
+    a.type("shuru");
+    a.key(PRE_LEFT); a.key(PRE_DELETE);
+    CHECK(std::string(a.view().preedit)=="shur");
+    a.key('u'); a.key(PRE_HOME); a.key('a'); a.key(PRE_BACKSPACE); a.key(PRE_END);
+    CHECK(std::string(a.key(PRE_RETURN).commit)=="shuru");
+    a.type("xi''an"); CHECK(std::string(a.view().preedit)=="xi'an");
+    CHECK(!a.key(PRE_ESCAPE).count && !*a.view().commit);
+    a.type("shi");
+    v=a.view();
+    CHECK(v.total>PRE_PAGE_SIZE);
+    CHECK(a.key(PRE_PAGE_DOWN).page==1);
+    CHECK(!prelude_choose(a.s,v.revision,0));
+    std::string second=a.view().words[0];
+    a.key('-'); a.key('=');
+    CHECK(second==a.key('1').commit);
+    a.type("ni");
+    auto alt=std::string(a.key(PRE_DOWN).words[1]);
+    CHECK(a.view().highlighted==1 && alt==a.key(' ').commit);
+    a.type("nihao"); CHECK(std::string(a.key(',').commit)=="你好，");
+    a.type("wo"); CHECK(std::string(a.key('A',PRE_SHIFT).commit)=="我A");
+    a.key('.',PRE_CTRL); a.pass('.'); a.key('.',PRE_CTRL);
+    prelude_context(a.s,"3"); a.pass('.');
+    prelude_context(a.s,"人工");
+    CHECK(std::string(a.key(';',PRE_CTRL).words[0])=="智能");
+    a.select("智能"); CHECK(std::string(a.view().commit)=="智能");
+    a.type("nihao");
+    auto rev=a.view().revision;
+    prelude_privacy(a.s,PRE_SECURE);
+    CHECK(!a.view().count && !*a.view().preedit && !*a.view().commit);
+    CHECK(!prelude_choose(a.s,rev,0));
+    a.pass('x'); a.pass('.'); a.pass(PRE_TOGGLE); a.pass(PRE_RETURN);
+    prelude_privacy(a.s,PRE_PRIVATE); prelude_context(a.s,"人工"); a.pass(PRE_PREDICT);
+    a.expect("nihao","你好");
+    prelude_privacy(a.s,PRE_NORMAL);
+    a.type("nihao");
+    CHECK(std::string(a.key(PRE_TOGGLE).commit)=="你好" && a.view().mode==PRE_ENGLISH);
+    a.pass('a'); a.pass(' '); a.pass('.');
+    a.key(PRE_TOGGLE);
+    CHECK(a.key(PRE_F12,PRE_CTRL|PRE_SHIFT).mode==PRE_WUBI);
+    a.type("wq"); CHECK(std::string(a.view().words[0])=="你");
+    a.type("vb");
+    CHECK(a.view().composing && a.view().count==2); // 你好 and 您好 share a code.
+    a.key(' ');
+    CHECK(!a.view().composing && std::string(a.view().commit)=="你好");
+    a.type("lgyi"); CHECK(!a.view().composing && std::string(a.view().commit)=="国");
+    a.laterPage("zzjp","ヾ");
+    a.key(PRE_TOGGLE); CHECK(a.key(PRE_TOGGLE).mode==PRE_WUBI);
+    a.key(PRE_SCHEME); CHECK(a.view().mode==PRE_PINYIN);
+    b.type("nihao"); prelude_reset(b.s); b.pass(' ');
+    touch.key(PRE_SET_T9);
+    touch.expect("64426","你好");
+    CHECK(touch.view().total>0);
+    touch.pass(' ');
+    touch.expect("94664486","中国");
+    touch.expect("743663","什么");
+    touch.expect("5468426","今天");
+    touch.laterPage("94","旖");
+    touch.laterPage("94","燚");
+    touch.key(PRE_SET_PINYIN);
+    touch.expect("nihao","你好");
+    touch.expect("woqulvyou","我去旅游");
+    touch.type("bei");
+    v=touch.view();
+    for (int i=0;i<v.count;i++)
+        if (std::string(v.words[i])=="北京") CHECK(std::string(v.hints[i])=="jing");
+    touch.select("北京");
+    CHECK(std::string(touch.view().commit)=="北京");
+    std::puts("OK: ABI, editing, paging, mixed spelling, Wubi, T9, predictions, privacy and context isolation");
+}

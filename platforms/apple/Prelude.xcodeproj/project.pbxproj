@@ -1,0 +1,744 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 46;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		49EA511B95A4B0C532BF0B04 /* PREUpdate.m in Sources */ = {isa = PBXBuildFile; fileRef = 49EA511B95A4B0C532BF0B00 /* PREUpdate.m */; };
+		49EA511B95A4B0C532BF0B05 /* PREUpdate.m in Sources */ = {isa = PBXBuildFile; fileRef = 49EA511B95A4B0C532BF0B00 /* PREUpdate.m */; };
+		030C988B8EB8065A4EA372BE /* PREPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = 65DFDD9A046513C17F509CFF /* PREPanel.m */; };
+		42B60ED5F5BD1493C57A7ED2 /* PREController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5B856A23F4271735D97F6161 /* PREController.m */; };
+		719DC1C98A6615B0900726A1 /* data in Resources */ = {isa = PBXBuildFile; fileRef = D3DF127F251B12CF5009CE8B /* data */; };
+		9F4F881245BD732244056F57 /* Prelude.png in Resources */ = {isa = PBXBuildFile; fileRef = 0621A2E7536C9AB691137A4B /* Prelude.png */; };
+		B2347CB253FE1FF27250A889 /* data in Resources */ = {isa = PBXBuildFile; fileRef = 935CCFA55CFDE381BB0E477E /* data */; };
+		B5C0112C08B1BC3B85B1D546 /* PREInput.m in Sources */ = {isa = PBXBuildFile; fileRef = E7FFFD919BB17A13A20D7EFA /* PREInput.m */; };
+		CEBCE96BC081721770FBC593 /* PREInput.m in Sources */ = {isa = PBXBuildFile; fileRef = E7FFFD919BB17A13A20D7EFA /* PREInput.m */; };
+		CF3585068D9E6A9BA018675C /* Keyboard.m in Sources */ = {isa = PBXBuildFile; fileRef = 1E1005EE21F40C352EADF09D /* Keyboard.m */; };
+		D5FA9E044E70A1FB61C75C63 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 28903B6337ED2A16CD734FE7 /* main.m */; };
+		DABE32B0CF821821D08B4948 /* Host.m in Sources */ = {isa = PBXBuildFile; fileRef = 64970CFBF2A1237DB121922A /* Host.m */; };
+		DE7A285C183D1F444C4F15B8 /* PreludeKeyboard.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 9701718E16EFB27895F2477C /* PreludeKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		4AC0A54B8F6E5CFD630510D4 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 886526AA52FDDF6E9194E80B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A13B9386E1C675578FCCC5FD;
+			remoteInfo = PreludeKeyboard;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		1E8E9C9986388FE88D5D7EEF /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				DE7A285C183D1F444C4F15B8 /* PreludeKeyboard.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		49EA511B95A4B0C532BF0B00 /* PREUpdate.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PREUpdate.m; sourceTree = "<group>"; };
+		49EA511B95A4B0C532BF0B01 /* PREUpdate.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = PREUpdate.h; sourceTree = "<group>"; };
+		49EA511B95A4B0C532BF0B02 /* PREStorage.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = PREStorage.h; sourceTree = "<group>"; };
+		49EA511B95A4B0C532BF0B03 /* Prelude.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = Prelude.entitlements; sourceTree = "<group>"; };
+		0621A2E7536C9AB691137A4B /* Prelude.png */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = image.png; path = Prelude.png; sourceTree = "<group>"; };
+		09417E2D20744372A8465BB6 /* PreludeMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PreludeMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0D69B5645D4304AA9CB79DCE /* Prelude.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Prelude.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		1E1005EE21F40C352EADF09D /* Keyboard.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Keyboard.m; sourceTree = "<group>"; };
+		28903B6337ED2A16CD734FE7 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		31933EB264C43630C25EC7DE /* Keyboard.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Keyboard.plist; sourceTree = "<group>"; };
+		538EC70ECE767BEFEC4BBE01 /* Host.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Host.plist; sourceTree = "<group>"; };
+		5B856A23F4271735D97F6161 /* PREController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PREController.m; sourceTree = "<group>"; };
+		64970CFBF2A1237DB121922A /* Host.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Host.m; sourceTree = "<group>"; };
+		65DFDD9A046513C17F509CFF /* PREPanel.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PREPanel.m; sourceTree = "<group>"; };
+		70D771D2910E5EEE88FACE07 /* PREPanel.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = PREPanel.h; sourceTree = "<group>"; };
+		935CCFA55CFDE381BB0E477E /* data */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = data; path = macosx/data; sourceTree = "<group>"; };
+		9701718E16EFB27895F2477C /* PreludeKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PreludeKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D3DF127F251B12CF5009CE8B /* data */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = data; path = ios/data; sourceTree = "<group>"; };
+		E0DF205D2B248348B0566CAB /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		E4EED38657E03AAF0E1BA5A4 /* PREInput.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = PREInput.h; sourceTree = "<group>"; };
+		E7FFFD919BB17A13A20D7EFA /* PREInput.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PREInput.m; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		3AF129A430543410F26BB338 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		44BB52629E3966D59854C287 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F693358605CF305CA350B6E4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		19C588477919A5CFF7717473 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				0D69B5645D4304AA9CB79DCE /* Prelude.app */,
+				9701718E16EFB27895F2477C /* PreludeKeyboard.appex */,
+				09417E2D20744372A8465BB6 /* PreludeMac.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		1B1BF34864B34439FBCCE9F6 /* macOS */ = {
+			isa = PBXGroup;
+			children = (
+				28903B6337ED2A16CD734FE7 /* main.m */,
+				5B856A23F4271735D97F6161 /* PREController.m */,
+				65DFDD9A046513C17F509CFF /* PREPanel.m */,
+				70D771D2910E5EEE88FACE07 /* PREPanel.h */,
+				E0DF205D2B248348B0566CAB /* Info.plist */,
+			);
+			name = macOS;
+			path = macOS;
+			sourceTree = "<group>";
+		};
+		35021F82BA0BEEC7529E80BF /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				E4EED38657E03AAF0E1BA5A4 /* PREInput.h */,
+				49EA511B95A4B0C532BF0B00 /* PREUpdate.m */,
+				49EA511B95A4B0C532BF0B01 /* PREUpdate.h */,
+				49EA511B95A4B0C532BF0B02 /* PREStorage.h */,
+				E7FFFD919BB17A13A20D7EFA /* PREInput.m */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		4C936A6E9FB5FD9066A972BB /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				538EC70ECE767BEFEC4BBE01 /* Host.plist */,
+				31933EB264C43630C25EC7DE /* Keyboard.plist */,
+				64970CFBF2A1237DB121922A /* Host.m */,
+				49EA511B95A4B0C532BF0B03 /* Prelude.entitlements */,
+				1E1005EE21F40C352EADF09D /* Keyboard.m */,
+			);
+			name = iOS;
+			path = iOS;
+			sourceTree = "<group>";
+		};
+		642CB24D94053D87E287203F /* Generated */ = {
+			isa = PBXGroup;
+			children = (
+				935CCFA55CFDE381BB0E477E /* data */,
+				D3DF127F251B12CF5009CE8B /* data */,
+				0621A2E7536C9AB691137A4B /* Prelude.png */,
+			);
+			name = Generated;
+			path = Generated;
+			sourceTree = "<group>";
+		};
+		8906707C582CAFB8B8C4A609 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		B7C23AA04C35B7287A50E7D8 = {
+			isa = PBXGroup;
+			children = (
+				19C588477919A5CFF7717473 /* Products */,
+				8906707C582CAFB8B8C4A609 /* Frameworks */,
+				35021F82BA0BEEC7529E80BF /* Shared */,
+				4C936A6E9FB5FD9066A972BB /* iOS */,
+				1B1BF34864B34439FBCCE9F6 /* macOS */,
+				642CB24D94053D87E287203F /* Generated */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3FC381A0EB3377E94320A6A4 /* PreludeMac */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C7EF3DB02F9EE186A05308B5 /* Build configuration list for PBXNativeTarget "PreludeMac" */;
+			buildPhases = (
+				C7C1F7458E6548C53D71F464 /* Sources */,
+				F693358605CF305CA350B6E4 /* Frameworks */,
+				B5E7FEA24478A124984A4D5F /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PreludeMac;
+			productName = PreludeMac;
+			productReference = 09417E2D20744372A8465BB6 /* PreludeMac.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A13B9386E1C675578FCCC5FD /* PreludeKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9774B6336B04937351F77564 /* Build configuration list for PBXNativeTarget "PreludeKeyboard" */;
+			buildPhases = (
+				08FF287E0889D8ADF357D97C /* Sources */,
+				44BB52629E3966D59854C287 /* Frameworks */,
+				0EA50747336EDBA9061D987C /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PreludeKeyboard;
+			productName = PreludeKeyboard;
+			productReference = 9701718E16EFB27895F2477C /* PreludeKeyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		D83CC81B98ACDB11BEB75200 /* Prelude */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 2FE69F0D9DAA5DC38E1DD061 /* Build configuration list for PBXNativeTarget "Prelude" */;
+			buildPhases = (
+				00AF81700FA4C6AB9F1BE326 /* Sources */,
+				3AF129A430543410F26BB338 /* Frameworks */,
+				7FC8F8144CC5DA63EACA6ADF /* Resources */,
+				1E8E9C9986388FE88D5D7EEF /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				175C3F6847DE2B1D2EA4F1D1 /* PBXTargetDependency */,
+			);
+			name = Prelude;
+			productName = Prelude;
+			productReference = 0D69B5645D4304AA9CB79DCE /* Prelude.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		886526AA52FDDF6E9194E80B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 6324926F5F1D281243621995 /* Build configuration list for PBXProject "Prelude" */;
+			compatibilityVersion = "Xcode 3.2";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				"zh-Hans",
+				en,
+				Base,
+			);
+			mainGroup = B7C23AA04C35B7287A50E7D8;
+			minimizedProjectReferenceProxies = 0;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 19C588477919A5CFF7717473 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				D83CC81B98ACDB11BEB75200 /* Prelude */,
+				A13B9386E1C675578FCCC5FD /* PreludeKeyboard */,
+				3FC381A0EB3377E94320A6A4 /* PreludeMac */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		0EA50747336EDBA9061D987C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				719DC1C98A6615B0900726A1 /* data in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7FC8F8144CC5DA63EACA6ADF /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B5E7FEA24478A124984A4D5F /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B2347CB253FE1FF27250A889 /* data in Resources */,
+				9F4F881245BD732244056F57 /* Prelude.png in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		00AF81700FA4C6AB9F1BE326 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				DABE32B0CF821821D08B4948 /* Host.m in Sources */,
+				49EA511B95A4B0C532BF0B04 /* PREUpdate.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		08FF287E0889D8ADF357D97C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B5C0112C08B1BC3B85B1D546 /* PREInput.m in Sources */,
+				CF3585068D9E6A9BA018675C /* Keyboard.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C7C1F7458E6548C53D71F464 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				CEBCE96BC081721770FBC593 /* PREInput.m in Sources */,
+				D5FA9E044E70A1FB61C75C63 /* main.m in Sources */,
+				42B60ED5F5BD1493C57A7ED2 /* PREController.m in Sources */,
+				49EA511B95A4B0C532BF0B05 /* PREUpdate.m in Sources */,
+				030C988B8EB8065A4EA372BE /* PREPanel.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		175C3F6847DE2B1D2EA4F1D1 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = PreludeKeyboard;
+			target = A13B9386E1C675578FCCC5FD /* PreludeKeyboard */;
+			targetProxy = 4AC0A54B8F6E5CFD630510D4 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0C7BCE6242297CEAEB13AE94 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/include\"",
+					"\"$(SRCROOT)/Shared\"",
+				);
+				INFOPLIST_FILE = macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/arm64\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/x86_64\"",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lprelude",
+					"-framework",
+					Cocoa,
+					"-framework",
+					InputMethodKit,
+					"-framework",
+					Carbon,
+					"-framework",
+					QuartzCore,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shurufa.inputmethod.Prelude;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		37BA0D0710723480849D90B4 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRELUDE_IOS_ID = com.shurufa.prelude;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		69D68425B991798D26584204 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRELUDE_IOS_ID = com.shurufa.prelude;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		72B4F41F2633BB35BD07B9E6 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Automatic;
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/include\"",
+					"\"$(SRCROOT)/Shared\"",
+				);
+				INFOPLIST_FILE = macOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/arm64\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/x86_64\"",
+				);
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lprelude",
+					"-framework",
+					Cocoa,
+					"-framework",
+					InputMethodKit,
+					"-framework",
+					Carbon,
+					"-framework",
+					QuartzCore,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.shurufa.inputmethod.Prelude;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		BA2D760A2A9E42858EAC839C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/include\"",
+					"\"$(SRCROOT)/Shared\"",
+				);
+				CODE_SIGN_ENTITLEMENTS = iOS/Prelude.entitlements;
+				INFOPLIST_FILE = iOS/Keyboard.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/arm64\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/x86_64\"",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lprelude",
+					"-framework",
+					Foundation,
+					"-framework",
+					UIKit,
+					"-framework",
+					QuartzCore,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRELUDE_IOS_ID).keyboard";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		BEBFAFB7A83D778C6C8CEE83 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/include\"",
+					"\"$(SRCROOT)/Shared\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/arm64\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/x86_64\"",
+				);
+				CODE_SIGN_ENTITLEMENTS = iOS/Prelude.entitlements;
+				INFOPLIST_FILE = iOS/Host.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lprelude",
+					"-framework",
+					Foundation,
+					"-framework",
+					UIKit,
+					"-framework",
+					QuartzCore,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRELUDE_IOS_ID)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		CAA7B19E3044C55296F4C8B9 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/include\"",
+					"\"$(SRCROOT)/Shared\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/arm64\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/x86_64\"",
+				);
+				CODE_SIGN_ENTITLEMENTS = iOS/Prelude.entitlements;
+				INFOPLIST_FILE = iOS/Host.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lprelude",
+					"-framework",
+					Foundation,
+					"-framework",
+					UIKit,
+					"-framework",
+					QuartzCore,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRELUDE_IOS_ID)";
+				SDKROOT = iphoneos;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		E23B111F071BC91208EDE9B7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/include\"",
+					"\"$(SRCROOT)/Shared\"",
+				);
+				CODE_SIGN_ENTITLEMENTS = iOS/Prelude.entitlements;
+				INFOPLIST_FILE = iOS/Keyboard.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				"LIBRARY_SEARCH_PATHS[arch=arm64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/arm64\"",
+				);
+				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = (
+					"$(inherited)",
+					"\"$(SRCROOT)/Generated/$(PLATFORM_NAME)/x86_64\"",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lprelude",
+					"-framework",
+					Foundation,
+					"-framework",
+					UIKit,
+					"-framework",
+					QuartzCore,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRELUDE_IOS_ID).keyboard";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2FE69F0D9DAA5DC38E1DD061 /* Build configuration list for PBXNativeTarget "Prelude" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				CAA7B19E3044C55296F4C8B9 /* Release */,
+				BEBFAFB7A83D778C6C8CEE83 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		6324926F5F1D281243621995 /* Build configuration list for PBXProject "Prelude" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				69D68425B991798D26584204 /* Debug */,
+				37BA0D0710723480849D90B4 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		9774B6336B04937351F77564 /* Build configuration list for PBXNativeTarget "PreludeKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BA2D760A2A9E42858EAC839C /* Release */,
+				E23B111F071BC91208EDE9B7 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C7EF3DB02F9EE186A05308B5 /* Build configuration list for PBXNativeTarget "PreludeMac" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0C7BCE6242297CEAEB13AE94 /* Release */,
+				72B4F41F2633BB35BD07B9E6 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 886526AA52FDDF6E9194E80B /* Project object */;
+}
