@@ -66,7 +66,7 @@ public final class KeyboardView extends View {
     /** 浅色/深色模式改了：重新取色 */
     public void reloadTheme() {
         theme = previewProfile != null ? new PreludeUi(getContext(), previewProfile.palette) : new PreludeUi(getContext());
-        if (getParent() instanceof KeyboardDock) ((KeyboardDock) getParent()).refreshBackground();
+        refreshBackground();
         invalidate();
     }
 
@@ -129,18 +129,22 @@ public final class KeyboardView extends View {
         if (skin == null || skin.version != Skin.version(ctx)) reloadSkin();
         if (theme == null || PreludeUi.paletteOf(ctx) != theme.palette || PreludeUi.isDark(ctx) != theme.dark) {
             reloadTheme();
-        }
+        } else refreshBackground();
+    }
+
+    private void refreshBackground() {
         if (getParent() instanceof KeyboardDock) ((KeyboardDock) getParent()).refreshBackground();
-        if (ctx instanceof InputMethodService) {
-            Window window = ((InputMethodService) ctx).getWindow().getWindow();
-            if (window != null) {
-                window.setNavigationBarColor(theme.keyboard);
-                View decor = window.getDecorView();
-                int flags = decor.getSystemUiVisibility();
-                // SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR 从 API 26 开始可用。
-                decor.setSystemUiVisibility(theme.dark ? flags & ~0x10 : flags | 0x10);
-            }
-        }
+        if (!isAttachedToWindow() || !(getContext() instanceof InputMethodService)) return;
+        Window window = ((InputMethodService) getContext()).getWindow().getWindow();
+        if (window == null) return;
+        window.setNavigationBarColor(theme.keyboard);
+        if (android.os.Build.VERSION.SDK_INT >= 28)
+            window.setNavigationBarDividerColor(android.graphics.Color.TRANSPARENT);
+        View decor = window.getDecorView();
+        int flags = decor.getSystemUiVisibility();
+        decor.setSystemUiVisibility(theme.dark ? flags & ~SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                : flags | SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        decor.invalidate();
     }
 
     // —— 品牌图标（白色 PNG 作为蒙版，按主题着色）——

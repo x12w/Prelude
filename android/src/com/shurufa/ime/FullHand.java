@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
 import android.inputmethodservice.InputMethodService;
 import android.util.DisplayMetrics;
 import android.view.MotionEvent;
@@ -47,8 +49,23 @@ final class FullHand {
         inline.setClickable(true);
         window = new FrameLayout(ims) {
             private final android.graphics.Rect bounds = new android.graphics.Rect();
+            private DockBackground background;
+            @Override protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                View decor = getRootView();
+                background = new DockBackground(decor.getBackground());
+                decor.setBackground(background);
+            }
+            @Override protected void onDetachedFromWindow() {
+                View decor = getRootView();
+                if (background != null && decor.getBackground() == background)
+                    decor.setBackground(background.getDrawable());
+                background = null;
+                super.onDetachedFromWindow();
+            }
             @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
                 super.onLayout(changed,l,t,r,b);
+                if (background != null) background.invalidateSelf();
                 if (inline.getVisibility()==GONE || kb.getWidth()==0) return;
                 int h=Math.min(kb.getHeight(),Math.round(KeyboardSize.BAR*density()));
                 bounds.set(0,0,kb.getWidth(),h);
@@ -89,6 +106,28 @@ final class FullHand {
     }
 
     void setHost(Host h) { host = h; }
+
+    // 部分系统在输入区和导航栏之间留有透明像素。只在窗口背景层补色，
+    // 不加高度或触摸区域，也不遮挡导航按钮、悬浮键盘外部和手写区。
+    private final class DockBackground extends DrawableWrapper {
+        private final int[] location = new int[2];
+        private final Paint paint = new Paint();
+
+        DockBackground(Drawable original) { super(original); }
+
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+
+        @Override public void draw(Canvas canvas) {
+            super.draw(canvas);
+            if (floating || !dock.isShown() || dock.getHeight() == 0) return;
+            dock.getLocationInWindow(location);
+            // 与不透明的停靠区重叠一个物理像素，避免分数坐标取整后露底。
+            int top = location[1] + dock.getHeight() - 1;
+            android.graphics.Rect bounds = getBounds();
+            paint.setColor(kb.keyboardColor());
+            canvas.drawRect(bounds.left, top, bounds.right, bounds.bottom, paint);
+        }
+    }
 
     private LinearLayout setup;
 

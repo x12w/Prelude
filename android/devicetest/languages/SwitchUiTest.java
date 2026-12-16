@@ -5,7 +5,11 @@ import android.app.Instrumentation;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.view.View;
 import android.os.Bundle;
@@ -25,7 +29,7 @@ import java.util.Map;
 /** After InputSetupTest on a disposable emulator. Measure dispatch separately
  * from waiting for a cold, signed resource to become available on the worker. */
 public final class SwitchUiTest extends Instrumentation {
-    private boolean disposable,editing;
+    private boolean disposable,editing,edge;
     private InputMethodService ime;
     private View keyboard;
     private EditText editor;
@@ -42,6 +46,7 @@ public final class SwitchUiTest extends Instrumentation {
         super.onCreate(args);
         disposable=args!=null && "yes".equals(args.getString("disposable"));
         editing=args!=null && "yes".equals(args.getString("editing"));
+        edge=args!=null && "yes".equals(args.getString("edge"));
         start();
     }
 
@@ -420,6 +425,68 @@ public final class SwitchUiTest extends Instrumentation {
         }
     }
 
+    // Run with -e edge yes under gesture and three-button navigation. Leave
+    // space outside the IME content and check the pixels on the composed display.
+    private void navigationEdge() {
+        final View input=(View)get(get(ime,"fullHand"),"window");
+        final View frame=(View)input.getParent();
+        final int padding=frame.getPaddingBottom();
+        final int theme=prefs.getInt("theme_mode",0);
+        final boolean explicit=prefs.contains("theme_mode");
+        final Rect strip=new Rect();
+        final View page=editor.getRootView();
+        final ColorDrawable marker=new ColorDrawable(Color.MAGENTA);
+        final int[] expected=new int[1];
+        try {
+            // In dark mode the settings page and the keyboard share a color.
+            ui(new Runnable() { public void run() {
+                marker.setBounds(0,0,page.getWidth(),page.getResources().getDisplayMetrics().heightPixels);
+                page.getOverlay().add(marker);
+            }});
+            for (final int gap:new int[]{1,3}) {
+                ui(new Runnable() { public void run() {
+                    prefs.edit().putInt("theme_mode",gap==1 ? 1 : 2).apply();
+                    frame.setPadding(frame.getPaddingLeft(),frame.getPaddingTop(),frame.getPaddingRight(),padding+gap);
+                }});
+                waitForIdleSync();
+                SystemClock.sleep(180);
+                ui(new Runnable() { public void run() {
+                    View dock=(View)keyboard.getParent();
+                    int[] xy=new int[2];
+                    dock.getLocationOnScreen(xy);
+                    int bottom=xy[1]+dock.getHeight();
+                    strip.set(xy[0],bottom,xy[0]+dock.getWidth(),bottom+gap);
+                    frame.getLocationOnScreen(xy);
+                    check(xy[1]+frame.getHeight()>=strip.bottom,"no gap below dock");
+                    expected[0]=((ColorDrawable)dock.getBackground()).getColor();
+                    android.view.Window w=ime.getWindow().getWindow();
+                    check(w.getNavigationBarColor()==expected[0],"navigation theme mismatch");
+                    if (android.os.Build.VERSION.SDK_INT>=28)
+                        check(w.getNavigationBarDividerColor()==0,"navigation divider visible");
+                }});
+                Bitmap screen=getUiAutomation().takeScreenshot();
+                check(screen!=null,"capture IME edge");
+                try {
+                    check(strip.bottom<=screen.getHeight(),"missing test strip");
+                    for (int y=strip.top;y<strip.bottom;y++)
+                        for (int x=strip.left;x<strip.right;x++) {
+                            int color=screen.getPixel(x,y);
+                            if (color!=expected[0]) throw new AssertionError(String.format(
+                                    "IME edge at %d,%d: %08x expected %08x",x,y,color,expected[0]));
+                        }
+                } finally { screen.recycle(); }
+            }
+        } finally {
+            runOnMainSync(new Runnable() { public void run() {
+                page.getOverlay().remove(marker);
+                frame.setPadding(frame.getPaddingLeft(),frame.getPaddingTop(),frame.getPaddingRight(),padding);
+                SharedPreferences.Editor edit=prefs.edit();
+                if (explicit) edit.putInt("theme_mode",theme); else edit.remove("theme_mode");
+                edit.commit();
+            }});
+        }
+    }
+
     @Override public void onStart() {
         Bundle out=new Bundle();
         int status=0;
@@ -436,7 +503,11 @@ public final class SwitchUiTest extends Instrumentation {
             check(ids.length==21 && "english".equals(ids[0]),"expected 21 layouts starting with English, got "+ids.length);
             check(ids[0].equals(InputChoices.primary(prefs)),"startup layout changed: "+InputChoices.primary(prefs));
             editor(target);
-            if (editing) {
+            if (edge) {
+                navigationEdge();
+                out.putString("result","navigation edge ok");
+                status=-1;
+            } else if (editing) {
                 insertion();
                 out.putString("result","editing ok");
                 status=-1;
