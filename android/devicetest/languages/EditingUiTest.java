@@ -380,8 +380,7 @@ public final class EditingUiTest extends Instrumentation {
         settle();
     }
 
-    // The instrumentation class path contains only the updater's lightweight
-    // IME stub. Dispatch to the real preview service at run time.
+    // Dispatch to the preview service currently bound by Android.
     private static void dispatch(InputMethodService service,String name,String key) {
         try { service.getClass().getMethod(name,String.class).invoke(service,key); }
         catch (ReflectiveOperationException error) { throw new AssertionError(error); }
@@ -643,7 +642,7 @@ public final class EditingUiTest extends Instrumentation {
                     check(!current().tools.has(1),"removed");
                     click("tools.add");
                     dialog("剪贴板");
-                    check(current().tools.index(1)==7,"re-add");
+                    check(current().tools.index(1)==current().tools.size()-1,"re-add");
                     click("layout.undo");
                     check(!current().tools.has(1),"undo");
                     closeInspector();

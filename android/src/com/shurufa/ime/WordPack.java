@@ -96,10 +96,10 @@ final class WordPack {
         for (Term t : ordered) {
             if (!words.containsKey(t.word)) words.put(t.word, t);
             indexCode(index, t.full, t);
-            add(byFirst, t.full.substring(0, 1), t, MAX_TERMS);
+            add(byFirst, t.full.substring(0, 1), t, terms.size());
             String head = t.full.substring(0, 2);
-            add(leading, head, t, MAX_TERMS);
-            add(leading, Engine.toT9(head), t, MAX_TERMS);
+            add(leading, head, t, terms.size());
+            add(leading, Engine.toT9(head), t, terms.size());
         }
         for (Term t : ordered) {
             if (!t.initials.equals(t.full)) indexCode(index, t.initials, t);
@@ -218,7 +218,7 @@ final class WordPack {
         return table == spellings ? this : new WordPack(version, digest, terms, v2, table);
     }
 
-    /** 我的词库 + 官方新词合成一份查询索引：同一个词只保留一条，我的词库优先（用户指定的读音和权重） */
+    /** 官方词的先验略低于用户主动选入的词。 */
     static double officialPenalty = 2.5;
 
     /** 当前重排模型已包含的官方词包版本（模型清单 wordsBaseline）；since ≤ 它的官方词不再额外加先验 */
@@ -250,14 +250,23 @@ final class WordPack {
     WordPack markOfficial() { for (Term t : terms) t.official = true; return this; }
 
     static WordPack merge(WordPack local, WordPack official) {
-        if (official.terms.isEmpty()) return local.withSpellings(official.spellings);
-        if (local.terms.isEmpty() && suppressed.isEmpty()) return official;
+        return merge(local, official, Collections.<Term>emptyList(), "");
+    }
+
+    // File limits still apply to each source. Build just one search index for the union.
+    static WordPack merge(WordPack local, WordPack official, List<Term> interests, String interestDigest) {
+        if (interests.isEmpty()) {
+            if (official.terms.isEmpty()) return local.withSpellings(official.spellings);
+            if (local.terms.isEmpty() && suppressed.isEmpty()) return official;
+        }
         List<Term> all = new ArrayList<>(local.terms);
         HashSet<String> seen = new HashSet<>();
         for (Term t : local.terms) seen.add(t.word);
         java.util.Set<String> sup = suppressed;
+        for (Term t : interests) if (!sup.contains(t.word + "\t" + t.reading) && seen.add(t.word)) all.add(t);
         for (Term t : official.terms) if (!sup.contains(t.word + "\t" + t.reading) && seen.add(t.word)) all.add(t);
-        return new WordPack(local.version, local.digest + "+" + official.digest, all, false, official.spellings);
+        String digest = local.digest + "+" + official.digest + (interests.isEmpty() ? "" : "+" + interestDigest);
+        return new WordPack(local.version, digest, all, false, official.spellings);
     }
 
     static byte[] readBytes(InputStream in) throws IOException {
@@ -291,6 +300,23 @@ final class WordPack {
     }
 
     static WordPack parse(byte[] bytes) throws IOException {
+        Rows parsed = parseRows(bytes);
+        return new WordPack(parsed.version, parsed.digest, parsed.terms);
+    }
+
+    /** Validated rows without the full decoder index, for browsing and merging packs. */
+    static final class Rows {
+        final int version;
+        final String digest;
+        final List<Term> terms;
+        Rows(int version, String digest, List<Term> terms) {
+            this.version = version;
+            this.digest = digest;
+            this.terms = Collections.unmodifiableList(terms);
+        }
+    }
+
+    static Rows parseRows(byte[] bytes) throws IOException {
         if (bytes.length > MAX_BYTES) throw new IOException("词库超过 512 KB");
         String text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
         int end = text.indexOf('\n');
@@ -313,7 +339,7 @@ final class WordPack {
             start = next + 1;
         }
         if (terms.size() != count) throw new IOException("词库条数不符");
-        return new WordPack(version, head[3], terms);
+        return new Rows(version, head[3], terms);
     }
 
     // ================= 官方词包 v2（PreludeWords2） =================

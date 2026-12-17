@@ -1,0 +1,80 @@
+# 简体中文分领域词库
+
+首批数据整理于 2026 年 12 月 17 日。这里保存词源、公开用例、中文释义和离线校验工具。词包使用项目现有的 [PreludeWords1 格式](../../../docs/word-pack-format.md)，只在用户选择后生效。脚本在本地运行，不改应用、内置词典和官方更新服务。
+
+## 查看、构建和校验
+
+从项目根目录执行。词源已标注拼音，生成包只需 Python 3.9 以上、项目的 `training/build_prediction.py`、音节表与四份对照词表。
+
+```bash
+src=training/words/domains
+work=$(mktemp -d)
+python3 -B "$src/domain.py" list
+python3 -B "$src/domain.py" build "$work/dicts"
+python3 -B "$src/domain.py" verify "$work/dicts"
+python3 -B "$src/domain.py" verify "$work/dicts/bundles/naruto-speech.tsv"
+python3 -B "$src/test_domain.py" -v
+```
+
+构建目录须为空。`packs/` 和 `bundles/` 里的 TSV 可供“我的词库”导入。根目录的清单和索引供人阅读，`data/` 逐字节复制下列七份源表。`catalog.json` 收录包 ID、成员、数量、例词、相对路径、版本、文件摘要、正文摘要和对照词表摘要。构建不会改写已有词源。
+
+## Android 应用中的选择
+
+用户在[兴趣词库](../../../docs/interest-dictionaries.md)中选择单个词库或组合。无需先合成个人包。两种 APK 构建都调用 `stage_android.py`，使用同一套 `Lexicons` 校验和 `encode` 编码。可以单独检查构建结果。
+
+```bash
+stage=$(mktemp -d)
+python3 -B training/words/domains/stage_android.py "$stage/interests"
+```
+
+`catalog.tsv` 保存词库目录与正文摘要，`bundles.tsv` 保存组合成员，`glossary.tsv` 仅收录可用于拼音候选的词条释义。每个独立词库在 `packs/` 下只写一次。用例、来源表和 `extras.tsv` 留在仓库中。更新标题或释义时请保留已有 ID，应用按 ID 恢复选择。
+
+## 编辑源表
+
+统一使用 UTF-8、LF 和制表符。首行为字段名。每个包 ID 由小写字母、数字和段间短横线组成。保留已有 ID，方便后续按领域更新。
+
+| 文件 | 如何维护 |
+| --- | --- |
+| [catalog.tsv](catalog.tsv) | 每个独立包一行。依次写 ID、分类、标题、简介、检索标签、参考资料 ID 和版本。多标签和多个来源用半角空格隔开。 |
+| [terms.tsv](terms.tsv) | 每行写包 ID、词、无调拼音、权重、场景和层级。每个词 2 至 8 个基本汉字，每字一个小写音节，用空格隔开，ü 写作 v。包内按字面去重。 |
+| [extras.tsv](extras.tsv) | 保存包 ID、原写法、场景和另存原因。混写、符号、单字、超长词和基本区外汉字原样保留，不强行转写。 |
+| [sources.tsv](sources.tsv) | 每个公开链接一行。ID 取 `ref-` 加网址 UTF-8 字节 SHA-256 的前 12 个十六进制字符。其余字段是平台、资料用途、简短说明和网址。 |
+| [evidence.tsv](evidence.tsv) | 用包 ID 和词条关联公开用例的来源 ID，注明在标题、正文或公开摘录中命中，以及有无字形、大小写、空格或标点差异。玩家口语与同好口语两类连同扩展写法都要有用例。 |
+| [glossary.tsv](glossary.tsv) | 每个包内按词条记一条中文释义。火影手游四个口语包及其扩展写法全部配有释义，其余按需要补充。 |
+| [bundles.tsv](bundles.tsv) | 组合 ID、标题和以半角空格隔开的独立包 ID。不嵌套组合。 |
+
+A、B、C 分别表示核心、补充和谨慎收录。权重是编辑给出的 1 至 100 的排序参数，综合考虑词长、基础词表覆盖、同音冲突、九键冲突和实测排名。层级、用例数和权重都不能换算为平台词频。
+
+普通专题按资料和使用场景编选。口语类另做逐词核对，保留词条、用例位置、匹配方式和公开链接。链接能说明写法曾出现，无法用来认定梗的首创者或流行度。来源可能转为登录可见或失效。新增用例需先读上下文，确认对应的游戏、词义和写法。构建只检查本地关系，不在线重抓或保存用户主页和评论全文。
+
+## 合成个人包
+
+下例把火影手游与王者荣耀合在一起，再演示如何保留项目示例个人包的三个原词。每条命令都输出到新文件。
+
+```bash
+src=training/words/domains
+work=$(mktemp -d)
+python3 -B "$src/domain.py" merge naruto-all honor-all --out "$work/games.tsv"
+python3 -B "$src/domain.py" merge naruto-all honor-all --existing prediction/examples/v1.tsv --out "$work/with-personal.tsv"
+python3 -B "$src/domain.py" verify "$work/with-personal.tsv"
+```
+
+- 已有个人包中的词、拼音、权重、相对顺序均保留。重复合入同一内容，默认版本不变。有新增词时，在旧版本上加一。
+- 新选词包的同形词取权重较高项，权重相同按独立包目录顺序决定。同形异读会提示所选拼音。比如柯南同好说的“平和”读 ping he，立直麻将里的“平和”读 ping hu。
+- 去重后超过 5,000 词或文件超过 512 KiB 会报错，原文件不变。只替换先前选择的领域且不打算保留旧包时，可省略 `--existing` 并用 `--version` 指定高于已装包的版本。
+- 新构建的组合默认取成员版本的最大值。更新时要检查组合内容变动和上次实际分发的版本，必要时显式递增版本，避免同版本不同摘要。
+
+## 离线回归
+
+另需 JDK 及仓库已有的 JVM 测试依赖、中文模型和官方词包。在全新构建目录上执行。可用 `--cache` 指向自己的临时目录，以便只重测变化的文件。
+
+```bash
+src=training/words/domains
+work=$(mktemp -d)
+python3 -B "$src/domain.py" build "$work/dicts"
+python3 -B "$src/qa.py" "$work/dicts" --jobs 2 --cache "$work/cache"
+```
+
+[DomainEval.java](DomainEval.java) 通过应用的 WordPack 解析和合并词包，用现有 JVM 中文引擎对比加载前后排名。每次清空上下文。除全拼、九键全码、首字母简拼和首音节全拼加简拼外，还会对全拼和九键前五遗漏做分音复查。固定常用词与同码竞争词单独统计。缓存按包摘要、参数、运行时、编译产物及模型文件摘要区分。
+
+`evaluation/` 保存分包结果、遗漏、常用词变动、压缩逐词记录和测试环境。普通构建和评测都不发布文件。

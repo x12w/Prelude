@@ -268,6 +268,11 @@ public final class KeyboardView extends View {
     };
     private KeyboardLayout keyboard;
     private boolean standard;
+    private KeyboardSplit split, projected;
+    private KeyboardSplit.Windows panes;
+    private final Path splitClip=new Path();
+    private boolean splitEnabled, movable, previewRight, touchingRightBar;
+    private int splitGap;
     private KeyboardLayout switchFrom;
     final LanguageKey.Floating floatKey = new LanguageKey.Floating();
     private final java.util.LinkedHashMap<String, Key> keys = new java.util.LinkedHashMap<>();
@@ -367,10 +372,11 @@ public final class KeyboardView extends View {
                 if (pressed.accents != null && !secure) {
                     accentPopup = true;
                     int count = pressed.accents.length();
-                    accentStep = Math.min(38*dp,(getWidth()-6*dp)/count);
-                    accentDirection = pressed.rect.centerX() < getWidth()*.5f ? 1 : -1;
+                    float min=bankLeft(pressed), max=min+bankWidth();
+                    accentStep = Math.min(38*dp,(max-min-6*dp)/count);
+                    accentDirection = pressed.rect.centerX() < (min+max)*.5f ? 1 : -1;
                     float left = pressed.rect.centerX()-accentStep*(accentDirection==1 ? .5f : count-.5f);
-                    accentStart = Math.max(3*dp,Math.min(left,getWidth()-3*dp-count*accentStep));
+                    accentStart = Math.max(min+3*dp,Math.min(left,max-3*dp-count*accentStep));
                     accentIndex = 0;
                 }
                 if (vibLevel > 0) { if (haptics == null) haptics = new Haptics(getContext()); haptics.tap(KeyboardView.this, Math.min(3, vibLevel + 1), vibMode); }
@@ -398,6 +404,7 @@ public final class KeyboardView extends View {
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
         for (int i = 0; i < toolRects.length; i++) toolRects[i] = new RectF();
+        readSplit();
         buildRows();
     }
 
@@ -422,13 +429,82 @@ public final class KeyboardView extends View {
         invalidate();
     }
 
+    private void readSplit() {
+        android.content.SharedPreferences p=getContext().getSharedPreferences("settings",Context.MODE_PRIVATE);
+        splitEnabled=p.getBoolean(KeyboardSplit.ENABLED,false);
+        splitGap=p.getInt(KeyboardSplit.GAP,KeyboardSplit.DEFAULT_GAP);
+        movable=p.getInt(KeyboardSplit.POSITION,KeyboardSplit.ATTACHED)==KeyboardSplit.MOVABLE;
+        previewRight=p.getInt(KeyboardSplit.HEADER,0)==1;
+    }
+
+    void reloadSplit() {
+        cancelTouch();
+        readSplit();
+        layout(getWidth());
+        requestLayout();
+        invalidate();
+    }
+
+    boolean canSplit() {
+        android.content.res.Configuration cfg=getResources().getConfiguration();
+        return !trial && editor==null && previewProfile==null
+                && keyboard!=null && keyboard.splitCapable() && cfg.screenWidthDp>=KeyboardSplit.MIN_WIDTH
+                && cfg.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    boolean useSplit() { return splitEnabled && canSplit(); }
+    boolean splitMovable() { return movable; }
+    boolean headerRight() { return previewRight; }
+
+    KeyboardSplit splitLayout(int width) {
+        int span=Math.round(width/dp);
+        if (projected==null || projected.source!=keyboard || projected.widthDp!=span || projected.percent!=splitGap)
+            projected=new KeyboardSplit(keyboard,span,splitGap);
+        return projected;
+    }
+
+    void headerBounds(Rect r) {
+        if (panes==null) r.set(0,0,getWidth(),Math.min(getHeight(),Math.round(barH)));
+        else r.set(panes.barX(),panes.barY(),panes.barX()+panes.pane,panes.barY()+panes.bar);
+    }
+
+    private int barWidth() { return panes==null ? getWidth() : 2*panes.pane; }
+    private int bankWidth() { return panes==null ? getWidth() : panes.pane; }
+    private int bankLeft(Key key) { return panes==null ? 0 : panes.x(key.rect.centerX()>=panes.width*.5f); }
+
+    private KeyboardLayout visibleLayout(int width) {
+        if (panes==null || panes.layout.source!=keyboard || width!=panes.width) {
+            split=null;
+            keys.remove(KeyboardSplit.RIGHT_SPACE);
+            return keyboard;
+        }
+        split=panes.layout;
+        if (split.page.cells.containsKey(KeyboardSplit.RIGHT_SPACE)) {
+            if (!keys.containsKey(KeyboardSplit.RIGHT_SPACE)) {
+                Key k=makeKey("SPACE",false);
+                k.symbols(keyboard.symbols.effective("SPACE",KeyboardSymbols.HOLD),
+                        keyboard.symbols.effective("SPACE",KeyboardSymbols.UP));
+                keys.put(KeyboardSplit.RIGHT_SPACE,k);
+            }
+        } else keys.remove(KeyboardSplit.RIGHT_SPACE);
+        return split.page;
+    }
+
     // —— 悬浮键盘：宽度由外层决定，按键行高按比例缩小 ——
     private boolean floatingOn = false;
     public boolean isFloating() { return floatingOn; }
-    void setFloating(boolean on, float nh) {
-        if (on == floatingOn && Math.abs(nh - rowH) < 0.5f) return;
+    void setFloating(boolean on, float nh) { setFloating(on,nh,null); }
+    void setFloating(boolean on,float nh,KeyboardSplit.Windows next) {
+        if (on==floatingOn && Math.abs(nh-rowH)<.5f && (next==panes || next!=null && next.same(panes))) return;
+        if ((panes==null)!=(next==null) || panes!=null && next.pane!=panes.pane) {
+            resetMotion();
+            candScroll=0;
+            laidOutMore=null;
+            pressedMore=-1;
+        }
+        panes=next;
         floatingOn = on;
-        if (!on) floatKey.clear();
+        if (!on || useSplit()) floatKey.clear();
         rowH = nh;
         layout(getWidth());
         requestLayout();
@@ -628,7 +704,7 @@ public final class KeyboardView extends View {
         panel=PANEL_MODE;
         languagePage=-1; // locate the active keyboard after measuring the menu
         invalidate();
-        if (isFullHand()) shapeChanged();
+        if (isFullHand() || useSplit()) shapeChanged();
     }
     private final ExpressionPanel expressions;
     public void setRecentEmoji(List<String> recent) { expressions.pages.setRecent(ExpressionPages.EMOJI, recent); }
@@ -640,7 +716,7 @@ public final class KeyboardView extends View {
         if (secure) return;
         panel = PANEL_EMOJI;
         expressions.open();
-        if (isFullHand()) shapeChanged();
+        if (isFullHand() || useSplit()) shapeChanged();
     }
     boolean onKeyboard() { return panel == PANEL_KEYS; }
     public boolean isEmoji() { return panel == PANEL_EMOJI; }
@@ -649,7 +725,7 @@ public final class KeyboardView extends View {
 
     void rememberSwitchKey() {
         if (switchFrom == null) switchFrom = keyboard;
-        if (floatingOn && getParent() instanceof View && keys.containsKey("LANG")) {
+        if (floatingOn && !useSplit() && getParent() instanceof View && keys.containsKey("LANG")) {
             RectF key = keys.get("LANG").rect;
             View window = (View)getParent();
             floatKey.capture(window.getLeft()+getLeft()+key.centerX(), window.getTop()+getTop()+key.centerY());
@@ -657,7 +733,7 @@ public final class KeyboardView extends View {
     }
 
     KeyboardLayout alignedLayout(KeyboardLayout target) {
-        if (floatingOn) return LanguageKey.floating(switchFrom, target);
+        if (floatingOn && !useSplit()) return LanguageKey.floating(switchFrom, target);
         KeyboardDock dock = getParent() instanceof KeyboardDock ? (KeyboardDock)getParent() : null;
         return LanguageKey.align(switchFrom, target, dock == null ? getWidth() : dock.getWidth(), dp,
                 dock == null ? Integer.MAX_VALUE : dock.heightLimit(),dock == null ? 1 : dock.commonRows());
@@ -806,7 +882,7 @@ public final class KeyboardView extends View {
         invalidate();
     }
 
-    public void showClipboard(List<String> items) { clips = items; panel = PANEL_CLIP; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
+    public void showClipboard(List<String> items) { clips = items; panel = PANEL_CLIP; panelScroll = 0; invalidate(); if (isFullHand() || useSplit()) shapeChanged(); }
     public void showSymbols() {
         // 有独立 123 键时，“符”不能再次停在数字页。
         if (symTab == 1 && keyboard != null && keyboard.cells.containsKey("NUM")) symTab = 0;
@@ -827,14 +903,14 @@ public final class KeyboardView extends View {
         panel = PANEL_NUMBERS;
         layoutNumbers(getWidth());
         invalidate();
-        if (isFullHand()) shapeChanged();
+        if (isFullHand() || useSplit()) shapeChanged();
     }
     private void openSymbolPanel() {
         panel = PANEL_SYM;
         layoutSymbols(getWidth());
         panelScroll = 0;
         invalidate();
-        if (isFullHand()) shapeChanged();
+        if (isFullHand() || useSplit()) shapeChanged();
     }
     public void hidePanel() {
         boolean was = panel != PANEL_KEYS;
@@ -850,14 +926,14 @@ public final class KeyboardView extends View {
         }
         panel = PANEL_KEYS;
         invalidate();
-        if (was && isFullHand()) shapeChanged();
+        if (was && (isFullHand() || useSplit())) shapeChanged();
     }
     public boolean isClipboard() { return panel == PANEL_CLIP; }
     private boolean clipOff = false;   // 剪贴板记录未开启：面板给出"开启"入口
     public void setClipOff(boolean off) { clipOff = off; if (panel == PANEL_CLIP) invalidate(); }
     // —— 快速输入面板（与剪贴板面板同样式）——
     private List<String> quick = new ArrayList<>();
-    public void showQuick(List<String> items) { quick = items; panel = PANEL_QUICK; panelScroll = 0; invalidate(); if (isFullHand()) shapeChanged(); }
+    public void showQuick(List<String> items) { quick = items; panel = PANEL_QUICK; panelScroll = 0; invalidate(); if (isFullHand() || useSplit()) shapeChanged(); }
     public boolean isQuick() { return panel == PANEL_QUICK; }
     private boolean listPanel() { return panel == PANEL_CLIP || panel == PANEL_QUICK; }
 
@@ -899,14 +975,14 @@ public final class KeyboardView extends View {
         moreLoading = loading;
         panel = PANEL_MORE;
         invalidate();
-        if (isFullHand()) shapeChanged();
+        if (isFullHand() || useSplit()) shapeChanged();
     }
     public boolean isMore() { return panel == PANEL_MORE; }
-    private float moreLeftW() { return 78 * dp; }
+    private float moreLeftW() { return panes==null ? 78*dp : Math.min(78*dp,panes.pane*.38f); }
+    private float moreViewport() { return panes==null ? getHeight()-barH : panes.keyHeight; }
 
-    private void drawMore(Canvas c) {
-        float top = barH, w = getWidth(), h = getHeight(), lw = moreLeftW();
-        float btnH = 44 * dp;
+    private void drawMoreControls(Canvas c,float top,float h,float lw) {
+        float btnH=panes==null ? 44*dp : Math.min(44*dp,(moreViewport()-14*dp)/3);
         // 左列底色
         paint.setColor(PreludeUi.blend(theme.keyboard, theme.key, .55f));
         c.drawRect(0, top, lw, h, paint);
@@ -922,7 +998,9 @@ public final class KeyboardView extends View {
         textPaint.setTextSize(15 * dp);
         textPaint.setColor(theme.text);
         drawCenter(c, "⌫", moreDel);
-        drawCenter(c, I18n.t("返回"), moreBack);
+        String back=I18n.t("返回");
+        if (panes!=null) fitLabel(back,moreBack.width()-6*dp);
+        drawCenter(c, back, moreBack);
         // 分组标签（可滚动）
         float listBottom = moreDel.top - 4 * dp;
         c.save();
@@ -932,7 +1010,6 @@ public final class KeyboardView extends View {
         moreLeftH = 6 * dp + moreLabels.size() * tabStep;
         moreLeftScroll = Math.min(moreLeftScroll, Math.max(0, moreLeftH - (listBottom - top)));
         float y = top + 4 * dp - moreLeftScroll;
-        textPaint.setTextSize(14 * dp);
         for (int i = 0; i < moreLabels.size(); i++) {
             RectF r = new RectF(4 * dp, y, lw - 4 * dp, y + tabStep - 2 * dp);
             moreTabRects.add(r);
@@ -943,24 +1020,37 @@ public final class KeyboardView extends View {
             textPaint.setColor(i == moreSel ? theme.accent : barFg());
             textPaint.setTypeface(i == moreSel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             String label = I18n.t(moreLabels.get(i));
-            CharSequence el = TextUtils.ellipsize(label, new TextPaint(textPaint), r.width() - 8 * dp, TextUtils.TruncateAt.END);
+            textPaint.setTextSize(14*dp);
+            if (panes!=null) {
+                fitLabel(label,r.width()-10*dp);
+                textPaint.setTextSize(Math.max(11.5f*dp,textPaint.getTextSize()));
+            }
+            float room=r.width()-8*dp;
+            CharSequence el = textPaint.measureText(label)<=room ? label :
+                    TextUtils.ellipsize(label, textPaint, room, TextUtils.TruncateAt.END);
             drawCenter(c, el.toString(), r);
             y += tabStep;
         }
         c.restore();
+    }
+
+    private void drawMore(Canvas c,boolean right) {
+        float top=barH, w=barWidth(), h=barH+moreViewport(), lw=moreLeftW();
+        if (!right) drawMoreControls(c,top,h,lw);
         // 右侧网格按内容坐标排版。滚动时只平移、绘制可见的几行。
         c.save();
         c.clipRect(lw, top, w, h);
         List<String> items = moreItems.get(moreSel);
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(18 * dp);
-        if (laidOutMore != items || moreWidth != getWidth()) layoutMore(items);
+        if (laidOutMore != items || moreWidth != barWidth()) layoutMore(items);
         float viewport = h - top;
         panelScroll = Math.min(panelScroll, Math.max(0, panelContentH - viewport));
         c.translate(0, top - panelScroll);
         for (int i = firstMoreAt(panelScroll); i < moreCellRects.size(); i++) {
             RectF r = moreCellRects.get(i);
             if (r.top >= panelScroll + viewport) break;
+            if (panes!=null && right!=(r.left>=panes.pane)) continue;
             paint.setColor(i == pressedMore && !dragging ? theme.keyPressed : theme.key);
             paint.setAlpha(skinAlpha());
             c.drawRoundRect(r, 12 * dp, 12 * dp, paint);
@@ -968,17 +1058,18 @@ public final class KeyboardView extends View {
             String text = items.get(i);
             textPaint.setColor(theme.text);
             if (textPaint.measureText(text) > r.width() - 16 * dp)
-                text = TextUtils.ellipsize(text, new TextPaint(textPaint), r.width() - 16 * dp, TextUtils.TruncateAt.END).toString();
+                text = TextUtils.ellipsize(text, textPaint, r.width() - 16 * dp, TextUtils.TruncateAt.END).toString();
             drawCenter(c, text, r);
         }
         if (items.isEmpty()) {
             textPaint.setColor(barDim());
             textPaint.setTextSize(14 * dp);
             String tip = moreLoading ? I18n.t("正在匹配…") : I18n.t("没有候选");
-            c.drawText(tip, lw + (w - lw - textPaint.measureText(tip)) / 2, 60 * dp, textPaint);
+            float start=panes==null ? lw : panes.pane;
+            c.drawText(tip, start + (w - start - textPaint.measureText(tip)) / 2, 60 * dp, textPaint);
         }
         c.restore();
-        if (panelContentH > viewport && viewport > 0) {
+        if ((panes==null || right) && panelContentH > viewport && viewport > 0) {
             float thumb = Math.min(viewport, Math.max(18 * dp, viewport * viewport / panelContentH));
             float y0 = top + panelScroll * (viewport - thumb) / (panelContentH - viewport);
             paint.setColor(barDim());
@@ -990,13 +1081,39 @@ public final class KeyboardView extends View {
 
     private void layoutMore(List<String> items) {
         laidOutMore = items;
-        moreWidth = getWidth();
+        moreWidth = barWidth();
         moreCellRects.clear();
         float x0 = moreLeftW() + 6 * dp, x = x0, y = 6 * dp, cellH = 46 * dp, gap = 5 * dp;
+        float seam=bankWidth(), start=x0, end=seam-6*dp;
+        int first=0;
         for (String text : items) {
             float cw = Math.max(52 * dp, textPaint.measureText(text) + 26 * dp);
-            cw = Math.min(cw, moreWidth - x0 - 6 * dp);
-            if (x + cw > moreWidth - 6 * dp && x > x0) { x = x0; y += cellH + gap; }
+            // Read across both halves before starting a new row. Never split
+            // a tappable cell, even for phrases wider than one bank.
+            if (x+cw>end && x>start) {
+                if (panes!=null) {
+                    // Distribute spare space inside this bank only. Leave the
+                    // final partial row at its natural width.
+                    int count=moreCellRects.size()-first;
+                    float extra=Math.min(30*dp,(end-x+gap)/count);
+                    for (int i=0;i<count;i++) {
+                        RectF cell=moreCellRects.get(first+i);
+                        cell.left+=extra*i;
+                        cell.right+=extra*(i+1);
+                    }
+                    first=moreCellRects.size();
+                }
+                if (panes!=null && start==x0) {
+                    start=seam+6*dp;
+                    end=moreWidth-6*dp;
+                } else {
+                    start=x0;
+                    end=seam-6*dp;
+                    y+=cellH+gap;
+                }
+                x=start;
+            }
+            cw=Math.min(cw,end-start);
             moreCellRects.add(new RectF(x, y, x + cw, y + cellH));
             x += cw + gap;
         }
@@ -1054,7 +1171,7 @@ public final class KeyboardView extends View {
 
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
-        setMeasuredDimension(MeasureSpec.getSize(wSpec), desiredHeight());
+        setMeasuredDimension(MeasureSpec.getSize(wSpec), panes==null ? desiredHeight() : panes.height);
     }
 
     @Override
@@ -1072,14 +1189,18 @@ public final class KeyboardView extends View {
     int canvasY(float y) { return (int) Math.floor((y - barH - pad) * KeyboardLayout.ROW / rowH); }
 
     private void layout(int w) {
-        if (w == 0) return;
+        if (w == 0 || keyboard==null) return;
         t9Col.setEmpty();
         padRect.setEmpty();
-        for (java.util.Map.Entry<String, KeyboardLayout.Box> entry : keyboard.cells.entrySet()) {
+        for (java.util.Map.Entry<String, KeyboardLayout.Box> entry : visibleLayout(w).cells.entrySet()) {
             String id = entry.getKey();
             RectF rect = id.equals(KeyboardLayout.RAIL) ? t9Col :
                     id.equals(KeyboardLayout.PAD) ? padRect : keys.get(id).rect;
             cellRect(entry.getValue(), rect, w);
+            if (split!=null) {
+                boolean right=entry.getValue().x>=KeyboardLayout.WIDTH/2;
+                rect.offset(panes.dx(right),panes.dy(right));
+            }
             rect.inset(pad, pad);
         }
         layoutTools(w);
@@ -1088,18 +1209,19 @@ public final class KeyboardView extends View {
     }
 
     private void layoutTools(int w) {
+        if (panes!=null) w=barWidth();
         if (w<=0 || keyboard==null) return;
         for (RectF r:toolRects) r.setEmpty();
         toolMore.setEmpty();
         // The password strip and ephemeral paste offer have their own hit
         // maps. They must never reuse a hidden or reordered button's rectangle.
-        KeyboardTools tools=keyboard.tools;
-        if (tools!=lastTools) { toolStart=0; lastTools=tools; }
+        KeyboardTools tools=keyboard.tools.visible(toolPreview!=null || canSplit());
+        if (keyboard.tools!=lastTools) { toolStart=0; lastTools=keyboard.tools; }
         pasteLayout=showingPaste();
         float first=Math.min(90*dp,w*(isFullHand()?.34f:.255f));
         if (secure) {
             toolRects[KeyboardTools.HIDE].set(w-46*dp,0,w,barH);
-        } else if (trial && toolPreview==null && tools.standard()) {
+        } else if (trial && toolPreview==null && keyboard.defaultToolbar()) {
             toolRects[0].set(6*dp,0,6*dp+first,barH);
             toolRects[3].set(w-92*dp,0,w-46*dp,barH);
             toolRects[KeyboardTools.HIDE].set(w-46*dp,0,w,barH);
@@ -1114,8 +1236,14 @@ public final class KeyboardView extends View {
                 toolRects[0].set(pasteLeft,0,pasteLeft+first,barH);
                 pasteLeft+=first;
             }
+            if (panes!=null) {
+                pasteRight=panes.pane-6*dp;
+                if (tools.has(KeyboardTools.MODE))
+                    toolRects[0].set(panes.pane+6*dp,0,panes.pane+6*dp+first,barH);
+                pasteLeft=6*dp;
+            }
         } else {
-            KeyboardTools.Strip strip=tools.strip(w/dp,toolStart);
+            KeyboardTools.Strip strip=panes==null ? tools.strip(w/dp,toolStart) : tools.splitStrip(panes.pane/dp,toolStart);
             toolStart=strip.start;
             toolNext=strip.next;
             if (strip.paged) toolMore.set(strip.more*dp,0,w,barH);
@@ -1171,14 +1299,34 @@ public final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        boolean roundBottom=panes==null && floatingOn && (!useSplit() || splitMovable());
+        if (panes!=null) {
+            c.save();
+            splitClip.rewind();
+            for (int i=0;i<2;i++) {
+                boolean right=i==1;
+                int x=panes.x(right),y=panes.barY(right);
+                float radius=12*dp;
+                splitClip.addRoundRect(x,y,x+panes.pane,panes.bottom(right),radius,radius,Path.Direction.CW);
+                if (panes.handle>0 || right==panes.headerRight && panes.preview>0)
+                    splitClip.addRect(x,y,x+panes.pane,y+radius,Path.Direction.CW);
+                if (panes.handle==0)
+                    splitClip.addRect(x,panes.bottom(right)-radius,x+panes.pane,panes.bottom(right),Path.Direction.CW);
+            }
+            c.clipPath(splitClip);
+        } else if (roundBottom) {
+            c.save();
+            splitClip.rewind();
+            splitClip.addRoundRect(0,-14*dp,getWidth(),getHeight(),14*dp,14*dp,Path.Direction.CW);
+            c.clipPath(splitClip);
+        }
         if (skin != null && skin.on && skin.img[0] != null) drawCover(c, skin.img[0]);
         else c.drawColor(theme.keyboard);
         if (editor != null) {
             drawKeys(c);
             editor.draw(c);
-            return;
-        }
-        drawSurface(c);
+        } else drawSurface(c);
+        if (panes!=null || roundBottom) c.restore();
     }
 
     private final KeyboardMotion motion = new KeyboardMotion();
@@ -1244,18 +1392,22 @@ public final class KeyboardView extends View {
         wasChinese = chinese; hadCandidates = bar;
         float barLeft = KeyboardMotion.remaining(now, barStart, KeyboardMotion.ROW_MS, animScale);
         float panelLeft = KeyboardMotion.remaining(now, panelStart, KeyboardMotion.PANEL_MS, animScale);
-        if (barLeft > 0) {
+        // One virtual strip and one scroll offset. Each bank clips its own
+        // viewport at its physical position, even at two different heights.
+        for (int i=0;i<(panes==null ? 1 : 2);i++) {
             c.save();
-            c.clipRect(0, 0, getWidth(), barH);
-            c.translate(0, barLeft * 3 * dp);
+            if (panes!=null) {
+                clipPane(c,i,0,barH);
+            } else if (barLeft>0) c.clipRect(0,0,getWidth(),barH);
+            if (barLeft>0) c.translate(0,barLeft*3*dp);
+            if (bar) drawCandidates(c,now,i==1);
+            else {
+                paintedLabels = paintedHints = null;
+                paintedCode = null;
+                drawToolbar(c);
+            }
+            c.restore();
         }
-        if (bar) drawCandidates(c);
-        else {
-            paintedLabels = paintedHints = null;
-            paintedCode = null;
-            drawToolbar(c);
-        }
-        if (barLeft > 0) c.restore();
         // 不淡出整个画布。背景与按键范围保持稳定，同一时刻只画当前面板。
         if (panelLeft > 0) {
             c.save();
@@ -1265,10 +1417,24 @@ public final class KeyboardView extends View {
         if (listPanel()) drawClipboard(c);
         else if (gridPanel()) drawSymbols(c);
         else if (panel == PANEL_MODE) drawLanguages(c);
-        else if (panel == PANEL_MORE) drawMore(c);
+        else if (panel == PANEL_MORE && panes!=null) {
+            for (int i=0;i<2;i++) {
+                c.save();
+                clipPane(c,i,barH,barH+panes.keyHeight);
+                drawMore(c,i==1);
+                c.restore();
+            }
+        }
+        else if (panel == PANEL_MORE) drawMore(c,false);
         else drawKeys(c);
         if (panelLeft > 0) c.restore();
         if (barLeft > 0 || panelLeft > 0) postInvalidateOnAnimation();
+    }
+
+    private void clipPane(Canvas c,int side,float top,float bottom) {
+        boolean right=side==1;
+        c.translate(panes.barOrigin(right),panes.barY(right));
+        c.clipRect(side*panes.pane,top,(side+1)*panes.pane,bottom);
     }
 
     private String modeLabel() {
@@ -1331,7 +1497,7 @@ public final class KeyboardView extends View {
         if (secure) {
             // 密码框：顶栏明确提示已自动进入隐私保护，只保留收起按钮
             RectF last = toolRects[KeyboardTools.HIDE];
-            RectF pill = new RectF(10 * dp, barH / 2 - 16 * dp, last.left - 6 * dp, barH / 2 + 16 * dp);
+            RectF pill = new RectF(10 * dp, barH / 2 - 16 * dp, Math.min(last.left,bankWidth()) - 6 * dp, barH / 2 + 16 * dp);
             paint.setColor(theme.tonal);
             c.drawRoundRect(pill, 16 * dp, 16 * dp, paint);
             drawBrandIcon(c, "privacy_on", pill.left + 20 * dp, pill.centerY(), 20, theme.accent);
@@ -1345,7 +1511,7 @@ public final class KeyboardView extends View {
             drawBrandIcon(c, "collapse", last.centerX(), last.centerY() + dp, 23, p ? barFg() : barDim());
             return;
         }
-        if (trial && toolPreview==null && keyboard.tools.standard()) {
+        if (trial && toolPreview==null && keyboard.defaultToolbar()) {
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setTextSize(13 * dp);
             textPaint.setColor(barDim());
@@ -1368,10 +1534,11 @@ public final class KeyboardView extends View {
             if (r.isEmpty()) continue;
             float x = r.centerX(), y = r.centerY() + dp;
             boolean active = (TOOLS[i].equals("privacy") && privacyOn) || (TOOLS[i].equals("clipboard") && panel == PANEL_CLIP) || (TOOLS[i].equals("quick") && panel == PANEL_QUICK)
+                    || (TOOLS[i].equals("float") && (useSplit() ? movable : floatingOn)) || (i==KeyboardTools.SPLIT && useSplit())
                     || (TOOLS[i].equals("symbols") && panel == PANEL_SYM) || (TOOLS[i].equals("emoji") && panel == PANEL_EMOJI) || (TOOLS[i].equals("mode") && panel == PANEL_MODE);
             if (toolPreview!=null) active=i==selectedTool;
             if (i == 0 || i == pressedTool || active) {
-                float half = i == 0 ? r.width() * .5f - 3 * dp : Math.min(19 * dp, r.width() * .5f);
+                float half = i == 0 ? r.width() * .5f - 3 * dp : Math.min(19 * dp, r.width() * .5f - 1.5f*dp);
                 paint.setColor(i == pressedTool ? theme.keyPressed : active ? theme.accent : theme.tonal);
                 c.drawRoundRect(x - half, y - 17 * dp, x + half, y + 17 * dp, 20 * dp, 20 * dp, paint);
             }
@@ -1398,13 +1565,8 @@ public final class KeyboardView extends View {
                 continue;
             }
             String name = TOOLS[i].equals("hide") ? "collapse" : TOOLS[i].equals("privacy") && privacyOn ? "privacy_on" : TOOLS[i];
-            if (TOOLS[i].equals("float")) {
-                if (floatingOn) {
-                    paint.setColor(theme.accent);
-                    c.drawRoundRect(x - 19 * dp, y - 17 * dp, x + 19 * dp, y + 17 * dp, 20 * dp, 20 * dp, paint);
-                }
-                drawFloatIcon(c, x, y, floatingOn ? theme.onAccent : tint);
-            }
+            if (TOOLS[i].equals("float")) drawFloatIcon(c, x, y, tint);
+            else if (i==KeyboardTools.SPLIT) drawSplitIcon(c,x,y,tint);
             else if (TOOLS[i].equals("quick")) drawQuickIcon(c, x, y, tint, 1f);
             else drawBrandIcon(c, name, x, y, 23, tint);
         }
@@ -1454,8 +1616,8 @@ public final class KeyboardView extends View {
     private static final float CAND_TOP_DP = 18;   // 候选行上沿：始终给输入行留位置
     private float candMidY() { return (CAND_TOP_DP * dp + barH) / 2 + dp; }
 
-    private void drawCandidates(Canvas c) {
-        hideRect.set(getWidth() - hideW(), 0, getWidth(), barH);
+    private void drawCandidates(Canvas c,long now,boolean right) {
+        hideRect.set(barWidth() - hideW(), 0, barWidth(), barH);
         float listRight = hideRect.left;
         if (toolsOn()) {
             toolsRect.set(hideRect.left - 42 * dp, 0, hideRect.left, barH);
@@ -1478,7 +1640,10 @@ public final class KeyboardView extends View {
         c.save();
         candListRight = listRight;
         c.clipRect(0, 0, listRight, barH);
-        drawCandidateList(c);
+        // Calculate one hit map per frame. Painting the second viewport must
+        // not advance animation state or recompute text measurements.
+        if (right) drawCandidateCells(c,true);
+        else drawCandidateList(c,now);
         c.restore();
         if (moreW() > 0) {
             // 展开选词表按钮：向下箭头，展开时为向上
@@ -1502,22 +1667,22 @@ public final class KeyboardView extends View {
         drawBrandIcon(c, "collapse", hideRect.centerX() + dp, candMidY(), 22, touching ? theme.text : theme.dim);
     }
 
-    private void drawCandidateList(Canvas c) {
-        candRects.clear();
+    private void drawCandidateList(Canvas c,long now) {
         composeBottom = 0;
         if (!composing.isEmpty()) {
             composeFont();
             boolean editing = composeCursor >= 0;
             float caret = editing ? textPaint.measureText(composing, 0, Math.min(composeCursor, composing.length())) : 0;
             // 展开按钮出现后，可见区域比收起按钮左侧再窄 42dp。滚动和裁剪使用同一右边界。
-            float width = Math.max(dp, candListRight - 20 * dp);
+            float lineRight=panes==null ? candListRight : panes.pane;
+            float width = Math.max(dp, lineRight - 20 * dp);
             if (!utility.isEmpty() && composing.startsWith(utility+" ")) fitLabel(composing,width);
             float overflow = Math.max(0, textPaint.measureText(composing) - width);
             float scroll = editing ? Math.min(overflow, Math.max(0, caret - width * .55f)) : overflow;
             composeOrigin = 15 * dp - scroll;
             composeBottom = 18 * dp;
             c.save();
-            c.clipRect(10 * dp, 0, candListRight, composeBottom);
+            c.clipRect(10 * dp, 0, lineRight, composeBottom);
             textPaint.setColor(editing ? theme.accent : barDim());
             c.drawText(composing, composeOrigin, 14.5f * dp, textPaint);
             if (editing) {
@@ -1528,7 +1693,7 @@ public final class KeyboardView extends View {
             c.restore();
         }
         float top = composeBottom;
-        float left = motion.row(android.os.SystemClock.uptimeMillis(), animScale);
+        float left = panes==null ? motion.row(now, animScale) : 0;
         candContentWidth = drawCandidateRow(c, top, left) + candScroll;
         if (left > 0) postInvalidateOnAnimation();
     }
@@ -1550,37 +1715,58 @@ public final class KeyboardView extends View {
         paintedCode = composing;
         int n = candidates.size();
         if (n > measuredWidths.length) measuredWidths = new float[n + 16];
-        float x = 7 * dp + toolsW() - candScroll;
-        float cy = candMidY(), halfH = 15 * dp;
-        float drawTop = CAND_TOP_DP * dp;
+        float start=7*dp+toolsW();
+        if (widthsDirty) {
+            for (int i=0;i<n;i++) measuredWidths[i]=itemWidth(candidates.get(i),hintAt(hints,i),i==0 && highlightFirst);
+            if (panes!=null) KeyboardSplit.fitCandidates(measuredWidths,n,start,panes.pane,dp);
+        }
+        float x = start - candScroll;
+        int used=0;
         for (int i = 0; i < n; i++) {
-            String text = candidates.get(i), hint = hintAt(hints, i);
-            boolean first = i == 0 && highlightFirst;
-            if (widthsDirty) measuredWidths[i] = itemWidth(text, hint, first);
             float w = motion.width(i, measuredWidths[i], dp, left);
             if (x >= candListRight) { x += w; continue; }
             float visible = Math.min(x + w, candListRight) - Math.max(0, x);
             boolean drawable = visible >= Math.min(w - 6 * dp, 54 * dp) && visible > .5f;
-            RectF rect = new RectF();
-            candRects.add(rect);
+            if (i==candRects.size()) candRects.add(new RectF());
+            RectF rect=candRects.get(i);
+            used=i+1;
             if (drawable) {
-                rect.set(x, top, x + w, barH);
-                boolean touching = activePointer >= 0 && touchArea == 1 && !dragging && candidatePress != null
-                        && candidatePress.label.equals(text) && candidatePress.hint.equals(hint);
-                if (first || touching) {
-                    paint.setColor(first ? touching ? theme.accentPressed : theme.accent : theme.keyPressed);
-                    c.drawRoundRect(x, cy - halfH, x + w, cy + halfH, halfH, halfH, paint);
+                float lo=x,hi=x+w;
+                if (panes!=null && lo<panes.pane && hi>panes.pane) {
+                    // A cell crossing the seam stays in the bank containing
+                    // its centre. The next cell keeps moving with the finger.
+                    if (x+w*.5f<panes.pane) hi=panes.pane;
+                    else lo=panes.pane;
                 }
-                c.save();
-                c.clipRect(x, top, x + w, barH);
-                drawCandText(c, text, hint, first, x, w, (barH + drawTop) * .5f);
-                c.restore();
-            }
+                rect.set(lo,panes!=null && lo>=panes.pane ? 0 : top,hi,barH);
+            } else rect.setEmpty();
             x += w;
         }
+        while (candRects.size()>used) candRects.remove(candRects.size()-1);
         motion.finishRow(n);
         widthsDirty = false;
+        drawCandidateCells(c,false);
         return x;
+    }
+
+    private void drawCandidateCells(Canvas c,boolean right) {
+        float cy=candMidY(), halfH=15*dp;
+        for (int i=0;i<candRects.size();i++) {
+            RectF cell=candRects.get(i);
+            if (cell.isEmpty() || panes!=null && right!=(cell.left>=panes.pane)) continue;
+            String text=candidates.get(i), hint=hintAt(hints,i);
+            boolean first=i==0 && highlightFirst;
+            boolean touching=activePointer>=0 && touchArea==1 && !dragging && candidatePress!=null
+                    && candidatePress.label.equals(text) && candidatePress.hint.equals(hint);
+            if (first || touching) {
+                paint.setColor(first ? touching ? theme.accentPressed : theme.accent : theme.keyPressed);
+                c.drawRoundRect(cell.left,cy-halfH,cell.right,cy+halfH,halfH,halfH,paint);
+            }
+            c.save();
+            c.clipRect(cell);
+            drawCandText(c,text,hint,first,cell.left,cell.width(),(barH+CAND_TOP_DP*dp)*.5f);
+            c.restore();
+        }
     }
 
     private void drawCandText(Canvas c, String s, String hint, boolean first, float x, float w, float cy) {
@@ -1591,6 +1777,15 @@ public final class KeyboardView extends View {
             textPaint.setTextSize(11 * dp);
             hintW = textPaint.measureText(hint) + 4 * dp;
             textPaint.setTextSize(18 * dp);
+        }
+        if (panes!=null && labelW+hintW>w-3*dp) {
+            float room=Math.max(dp,w-3*dp);
+            if (hintW>0 && labelW+hintW>room) { hint=""; hintW=0; }
+            if (labelW>room) {
+                textPaint.setTextSize(Math.max(13.5f*dp,18*dp*room/labelW));
+                s=TextUtils.ellipsize(s,textPaint,room,TextUtils.TruncateAt.END).toString();
+                labelW=textPaint.measureText(s);
+            }
         }
         float start = x + (w - labelW - hintW) / 2;
         float base = cy - (textPaint.descent() + textPaint.ascent()) * .5f + dp;
@@ -1813,7 +2008,8 @@ public final class KeyboardView extends View {
             boolean altShown = alternate != null;
             String show = altShown ? alternate : keyboard.profile == null && pressed.code.length() == 1 && Character.isLetter(pressed.code.charAt(0)) ? pressed.code : pressed.label;
             float width = Math.max(39 * dp, Math.min(66 * dp, pressed.rect.width() + 8 * dp));
-            float left = Math.max(0, Math.min(getWidth() - width, pressed.rect.centerX() - width / 2));
+            int min=bankLeft(pressed);
+            float left = Math.max(min, Math.min(min+bankWidth() - width, pressed.rect.centerX() - width / 2));
             RectF b = new RectF(left, Math.max(0, pressed.rect.top - 54 * dp), left + width, pressed.rect.top - 4 * dp);
             paint.setColor(0x25000000);
             c.drawRoundRect(new RectF(b.left, b.top + 2 * dp, b.right, b.bottom + 2 * dp), 14 * dp, 14 * dp, paint);
@@ -2157,27 +2353,55 @@ public final class KeyboardView extends View {
             int row = KeyboardEdit.clamp((int)((y - barH - pad) * 4 / (rowH * keyRows())), 0, 3);
             return numberPad.get(row * 5 + column);
         }
-        int px = KeyboardEdit.clamp(canvasX(x), 0, KeyboardLayout.WIDTH - 1);
-        int py = KeyboardEdit.clamp(canvasY(y), 0, keyboard.height() - 1);
+        if (split!=null && !panes.inKeys(x,y)) return null;
+        int px = hitX(x), py=hitY(x,y);
+        if (split!=null) return keys.get(split.touchAt(px,py,standard));
         return keys.get(keyboard.touchAt(px, py, standard));
+    }
+
+    private int hitX(float x) {
+        boolean right=split!=null && x>=panes.width/2f;
+        if (split!=null) x-=panes.dx(right);
+        int value=KeyboardEdit.clamp(canvasX(x),0,KeyboardLayout.WIDTH-1);
+        if (split==null) return value;
+        return right ? Math.max(KeyboardLayout.WIDTH-split.arm,value) : Math.min(split.arm-1,value);
+    }
+
+    private int hitY(float x,float y) {
+        if (split!=null) y-=panes.dy(x>=panes.width/2f);
+        return KeyboardEdit.clamp(canvasY(y),0,keyboard.height()-1);
     }
 
     private Key tapKey(Key original) {
         if (secure || panel != PANEL_KEYS || original.func) return original;
-        int x = KeyboardEdit.clamp(canvasX(downX), 0, KeyboardLayout.WIDTH - 1);
-        int y = KeyboardEdit.clamp(canvasY(downY), 0, keyboard.height() - 1);
-        String hit = keyboard.at(x, y);
+        int x=hitX(downX),y=hitY(downX,downY);
+        KeyboardLayout board=split==null ? keyboard : split.page;
+        String hit = board.at(x, y);
         if (hit == null || original != keys.get(hit)) return original;
         float[] prior = listener.keyPrior();
         if (prior == null) return original;
-        TouchModel offset=!trial && standard && TouchCalibration.supported(keyboard.mode)
+        TouchModel offset=split==null && !trial && standard && TouchCalibration.supported(keyboard.mode)
                 && KeyboardSymbols.letter(hit) && listener.learnOffset() ? calibration.current(keyboard.mode) : null;
-        String id=keyboard.correctEdge(hit,x,y,prior,offset==null ? 0 : offset.offsetX,offset==null ? 0 : offset.offsetY);
+        String id=board.correctEdge(hit,x,y,prior,offset==null ? 0 : offset.offsetX,offset==null ? 0 : offset.offsetY);
         if (offset!=null && hit.equals(id)) {
             KeyboardLayout.Box b=keyboard.cells.get(id);
             calibration.observe(keyboard.mode,(x-b.x)/(double)b.w-.5,(y-b.y)/(double)b.h-.5);
         }
         return keys.get(id);
+    }
+
+    private void drawSplitIcon(Canvas c,float x,float y,int color) {
+        stroke.setColor(color);
+        stroke.setStrokeWidth(1.65f*dp);
+        for (int side=-1;side<=1;side+=2) {
+            float cx=x+side*6.6f*dp;
+            c.drawRoundRect(cx-4.3f*dp,y-7.5f*dp,cx+4.3f*dp,y+7.5f*dp,2*dp,2*dp,stroke);
+            c.drawLine(cx-1.4f*dp,y+3.5f*dp,cx+1.4f*dp,y+3.5f*dp,stroke);
+            for (int row=-1;row<=0;row++) {
+                c.drawPoint(cx-1.4f*dp,y+row*3.5f*dp,stroke);
+                c.drawPoint(cx+1.4f*dp,y+row*3.5f*dp,stroke);
+            }
+        }
     }
 
     /** 悬浮键盘图标：屏幕框 + 里面一块浮起的小键盘 */
@@ -2241,7 +2465,7 @@ public final class KeyboardView extends View {
         cursorSwipe.cancel();
         boolean space=(touchArea==2 || touchArea==3 && gridPanel()) && pressed!=null && "SPACE".equals(pressed.code);
         boolean line=touchArea==1 && showingCandidates() && !composing.isEmpty()
-                && y<composeBottom && x<candListRight && !hideRect.contains(x,y)
+                && y<composeBottom && x<candListRight && (panes==null || x<panes.pane) && !hideRect.contains(x,y)
                 && !moreRect.contains(x,y) && !toolsRect.contains(x,y);
         if ((space || line) && getContext().getSharedPreferences("settings",Context.MODE_PRIVATE)
                 .getBoolean(TextEditing.SWIPE,true))
@@ -2331,6 +2555,7 @@ public final class KeyboardView extends View {
 
     private boolean inKeyArea(float x, float y) {
         if (panel == PANEL_NUMBERS) return y >= barH;
+        if (panes!=null) return panel==PANEL_KEYS && panes.inKeys(x,y);
         if (y < barH || panel != PANEL_KEYS) return false;
         String ln = layoutName();
         if (ln.equals("t9") && t9Col.contains(x, y)) return false;
@@ -2379,13 +2604,25 @@ public final class KeyboardView extends View {
         }
         if (idx < 0) idx = 0;
         float x = e.getX(idx), y = e.getY(idx);
+        boolean bar=y<barH;
+        if (panes!=null) {
+            bar=am==MotionEvent.ACTION_DOWN ? panes.inBar(x,y) : touchArea==1;
+            if (am==MotionEvent.ACTION_DOWN) {
+                if (!bar && !panes.inKeys(x,y)) { cancelTouch(); return false; }
+                touchingRightBar=x>=panes.width/2f;
+            }
+            if (bar || panel==PANEL_MORE) {
+                x-=panes.barOrigin(touchingRightBar);
+                y-=panes.barY(touchingRightBar);
+            }
+        }
         if ((am==MotionEvent.ACTION_MOVE || am==MotionEvent.ACTION_UP) && cursorSwipe.armed()
                 && moveCursor(x,y,am==MotionEvent.ACTION_UP)) return true;
         switch (am) {
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x; downY = lastY = y; dragging = false; alternate = null;
                 barStart = panelStart = -1;
-                touchArea = y < barH ? 1 : (panel == PANEL_KEYS || panel == PANEL_NUMBERS ? 2 : 3);
+                touchArea = bar ? 1 : (panel == PANEL_KEYS || panel == PANEL_NUMBERS ? 2 : 3);
                 if (touchArea == 1) rememberCandidate(x, y);
                 else candidatePress = null;
                 if (touchArea == 2 && panel == PANEL_KEYS && layoutName().equals("t9") && t9Col.contains(x, y)) touchArea = 4;
@@ -2433,14 +2670,14 @@ public final class KeyboardView extends View {
                     pressedT9 = -1;
                     t9Scroll = Math.max(0, Math.min(t9Scroll - (y - lastY), Math.max(0, t9ContentH - t9Col.height())));
                 } else if (touchArea == 1 && showingCandidates() && dragging && downX < candListRight) {   // 从右侧按钮按下的不滚动候选
-                    candScroll = Math.max(0, Math.min(candScroll - (x - lastX), Math.max(0, candContentWidth - getWidth() + hideW() + moreW() + (toolsOn() ? 42 * dp : 0) + 16 * dp)));
+                    candScroll = Math.max(0,Math.min(candScroll-(x-lastX),Math.max(0,candContentWidth-candListRight+16*dp)));
                 } else if (touchArea == 3 && dragging && panel == PANEL_MORE) {
                     pressedMore = -1;
                     if (downX < moreLeftW()) {
                         float view = moreDel.top - 4 * dp - barH;
                         moreLeftScroll = Math.max(0, Math.min(moreLeftScroll - (y - lastY), Math.max(0, moreLeftH - view)));
                     } else {
-                        panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - (getHeight() - barH))));
+                        panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - moreViewport())));
                     }
                 } else if (touchArea == 3 && dragging && pressed == null) {
                     pressedSym = -1;
@@ -2524,7 +2761,8 @@ public final class KeyboardView extends View {
                         if (moreRect.contains(x, y)) { feedback(null); listener.onTool("expand"); }
                     } else if (showingCandidates() && toolsOn() && toolsRect.contains(downX, downY)) {
                         if (toolsRect.contains(x, y)) { feedback(null); listener.onTool("tools"); }
-                    } else if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom && x < candListRight) {
+                    } else if (showingCandidates() && !dragging && !composing.isEmpty() && y < composeBottom && x < candListRight
+                            && (panes==null || x<panes.pane)) {
                         listener.onComposeTap(composeIndexAt(x));
                     } else if (showingCandidates()) {
                         if (!dragging && !holdingCands && candidatePress != null && pressedBounds.contains(x, y)) {

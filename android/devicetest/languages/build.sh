@@ -16,12 +16,17 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{bin,apk,assets} "$(dirname "$out")"
 cp "$packs/manifest.json" "$packs"/*.plp "$tmp/assets/"
-# The desktop jar is for type checking. Only the instrumentation class is packaged.
-javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$sdk" -cp "$jar" \
-  -sourcepath ../../src -d "$tmp/bin" ../../jvmtest/official/local/com/shurufa/ime/LocalPlatform.java LanguageBenchmark.java LanguageUiTest.java RecordUiTest.java InputSetupTest.java SwitchUiTest.java EditingUiTest.java
+# Compile against the actual views and service. Only test classes enter the APK.
+# Non-final placeholders keep javac from inlining a test server into the probes.
+mkdir -p "$tmp/gen"
+printf '%s\n' 'package com.shurufa.ime; final class Endpoints { static String BASE,HOST,LANGUAGE_CHANNEL; }' > "$tmp/Endpoints.java"
+(cd ../.. && source ./stage-assets.sh && prepare_prelude_autofill "$tmp/autofill.jar")
+"$bt/aapt" package -f -m -J "$tmp/gen" -M ../../AndroidManifest.xml -S ../../res -I "$sdk"
+javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$sdk" -cp "$jar:$tmp/autofill.jar" \
+  -sourcepath "../../src:$tmp/gen" -d "$tmp/bin" "$tmp/Endpoints.java" LanguageBenchmark.java LanguageUiTest.java RecordUiTest.java InputSetupTest.java SwitchUiTest.java EditingUiTest.java InterestUiTest.java WindowUiTest.java
 "$bt/aapt" package -f -M AndroidManifest.xml -I "$sdk" -A "$tmp/assets" -F "$tmp/test.apk"
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$sdk" \
-  --output "$tmp/apk" "$tmp"/bin/com/shurufa/ime/{LanguageBenchmark,LanguageUiTest,RecordUiTest,InputSetupTest,SwitchUiTest,EditingUiTest}*.class
+  --output "$tmp/apk" "$tmp"/bin/com/shurufa/ime/{LanguageBenchmark,LanguageUiTest,RecordUiTest,InputSetupTest,SwitchUiTest,EditingUiTest,InterestUiTest,WindowUiTest}*.class
 (cd "$tmp/apk" && zip -q ../test.apk classes.dex)
 "$bt/zipalign" -f 4 "$tmp/test.apk" "$tmp/aligned.apk"
 java -jar "$bt/lib/apksigner.jar" sign --ks "$key" --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \

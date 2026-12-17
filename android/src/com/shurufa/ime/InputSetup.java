@@ -48,6 +48,7 @@ final class InputSetup {
         });
         name.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
         ((View)name.getParent()).setTag("selection."+code);
+        if ("zh".equals(code) && InterestActivity.available(prefs)) host.interestLink(group);
         return group;
     }
 

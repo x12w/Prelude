@@ -1,0 +1,429 @@
+package com.shurufa.ime;
+
+import android.app.Activity;
+import android.app.Instrumentation;
+import android.content.Context;
+import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.RectF;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.SurroundingText;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/** Synthetic touches on the real view, including overlapped thumbs and
+ * candidates on vertically offset windows. Run on an isolated API 31+ AVD. */
+public final class WindowUiTest extends Instrumentation implements KeyboardView.Listener {
+    private Bundle options;
+    private KeyboardView board;
+    private KeyboardSplit.Windows area;
+    private final List<String> emitted=new ArrayList<>();
+    private int picked=-1, checks, moved;
+    private Throwable error;
+    private Activity activity;
+    private FloatingPreview preview;
+
+    public void onKey(String code) { emitted.add(code); }
+    public void onCandidate(int i) { picked=i; }
+    public void onTool(String tool) { emitted.add("tool:"+tool); }
+    public void onClip(int index) {}
+    public void onStrokes(List<float[]> strokes,float size) {}
+    public float[] keyPrior() { return null; }
+    public void onComposeTap(int i) {}
+    public void onCursorMove(int n) { moved+=n; }
+
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        options=args==null ? new Bundle() : args;
+        start();
+    }
+
+    private void check(boolean ok,String reason) {
+        if (!ok) throw new AssertionError(reason);
+        checks++;
+    }
+
+    private void ui(final Runnable op) {
+        runOnMainSync(new Runnable() {
+            @Override public void run() {
+                try { op.run(); } catch (Throwable failure) { error=failure; }
+            }
+        });
+        if (error!=null) throw new AssertionError(error);
+    }
+
+    private static Object get(Object owner,String name) {
+        try {
+            Field f=owner.getClass().getDeclaredField(name);
+            f.setAccessible(true);
+            return f.get(owner);
+        } catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+    }
+
+    private byte[] asset(String file) throws Exception {
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        try (InputStream in=getContext().getAssets().open(file)) {
+            byte[] buf=new byte[8192];
+            int n;
+            while ((n=in.read(buf))>0) out.write(buf,0,n);
+        }
+        return out.toByteArray();
+    }
+
+    private void languages() throws Exception {
+        // Read only the test APK's staged fixtures. Do not install updates or
+        // replace the user's list of keyboard modes in preferences.
+        org.json.JSONObject envelope=new org.json.JSONObject(LanguageArchive.utf8(asset("manifest.json")));
+        org.json.JSONObject payload=new org.json.JSONObject(LanguageArchive.utf8(
+                android.util.Base64.decode(envelope.getString("payload"),android.util.Base64.DEFAULT)));
+        org.json.JSONArray packs=payload.getJSONArray("packs");
+        for (int i=0;i<packs.length();i++) {
+            org.json.JSONObject pack=packs.getJSONObject(i);
+            String code=pack.getString("code"), sha=pack.getString("sha256");
+            LanguageArchive data=new LanguageArchive(code,pack.getInt("version"),sha,asset(sha+".plp"));
+            LanguageProfile.register(code,data.profiles);
+        }
+        for (String code:LanguageProfile.FIRST) check(!LanguageProfile.forCode(code).isEmpty(),"fixture "+code);
+    }
+
+    private void place(String mode,boolean free,boolean right) {
+        board.switchTo(mode);
+        board.hidePanel();
+        int w=1464,h=672;
+        float row=free ? 72 : 94;
+        int body=board.heightFor(row)-96;
+        area=new KeyboardSplit.Windows(board.splitLayout(w),w,h,2,body,84,free ? 52 : 0,
+                right,.62f,.20f,.35f,.86f);
+        board.setFloating(true,row,area);
+        board.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+        board.layout(0,0,w,h);
+    }
+
+    private void event(int action,float x,float y) {
+        long now=SystemClock.uptimeMillis();
+        MotionEvent e=MotionEvent.obtain(now,now,action,x,y,0);
+        try { board.onTouchEvent(e); } finally { e.recycle(); }
+    }
+
+    private void tap(float x,float y) {
+        event(MotionEvent.ACTION_DOWN,x,y);
+        event(MotionEvent.ACTION_UP,x,y);
+    }
+
+    private void swipe(float x,float y,float delta) {
+        event(MotionEvent.ACTION_DOWN,x,y);
+        for (int i=1;i<=4;i++) event(MotionEvent.ACTION_MOVE,x+delta*i/4,y);
+        event(MotionEvent.ACTION_UP,x+delta,y);
+    }
+
+    private void simultaneous(RectF a,RectF b) {
+        MotionEvent.PointerProperties[] prop=new MotionEvent.PointerProperties[2];
+        MotionEvent.PointerCoords[] coord=new MotionEvent.PointerCoords[2];
+        for (int i=0;i<2;i++) {
+            prop[i]=new MotionEvent.PointerProperties();
+            prop[i].id=i;
+            prop[i].toolType=MotionEvent.TOOL_TYPE_FINGER;
+            coord[i]=new MotionEvent.PointerCoords();
+            coord[i].x=(i==0 ? a : b).centerX();
+            coord[i].y=(i==0 ? a : b).centerY();
+            coord[i].pressure=1;
+        }
+        long t=SystemClock.uptimeMillis();
+        for (int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_POINTER_DOWN|256,
+                MotionEvent.ACTION_POINTER_UP|256,MotionEvent.ACTION_UP}) {
+            boolean one=action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_UP;
+            MotionEvent e=MotionEvent.obtain(t,t,action,one?1:2,prop,coord,0,0,1,1,0,0,0,0);
+            try { board.onTouchEvent(e); } finally { e.recycle(); }
+        }
+    }
+
+    private RectF key(String id) {
+        return (RectF)get(((Map<?,?>)get(board,"keys")).get(id),"rect");
+    }
+
+    private void keys(String mode) {
+        KeyboardLayout layout=(KeyboardLayout)get(board,"keyboard");
+        check(layout.splitCapable(),"eligible "+mode);
+        for (String id:area.layout.page.cells.keySet()) {
+            RectF r=key(id);
+            check(r.width()>0 && r.height()>0 && area.inKeys(r.centerX(),r.centerY()),"visible "+mode+" "+id);
+            String code=(String)get(((Map<?,?>)get(board,"keys")).get(id),"code");
+            emitted.clear();
+            tap(r.centerX(),r.centerY());
+            check(emitted.equals(Collections.singletonList(code)),"key "+id+" "+mode+" "+emitted);
+        }
+        emitted.clear();
+        tap(area.width*.5f,area.height*.75f);
+        check(emitted.isEmpty(),"empty centre");
+        if (mode.equals("qwerty")) {
+            simultaneous(key("q"),key("p"));
+            simultaneous(key("y"),key("t"));
+            check(emitted.equals(java.util.Arrays.asList("q","p","y","t")),"overlap "+emitted);
+            for (String id:new String[]{"SPACE",KeyboardSplit.RIGHT_SPACE}) {
+                moved=0; emitted.clear();
+                RectF space=key(id);
+                swipe(space.centerX(),space.centerY(),-92);
+                check(emitted.isEmpty() && moved<0,"swipe "+id);
+            }
+        }
+    }
+
+    private void candidates(Bitmap bitmap) {
+        List<String> words=new ArrayList<>();
+        Collections.addAll(words,"候选","切换","今天","在","明天见","继续","候选窗口","都","可以","🙂","我们",
+                "海边","下午","咖啡","怎么","喜欢","什么","超出一侧可见宽度的长句子也应可选择","末尾");
+        board.setState("hou'xuan",words,Collections.<String>emptyList());
+        Canvas c=new Canvas(bitmap);
+        board.draw(c);
+        check(bitmap.getPixel(area.width/2,area.barY(false)+52)==0 &&
+                bitmap.getPixel(area.width/2,area.keysY(true)+82)==0,"transparent middle");
+        float scroll=0;
+        for (int n=0;n<10;n++) {
+            int first=-1,last=-1;
+            boolean hitLeft=false,hitRight=false;
+            List<?> rows=(List<?>)get(board,"candRects");
+            float edge=(Float)get(board,"candListRight");
+            for (int i=0;i<rows.size();i++) {
+                RectF rect=(RectF)rows.get(i);
+                if (rect.isEmpty() || rect.centerX()<0 || rect.centerX()>=edge) continue;
+                check(rect.right<=area.pane+.1f || rect.left>=area.pane-.1f,"no clipped junction "+i);
+                if (first<0) first=i;
+                check(last<0 || i==last+1,"sequential indices");
+                last=i;
+                boolean right=rect.centerX()>=area.pane;
+                if (right) hitRight=true; else hitLeft=true;
+                picked=-1;
+                tap(area.barOrigin(right)+rect.centerX(),area.barY(right)+rect.centerY());
+                check(picked==i,"candidate "+i+" side="+right+" got="+picked);
+            }
+            check(first>=0 && hitLeft && hitRight,"both banks");
+            boolean right=n%2==0;
+            swipe(area.x(right)+area.pane*.44f,area.barY(right)+68,n<5 ? -115 : 115);
+            board.draw(c);
+            float next=(Float)get(board,"candScroll");
+            check(Math.abs(next-(scroll+(n<5 ? 115 : -115)))<=.1f,"one shared offset "+scroll+" "+next);
+            scroll=next;
+        }
+        check(scroll==0,"reverse gesture");
+        expanded(bitmap,words);
+        board.setState("",Collections.<String>emptyList());
+        board.showToolsNow();
+        board.draw(c);
+        RectF[] tools=(RectF[])get(board,"toolRects");
+        for (int i=0;i<tools.length;i++) if (!tools[i].isEmpty()) {
+            RectF r=tools[i];
+            boolean right=r.centerX()>=area.pane;
+            emitted.clear();
+            tap(area.barOrigin(right)+r.centerX(),area.barY(right)+r.centerY());
+            check(emitted.equals(Collections.singletonList("tool:"+KeyboardTools.IDS[i])),"toolbar "+i);
+        }
+    }
+
+    private void expanded(Bitmap image,List<String> words) {
+        List<String> items=new ArrayList<>();
+        for (int i=0;i<6;i++) items.addAll(words);
+        RectF arrow=new RectF((RectF)get(board,"moreRect"));
+        board.showMore(Collections.singletonList("全部"),Collections.singletonList(items),0);
+        Canvas canvas=new Canvas(image);
+        for (int n=0;n<=4;n++) {
+            image.eraseColor(0);
+            board.draw(canvas);
+            check(!arrow.isEmpty() && arrow.equals(get(board,"moreRect")),"stable expand control");
+            check(image.getPixel(area.width/2,area.keysY(false)+64)==0,"grid keeps middle transparent");
+            float offset=(Float)get(board,"panelScroll");
+            check(offset==Math.min(n,4-n)*106,"linked grid offset "+n+" "+offset);
+            List<?> cells=(List<?>)get(board,"moreCellRects");
+            int mask=0;
+            for (int i=0;i<cells.size();i++) {
+                RectF cell=(RectF)cells.get(i);
+                boolean right=cell.centerX()>=area.pane;
+                check(cell.width()>0 && cell.left>=(right?area.pane:0)
+                        && cell.right<=(right?2:1)*area.pane,"whole expanded cell "+i);
+                float y=cell.centerY()-offset;
+                if (y<2 || y>=area.keyHeight-2) continue;
+                mask|=right ? 2 : 1;
+                emitted.clear();
+                tap(area.barOrigin(right)+cell.centerX(),area.keysY(right)+y);
+                check(emitted.equals(Collections.singletonList("tool:more:0:"+i)),"expanded index "+i+" "+emitted);
+            }
+            check(mask==3,"expanded on both halves");
+            if (n==4) break;
+            boolean right=n%2==0;
+            float x=area.x(right)+area.pane*.65f,y=area.keysY(right)+area.keyHeight*.5f;
+            event(MotionEvent.ACTION_DOWN,x,y);
+            for (int i=1;i<=4;i++) event(MotionEvent.ACTION_MOVE,x,y+(n<2?-26.5f:26.5f)*i);
+            event(MotionEvent.ACTION_UP,x,y+(n<2?-106:106));
+        }
+        board.hidePanel();
+    }
+
+    private void boards() {
+        Context ctx=getTargetContext();
+        Configuration cfg=new Configuration(ctx.getResources().getConfiguration());
+        cfg.orientation=Configuration.ORIENTATION_LANDSCAPE;
+        cfg.screenWidthDp=732;
+        cfg.screenHeightDp=336;
+        cfg.densityDpi=320;
+        board=new KeyboardView(ctx.createConfigurationContext(cfg),this);
+        board.setFeedback(0,0,false);
+        Bitmap image=Bitmap.createBitmap(1464,672,Bitmap.Config.ARGB_8888);
+        try {
+            for (String mode:KeyboardLayout.modes()) {
+                KeyboardLayout layout=new KeyboardLayout(mode);
+                if (!layout.splitCapable()) {
+                    board.switchTo(mode);
+                    check(!board.canSplit(),"exclude "+mode);
+                    continue;
+                }
+                for (int i=0;i<3;i++) {
+                    place(mode,i>0,i==2);
+                    check(board.canSplit(),"landscape "+mode);
+                    image.eraseColor(0);
+                    board.draw(new Canvas(image));
+                    keys(mode);
+                    if (mode.equals("qwerty")) candidates(image);
+                }
+            }
+        } finally {
+            board.cancelTouch();
+            image.recycle();
+        }
+    }
+
+    private final class Editor extends BaseInputConnection {
+        final CountDownLatch started=new CountDownLatch(1), done;
+        volatile String value;
+        final boolean legacy;
+        Editor(String text,boolean delay,boolean legacy) {
+            super(preview,true);
+            this.value=text;
+            this.legacy=legacy;
+            done=new CountDownLatch(delay ? 1 : 0);
+        }
+        @Override public SurroundingText getSurroundingText(int before,int after,int flags) {
+            if (legacy) throw new UnsupportedOperationException();
+            started.countDown();
+            try { done.await(3,TimeUnit.SECONDS); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            String text=value;
+            return text==null ? null : new SurroundingText(text,text.length(),text.length(),0);
+        }
+        @Override public CharSequence getTextBeforeCursor(int n,int flags) { return legacy ? "左" : null; }
+        @Override public CharSequence getTextAfterCursor(int n,int flags) { return legacy ? "右" : null; }
+        @Override public CharSequence getSelectedText(int flags) { return legacy ? "🤗" : null; }
+    }
+
+    private void bind(final Editor editor,final int length) {
+        ui(new Runnable() {
+            @Override public void run() {
+                preview.bind(editor,length);
+                check(get(preview,"content")==null,"clear old contents before new read");
+            }
+        });
+    }
+
+    private FloatingText waitFor(String text) {
+        final FloatingText[] read=new FloatingText[1];
+        long end=SystemClock.uptimeMillis()+4200;
+        while (SystemClock.uptimeMillis()<end) {
+            ui(new Runnable() {
+                @Override public void run() { read[0]=(FloatingText)get(preview,"content"); }
+            });
+            if (read[0]!=null && read[0].text.equals(text)) return read[0];
+            SystemClock.sleep(25);
+        }
+        throw new AssertionError("preview did not match synthetic editor");
+    }
+
+    private void preview() throws Exception {
+        activity=startActivitySync(new Intent().setClassName(getTargetContext(),"com.shurufa.ime.InterestActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
+        ui(new Runnable() {
+            @Override public void run() {
+                preview=new FloatingPreview(activity);
+                activity.addContentView(preview,new ViewGroup.LayoutParams(450,100));
+                preview.setVisibility(View.VISIBLE);
+                check(!preview.isFocusable() && !preview.isSaveEnabled(),"non-editable, non-persistent preview");
+            }
+        });
+        waitForIdleSync();
+        Editor old=new Editor("旧对话",true,false);
+        bind(old,0);
+        check(old.started.await(3,TimeUnit.SECONDS),"async read started");
+        Editor next=new Editor("新对话",false,false);
+        bind(next,0);
+        old.done.countDown();
+        check(waitFor("新对话").end==3,"discard stale reply");
+        next.value="已修改";
+        check(waitFor("已修改").text.length()==3,"same-length host rewrite without callback");
+        Editor legacy=new Editor("unused",false,true);
+        bind(legacy,2);
+        FloatingText selected=waitFor("左🤗右");
+        check(selected.start==1 && selected.end==3,"legacy selection offsets");
+        final Editor refused=new Editor(null,false,false);
+        bind(refused,0);
+        check(refused.started.await(3,TimeUnit.SECONDS),"no text supplied");
+        SystemClock.sleep(150);
+        ui(new Runnable() {
+            @Override public void run() {
+                check(get(preview,"content")==null && !(Boolean)get(preview,"waiting"),"unavailable editor stays empty");
+            }
+        });
+        Editor pending=new Editor("旧消息",true,false);
+        bind(pending,0);
+        check(pending.started.await(3,TimeUnit.SECONDS),"queued editor");
+        bind(null,0);
+        pending.done.countDown();
+        SystemClock.sleep(120);
+        ui(new Runnable() {
+            @Override public void run() {
+                check(!preview.enabled() && get(preview,"content")==null && get(preview,"line")==null,
+                        "hide discards pending reply");
+            }
+        });
+    }
+
+    @Override public void onStart() {
+        Bundle result=new Bundle();
+        int status=Activity.RESULT_CANCELED;
+        try {
+            check("yes".equals(options.getString("disposable"))
+                    && "com.shurufa.ime.prediction".equals(getTargetContext().getPackageName()),
+                    "disposable test preview only");
+            I18n.load(getTargetContext());
+            languages();
+            result.putInt("layouts",KeyboardLayout.modes().length);
+            ui(new Runnable() { @Override public void run() { boards(); } });
+            preview();
+            result.putString("result","ok");
+            status=Activity.RESULT_OK;
+        } catch (Throwable failure) {
+            result.putString("failure",android.util.Log.getStackTraceString(failure));
+        } finally {
+            if (activity!=null) runOnMainSync(new Runnable() {
+                public void run() {
+                    if (preview!=null) preview.bind(null,0);
+                    activity.finish();
+                }
+            });
+            result.putInt("checks",checks);
+            finish(status,result);
+        }
+    }
+}

@@ -259,7 +259,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         if (exercise!=0) {
             KeyboardLayout sample=new KeyboardLayout(page().mode);
             sample.presetCells(KeyboardLayout.UNIFIED);
-            boolean changed=exercise==2 ? !page().tools.standard() :
+            boolean changed=exercise==2 ? !page().defaultToolbar() :
                     !page().cells.containsKey(sample.cells.containsKey("DOT")?"DOT":"NUM");
             setResult(changed?RESULT_OK:RESULT_CANCELED);
             finish();
@@ -956,7 +956,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         TextView add=button(I18n.t("添加工具"),2,new View.OnClickListener() { public void onClick(View v) {
             List<String> titles=new ArrayList<>();
             List<Integer> ids=new ArrayList<>();
-            for (int i=0;i<KeyboardTools.IDS.length;i++) if (!tools.has(i)) {
+            for (int i=0;i<KeyboardTools.IDS.length;i++) if (!tools.has(i) && (i!=KeyboardTools.SPLIT || page().splitCapable())) {
                 titles.add(I18n.t(KeyboardTools.TITLES[i]));
                 ids.add(i);
             }
@@ -971,7 +971,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         add.setTag("tools.add");
         add.setCompoundDrawables(ui.glyph(R.drawable.ic_layout_add,ui.accent,20),null,null,null);
         add.setCompoundDrawablePadding(ui.px(5));
-        add.setEnabled(tools.size()<KeyboardTools.IDS.length);
+        add.setEnabled(tools.size()<KeyboardTools.IDS.length-(page().splitCapable()?0:1));
         if (!add.isEnabled()) add.setAlpha(.4f);
         header.addView(add,new LinearLayout.LayoutParams(0,-2,1));
         drawHistory(header);
@@ -1075,9 +1075,9 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             card.addView(widths);
         }
         resetRow(I18n.t("仅调整")+I18n.t(page().name()),I18n.t("恢复默认"),new View.OnClickListener() {
-            public void onClick(View v) { editTools(KeyboardTools.DEFAULT,0); }
+            public void onClick(View v) { editTools(page().defaultTools(),0); }
         });
-        setRestoreEnabled(!tools.standard());
+        setRestoreEnabled(!page().defaultToolbar());
         if (page().problem()!=null) tip(I18n.status(page().problem()));
         tip(I18n.t("点按预览选中工具。长按名称拖动排序，也可用左右箭头移动。窄屏点省略号翻页。"));
     }

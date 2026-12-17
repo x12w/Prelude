@@ -6,8 +6,14 @@ final class FullHand {
     interface Host { void dockFloating(); }
     void setHost(Host h){}
     void configured(boolean ready){kb.configured=ready;}
-    void setFloating(boolean on){}
-    boolean isFloating(){return false;}
+    private boolean floating;
+    android.view.inputmethod.InputConnection preview;
+    void setFloating(boolean on){floating=on;}
+    boolean isFloating(){return floating;}
+    void showPreview(android.view.inputmethod.InputConnection editor,int selectionLength){preview=editor;}
+    void previewEdit(){}
+    void previewSelection(int length){}
+    void previewTheme(){}
     void applyAlpha(){}
     void refreshSize(){}
     void clearInline(){InlineAutofill.visible=false;}

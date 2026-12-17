@@ -225,7 +225,7 @@ final class KeyboardBoardTests {
         KeyboardTools tools=base.remove(4).resize(1,215).move(1,6).add(8).add(4);
         check(base.weight(1)==100 && base.index(1)==1 && tools.id(6)==1 && tools.weight(1)==215,"stable identity");
         check(tools.move(1,0).id(0)==1 && tools.move(1,0).id(1)==0,"move both directions");
-        for (String malformed:new String[]{"0:50.0:50","0:49","2:251","x:10","9:100","1:050","0:100."}) {
+        for (String malformed:new String[]{"0:50.0:50","0:49","2:251","x:10","10:100","1:050","0:100."}) {
             try { KeyboardTools.decode(malformed); check(false,"malformed "+malformed); }
             catch (IllegalArgumentException expected) { check(true,"malformed rejected"); }
         }

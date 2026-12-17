@@ -21,6 +21,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -106,19 +108,81 @@ final class PredictionUpdates {
     static void attach(Context c, Engine engine) {
         loadLocal(c);
         OfficialWords.attach(c);
-        if (engine != null) engine.install(merged());
+        if (engine != null) {
+            interests(c);
+            engine.install(merged());
+        }
+    }
+
+    private static final String INTERESTS="zh_interest_packs";
+    private static InterestCatalog.Selection interestWords,mergedInterests;
+    private static volatile boolean interestError;
+
+    static Set<String> chosenInterests(Context c) {
+        String ids=prefs(c).getString(INTERESTS,"");
+        Set<String> chosen=new LinkedHashSet<>();
+        if (!ids.isEmpty()) java.util.Collections.addAll(chosen,ids.split(" "));
+        return chosen;
+    }
+
+    static boolean interestError() { return interestError; }
+
+    static InterestCatalog.Assets interestAssets(final Context c) {
+        return new InterestCatalog.Assets() {
+            public InputStream open(String name) throws IOException { return c.getAssets().open(name); }
+        };
+    }
+
+    // Only the Chinese decoder and the isolated Pinyin trial need these assets at startup.
+    static synchronized InterestCatalog.Selection interests(Context c) {
+        if (interestWords==null) {
+            try {
+                Set<String> ids=chosenInterests(c);
+                interestWords=InterestCatalog.loadSelected(interestAssets(c),ids);
+                interestError=interestWords.packCount!=ids.size();
+            } catch (IOException | RuntimeException damagedAsset) {
+                interestError=true;
+                interestWords=InterestCatalog.Selection.NONE;
+            }
+        }
+        return interestWords;
+    }
+
+    /** Called on IO. Selection IDs survive APK updates, independently of words.bin and its grants. */
+    static void saveInterests(Context c, InterestCatalog catalog, Set<String> expected,
+                              Set<String> chosen) throws IOException {
+        if (!catalog.packs.keySet().containsAll(chosen)) throw new IOException("Unknown dictionary");
+        attach(c,null);
+        InterestCatalog.Selection next=catalog.selection(chosen);
+        Set<String> ordered=new LinkedHashSet<>(catalog.packs.keySet());
+        ordered.retainAll(chosen);
+        synchronized (PredictionUpdates.class) {
+            if (!expected.equals(chosenInterests(c))) throw new IOException("Selection changed");
+            SharedPreferences p=prefs(c);
+            String old=p.getString(INTERESTS,"");
+            if (!p.edit().putString(INTERESTS,String.join(" ",ordered)).commit()) {
+                // SharedPreferences updates memory before reporting a failed disk write.
+                p.edit().putString(INTERESTS,old).apply();
+                throw new IOException("Cannot save interest dictionaries");
+            }
+            interestWords=next;
+            interestError=false;
+        }
+        reinstall(c,false);
     }
 
     private static volatile WordPack mergedCache = WordPack.EMPTY;
     private static WordPack mergedLocal, mergedOfficial;
     private static java.util.Set<String> mergedSuppression;
 
-    /** 交给引擎的查询词表：我的词库 + 官方新词 */
+    /** 同形词依次采用个人词库、主动选择的兴趣词库、官方新词。 */
     static synchronized WordPack merged() {
         WordPack l = current().words, o = OfficialWords.words();
+        InterestCatalog.Selection selected=interestWords==null ? InterestCatalog.Selection.NONE : interestWords;
         java.util.Set<String> suppression = WordPack.suppressed;
-        if (l != mergedLocal || o != mergedOfficial || suppression != mergedSuppression) {
-            mergedCache = WordPack.merge(l, o);
+        if (l != mergedLocal || o != mergedOfficial || selected != mergedInterests || suppression != mergedSuppression) {
+            mergedCache = selected.merge(l, o);
+            mergedInterests=selected;
             mergedLocal = l; mergedOfficial = o;
             mergedSuppression = suppression;
         }

@@ -4,4 +4,5 @@ import android.content.Context;
 final class PredictionUpdates {
     static void onUse(Context context) {}
     static void attach(Context context, Engine engine) {}
+    static InterestCatalog.Selection interests(Context context) { return InterestCatalog.Selection.NONE; }
 }

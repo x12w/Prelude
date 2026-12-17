@@ -45,6 +45,11 @@ public class KeyboardView extends android.view.View {
     public void showEmoji(){expressions=true;}
     public boolean isEmoji(){return expressions;}
     public boolean isFullHand(){return false;}
+    public boolean canSplit(){return false;}
+    public boolean useSplit(){return false;}
+    public boolean splitMovable(){return false;}
+    void reloadSplit() {}
+    public void announceForAccessibility(CharSequence text){}
     void rememberSwitchKey(){}
     void clearSwitchKey(){}
     private final ShiftState capitals = new ShiftState();

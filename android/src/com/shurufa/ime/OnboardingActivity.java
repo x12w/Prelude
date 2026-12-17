@@ -208,6 +208,11 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request==InterestActivity.REQUEST && result==RESULT_OK && page==LOCK) {
+            LinearLayout box=body.findViewWithTag("onboarding.words");
+            if (box!=null) fillWords(box);
+            return;
+        }
         if (request != EDIT_KEYS || page != SETUP || result != RESULT_OK || data == null) return;
         if (!keys.drafts.restore(data.getStringArrayExtra(KeyboardSizeActivity.GUIDE_DRAFT))) return;
         int y = scroll.getScrollY();
@@ -445,12 +450,22 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     // —— 6 输入记录锁 + 官方新词 ——
     private void words() {
         LinearLayout c = card();
+        c.setTag("onboarding.words");
         fillWords(c);
         body.addView(c);
     }
 
     private void fillWords(final LinearLayout c) {
         c.removeAllViews();
+        if (InterestActivity.available(prefs)) {
+            LinearLayout picker=item(c,R.drawable.ic_interests,I18n.t("兴趣词库"),InterestActivity.summary(this));
+            picker.addView(ui.icon(R.drawable.ic_next,ui.dim,19));
+            picker.setBackground(ui.ripple(ui.round(0,16)));
+            picker.setTag("interests.open");
+            picker.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { InterestActivity.open(OnboardingActivity.this); }
+            });
+        }
         final boolean on = OfficialWords.enabled(this);
         LinearLayout r = item(c, on ? R.drawable.ic_ok : R.drawable.ic_book, on ? I18n.t("官方新词已开启") : I18n.t("官方新词"), null);
         if (!on && !Endpoints.HOST.isEmpty()) r.addView(ui.pillButton(I18n.t("开启"), 2, new View.OnClickListener() {

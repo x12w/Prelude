@@ -81,6 +81,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
         showTab(tab);
         predictions.resume();
     }
+    void interestLink(LinearLayout group) {
+        TextView link=row(group,R.drawable.ic_interests,I18n.t("兴趣词库"),InterestActivity.summary(this),
+                new View.OnClickListener() {
+                    public void onClick(View v) { InterestActivity.open(SettingsActivity.this); }
+                });
+        ((View)link.getParent()).setTag("interests.open");
+        link.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+    }
     boolean showingReview(ReviewPage page) { return review == page && tab == 2 && reviewOpen && recordsUnlocked && foreground && !isFinishing(); }
     boolean showingRecords() {
         return tab==2 && !reviewOpen && foreground && recordsUnlocked && !isFinishing() && !isDestroyed();
@@ -359,6 +367,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req==InterestActivity.REQUEST) {
+            if (res==RESULT_OK && content!=null && "zh".equals(language)) showTab(tab,content.getScrollY());
+            return;
+        }
         if (recordTransfer!=null && recordTransfer.result(req,res,data,tab==2 && !reviewOpen)) return;
         if (req == REQ_SIZE) {
             if (res == RESULT_OK && tab == 1) showTab(tab,content.getScrollY());
@@ -1300,11 +1312,25 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
         page.addView(header(I18n.t("悬浮键盘")));
         LinearLayout fl = card();
-        switchRow(fl, R.drawable.ic_keyboard, I18n.t("悬浮键盘"), I18n.t("拖动顶部横条移动键盘"), "float_on", false);
+        switchRow(fl, R.drawable.ic_window_float, I18n.t("悬浮键盘"), I18n.t("拖动顶部横条移动键盘"), "float_on", false);
         switchRow(fl, R.drawable.ic_keyboard, I18n.t("横屏时自动悬浮"), I18n.t("竖屏时保持常规布局"), "float_landscape", false);
+        switchRow(fl, R.drawable.ic_window_preview, I18n.t("输入预览"),
+                I18n.t("在候选栏上方显示光标附近的文字，隐私模式下隐藏"), "float_preview", true);
         valueRow(fl, R.drawable.ic_palette, I18n.t("不透明度"), null,
                 new String[]{"100%", "90%", "80%", "70%", "60%", "50%"}, new int[]{100, 90, 80, 70, 60, 50}, "float_alpha", 1);
         page.addView(fl);
+
+        page.addView(header(I18n.t("分体键盘")));
+        LinearLayout split=card();
+        switchRow(split,R.drawable.ic_window_split,I18n.t("横屏分体"),
+                I18n.t("将全键键盘分到两侧，滑动任一侧可浏览全部候选"),KeyboardSplit.ENABLED,false);
+        valueRow(split,R.drawable.ic_window_position,I18n.t("键盘位置"),I18n.t("悬浮时可分别拖动两侧的顶部横条"),
+                new String[]{I18n.t("贴靠底部两侧"),I18n.t("独立悬浮")},null,KeyboardSplit.POSITION,0);
+        valueRow(split,R.drawable.ic_window_spacing,I18n.t("分体间距"),I18n.t("空间不足时自动缩小间距"),
+                new String[]{"12%","20%","28%","36%","44%"},KeyboardSplit.GAPS,KeyboardSplit.GAP,2);
+        valueRow(split,R.drawable.ic_window_side,I18n.t("输入预览位置"),I18n.t("同时决定数字、符号等面板的显示位置"),
+                new String[]{I18n.t("左侧"),I18n.t("右侧")},null,KeyboardSplit.HEADER,0);
+        page.addView(split);
 
         buildQuick(page);
 

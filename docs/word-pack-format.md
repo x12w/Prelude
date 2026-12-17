@@ -10,6 +10,8 @@
 | 常用拼写 | [spellings.tsv](../prediction/spellings.tsv) 或 v2 签名清单里的 `spellings` | Android 0.1.43 及以上版本的全键与九键 |
 | 构建时数据 | `lexicon.tsv`、`bigram.tsv`、`context.tsv` 等，格式见[内置数据文件格式](builtin-data-formats.md) | 随应用打包的基础引擎，不能直接从“我的词库”导入 |
 
+Android 的[兴趣词库](interest-dictionaries.md)也使用 PreludeWords1，每个领域单独校验。用户可选择多个领域，组合只记录成员 ID。个人文件的大小和条数限制保持不变。
+
 ## 生成一份可导入的文件
 
 在仓库根目录使用 Python 3。下面的示例都已标好读音，生成时只需标准库。

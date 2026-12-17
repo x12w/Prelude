@@ -11,6 +11,8 @@ stage_prelude_assets() {
     END { if (NR<2) exit 1 }
   ' i18n/ui.tsv || { echo "检查 android/i18n/ui.tsv 的语言列和重复文案。" >&2; return 1; }
   cp i18n/ui.tsv "$dest/"
+  # Emit only validated PreludeWords1 packs, browse metadata and applicable glosses.
+  python3 -B ../training/words/domains/stage_android.py "$dest/interests" || return 1
   for name in lexicon.tsv bigram.tsv lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
     cp "$data/$name" "$dest/"
   done

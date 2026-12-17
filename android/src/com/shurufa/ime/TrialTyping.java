@@ -14,6 +14,7 @@ final class TrialTyping {
     private Engine engine;
     private SpellingRules bundled;
     private WordPack installed;
+    private InterestCatalog.Selection interests;
     private java.util.Set<String> suppressed;
     private String text = "", raw = "", mode = "qwerty";
     private int cursor, position;
@@ -50,11 +51,13 @@ final class TrialTyping {
             catch (java.io.IOException ignored) { }
         }
         WordPack current = OfficialWords.words();
+        InterestCatalog.Selection selected = PredictionUpdates.interests(context);
         java.util.Set<String> hidden = WordPack.suppressed;
-        if (engine == null || installed != current || suppressed != hidden) {
+        if (engine == null || installed != current || interests != selected || suppressed != hidden) {
             try (InputStream in = context.getAssets().open("lexicon.tsv")) {
-                engine = Engine.forTrial(in, correction, bundled, current);
+                engine = Engine.forTrial(in, correction, bundled, selected.merge(WordPack.EMPTY,current));
             }
+            interests = selected;
             installed = current;
             suppressed = hidden;
         }

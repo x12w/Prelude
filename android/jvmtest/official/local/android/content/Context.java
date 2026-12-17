@@ -21,7 +21,9 @@ public final class Context {
         if (!prefs.containsKey(name)) prefs.put(name, new Prefs().instance());
         return prefs.get(name);
     }
-    static final class Prefs implements InvocationHandler {
+    // Like Android, expose the in-memory change even if the disk write fails.
+    public boolean failNextCommit;
+    final class Prefs implements InvocationHandler {
         final Map<String,Object> data=new HashMap<>();
         SharedPreferences instance() {
             return (SharedPreferences) Proxy.newProxyInstance(Context.class.getClassLoader(),
@@ -43,6 +45,10 @@ public final class Context {
                             synchronized (Prefs.this) {
                                 staged.forEach((k,v)->{ if (v==null) data.remove(k); else data.put(k,v); });
                                 staged.clear();
+                                if (op.equals("commit") && failNextCommit) {
+                                    failNextCommit=false;
+                                    return false;
+                                }
                             }
                             return true;
                         } else throw new AssertionError(op);

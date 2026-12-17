@@ -2,6 +2,11 @@
 
 闻弦是一款以离线预测为主的输入法。Android 版内置全键拼音、九键拼音、五笔、手写和英文。日语、韩语、西班牙语、法语、德语、葡萄牙语和俄语键盘可单独下载。界面语言与打字用的键盘可以自由组合。
 
+## Android 0.2.6 Beta
+
+- [横屏分体与悬浮预览](docs/keyboard-windows.md)支持将全键键盘贴靠底部两侧，也可以分别拖动。左右候选栏和展开列表联动，屏幕中间留给应用。悬浮时可以在候选栏上方查看光标附近的文字。
+- [兴趣词库](docs/interest-dictionaries.md)提供 16 类、225 个可选词库和 75 个组合。中文全键拼音和九键拼音共用选择，默认全部关闭。
+
 ## [桌面与 iOS 预览版](docs/native-input.md)
 
 - Linux 提供 Fcitx 5 插件和 IBus 引擎，Windows 提供 x64、x86 的 TSF 服务，macOS 使用 InputMethodKit。iPhone 和 iPad 提供带试打页的系统键盘扩展。

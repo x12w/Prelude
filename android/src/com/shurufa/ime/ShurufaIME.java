@@ -70,6 +70,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void noteOwnEdit() {
         lastOwnEdit=android.os.SystemClock.uptimeMillis();
         expectedAdvance=UNKNOWN_ADVANCE;
+        if (fullHand!=null) fullHand.previewEdit();
     }
 
     static final long UNDO_LEARN_MS = 5000;
@@ -664,6 +665,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public View onCreateInputView() {
+        if (fullHand!=null) fullHand.showPreview(null,0);
         clearInline();
         view = new KeyboardView(this, this);
         view.setPaste(freshPaste);
@@ -674,7 +676,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         fullHand = new FullHand(this, view);
         fullHand.configured(configured);
         fullHand.setHost(new FullHand.Host() { public void dockFloating() {
-            floatOverride = Boolean.FALSE; applyFloating();
+            if (view.useSplit()) setSplitPosition(false);
+            else { floatOverride = Boolean.FALSE; applyFloating(); }
         } });
         view.setShapeListener(new Runnable() { public void run() { updateOverlay(); } });
         updateOverlay();
@@ -683,10 +686,33 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     private FullHand fullHand;
 
+    private boolean previewReady;
+    private int previewSelection;
+
+    private void clearPreview() {
+        previewReady=false;
+        previewSelection=0;
+        if (fullHand!=null) fullHand.showPreview(null,0);
+    }
+
+    private void syncPreview() {
+        if (fullHand==null) return;
+        InputConnection ic=getCurrentInputConnection();
+        boolean allow=fullHand.isFloating() && previewReady && inputViewStarted && pasteWindow
+                && configured && sameEditor(ic) && assistEditor.inputType!=InputType.TYPE_NULL
+                && !secureField && !assistBlocked && !verificationHint && !inlineOffered && !privacyActive()
+                && getSharedPreferences("settings",MODE_PRIVATE).getBoolean("float_preview",true);
+        fullHand.showPreview(allow ? ic : null,previewSelection);
+    }
+
     private void updateOverlay() { if (fullHand != null) fullHand.update(secureField); }
 
     // 悬浮键盘：设置里常开，或"横屏时自动悬浮"；工具栏按钮临时切换（本次方向内有效，转屏后按设置重新判断）
     private Boolean floatOverride = null;
+    private void setSplitPosition(boolean floating) {
+        getSharedPreferences("settings",MODE_PRIVATE).edit().putInt(KeyboardSplit.POSITION,
+                floating ? KeyboardSplit.MOVABLE : KeyboardSplit.ATTACHED).apply();
+    }
     private boolean floatActive() {
         if (view == null || view.isFullHand()) return false;
         if (floatOverride != null) return floatOverride;
@@ -696,8 +722,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
     private void applyFloating() {
         if (fullHand == null) return;
-        boolean on = floatActive();
+        boolean on = view.useSplit() || floatActive();
         fullHand.setFloating(on);
+        syncPreview();
         updateFullscreenMode();
         if (view != null) view.invalidate();
     }
@@ -712,6 +739,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public boolean onEvaluateFullscreenMode() {
         if (view != null && view.isFullHand()) return false;   // 横屏也不进系统全屏编辑框，书写层自己覆盖
         if (floatActive()) return false;                         // 悬浮键盘：不进系统全屏编辑框
+        if (view!=null && view.useSplit()) return false;
         return super.onEvaluateFullscreenMode();
     }
 
@@ -742,8 +770,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void stopInline() {
         inlineEditor=null;
         inlineConnection=null;
+        boolean offered=inlineOffered;
         inlineOffered=false;
         clearInline();
+        if (offered) syncPreview();
     }
 
     private static boolean password(EditorInfo info) {
@@ -764,6 +794,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        clearPreview();
         super.onStartInput(info,restarting);
         if (!restarting) inputViewStarted=false;
         if (inlineEditor!=info) stopInline();
@@ -771,6 +802,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        clearPreview();
         // Finishing the editor itself can mean that focus has moved to
         // another field. Only a hide of this editor is a keyboard action.
         if (!finishingInput) settleHiddenKeyboard();
@@ -811,6 +843,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     new java.util.function.BooleanSupplier() {
                         public boolean getAsBoolean() { return currentInline(generation,epoch); }
                     },new Runnable() { public void run() { stopInline(); } });
+            syncPreview();
             return inlineOffered;
         } catch (RuntimeException unavailable) { clearInline(); return false; }
     }
@@ -823,6 +856,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void showEditor(EditorInfo info) {
+        clearPreview();
         SharedPreferences choices=getSharedPreferences("settings",MODE_PRIVATE);
         String primary=InputChoices.primary(choices);
         configured=!primary.isEmpty();
@@ -907,6 +941,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             view.showToolsNow();
             if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) view.showNumbers();
         }
+        previewSelection=info.initialSelEnd-info.initialSelStart;
+        previewReady=true;
         applyFloating();
         simple = new ArrayList<>();
         candKind = KIND_ENGINE;
@@ -938,6 +974,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onFinishInput() {
+        clearPreview();
         editing.reset();
         inputViewStarted=false;
         leaveLanguage();
@@ -1430,6 +1467,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     public void onKey(String code) {
         if (!configured) return;
         if (inlineEditor!=null) stopInline();
+        if (fullHand!=null) fullHand.previewEdit();
         if ("LANG".equals(code) && !secureField) {
             if (freshPaste!=null) hidePaste(true);
             repeatReachedEnd=false;
@@ -2864,6 +2902,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         if (!fieldActive || secureField) return;
         hasSelection = newSelStart != newSelEnd;
+        previewSelection=newSelEnd-newSelStart;
+        if (fullHand!=null) fullHand.previewSelection(previewSelection);
         boolean own = android.os.SystemClock.uptimeMillis() - lastOwnEdit < 200;
         // A user can move to another line before the edit timeout expires.
         // Only the expected advance can acknowledge our latest insertion.
@@ -3825,9 +3865,22 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 requestHideSelf(0);
                 break;
             case "float":
+                if (view.useSplit()) {
+                    setSplitPosition(!view.splitMovable());
+                    break;
+                }
                 floatOverride = !floatActive();
                 if (floatOverride && view.isFullHand()) floatOverride = null;   // 全屏手写不悬浮
                 applyFloating();
+                break;
+            case "split":
+                if (view!=null && view.canSplit() && !secureField) {
+                    boolean enable=!view.useSplit();
+                    view.hidePanel();
+                    getSharedPreferences("settings",MODE_PRIVATE).edit()
+                            .putBoolean(KeyboardSplit.ENABLED,enable).apply();
+                    view.announceForAccessibility(enable ? I18n.t("键盘已分开") : I18n.t("键盘已合并"));
+                }
                 break;
             case "settings":
                 Intent it = new Intent(this, SettingsActivity.class);
@@ -3922,6 +3975,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void privacyChanged() {
         editing.reset();
         stopInline();
+        syncPreview();
         pasteBoundary(privacyActive());
         clearTool();
         resetKeys();
@@ -4102,6 +4156,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 }
             }
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
+            if ("float_preview".equals(key)) syncPreview();
+            if (fullHand!=null && ("palette".equals(key) || "theme_mode".equals(key) || "ui_language".equals(key)))
+                fullHand.previewTheme();
             if (key!=null && ("key_upper".equals(key) || key.startsWith("key_upper_")) && view!=null) view.reloadKeys();
             if ("show_hide_key".equals(key) && view != null) view.setShowHideKey(p.getBoolean(key, true));
             if ("zh_en_cand".equals(key)) {
@@ -4132,6 +4189,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if ("ui_language".equals(key) && view!=null) { view.reloadTheme(); view.reloadKeys(); }
             if ("clip_max".equals(key) || "clip_ttl".equals(key)) expireClips();   // 设置页已确认，立即按新规则删除
             if ("float_on".equals(key) || "float_landscape".equals(key)) { floatOverride = null; applyFloating(); }
+            if ((KeyboardSplit.ENABLED.equals(key) || KeyboardSplit.GAP.equals(key)
+                    || KeyboardSplit.POSITION.equals(key) || KeyboardSplit.HEADER.equals(key)) && view!=null) {
+                view.reloadSplit();
+                applyFloating();
+            }
             boolean learningChanged="record_chinese".equals(key) || "instant_learning".equals(key)
                     || ConversationWindow.PREF.equals(key);
             if (learningChanged) learningEpoch++;
@@ -4209,13 +4271,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     @Override public void onWindowShown() {
         super.onWindowShown();
         pasteWindow = true;
+        syncPreview();
         captureClip(true);
     }
 
     @Override public void onWindowHidden() {
+        pasteWindow = false;
+        syncPreview();
         settleHiddenKeyboard();
         stopInline();
-        pasteWindow = false;
         hidePaste(false);
         super.onWindowHidden();
     }
@@ -4466,6 +4530,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onDestroy() {
+        clearPreview();
         leaveLanguage();
         stopInline();
         pasteWindow = false;

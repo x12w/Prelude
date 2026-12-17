@@ -88,7 +88,7 @@ public final class PreludeUi {
         accentPressed = blend(accent, onAccent, .19f);
     }
 
-    private int swatch(int index) { return (dark ? NIGHT : DAY)[index]; }
+    int swatch(int index) { return (dark ? NIGHT : DAY)[index]; }
 
     static int blend(int a, int b, float t) {
         return Color.rgb(Math.round(Color.red(a) * (1 - t) + Color.red(b) * t),

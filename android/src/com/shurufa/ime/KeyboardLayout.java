@@ -36,7 +36,7 @@ final class KeyboardLayout {
     final LanguageProfile profile;
     final LinkedHashMap<String, Box> cells = new LinkedHashMap<>();
     final KeyboardSymbols symbols;
-    KeyboardTools tools=KeyboardTools.DEFAULT;
+    KeyboardTools tools;
     KeyboardSize size;
     int rows;
 
@@ -67,6 +67,7 @@ final class KeyboardLayout {
     KeyboardLayout(String mode) {
         profile = LanguageProfile.get(mode);
         this.mode = profile == null ? MODES[index(mode)] : mode;
+        tools=defaultTools();
         size = KeyboardSize.DEFAULT;
         symbols = new KeyboardSymbols(this.mode);
         resetCells();
@@ -172,6 +173,10 @@ final class KeyboardLayout {
         return mode.equals("hand") || mode.equals("fullhand") || mode.equals("t9")
                 || profile!=null && profile.kana();
     }
+
+    boolean splitCapable() { return !specialRows(); }
+    KeyboardTools defaultTools() { return splitCapable() ? KeyboardTools.FULL : KeyboardTools.DEFAULT; }
+    boolean defaultToolbar() { return tools.matches(defaultTools()); }
 
     private void uniform(int preset) {
         boolean full=mode.equals("fullhand");
@@ -541,7 +546,7 @@ final class KeyboardLayout {
     static String key(String mode) { return PREFIX + mode; }
 
     String encode() {
-        boolean custom=!tools.standard();
+        boolean custom=!defaultToolbar();
         StringBuilder out = new StringBuilder(custom ? "4|" : digitOne ? "3|" : "2|").append(mode).append('|').append(size.row).append(',')
                 .append(size.width).append(',').append(size.bottom).append(',').append(size.align).append(',')
                 .append(rows);
@@ -612,7 +617,7 @@ final class KeyboardLayout {
     static boolean customized(SharedPreferences prefs) {
         for (String mode : modes()) {
             KeyboardLayout layout = read(prefs, mode);
-            if (!layout.size.isDefault() || layout.preset() < 0 || !layout.tools.standard()) return true;
+            if (!layout.size.isDefault() || layout.preset() < 0 || !layout.defaultToolbar()) return true;
         }
         return false;
     }

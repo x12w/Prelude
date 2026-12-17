@@ -212,6 +212,11 @@ final class PredictionSettings {
     }
 
     void resources(LinearLayout page) {
+        if (InterestActivity.available(prefs())) {
+            LinearLayout box=a.card();
+            a.interestLink(box);
+            page.addView(box);
+        }
         buildUpdates(page,false);
         if (InputChoices.uses(prefs(),"zh",InputChoices.CANDIDATES)) buildUpdates(page,true);
         dictionaries(page);

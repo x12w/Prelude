@@ -55,6 +55,25 @@ final class KeyboardSize {
 
     static int heightLimit(int screenDp) { return Math.max(180,screenDp-60); }
 
+    /** Share the available height between the two window modes. On short
+     * screens, give up spare drag range before shrinking the keys. */
+    static final class WindowFit {
+        final int grip,preview,keyboard;
+
+        WindowFit(int height,float dp,int rows,boolean movable,boolean showPreview) {
+            int minimum=Math.round((BAR+2*PAD+30*rows)*dp);
+            int travel=movable ? Math.round(8*dp) : 0;
+            boolean compact=height<minimum+travel+Math.round((26+42)*dp);
+            grip=movable ? Math.round((compact ? 24 : 26)*dp) : 0;
+            int spare=height-grip-minimum-travel;
+            preview=showPreview && spare>=Math.round(34*dp) ? Math.min(spare,Math.round(42*dp)) : 0;
+            int space=height-grip-preview;
+            int preferred=Math.round((BAR+2*PAD+32*rows)*dp);
+            int reserve=movable ? Math.max(travel,Math.min(Math.round(36*dp),space-preferred)) : 0;
+            keyboard=space-Math.max(0,Math.min(reserve,space-minimum));
+        }
+    }
+
     /** 高度不足时先减少底部留白，再压缩按键行。候选栏独立保留。 */
     float rowPixels(int rows, float dp, int limit) {
         float budget = limit - (BAR + PAD * 2) * dp;

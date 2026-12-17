@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "试试长简拼整句预测、删键自动补位和工具栏编辑。切换或收起时可处理未完成的输入，英文资源可独立更新。";
+    static final String SUMMARY = "在「输入法 → 简体中文」选兴趣词库。悬浮键盘可预览已输入的文字。在设置中开启横屏分体，滑动任一侧的候选栏，两侧同步滚动。";
 
     private UpdateBulletin() { }
 

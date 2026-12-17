@@ -480,6 +480,7 @@ public final class PredictionProbe {
             imeTests(); englishCase(); EnglishCandidateTests.run(); LanguageIsolationTests.run(); SymbolCandidateTests.run(); EditingTests.run(); ExpandedCandidateTests.run(); InitialsTests.run(); IncompleteTests.run(); ChatTests.run(); EmojiTests.run(); PinyinLineTests.run(); publishing(); deletion(); clips(); blankOptions(); numberPad();
             ToolsTests.run(); DualPredictionTests.run(); FreshPasteTests.run(); VerificationTests.run();
             KeyboardLayoutTests.run(); KeyboardBatchTests.run(); KeyboardBoardTests.run();
+            WindowTests.run();
             CustomizationTests.run(ShurufaIME.engine(), Paths.get(System.getProperty("prediction")));
             PredictionTests.run(ShurufaIME.engine(), ime.getFilesDir(), Paths.get(System.getProperty("prediction")));
             serviceSwitch();

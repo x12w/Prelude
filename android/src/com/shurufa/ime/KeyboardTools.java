@@ -5,11 +5,12 @@ import java.util.Arrays;
 /** An immutable toolbar belongs to one keyboard draft. Identities never change
  * with the order of the slots, so an old press can't trigger a different tool. */
 final class KeyboardTools {
-    static final String[] IDS = {"mode","clipboard","quick","emoji","privacy","float","settings","hide","symbols"};
-    static final String[] TITLES = {"切换输入法","剪贴板","快速输入","表情面板","隐私模式","悬浮键盘","设置","收起键盘","符号"};
-    static final int MODE=0, HIDE=7, SYMBOLS=8;
+    static final String[] IDS = {"mode","clipboard","quick","emoji","privacy","float","settings","hide","symbols","split"};
+    static final String[] TITLES = {"切换输入法","剪贴板","快速输入","表情面板","隐私模式","悬浮键盘","设置","收起键盘","符号","横屏分体"};
+    static final int MODE=0, HIDE=7, SYMBOLS=8, SPLIT=9;
     static final int MIN=50, MAX=250;
     static final KeyboardTools DEFAULT = new KeyboardTools(new int[]{0,1,2,3,4,5,6,7}, new int[]{100,100,100,100,100,100,100,100});
+    static final KeyboardTools FULL=DEFAULT.add(SPLIT).move(SPLIT,6);
     private final int[] order, weights;
 
     private KeyboardTools(int[] ids, int[] values) { order=ids; weights=values; }
@@ -83,8 +84,13 @@ final class KeyboardTools {
         return out;
     }
 
-    boolean standard() {
-        return this==DEFAULT || Arrays.equals(order,DEFAULT.order) && Arrays.equals(weights,DEFAULT.weights);
+    boolean matches(KeyboardTools other) {
+        return this==other || Arrays.equals(order,other.order) && Arrays.equals(weights,other.weights);
+    }
+
+    KeyboardTools visible(boolean splitAvailable) {
+        if (splitAvailable || !has(SPLIT)) return this;
+        return this==FULL ? DEFAULT : remove(SPLIT);
     }
 
     /** Pixel-independent minimums keep every target usable. A narrow floating
@@ -97,6 +103,45 @@ final class KeyboardTools {
     }
 
     private int minimum(int i) { return id(i)==MODE ? 58 : 32; }
+
+    /** Choose a boundary between tools, never through an icon. Page only if
+     * even the two banks together can't accommodate the minimum touch sizes. */
+    Strip splitStrip(float pane,int start) {
+        if (size()==0 || pane<=0) return new Strip();
+        if (start<0 || start>=size()) start=0;
+        float room=pane-12;
+        int count=0,total=0;
+        for (int i=start;i<size();i++) { count+=minimum(i); total+=share(i); }
+        int cut=start,sum=0,need=0,best=Integer.MAX_VALUE;
+        for (int i=start;i<=size() && need<=room;i++) {
+            int distance=Math.abs(2*sum-total);
+            if (count-need<=room && distance<best) { best=distance; cut=i; }
+            if (i<size()) { need+=minimum(i); sum+=share(i); }
+        }
+        if (best==Integer.MAX_VALUE) {
+            for (need=0;cut<size() && need+minimum(cut)<=room;cut++) need+=minimum(cut);
+        }
+        KeyboardTools a=new KeyboardTools(Arrays.copyOfRange(order,start,cut),Arrays.copyOfRange(weights,start,cut));
+        KeyboardTools b=new KeyboardTools(Arrays.copyOfRange(order,cut,size()),Arrays.copyOfRange(weights,cut,size()));
+        Strip result=a.strip(pane,0), tail=b.strip(pane,0);
+        for (int i=0;i<IDS.length;i++) if (tail.right[i]>tail.left[i]) {
+            result.left[i]=pane+tail.left[i];
+            result.right[i]=pane+tail.right[i];
+        }
+        result.start=start;
+        result.next=tail.next==0 ? 0 : cut+tail.next;
+        result.paged=start!=0 || tail.paged;
+        result.more=pane+(tail.paged ? tail.more : pane-40);
+        if (start!=0 && !tail.paged) {
+            // Keep the return-to-first-page target clear on the last page.
+            float factor=(pane-46)/Math.max(1,pane-12);
+            for (int i=0;i<IDS.length;i++) if (result.right[i]>pane) {
+                result.left[i]=pane+6+(result.left[i]-pane-6)*factor;
+                result.right[i]=pane+6+(result.right[i]-pane-6)*factor;
+            }
+        }
+        return result;
+    }
 
     Strip strip(float width,int start) {
         Strip s=new Strip();
