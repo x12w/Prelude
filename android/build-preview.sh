@@ -42,6 +42,11 @@ if [[ -n "$PACKS" ]]; then
   python3 -B preview/catalog_assets.py "$PACKS" "$TMP" "${PRELUDE_LANGUAGE_CHANNEL:-stable}" "${preview_catalog[@]}"
   exclude=(! -path src/com/shurufa/ime/LanguageSource.java)
 fi
+if [[ "${PREVIEW_INTERESTS:-}" == fixture ]]; then
+  [[ -z "${PREVIEW_ENDPOINTS:-}" ]] || { echo "Interest fixtures require offline preview." >&2; exit 2; }
+  python3 -B jvmtest/interests/fixture.py "$TMP" "${PRELUDE_LANGUAGE_CHANNEL:-stable}"
+  exclude+=(! -path src/com/shurufa/ime/InterestSource.java)
+fi
 unzip -oq "$AAR" 'jni/arm64-v8a/*.so' 'jni/x86_64/*.so' -d "$TMP"
 mv "$TMP/jni" "$TMP/apk/lib"
 for so in "$TMP"/apk/lib/*/*.so; do

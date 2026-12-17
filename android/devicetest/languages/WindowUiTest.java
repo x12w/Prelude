@@ -107,7 +107,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         int w=1464,h=672;
         float row=free ? 72 : 94;
         int body=board.heightFor(row)-96;
-        area=new KeyboardSplit.Windows(board.splitLayout(w),w,h,2,body,84,free ? 52 : 0,
+        area=new KeyboardSplit.Windows(board.splitLayout(w,0),w,h,2,body,84,free ? 52 : 0,
                 right,.62f,.20f,.35f,.86f);
         board.setFloating(true,row,area);
         board.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
@@ -273,6 +273,39 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         board.hidePanel();
     }
 
+    private void splitOverride(String mode) {
+        android.content.SharedPreferences prefs=getTargetContext().getSharedPreferences("settings",0);
+        String key=KeyboardSplit.key(mode);
+        String before=prefs.getString(key,null);
+        boolean wasOn=prefs.getBoolean(KeyboardSplit.ENABLED,false);
+        try {
+            KeyboardLayout regular=KeyboardLayout.read(prefs,mode);
+            String row=regular.profile==null ? "qwertyuiop" : regular.profile.rows[0];
+            String first=row.substring(0,1),last=row.substring(row.length()-1);
+            KeyboardLayout changed=KeyboardEdit.swap(regular,Collections.singletonList(first),Collections.singletonList(last));
+            if ("qwerty".equals(mode)) {
+                changed=KeyboardEdit.addStrip(changed,true);
+                check(changed!=null && SeparatorKey.place(changed,3),"add split-only keys");
+            }
+            check(changed!=null && KeyboardSplit.save(prefs,changed),"store split "+mode);
+            prefs.edit().putBoolean(KeyboardSplit.ENABLED,true).apply();
+            board.reloadSplit();
+            for (int i=0;i<2;i++) {
+                place(mode,i==1,i==1);
+                check(key(first).centerX()>area.width/2 && key(last).centerX()<area.width/2,"split key sides "+mode);
+                if ("qwerty".equals(mode))
+                    check(key("SEP").width()>0 && key("D0").width()>0,"split-only separator and digits");
+                keys(mode);
+            }
+            prefs.edit().putBoolean(KeyboardSplit.ENABLED,false).apply();
+            board.reloadSplit();
+            check(((KeyboardLayout)get(board,"keyboard")).cells.equals(regular.cells),"restore regular "+mode);
+        } finally {
+            prefs.edit().putString(key,before).putBoolean(KeyboardSplit.ENABLED,wasOn).apply();
+            board.reloadSplit();
+        }
+    }
+
     private void boards() {
         Context ctx=getTargetContext();
         Configuration cfg=new Configuration(ctx.getResources().getConfiguration());
@@ -299,6 +332,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
                     keys(mode);
                     if (mode.equals("qwerty")) candidates(image);
                 }
+                splitOverride(mode);
             }
         } finally {
             board.cancelTouch();

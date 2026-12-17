@@ -37,6 +37,8 @@ final class FullHand {
     private final Handle handle, secondHandle;
     private final FloatingPreview preview;
     private KeyboardSplit.Windows halves;
+    private FloatingSize.Drag resizing;
+    private Handle gesture;
     private boolean paired;
     private Host host;
 
@@ -94,7 +96,7 @@ final class FullHand {
         floatBox.addView(handle, new FrameLayout.LayoutParams(-1, Math.round(26*density())));
         floatBox.addView(secondHandle, new FrameLayout.LayoutParams(-1, 0));
         preview = new FloatingPreview(ims);
-        floatBox.addView(preview, new FrameLayout.LayoutParams(-1, 0));
+        dock.attachPreview(preview);
         floatLayer.addView(floatBox, new FrameLayout.LayoutParams(-2, -2));
         kb.setInkListener(new Runnable() { public void run() { overlay.invalidate(); } });
         // 窗口延伸到导航栏下面时（部分系统/手势设置），底部让出导航栏高度
@@ -191,7 +193,7 @@ final class FullHand {
 
     void showPreview(android.view.inputmethod.InputConnection editor,int selectionLength) {
         boolean was=preview.enabled();
-        preview.bind(floating ? editor : null,selectionLength);
+        preview.bind(floating || landscape() && !kb.isFullHand() ? editor : null,selectionLength);
         if (was!=preview.enabled()) update(lastSecure);
     }
 
@@ -216,10 +218,16 @@ final class FullHand {
             applyAlpha(); update(lastSecure); return;
         }
         floating = on;
+        cancelGesture();
+        preview.bind(null,0);
         if (!on) {
-            preview.bind(null,0);
+            floatBox.removeView(preview);
+            dock.attachPreview(preview);
             halves=null;
             paired=false;
+        } else {
+            dock.attachPreview(null);
+            floatBox.addView(preview,new FrameLayout.LayoutParams(-1,0));
         }
         ViewGroup parent = (ViewGroup) kb.getParent();
         if (parent != null) parent.removeView(kb);
@@ -251,8 +259,9 @@ final class FullHand {
         dock.setSize(kb.sizePreference());
         boolean hand = kb.isFullHand() && !secure;
         boolean fl = floating && !hand;
+        if (!fl) cancelGesture();
         int available = availHeight();
-        if (!fl) dock.setViewport(available);
+        if (!fl) dock.setViewport(available,landscape() && !hand && !secure && preview.enabled());
         int h = 0, layerH = 0, padB = 0;
         if (hand) {
             padB = navInset;
@@ -284,12 +293,69 @@ final class FullHand {
         if (v.getVisibility()!=visibility) v.setVisibility(visibility);
     }
 
+    private String sizeKey(boolean split) {
+        return split ? FloatingSize.SPLIT : landscape() ? "land" : "port";
+    }
+
+    private void cancelGesture() {
+        if (gesture==null && resizing==null) return;
+        resizing=null;
+        gesture=null;
+        handle.invalidate();
+        secondHandle.invalidate();
+    }
+
+    private void resize(Handle owner,boolean fromRight,float dx,float dy,boolean save) {
+        if (gesture!=owner || !floating) return;
+        if (resizing==null) {
+            FrameLayout.LayoutParams box=(FrameLayout.LayoutParams)floatBox.getLayoutParams();
+            kb.beginWindowResize();
+            resizing=new FloatingSize.Drag(sizeKey(halves!=null),floatLayer.getWidth(),floatLayer.getHeight(),
+                    kb.keyRows(),density(),kb.floatingPitch(),halves==null ? box.width : halves.pane,
+                    box.leftMargin+(fromRight ? 0 : box.width),box.topMargin+box.height,halves,fromRight);
+        }
+        resizing.move(dx,dy);
+        placeBox(resizing.height);
+        if (resizing==null) return;
+        handle.invalidate();
+        secondHandle.invalidate();
+        if (!save) return;
+        FloatingSize.Drag drag=resizing;
+        SharedPreferences.Editor edit=prefs().edit();
+        int width;
+        if (halves==null) {
+            FrameLayout.LayoutParams box=(FrameLayout.LayoutParams)floatBox.getLayoutParams();
+            width=box.width;
+            posX=drag.x(width,posX);
+            posY=drag.y(box.height,posY);
+            edit.putFloat("float_x_"+drag.key,posX).putFloat("float_y_"+drag.key,posY);
+        } else {
+            width=halves.pane;
+            lx=drag.x(halves,false,lx); ly=drag.y(halves,false,ly);
+            rx=drag.x(halves,true,rx); ry=drag.y(halves,true,ry);
+            edit.putFloat("split_left_x",lx).putFloat("split_left_y",ly)
+                    .putFloat("split_right_x",rx).putFloat("split_right_y",ry);
+        }
+        // Do not replace a larger saved size with a temporary display limit
+        // when the user only changed the other axis.
+        if (width!=drag.width) edit.putFloat(FloatingSize.WIDTH+drag.key,width/drag.density);
+        if (Math.abs(drag.pitch-kb.floatingPitch())>.01f)
+            edit.putFloat(FloatingSize.ROW+drag.key,kb.floatingPitch()/drag.density);
+        cancelGesture();
+        edit.apply();
+    }
+
     /** 小窗保留独立拖动位置。按当前键盘的宽度和行高缩放，附加行也必须落在可见区内。 */
     private void placeBox(int layerH) {
         DisplayMetrics dm = ims.getResources().getDisplayMetrics();
         int sw = root.getWidth() > 0 ? root.getWidth() : dm.widthPixels;
         float d = density();
-        if (kb.useSplit() && sw>=KeyboardSplit.MIN_WIDTH*d) {
+        boolean split=kb.useSplit() && sw>=KeyboardSplit.MIN_WIDTH*d;
+        String o=sizeKey(split);
+        if (resizing!=null && (!resizing.key.equals(o) || resizing.screen!=sw || resizing.height!=layerH
+                || resizing.rows!=kb.keyRows() || resizing.density!=d || (split && !kb.splitMovable())))
+            cancelGesture();
+        if (split) {
             placeSplit(sw,layerH,d);
             return;
         }
@@ -297,7 +363,8 @@ final class FullHand {
         paired=false;
         int base = landscape() ? (int) Math.min(sw * .5f, 440 * d) : (int) (sw * .88f);
         KeyboardSize size = kb.sizePreference();
-        int w = size.pixelsWide(base, d);
+        float widthDp=resizing!=null ? resizing.widthDp : prefs().getFloat(FloatingSize.WIDTH+o,0);
+        int w=FloatingSize.width(widthDp,size.pixelsWide(base,d),sw,d);
         KeyboardSize.WindowFit fit=new KeyboardSize.WindowFit(layerH,d,Math.max(kb.keyRows(),size.alignmentRows),
                 true,preview.enabled() && !lastSecure);
         int topBar=fit.grip+fit.preview;
@@ -306,8 +373,9 @@ final class FullHand {
         preview.roundTop(false);
         position(preview,0,fit.grip,-1,fit.preview);
         float row = size.row * d * (landscape() ? .78f : .88f);
-        row = Math.min(row, size.rowPixels(kb.keyRows(), d, fit.keyboard));
-        String o = landscape() ? "land" : "port";
+        float rowDp=resizing!=null ? resizing.rowDp : prefs().getFloat(FloatingSize.ROW+o,0);
+        row=FloatingSize.row(rowDp,row,Math.max(kb.keyRows(),size.alignmentRows),d,
+                rowDp>0 ? fit.expanded : fit.keyboard);
         if (!o.equals(posKey)) {   // 只在方向变化时读设置；拖动中的位置以内存为准，避免布局刷新把小窗拉回原位
             posKey = o;
             kb.floatKey.clear();
@@ -324,8 +392,9 @@ final class FullHand {
             top = anchor.top;
         } else {
             kb.setFloating(true, row);
-            left = Math.round((sw-w)*clamp(posX));
-            top = Math.round(Math.max(0,layerH-kb.desiredHeight()-topBar)*clamp(posY));
+            int h=kb.desiredHeight()+topBar;
+            left=Math.round((sw-w)*(resizing==null ? clamp(posX) : resizing.x(w,posX)));
+            top=Math.round(Math.max(0,layerH-h)*(resizing==null ? clamp(posY) : resizing.y(h,posY)));
         }
         position(kb,0,topBar,-1,kb.desiredHeight());
         position(floatBox,left,top,w,topBar+kb.desiredHeight());
@@ -348,9 +417,18 @@ final class FullHand {
         int rows=Math.max(kb.keyRows(),size.alignmentRows);
         KeyboardSize.WindowFit fit=new KeyboardSize.WindowFit(height,d,rows,movable,preview.enabled() && !lastSecure);
         int grip=fit.grip,ph=fit.preview;
-        float row=Math.min(size.rowPixels(rows,d,fit.keyboard),size.row*d*(movable ? .74f : 1f));
+        float rowDp=resizing!=null ? resizing.rowDp : prefs().getFloat(FloatingSize.ROW+FloatingSize.SPLIT,0);
+        float row=FloatingSize.row(movable ? rowDp : 0,size.row*d*(movable ? .74f : 1f),rows,d,
+                movable && rowDp>0 ? fit.expanded : fit.keyboard);
+        float widthDp=resizing!=null ? resizing.widthDp : prefs().getFloat(FloatingSize.WIDTH+FloatingSize.SPLIT,0);
         int keyHeight=kb.heightFor(row)-bar;
-        halves=new KeyboardSplit.Windows(kb.splitLayout(sw),sw,height,d,keyHeight,ph,grip,right,lx,ly,rx,ry);
+        KeyboardSplit layout=kb.splitLayout(sw,movable ? Math.round(widthDp) : 0);
+        halves=new KeyboardSplit.Windows(layout,sw,height,d,keyHeight,ph,grip,right,lx,ly,rx,ry);
+        if (resizing!=null) {
+            halves=new KeyboardSplit.Windows(layout,sw,height,d,keyHeight,ph,grip,right,
+                    resizing.x(halves,false,lx),resizing.y(halves,false,ly),
+                    resizing.x(halves,true,rx),resizing.y(halves,true,ry));
+        }
         // Expanding candidates keeps the two viewports and the collapse button
         // exactly where they were. Other panels use one contiguous window.
         paired=kb.onKeyboard() || kb.isMore();
@@ -385,14 +463,19 @@ final class FullHand {
 
     /** 拖动小窗：直接改边距，抬起时按比例保存 */
     private void moveBy(float dx, float dy, boolean save) {
-        kb.floatKey.clear();
         FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) floatBox.getLayoutParams();
         int maxX = Math.max(0, floatLayer.getWidth() - floatBox.getWidth());
         int maxY = Math.max(0, floatLayer.getHeight() - floatBox.getHeight());
-        lp.leftMargin = (int) Math.max(0, Math.min(maxX, lp.leftMargin + dx));
-        lp.topMargin = (int) Math.max(0, Math.min(maxY, lp.topMargin + dy));
-        posX = maxX == 0 ? .5f : lp.leftMargin / (float) maxX;
-        posY = maxY == 0 ? 1f : lp.topMargin / (float) maxY;
+        if (kb.floatKey.available()) {
+            // A language switch can temporarily align the window to the previous language key.
+            posX=FloatingSize.fraction(lp.leftMargin,maxX,posX);
+            posY=FloatingSize.fraction(lp.topMargin,maxY,posY);
+            kb.floatKey.clear();
+        }
+        if (maxX>0) posX=clamp(posX+dx/maxX);
+        if (maxY>0) posY=clamp(posY+dy/maxY);
+        lp.leftMargin=Math.round(posX*maxX);
+        lp.topMargin=Math.round(posY*maxY);
         floatBox.setLayoutParams(lp);
         if (save) {
             String o = landscape() ? "land" : "port";
@@ -439,14 +522,26 @@ final class FullHand {
         out.touchableInsets = InputMethodService.Insets.TOUCHABLE_INSETS_FRAME;
     }
 
-    /** 小窗顶部拖动条：中间是拖动手柄，右侧按钮退出悬浮（停靠到底部） */
+    /** The resize affordances face the centre seam. The outer buttons dock. */
     private final class Handle extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF dock = new RectF();
         private float lx, ly, sx, sy;
-        private boolean moved, onDock, right;
+        private boolean moved, onDock, right, sizing, fromRight;
+        private String mode, tappedMode;
+        private long tapped;
 
-        Handle(Context c) { super(c); }
+        Handle(Context c) {
+            super(c);
+            setContentDescription(I18n.t("拖动顶部横条移动，拖动斜箭头调整大小，双击箭头还原"));
+        }
+
+        // A window against the left edge needs a right grip so it can grow in one drag.
+        // Keep the side fixed until the gesture ends, even as the window crosses the screen.
+        private boolean gripRight() {
+            if (gesture==this) return fromRight;
+            return halves==null ? posX<.25f : (this==handle)!=halves.headerRight;
+        }
 
         @Override
         protected void onDraw(Canvas c) {
@@ -455,9 +550,18 @@ final class FullHand {
             p.setColor(t.keyboard);
             c.drawRoundRect(0, 0, w, h + 12 * d, 14 * d, 14 * d, p);
             p.setColor(t.dim);
-            c.drawRoundRect(w / 2 - 22 * d, h / 2 - 2.5f * d, w / 2 + 22 * d, h / 2 + 2.5f * d, 3 * d, 3 * d, p);
+            boolean left=gripRight();
+            if (resizing!=null) {
+                p.setTextSize(12*d);
+                p.setTextAlign(Paint.Align.CENTER);
+                int height=halves==null ? floatBox.getHeight() : halves.bottom(!left)-halves.y(!left);
+                c.drawText(Math.round(w/d)+" × "+Math.round(height/d),w/2,h/2-(p.ascent()+p.descent())/2,p);
+            } else {
+                c.drawRoundRect(w / 2 - 22 * d, h / 2 - 2.5f * d, w / 2 + 22 * d, h / 2 + 2.5f * d, 3 * d, 3 * d, p);
+            }
             // 停靠按钮：向下的横杠箭头
-            dock.set(w - 40 * d, 0, w - 4 * d, h);
+            if (left) dock.set(0,0,44*d,h);
+            else dock.set(w-44*d,0,w,h);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.8f * d);
             p.setStrokeCap(Paint.Cap.ROUND);
@@ -465,29 +569,65 @@ final class FullHand {
             c.drawLine(cx - 6 * d, cy - 4 * d, cx, cy + 1 * d, p);
             c.drawLine(cx, cy + 1 * d, cx + 6 * d, cy - 4 * d, p);
             c.drawLine(cx - 7 * d, cy + 5 * d, cx + 7 * d, cy + 5 * d, p);
+            p.setColor(resizing!=null ? t.accent : t.dim);
+            c.save();
+            c.translate(w-cx,cy);
+            c.scale(left ? -d : d,d);
+            p.setStrokeWidth(1.8f);
+            c.drawLine(-6,-6,6,6,p);
+            c.drawLine(-6,-6,-6,0,p);
+            c.drawLine(-6,-6,0,-6,p);
+            c.drawLine(6,6,6,0,p);
+            c.drawLine(6,6,0,6,p);
+            c.restore();
             p.setStyle(Paint.Style.FILL);
         }
 
         @Override
         public boolean onTouchEvent(MotionEvent e) {
             float x = e.getRawX(), y = e.getRawY();
-            switch (e.getActionMasked()) {
+            int action=e.getActionMasked();
+            if (action!=MotionEvent.ACTION_DOWN && gesture!=this) return true;
+            if (action!=MotionEvent.ACTION_DOWN && (action==MotionEvent.ACTION_CANCEL || e.getPointerCount()!=1
+                    || !mode.equals(sizeKey(halves!=null)))) {
+                cancelGesture();
+                update(lastSecure);
+                return true;
+            }
+            switch (action) {
                 case MotionEvent.ACTION_DOWN:
+                    if (gesture!=null || e.getPointerCount()!=1) return false;
+                    fromRight=gripRight();
+                    gesture=this;
+                    mode=sizeKey(halves!=null);
                     right=halves!=null && ((this==handle)==halves.headerRight);
+                    sizing=(fromRight ? getWidth()-e.getX() : e.getX())<44*density();
                     lx = sx = x; ly = sy = y; moved = false; onDock = dock.contains(e.getX(), e.getY());
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                case MotionEvent.ACTION_UP:
+                    boolean up=action==MotionEvent.ACTION_UP;
                     if (Math.abs(x - sx) > 6 * density() || Math.abs(y - sy) > 6 * density()) moved = true;
                     if (moved) {
-                        if (halves==null) moveBy(x-lx,y-ly,false);
-                        else moveHalf(right,x-lx,y-ly,false);
+                        tapped=0;
+                        if (sizing) resize(this,fromRight,x-sx,y-sy,up);
+                        else if (halves==null) moveBy(x-lx,y-ly,up);
+                        else moveHalf(right,x-lx,y-ly,up);
                         lx=x; ly=y;
+                    } else if (up && sizing) {
+                        if (mode.equals(tappedMode) && e.getEventTime()-tapped<=android.view.ViewConfiguration.getDoubleTapTimeout()) {
+                            kb.floatKey.clear();
+                            prefs().edit().remove(FloatingSize.WIDTH+mode).remove(FloatingSize.ROW+mode).apply();
+                            tapped=0;
+                            update(lastSecure);
+                        } else {
+                            tappedMode=mode;
+                            tapped=e.getEventTime();
+                        }
+                    } else if (up && onDock && dock.contains(e.getX(), e.getY()) && host!=null) {
+                        host.dockFloating();
                     }
-                    return true;
-                case MotionEvent.ACTION_UP:
-                    if (moved && halves!=null) moveHalf(right,x-lx,y-ly,true);
-                    else if (moved) moveBy(0, 0, true);
-                    else if (onDock && dock.contains(e.getX(), e.getY()) && host != null) host.dockFloating();
+                    if (up) cancelGesture();
                     return true;
             }
             return super.onTouchEvent(e);

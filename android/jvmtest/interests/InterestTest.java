@@ -22,7 +22,7 @@ public final class InterestTest {
 
     private static Set<String> ids(String... keys) { return new LinkedHashSet<>(Arrays.asList(keys)); }
 
-    private static void catalog(InterestCatalog catalog,Path dir,InterestCatalog.Assets files) throws Exception {
+    private static void catalog(InterestCatalog catalog,Path dir) throws Exception {
         int rows=0,glosses=0;
         Set<String> union=new HashSet<>();
         for (InterestCatalog.Pack p:catalog.packs.values()) {
@@ -57,22 +57,6 @@ public final class InterestTest {
         world.select(draft,true);
         speech.select(draft,false);
         check(world.selected(draft)==world.members.size()-shared,"one toggle affects all groups");
-        List<String> opened=new ArrayList<>();
-        InterestCatalog.Assets traced=name -> { opened.add(name); return files.open(name); };
-        check(InterestCatalog.loadSelected(traced,ids())==InterestCatalog.Selection.NONE && opened.isEmpty(),"empty shortcut");
-        InterestCatalog.Selection single=InterestCatalog.loadSelected(traced,ids("naruto-memes","../not-a-path"));
-        check(single.packCount==1 && single.digest.equals(catalog.selection(ids("naruto-memes")).digest),"ignore obsolete IDs");
-        check(opened.equals(Arrays.asList("interests/catalog.tsv","interests/packs/naruto-memes.tsv")),"read only installed packs");
-        InterestCatalog.Assets damaged=name -> {
-            if (!name.endsWith("/naruto-memes.tsv")) return files.open(name);
-            byte[] bytes=Files.readAllBytes(dir.resolve("assets").resolve(name));
-            bytes[bytes.length-2]^=1;
-            return new ByteArrayInputStream(bytes);
-        };
-        invalid(() -> InterestCatalog.loadSelected(damaged,ids("naruto-memes")));
-        invalid(() -> InterestCatalog.browse(name -> name.endsWith("bundles.tsv") ?
-                new ByteArrayInputStream("id\ttitle\tmembers\nbad\tbad\tfake missing\n".getBytes(UTF_8)) : files.open(name)));
-        check(InterestCatalog.loadSelected(damaged,ids("ark-talk")).packCount==1,"corrupt unselected file not opened");
         System.out.printf("Catalog %d categories, %d packs, %d combinations, %d rows, %d unique words, %d notes%n",
                 catalog.categories.size(),catalog.packs.size(),catalog.bundles.size(),rows,union.size(),glosses);
     }
@@ -138,7 +122,184 @@ public final class InterestTest {
         return choices.isEmpty() || choices.get(0).consumed!=code.length() ? "" : choices.get(0).text;
     }
 
-    private static void persistence(InterestCatalog catalog,Context app,String[] args) throws Exception {
+    private static Path home;
+    private static String revision="v1", override="", damage="", fail="";
+    private static final List<String> requests=new ArrayList<>();
+
+    private static final class Local extends java.net.HttpURLConnection {
+        final String name;
+        Local(java.net.URL url) {
+            super(url);
+            String base=Endpoints.BASE+"/prelude/interests/v1/beta/";
+            check(url.toString().startsWith(base),"fixed https host and channel");
+            name=url.toString().substring(base.length());
+            check(name.matches("manifest\\.json|[a-f0-9]{64}\\.(catalog|pdi)"),"no paths, queries or device IDs");
+            requests.add(name);
+        }
+        @Override public void connect() {}
+        @Override public void disconnect() {}
+        @Override public boolean usingProxy(){return false;}
+        @Override public String getHeaderField(String field) { return null; }
+        @Override public int getResponseCode() {
+            check(!getInstanceFollowRedirects(),"no redirects");
+            return name.endsWith(fail) && !fail.isEmpty() ? 503 : 200;
+        }
+        @Override public InputStream getInputStream() throws IOException {
+            Path file=name.equals("manifest.json") && !override.isEmpty() ? home.resolve(override+".json")
+                    : home.resolve(revision).resolve(name);
+            byte[] bytes=Files.readAllBytes(file);
+            if (!damage.isEmpty() && name.endsWith(damage)) bytes[bytes.length/2]^=1;
+            return new ByteArrayInputStream(bytes);
+        }
+    }
+
+    private static Context app(String dir) {
+        Context c=new Context(home.resolve(dir).toFile());
+        c.getAssets().root=home.resolve("assets").toFile();
+        return c;
+    }
+
+    private static void transport(Path dir) throws IOException {
+        home=dir;
+        AppUpdate.version=62;
+        InterestSource.KEYS[0]=Files.readAllLines(dir.resolve("public")).toArray(new String[0]);
+        java.net.URL.setURLStreamHandlerFactory(s->"https".equals(s) ? new java.net.URLStreamHandler(){
+            protected java.net.URLConnection openConnection(java.net.URL u){return new Local(u);}
+        } : null);
+    }
+
+    private static int bodies() {
+        int n=0;
+        for (String name:requests) if (name.endsWith(".pdi")) n++;
+        return n;
+    }
+
+    private static InterestStore.Library change(Context app,InterestStore.Library shown,Set<String> desired,Set<String> fetch)
+            throws IOException {
+        return InterestStore.change(app,shown,desired,fetch,null,null);
+    }
+
+    private static void channel() throws Exception {
+        Context app=app("channel");
+        final String a="naruto-memes",b="detective";
+        InterestStore.Library fresh=InterestStore.browse(app);
+        check(fresh.catalog.installed.isEmpty() && requests.isEmpty() && InterestStore.checked(app)==0,"opt-in only");
+        check(fresh.catalog.selection(ids(a))==InterestCatalog.Selection.NONE,"metadata never becomes predictions");
+        check(fresh.catalog.packs.get(a).words.size()==3 && fresh.catalog.packs.get(a).definitions.isEmpty(),"examples only");
+        search(fresh.catalog);
+        invalid(()->change(app,fresh,ids("../bad"),ids("../bad")));
+        check(requests.isEmpty(),"invalid path rejected without networking");
+        for (String variant:new String[]{"expired","future","stable","foreign","incompatible"}) {
+            override=variant;
+            invalid(()->InterestStore.check(app));
+        }
+        override="";
+        for (String value:new String[]{"manifest.json",".catalog"}) {
+            damage=value;
+            invalid(()->InterestStore.check(app));
+        }
+        damage="";
+        requests.clear();
+        app.getSharedPreferences("settings",0).edit().putString("zh_interest_packs",a+" "+b).commit();
+        InterestStore.Library legacy=InterestStore.browse(app);
+        check(InterestStore.pending(app)==2 && legacy.chosen.equals(ids(a,b)) && InterestStore.installedCount(app)==0,
+                "0.2.6 upgrade keeps selections pending");
+        check(InterestStore.selected(app,legacy.chosen)==InterestCatalog.Selection.NONE && requests.isEmpty(),"upgrade stays offline");
+        app.failNextCommit=true;
+        invalid(()->InterestStore.check(app));
+        check(InterestStore.checked(app)==0 && InterestStore.browse(app).chosen.equals(ids(a,b)),
+                "failed directory commit did not mark the check successful");
+        requests.clear();
+        InterestStore.Library listed=InterestStore.check(app);
+        check(requests.size()==2 && bodies()==0 && InterestStore.checked(app)>0,"version check contains no bodies");
+        override="fork";
+        invalid(()->InterestStore.check(app));
+        override="";
+        revision="equivocation";
+        invalid(()->InterestStore.check(app));
+        revision="v1";
+        String first=listed.catalog.packs.get(a).offer.sha+".pdi",second=listed.catalog.packs.get(b).offer.sha+".pdi";
+        requests.clear();
+        fail=second;
+        invalid(()->change(app,listed,ids(a,b),ids(a,b)));
+        check(bodies()==2 && InterestStore.installedCount(app)==0 && !new File(app.getFilesDir(),"interests/"+first).exists(),
+                "partial batch never activated or retained");
+        fail="";
+        invalid(()->InterestStore.change(app,listed,ids(a,b),ids(a,b),null,(n,total)->n<1));
+        check(InterestStore.installedCount(app)==0,"cancelled batch");
+        invalid(()->InterestStore.change(app,listed,ids(a),ids(a),null,(n,total)->n<total));
+        check(InterestStore.installedCount(app)==0 && !new File(app.getFilesDir(),"interests/"+first).exists(),
+                "cancelled before activation after the last byte");
+        requests.clear();
+        InterestStore.Library one=change(app,listed,ids(a),ids(a));
+        check(requests.equals(Arrays.asList("manifest.json",first)) && InterestStore.installedCount(app)==1,
+                "same catalog reused, only user-selected body transferred");
+        check(!InterestStore.autoDue(app),"automatic checks opt in");
+        app.getSharedPreferences("settings",0).edit().putBoolean(InterestStore.AUTO,true).apply();
+        check(!InterestStore.autoDue(app),"daily throttle");
+        app.getSharedPreferences("interest_updates",0).edit().putLong("beta_checked",1).putLong("beta_attempt",1).apply();
+        app.connectivity.metered=true;
+        check(!InterestStore.autoDue(app),"no metered automatic checks");
+        app.connectivity.metered=false;
+        check(InterestStore.autoDue(app),"unmetered opted-in checks");
+        requests.clear();
+        InterestStore.Library off=change(app,one,ids(),ids());
+        check(requests.isEmpty() && off.catalog.installed.containsKey(a) && off.chosen.isEmpty(),"disable offline");
+        revision="v2";
+        InterestStore.Library next=InterestStore.check(app);
+        check(next.catalog.attention.equals(ids(a)) && next.catalog.packs.get(a).local.item.version==1 && bodies()==0,
+                "disabled files included in update check, existing version untouched");
+        invalid(()->change(app,off,ids(),ids(a)));
+        check(bodies()==0,"changed version requires a fresh review");
+        damage=".pdi";
+        invalid(()->change(app,next,ids(),ids(a)));
+        damage="";
+        check(InterestStore.browse(app).catalog.packs.get(a).local.item.version==1,"failed update kept working version");
+        InterestStore.Library newer=change(app,next,ids(),ids(a));
+        check(newer.chosen.isEmpty() && newer.catalog.attention.isEmpty() && newer.catalog.packs.get(a).local.item.version==2
+                && !new File(app.getFilesDir(),"interests/"+first).exists(),"update retains disabled state, cleans obsolete version");
+        requests.clear();
+        InterestStore.Library enabled=change(app,newer,ids(a),ids());
+        check(requests.isEmpty() && InterestStore.selected(app,ids(a)).words.get(0).weight==95
+                && enabled.catalog.packs.get(a).definitions.get("摸头村").equals("测试新版释义"),"enable new content offline");
+        revision="v1";
+        invalid(()->InterestStore.check(app));
+        override="rollback";
+        invalid(()->InterestStore.check(app));
+        override="";
+        revision="v2";
+        InterestStore.Library two=change(app,enabled,ids(a,b),ids(b));
+        File corrupt=new File(app.getFilesDir(),"interests/"+second);
+        Files.write(corrupt.toPath(),new byte[]{1,2,3});
+        check(InterestStore.selected(app,ids(a,b)).packCount==1 && InterestStore.selected(app,ids(a)).packCount==1,
+                "one corrupt file cannot disable other selections");
+        InterestStore.Library broken=InterestStore.check(app);
+        check(broken.catalog.packs.get(b).damaged && broken.catalog.attention.equals(ids(b)),"repair indicated");
+        requests.clear();
+        InterestStore.Library unrelated=change(app,broken,ids(b),ids());
+        check(requests.isEmpty() && unrelated.catalog.packs.get(b).damaged && unrelated.catalog.packs.get(a).downloaded(),
+                "damaged file did not prevent an unrelated offline switch");
+        change(app,unrelated,ids(a,b),ids());
+        InterestStore.Library repaired=change(app,broken,ids(a,b),ids(b));
+        check(!repaired.catalog.packs.get(b).damaged && repaired.catalog.attention.isEmpty(),"repair confirmed");
+        requests.clear();
+        InterestStore.Library deleted=InterestStore.change(app,repaired,ids(b),ids(),a,null);
+        check(requests.isEmpty() && !deleted.catalog.packs.get(a).downloaded() && deleted.chosen.equals(ids(b))
+                && corrupt.isFile(),"delete only the chosen file offline");
+        invalid(()->change(app,two,ids(a,b),ids()));
+        revision="v3";
+        override="revoke";
+        InterestStore.Library recalled=InterestStore.check(app);
+        check(recalled.chosen.isEmpty() && !corrupt.exists() && InterestStore.installedCount(app)==0,"signed revocation");
+        override="";
+        revision="v1";
+        requests.clear();
+        System.out.println("Opt-in, rollback, cancellation, migration, offline management, updates and revocation verified");
+    }
+
+
+    private static void persistence(Context app,String[] args) throws Exception {
+        InterestStore.Library fresh=InterestStore.browse(app);
         Path own=app.getFilesDir().toPath().resolve("words.bin");
         try (DataOutputStream out=new DataOutputStream(Files.newOutputStream(own))) {
             out.writeInt(0x50575731);
@@ -153,7 +314,7 @@ public final class InterestTest {
         check(OfficialWords.words().spellings!=null && PredictionUpdates.merged().byWord("平和").weight==2,"original packs");
         String before=first(e,false),nineBefore=first(e,true);
         Set<String> selection=ids("naruto-memes","detective");
-        PredictionUpdates.saveInterests(app,catalog,ids(),selection);
+        InterestStore.Library some=change(app,fresh,selection,selection);
         check(PredictionUpdates.chosenInterests(app).equals(selection),"saved IDs");
         check(ShurufaIME.published.get()==1 && PredictionUpdates.merged().byWord("平和").weight==2,"personal pack remains");
         check(PredictionUpdates.merged().spellings==OfficialWords.words().spellings,"spelling rules retained");
@@ -162,18 +323,25 @@ public final class InterestTest {
         check(PredictionUpdates.merged().byWord("摸头村")!=null && !first(e,false).equals("摸头村"),"private editor");
         e.privacy=false;
         WordPack old=PredictionUpdates.merged();
-        invalid(() -> PredictionUpdates.saveInterests(app,catalog,ids(),ids("ark-talk")));
-        invalid(() -> PredictionUpdates.saveInterests(app,catalog,selection,ids("not-in-index")));
+        invalid(() -> change(app,fresh,ids("ark-talk"),ids("ark-talk")));
+        invalid(() -> change(app,some,ids("not-in-index"),ids()));
         app.failNextCommit=true;
-        invalid(() -> PredictionUpdates.saveInterests(app,catalog,selection,ids()));
+        invalid(() -> change(app,some,ids(),ids()));
         check(PredictionUpdates.merged()==old && PredictionUpdates.chosenInterests(app).equals(selection)
                 && ShurufaIME.published.get()==1,"failed writes and stale screens leave both state and engine intact");
-        check(InterestCatalog.loadSelected(PredictionUpdates.interestAssets(app),selection).digest.equals(
+        check(InterestStore.selected(app,selection).digest.equals(
                 PredictionUpdates.interests(app).digest),"cold start selection");
-        PredictionUpdates.saveInterests(app,catalog,selection,catalog.packs.keySet());
+        Set<String> all=some.catalog.packs.keySet();
+        Set<String> remaining=new LinkedHashSet<>(all);
+        remaining.removeAll(selection);
+        InterestStore.Library full=change(app,some,all,remaining);
+        InterestCatalog catalog=full.catalog;
+        catalog(catalog,home);
+        search(catalog);
+        merge(catalog);
         check(first(e,false).equals("摸头村") && first(e,true).equals("摸头村"),"all packs enabled");
         check(PredictionUpdates.merged().byWord("平和").weight==2,"personal word with all packs");
-        PredictionUpdates.saveInterests(app,catalog,catalog.packs.keySet(),ids());
+        change(app,full,ids(),ids());
         check(first(e,false).equals(before) && first(e,true).equals(nineBefore),"reversible");
         check(PredictionUpdates.merged().byWord("摸头村")==null && Arrays.equals(original,Files.readAllBytes(own)),
                 "clearing only disables interest packs");
@@ -183,14 +351,9 @@ public final class InterestTest {
 
     public static void main(String[] args) throws Exception {
         Path dir=Paths.get(args[0]);
-        Context app=new Context(dir.resolve("app").toFile());
-        app.getAssets().root=dir.resolve("assets").toFile();
-        InterestCatalog.Assets files=PredictionUpdates.interestAssets(app);
-        InterestCatalog catalog=InterestCatalog.browse(files);
-        catalog(catalog,dir,files);
-        search(catalog);
-        merge(catalog);
-        persistence(catalog,app,args);
+        transport(dir);
+        channel();
+        persistence(app("app"),args);
         System.out.println("PASS "+checks+" interest dictionary assertions");
     }
 }

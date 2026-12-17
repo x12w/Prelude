@@ -27,7 +27,23 @@ stage=$(mktemp -d)
 python3 -B training/words/domains/stage_android.py "$stage/interests"
 ```
 
-`catalog.tsv` 保存词库目录与正文摘要，`bundles.tsv` 保存组合成员，`glossary.tsv` 仅收录可用于拼音候选的词条释义。每个独立词库在 `packs/` 下只写一次。用例、来源表和 `extras.tsv` 留在仓库中。更新标题或释义时请保留已有 ID，应用按 ID 恢复选择。
+从 0.2.7 起，APK 只保留 `interests/catalog.tsv`。它收录浏览目录、版本、文件大小与摘要、少量示例和组合成员。完整词条和释义只进独立下载包。用例、来源表和 `extras.tsv` 留在仓库中。更新时保留原 ID，应用用它恢复选择。已下载的词库可离线开关或删除。
+
+### 生成和复核更新目录
+
+使用 OpenSSL 和 P-256 签名密钥。下例只在临时目录中生成测试密钥与快照，不会联网。应用正式构建只信任内置公钥。字段、包体和上限见[兴趣词库格式](../../../docs/word-pack-format.md#兴趣词库-preludeinterests1)。
+
+```bash
+src=training/words/domains
+tmp=$(mktemp -d)
+openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/test.pem"
+openssl pkey -in "$tmp/test.pem" -pubout -out "$tmp/test.pub"
+python3 -B "$src/interest_feed.py" "$tmp/beta-1" --sign "$tmp/test.pem" --channel beta --serial 1 --min-app 62
+python3 -B "$src/interest_feed.py" "$tmp/beta-1" --verify "$tmp/test.pub" --channel beta
+python3 -B "$src/test_interest_feed.py" -v
+```
+
+每个快照包含 `manifest.json`、按摘要命名的 `.catalog` 和一组 `.pdi`。生成后续版本时传入 `--previous "$tmp/beta-1" --serial 2`，写到新目录。更改词条、读音、权重或释义时递增相应词库版本。仅调整标题或组合时，递增目录序号即可。旧条目下架后保留已安装内容。需要停止使用问题文件时传入 `--revoke 文件摘要`，并从本次目录移除该文件或换成更高版本。撤回列表向后继承。默认清单有效期为 180 天，过期后需重新签发更高序号才能下载，已验证的本地词库仍可离线使用。
 
 ## 编辑源表
 

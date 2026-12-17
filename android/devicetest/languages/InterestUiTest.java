@@ -6,10 +6,12 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inspector.WindowInspector;
 import android.widget.ListView;
+import android.widget.Switch;
 import android.widget.TextView;
 
 import java.util.Collections;
@@ -55,7 +57,31 @@ public final class InterestUiTest extends Instrumentation {
         ui(new Runnable() {
             public void run() {
                 View v=tag(name);
-                check(v.isEnabled() && v.performClick(),"click "+name);
+                if (v instanceof Switch) {
+                    Switch sw=(Switch)v;
+                    check(sw.isEnabled(),"enabled "+name);
+                    boolean previous=sw.isChecked();
+                    sw.performClick(); // No OnClickListener when using a checked-change listener.
+                    check(sw.isChecked()!=previous,"toggle "+name);
+                } else check(v.isEnabled() && v.performClick(),"click "+name);
+            }
+        });
+    }
+
+    private void slideOff(final String name) {
+        ui(new Runnable() {
+            public void run() {
+                Switch sw=(Switch)tag(name);
+                check(sw.isEnabled() && sw.isChecked(),"switch enabled");
+                long start=SystemClock.uptimeMillis();
+                for (int i=0;i<=7;i++) {
+                    int action=i==0 ? MotionEvent.ACTION_DOWN : i==7 ? MotionEvent.ACTION_UP : MotionEvent.ACTION_MOVE;
+                    MotionEvent touch=MotionEvent.obtain(start,start+i*24,action,
+                            sw.getWidth()*(.8f-.1f*i),sw.getHeight()*.5f,0);
+                    sw.dispatchTouchEvent(touch);
+                    touch.recycle();
+                }
+                check(!sw.isChecked(),"drag thumb without a click");
             }
         });
     }
@@ -199,23 +225,55 @@ public final class InterestUiTest extends Instrumentation {
         selected(count-1,true);
         click("bulk");
         selected(count,true);
-        click("apply");
-        closed();
         Set<String> expected=new LinkedHashSet<>();
         catalog.bundles.get("naruto-all").select(expected,true);
+        click("apply");
+        if (catalog.missing(expected)>0 && UpdateChecks.metered(context)) confirm("继续");
+        closed();
         check(PredictionUpdates.chosenInterests(context).equals(expected),"saved member IDs");
         open();
         selected(count,false);
+        click("tab.3");
+        query("motoucun");
+        slideOff("enable.naruto-memes");
+        await(context,"naruto-memes",false,true);
+        click("enable.naruto-memes");
+        await(context,"naruto-memes",true,true);
+        click("delete.naruto-memes");
+        confirm("取消");
+        check(PredictionUpdates.chosenInterests(context).equals(expected),"delete canceled");
+        click("delete.naruto-memes");
+        confirm("删除");
+        await(context,"naruto-memes",false,false);
+        selected(count-1,false);
+        click("check");
+        if (UpdateChecks.metered(context)) confirm("继续");
+        await(context,"naruto-memes",false,false);
         click("tab.2");
         click("bulk");
         confirm("取消");
-        selected(count,false);
+        selected(count-1,false);
         click("bulk");
         confirm("清空选择");
         selected(0,true);
         click("apply");
         closed();
         check(PredictionUpdates.chosenInterests(context).isEmpty(),"clear selection");
+    }
+
+    private void await(Context context,String id,boolean on,boolean installed) {
+        long end=SystemClock.uptimeMillis()+12000;
+        final boolean[] idle={false};
+        do {
+            SystemClock.sleep(65);
+            ui(new Runnable() {
+                public void run() { idle[0]=tag("check").isEnabled(); }
+            });
+        } while (!idle[0] && SystemClock.uptimeMillis()<end);
+        check(idle[0] && PredictionUpdates.chosenInterests(context).contains(id)==on,"independent state");
+        try {
+            check(InterestStore.browse(context).catalog.packs.get(id).downloaded()==installed,"independent file");
+        } catch (Exception bad) { throw new AssertionError(bad); }
     }
 
     @Override public void onStart() {
@@ -227,11 +285,16 @@ public final class InterestUiTest extends Instrumentation {
         try {
             check("yes".equals(args.getString("disposable")) && "com.shurufa.ime.prediction".equals(context.getPackageName()),
                     "Use only with a disposable preview");
-            catalog=InterestCatalog.browse(PredictionUpdates.interestAssets(context));
-            before=PredictionUpdates.chosenInterests(context);
+            InterestStore.Library start=InterestStore.browse(context);
+            before=start.chosen;
             locale=context.getSharedPreferences("settings",0).getString(I18n.PREF,"");
             I18n.change(context,args.getString("locale","zh"));
-            PredictionUpdates.saveInterests(context,catalog,before,Collections.<String>emptySet());
+            check(Endpoints.BASE.isEmpty() && InterestSource.available(),"build a PREVIEW_INTERESTS=fixture preview");
+            Set<String> prepare=new LinkedHashSet<>();
+            prepare.add("riichi");
+            prepare.add("detective");
+            prepare.removeAll(start.catalog.installed.keySet());
+            catalog=InterestStore.change(context,start,Collections.<String>emptySet(),prepare,null,null).catalog;
             openSelection(context);
             searchAndApply(context);
             result.putString("result","ok");
@@ -245,7 +308,10 @@ public final class InterestUiTest extends Instrumentation {
             if (locale!=null) I18n.change(context,locale);
             if (before!=null) {
                 try {
-                    PredictionUpdates.saveInterests(context,catalog,PredictionUpdates.chosenInterests(context),before);
+                    InterestStore.Library current=InterestStore.browse(context);
+                    Set<String> fetch=new LinkedHashSet<>(before);
+                    fetch.removeAll(current.catalog.installed.keySet());
+                    InterestStore.change(context,current,before,fetch,null,null);
                 } catch (Exception e) {
                     status=Activity.RESULT_CANCELED;
                     result.putString("restoreFailure",e.toString());

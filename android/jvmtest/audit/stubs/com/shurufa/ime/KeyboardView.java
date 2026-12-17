@@ -49,6 +49,7 @@ public class KeyboardView extends android.view.View {
     public boolean useSplit(){return false;}
     public boolean splitMovable(){return false;}
     void reloadSplit() {}
+    void syncSplitSource() {}
     public void announceForAccessibility(CharSequence text){}
     void rememberSwitchKey(){}
     void clearSwitchKey(){}

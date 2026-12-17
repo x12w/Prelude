@@ -1,6 +1,11 @@
 package com.shurufa.ime;
 
 import android.app.Dialog;
+import android.widget.Switch;
+import android.graphics.Rect;
+import android.graphics.drawable.StateListDrawable;
+import android.graphics.drawable.ShapeDrawable;
+import android.graphics.Canvas;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -202,6 +207,45 @@ public final class PreludeUi {
         e.setSaveEnabled(false);
         e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         return e;
+    }
+
+    // 固定滑块占位宽度，避免系统根据圆点的大小改变开关轨道。
+    private ShapeDrawable switchThumb(int color, final int radius) {
+        ShapeDrawable thumb = new ShapeDrawable() {
+            @Override public void draw(Canvas c) {
+                Rect bounds = getBounds();
+                float offset = (radius == 10 ? -2 : 2) * dp;
+                c.drawCircle(bounds.exactCenterX() + offset, bounds.exactCenterY(), px(radius), getPaint());
+            }
+        };
+        thumb.setIntrinsicWidth(px(25));
+        thumb.setIntrinsicHeight(px(30));
+        thumb.getPaint().setColor(color);
+        return thumb;
+    }
+
+    Switch makeSwitch() {
+        Switch control = new Switch(ctx);
+        int[] checked = {android.R.attr.state_checked};
+        GradientDrawable off = round(field, 20);
+        off.setStroke(px(1.6f), dim);
+        off.setSize(px(50), px(30));
+        GradientDrawable on = round(accent, 20);
+        on.setSize(px(50), px(30));
+        StateListDrawable track = new StateListDrawable();
+        track.addState(checked, on);
+        track.addState(new int[0], off);
+        StateListDrawable thumb = new StateListDrawable();
+        thumb.addState(checked, switchThumb(onAccent, 10));
+        thumb.addState(new int[0], switchThumb(dim, 8));
+        control.setShowText(false);
+        control.setSwitchMinWidth(px(50));
+        control.setThumbDrawable(thumb);
+        control.setTrackDrawable(track);
+        control.setSplitTrack(false);
+        control.setBackground(null);
+        control.setMinHeight(px(32));
+        return control;
     }
 
     static final class Btn {

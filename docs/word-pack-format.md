@@ -7,10 +7,11 @@
 | 编辑词源 | [v1.txt](../prediction/examples/v1.txt) 等 UTF-8 文本 | [生成工具](../training/build_prediction.py) |
 | 自用、分发或文件夹同步 | `PreludeWords1`，示例 [Prelude.tsv](../prediction/examples/Prelude.tsv) | “我的词库”文件选择器、跟踪任务 |
 | 官方新词 | `PreludeWords2` 完整快照和增量，外加签名清单 | “词库更新 → 官方新词” |
+| 兴趣词库 | `PreludeInterests1` 签名目录与 `PreludeInterest1` 单包文件 | Android 0.2.7 起的「兴趣词库」 |
 | 常用拼写 | [spellings.tsv](../prediction/spellings.tsv) 或 v2 签名清单里的 `spellings` | Android 0.1.43 及以上版本的全键与九键 |
 | 构建时数据 | `lexicon.tsv`、`bigram.tsv`、`context.tsv` 等，格式见[内置数据文件格式](builtin-data-formats.md) | 随应用打包的基础引擎，不能直接从“我的词库”导入 |
 
-Android 的[兴趣词库](interest-dictionaries.md)也使用 PreludeWords1，每个领域单独校验。用户可选择多个领域，组合只记录成员 ID。个人文件的大小和条数限制保持不变。
+Android 的[兴趣词库](interest-dictionaries.md)按领域下载和校验，组合只记录成员 ID。个人文件的大小和条数限制保持不变。
 
 ## 生成一份可导入的文件
 
@@ -86,6 +87,16 @@ sha256sum prediction/examples/v1.tsv
 4. 版本相同且摘要相同表示无需更新。低版本、同版本不同摘要、格式错误、读取失败均保留可用副本。确需从更低版本重新开始，可先 **移除我的词库**。仅 **停止跟踪** 会释放读取授权并保留本机副本。
 
 遇到“词库校验失败”时，先检查编辑器是否自动转换为 CRLF、追加空行或把 TAB 换成空格。建议重新从词源生成。遇到“词条重复或拼音格式错误”时，检查同词重复、音节个数、声调和连续空格。
+
+## 兴趣词库 PreludeInterests1
+
+客户端从 `/prelude/interests/v1/<channel>/manifest.json` 获取签名信封。信封含 `keyId`、Base64 编码的 `payload` 和 `signature`。对解码后的原始负载做 ECDSA P-256 / SHA-256 验签。负载包含 `format=PreludeInterests1`、`channel`、`serial`、`minApp`、`issued`、`expires`、`revoked`、`size` 和 `sha256`。时间用 Unix 秒。相同序号只接受同一份信封。
+
+1. 按清单中的字节数和 SHA-256 校验 `<sha256>.catalog`，上限 256 KiB。目录采用 UTF-8、LF，以制表符分隔。第一张表是词库 ID、分类、标题、简介、标签、版本、条数、文件大小、文件摘要和最多三个示例。第二张表是组合 ID、标题和成员 ID 列表。应用自带的初始目录使用相同格式。
+2. 仅在用户确认后获取所选的 `<文件摘要>.pdi`。首行是 `PreludeInterest1<TAB>词库ID<TAB>正文长度<LF>`。正文长度按字节计算，紧接着放一份完整的 PreludeWords1 文件，再按行附上可选的 `词条<TAB>释义<LF>`。每条释义必须引用正文中的词条，同一词条至多一条释义。
+3. 整个文件上限 512 KiB、5,000 词。目录最多 512 个独立词库，合计不超过 8 MiB、100,000 条。更新正文或释义需增加该词库版本。检查版本只获取签名清单及有变化的目录。安装前校验文件摘要、ID、版本、词数、示例与正文。撤回按完整文件的摘要生效。
+
+制作可手动导入的文件时，使用[领域词库生成工具](../training/words/domains/README.md)生成的 `packs/*.tsv` 或 `bundles/*.tsv`。`.pdi` 由应用的兴趣词库管理器读取。
 
 ## 官方新词 PreludeWords2
 

@@ -29,6 +29,9 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
     static final String OPEN_LAYOUT = "keyboard_layout";
     static final String OPEN_SCHEMES = "keyboard_schemes";
     static final String OPEN_SYMBOLS = "keyboard_symbols";
+    static final String OPEN_SPLIT = "keyboard_split_layout";
+    private static final String[] SPLIT_TABS={"预设","布局","恢复自动"};
+    private boolean splitEditor;
     private static final int SCHEME = 0, SIZE = 1, LAYOUT = 2, SYMBOL = 3, TOOLS = 4;
     private static final String[] TABS = {"预设", "尺寸", "布局", "符号", "工具栏"};
     private int selectedTool;
@@ -74,7 +77,16 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         LanguagePacks.attach(this);
         String only = getIntent().hasExtra(GUIDE_DRAFT) ? null : getIntent().getStringExtra(EDIT_MODE);
         if (only != null && !KeyboardLayout.known(only)) { finish(); return; }
-        drafts = new KeyboardDrafts(prefs, getIntent().getStringArrayExtra(GUIDE_DRAFT),only);
+        splitEditor=getIntent().getBooleanExtra(OPEN_SPLIT,false);
+        String[] initial=getIntent().getStringArrayExtra(GUIDE_DRAFT);
+        if (splitEditor) {
+            if (only==null) { finish(); return; }
+            KeyboardLayout normal=KeyboardLayout.read(prefs,only);
+            if (!normal.splitCapable()) { finish(); return; }
+            KeyboardLayout custom=KeyboardSplit.custom(prefs,normal);
+            if (custom!=null) initial=new String[]{custom.encode()};
+        }
+        drafts = new KeyboardDrafts(prefs,initial,only);
         exercise=getIntent().getIntExtra(EXERCISE,0);
         if (exercise!=0) {
             // The tutorial works on a disposable preset, never a saved draft.
@@ -112,6 +124,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
                 if (redo != null) Collections.addAll(d.redo, redo);
             }
         }
+        if (splitEditor && (saved==null || tab!=SCHEME)) tab=LAYOUT;
         current = drafts.get(mode);
         readWindow(getResources().getConfiguration());
         setupEditor();
@@ -163,6 +176,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             output = new TrialText(ui);
             trial = new KeyboardTrial(ui, output, this);
             trial.keys.fixedTrial = drafts.modes.length == 1;
+            trial.keys.splitTrial(splitEditor);
             canvas = new KeyboardCanvas(trial.keys, ui, this);
             getWindow().setNavigationBarColor(ui.keyboard);
         }
@@ -174,9 +188,10 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         page.addView(schemeBar, new LinearLayout.LayoutParams(-1, -2));
         field = field(output);
         if (!inline) {
-            tabs = choices(TABS, tab, new PreludeUi.OnPick() {
-                public void pick(int index) { changeTab(index); }
+            tabs = choices(splitEditor ? SPLIT_TABS : TABS, tabIndex(), new PreludeUi.OnPick() {
+                public void pick(int index) { pickTab(index); }
             });
+            if (splitEditor) tabs.getChildAt(2).setTag("layout.split.follow");
             LinearLayout tabBar = line();
             int margin=ui.px(compact && widthDp<360 ? 8 : 16);
             tabBar.setPadding(margin, 0, margin, ui.px(4));
@@ -221,6 +236,23 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         page.addView(workspace,new LinearLayout.LayoutParams(-1,-2));
         setContentView(page);
         render();
+    }
+
+    private int tabIndex() { return splitEditor && tab==LAYOUT ? 1 : tab; }
+
+    private void pickTab(int index) {
+        if (!splitEditor) { changeTab(index); return; }
+        if (index<2) { changeTab(index==0 ? SCHEME : LAYOUT); return; }
+        ui.dialog(I18n.t("恢复自动分体？"),
+                I18n.t("移除此键盘的独立排布，分体时重新跟随普通键盘。未保存的修改也会丢弃。"),null,
+                new PreludeUi.Btn(I18n.t("取消"),0,null),
+                new PreludeUi.Btn(I18n.t("恢复自动"),1,new Runnable() {
+                    public void run() {
+                        prefs.edit().remove(KeyboardSplit.key(page().mode)).apply();
+                        setResult(RESULT_OK);
+                        finish();
+                    }
+                })).show();
     }
 
     private void changeTab(int index) {
@@ -278,7 +310,10 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             showFitProblem(true);
             return;
         }
-        if (getIntent().hasExtra(GUIDE_DRAFT))
+        if (splitEditor) {
+            if (!KeyboardSplit.save(prefs,page())) { showFitProblem(true); return; }
+            setResult(RESULT_OK);
+        } else if (getIntent().hasExtra(GUIDE_DRAFT))
             setResult(RESULT_OK, new android.content.Intent().putExtra(GUIDE_DRAFT, drafts.snapshot()));
         else {
             if (!drafts.save(prefs, null)) return;
@@ -325,9 +360,10 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         String shortTitle=profile==null ? I18n.t(page().name()) :
                 inline || (editTab() && (widthDp<345 || getResources().getConfiguration().fontScale>1.16f))
                         ? profile.tag() : profile.shortTitle();
+        if (splitEditor) shortTitle=I18n.t("分体键位")+" · "+shortTitle;
         TextView name = ui.label(shortTitle, compact ? 16 : 20, ui.text, true);
-        name.setContentDescription(I18n.t(page().name()));
-        ui.fitLines(name,11,compact ? 16 : 20,2);
+        name.setContentDescription(splitEditor ? I18n.t("分体键位")+" · "+I18n.t(page().name()) : I18n.t(page().name()));
+        ui.fitLines(name,11,compact ? 16 : 20,splitEditor && inline && "zh".equals(ui.language) ? 1 : 2);
         name.setGravity(Gravity.CENTER_VERTICAL);
         name.setMinHeight(ui.px(46));
         if (drafts.modes.length>1) {
@@ -337,15 +373,19 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             });
             drop(name, ui.dim);
         }
-        name.setMaxWidth(ui.px(inline ? 128 : 182));
+        int maxName=inline ? 128 : 182;
+        if (inline && splitEditor) maxName=Math.min(200,128+Math.max(0,widthDp-556));
+        name.setMaxWidth(ui.px(maxName));
         FrameLayout title = new FrameLayout(this);
+        if (inline && splitEditor) title.setPadding(0,0,ui.px(8),0);
         title.addView(name, new FrameLayout.LayoutParams(-2, -2));
         header.addView(title, inline ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(0, -2, 1));
         if (inline) {
             TextView mode = button(I18n.t(TABS[tab]), 2, new View.OnClickListener() {
                 public void onClick(View v) {
-                    ui.choice(I18n.t("键盘自定义"), TABS, tab, new PreludeUi.OnPick() {
-                        public void pick(int index) { changeTab(index); }
+                    ui.choice(I18n.t(splitEditor ? "分体键位" : "键盘自定义"),
+                            splitEditor ? SPLIT_TABS : TABS,tabIndex(),new PreludeUi.OnPick() {
+                        public void pick(int index) { pickTab(index); }
                     }).show();
                 }
             });
@@ -428,7 +468,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         if (quick) reserve+=56;
         if (open && !inline) reserve=heightDp<414 ? 216 : Math.min(320,Math.max(265,heightDp-310));
         trial.dock.setPreviewLimit(ui.px(Math.max(150, heightDp - reserve)));
-        if (!inline) choose(tabs, tab);
+        if (!inline) choose(tabs,tabIndex());
         updateEditor();
         scroll.scrollTo(0, 0);
     }

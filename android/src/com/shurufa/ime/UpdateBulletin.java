@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "在「输入法 → 简体中文」选兴趣词库。悬浮键盘可预览已输入的文字。在设置中开启横屏分体，滑动任一侧的候选栏，两侧同步滚动。";
+    static final String SUMMARY = "兴趣词库改为按需下载。旧版选择已保留，点「下载并启用」即可继续使用。在「已下载」管理更新和开关。拖动悬浮键盘的斜箭头调整大小，双击还原。横屏普通键盘也能预览输入。可在「分体键位」单独调整左右两侧的按键。";
 
     private UpdateBulletin() { }
 

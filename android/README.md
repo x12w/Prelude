@@ -2,6 +2,13 @@
 
 面向 Android 8.0 及以上版本，使用 Java 预测引擎和 ONNX Runtime Android 1.22.0。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
 
+## 0.2.7 Beta（versionCode 62）
+
+- [兴趣词库](../docs/interest-dictionaries.md)使用独立的签名目录。APK 只带浏览目录和少量示例，按选择下载词条与释义。在「已下载」中开关、更新或删除单个词库。旧版选择保留为待下载。
+- 在「设置 → 分体键盘 → [分体键位](../docs/keyboard-windows.md#自定义分体键位)」按版型编辑左右两侧的按键，支持跨侧交换、试打、保存和恢复自动分体。普通键盘的排布保持原样。
+- 拖动悬浮键盘顶部的斜箭头调整宽高，双击还原。横屏分体悬浮时，两侧同步缩放，位置各自保存。在「设置 → 悬浮与横屏」控制输入预览，覆盖悬浮、横屏分体和横屏普通键盘。
+- 构建需要 Python 3.9 或更新版本。`stage-assets.sh` 从源表生成 `interests/catalog.tsv`。Beta 使用 `PRELUDE_LANGUAGE_CHANNEL=beta`。离线测试可在独立预览版构建时指定 `PREVIEW_INTERESTS=fixture`，测试资源使用临时密钥，禁止混入联网构建。测试方法见[词库维护说明](../training/words/domains/README.md)。
+
 ## 0.2.6 Beta（versionCode 61）
 
 - 在「设置 → 分体键盘」开启[横屏分体](../docs/keyboard-windows.md)。两边共用候选顺序和滚动位置，可分别移动键盘。悬浮与分体共用「输入预览」开关。

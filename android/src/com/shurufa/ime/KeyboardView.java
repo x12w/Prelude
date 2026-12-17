@@ -269,6 +269,7 @@ public final class KeyboardView extends View {
     private KeyboardLayout keyboard;
     private boolean standard;
     private KeyboardSplit split, projected;
+    private boolean splitTrial, splitSource;
     private KeyboardSplit.Windows panes;
     private final Path splitClip=new Path();
     private boolean splitEnabled, movable, previewRight, touchingRightBar;
@@ -440,26 +441,38 @@ public final class KeyboardView extends View {
     void reloadSplit() {
         cancelTouch();
         readSplit();
-        layout(getWidth());
-        requestLayout();
-        invalidate();
+        reloadLayout();
     }
 
     boolean canSplit() {
+        return keyboard!=null && canSplit(keyboard);
+    }
+
+    private boolean canSplit(KeyboardLayout target) {
         android.content.res.Configuration cfg=getResources().getConfiguration();
         return !trial && editor==null && previewProfile==null
-                && keyboard!=null && keyboard.splitCapable() && cfg.screenWidthDp>=KeyboardSplit.MIN_WIDTH
+                && target.splitCapable() && cfg.screenWidthDp>=KeyboardSplit.MIN_WIDTH
                 && cfg.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
     }
 
     boolean useSplit() { return splitEnabled && canSplit(); }
+    void syncSplitSource() {
+        if (!trial && keyboard!=null && splitSource!=useSplit()) reloadLayout();
+    }
+    void splitTrial(boolean on) { splitTrial=trial && on; }
+    KeyboardSplit editorProjection(KeyboardLayout base) {
+        if (!splitTrial || getWidth()==0) return null;
+        return split!=null && split.source==base ? split :
+                new KeyboardSplit(base,Math.round(getWidth()/dp),splitGap);
+    }
     boolean splitMovable() { return movable; }
     boolean headerRight() { return previewRight; }
 
-    KeyboardSplit splitLayout(int width) {
+    KeyboardSplit splitLayout(int width,int paneDp) {
         int span=Math.round(width/dp);
-        if (projected==null || projected.source!=keyboard || projected.widthDp!=span || projected.percent!=splitGap)
-            projected=new KeyboardSplit(keyboard,span,splitGap);
+        if (projected==null || projected.source!=keyboard || projected.widthDp!=span || projected.percent!=splitGap
+                || projected.paneDp!=paneDp)
+            projected=new KeyboardSplit(keyboard,span,splitGap,paneDp);
         return projected;
     }
 
@@ -473,12 +486,12 @@ public final class KeyboardView extends View {
     private int bankLeft(Key key) { return panes==null ? 0 : panes.x(key.rect.centerX()>=panes.width*.5f); }
 
     private KeyboardLayout visibleLayout(int width) {
-        if (panes==null || panes.layout.source!=keyboard || width!=panes.width) {
+        if (splitTrial) split=splitLayout(width,0);
+        else if (panes==null || panes.layout.source!=keyboard || width!=panes.width) {
             split=null;
             keys.remove(KeyboardSplit.RIGHT_SPACE);
             return keyboard;
-        }
-        split=panes.layout;
+        } else split=panes.layout;
         if (split.page.cells.containsKey(KeyboardSplit.RIGHT_SPACE)) {
             if (!keys.containsKey(KeyboardSplit.RIGHT_SPACE)) {
                 Key k=makeKey("SPACE",false);
@@ -493,12 +506,20 @@ public final class KeyboardView extends View {
     // —— 悬浮键盘：宽度由外层决定，按键行高按比例缩小 ——
     private boolean floatingOn = false;
     public boolean isFloating() { return floatingOn; }
+    float floatingPitch() { return rowH; }
+    void beginWindowResize() {
+        cancelTouch();
+        floatKey.clear();
+        resetMotion();
+        pressedMore=-1;
+        laidOutMore=null;
+    }
     void setFloating(boolean on, float nh) { setFloating(on,nh,null); }
     void setFloating(boolean on,float nh,KeyboardSplit.Windows next) {
-        if (on==floatingOn && Math.abs(nh-rowH)<.5f && (next==panes || next!=null && next.same(panes))) return;
+        if (on==floatingOn && rowH==nh && (next==panes || next!=null && next.same(panes))) return;
         if ((panes==null)!=(next==null) || panes!=null && next.pane!=panes.pane) {
             resetMotion();
-            candScroll=0;
+            if ((panes==null)!=(next==null)) candScroll=0;
             laidOutMore=null;
             pressedMore=-1;
         }
@@ -548,8 +569,11 @@ public final class KeyboardView extends View {
     private void buildRows() {
         String active = chinese ? mode : "english";
         if (keyboard == null || !keyboard.mode.equals(active)) {
-            KeyboardLayout target = KeyboardLayout.read(getContext().getSharedPreferences("settings", Context.MODE_PRIVATE), active);
-            keyboard = alignedLayout(target);
+            android.content.SharedPreferences prefs=getContext().getSharedPreferences("settings",Context.MODE_PRIVATE);
+            KeyboardLayout target = KeyboardLayout.read(prefs,active);
+            splitSource=splitEnabled && canSplit(target);
+            KeyboardLayout custom=splitSource ? KeyboardSplit.custom(prefs,target) : null;
+            keyboard = custom!=null ? custom : alignedLayout(target);
             standard = keyboard.standard();
         }
         keys.clear();
@@ -1182,7 +1206,9 @@ public final class KeyboardView extends View {
         r.set(pad + b.x * ux, barH + pad + b.y * uy, pad + b.right() * ux, barH + pad + b.bottom() * uy);
     }
 
-    void cellRect(KeyboardLayout.Box b, RectF r) { cellRect(b, r, getWidth()); }
+    void cellRect(KeyboardLayout.Box b, RectF r) {
+        cellRect(splitTrial && split!=null ? split.editorBounds(b) : b,r,getWidth());
+    }
     int canvasX(float x) {
         return (int) Math.floor((x - pad) * KeyboardLayout.WIDTH / Math.max(1, getWidth() - 2 * pad));
     }
@@ -1197,7 +1223,7 @@ public final class KeyboardView extends View {
             RectF rect = id.equals(KeyboardLayout.RAIL) ? t9Col :
                     id.equals(KeyboardLayout.PAD) ? padRect : keys.get(id).rect;
             cellRect(entry.getValue(), rect, w);
-            if (split!=null) {
+            if (split!=null && panes!=null) {
                 boolean right=entry.getValue().x>=KeyboardLayout.WIDTH/2;
                 rect.offset(panes.dx(right),panes.dy(right));
             }
@@ -1326,6 +1352,13 @@ public final class KeyboardView extends View {
             drawKeys(c);
             editor.draw(c);
         } else drawSurface(c);
+        if (splitTrial && split!=null && onKeyboard()) {
+            // Use a visible centre gutter in the editor, including during a drag.
+            float edge=pad+(getWidth()-2*pad)*split.arm/KeyboardLayout.WIDTH;
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(theme.bg);
+            c.drawRect(edge,barH,getWidth()-edge,getHeight(),paint);
+        }
         if (panes!=null || roundBottom) c.restore();
     }
 
@@ -2353,22 +2386,22 @@ public final class KeyboardView extends View {
             int row = KeyboardEdit.clamp((int)((y - barH - pad) * 4 / (rowH * keyRows())), 0, 3);
             return numberPad.get(row * 5 + column);
         }
-        if (split!=null && !panes.inKeys(x,y)) return null;
+        if (split!=null && panes!=null && !panes.inKeys(x,y)) return null;
         int px = hitX(x), py=hitY(x,y);
         if (split!=null) return keys.get(split.touchAt(px,py,standard));
         return keys.get(keyboard.touchAt(px, py, standard));
     }
 
     private int hitX(float x) {
-        boolean right=split!=null && x>=panes.width/2f;
-        if (split!=null) x-=panes.dx(right);
+        boolean right=panes!=null && x>=panes.width/2f;
+        if (split!=null && panes!=null) x-=panes.dx(right);
         int value=KeyboardEdit.clamp(canvasX(x),0,KeyboardLayout.WIDTH-1);
-        if (split==null) return value;
+        if (split==null || panes==null) return value;
         return right ? Math.max(KeyboardLayout.WIDTH-split.arm,value) : Math.min(split.arm-1,value);
     }
 
     private int hitY(float x,float y) {
-        if (split!=null) y-=panes.dy(x>=panes.width/2f);
+        if (split!=null && panes!=null) y-=panes.dy(x>=panes.width/2f);
         return KeyboardEdit.clamp(canvasY(y),0,keyboard.height()-1);
     }
 

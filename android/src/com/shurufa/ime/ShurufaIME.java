@@ -698,7 +698,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void syncPreview() {
         if (fullHand==null) return;
         InputConnection ic=getCurrentInputConnection();
-        boolean allow=fullHand.isFloating() && previewReady && inputViewStarted && pasteWindow
+        boolean allow=(fullHand.isFloating() || landscapePreview()) && previewReady && inputViewStarted && pasteWindow
                 && configured && sameEditor(ic) && assistEditor.inputType!=InputType.TYPE_NULL
                 && !secureField && !assistBlocked && !verificationHint && !inlineOffered && !privacyActive()
                 && getSharedPreferences("settings",MODE_PRIVATE).getBoolean("float_preview",true);
@@ -709,6 +709,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     // 悬浮键盘：设置里常开，或"横屏时自动悬浮"；工具栏按钮临时切换（本次方向内有效，转屏后按设置重新判断）
     private Boolean floatOverride = null;
+    private boolean landscapePreview() {
+        return view!=null && !view.isFullHand()
+                && getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                && getSharedPreferences("settings",MODE_PRIVATE).getBoolean("float_preview",true);
+    }
     private void setSplitPosition(boolean floating) {
         getSharedPreferences("settings",MODE_PRIVATE).edit().putInt(KeyboardSplit.POSITION,
                 floating ? KeyboardSplit.MOVABLE : KeyboardSplit.ATTACHED).apply();
@@ -722,6 +727,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
     private void applyFloating() {
         if (fullHand == null) return;
+        view.syncSplitSource();
         boolean on = view.useSplit() || floatActive();
         fullHand.setFloating(on);
         syncPreview();
@@ -740,6 +746,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (view != null && view.isFullHand()) return false;   // 横屏也不进系统全屏编辑框，书写层自己覆盖
         if (floatActive()) return false;                         // 悬浮键盘：不进系统全屏编辑框
         if (view!=null && view.useSplit()) return false;
+        if (landscapePreview()) return false; // 同一行预览，无需系统再打开全屏提取框
         return super.onEvaluateFullscreenMode();
     }
 
@@ -4156,7 +4163,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 }
             }
             if ("float_alpha".equals(key) && fullHand != null) fullHand.applyAlpha();
-            if ("float_preview".equals(key)) syncPreview();
+            if ("float_preview".equals(key)) {
+                syncPreview();
+                if (fullHand!=null) updateFullscreenMode();
+            }
             if (fullHand!=null && ("palette".equals(key) || "theme_mode".equals(key) || "ui_language".equals(key)))
                 fullHand.previewTheme();
             if (key!=null && ("key_upper".equals(key) || key.startsWith("key_upper_")) && view!=null) view.reloadKeys();

@@ -9,8 +9,8 @@ import static com.shurufa.ime.KeyboardLayout.Box;
 import static com.shurufa.ime.KeyboardLayout.WIDTH;
 
 /**
- * Temporary landscape geometry. The original canvas is still the only saved and
- * editable layout. Drawing, hit testing and probabilistic edges use the same copy.
+ * Project a normal or independent split canvas onto the two landscape panes.
+ * Rendering, hit testing, editor gestures and probabilistic edges share the geometry.
  */
 final class KeyboardSplit {
     static final String ENABLED="split_landscape", GAP="split_gap";
@@ -20,19 +20,49 @@ final class KeyboardSplit {
     static final int MIN_WIDTH=480, DEFAULT_GAP=28;
     static final int[] GAPS={12,20,DEFAULT_GAP,36,44};
     private static final int CENTER=WIDTH/2;
+    private static final String PREFIX="keyboard_size_split_canvas_";
     final KeyboardLayout source, page;
-    final int widthDp, percent, arm;
+    final int widthDp, percent, arm, paneDp;
+    private final ArrayList<Band> bands=new ArrayList<>();
+
+    static String key(String mode) { return PREFIX+mode; }
+
+    /** Only cell placement belongs to this override. Colors, symbols, toolbar
+     * and sizes continue to come from the current regular layout. */
+    static KeyboardLayout custom(android.content.SharedPreferences prefs,KeyboardLayout normal) {
+        if (!normal.splitCapable()) return null;
+        String encoded=prefs.getString(key(normal.mode),null);
+        if (encoded==null) return null;
+        KeyboardLayout saved=KeyboardLayout.decode(normal.mode,encoded,false);
+        if (saved==null) return null;
+        KeyboardLayout out=new KeyboardLayout(normal);
+        out.cells.clear();
+        out.cells.putAll(saved.cells);
+        out.rows=saved.rows;
+        return out.problem()==null ? out : null;
+    }
+
+    static boolean save(android.content.SharedPreferences prefs,KeyboardLayout draft) {
+        if (!draft.splitCapable() || draft.problem()!=null || !new KeyboardFit(draft,840,1000,1).small(draft).isEmpty())
+            return false;
+        prefs.edit().putString(key(draft.mode),draft.encode()).apply();
+        return true;
+    }
 
     KeyboardSplit(KeyboardLayout layout, int widthDp, int percent) {
+        this(layout,widthDp,percent,0);
+    }
+
+    KeyboardSplit(KeyboardLayout layout, int widthDp, int percent,int paneDp) {
         this.source=layout;
         this.widthDp=widthDp;
         this.percent=percent;
+        this.paneDp=paneDp;
         page=new KeyboardLayout(source);
         ArrayList<Map.Entry<String,Box>> cells=new ArrayList<>(source.cells.entrySet());
         Collections.sort(cells,BY_ROW);
         // A tall key can connect two otherwise separate rows. Transform such
         // rows together so a shared edge can never turn into an overlap.
-        ArrayList<Band> bands=new ArrayList<>();
         Band band=null;
         float pitch=0;
         for (Map.Entry<String,Box> cell:cells) {
@@ -46,12 +76,50 @@ final class KeyboardSplit {
         // On small windows reduce the gap before making key targets too narrow.
         int usable=Math.max(1,widthDp-2*KeyboardSize.PAD);
         int target=Math.round(CENTER*(100-Math.max(12,Math.min(44,percent)))/100f);
+        if (paneDp>0) {
+            int requested=Math.round((paneDp-2*KeyboardSize.PAD)*(float)WIDTH/usable);
+            target=Math.max(WIDTH*28/100,Math.min(WIDTH*44/100,requested));
+        }
         int minimum=(int)Math.ceil(pitch*WIDTH/usable);
         arm=Math.min(WIDTH*45/100,Math.max(target,minimum));
         for (Band row:bands) row.place(page,arm);
     }
 
     boolean gap(int x) { return x>=arm && x<WIDTH-arm; }
+
+    /** Inverse for dragging on the editor. The seam is deliberately not a key.
+     * A gesture uses the projection from its first frame even if the preview
+     * moves a key across the seam and changes the two scales. */
+    int sourceX(int x,int y) {
+        if (gap(x)) return -1;
+        if (x<0 || x>=WIDTH) return x;
+        int left=CENTER,right=CENTER;
+        for (Band b:bands) if (y>=b.cells.get(0).getValue().y && y<b.bottom) {
+            left=b.leftEnd;
+            right=b.rightStart;
+            break;
+        }
+        if (x<arm) return Math.min(left-1,(int)((x+.5f)*left/arm));
+        return Math.max(right,WIDTH-1-(int)((WIDTH-x-.5f)*(WIDTH-right)/arm));
+    }
+
+    Box editorBounds(Box box) {
+        Box result=null;
+        for (Map.Entry<String,Box> e:source.cells.entrySet()) {
+            Box b=e.getValue();
+            if (b.x<box.x || b.right()>box.right() || b.y<box.y || b.bottom()>box.bottom()) continue;
+            Box draw=page.cells.get(e.getKey());
+            if ("SPACE".equals(e.getKey()) && page.cells.containsKey(RIGHT_SPACE))
+                draw=draw.union(page.cells.get(RIGHT_SPACE));
+            result=result==null ? draw : result.union(draw);
+        }
+        if (result!=null) return result;
+        int x=box.x<=CENTER ? Math.round(box.x*(float)arm/CENTER) :
+                WIDTH-Math.round((WIDTH-box.x)*(float)arm/CENTER);
+        int right=box.right()<=CENTER ? Math.round(box.right()*(float)arm/CENTER) :
+                WIDTH-Math.round((WIDTH-box.right())*(float)arm/CENTER);
+        return new Box(x,box.y,right-x,box.h);
+    }
 
     // Align the initial seam to a word boundary by sharing the spare padding
     // across the first few cells. These advances never depend on scroll position.

@@ -7,9 +7,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.BaseAdapter;
+import android.widget.CompoundButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Switch;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,7 +21,7 @@ import java.util.Set;
 
 /** Virtualized rows. A group's checkbox changes its member IDs, never a second copy of its words. */
 final class InterestList extends BaseAdapter {
-    private static final int CATEGORY=0,BUNDLE=1,PACK=2,WORD=3,INTRO=4,EMPTY=5;
+    private static final int CATEGORY=0,BUNDLE=1,PACK=2,WORD=3,INTRO=4,EMPTY=5,MANAGE=6;
     private final InterestActivity host;
     private final PreludeUi ui;
     private final InterestCatalog catalog;
@@ -56,8 +58,16 @@ final class InterestList extends BaseAdapter {
         termCount=0;
         if (detail!=null) {
             mode=WORD;
-            if (!searching()) rows.add(detail.intro);
+            if (!searching()) rows.add(detail.intro+(detail.local==null ? "\n"+I18n.t("以下为示例，下载后可查看全部词条。") : ""));
             for (WordPack.Term t:detail.words) if (search.matches(t)) { rows.add(t); termCount++; }
+        } else if (root && tab==InterestActivity.DOWNLOADED) {
+            mode=MANAGE;
+            List<InterestCatalog.Pack> found=search.packs(catalog.packs.values(),null);
+            for (int pass=0;pass<2;pass++) for (InterestCatalog.Pack p:found) {
+                if (!p.downloaded() || p.update()!=(pass==0)) continue;
+                visible.add(p);
+                rows.add(p);
+            }
         } else if (root && tab==InterestActivity.CATEGORIES && !searching()) {
             mode=CATEGORY;
             rows.add(all);
@@ -87,7 +97,7 @@ final class InterestList extends BaseAdapter {
     @Override public int getCount() { return rows.size(); }
     @Override public Object getItem(int i) { return rows.get(i); }
     @Override public long getItemId(int i) { return i; }
-    @Override public int getViewTypeCount() { return 6; }
+    @Override public int getViewTypeCount() { return 7; }
     @Override public int getItemViewType(int i) {
         Object item=getItem(i);
         return item==null ? EMPTY : item instanceof String ? INTRO : mode;
@@ -118,7 +128,8 @@ final class InterestList extends BaseAdapter {
     }
 
     private String samples(InterestCatalog.Group group) {
-        if (group==all) return I18n.format("%d 个分类",categories.size())+" · "+InterestActivity.wordsLabel(all.coverage.cardinality());
+        if (group==all) return I18n.format("%d 个分类",categories.size())+" · "+
+                I18n.format("%d 个组合",catalog.bundles.size());
         StringBuilder out=new StringBuilder();
         int n=0;
         for (InterestCatalog.Pack p:group.members) {
@@ -197,6 +208,11 @@ final class InterestList extends BaseAdapter {
             body.addView(copy,new LayoutParams(0,-2,1));
             meta.setGravity(Gravity.CENTER);
             meta.setPadding(px(7),px(4),px(7),px(4));
+            if (type==PACK) {
+                meta.setMaxWidth(px(88));
+                meta.setCompoundDrawablePadding(px(4));
+                ui.fitLines(meta,10,13,2);
+            }
             if (type!=BUNDLE) body.addView(meta);
             if (type==CATEGORY) {
                 next.setPadding(0,0,px(9),0);
@@ -257,7 +273,8 @@ final class InterestList extends BaseAdapter {
             int count=group.selected(chosen),n=group.members.size();
             checked(count,n);
             name.setText(group.title);
-            String number=InterestActivity.packsLabel(n)+" · "+InterestActivity.wordsLabel(group.coverage.cardinality());
+            String number=InterestActivity.packsLabel(n)+" · "+(group.missing==0 ?
+                    InterestActivity.wordsLabel(group.coverage.cardinality()) : InterestActivity.bytes(bytes(group)));
             sub.setText(count==0 || count==n ? number : I18n.format("已选 %d / %d",count,n));
             body.setContentDescription(group.title+", "+I18n.format("已选 %d / %d",count,n));
             body.setTag("interests.bundle."+group.id);
@@ -269,13 +286,98 @@ final class InterestList extends BaseAdapter {
         void pack(InterestCatalog.Pack p) {
             checked(chosen.contains(p.id) ? 1 : 0,1);
             name.setText(p.title);
-            meta.setText(Integer.toString(p.words.size()));
+            int icon=p.local==null ? R.drawable.ic_download : R.drawable.ic_book;
+            meta.setCompoundDrawables(p.local!=null && p.update() ? null : ui.glyph(icon,ui.dim,15),null,null,null);
+            meta.setText(p.local==null ? InterestActivity.bytes(p.size) : p.update() ? I18n.t("可更新") :
+                    Integer.toString(p.count));
             sub.setText(words(p));
-            body.setContentDescription(p.title+", "+InterestActivity.wordsLabel(p.words.size())+", "+sub.getText());
+            body.setContentDescription(p.title+", "+InterestActivity.wordsLabel(p.count)+", "+
+                    (p.local==null ? I18n.t("下载")+" "+InterestActivity.bytes(p.size) : p.update() ?
+                            I18n.t("可更新") : I18n.t("已下载"))+", "+sub.getText());
             body.setTag("interests.pack."+p.id);
             this.pack=p;
             next.setContentDescription(I18n.format("查看%s",p.title));
             next.setTag("interests.preview."+p.id);
+        }
+    }
+
+    private int bytes(InterestCatalog.Group group) {
+        int bytes=0;
+        for (InterestCatalog.Pack p:group.members) if (p.local==null) bytes+=p.size;
+        return bytes;
+    }
+
+    private final class Installed extends LinearLayout implements CompoundButton.OnCheckedChangeListener {
+        final TextView name=ui.label("",16,ui.text,true);
+        final TextView info=ui.label("",13,ui.dim,false);
+        final TextView update;
+        final ImageView remove=ui.icon(R.drawable.ic_delete,ui.dim,20);
+        final Switch active=ui.makeSwitch();
+        final LinearLayout title=new LinearLayout(host);
+        InterestCatalog.Pack item;
+
+        Installed() {
+            super(host);
+            setPadding(px(2),px(3),px(2),px(3));
+            LinearLayout card=new LinearLayout(host);
+            card.setOrientation(VERTICAL);
+            card.setBackground(ui.round(ui.card,16));
+            card.setPadding(px(14),px(6),px(6),px(6));
+            addView(card,new LayoutParams(-1,-2));
+            LinearLayout first=new LinearLayout(host);
+            first.setGravity(Gravity.CENTER_VERTICAL);
+            title.setOrientation(VERTICAL);
+            title.setBackground(ui.ripple(null));
+            title.setPadding(0,px(7),px(8),px(7));
+            ui.fitLines(name,13,16,2);
+            title.addView(name,new LayoutParams(-1,-2));
+            info.setPadding(0,px(4),0,0);
+            title.addView(info,new LayoutParams(-1,-2));
+            title.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { host.preview(item); }
+            });
+            first.addView(title,new LayoutParams(0,-2,1));
+            active.setMinHeight(px(48));
+            first.addView(active);
+            remove.setPadding(px(14),px(14),px(14),px(14));
+            remove.setBackground(ui.ripple(null));
+            remove.setOnClickListener(new OnClickListener() {
+                public void onClick(View v) { host.delete(item); }
+            });
+            first.addView(remove,px(48),px(48));
+            card.addView(first,new LayoutParams(-1,-2));
+            update=ui.pillButton("",2,new OnClickListener() {
+                public void onClick(View v) { host.update(java.util.Collections.singleton(item.id)); }
+            });
+            card.addView(update);
+        }
+
+        public void onCheckedChanged(CompoundButton control,boolean on) {
+            // A thumb drag doesn't send a click. Ignore changes from recycled rows.
+            if (!host.enable(item,on)) control.setChecked(item.local!=null && host.enabled(item.id));
+        }
+
+        void bind(InterestCatalog.Pack p) {
+            item=p;
+            name.setText(p.title);
+            boolean on=host.enabled(p.id) && p.local!=null;
+            info.setText(p.local==null ? I18n.t("本地文件损坏") :
+                    (on ? I18n.t("已启用") : I18n.t("已停用"))+" · v"+p.local.item.version+" · "+
+                            InterestActivity.wordsLabel(p.count)+" · "+InterestActivity.bytes(p.local.item.size));
+            title.setTag("interests.preview."+p.id);
+            active.setTag("interests.enable."+p.id);
+            active.setContentDescription(p.title);
+            active.setOnCheckedChangeListener(null);
+            active.setChecked(on);
+            active.setOnCheckedChangeListener(this);
+            active.setEnabled(p.local!=null);
+            active.jumpDrawablesToCurrentState();
+            remove.setTag("interests.delete."+p.id);
+            remove.setContentDescription(I18n.t("删除")+" "+p.title);
+            update.setTag("interests.update."+p.id);
+            update.setVisibility(p.update() ? VISIBLE : GONE);
+            if (p.update()) update.setText((p.damaged ? I18n.t("重新下载") : I18n.t("更新"))+
+                    " · v"+p.offer.version+" · "+InterestActivity.bytes(p.size));
         }
     }
 
@@ -314,6 +416,11 @@ final class InterestList extends BaseAdapter {
     @Override public View getView(int i,View recycled,ViewGroup parent) {
         Object item=getItem(i);
         int type=getItemViewType(i);
+        if (type==MANAGE) {
+            Installed card=recycled==null ? new Installed() : (Installed)recycled;
+            card.bind((InterestCatalog.Pack)item);
+            return card;
+        }
         if (type==WORD) {
             Definition d=recycled==null ? new Definition() : (Definition)recycled;
             d.bind((WordPack.Term)item,i);
@@ -332,7 +439,8 @@ final class InterestList extends BaseAdapter {
             message.setGravity(Gravity.CENTER);
             message.setPadding(px(24),px(32),px(24),px(16));
             message.addView(ui.icon(searching() ? R.drawable.ic_search : R.drawable.ic_interests,ui.accent,34));
-            TextView text=ui.label(searching() ? I18n.t("没有匹配结果") : I18n.t("还未选择词库，可从分类或组合中添加。"),16,ui.dim,false);
+            TextView text=ui.label(searching() ? I18n.t("没有匹配结果") : mode==MANAGE ?
+                    I18n.t("暂无下载。请从分类或组合中选择词库。") : I18n.t("还未选择词库，可从分类或组合中添加。"),16,ui.dim,false);
             text.setPadding(0,px(14),0,px(14));
             text.setGravity(Gravity.CENTER);
             message.addView(text);

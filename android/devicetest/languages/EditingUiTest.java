@@ -154,13 +154,57 @@ public final class EditingUiTest extends Instrumentation {
     }
 
     private void open(Context target) {
+        open(target,false);
+    }
+
+    private void open(Context target,boolean split) {
         Intent intent=new Intent().setClassName(target,"com.shurufa.ime.KeyboardSizeActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                .putExtra("edit_layout","qwerty").putExtra("keyboard_layout",true);
+                .putExtra("edit_layout","qwerty").putExtra("keyboard_layout",true)
+                .putExtra("keyboard_split_layout",split);
         editor=startActivitySync(intent);
         settle();
         board=(View)get(get(editor,"trial"),"keys");
         check(board.getWidth()>0 && board.getHeight()>0 && board.isShown(),"visible canvas");
+    }
+
+    private void split(Context context,SharedPreferences prefs) {
+        String key=KeyboardSplit.key("qwerty");
+        String prior=prefs.getString(key,null);
+        try {
+            check(prefs.edit().remove(key).commit(),"reset split test");
+            KeyboardLayout source=KeyboardLayout.read(prefs,"qwerty");
+            open(context,true);
+            check(get(board,"split")!=null,"split projection in editor");
+            float[] q=key("q",.5f),p=key("p",.5f);
+            stage("split-layout");
+            drag(q,p,false,true);
+            check(current().cells.equals(source.cells),"cancel drag across seam");
+            drag(q,new float[]{board.getWidth()/2f,q[1]},false,false);
+            check(current().cells.equals(source.cells),"no drop in the transparent gap");
+            drag(q,p,false,false);
+            check(current().cells.get("q").equals(source.cells.get("p")),"drag across halves");
+            check(key("q",.5f)[0]>board.getWidth()/2,"moved drawing");
+            check(!prefs.contains(key),"split edits remain private");
+            stage("split-swapped");
+            click("layout.save");
+            check(editor.isFinishing() && prefs.contains(key),"save split layout");
+            KeyboardLayout saved=KeyboardSplit.custom(prefs,source);
+            check(saved!=null && saved.cells.get("q").equals(source.cells.get("p")),"saved split key");
+            check(source.encode().equals(KeyboardLayout.read(prefs,"qwerty").encode()),"regular layout unchanged");
+            open(context,true);
+            check(current().cells.equals(saved.cells),"restore split draft");
+            if (context.getResources().getConfiguration().orientation!=android.content.res.Configuration.ORIENTATION_LANDSCAPE) {
+                click("layout.split.follow");
+                dialog("取消");
+                check(prefs.contains(key),"cancel restores nothing");
+                click("layout.split.follow");
+                dialog("恢复自动");
+                check(!prefs.contains(key),"follow regular layout again");
+            }
+        } finally {
+            prefs.edit().putString(key,prior).commit();
+        }
     }
 
     private void toolTab() {
@@ -745,7 +789,8 @@ public final class EditingUiTest extends Instrumentation {
             KeyboardLayout fresh=new KeyboardLayout("qwerty");
             fresh.presetCells(KeyboardLayout.UNIFIED);
             check(prefs.edit().putString(key,fresh.encode()).commit(),"prepare board");
-            if ("yes".equals(args.getString("exits"))) exits(c,prefs);
+            if ("yes".equals(args.getString("split"))) split(c,prefs);
+            else if ("yes".equals(args.getString("exits"))) exits(c,prefs);
             else if ("yes".equals(args.getString("tour"))) tour(c,prefs);
             else {
                 open(c);

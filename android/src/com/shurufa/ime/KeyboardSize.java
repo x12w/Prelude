@@ -55,10 +55,17 @@ final class KeyboardSize {
 
     static int heightLimit(int screenDp) { return Math.max(180,screenDp-60); }
 
+    /** Leave room for the host editor. In a short landscape window reduce the
+     * reserve before sacrificing the preview or making the rows too small. */
+    static int dockPreview(int available,float dp,int rows) {
+        int room=available-Math.round((28+BAR+2*PAD+rows*26)*dp);
+        return room<Math.round(34*dp) ? 0 : Math.min(Math.round(42*dp),room);
+    }
+
     /** Share the available height between the two window modes. On short
      * screens, give up spare drag range before shrinking the keys. */
     static final class WindowFit {
-        final int grip,preview,keyboard;
+        final int grip,preview,keyboard,expanded;
 
         WindowFit(int height,float dp,int rows,boolean movable,boolean showPreview) {
             int minimum=Math.round((BAR+2*PAD+30*rows)*dp);
@@ -71,6 +78,8 @@ final class KeyboardSize {
             int preferred=Math.round((BAR+2*PAD+32*rows)*dp);
             int reserve=movable ? Math.max(travel,Math.min(Math.round(36*dp),space-preferred)) : 0;
             keyboard=space-Math.max(0,Math.min(reserve,space-minimum));
+            // After an explicit resize the user can spend the extra drag room on taller keys.
+            expanded=Math.max(keyboard,space-travel);
         }
     }
 

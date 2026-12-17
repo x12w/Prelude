@@ -28,6 +28,7 @@ final class KeyboardCanvas {
     private final RectF rect = new RectF();
     private final int slop;
     private KeyboardLayout base, preview;
+    private KeyboardSplit projection;
     private KeyboardFit fit;
     private List<String> adding;
     private final int[] screen=new int[2];
@@ -53,6 +54,7 @@ final class KeyboardCanvas {
 
     void bind(KeyboardLayout page, String selection, boolean group, boolean mapping, List<String> batch) {
         base = page;
+        if (projection!=null && projection.source!=page) projection=null;
         fit=host.fit(page);
         railSlot = mapping && KeyboardSymbols.rail(selection) ? selection.charAt(1) - '0' : -1;
         String id = railSlot >= 0 ? KeyboardLayout.RAIL : selection;
@@ -84,7 +86,8 @@ final class KeyboardCanvas {
      * works with a narrowed or right-aligned preview. Never resize it mid-drag. */
     KeyboardLayout drag(KeyboardLibrary.Item item,float rawX,float rawY) {
         view.getLocationOnScreen(screen);
-        int x=view.canvasX(rawX-screen[0]), y=view.canvasY(rawY-screen[1]);
+        if (projection==null) projection=view.editorProjection(base);
+        int x=sourceX(rawX-screen[0],rawY-screen[1]), y=view.canvasY(rawY-screen[1]);
         inside=x>=0 && y>=0 && x<KeyboardLayout.WIDTH && y<base.height();
         KeyboardLayout next=inside ? item.drop(base,x,y,fit) : null;
         if (next!=null && next.rows!=base.rows) insertY=KeyboardPacking.cut(base,y);
@@ -221,10 +224,11 @@ final class KeyboardCanvas {
             dragging = false;
             pressed = null;
             sweeping = false;
+            projection=view.editorProjection(base);
             resizing = showHandle && !symbols && !selected.isEmpty() &&
                     Math.hypot(downX - handleX, downY - handleY) < ui.px(12);
             if (!resizing) {
-                String hit = base.at(view.canvasX(downX), view.canvasY(downY));
+                String hit = base.at(sourceX(downX,downY), view.canvasY(downY));
                 if (hit == null) { pointer = -1; return true; }
                 if (symbols && hit.equals(KeyboardLayout.RAIL)) {
                     hit = "R" + view.editRailSlot(downY);
@@ -237,7 +241,7 @@ final class KeyboardCanvas {
                         beforeSweep = selected;
                         selected = new ArrayList<>(selected);
                         selected.add(hit);
-                        lastX = view.canvasX(downX);
+                        lastX = sourceX(downX,downY);
                         lastY = view.canvasY(downY);
                         view.invalidate();
                     }
@@ -254,7 +258,10 @@ final class KeyboardCanvas {
         if (action == MotionEvent.ACTION_MOVE || action == MotionEvent.ACTION_UP) {
             if (Math.hypot(x - downX, y - downY) > slop) dragging = true;
             if (dragging) {
-                if (sweeping) sweep(view.canvasX(x), view.canvasY(y));
+                if (sweeping) {
+                    int px=sourceX(x,y);
+                    if (px>=0) sweep(px,view.canvasY(y));
+                }
                 else updateDrag(x, y);
             }
         }
@@ -287,8 +294,22 @@ final class KeyboardCanvas {
         lastY = y;
     }
 
+    private int sourceX(float x,float y) {
+        int raw=view.canvasX(x);
+        return projection==null ? raw : projection.sourceX(raw,view.canvasY(y));
+    }
+
     private void updateDrag(float x, float y) {
-        int dx = view.canvasX(x) - view.canvasX(downX);
+        if (projection!=null && projection.gap(view.canvasX(x))) {
+            // Keep a drag alive across the seam but never drop at the left edge
+            // or commit the last valid size when the pointer ends in the gap.
+            if (preview!=null) view.showDraft(base);
+            preview=null;
+            ghost=null;
+            view.invalidate();
+            return;
+        }
+        int dx = sourceX(x,y)-sourceX(downX,downY);
         int dy = view.canvasY(y) - view.canvasY(downY);
         KeyboardLayout next;
         if (resizing) {
@@ -296,7 +317,7 @@ final class KeyboardCanvas {
             int dh = Math.abs(y - downY) < slop ? 0 : reverseY ? -dy : dy;
             next = KeyboardEdit.resizeToFit(base, selected, origin.w + dw, origin.h + dh);
         } else {
-            int px=view.canvasX(x),py=view.canvasY(y);
+            int px=sourceX(x,y),py=view.canvasY(y);
             boolean outside=px<0 || py<0 || px>=KeyboardLayout.WIDTH || py>=base.height();
             if (outside) next=null;
             else if (multiple) {
@@ -320,6 +341,7 @@ final class KeyboardCanvas {
 
     private void finish() {
         pointer = -1;
+        projection=null;
         adding=null;
         inside=false;
         preview = null;

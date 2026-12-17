@@ -221,6 +221,8 @@ final class LanguagePanel extends LinearLayout {
         LinearLayout group=host.card();
         host.info(I18n.t("打开语言列表时，每天在非计费网络上检查一次。仅检查版本，不自动下载。"))
                 .switchRow(group,R.drawable.ic_delay,I18n.t("自动检查语言包"),null,LanguageDownloads.AUTO,false);
+        host.info(I18n.t("打开语言列表或兴趣词库时，每天在非计费网络上检查一次已下载的词库。仅检查版本，不自动下载。"))
+                .switchRow(group,R.drawable.ic_interests,I18n.t("自动检查兴趣词库"),null,InterestStore.AUTO,false);
         addView(group);
     }
 
@@ -231,7 +233,7 @@ final class LanguagePanel extends LinearLayout {
         LanguagePacks.Action next=chinese ? null : LanguagePacks.action(ui.ctx,code);
         boolean enabled=InputChoices.uses(prefs,code);
         boolean update=chinese ? !AppUpdate.available(ui.ctx).isEmpty()
-                || OfficialWords.hasPending(ui.ctx) || ModelUpdates.hasPending(ui.ctx)
+                || OfficialWords.hasPending(ui.ctx) || ModelUpdates.hasPending(ui.ctx) || InterestStore.attention(ui.ctx)>0
                 : next==LanguagePacks.Action.UPDATE;
         if (next==LanguagePacks.Action.APP) sub=I18n.t("请先更新应用");
         if (next==LanguagePacks.Action.REPAIR) sub=I18n.t("需要修复");

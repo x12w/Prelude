@@ -50,27 +50,42 @@ final class LanguageDownloads {
 
     private static void notice(Context context,String code,int percent) {
         if (CHECK.equals(code)) return;
-        int id=77000+code.hashCode();
+        boolean interests=code==null;
+        int id=interests ? 76609 : 77000+code.hashCode();
         try {
             NotificationManager n=context.getSystemService(NotificationManager.class);
             if (n==null || !n.areNotificationsEnabled()) return;
             if (percent<0) { n.cancel(id); return; }
-            n.createNotificationChannel(new NotificationChannel(CHANNEL,I18n.t("语言包"),NotificationManager.IMPORTANCE_LOW));
-            Intent open=new Intent(context,SettingsActivity.class).putExtra("tab",1).putExtra("language",code)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            String channel=interests ? "interest_downloads" : CHANNEL;
+            String label=interests ? I18n.t("兴趣词库") : I18n.t("语言包");
+            n.createNotificationChannel(new NotificationChannel(channel,label,NotificationManager.IMPORTANCE_LOW));
+            Intent open=interests ? new Intent(context,InterestActivity.class) :
+                    new Intent(context,SettingsActivity.class).putExtra("tab",1).putExtra("language",code);
+            open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent pending=PendingIntent.getActivity(context,id,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-            n.notify(id,new Notification.Builder(context,CHANNEL).setSmallIcon(R.drawable.ic_download)
-                    .setContentTitle(I18n.t("语言包")+" · "+I18n.name(code)).setContentIntent(pending)
+            n.notify(id,new Notification.Builder(context,channel).setSmallIcon(R.drawable.ic_download)
+                    .setContentTitle(interests ? label : label+" · "+I18n.name(code)).setContentIntent(pending)
                     .setCategory(Notification.CATEGORY_PROGRESS).setOnlyAlertOnce(true).setOngoing(true)
                     .setContentText(percent>0 ? percent+"%" : I18n.t("正在检查"))
                     .setProgress(100,percent,percent==0).build());
         } catch (RuntimeException denied) { /* The in-app progress indicator remains available. */ }
     }
 
+    static void interestNotice(Context c,int percent) { notice(c,null,percent); }
+
     // A language pack's four components share a signed revision. Only a catalogue is
     // fetched here. The user always chooses which packages to install or repair.
     static void onList(Context context) {
         if (Endpoints.BASE.isEmpty() || busy(CHECK)!=null) return;
+        final Context app=context.getApplicationContext();
+        if (InterestStore.autoDue(app)) InterestStore.IO.execute(new Runnable() {
+            public void run() {
+                if (!InterestStore.autoDue(app)) return;
+                try { InterestStore.check(app); }
+                catch (IOException | RuntimeException ignored) { return; }
+                MAIN.post(new Runnable() { public void run() { update(CHECK); }});
+            }
+        });
         android.content.SharedPreferences p=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
         if (!p.getBoolean(AUTO,false)) return;
         long now=System.currentTimeMillis();
@@ -90,6 +105,7 @@ final class LanguageDownloads {
         String sources=(words ? I18n.t("官方新词") : "")+(words && model ? " · " : "")
                 +(model ? I18n.t("通用重排模型") : "");
         String message=sources+"\n"+I18n.t("同时检查应用和语言包。已订阅的中文资源按设置下载和应用，语言包需单独确认。");
+        if (InterestStore.any(app)) message+="\n"+I18n.t("兴趣词库")+" · "+I18n.t("仅检查版本，不自动下载。");
         boolean metered=UpdateChecks.metered(app);
         if (metered) message+="\n"+(words ? I18n.t("每个词包最多 512 KB。") : "")
                 +(model ? I18n.t("模型约 12 MB。") : "");
@@ -120,6 +136,7 @@ final class LanguageDownloads {
                 if (!AppUpdate.available(c).isEmpty()) count++;
                 if (OfficialWords.hasPending(c)) count++;
                 if (ModelUpdates.hasPending(c)) count++;
+                count+=InterestStore.attention(c);
             }
             if (count>0) return I18n.format("有 %d 项资源待处理",count);
             return I18n.t(all ? "资源检查完成" : "已检查语言包");
@@ -137,7 +154,7 @@ final class LanguageDownloads {
             try { LanguagePacks.check(app); LanguagePacks.verifyInstalled(app); }
             catch (IOException | RuntimeException bad) { result.failures.add(I18n.t("语言包")); }
             // Use the same serialized queue as the individual Chinese update cards.
-            Runnable finish=new Runnable() { public void run() {
+            final Runnable finish=new Runnable() { public void run() {
                 if (all) try { AppUpdate.check(app); }
                 catch (IOException | RuntimeException bad) { result.failures.add(I18n.t("应用更新")); }
                 if (words) result.subscription(app,false);
@@ -149,7 +166,14 @@ final class LanguageDownloads {
                     if (!silent) Toast.makeText(app,result.message(app,all),Toast.LENGTH_LONG).show();
                 } });
             } };
-            if (all) PredictionUpdates.IO.execute(finish);
+            if (all && InterestStore.any(app)) InterestStore.IO.execute(new Runnable() {
+                public void run() {
+                    try { InterestStore.check(app); }
+                    catch (IOException | RuntimeException bad) { result.failures.add(I18n.t("兴趣词库")); }
+                    PredictionUpdates.IO.execute(finish);
+                }
+            });
+            else if (all) PredictionUpdates.IO.execute(finish);
             else finish.run();
         } });
     }

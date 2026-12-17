@@ -25,24 +25,31 @@ import android.widget.Toast;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
 /** A single draft spans category browsing, overlapping combinations, word previews and search. */
 public final class InterestActivity extends Activity {
     static final int REQUEST=146;
-    static final int CATEGORIES=0,BUNDLES=1,CHOSEN=2;
+    static final int CATEGORIES=0,BUNDLES=1,CHOSEN=2,DOWNLOADED=3;
     private static final int ROOT=0,GROUP=1,PACK=2;
     private static final String ALL="*";
 
     static boolean available(SharedPreferences p) {
-        return InputChoices.uses(p,"zh",InputChoices.DICTIONARY) && InputChoices.phonetic(InputChoices.saved(p,"zh"));
+        return InputChoices.uses(p,"zh",InputChoices.DICTIONARY) && InputChoices.phonetic(InputChoices.saved(p,"zh"))
+                || !p.getString(InterestStore.FILES,"").isEmpty() || !p.getString(InterestStore.CHOSEN,"").isEmpty();
     }
 
     static String summary(Context context) {
+        int pending=InterestStore.pending(context),updates=InterestStore.attention(context);
+        if (pending>0) return I18n.format("待下载 %d 个词库",pending);
+        if (updates>0) return I18n.format("有 %d 项资源待处理",updates);
         if (PredictionUpdates.interestError()) return I18n.t("部分词库无法读取，请重新选择");
         int count=PredictionUpdates.chosenInterests(context).size();
-        return count==0 ? I18n.t("按兴趣选择拼音词库，可多选") : I18n.format("已启用 %d 个词库",count);
+        int downloaded=InterestStore.installedCount(context);
+        return downloaded==0 ? I18n.t("按兴趣选择拼音词库，可多选")
+                : I18n.t("已下载")+" "+downloaded+" · "+I18n.format("已启用 %d 个词库",count);
     }
 
     static void open(Activity host) {
@@ -60,14 +67,23 @@ public final class InterestActivity extends Activity {
         return I18n.format("%s 个词条",n);
     }
 
-    // Keep the catalog and a pending write across rotations, without retaining the previous window.
-    private static final class Session {
+    static String bytes(int size) {
+        return size<1024 ? size+" B" : ((size+1023)/1024)+" KB";
+    }
+
+    // Retain only application state during rotation, including a running batch and the draft.
+    private static final class Session implements InterestStore.Progress {
         final Handler main=new Handler(Looper.getMainLooper());
         final Context app;
         final Set<String> original,chosen;
         InterestActivity screen;
+        InterestStore.Library library;
         InterestCatalog catalog;
-        boolean failed,saving,saved,writeFailed;
+        boolean failed,saving,saved,checking,closing,edited;
+        volatile boolean cancelled,committing;
+        int done,total;
+        long lastNotice,lastProgress;
+        String message;
 
         Session(Context app,Bundle state) {
             this.app=app;
@@ -75,7 +91,7 @@ public final class InterestActivity extends Activity {
             chosen=new LinkedHashSet<>(original);
             if (state!=null && state.containsKey("draft")) {
                 Set<String> draft=new LinkedHashSet<>(state.getStringArrayList("draft"));
-                if (state.getBoolean("saving") && original.equals(draft)) saved=true;
+                if (state.getBoolean("saving") && original.equals(draft) && InterestStore.pending(app)==0) saved=true;
                 else if (original.equals(new LinkedHashSet<>(state.getStringArrayList("initial")))) {
                     chosen.clear();
                     chosen.addAll(draft);
@@ -85,51 +101,122 @@ public final class InterestActivity extends Activity {
 
         void load() {
             failed=false;
-            new Thread(new Runnable() {
+            InterestStore.IO.execute(new Runnable() {
                 public void run() {
                     try {
-                        loaded(InterestCatalog.browse(PredictionUpdates.interestAssets(app)));
-                    } catch (IOException | RuntimeException e) { loaded(null); }
-                }
-            },"Prelude-dictionaries").start();
-        }
-
-        private void loaded(final InterestCatalog data) {
-            main.post(new Runnable() {
-                public void run() {
-                    catalog=data;
-                    failed=data==null;
-                    if (!failed) chosen.retainAll(data.packs.keySet());
-                    if (screen!=null) screen.ready();
+                        final InterestStore.Library data=InterestStore.browse(app);
+                        main.post(new Runnable() { public void run() {
+                            bind(data);
+                            if (screen!=null) screen.ready();
+                        }});
+                        if (InterestStore.autoDue(app)) {
+                            final InterestStore.Library updated=InterestStore.check(app);
+                            main.post(new Runnable() { public void run() {
+                                if (library!=data || saving) return;
+                                bind(updated);
+                                if (screen!=null) screen.redraw();
+                            }});
+                        }
+                    } catch (IOException | RuntimeException bad) {
+                        main.post(new Runnable() { public void run() {
+                            if (library!=null) return;
+                            failed=true;
+                            if (screen!=null) screen.ready();
+                        }});
+                    }
                 }
             });
         }
 
-        boolean changed() { return !chosen.equals(original) || PredictionUpdates.interestError(); }
+        private void bind(InterestStore.Library data) {
+            // Keep unrelated draft edits while reflecting a per-pack switch,
+            // deletion or recall immediately in every category and combination.
+            for (String id:original) if (!data.chosen.contains(id)) chosen.remove(id);
+            for (String id:data.chosen) if (!original.contains(id)) chosen.add(id);
+            library=data;
+            catalog=data.catalog;
+            original.clear();
+            original.addAll(data.chosen);
+            chosen.retainAll(catalog.packs.keySet());
+        }
 
-        void save() {
-            if (saving || !changed()) return;
+        boolean changed() { return !chosen.equals(original) || catalog.missing(chosen)>0; }
+
+        synchronized void cancel() {
+            if (!committing) cancelled=true;
+        }
+
+        public boolean step(final int count,int size) {
+            synchronized (this) {
+                if (cancelled) return false;
+                if (count==size) committing=true;
+            }
+            long now=android.os.SystemClock.elapsedRealtime();
+            if (now-lastNotice>=600) {
+                lastNotice=now;
+                LanguageDownloads.interestNotice(app,count*100/Math.max(1,size));
+            }
+            if (count!=size && now-lastProgress<80) return true;
+            lastProgress=now;
+            main.post(new Runnable() { public void run() {
+                done=count;
+                if (saving && screen!=null) screen.indicators();
+            }});
+            return true;
+        }
+
+        void run(final Set<String> wanted,final Set<String> downloads,final String delete,
+                 final boolean close,final boolean check) {
+            if (saving || library==null) return;
             saving=true;
-            Set<String> snapshot=new LinkedHashSet<>(chosen);
-            PredictionUpdates.IO.execute(new Runnable() {
+            closing=close;
+            checking=check;
+            cancelled=false;
+            committing=false;
+            total=downloads.size();
+            done=0;
+            lastNotice=lastProgress=0;
+            final InterestStore.Library current=library;
+            if (screen!=null) screen.indicators();
+            InterestStore.IO.execute(new Runnable() {
                 public void run() {
+                    InterestStore.Library data=null;
+                    String error=null;
                     try {
-                        PredictionUpdates.saveInterests(app,catalog,original,snapshot);
-                        complete(true);
-                    } catch (IOException | RuntimeException e) { complete(false); }
+                        data=check ? InterestStore.check(app) :
+                                InterestStore.change(app,current,wanted,downloads,delete,Session.this);
+                    } catch (InterestStore.Cancelled stopped) {
+                        error=I18n.t("已取消下载");
+                    } catch (InterestStore.Changed changed) {
+                        error=I18n.t("词库目录已变化，请确认选择后重试");
+                    } catch (InterestStore.Incompatible incompatible) {
+                        error=I18n.t("请先更新应用");
+                    } catch (IOException | RuntimeException e) {
+                        error=check ? I18n.t("检查失败") : !downloads.isEmpty()
+                                ? I18n.t("下载或验证失败，已保留原词库") : I18n.t("保存失败，请检查存储空间");
+                    }
+                    if (!downloads.isEmpty()) LanguageDownloads.interestNotice(app,-1);
+                    if (data==null) try { data=InterestStore.browse(app); }
+                    catch (IOException | RuntimeException ignored) { }
+                    complete(data,error,delete);
                 }
             });
         }
 
-        private void complete(final boolean success) {
-            main.post(new Runnable() {
-                public void run() {
-                    saved=success;
-                    saving=false;
-                    writeFailed=!success;
-                    if (screen!=null) screen.ready();
+        private void complete(final InterestStore.Library data,final String error,final String delete) {
+            main.post(new Runnable() { public void run() {
+                saving=false;
+                saved=closing && error==null;
+                if (data!=null) bind(data);
+                message=error;
+                if (error==null) {
+                    edited=true;
+                    if (delete!=null) chosen.remove(delete);
+                    if (checking) message=catalog.attention.isEmpty() ? I18n.t("已是最新版本")
+                            : I18n.format("有 %d 项资源待处理",catalog.attention.size());
                 }
-            });
+                if (screen!=null) screen.redraw();
+            }});
         }
     }
 
@@ -141,6 +228,8 @@ public final class InterestActivity extends Activity {
     private LinearLayout root,controls,top,tabs,band,bottom;
     private EditText search;
     private TextView title,scope,action,total,apply;
+    private ImageView check;
+    private ProgressBar progress;
     private int controlsWidth;
     private boolean split;
     private ImageView clear;
@@ -189,7 +278,7 @@ public final class InterestActivity extends Activity {
         state.putInt("tab",tab);
         state.putStringArrayList("draft",new ArrayList<>(session.chosen));
         state.putStringArrayList("initial",new ArrayList<>(session.original));
-        state.putBoolean("saving",session.saving || session.saved);
+        state.putBoolean("saving",session.saving && session.closing || session.saved);
         super.onSaveInstanceState(state);
     }
 
@@ -217,6 +306,26 @@ public final class InterestActivity extends Activity {
         return v;
     }
 
+    boolean enabled(String id) { return session.original.contains(id); }
+
+    private void redraw() {
+        if (isFinishing() || isDestroyed()) return;
+        if (session.saved || list==null) { ready(); return; }
+        remember();
+        adapter=new InterestList(this,ui,session.catalog,session.chosen);
+        list.setAdapter(adapter);
+        renderPage();
+        report();
+    }
+
+    private void report() {
+        if (session.edited) setResult(RESULT_OK);
+        if (session.message!=null) {
+            Toast.makeText(this,session.message,Toast.LENGTH_LONG).show();
+            session.message=null;
+        }
+    }
+
     private void ready() {
         if (isFinishing() || isDestroyed()) return;
         if (session.saved) {
@@ -225,14 +334,10 @@ public final class InterestActivity extends Activity {
             finish();
             return;
         }
-        if (session.writeFailed) {
-            session.writeFailed=false;
-            Toast.makeText(this,I18n.t("保存失败，请检查存储空间"),Toast.LENGTH_LONG).show();
-        }
         if (search!=null) search.removeCallbacks(filter);
         int width=getResources().getDisplayMetrics().widthPixels;
         int height=getResources().getDisplayMetrics().heightPixels;
-        split=session.catalog!=null && !session.saving && (width>=px(830) || width>=px(520) && width>height);
+        split=session.catalog!=null && (width>=px(830) || width>=px(520) && width>height);
         int edge=Math.max(px(4),(width-px(split ? 1024 : 640))/2);
         controlsWidth=width-edge*2;
         root=row(!split);
@@ -255,18 +360,26 @@ public final class InterestActivity extends Activity {
         title=ui.label(I18n.t("兴趣词库"),20,ui.text,true);
         ui.fitLines(title,13,20,2);
         top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        check=icon(R.drawable.ic_catalog_sync,I18n.t("检查更新"),"interests.check",new View.OnClickListener() {
+            public void onClick(View v) { checkUpdates(); }
+        });
+        check.setEnabled(session.catalog!=null);
+        top.addView(check);
         top.addView(icon(R.drawable.ic_about,I18n.t("词库说明"),"interests.help",new View.OnClickListener() {
             public void onClick(View v) { help(); }
         }));
         controls.addView(top);
+        progress=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        progress.setVisibility(View.INVISIBLE);
+        controls.addView(progress,new LinearLayout.LayoutParams(-1,px(6)));
         setContentView(root);
-        if (session.catalog==null || session.saving) {
+        if (session.catalog==null) {
             list=null; search=null; adapter=null;
             LinearLayout center=row(true);
             center.setGravity(Gravity.CENTER);
             if (!session.failed) center.addView(new ProgressBar(this),px(32),px(32));
             TextView label=ui.label(session.failed ? I18n.t("词库读取失败，已保留原选择") :
-                    session.saving ? I18n.t("正在保存…") : I18n.t("正在读取词库…"),15,ui.dim,false);
+                    I18n.t("正在读取词库…"),15,ui.dim,false);
             label.setPadding(px(16),px(14),px(16),px(14));
             center.addView(label);
             if (session.failed) center.addView(ui.pillButton(I18n.t("重试"),2,new View.OnClickListener() {
@@ -296,6 +409,7 @@ public final class InterestActivity extends Activity {
         if (split) controls.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));
         buildFooter();
         renderPage();
+        report();
         if (!split) root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
             public void onLayoutChange(View v,int l,int t,int r,int b,int ol,int ot,int or,int ob) {
                 if (v==root && list!=null && b-t!=ob-ot) adjustForKeyboard(b-t);
@@ -311,7 +425,7 @@ public final class InterestActivity extends Activity {
         top.setVisibility(compact ? View.GONE : View.VISIBLE);
         bottom.setVisibility(compact ? View.GONE : View.VISIBLE);
         tabs.setVisibility(level()==ROOT && !minimal ? View.VISIBLE : View.GONE);
-        boolean hasAction=level()==PACK || !adapter.visible.members.isEmpty();
+        boolean hasAction=level()==PACK || tab==DOWNLOADED || !adapter.visible.members.isEmpty();
         band.setVisibility(hasAction && !minimal ? View.VISIBLE : View.GONE);
     }
 
@@ -364,12 +478,12 @@ public final class InterestActivity extends Activity {
     private void buildTabs() {
         tabs=row(false);
         tabs.setPadding(px(10),px(4),px(10),px(8));
-        for (int i=0;i<3;i++) {
+        for (int i=0;i<4;i++) {
             final int next=i;
             TextView t=ui.label("",15,ui.dim,true);
             t.setTag("interests.tab."+i);
             t.setGravity(Gravity.CENTER);
-            ui.fit(t,11,15);
+            ui.fitLines(t,10,15,2);
             t.setMinHeight(px(48));
             t.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { switchTab(next); }
@@ -410,9 +524,8 @@ public final class InterestActivity extends Activity {
         apply=ui.pillButton(I18n.t("应用"),1,new View.OnClickListener() {
             public void onClick(View v) {
                 hideInput();
-                remember();
-                session.save();
-                if (session.saving) ready();
+                if (session.saving) { session.cancel(); indicators(); return; }
+                requestSave();
             }
         });
         apply.setTag("interests.apply");
@@ -494,7 +607,8 @@ public final class InterestActivity extends Activity {
     private void indicators() {
         Set<String> selected=session.chosen;
         if (level()==ROOT) {
-            String[] names={I18n.t("分类"),I18n.t("组合"),I18n.format("已选 %d",selected.size())};
+            String[] names={I18n.t("分类"),I18n.t("组合"),I18n.format("已选 %d",selected.size()),
+                    I18n.t("已下载")+(session.catalog.attention.isEmpty() ? "" : " •")};
             for (int i=0;i<names.length;i++) {
                 TextView t=(TextView)tabs.getChildAt(i);
                 t.setText(names[i]);
@@ -508,10 +622,17 @@ public final class InterestActivity extends Activity {
         adjustForKeyboard(root.getHeight());
         if (level()==PACK) {
             action.setVisibility(View.VISIBLE);
-            scope.setText(wordsLabel(adapter.termCount));
+            scope.setText(pack().local==null ? wordsLabel(pack().count)+" · "+bytes(pack().size) : wordsLabel(adapter.termCount));
             boolean active=selected.contains(key());
             action.setText(active ? I18n.t("取消选择") : I18n.t("选用词库"));
             action.setSelected(active);
+        } else if (tab==DOWNLOADED) {
+            int updates=session.catalog.attention.size();
+            action.setVisibility(View.VISIBLE);
+            action.setText(updates>0 ? I18n.t("全部更新") : I18n.t("检查更新"));
+            action.setSelected(false);
+            scope.setText(updates>0 ? I18n.format("有 %d 项资源待处理",updates) :
+                    InterestStore.checked(this)==0 ? packsLabel(shown) : I18n.t("上次检查 ")+PredictionSettings.date(InterestStore.checked(this)));
         } else {
             action.setSelected(false);
             boolean showClear=clearAll || (shown==picked && tab!=CHOSEN);
@@ -522,17 +643,35 @@ public final class InterestActivity extends Activity {
         }
         int words=session.catalog.count(selected);
         boolean twoLines=controlsWidth<px(315) || getResources().getConfiguration().fontScale>1.2f || !"zh".equals(ui.language);
-        total.setText(packsLabel(selected.size())+(twoLines ? "\n" : " · ")+wordsLabel(words));
-        apply.setEnabled(session.changed());
+        int missing=session.catalog.missing(selected);
+        if (session.saving) {
+            total.setText(session.checking ? I18n.t("正在检查") : session.total==0 ? I18n.t("正在保存…") :
+                    I18n.t("正在下载更新")+" "+session.done+" / "+session.total);
+            apply.setText(I18n.t("取消"));
+            apply.setEnabled(session.done<session.total && !session.cancelled && !session.committing);
+        } else {
+            total.setText(missing>0 ? I18n.format("待下载 %d 个词库",missing)+" · "+bytes(session.catalog.bytes(selected,false)) :
+                    packsLabel(selected.size())+(twoLines ? "\n" : " · ")+wordsLabel(words));
+            apply.setText(missing>0 ? I18n.t("下载并启用") : I18n.t("应用"));
+            apply.setEnabled(session.changed());
+        }
+        progress.setVisibility(session.saving && (session.checking || session.total>0) ? View.VISIBLE : View.INVISIBLE);
+        progress.setIndeterminate(session.total==0);
+        progress.setMax(Math.max(1,session.total));
+        progress.setProgress(session.done);
+        check.setEnabled(!session.saving);
+        action.setEnabled(!session.saving);
         apply.setAlpha(apply.isEnabled() ? 1f : .48f);
     }
 
     void toggle(InterestCatalog.Pack p) {
+        if (session.saving) return;
         if (!session.chosen.add(p.id)) session.chosen.remove(p.id);
         changed();
     }
 
     void toggle(InterestCatalog.Group g) {
+        if (session.saving) return;
         g.select(session.chosen,g.selected(session.chosen)!=g.members.size());
         changed();
     }
@@ -546,6 +685,11 @@ public final class InterestActivity extends Activity {
     private void selectGroup() {
         // Never act on a stale set while the search field is still being debounced.
         if (level()==PACK) { toggle(pack()); return; }
+        if (tab==DOWNLOADED) {
+            if (session.catalog.attention.isEmpty()) checkUpdates();
+            else update(new LinkedHashSet<>(session.catalog.attention));
+            return;
+        }
         search.removeCallbacks(filter);
         refresh(false);
         if (tab==CHOSEN) {
@@ -560,9 +704,74 @@ public final class InterestActivity extends Activity {
 
     void resetFilter() { search.setText(""); }
 
+    private void requestSave() {
+        final Set<String> desired=new LinkedHashSet<>(session.chosen);
+        final Set<String> downloads=new LinkedHashSet<>(desired);
+        downloads.removeAll(session.catalog.installed.keySet());
+        request(desired,downloads,true,false);
+    }
+
+    private void checkUpdates() {
+        request(new LinkedHashSet<>(session.original),Collections.<String>emptySet(),false,true);
+    }
+
+    void update(Set<String> ids) {
+        request(new LinkedHashSet<>(session.original),ids,false,false);
+    }
+
+    private void request(final Set<String> desired,final Set<String> downloads,final boolean close,final boolean refresh) {
+        if (session.saving) return;
+        hideInput();
+        final InterestStore.Library current=session.library;
+        final Runnable run=new Runnable() { public void run() {
+            if (session.library!=current) {
+                Toast.makeText(InterestActivity.this,I18n.t("词库目录已变化，请确认选择后重试"),Toast.LENGTH_LONG).show();
+                return;
+            }
+            session.run(desired,downloads,null,close,refresh);
+        }};
+        if (!refresh && downloads.isEmpty()) { run.run(); return; }
+        if (!InterestSource.available()) {
+            Toast.makeText(this,I18n.t("离线版无法下载兴趣词库"),Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean metered=UpdateChecks.metered(this);
+        if (!metered && (close || refresh)) { run.run(); return; }
+        String label=refresh ? I18n.t("检查更新") : close ? I18n.t("下载并启用") : I18n.t("更新");
+        String info=refresh ? I18n.t("仅检查版本，不自动下载。") :
+                packsLabel(downloads.size())+" · "+bytes(session.catalog.bytes(downloads,!close));
+        if (metered) info+="\n"+I18n.t("当前为计费网络，可能产生流量费用。");
+        ui.dialog(label,info,null,new PreludeUi.Btn(I18n.t("取消"),0,null),
+                new PreludeUi.Btn(I18n.t("继续"),1,run)).show();
+    }
+
+    boolean enable(InterestCatalog.Pack p,boolean on) {
+        if (session.saving || p.local==null || session.catalog.packs.get(p.id)!=p || on==enabled(p.id)) return false;
+        Set<String> desired=new LinkedHashSet<>(session.original);
+        if (on) desired.add(p.id); else desired.remove(p.id);
+        session.run(desired,Collections.<String>emptySet(),null,false,false);
+        return true;
+    }
+
+    void delete(final InterestCatalog.Pack p) {
+        if (session.saving) return;
+        hideInput();
+        final InterestStore.Library current=session.library;
+        ui.dialog(I18n.t("删除词库？"),p.title+"\n"+I18n.t("同时停用并删除本机文件。我的词库和输入记录会保留。"),null,
+                new PreludeUi.Btn(I18n.t("取消"),0,null),new PreludeUi.Btn(I18n.t("删除"),1,new Runnable() {
+                    public void run() {
+                        if (session.library!=current) return;
+                        Set<String> desired=new LinkedHashSet<>(session.original);
+                        desired.remove(p.id);
+                        session.run(desired,Collections.<String>emptySet(),p.id,false,false);
+                    }
+                })).show();
+    }
+
     private void help() {
         hideInput();
-        ui.dialog(I18n.t("词库说明"),I18n.t("兴趣词库随应用提供，用于中文全键拼音和九键拼音。搜索和选择都在本机完成。")+"\n\n"+
+        ui.dialog(I18n.t("词库说明"),I18n.t("兴趣词库用于全键和九键拼音。先浏览目录和示例，确认后只下载所选词库。下载后可离线搜索全部词条。")+"\n\n"+
+                I18n.t("在「已下载」中可单独启用、停用、更新或删除。检查更新只获取目录，更新后保留启用状态。")+"\n\n"+
                 I18n.t("可搜名称、词条、拼音、首字母或九键数字。")+"\n\n"+
                 I18n.t("点词库右侧的箭头可预览词条。组合会勾选其中的词库，同一个词库在所有组合中同步。")+"\n\n"+
                 I18n.t("重复词条只计一次，优先使用我的词库中的读音。点「应用」保存，正在输入时会等本次输入结束再生效。"),

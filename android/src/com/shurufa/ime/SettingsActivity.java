@@ -4,13 +4,10 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.ShapeDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
@@ -909,7 +906,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             showTab(tab,content.getScrollY());
         } else if ("neural".equals(key) || "incomplete_rank".equals(key) || "habit_adapt".equals(key)) {
             refreshPrediction();
-        } else if (LanguageDownloads.AUTO.equals(key)) {
+        } else if (LanguageDownloads.AUTO.equals(key) || InterestStore.AUTO.equals(key)) {
             if (p.getBoolean(key,false)) LanguageDownloads.onList(this);
         } else if (AppUpdate.BETA.equals(key)) {
             AppDownloadService.clearResult(this);
@@ -1310,12 +1307,12 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switchRow(f, R.drawable.ic_audio, I18n.t("按键音"), null, "key_sound", false);
         page.addView(f);
 
-        page.addView(header(I18n.t("悬浮键盘")));
+        page.addView(header(I18n.t("悬浮与横屏")));
         LinearLayout fl = card();
-        switchRow(fl, R.drawable.ic_window_float, I18n.t("悬浮键盘"), I18n.t("拖动顶部横条移动键盘"), "float_on", false);
+        switchRow(fl, R.drawable.ic_window_float, I18n.t("悬浮键盘"), I18n.t("拖动顶部横条移动，拖动斜箭头调整大小，双击箭头还原"), "float_on", false);
         switchRow(fl, R.drawable.ic_keyboard, I18n.t("横屏时自动悬浮"), I18n.t("竖屏时保持常规布局"), "float_landscape", false);
         switchRow(fl, R.drawable.ic_window_preview, I18n.t("输入预览"),
-                I18n.t("在候选栏上方显示光标附近的文字，隐私模式下隐藏"), "float_preview", true);
+                I18n.t("在悬浮或横屏键盘上方显示光标附近的文字，隐私模式下隐藏"), "float_preview", true);
         valueRow(fl, R.drawable.ic_palette, I18n.t("不透明度"), null,
                 new String[]{"100%", "90%", "80%", "70%", "60%", "50%"}, new int[]{100, 90, 80, 70, 60, 50}, "float_alpha", 1);
         page.addView(fl);
@@ -1324,12 +1321,29 @@ public final class SettingsActivity extends Activity implements SharedPreference
         LinearLayout split=card();
         switchRow(split,R.drawable.ic_window_split,I18n.t("横屏分体"),
                 I18n.t("将全键键盘分到两侧，滑动任一侧可浏览全部候选"),KeyboardSplit.ENABLED,false);
-        valueRow(split,R.drawable.ic_window_position,I18n.t("键盘位置"),I18n.t("悬浮时可分别拖动两侧的顶部横条"),
+        valueRow(split,R.drawable.ic_window_position,I18n.t("键盘位置"),I18n.t("悬浮时分别移动两侧，拖动任一斜箭头同步缩放"),
                 new String[]{I18n.t("贴靠底部两侧"),I18n.t("独立悬浮")},null,KeyboardSplit.POSITION,0);
         valueRow(split,R.drawable.ic_window_spacing,I18n.t("分体间距"),I18n.t("空间不足时自动缩小间距"),
                 new String[]{"12%","20%","28%","36%","44%"},KeyboardSplit.GAPS,KeyboardSplit.GAP,2);
         valueRow(split,R.drawable.ic_window_side,I18n.t("输入预览位置"),I18n.t("同时决定数字、符号等面板的显示位置"),
                 new String[]{I18n.t("左侧"),I18n.t("右侧")},null,KeyboardSplit.HEADER,0);
+        final ArrayList<String> modes=new ArrayList<>();
+        for (String mode:InputChoices.modes(prefs)) if (KeyboardLayout.read(prefs,mode).splitCapable()) modes.add(mode);
+        if (!modes.isEmpty()) {
+            TextView edit=row(split,R.drawable.ic_edit,I18n.t("分体键位"),I18n.t("为每种全键键盘单独排布左右两侧的按键"),
+                    new View.OnClickListener() {
+                        public void onClick(View v) {
+                            if (modes.size()==1) { openKeyboardEditor(modes.get(0),KeyboardSizeActivity.OPEN_SPLIT); return; }
+                            String[] names=new String[modes.size()];
+                            for (int i=0;i<names.length;i++) names[i]=methodName(modes.get(i));
+                            ui.choice(I18n.t("分体键位"),names,-1,new PreludeUi.OnPick() {
+                                public void pick(int i) { openKeyboardEditor(modes.get(i),KeyboardSizeActivity.OPEN_SPLIT); }
+                            }).show();
+                        }
+                    });
+            edit.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
+            ((View)edit.getParent()).setTag("split.edit");
+        }
         page.addView(split);
 
         buildQuick(page);
@@ -1501,6 +1515,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
         editKeyboard(box,R.drawable.ic_keyboard,I18n.t("键盘自定义"),
                 crowded ? I18n.t("按键过小")+" · "+I18n.t("调整布局") : size,
                 mode,crowded ? KeyboardSizeActivity.OPEN_LAYOUT : null);
+        if (keys.splitCapable()) editKeyboard(box,R.drawable.ic_window_split,I18n.t("分体键位"),
+                KeyboardSplit.custom(prefs,keys)==null ? I18n.t("跟随普通键盘") : I18n.t("独立布局"),
+                mode,KeyboardSizeActivity.OPEN_SPLIT);
         editKeyboard(box,R.drawable.ic_layout_add,I18n.t("符号映射"),I18n.status(keys.symbols.summary()),
                 mode,KeyboardSizeActivity.OPEN_SYMBOLS);
         if (TouchCalibration.supported(mode)) {
@@ -2424,7 +2441,9 @@ public final class SettingsActivity extends Activity implements SharedPreference
                     public void pick(final int i) {
                         final int v = values == null ? i : values[i];
                         final Runnable apply = new Runnable() { public void run() {
-                            prefs.edit().putInt(key, v).apply();
+                            SharedPreferences.Editor change=prefs.edit().putInt(key,v);
+                            if (KeyboardSplit.GAP.equals(key)) change.remove(FloatingSize.WIDTH+FloatingSize.SPLIT);
+                            change.apply();
                             value.setTag(i);
                             value.setText(I18n.t(labels[i]));
                         } };
@@ -2489,44 +2508,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     private Switch privacySwitch;
 
-    // 固定滑块占位宽度，避免系统根据圆点的大小改变开关轨道。
-    private ShapeDrawable switchThumb(int color, final int radius) {
-        ShapeDrawable thumb = new ShapeDrawable() {
-            @Override public void draw(Canvas c) {
-                Rect bounds = getBounds();
-                float offset = (radius == 10 ? -2 : 2) * ui.dp;
-                c.drawCircle(bounds.exactCenterX() + offset, bounds.exactCenterY(), ui.px(radius), getPaint());
-            }
-        };
-        thumb.setIntrinsicWidth(ui.px(25));
-        thumb.setIntrinsicHeight(ui.px(30));
-        thumb.getPaint().setColor(color);
-        return thumb;
-    }
-
-    Switch makeSwitch() {
-        Switch control = new Switch(this);
-        int[] checked = {android.R.attr.state_checked};
-        GradientDrawable off = ui.round(ui.field, 20);
-        off.setStroke(ui.px(1.6f), ui.dim);
-        off.setSize(ui.px(50), ui.px(30));
-        GradientDrawable on = ui.round(ui.accent, 20);
-        on.setSize(ui.px(50), ui.px(30));
-        StateListDrawable track = new StateListDrawable();
-        track.addState(checked, on);
-        track.addState(new int[0], off);
-        StateListDrawable thumb = new StateListDrawable();
-        thumb.addState(checked, switchThumb(ui.onAccent, 10));
-        thumb.addState(new int[0], switchThumb(ui.dim, 8));
-        control.setShowText(false);
-        control.setSwitchMinWidth(ui.px(50));
-        control.setThumbDrawable(thumb);
-        control.setTrackDrawable(track);
-        control.setSplitTrack(false);
-        control.setBackground(null);
-        control.setMinHeight(ui.px(32));
-        return control;
-    }
+    Switch makeSwitch() { return ui.makeSwitch(); }
 
     void switchRow(LinearLayout parent, int icon, String title, String summary, final String key, boolean def) {
         final Switch sw = makeSwitch();

@@ -114,12 +114,11 @@ final class PredictionUpdates {
         }
     }
 
-    private static final String INTERESTS="zh_interest_packs";
     private static InterestCatalog.Selection interestWords,mergedInterests;
     private static volatile boolean interestError;
 
     static Set<String> chosenInterests(Context c) {
-        String ids=prefs(c).getString(INTERESTS,"");
+        String ids=prefs(c).getString(InterestStore.CHOSEN,"");
         Set<String> chosen=new LinkedHashSet<>();
         if (!ids.isEmpty()) java.util.Collections.addAll(chosen,ids.split(" "));
         return chosen;
@@ -127,48 +126,26 @@ final class PredictionUpdates {
 
     static boolean interestError() { return interestError; }
 
-    static InterestCatalog.Assets interestAssets(final Context c) {
-        return new InterestCatalog.Assets() {
-            public InputStream open(String name) throws IOException { return c.getAssets().open(name); }
-        };
-    }
-
-    // Only the Chinese decoder and the isolated Pinyin trial need these assets at startup.
+    // Startup is entirely local. Legacy IDs without a downloaded file are pending.
     static synchronized InterestCatalog.Selection interests(Context c) {
         if (interestWords==null) {
-            try {
-                Set<String> ids=chosenInterests(c);
-                interestWords=InterestCatalog.loadSelected(interestAssets(c),ids);
-                interestError=interestWords.packCount!=ids.size();
-            } catch (IOException | RuntimeException damagedAsset) {
-                interestError=true;
-                interestWords=InterestCatalog.Selection.NONE;
-            }
+            Set<String> ids=chosenInterests(c);
+            interestWords=InterestStore.selected(c,ids);
+            interestError=interestWords.packCount+InterestStore.pending(c)!=ids.size();
         }
         return interestWords;
     }
 
-    /** Called on IO. Selection IDs survive APK updates, independently of words.bin and its grants. */
-    static void saveInterests(Context c, InterestCatalog catalog, Set<String> expected,
-                              Set<String> chosen) throws IOException {
-        if (!catalog.packs.keySet().containsAll(chosen)) throw new IOException("Unknown dictionary");
-        attach(c,null);
-        InterestCatalog.Selection next=catalog.selection(chosen);
-        Set<String> ordered=new LinkedHashSet<>(catalog.packs.keySet());
-        ordered.retainAll(chosen);
+    static void publishInterests(Context c,InterestCatalog.Selection next,boolean urgent) {
         synchronized (PredictionUpdates.class) {
-            if (!expected.equals(chosenInterests(c))) throw new IOException("Selection changed");
-            SharedPreferences p=prefs(c);
-            String old=p.getString(INTERESTS,"");
-            if (!p.edit().putString(INTERESTS,String.join(" ",ordered)).commit()) {
-                // SharedPreferences updates memory before reporting a failed disk write.
-                p.edit().putString(INTERESTS,old).apply();
-                throw new IOException("Cannot save interest dictionaries");
-            }
+            interestError=next.packCount+InterestStore.pending(c)!=chosenInterests(c).size();
+            if (interestWords!=null && next.digest.equals(interestWords.digest) && !urgent) return;
             interestWords=next;
-            interestError=false;
         }
-        reinstall(c,false);
+        if (ShurufaIME.engine()!=null) {
+            attach(c,null);
+            reinstall(c,urgent);
+        }
     }
 
     private static volatile WordPack mergedCache = WordPack.EMPTY;
