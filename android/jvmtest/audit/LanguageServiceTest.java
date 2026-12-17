@@ -450,6 +450,14 @@ public final class LanguageServiceTest {
             check(view.composing.equals(ScriptInput.compose(code,keys)),code+" composing "+view.composing);
             check(view.composing.equals(ime.editor.composing),code+" editor composing");
             String shown=view.composing;
+            ime.onKey(DeleteSwipe.LEFT+"1"); ready();
+            check(!ime.editor.composing.equals(shown) && ime.editor.fixed.isEmpty(),code+" swipe edits local script");
+            ime.onKey(DeleteSwipe.RESTORE); ready();
+            check(ime.editor.composing.equals(shown) && view.composing.equals(shown),code+" script undo");
+            ime.onKey(DeleteSwipe.ALL); ready();
+            check(ime.editor.composing.isEmpty() && ime.editor.fixed.isEmpty(),code+" clear only composition");
+            ime.onKey(DeleteSwipe.RESTORE); ready();
+            check(ime.editor.composing.equals(shown),code+" restore raw keys and recompute");
             ime.onCursorMove(-1); ready();
             check(view.composeCursor==shown.length()-1 && ime.editor.composing.equals(shown),code+" visible caret");
             check(ime.keyPrior()==null,code+" do not use word-final prior in the middle");
@@ -486,7 +494,18 @@ public final class LanguageServiceTest {
             String record=ime.prefs.getString("language_counts_"+code,"");
             if(!code.equals("ja")) check(record.contains(word),code+" selected word");
             ime.onKey("DEL"); ready();
+            if (!code.equals("ja")) {
+                check(ime.editor.fixed.equals(word) && ime.prefs.getString("language_counts_"+code,"").equals(record),
+                        code+" removing only the auto-space keeps the selected word");
+                ime.onKey("DEL"); ready();
+            }
             check(ime.prefs.getString("language_counts_"+code,"").isEmpty(),code+" undo selection");
+            ime.onKey(DeleteSwipe.RESTORE); ready();
+            check(ime.editor.fixed.equals(word) && ime.prefs.getString("language_counts_"+code,"").equals(record),
+                    code+" restoring the word restores its count exactly once");
+            ime.onKey(DeleteSwipe.ALL); ready();
+            check(ime.editor.fixed.isEmpty() && ime.prefs.getString("language_counts_"+code,"").isEmpty(),
+                    code+" clear removes the restored selection again");
             finish();
             start(TYPE_CLASS_TEXT,PRIVATE); type(keys); ready();
             check(ime.keyPrior()==null && view.privacy,code+" no private prior");

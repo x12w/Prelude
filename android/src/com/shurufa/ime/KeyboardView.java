@@ -41,6 +41,9 @@ public final class KeyboardView extends View {
         void onComposeTap(int index);
         /** Relative grapheme movement, shared by the space bar and the composition line. */
         default void onCursorMove(int steps) { }
+        default boolean hasDraft() { return false; }
+        default boolean canUndoDelete() { return false; }
+        default boolean deletingSelection() { return false; }
     }
 
     // —— 自定义皮肤 ——
@@ -83,6 +86,7 @@ public final class KeyboardView extends View {
 
     void setEditor(KeyboardCanvas next) {
         if (!trial || editor == next) return;
+        deletion.cancel();
         cursorSwipe.cancel();
         handler.removeCallbacks(repeat);
         handler.removeCallbacks(longPress);
@@ -351,12 +355,15 @@ public final class KeyboardView extends View {
     private int touchArea = 0; // 1 顶栏 2 按键 3 面板 4 九键拼音栏 5 手写板
     private boolean dragging = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final DeleteSwipe deletion=new DeleteSwipe();
+    private float deleteX,deleteY;
+    private boolean deleteDraft;
     private final Runnable repeat = new Runnable() {
         public void run() {
-            if (pressed != null && pressed.code.equals("DEL")) {
-                listener.onKey("DEL_REPEAT");
-                handler.postDelayed(this, 60);
-            }
+            String code=deletion.repeat();
+            if (code==null) return;
+            listener.onKey(code);
+            if (deletion.armed()) handler.postDelayed(this,60);
         }
     };
     private final Runnable longPress = new Runnable() {
@@ -703,6 +710,30 @@ public final class KeyboardView extends View {
     }
 
     public void clearInk() { ink.clear(); curStroke.clear(); lastStrokeEnd = 0; invalidate(); inkChanged(); }
+
+    void setInk(List<float[]> strokes) {
+        ink.clear();
+        ink.addAll(strokes);
+        curStroke.clear();
+        lastStrokeEnd=ink.isEmpty() ? 0 : System.currentTimeMillis();
+        inkChanged();
+        listener.onStrokes(relStrokes(),strokeSide());
+        invalidate();
+    }
+
+    void setTrialInk(List<float[]> relative) {
+        if (!trial) return;
+        ink.clear();
+        for (float[] src:relative) {
+            float[] points=src.clone();
+            for (int i=0;i+1<points.length;i+=2) {
+                points[i]+=padRect.left; points[i+1]+=padRect.top;
+            }
+            ink.add(points);
+        }
+        lastStrokeEnd=ink.isEmpty() ? 0 : System.currentTimeMillis();
+        invalidate();
+    }
 
     /** 全屏手写时字的大小不固定，side 传 -1 让识别前按笔迹外框归一化 */
     private float strokeSide() { return isFullHand() ? -1 : padRect.height(); }
@@ -1412,6 +1443,7 @@ public final class KeyboardView extends View {
             lastPanel = panel;
             paintedLabels = paintedHints = null;
             expressions.draw(c, theme, hideW() > 0, animScale);
+            drawDeleteHint(c);
             return;
         }
         boolean bar = showingCandidates();
@@ -1427,7 +1459,9 @@ public final class KeyboardView extends View {
         float panelLeft = KeyboardMotion.remaining(now, panelStart, KeyboardMotion.PANEL_MS, animScale);
         // One virtual strip and one scroll offset. Each bank clips its own
         // viewport at its physical position, even at two different heights.
+        boolean hintInBar=deleteUsesBar();
         for (int i=0;i<(panes==null ? 1 : 2);i++) {
+            if (hintInBar && (panes==null || (i==1)==(deleteX>=getWidth()*.5f))) continue;
             c.save();
             if (panes!=null) {
                 clipPane(c,i,0,barH);
@@ -1461,7 +1495,48 @@ public final class KeyboardView extends View {
         else if (panel == PANEL_MORE) drawMore(c,false);
         else drawKeys(c);
         if (panelLeft > 0) c.restore();
+        drawDeleteHint(c);
         if (barLeft > 0 || panelLeft > 0) postInvalidateOnAnimation();
+    }
+
+    // Keep the hint in the touched pane, including when the panes have different heights.
+    private final RectF deleteHint=new RectF();
+    private boolean deleteUsesBar() {
+        if (!deletion.preview() || isEmoji()) return false;
+        // Number pads and custom layouts can put backspace in the first
+        // row. Reserve the strip instead of painting over its text or icons.
+        float top=panes==null ? 0 : panes.barY(deleteX>=getWidth()*.5f);
+        return deleteY-87*dp<top+barH;
+    }
+
+    private void drawDeleteHint(Canvas c) {
+        if (!deletion.preview()) return;
+        String action=deleteAction();
+        boolean unavailable=DeleteSwipe.RESTORE.equals(action) && !listener.canUndoDelete();
+        String label=action==null ? I18n.t("取消") : DeleteSwipe.ALL.equals(action)
+                ? listener.hasDraft() ? I18n.t("清空输入")
+                : secure || privacyOn ? I18n.t("清空文本框，无法撤销") : I18n.t("清空文本框")
+                : unavailable ? I18n.t("暂无可恢复内容")
+                : DeleteSwipe.RESTORE.equals(action) ? I18n.t("撤销删除")
+                : listener.deletingSelection() ? I18n.t("删除选区")
+                : I18n.t("删除")+" ×"+DeleteSwipe.steps(action);
+        boolean right=deleteX>=getWidth()*.5f;
+        float min=panes==null ? 0 : panes.x(right);
+        float top=panes==null ? 0 : panes.barY(right);
+        float width=bankWidth();
+        textPaint.setTextSize(14*dp);
+        float length=textPaint.measureText(label);
+        if (length>width-36*dp) textPaint.setTextSize(14*dp*Math.max(.5f,(width-36*dp)/length));
+        float w=Math.min(width-12*dp,textPaint.measureText(label)+26*dp);
+        float left=min+(width-w)/2;
+        if (Math.abs(deleteX-min-width/2)<w/2+22*dp)
+            left=deleteX<min+width/2 ? min+width-w-6*dp : min+6*dp;
+        float y=deleteUsesBar() ? top+(barH-32*dp)/2 : Math.max(top+6*dp,deleteY-87*dp);
+        deleteHint.set(left,y,left+w,y+32*dp);
+        paint.setColor(action==null || unavailable ? theme.tonal : theme.accent);
+        c.drawRoundRect(deleteHint,16*dp,16*dp,paint);
+        textPaint.setColor(action==null || unavailable ? theme.onTonal : theme.onAccent);
+        c.drawText(label,deleteHint.centerX()-textPaint.measureText(label)/2,centerY(deleteHint),textPaint);
     }
 
     private void clipPane(Canvas c,int side,float top,float bottom) {
@@ -2494,6 +2569,51 @@ public final class KeyboardView extends View {
     private int activePointer = -1;
     private final CursorSwipe cursorSwipe = new CursorSwipe();
 
+    void startDelete(int pointer,float x,float y) {
+        deleteX=x; deleteY=y;
+        deleteDraft=listener.hasDraft();
+        deletion.start(pointer,x,y,dp,getContext().getSharedPreferences("settings",Context.MODE_PRIVATE)
+                .getBoolean(DeleteSwipe.ENABLED,true));
+        handler.removeCallbacks(repeat);
+        handler.postDelayed(repeat,400);
+    }
+
+    private String deleteAction() {
+        String action=deletion.action();
+        if (action!=null && !DeleteSwipe.RESTORE.equals(action) && deletion.preview()
+                && deleteDraft!=listener.hasDraft()) return null;
+        return action;
+    }
+
+    private boolean deleteTouch(MotionEvent e) {
+        int kind=e.getActionMasked(), index=e.findPointerIndex(deletion.pointer());
+        if (kind==MotionEvent.ACTION_CANCEL || kind==MotionEvent.ACTION_DOWN || index<0) {
+            cancelTouch(); invalidate();
+            return kind!=MotionEvent.ACTION_DOWN;
+        }
+        boolean overlap=kind==MotionEvent.ACTION_POINTER_DOWN;
+        if (kind==MotionEvent.ACTION_POINTER_UP && index!=e.getActionIndex()) return true;
+        deletion.move(e.getX(index),e.getY(index));
+        // Motion events continue during a stationary long press. Only
+        // leaving the repeat zone or entering a gesture cancels the timer.
+        if (deletion.preview()) handler.removeCallbacks(repeat);
+        if (overlap || kind==MotionEvent.ACTION_UP || kind==MotionEvent.ACTION_POINTER_UP) {
+            // A rolling second finger can settle a tap but must never confirm a swipe.
+            boolean nextKey=overlap && deletion.tap() && touchArea==2;
+            String action=overlap && !nextKey ? null : deleteAction();
+            if (deletion.tap() && pressed!=null && !secure && animScale>0) {
+                releasedKey=pressed;
+                releasedAt=android.os.SystemClock.uptimeMillis();
+            }
+            cancelTouch();
+            if (action!=null) listener.onKey(action);
+            invalidate();
+            return !nextKey;
+        }
+        invalidate();
+        return true;
+    }
+
     private void startCursor(float x,float y) {
         cursorSwipe.cancel();
         boolean space=(touchArea==2 || touchArea==3 && gridPanel()) && pressed!=null && "SPACE".equals(pressed.code);
@@ -2534,7 +2654,7 @@ public final class KeyboardView extends View {
         pressed = keyAt(x, y);
         if (pressed != null) {
             feedback(pressed.code);
-            if (pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
+            if (pressed.code.equals("DEL")) startDelete(activePointer,x,y);
             else if (pressed.flick!=null && !secure) handler.postDelayed(showFlick,145);
             else if (pressed.hold != null) handler.postDelayed(longPress, 350);
             else if (!secure && pressed.code.equals("LANG")) handler.postDelayed(longPress,420);
@@ -2562,6 +2682,7 @@ public final class KeyboardView extends View {
     }
 
     void cancelTouch() {
+        deletion.cancel();
         cursorSwipe.cancel();
         handler.removeCallbacks(showFlick);
         flickPopup=false;
@@ -2599,6 +2720,7 @@ public final class KeyboardView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (editor != null) return editor.touch(e);
+        if (deletion.armed() && deleteTouch(e)) return true;
         if (isEmoji()) return expressions.touch(e);
         int am = e.getActionMasked();
         if (am == MotionEvent.ACTION_POINTER_DOWN) {
@@ -2673,12 +2795,16 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 2) {
                     pressKey(x, y);
                 } else if (touchArea == 3 && panel == PANEL_MORE) {
+                    if (moreDel.contains(x,y)) {
+                        feedback("DEL");
+                        startDelete(activePointer,e.getX(idx),e.getY(idx));
+                    }
                     pressedMore = moreLoading || x < moreLeftW() ? -1 : moreAt(x, y);
                     if (pressedMore >= 0 && moreSel == 0) moreBrowsing = true;
                 } else if (touchArea == 3 && gridPanel()) {
                     pressed = symBottomAt(x, y);
                     if (pressed != null) feedback(pressed.code);
-                    if (pressed != null && pressed.code.equals("DEL")) { listener.onKey("DEL"); handler.postDelayed(repeat, 400); }
+                    if (pressed != null && pressed.code.equals("DEL")) startDelete(activePointer,x,y);
                     if (pressed == null && y >= barH + 40 * dp && y < barH + pad + rowH * (keyRows()-1)) {
                         pressedSym = -1;
                         for (int i = 0; i < symRects.size(); i++) if (symRects.get(i).contains(x, y)) pressedSym = i;
@@ -2752,8 +2878,7 @@ public final class KeyboardView extends View {
                     pressedT9 = -1;
                 } else if (touchArea == 3 && panel == PANEL_MORE) {
                     if (!dragging) {
-                        if (moreDel.contains(x, y) && moreDel.contains(downX, downY)) { feedback("DEL"); listener.onKey("DEL"); }
-                        else if (moreBack.contains(x, y) && moreBack.contains(downX, downY)) { feedback(null); listener.onTool("expand"); }
+                        if (moreBack.contains(x, y) && moreBack.contains(downX, downY)) { feedback(null); listener.onTool("expand"); }
                         else if (!moreLoading && x < moreLeftW()) {
                             for (int i = 0; i < moreTabRects.size(); i++) if (moreTabRects.get(i).contains(x, y) && y < moreDel.top) {
                                 moreSel = i; panelScroll = 0; laidOutMore = null; moreCellRects.clear();

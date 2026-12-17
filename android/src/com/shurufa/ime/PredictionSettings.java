@@ -194,7 +194,7 @@ final class PredictionSettings {
         page.addView(a.header(I18n.t("个人学习")));
         LinearLayout learning = a.card();
         a.info(I18n.t("保留最近 2 万条中文输入，作为可审阅的训练数据。密码框和隐私模式不记录。关闭后停止新增，已有记录保留。")).switchRow(learning, R.drawable.ic_history, I18n.t("保存中文历史"), null, "record_chinese", true);
-        a.info(I18n.t("主动改选其他候选时，近期在同类输入中的排序会更快提高。简拼、混拼、全拼、九键和联想分别调整。上屏 5 秒内马上删掉可撤回这次学习。")).switchRow(learning, R.drawable.ic_tune, I18n.t("即时调频"), null, "instant_learning", true);
+        a.info(I18n.t("改选候选后，相同输入方式下的排名会更快提高。简拼、混拼、全拼、九键和联想分别调整。输入框确认删词后，只撤回这次选词产生的学习。")).switchRow(learning, R.drawable.ic_tune, I18n.t("即时调频"), null, "instant_learning", true);
         a.info(I18n.t("开启保存中文历史和即时调频后，同一输入框内最近选过的词及搭配会优先推荐，越近影响越大。最多保留 48 个词，切换输入框或进入隐私模式即清空，不另存记录。"))
                 .valueRow(learning, R.drawable.ic_delay, I18n.t("近期对话联想"), null,
                         new String[]{I18n.t("关闭"),I18n.t("1 分钟"),I18n.t("5 分钟"),I18n.t("15 分钟"),I18n.t("30 分钟"),I18n.t("1 小时")},

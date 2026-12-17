@@ -231,6 +231,7 @@ final class KeyPredictor implements AutoCloseable {
         void clear() { previous = ""; previousMode = 0; active = null; undo = null; }
 
         void forgetReceipt() { undo = null; }
+        KeyCounts.Receipt receipt() { return undo; }
 
         boolean undoLast() {
             boolean changed = undo != null;

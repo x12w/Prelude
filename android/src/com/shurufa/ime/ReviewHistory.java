@@ -24,6 +24,9 @@ final class ReviewHistory {
     }
 
     static final class Row {
+        // Only unlinking a neighbour preserves this in-memory identity. A user
+        // edit, approval, import or replacement always gets a new identity.
+        final Object origin;
         final String text;
         // Slash separates chosen words, spaces separate syllables. Never accept another row's spelling.
         final String reading;
@@ -32,6 +35,10 @@ final class ReviewHistory {
         final boolean follows;
         Row(String text, String reading, long approvedAt) { this(text, reading, approvedAt, false); }
         Row(String text, String reading, long approvedAt, boolean follows) {
+            this(text,reading,approvedAt,follows,new Object());
+        }
+        private Row(String text,String reading,long approvedAt,boolean follows,Object origin) {
+            this.origin=origin;
             this.text = text;
             this.follows = follows;
             this.reading = reading != null && !reading.isEmpty()
@@ -74,7 +81,7 @@ final class ReviewHistory {
         boolean rebuild = row.approved();
         if (i + 1 < rows.size() && rows.get(i + 1).follows) {
             Row next = rows.get(i + 1);
-            rows.set(i + 1, new Row(next.text, next.reading, next.approvedAt));
+            rows.set(i + 1, new Row(next.text, next.reading, next.approvedAt,false,next.origin));
             rebuild |= next.approved();
         }
         if (remove) rows.remove(i);

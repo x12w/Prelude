@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Properties;
 
@@ -53,10 +54,51 @@ final class InputHabits {
     double emojiShown, emojiPicked, enShown, enPicked;
     double nineSamples, nineOmitted;
     int events;   // 未衰减的累计次数（只用于显示）
+    private final ArrayList<Receipt> edits=new ArrayList<>();
+
+    /** Replay only the later counters after a selection edit. Replacing the
+     * aggregate with an older snapshot would erase unrelated choices. */
+    final class Receipt {
+        private final Runnable increment;
+        private double[] before;
+        private int count;
+        private boolean active=true;
+
+        Receipt(Runnable increment) {
+            this.increment=increment;
+            if (edits.size()>=128) edits.remove(0);
+            edits.add(this);
+            apply();
+        }
+
+        private void apply() {
+            before=values();
+            count=events;
+            if (active) increment.run();
+        }
+
+        boolean change(boolean restore) {
+            synchronized (InputHabits.this) {
+                int start=edits.indexOf(this);
+                if (start<0 || active==restore) return false;
+                active=restore;
+                setValues(before);
+                events=count;
+                for (int i=start;i<edits.size();i++) edits.get(i).apply();
+                return true;
+            }
+        }
+    }
+
+    synchronized void finishEdits() {
+        edits.clear();
+        keys.finishEdits();
+    }
 
     synchronized void clearLanguage(boolean english) {
         keys.clearLanguage(english);
         if (english) return;
+        edits.clear();
         // enShown/enPicked describe English alternatives in the Chinese candidate bar.
         total=pure=mixed=full=firstPick=corrected=syllables=t9=0;
         emojiShown=emojiPicked=enShown=enPicked=nineSamples=nineOmitted=0;
@@ -70,7 +112,13 @@ final class InputHabits {
     }
 
     /** 选了一个覆盖整段输入的拼音候选 */
-    synchronized void commit(int kind, int rank, boolean wasCorrected, int sylCount, boolean isT9, boolean emojiOffered, boolean enOffered) {
+    synchronized Receipt commit(int kind, int rank, boolean wasCorrected, int sylCount, boolean isT9, boolean emojiOffered, boolean enOffered) {
+        return new Receipt(new Runnable() { public void run() {
+            countChoice(kind,rank,wasCorrected,sylCount,isT9,emojiOffered,enOffered);
+        } });
+    }
+
+    private void countChoice(int kind,int rank,boolean wasCorrected,int sylCount,boolean isT9,boolean emojiOffered,boolean enOffered) {
         decay();
         total += 1;
         if (!isT9) {
@@ -92,8 +140,16 @@ final class InputHabits {
         events++;
     }
 
-    synchronized void pickedEmoji() { emojiShown = emojiShown * DECAY + 1; emojiPicked = emojiPicked * DECAY + 1; events++; }
-    synchronized void pickedEnglish() { enShown = enShown * DECAY + 1; enPicked = enPicked * DECAY + 1; events++; }
+    synchronized Receipt pickedEmoji() {
+        return new Receipt(new Runnable() { public void run() {
+            emojiShown=emojiShown*DECAY+1; emojiPicked=emojiPicked*DECAY+1; events++;
+        } });
+    }
+    synchronized Receipt pickedEnglish() {
+        return new Receipt(new Runnable() { public void run() {
+            enShown=enShown*DECAY+1; enPicked=enPicked*DECAY+1; events++;
+        } });
+    }
 
     boolean confident() { return total >= MIN_EVENTS * 0.8 && events >= MIN_EVENTS; }
 
@@ -160,6 +216,12 @@ final class InputHabits {
                 nineSamples, nineOmitted};
     }
 
+    private void setValues(double[] v) {
+        total=v[0]; pure=v[1]; mixed=v[2]; full=v[3]; firstPick=v[4]; corrected=v[5];
+        syllables=v[6]; t9=v[7]; emojiShown=v[8]; emojiPicked=v[9]; enShown=v[10]; enPicked=v[11];
+        nineSamples=Math.min(t9,v[12]); nineOmitted=Math.min(nineSamples,v[13]);
+    }
+
     static InputHabits load(File f) {
         InputHabits h = new InputHabits();
         if (f == null || !f.exists()) return h;
@@ -172,9 +234,7 @@ final class InputHabits {
             try { v[i] = Math.max(0, Double.parseDouble(p.getProperty(KEYS[i], "0"))); } catch (NumberFormatException e) { v[i] = 0; }
             if (Double.isNaN(v[i]) || Double.isInfinite(v[i])) v[i] = 0;
         }
-        h.total = v[0]; h.pure = v[1]; h.mixed = v[2]; h.full = v[3]; h.firstPick = v[4]; h.corrected = v[5];
-        h.syllables = v[6]; h.t9 = v[7]; h.emojiShown = v[8]; h.emojiPicked = v[9]; h.enShown = v[10]; h.enPicked = v[11];
-        h.nineSamples = Math.min(h.t9,v[12]); h.nineOmitted = Math.min(h.nineSamples,v[13]);
+        h.setValues(v);
         try { h.events = Math.max(0, Integer.parseInt(p.getProperty("events", "0"))); } catch (NumberFormatException e) { h.events = 0; }
         return h;
     }

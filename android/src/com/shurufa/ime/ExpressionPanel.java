@@ -40,13 +40,6 @@ final class ExpressionPanel {
             view.invalidate();
         }
     };
-    private final Runnable repeat = new Runnable() {
-        public void run() {
-            if (pressed != DELETE || !view.isEmoji()) return;
-            view.expressionKey("DEL_REPEAT");
-            view.postDelayed(this, 60);
-        }
-    };
 
     ExpressionPanel(KeyboardView view, float dp) { this.view = view; this.dp = dp; }
 
@@ -60,7 +53,6 @@ final class ExpressionPanel {
 
     void cancel() {
         view.removeCallbacks(variants);
-        view.removeCallbacks(repeat);
         pressed = NONE;
         pointer = -1;
         drag = animationFrom = visibleOffset = 0;
@@ -312,8 +304,7 @@ final class ExpressionPanel {
                 view.postDelayed(variants,400);
             if (pressed==DELETE) {
                 view.feedback("DEL");
-                view.expressionKey("DEL");
-                view.postDelayed(repeat,400);
+                view.startDelete(pointer,x,y);
             }
         } else if (pointer==event.getPointerId(0)) {
             float dx=x-startX,dy=y-startY;
@@ -321,7 +312,6 @@ final class ExpressionPanel {
                 moved=true;
                 view.removeCallbacks(variants);
                 pressed=NONE;
-                view.removeCallbacks(repeat);
                 if (tabTouch && Math.abs(dx)>Math.abs(dy)) tabOffset=Math.max(0,Math.min(tabRange(),tabDown-dx));
                 if (gridTouch && Math.abs(dx)>Math.abs(dy)) {
                     boolean edge=dx>0 ? pages.page()==0 : pages.page()+1==pages.count();
@@ -330,7 +320,6 @@ final class ExpressionPanel {
             }
             if (action==MotionEvent.ACTION_UP) {
                 view.removeCallbacks(variants);
-                view.removeCallbacks(repeat);
                 if (Math.abs(drag)>Math.min(48*dp,width*.18f)) turn(drag<0 ? 1 : -1);
                 else if (drag!=0) turn(0);
                 else if (!moved && pressed!=NONE && pressed!=DELETE && hit(x,y)==pressed) {

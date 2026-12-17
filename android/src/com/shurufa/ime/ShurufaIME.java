@@ -32,7 +32,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // Direct English has no composing word. Keep only this keyboard's own
     // accepted prefix while key prediction is enabled. Never read the field.
     private String directKeys="";
-    private String lastWubi;
     private static volatile Engine shared;         // 进程内共享，避免重复加载词库
     private static volatile String loadError = null;
     // The engine is process-wide. A replacement service must queue behind the previous
@@ -59,9 +58,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private volatile int learningEpoch;
     private volatile int session = 0;               // 每次开始/结束输入加一，旧输入框的延迟结果不会写到新输入框
     private String enPrev = null;          // 英文：开始组合时固定的本句上文，只供候选排序
-    // 行为学习：最近一次上屏（很快被删掉就撤回学习）
-    private String lastCommit = null, enLastWord = null, enLastPrev = null;
-    private long lastCommitAt = 0, lastOwnEdit = 0;
+    private String enLastWord;
+    private long lastOwnEdit;
     // Only an offset is retained. A direct commit may also replace a
     // composing span. Zero means there is no further movement to acknowledge.
     private static final int UNKNOWN_ADVANCE=Integer.MIN_VALUE;
@@ -73,7 +71,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (fullHand!=null) fullHand.previewEdit();
     }
 
-    static final long UNDO_LEARN_MS = 5000;
     private boolean wantPredRefresh = false;
     private boolean emptyTools, hasSelection, repeatReachedEnd;
     // 读编辑框、排队上屏、引擎查询是同一次过渡。等待期间不靠固定延时猜测是否有联想。
@@ -280,15 +277,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (recordKeys) codes.append(code);
         }
 
-        void accepted() {
-            if (!valid() || style.syllables == 0) return;
+        InputHabits.Receipt accepted() {
+            if (!valid() || style.syllables == 0) return null;
             keyState.forgetReceipt();
             if (recordKeys && keysAtStart == keyEpoch && keyboard == keyMode() && personalizedKeys()) {
                 keyState.accepted(keyboard, codes.toString(), habits);
                 prepareKeys();
             }
-            habits.commit(style.kind(), style.nonFirst ? 1 : 0, style.corrected, style.syllables, t9, emoji, english);
+            InputHabits.Receipt r=habits.commit(style.kind(), style.nonFirst ? 1 : 0, style.corrected, style.syllables, t9, emoji, english);
             habitChanged();
+            return r;
         }
     }
 
@@ -801,6 +799,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     @Override public void onStartInput(EditorInfo info, boolean restarting) {
+        resetDeletion();
         clearPreview();
         super.onStartInput(info,restarting);
         if (!restarting) inputViewStarted=false;
@@ -809,6 +808,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
+        deleteViewGeneration++;
+        anotherEdit();
         clearPreview();
         // Finishing the editor itself can mean that focus has moved to
         // another field. Only a hide of this editor is a keyboard action.
@@ -863,6 +864,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void showEditor(EditorInfo info) {
+        resetDeletion();
         clearPreview();
         SharedPreferences choices=getSharedPreferences("settings",MODE_PRIVATE);
         String primary=InputChoices.primary(choices);
@@ -973,7 +975,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 getSharedPreferences("settings", MODE_PRIVATE).getInt("vib_mode", 0),
                 getSharedPreferences("settings", MODE_PRIVATE).getBoolean("key_sound", false));
         refresh(secureField ? "密码输入：原样上屏，不显示候选" : fieldPrivacy ? "隐私模式：本次输入不学习" : "");
-        lastCommit = null; enLastWord = enLastPrev = null;
+        enLastWord=null;
         cancelEditorPrediction();
         if (!secureField && chinese && LanguageProfile.get(mode)!=null) beginLanguage();
         else if (!secureField) scheduleEditorPrediction(0);   // 新输入框尽早同步上文，不在打开动画后再切换顶栏
@@ -981,6 +983,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onFinishInput() {
+        confirmDeletion(true);
+        resetDeletion();
         clearPreview();
         editing.reset();
         inputViewStarted=false;
@@ -1004,7 +1008,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         clearEnglishContext();
         privateComposition = false;
         cancelEditorPrediction();
-        lastCommit = null; enLastWord = enLastPrev = null;
+        enLastWord=null;
         worker.execute(new Runnable() { public void run() { if (shared != null) shared.resetSession(""); } });
         session++;
         outQ.clear();
@@ -1104,7 +1108,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void commitTool(String text) {
         clearTool();
         resetComposing();
-        lastCommit = null;
         enLastWord = null;
         keyState.clear();
         emitAccepted(text,refreshContext);
@@ -1246,11 +1249,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         cancelEditorPrediction();
         resetKeys();
         closeMore();
-        enPrev=enLastWord=enLastPrev=lastCommit=lastHw=null;
+        enPrev=enLastWord=lastHw=null;
         clearEnglishContext();
         enAutoSpace=false;
         enResult=null;
-        lastWubi=null;
         if (view!=null) {
             view.setRecentEmoji(null);
             view.setRecentKaomoji(null);
@@ -1365,8 +1367,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (!fieldActive || current!=extension || field!=session) return;
             expectedAdvance=advance;
             boolean allowed=personal && epoch==learningEpoch && allowLearning();
+            boolean track=allowed && record && memory==current.memoryEpoch && current.learn();
+            LearnedEdit edit=track ? new LearnedEdit(word,word+(space ? " " : ""),null) : null;
+            if (edit!=null && !edit.confirmed) allowed=false;
             if (emoji && allowed) noteExpression(word,false,selection);
-            current.accepted(dictionary==null ? word : dictionary,record && memory==current.memoryEpoch,literal,space,allowed);
+            LanguageSession.Receipt accepted=current.accepted(dictionary==null ? word : dictionary,
+                    track,literal,space,allowed);
+            if (edit!=null) edit.language=accepted;
         } });
         if (suggest) queryLanguage(false);
         else drawLanguage();
@@ -1427,7 +1434,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         switch (key) {
             case "DEL":
                 if (current.raw.isEmpty()) {
-                    current.deleteCommitted();
+                    current.boundary();
                     drawLanguage();
                     return false;
                 }
@@ -1475,6 +1482,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (!configured) return;
         if (inlineEditor!=null) stopInline();
         if (fullHand!=null) fullHand.previewEdit();
+        if (DeleteSwipe.gesture(code)) {
+            try { swipeDelete(getCurrentInputConnection(),code); }
+            finally { prepareKeys(); }
+            return;
+        }
+        if (!"DEL_REPEAT".equals(code)) anotherEdit();
         if ("LANG".equals(code) && !secureField) {
             if (freshPaste!=null) hidePaste(true);
             repeatReachedEnd=false;
@@ -1502,7 +1515,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (!secureField || tool.equals("hide")) onTool(tool);
             return;
         }
-        try { handleKey(code); }
+        boolean backspace="DEL".equals(code) || "DEL_REPEAT".equals(code);
+        DeletedDraft draft=backspace && hasDraft() ? deletedDraft!=null ? deletedDraft : snapshotDraft() : null;
+        try {
+            handleKey(code);
+            if (draft!=null && sameEditor(getCurrentInputConnection())) draft.keep(getCurrentInputConnection());
+        }
         finally { prepareKeys(); }
     }
 
@@ -1598,9 +1616,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     // 撤回判断也进输出队列：排在前面的上屏完成后再看删的是哪个词
                     emitAction(new Runnable() { public void run() {
                         InputConnection c2 = getCurrentInputConnection();
-                        if (c2 != null) maybeUndoLearn(c2);
+                        if (!sameEditor(c2)) return;
                         wantPredRefresh = true;
-                        sendDel();
+                        deleteEditor(c2,1,false,true,repeatDelete);
                         if (!editorSeed && chinese && c2!=null) setContextAsync(c2);
                         if (!numberRun.isEmpty()) {
                             numberRun = numberRun.substring(0, numberRun.length()-1);
@@ -1875,10 +1893,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         emitAccepted(w, new Runnable() {
             public void run() {
                 refreshContext.run();
-                if (habit.valid()) { habits.pickedEnglish(); habitChanged(); }
+                if (habit.valid()) {
+                    LearnedEdit edit=new LearnedEdit(w,w,null);
+                    if (edit.confirmed) { edit.spelling=habits.pickedEnglish(); habitChanged(); }
+                }
             }
         });
-        lastCommit = null;
         ++querySeq;
         cands = new ArrayList<>();
         refresh("");
@@ -1955,10 +1975,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final ExpressionHistory.Selection selection=expressionSelection();
         emitAccepted(emo, new Runnable() { public void run() {
             if (learn && habit.learning == learningEpoch && allowLearning()) noteExpression(emo,false,selection);
-            if (habit.valid()) { habits.pickedEmoji(); habitChanged(); }
+            if (habit.valid()) {
+                LearnedEdit edit=new LearnedEdit(emo,emo,null);
+                if (edit.confirmed) { edit.spelling=habits.pickedEmoji(); habitChanged(); }
+            }
             refreshContext.run();
         } });
-        lastCommit = null;
         ++querySeq;
         cands = new ArrayList<>();
         refresh("");
@@ -2018,8 +2040,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             case "DEL":
                 enAutoSpace = false;
                 if (enWord.isEmpty()) {
-                    // The queued backspace still needs enLastWord to undo learning.
-                    forgetEnglishPrediction(false);
+                    forgetEnglishPrediction(true);
                     return false;
                 }
                 if (enCur >= 0) { if (enCur > 0) { enWord = enWord.substring(0, enCur - 1) + enWord.substring(enCur); enCur--; } }
@@ -2077,7 +2098,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void forgetEnglishPrediction(boolean forgetReceipt) {
         enPrev=null;
         enAutoSpace=false;
-        if (forgetReceipt) enLastWord=enLastPrev=null;
+        if (forgetReceipt) enLastWord=null;
         clearEnglishContext();
         if (candKind==KIND_EN_PRED) {
             simple=new ArrayList<>();
@@ -2171,7 +2192,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             public void run() {
                 if (scope==languageEpoch) expectedAdvance=advance;
                 if (!learn || epoch != learningEpoch || !allowLearning() || g.privacy) return;
-                synchronized (g) { g.learn(prev, w); }
+                LearnedEdit edit=new LearnedEdit(w,w+(space ? " " : ""),null);
+                if (!edit.confirmed) { enLastWord=null; return; }
+                synchronized (g) {
+                    g.learn(prev, w);
+                    edit.english=g; edit.englishEpoch=g.editEpoch(); edit.previous=prev;
+                }
                 englishDirty=true;
                 if (scope!=languageEpoch) return;
                 keyState.forgetReceipt();
@@ -2180,7 +2206,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     habitsDirty = true;
                     prepareKeys();
                 }
-                enLastWord = w; enLastPrev = prev; lastCommitAt = android.os.SystemClock.uptimeMillis();
+                enLastWord=w;
+                edit.keys=keyState.receipt();
             }
         });
         enPredict(enPrev);
@@ -2407,14 +2434,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (!write(ic,text,word ? null : "")) { refresh(""); return false; }
         cur=-1;
         noteOwnEdit();
-        lastCommit = enLastWord = lastWubi = null;
+        enLastWord=null;
         keyState.forgetReceipt();
         if (word && candKind==KIND_WUBI && keyMode()==KeyPredictor.WUBI && personalizedKeys()
                 && !input.isEmpty() && !ReviewHistory.sensitive(text)) {
-            keyState.accepted(KeyPredictor.WUBI,input,habits);
-            lastWubi = text;
-            lastCommitAt = lastOwnEdit;
-            habitsDirty = true;
+            LearnedEdit edit=new LearnedEdit(text,text,null);
+            if (edit.confirmed) {
+                keyState.accepted(KeyPredictor.WUBI,input,habits);
+                edit.keys=keyState.receipt();
+                habitsDirty = true;
+            }
         }
         Engine e = shared;
         if (e != null) {
@@ -2571,9 +2600,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final Engine e = shared;
         final int epoch = learningEpoch;
         final boolean learn = allowLearning();
-        if (e != null) onEngine(new Runnable() { public void run() { e.commitText(ch, learn && epoch == learningEpoch); } });
+        if (e!=null) {
+            final LearnedEdit edit=new LearnedEdit(ch,ch,e);
+            onEngine(new Runnable() { public void run() { edit.learned=e.commitTracked(ch,learn && edit.confirmed && epoch==learningEpoch); } });
+        }
         lastHw = ch;
-        noteCommit(ch);
         dirty = true;
         showHandNext(new ArrayList<String>());
     }
@@ -2584,12 +2615,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (ic == null || candKind != KIND_HAND || simple.isEmpty() || !isHand()) return;
         lastHw = simple.get(0);
         if (!ic.commitText(lastHw, 1)) return;
-        noteCommit(lastHw);
         Engine e = shared;
         final String hwText = lastHw;
         final int epoch = learningEpoch;
         final boolean learn = allowLearning();
-        if (e != null) onEngine(new Runnable() { public void run() { e.commitText(hwText, learn && epoch == learningEpoch); } });
+        if (e!=null) {
+            final LearnedEdit edit=new LearnedEdit(hwText,hwText,e);
+            onEngine(new Runnable() { public void run() { edit.learned=e.commitTracked(hwText,learn && edit.confirmed && epoch==learningEpoch); } });
+        }
         dirty = true;
         if (view != null) view.clearInk();
         // 改选只留前 5 个识别结果，后面接下一字预测
@@ -2612,12 +2645,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final Engine e = shared;
         final int epoch = learningEpoch;
         final boolean learn = allowLearning();
-        if (e != null) onEngine(new Runnable() { public void run() {
-            if (learn && epoch == learningEpoch) e.unlearnLast(previous);
-            e.setContext(left == null ? "" : left.toString());
-            e.commitText(pick,word && learn && epoch == learningEpoch);
-        } });
-        if (word) noteCommit(pick); else lastCommit=null;
+        if (e!=null) {
+            final LearnedEdit edit=new LearnedEdit(pick,pick,e);
+            onEngine(new Runnable() { public void run() {
+                if (learn && edit.confirmed && epoch==learningEpoch) e.unlearnLast(previous);
+                e.setContext(left==null ? "" : left.toString());
+                edit.learned=e.commitTracked(pick,word && learn && edit.confirmed && epoch==learningEpoch);
+            } });
+        }
         dirty = true;
         lastHw = pick;
         simple = new ArrayList<>();
@@ -2775,6 +2810,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onCandidate(int index) {
+        anotherEdit();
         if (inlineEditor!=null) stopInline();
         final InputConnection ic = getCurrentInputConnection();
         if (secureField || index < 0 || !fieldActive) return;
@@ -2835,14 +2871,20 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             privateComposition = false;
             emitTyped(selected, c.isSymbol() ? "" : null, new Runnable() { public void run() {
                 if (c.isSymbol()) {
-                    lastCommit = null;
                     onEngine(new Runnable() { public void run() { e.select(in, c, false); } });
                     return;
                 }
-                keyState.forgetReceipt();
-                if (!c.prediction) habit.accepted();
-                if (learn && epoch == learningEpoch) { noteCommit(selected); dirty = true; }
-                onEngine(new Runnable() { public void run() { e.select(in, c, learn && epoch == learningEpoch, alternative); } });
+                final LearnedEdit edit=learn && epoch==learningEpoch
+                        ? new LearnedEdit(selected,selected,e) : null;
+                final boolean confirmed=edit!=null && edit.confirmed;
+                if (confirmed) {
+                    if (!c.prediction) edit.accept(habit);
+                    dirty=true;
+                }
+                onEngine(new Runnable() { public void run() {
+                    Engine.SelectResult result=e.select(in,c,confirmed && epoch==learningEpoch,alternative);
+                    if (confirmed) edit.learned=result.learned;
+                } });
             } });
             showPredictions();
         } else {
@@ -2860,36 +2902,404 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
     }
 
-    // ================= 联想与行为学习 =================
+    // ================= 确认上屏与删除 =================
 
-    private void noteCommit(String text) {
-        lastCommit = learnOk ? text : null;
-        lastCommitAt = android.os.SystemClock.uptimeMillis();
+    private final CommitTrail trail=new CommitTrail();
+    private boolean movedInField;
+
+    /** The editor and aggregate receipts live on the UI thread. Both creation
+     * and revision of an engine receipt run FIFO on the decoder worker. */
+    private final class LearnedEdit implements CommitTrail.Revision {
+        final String original;
+        final int epoch=learningEpoch, practice=habitEpoch;
+        final Engine engine;
+        Engine.Learned learned;
+        final boolean confirmed;
+        KeyCounts.Receipt keys;
+        InputHabits.Receipt spelling;
+        EnglishEngine english;
+        int englishEpoch;
+        String previous;
+        LanguageSession.Receipt language;
+        java.lang.ref.WeakReference<LearnedEdit> following;
+        boolean intact=true, detached;
+
+        LearnedEdit(String word,String committed,Engine engine) {
+            original=word; this.engine=engine;
+            InputConnection ic=getCurrentInputConnection();
+            // A successful binder call alone does not tell us if an editor's
+            // length limit, filter or read-only state rejected the change.
+            confirmed=sameEditor(ic) && allowLearning() && !secureField && !verificationHint
+                    && !assistBlocked && !ReviewHistory.sensitive(word)
+                    && trail.add(EditorDeletion.read(ic,Math.max(48,committed.length())),word,committed,this);
+        }
+
+        void accept(HabitReceipt habit) {
+            keyState.forgetReceipt();
+            spelling=habit.accepted();
+            keys=keyState.receipt();
+        }
+
+        public void followedBy(CommitTrail.Revision next) {
+            // The trail (or a pending undo) owns the next commit. Do not
+            // keep deleted neighbours alive past their recovery window.
+            if (intact) following=new java.lang.ref.WeakReference<>((LearnedEdit)next);
+        }
+
+        public void retain(final String kept) {
+            if (epoch!=learningEpoch || privacyActive()) return;
+            final boolean restore=original.equals(kept);
+            final LearnedEdit next=intact!=restore && following!=null ? following.get() : null;
+            if (engine!=null) {
+                dirty=true;
+                onEngine(new Runnable() { public void run() {
+                    engine.revise(learned,kept);
+                    if (next!=null && next.engine==engine) engine.link(next.learned,original,restore);
+                } });
+            }
+            if (intact==restore) return;
+            intact=restore;
+            if (practice==habitEpoch) {
+                if (keys!=null && keys.change(restore)) habitsDirty=true;
+                if (spelling!=null && spelling.change(restore)) habitChanged();
+            }
+            if (english!=null) synchronized (english) {
+                if (englishEpoch==english.editEpoch()) {
+                    String left=detached ? null : previous;
+                    if (restore) english.learn(left,original);
+                    else english.unlearn(left,original);
+                    if (next!=null && next.english==english && next.englishEpoch==englishEpoch
+                            && original.equalsIgnoreCase(next.previous) && next.detached==restore) {
+                        next.detached=!restore;
+                        if (next.intact) english.link(next.previous,next.original,restore);
+                    }
+                    englishDirty=true;
+                }
+            }
+            if (language!=null) language.change(restore,extension);
+        }
     }
 
-    /** 刚上屏（5 秒内）就删：多半是选错或打错，撤回这次学习 */
-    private void maybeUndoLearn(InputConnection ic) {
-        if (!allowLearning()) { lastCommit = null; enLastWord = null; return; }
-        long now = android.os.SystemClock.uptimeMillis();
-        if (now - lastCommitAt > UNDO_LEARN_MS) { lastCommit = null; enLastWord = null; return; }
-        CharSequence b = ic.getTextBeforeCursor(64, 0);
-        String t = b == null ? "" : b.toString();
-        final Engine e = shared;
-        if (lastWubi!=null && t.endsWith(lastWubi) && keyState.undoLast()) habitsDirty=true;
-        lastWubi=null;
-        if (lastCommit != null && t.endsWith(lastCommit) && e != null) {
-            if (keyState.undoLast()) habitsDirty = true;
-            final String text = lastCommit;
-            onEngine(new Runnable() { public void run() { e.unlearnLast(text); } });
-            dirty = true;
+    private EditorDeletion.Plan waitingDelete;
+    private EditorDeletion.Undo deletedText;
+    private CommitTrail.Patch deletedRecords;
+    private DeletedDraft deletedDraft;
+    private boolean waitingRepeat;
+    private long deletedAt;
+    private int deleteBoundary, deleteViewGeneration;
+    private final Runnable expireDeleted=new Runnable() { public void run() {
+        if (android.os.SystemClock.uptimeMillis()-deletedAt>=DeleteSwipe.RECOVER_MS) forgetDeleted();
+    } };
+    private final Runnable verifyDelete=new Runnable() { public void run() { confirmDeletion(true); } };
+
+    private void forgetDeleted() {
+        main.removeCallbacks(expireDeleted);
+        deletedText=null; deletedRecords=null; deletedDraft=null;
+    }
+
+    private void expireLater() {
+        main.removeCallbacks(expireDeleted);
+        deletedAt=android.os.SystemClock.uptimeMillis();
+        main.postDelayed(expireDeleted,DeleteSwipe.RECOVER_MS);
+    }
+
+    @Override public boolean canUndoDelete() {
+        return recoveryAllowed() && (waitingDelete!=null || (deletedText!=null || deletedDraft!=null)
+                && android.os.SystemClock.uptimeMillis()-deletedAt<DeleteSwipe.RECOVER_MS);
+    }
+
+    @Override public boolean deletingSelection() { return !hasDraft() && hasSelection; }
+
+    private boolean protectedEditor() {
+        return secureField || verificationHint || assistBlocked || privacyActive();
+    }
+
+    private boolean recoveryAllowed() {
+        return !protectedEditor() && inputViewStarted
+                && getSharedPreferences("settings",MODE_PRIVATE).getBoolean(DeleteSwipe.ENABLED,true);
+    }
+
+    private void resetDeletion() {
+        deleteViewGeneration++;
+        deleteBoundary++;
+        movedInField=false;
+        if (view!=null) view.cancelTouch();
+        main.removeCallbacks(verifyDelete);
+        waitingDelete=null;
+        forgetDeleted();
+        trail.clear();
+        habits.finishEdits();
+    }
+
+    private void anotherEdit() {
+        confirmDeletion(true);
+        deleteBoundary++;
+        forgetDeleted();
+    }
+
+    private boolean confirmDeletion(boolean last) {
+        EditorDeletion.Plan plan=waitingDelete;
+        if (plan==null) return false;
+        InputConnection ic=getCurrentInputConnection();
+        EditorDeletion.Undo cut=sameEditor(ic) && !protectedEditor()
+                ? plan.confirmed(EditorDeletion.local(ic)) : null;
+        if (cut==null && !last) return false;
+        waitingDelete=null;
+        main.removeCallbacks(verifyDelete);
+        if (cut==null) { forgetDeleted(); return false; }
+        boolean recover=recoveryAllowed();
+        EditorDeletion.Undo joined=recover && waitingRepeat && deletedText!=null && !hasDraft()
+                ? cut.join(deletedText,plan.before) : cut;
+        CommitTrail.Patch patch=trail.removed(plan.before,cut,joined==cut ? null : deletedRecords);
+        forgetDeleted();
+        if (recover && !hasDraft()) {
+            deletedText=joined;
+            deletedRecords=patch;
+            expireLater();
         }
-        final EnglishEngine g = en;
-        if (enLastWord != null && g != null && (t.endsWith(enLastWord) || t.endsWith(enLastWord + " "))) {
-            if (keyState.undoLast()) habitsDirty = true;
-            g.unlearn(enLastPrev, enLastWord);
-            englishDirty = true;
+        hasSelection=false;
+        enLastWord=null;
+        keyState.clear();
+        return true;
+    }
+
+    private void deleteEditor(InputConnection ic,int steps,boolean all,boolean nativeKey,boolean repeat) {
+        confirmDeletion(true);
+        if (!repeat) forgetDeleted();
+        EditorDeletion.Plan plan=protectedEditor() ? null : EditorDeletion.plan(ic,steps,all,nativeKey);
+        if (!sameEditor(ic)) return;
+        if (!all && !nativeKey && hasSelection && (plan==null || !plan.before.selected())) {
+            // No selection text is needed. A single native backspace consumes
+            // the selected range. Further events would delete its neighbours.
+            noteOwnEdit();
+            sendDel();
+            return;
         }
-        lastCommit = null; enLastWord = null;
+        if (plan!=null && plan.empty() && !nativeKey) return;
+        if (plan!=null && !plan.empty()) {
+            waitingDelete=plan;
+            waitingRepeat=repeat;
+        }
+        noteOwnEdit();
+        if (nativeKey) sendDel();
+        else if (plan!=null) {
+            if (!plan.apply(ic)) { waitingDelete=null; return; }
+        } else if (all) EditorDeletion.clearWithoutReading(ic);
+        else {
+            // Opaque fields get native backspace events. Never take a snapshot
+            // of a password, OTP or app-designated private field.
+            for (int i=0;i<steps && sameEditor(ic);i++) sendDel();
+        }
+        if (waitingDelete!=null && !confirmDeletion(false))
+            main.postDelayed(verifyDelete,120);
+    }
+
+    @Override public boolean hasDraft() {
+        return !input.isEmpty() || !pendingLocal.isEmpty() || !toolCode.isEmpty() || !enWord.isEmpty()
+                || extensionActive() && !extension.raw.isEmpty()
+                || isHand() && view!=null && !view.inkStrokes().isEmpty();
+    }
+
+    private void swipeDelete(final InputConnection ic,String code) {
+        if (!sameEditor(ic) || !getSharedPreferences("settings",MODE_PRIVATE).getBoolean(DeleteSwipe.ENABLED,true)) return;
+        final boolean restore=DeleteSwipe.RESTORE.equals(code), all=DeleteSwipe.ALL.equals(code);
+        final int steps=DeleteSwipe.steps(code);
+        if (!all && !restore && steps<=0) return;
+        repeatReachedEnd=false;
+        if (freshPaste!=null) hidePaste(true);
+        confirmDeletion(true);
+        expireDeleted.run();
+        if (restore && !recoveryAllowed()) { forgetDeleted(); return; }
+        if (restore && deletedDraft!=null) {
+            DeletedDraft draft=deletedDraft;
+            forgetDeleted();
+            if (draft.matches(ic)) draft.restore(ic);
+            return;
+        }
+        if (hasDraft()) {
+            if (!restore) deleteDraft(ic,all,steps);
+            return;
+        }
+        final int field=session, boundary=deleteBoundary, generation=deleteViewGeneration;
+        if (!restore) forgetDeleted();
+        emitAction(new Runnable() { public void run() {
+            if (field!=session || generation!=deleteViewGeneration || !sameEditor(ic) || !inputViewStarted) return;
+            if (restore) {
+                if (boundary!=deleteBoundary || !recoveryAllowed()) return;
+                confirmDeletion(true);
+                expireDeleted.run();
+                EditorDeletion.Undo undo=deletedText;
+                CommitTrail.Patch patch=deletedRecords;
+                forgetDeleted();
+                if (undo==null) return;
+                noteOwnEdit();
+                int restored=undo.restore(ic);
+                if (restored==EditorDeletion.Undo.FAILED) return;
+                if (patch!=null) patch.restore();
+                hasSelection=restored==EditorDeletion.Undo.SELECTED;
+            } else {
+                deleteEditor(ic,steps,all,false,false);
+                if (boundary!=deleteBoundary) forgetDeleted();
+            }
+            editing.reset();
+            resetNumber(); resetKeys();
+            enLastWord=enPrev=lastHw=null;
+            enAutoSpace=false;
+            clearEnglishContext();
+            if (!secureField && !hasDraft()) {
+                ++querySeq;
+                closeMore();
+                candKind=KIND_ENGINE;
+                simple=new ArrayList<>(); cands=new ArrayList<>(); candsFor="";
+                if (extensionActive()) {
+                    extension.boundary();
+                    seedLanguage();
+                    drawLanguage();
+                } else {
+                    if (chinese && !privacyActive()) setContextAsync(ic);
+                    refresh("");
+                }
+                if (!privacyActive() && !hasSelection) scheduleEditorPrediction(55);
+            }
+        } });
+    }
+
+    private DeletedDraft snapshotDraft() {
+        return recoveryAllowed() && !privateComposition && !enPrivateSpan
+                && (!extensionActive() || !extension.privateSpan) ? new DeletedDraft() : null;
+    }
+
+    /** Undo is local to the draft that was visible at lift. In particular,
+     * restoring pinyin must restore pending choices, never commit plain Latin. */
+    private final class DeletedDraft {
+        final String keyboard=chinese ? mode : "english";
+        final String raw=input, selected=pendingLocal, tool=toolCode, english=enWord;
+        final int position=cur, toolAt=toolCaret, englishAt=enCur;
+        final LanguageSession language=extensionActive() ? extension : null;
+        final String other=language==null ? "" : language.raw;
+        final int otherAt=language==null ? -1 : language.caret;
+        final HabitReceipt habit=pendingHabit;
+        final List<float[]> ink=isHand() && view!=null ? new ArrayList<>(view.inkStrokes()) : null;
+        final Engine owner=shared;
+        final Engine.Pending saved=!selected.isEmpty() && owner!=null ? new Engine.Pending() : null;
+        EditorDeletion.Guard guard;
+        boolean queued;
+
+        DeletedDraft() {
+            if (saved!=null) onEngine(new Runnable() { public void run() { owner.savePending(saved); } });
+        }
+
+        void keep(InputConnection ic) {
+            queued=!outQ.isEmpty();
+            if (!queued) {
+                EditorDeletion.Snapshot s=EditorDeletion.local(ic);
+                // Local drafts do not touch the editor until the user commits.
+                // Mirrored composition must never replace a selection on undo.
+                if (s==null || s.selected() && (language!=null || !english.isEmpty())) return;
+                guard=new EditorDeletion.Guard(s);
+            }
+            deletedDraft=this;
+            expireLater();
+        }
+
+        boolean matches(InputConnection ic) {
+            // Raw input can predate the initial dictionary load. A pending
+            // conversion must still belong to the decoder that created it.
+            return keyboard.equals(chinese ? mode : "english") && language==extension
+                    && (owner==shared || owner==null && selected.isEmpty())
+                    && (queued || guard.matches(EditorDeletion.local(ic)));
+        }
+
+        void restore(InputConnection ic) {
+            if (!tool.isEmpty()) {
+                toolCode=tool; toolCaret=toolAt;
+                toolChanged();
+                if (tool.startsWith("v") && view!=null) view.showNumbers();
+            } else if (ink!=null && !ink.isEmpty()) {
+                view.setInk(ink);
+            } else if (language!=null) {
+                language.raw=other; language.caret=otherAt;
+                languageText(ic);
+            } else if (!english.isEmpty()) {
+                enWord=english; enCur=englishAt;
+                mirrorEnglish(ic);
+            } else {
+                if (saved!=null) onEngine(new Runnable() { public void run() { owner.restorePending(saved); } });
+                input=raw; cur=position; pendingLocal=selected; pendingHabit=habit;
+                if (isWubi()) wubiRequery(ic); else update(ic);
+            }
+        }
+    }
+
+    private void mirrorEnglish(InputConnection ic) {
+        if (outQ.isEmpty() && !hasSelection) {
+            noteOwnEdit();
+            ic.setComposingText(enWord,1);
+            if (enWord.isEmpty()) ic.finishComposingText();
+        }
+        if (!enWord.isEmpty()) enSuggest();
+        else {
+            enCur=-1; enResult=null; enPrivateSpan=false;
+            simple=new ArrayList<>(); candKind=KIND_ENGINE;
+            refresh("");
+        }
+    }
+
+    private void deleteDraft(InputConnection ic,boolean all,int steps) {
+        forgetDeleted();
+        boolean mirrored=!enWord.isEmpty() || extensionActive();
+        if (mirrored && hasSelection) return;
+        DeletedDraft draft=snapshotDraft();
+        cancelEditorPrediction();
+        closeMore();
+        main.removeCallbacks(hwTimeout);
+        if (!toolCode.isEmpty()) {
+            int end=toolCaret<0 ? toolCode.length() : toolCaret;
+            int start=TextEditing.move(toolCode,end,-steps);
+            if (!all && toolCaret>=0) start=Math.max(1,start);
+            if (all || start==0) { clearTool(); refresh(""); refreshContext.run(); }
+            else {
+                if (start>=end) return;
+                toolCode=toolCode.substring(0,start)+toolCode.substring(end);
+                if (toolCaret>=0) toolCaret=start;
+                toolChanged();
+            }
+        } else if (isHand() && view!=null && !view.inkStrokes().isEmpty()) {
+            List<float[]> strokes=view.inkStrokes();
+            int keep=all ? 0 : Math.max(0,strokes.size()-steps);
+            view.setInk(new ArrayList<>(strokes.subList(0,keep)));
+        } else if (extensionActive()) {
+            if (all) extension.clear();
+            else {
+                for (int i=0;i<steps && !extension.raw.isEmpty() && extension.caret!=0;i++)
+                    extension.erase();
+            }
+            languageText(ic);
+        } else if (!enWord.isEmpty()) {
+            int end=enCur<0 ? enWord.length() : enCur;
+            int start=TextEditing.move(enWord,end,-steps);
+            if (!all && start==end) return;
+            enWord=all ? "" : enWord.substring(0,start)+enWord.substring(end);
+            if (enCur>=0) enCur=start;
+            enAutoSpace=false;
+            mirrorEnglish(ic);
+        } else {
+            int end=cur<0 ? input.length() : Math.min(cur,input.length());
+            int start=TextEditing.move(input,end,-steps);
+            if (!all && start==end) return;
+            input=all ? "" : input.substring(0,start)+input.substring(end);
+            if (cur>=0) cur=start;
+            if (input.isEmpty()) {
+                resetComposing();
+                privateComposition=false;
+                simple=new ArrayList<>(); candKind=KIND_ENGINE;
+                if (view!=null) view.setT9Syllables(null);
+                refresh("");
+                refreshContext.run();
+            } else if (isWubi()) wubiRequery(ic);
+            else update(ic);
+        }
+        if (draft!=null) draft.keep(ic);
     }
 
     /** 光标移动、删字、进入已有文字的输入框后：按光标前文字出联想 */
@@ -2907,8 +3317,18 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 privacyChanged();
             }
         }
-        if (!fieldActive || secureField) return;
+        if (!fieldActive) return;
+        if (secureField) {
+            hasSelection=newSelStart!=newSelEnd;
+            return;
+        }
+        confirmDeletion(false);
         hasSelection = newSelStart != newSelEnd;
+        EditorDeletion.Guard guard=deletedText!=null ? deletedText.guard : deletedDraft==null ? null : deletedDraft.guard;
+        if (guard!=null && (hasSelection || newSelStart!=guard.position || newSelEnd!=guard.end)) {
+            InputConnection ic=getCurrentInputConnection();
+            if (!sameEditor(ic) || !recoveryAllowed() || !guard.matches(EditorDeletion.local(ic))) forgetDeleted();
+        }
         previewSelection=newSelEnd-newSelStart;
         if (fullHand!=null) fullHand.previewSelection(previewSelection);
         boolean own = android.os.SystemClock.uptimeMillis() - lastOwnEdit < 200;
@@ -2923,6 +3343,15 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         if (hasSelection || oldSelStart!=newSelStart && !own)
             editing.reset();
+        if (candStart<0 && !hasDraft() && !trail.empty() && !privacyActive()
+                && (hasSelection || oldSelStart!=newSelStart && (!own || newSelStart==0))) {
+            InputConnection ic=getCurrentInputConnection();
+            if (sameEditor(ic)) {
+                EditorDeletion.Snapshot now=EditorDeletion.local(ic);
+                trail.reconcile(now);
+                movedInField=now!=null && (now.selected() || now.text.length()>now.to);
+            }
+        }
         assistAtStart=newSelStart==0 && newSelEnd==0;
         if (freshPaste!=null && freshPaste.verification && (hasSelection || newSelStart>0)) hidePaste(false);
         if (extensionActive()) {
@@ -3027,6 +3456,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     /** Move in a draft first. Leaving the composition untouched also keeps its
      * candidate receipt, history consent and queued conversion in the same order. */
     @Override public void onCursorMove(int delta) {
+        anotherEdit();
         final InputConnection ic=getCurrentInputConnection();
         if (delta==0 || ic==null || !configured || !fieldActive) return;
         final int steps=Math.max(-32,Math.min(32,delta));
@@ -3057,13 +3487,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         // even if the decoder has not delivered the first word yet.
         final int field=session;
         final boolean privateMove=secureField || privacyActive();
+        if (!privateMove) movedInField=true;
         cancelEditorPrediction();
         ++querySeq;
         resetNumber();
         resetKeys();
         enAutoSpace=false;
         enPrev=null;
-        lastCommit=enLastWord=enLastPrev=null;
+        enLastWord=null;
         if (extensionActive()) extension.boundary();
         if (!secureField && !isHand()) {
             cands=new ArrayList<>();
@@ -3079,7 +3510,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 int key=steps<0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
                 for (int i=0;i<Math.abs(steps) && ic==getCurrentInputConnection();i++) sendDownUpKeyEvents(key);
             }
-            lastCommit=enLastWord=enLastPrev=null;
+            enLastWord=null;
             if (!privateMove && !privacyActive()) {
                 clearEnglishContext();
                 if (chinese && !editorSeed && input.isEmpty() && !extensionActive()) setContextAsync(ic);
@@ -3096,6 +3527,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
      * Automatic pinyin separators are not additional letters. */
     @Override
     public void onComposeTap(int index) {
+        anotherEdit();
         if (!fieldActive || getCurrentInputConnection()==null || secureField) return;
         if (!toolCode.isEmpty()) {
             toolCaret=Math.max(1,Math.min(index,toolCode.length()));
@@ -3172,7 +3604,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 if (ic!=getCurrentInputConnection() || !sameEditor(ic)) { outQ.clear(); return; }
                 if (o.text != null && !o.text.isEmpty()) {
                     noteOwnEdit();
+                    // An explicit selection may be overwritten instead of
+                    // backspaced. Check both sides before touching its receipts.
+                    EditorDeletion.Snapshot before=(hasSelection || movedInField) && !trail.empty()
+                            && !secureField && !privacyActive() ? EditorDeletion.local(ic) : null;
                     boolean ok = write(ic,o.text,o.replacing);
+                    if (ok && before!=null && sameEditor(ic)) {
+                        EditorDeletion.Snapshot after=EditorDeletion.read(ic,o.text.length()+64);
+                        trail.replace(before,after,o.text);
+                        movedInField=after!=null && after.text.length()>after.to;
+                    }
                     if (ok && seedChinese() && !extensionActive() && input.isEmpty() && o.replacing==null)
                         expectedAdvance=o.text.length();
                     if (ok && o.accepted != null) o.accepted.run();
@@ -3194,7 +3635,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private boolean editorEmpty(InputConnection ic) {
-        if (privacyActive() || hasSelection || !fieldActive) return false;
+        if (protectedEditor() || hasSelection || !fieldActive) return false;
         // 光标在开头、选中整段和编辑器不提供上下文时，保留原生删除行为。
         CharSequence before = ic.getTextBeforeCursor(1, 0);
         if (before == null || before.length() != 0) return false;
@@ -3283,12 +3724,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                         o.ready = true;
                         o.accepted = new Runnable() { public void run() {
                             if (receipt == null || !learn || epoch != learningEpoch || !learnOk) return;
-                            habit.accepted();
-                            dirty = true;
+                            final LearnedEdit edit=new LearnedEdit(text,text,e);
+                            if (!edit.confirmed) return;
+                            edit.accept(habit);
+                            dirty=true;
                             boolean current=scope==languageEpoch;
-                            if (current) noteCommit(text);
                             onEngine(new Runnable() { public void run() {
-                                if (epoch == learningEpoch) e.acknowledge(receipt,current);
+                                if (epoch==learningEpoch) {
+                                    e.acknowledge(receipt,current);
+                                    edit.learned=receipt.learned;
+                                }
                             } });
                         } };
                         flushOut();
@@ -3445,7 +3890,6 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         enFirstKeys=null;
         directKeys="";
         keyEpoch++;
-        lastWubi = null;
         keyState.clear();
     }
 
@@ -3710,6 +4154,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void switchKeyboard(String target,boolean temporary) {
+        anotherEdit();
         if (secureField || view==null) return;
         SharedPreferences p=getSharedPreferences("settings",MODE_PRIVATE);
         if (!InputChoices.enabled(p,target)) return;
@@ -3751,6 +4196,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onTool(String tool) {
+        if (tool.equals("paste_now") || tool.startsWith("more:") || tool.startsWith("quick:")) anotherEdit();
         if (!configured && !"settings".equals(tool) && !"hide".equals(tool)) return;
         if (inlineEditor!=null) stopInline();
         if (tool.equals("paste_now")) { pasteNow(); return; }
@@ -3949,6 +4395,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onClip(int index) {
+        anotherEdit();
         InputConnection ic = getCurrentInputConnection();
         if (ic == null || !fieldActive || privacyActive() || !clipEnabled() || index < 0 || index >= clips.size()) return;
         if (System.currentTimeMillis() - clipTimes.get(index) >= clipTtl()) {
@@ -3980,6 +4427,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     };
 
     private void privacyChanged() {
+        resetDeletion();
         editing.reset();
         stopInline();
         syncPreview();
@@ -3993,7 +4441,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (!fieldActive) return;
         ++querySeq;
         cancelEditorPrediction();
-        lastCommit = null; enLastWord = enLastPrev = null; enPrev = null;
+        enLastWord=null; enPrev = null;
         clearEnglishContext();
         editorSeed=false;
         cands = new ArrayList<>(); simple = new ArrayList<>(); candsFor = "";
@@ -4059,7 +4507,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             enWord="";
             enCur=-1;
             enResult=null;
-            enPrev=enLastWord=enLastPrev=null;
+            enPrev=enLastWord=null;
             clearEnglishContext();
             enAutoSpace=enPrivateSpan=false;
             if (!literal.isEmpty()) emit(literal);
@@ -4206,7 +4654,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
             boolean learningChanged="record_chinese".equals(key) || "instant_learning".equals(key)
                     || ConversationWindow.PREF.equals(key);
-            if (learningChanged) learningEpoch++;
+            if (DeleteSwipe.ENABLED.equals(key)) anotherEdit();
+            if (learningChanged) { learningEpoch++; resetDeletion(); }
             if (learningChanged || "predict_empty".equals(key) || "predict_start".equals(key)
                     || "predict_next".equals(key) || "predict_complete".equals(key)
                     || "predict_classics".equals(key) || "symbol_cand".equals(key) || "neural".equals(key) || "incomplete_rank".equals(key)
@@ -4286,6 +4735,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     @Override public void onWindowHidden() {
+        deleteViewGeneration++;
+        anotherEdit();
         pasteWindow = false;
         syncPreview();
         settleHiddenKeyboard();
@@ -4374,7 +4825,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 return;
             }
         } catch (RuntimeException refused) { hidePaste(false); return; }
-        lastCommit=null; enLastWord=null;
+        enLastWord=null;
         resetKeys();
         insertPlain(ic,offer.text,new Runnable() { public void run() {
             if (offer==freshPaste) hidePaste(true);
@@ -4540,6 +4991,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public void onDestroy() {
+        confirmDeletion(true);
+        resetDeletion();
         clearPreview();
         leaveLanguage();
         stopInline();

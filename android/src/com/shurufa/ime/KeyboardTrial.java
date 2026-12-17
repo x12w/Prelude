@@ -34,6 +34,9 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private String active, lastChinese = "qwerty";
     private boolean viaLanguageKey;
     private volatile boolean closed;
+    private final Runnable expireUndo=new Runnable() { public void run() {
+        if (!closed) worker.execute(new Runnable() { public void run() { typing.expireUndo(); } });
+    } };
     private int sequence;
     private String hint;
 
@@ -117,6 +120,9 @@ final class KeyboardTrial implements KeyboardView.Listener {
                     main.post(new Runnable() { public void run() {
                         if (closed || ticket != sequence) return;
                         shown = next;
+                        main.removeCallbacks(expireUndo);
+                        if (next.undoAt>=0) main.postAtTime(expireUndo,next.undoAt+DeleteSwipe.RECOVER_MS);
+                        if (next.restoreInk!=null) keys.setTrialInk(next.restoreInk);
                         output.present(next.text,next.textCaret);
                         String line = next.englishSuffix.isEmpty() ? next.composing : next.englishSuffix;
                         if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
@@ -143,6 +149,11 @@ final class KeyboardTrial implements KeyboardView.Listener {
                 }
             }
         });
+    }
+
+    public boolean hasDraft() { return shown.draft || !keys.inkStrokes().isEmpty(); }
+    public boolean canUndoDelete() {
+        return shown.undoAt>=0 && android.os.SystemClock.uptimeMillis()-shown.undoAt<DeleteSwipe.RECOVER_MS;
     }
 
     public void onKey(String code) {

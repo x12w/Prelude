@@ -1277,6 +1277,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
         LinearLayout p = card();
         switchRow(p,R.drawable.ic_text,I18n.t("自动补全成对符号"),I18n.t("输入左括号或引号时补齐另一半，光标两侧都有文字时除外"),TextEditing.PAIRS,true);
         switchRow(p,R.drawable.ic_edit,I18n.t("滑动移动光标"),I18n.t("在空格键或输入行上左右滑动"),TextEditing.SWIPE,true);
+        info(I18n.t("向左划得越远，删除的字越多。有选区时只删除选区。松手前滑回起点可取消。")
+                +"\n\n"+I18n.t("上划清空正在输入的内容，没有待输入内容时清空整个文本框。")
+                +"\n\n"+I18n.t("在原输入框内，30 秒内右划可撤销最近一次删除。继续输入、移动光标或收起键盘后失效。隐私输入无法恢复。"))
+                .switchRow(p,R.drawable.ic_backspace,I18n.t("删除键手势"),
+                        I18n.t("左划删除，右划撤销。上划清空组词或整个输入框"),DeleteSwipe.ENABLED,true);
         switchRow(p, R.drawable.ic_keyboard, I18n.t("输入时显示收起键"), I18n.t("在候选栏右侧显示收起键盘按钮"), "show_hide_key", true);
         page.addView(p);
 

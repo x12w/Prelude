@@ -60,9 +60,6 @@ final class LanguageSession {
             } });
         } });
     }
-    private String undo;
-    private int oldCount;
-    private long updated;
     String raw="";
     LanguageEngine.Result result=new LanguageEngine.Result();
     boolean loading, privateSpan, autoSpace;
@@ -131,7 +128,6 @@ final class LanguageSession {
 
     void forgetMemory() {
         counts.clear(); loaded = false;
-        undo=null;
     }
 
     void boundary() {
@@ -144,7 +140,7 @@ final class LanguageSession {
             recent=null;
         } });
         loading=false;
-        undo=null; autoSpace=false;
+        autoSpace=false;
         if (!raw.isEmpty()) privateSpan=true;
     }
 
@@ -172,33 +168,45 @@ final class LanguageSession {
         result=new LanguageEngine.Result();
     }
 
-    void accepted(String word,boolean choice,boolean emoji,boolean space,boolean active) {
+    Receipt accepted(String word,boolean choice,boolean emoji,boolean space,boolean active) {
         autoSpace=space;
-        undo=null;
-        if (!active) { previous.clear(); return; }
+        if (!active) { previous.clear(); return null; }
         if (!emoji) {
             if (previous.size()>=WordContext.LIMIT) previous.remove(0);
             previous.add(word);
         }
         // Only a selected dictionary candidate or selected emoji can enter this bounded local list.
-        if (!choice || !learn() || word.length()>48 || word.isEmpty() || word.contains("\t") || word.contains("\n")) return;
+        if (!choice || !learn() || word.length()>48 || word.isEmpty() || word.contains("\t") || word.contains("\n")) return null;
         loadCounts();
-        undo=word;
         Integer n=counts.remove(word);
-        oldCount=n==null ? 0 : n;
-        updated=android.os.SystemClock.uptimeMillis();
+        int oldCount=n==null ? 0 : n;
         counts.put(word,Math.min(8,oldCount+1));
         while (counts.size()>96) counts.remove(counts.keySet().iterator().next());
         saveCounts();
+        return oldCount<8 ? new Receipt(word) : null;
     }
 
-    void deleteCommitted() {
-        if (undo!=null && learn() && android.os.SystemClock.uptimeMillis()-updated<=5000) {
-            if (oldCount==0) counts.remove(undo);
-            else counts.put(undo,oldCount);
-            saveCounts();
+    // A delayed deletion may be after switching keyboards. Reopen this
+    // language's current counts and never replace them with a stale map.
+    final class Receipt {
+        final String word;
+        final int epoch=memoryEpoch;
+        final long clear=settings.getLong(PredictionPrefs.key(profile.code,PredictionPrefs.CLEAR),0);
+        final long global=settings.getLong("language_memory_epoch",0);
+        Receipt(String word) { this.word=word; }
+        void change(boolean restore,LanguageSession live) {
+            if (epoch!=memoryEpoch || !learn()
+                    || clear!=settings.getLong(PredictionPrefs.key(profile.code,PredictionPrefs.CLEAR),0)
+                    || global!=settings.getLong("language_memory_epoch",0)) return;
+            LinkedHashMap<String,Integer> saved=savedCounts(settings,profile.code);
+            int n=saved.containsKey(word) ? saved.get(word) : 0;
+            if (restore && n<8) saved.put(word,n+1);
+            else if (!restore && n>1) saved.put(word,n-1);
+            else if (!restore && n==1) saved.remove(word);
+            else return;
+            settings.edit().putString(memoryKey,encodeCounts(saved)).apply();
+            if (live!=null && live.memoryKey.equals(memoryKey)) live.forgetMemory();
         }
-        boundary();
     }
 
     // Only a completed name can insert a literal. Never displace the word

@@ -18,6 +18,7 @@ final class ConversationWindow {
         final long at;
         final String previous, word;
         final boolean opening;
+        boolean linked=true;
         final Object owner;
         Pick(long at, String previous, String word, boolean opening, Object owner) {
             this.at=at; this.previous=previous; this.word=word; this.opening=opening; this.owner=owner;
@@ -59,7 +60,13 @@ final class ConversationWindow {
 
     synchronized void undo(Object owner) {
         if (owner==null) return;
-        while (!picks.isEmpty() && picks.getLast().owner==owner) picks.removeLast();
+        java.util.Iterator<Pick> it=picks.iterator();
+        while (it.hasNext()) if (it.next().owner==owner) it.remove();
+    }
+
+    synchronized void link(Object owner,boolean present) {
+        if (owner==null) return;
+        for (Pick pick:picks) if (pick.owner==owner) { pick.linked=present; return; }
     }
 
     synchronized void forget(String word) {
@@ -112,7 +119,7 @@ final class ConversationWindow {
             // Continuous decay to zero at the chosen boundary.
             double remaining=1.0-(double)(now-p.at)/span;
             double weight=remaining*remaining;
-            boolean link=!opening && previous!=null && previous.equals(p.previous);
+            boolean link=p.linked && !opening && previous!=null && previous.equals(p.previous);
             if (p.word.length()>1) {
                 out.add(out.terms,p.word,weight);
                 if (opening && p.opening) out.add(out.links,p.word,.09*weight);

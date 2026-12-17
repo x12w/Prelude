@@ -37,6 +37,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
     private Throwable error;
     private Activity activity;
     private FloatingPreview preview;
+    private boolean composing;
 
     public void onKey(String code) { emitted.add(code); }
     public void onCandidate(int i) { picked=i; }
@@ -46,6 +47,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
     public float[] keyPrior() { return null; }
     public void onComposeTap(int i) {}
     public void onCursorMove(int n) { moved+=n; }
+    public boolean hasDraft() { return composing; }
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
@@ -157,6 +159,111 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         return (RectF)get(((Map<?,?>)get(board,"keys")).get(id),"rect");
     }
 
+    private void deleteGestures(float x,float y,String label) {
+        float dp=board.getResources().getDisplayMetrics().density;
+        emitted.clear();
+        event(MotionEvent.ACTION_DOWN,x,y);
+        check(emitted.isEmpty(),label+" down does not delete");
+        event(MotionEvent.ACTION_UP,x,y);
+        check(emitted.equals(Collections.singletonList("DEL")),label+" tap "+emitted);
+        emitted.clear();
+        event(MotionEvent.ACTION_DOWN,x,y);
+        event(MotionEvent.ACTION_MOVE,x,y-60*dp);
+        check(emitted.isEmpty(),label+" preview is non-destructive");
+        event(MotionEvent.ACTION_CANCEL,x,y-60*dp);
+        check(emitted.isEmpty(),label+" cancelled clear");
+        event(MotionEvent.ACTION_DOWN,x,y);
+        event(MotionEvent.ACTION_MOVE,x,y-60*dp);
+        event(MotionEvent.ACTION_UP,x,y);
+        check(emitted.isEmpty(),label+" return to cancel");
+        event(MotionEvent.ACTION_DOWN,x,y);
+        event(MotionEvent.ACTION_UP,x,y-60*dp);
+        check(emitted.equals(Collections.singletonList("DEL_ALL")),label+" up "+emitted);
+        emitted.clear();
+        swipe(x,y,-54*dp);
+        check(emitted.equals(Collections.singletonList("DEL_LEFT:3")),label+" distance "+emitted);
+        emitted.clear();
+        swipe(x,y,12*dp);
+        check(emitted.equals(Collections.singletonList("DEL_RESTORE")),label+" edge restore "+emitted);
+        emitted.clear();
+        composing=true;
+        event(MotionEvent.ACTION_DOWN,x,y);
+        composing=false; // recognition or language conversion finished under the thumb
+        event(MotionEvent.ACTION_UP,x,y-60*dp);
+        check(emitted.isEmpty(),label+" never retarget a draft swipe to the field");
+    }
+
+    private void panelDelete(Canvas canvas,String keys) {
+        board.draw(canvas);
+        for (Object cell:(List<?>)get(board,keys)) if ("DEL".equals(get(cell,"code"))) {
+            RectF r=(RectF)get(cell,"rect");
+            deleteGestures(r.centerX(),r.centerY(),keys);
+            if ("numberPad".equals(keys)) {
+                float dy=50*board.getResources().getDisplayMetrics().density;
+                event(MotionEvent.ACTION_DOWN,r.centerX(),r.centerY());
+                event(MotionEvent.ACTION_MOVE,r.centerX(),r.centerY()-dy);
+                board.draw(canvas);
+                RectF hint=(RectF)get(board,"deleteHint");
+                check(Math.abs(hint.centerY()-(Float)get(board,"barH")/2)<1 && hint.top>0,
+                        "first-row clear preview stays centred in its own strip");
+                event(MotionEvent.ACTION_CANCEL,r.centerX(),r.centerY()-dy);
+                check(emitted.isEmpty(),"rendered clear preview remains cancellable");
+            }
+            return;
+        }
+        throw new AssertionError("no backspace in "+keys);
+    }
+
+    private void portraitDeletion() {
+        board=new KeyboardView(getTargetContext(),this);
+        board.setFeedback(0,0,false);
+        int w=720,h=board.heightFor(52*board.getResources().getDisplayMetrics().density);
+        Bitmap image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        Canvas c=new Canvas(image);
+        try {
+            for (String mode:KeyboardLayout.modes()) {
+                board.switchTo(mode);
+                board.hidePanel();
+                board.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+                board.layout(0,0,w,h);
+                board.draw(c);
+                RectF rect=key("DEL");
+                deleteGestures(rect.centerX(),rect.centerY(),mode);
+            }
+            board.switchTo("qwerty");
+            board.draw(c);
+            simultaneous(key("q"),key("DEL"));
+            simultaneous(key("DEL"),key("p"));
+            check(emitted.equals(java.util.Arrays.asList("q","DEL","DEL","p")),"rolling thumbs "+emitted);
+            emitted.clear();
+            RectF r=key("DEL");
+            event(MotionEvent.ACTION_DOWN,r.centerX(),r.centerY());
+            Runnable repeat=(Runnable)get(board,"repeat");
+            android.os.Handler timer=(android.os.Handler)get(board,"handler");
+            timer.removeCallbacks(repeat);
+            repeat.run();
+            event(MotionEvent.ACTION_MOVE,r.centerX()+2,r.centerY()-1);
+            if (android.os.Build.VERSION.SDK_INT>=29)
+                check(timer.hasCallbacks(repeat),"minor finger movement keeps the hold timer alive");
+            timer.removeCallbacks(repeat);
+            repeat.run();
+            event(MotionEvent.ACTION_MOVE,r.centerX(),r.centerY()-95);
+            if (android.os.Build.VERSION.SDK_INT>=29)
+                check(!timer.hasCallbacks(repeat),"dragging away stops the hold timer");
+            event(MotionEvent.ACTION_UP,r.centerX(),r.centerY()-95);
+            check(emitted.equals(java.util.Arrays.asList("DEL","DEL_REPEAT")),"repeat has no extra release action");
+            board.showNumbers(); panelDelete(c,"numberPad");
+            board.showSymbols(); panelDelete(c,"symBottom");
+            board.showEmoji(); board.draw(c);
+            float bottom=(Float)get(get(board,"expressions"),"gridBottom");
+            deleteGestures(w*.76f,(h+bottom)*.5f,"emoji");
+        } finally {
+            board.cancelTouch();
+            image.recycle();
+        }
+    }
+
     private void keys(String mode) {
         KeyboardLayout layout=(KeyboardLayout)get(board,"keyboard");
         check(layout.splitCapable(),"eligible "+mode);
@@ -171,6 +278,8 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         emitted.clear();
         tap(area.width*.5f,area.height*.75f);
         check(emitted.isEmpty(),"empty centre");
+        RectF del=key("DEL");
+        deleteGestures(del.centerX(),del.centerY(),"split "+mode);
         if (mode.equals("qwerty")) {
             simultaneous(key("q"),key("p"));
             simultaneous(key("y"),key("t"));
@@ -248,6 +357,10 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             check(image.getPixel(area.width/2,area.keysY(false)+64)==0,"grid keeps middle transparent");
             float offset=(Float)get(board,"panelScroll");
             check(offset==Math.min(n,4-n)*106,"linked grid offset "+n+" "+offset);
+            if (n==0) {
+                RectF del=(RectF)get(board,"moreDel");
+                deleteGestures(area.barOrigin(false)+del.centerX(),area.barY(false)+del.centerY(),"expanded");
+            }
             List<?> cells=(List<?>)get(board,"moreCellRects");
             int mask=0;
             for (int i=0;i<cells.size();i++) {
@@ -443,7 +556,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             I18n.load(getTargetContext());
             languages();
             result.putInt("layouts",KeyboardLayout.modes().length);
-            ui(new Runnable() { @Override public void run() { boards(); } });
+            ui(new Runnable() { @Override public void run() { boards(); portraitDeletion(); } });
             preview();
             result.putString("result","ok");
             status=Activity.RESULT_OK;

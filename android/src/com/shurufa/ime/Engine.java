@@ -303,6 +303,7 @@ public final class Engine {
         public final String commit;
         public final String remaining;
         private Receipt receipt;
+        Learned learned;
         SelectResult(String c, String r) { commit = c; remaining = r; }
     }
 
@@ -3704,7 +3705,9 @@ public final class Engine {
         result.receipt = null;
         if (r == null || privacy) return;
         Learned rec = new Learned();
-        rec.text = r.text; rec.scene = r.scene;
+        result.learned=rec;
+        rec.epoch=user.editEpoch();
+        rec.text = r.text; rec.scene = r.scene; rec.previous=r.previous; rec.opening=r.opening;
         if (!reviewFirst) {
             long now = System.currentTimeMillis() / 1000;
             // A reserved, non-text marker lets undo/forget/decay share the
@@ -3725,19 +3728,27 @@ public final class Engine {
                 user.learnWord(p0, r.text, r.scene, now);
                 // 撤回时只减去这次的计数；新造的词条只删词条本身，不动旧词频和授权
                 rec.pairs.add(new String[]{p0, r.text});
+                rec.phrasePair=true;
                 if (isNew) rec.phrase = r.text;
             }
             if (r.choiceKind > 0 && learnable(r.text) && (r.makePhrase || r.selected.size() == 1))
                 rec.choice = user.chose(r.text, r.choiceKind, now);
         }
-        if (sameLanguageSession && !reviewFirst && recordHistory && !privacy && r.scene.equals(scene))
+        if (sameLanguageSession && !reviewFirst && recordHistory && !privacy && r.scene.equals(scene)) {
             rec.conversation=conversation.record(r.window,r.text,r.selected,r.previous,r.opening,System.nanoTime());
+            if (rec.conversation!=null) {
+                rec.window=r.window; rec.selected=r.selected;
+            }
+        }
+        rec.choiceKind=r.choiceKind;
+        rec.spelling=r.reading.replace('/', ' ');
         rec.sentence = recordHistory && r.text.length() >= 2 && learnable(r.text);
         if (rec.sentence) {
             rec.at = System.nanoTime();
             boolean contiguous = sameLanguageSession && lastLearn != null && lastLearn.row != null
                     && rec.at - lastLearn.at < 30000000000L && r.left.endsWith(lastLearn.text);
             rec.row = user.learnSentence(r.text, r.reading, contiguous ? lastLearn.row : null);
+            if (rec.row!=null) rec.edit=new UserModel.RowEdit(rec.row);
         }
         if (sameLanguageSession) lastLearn = rec;
         gainMemo.clear();
@@ -3755,28 +3766,98 @@ public final class Engine {
         hints.clear();
     }
 
-    // —— 最近一次学习（上屏后很快被删掉时撤回） ——
-    private static final class Learned {
+    // One receipt per accepted commit. The service keeps a bounded index of
+    // these on the engine queue. No editor context is copied into a receipt.
+    static final class Learned {
         String text, scene, phrase; final ArrayList<String[]> pairs = new ArrayList<>(); boolean sentence;
         ReviewHistory.Row row; long at;
         UserModel.Choice choice;
         Object conversation;
+        UserModel.RowEdit edit;
+        int epoch,choiceKind,window;
+        String spelling,previous;
+        List<String> selected;
+        boolean withdrawn,opening,phrasePair,detached;
+        // Only the first selected word and a newly formed phrase can
+        // depend on the preceding commit. Internal pairs stay intact.
+        boolean fromPrevious(String[] pair) {
+            return !opening && previous!=null && previous.equals(pair[0])
+                    && (pair==pairs.get(0) || phrasePair && pair==pairs.get(pairs.size()-1));
+        }
+        String left(String[] pair) { return detached && fromPrevious(pair) ? null : pair[0]; }
     }
     private Learned lastLearn;
+
+    void link(Learned next,String before,boolean present) {
+        if (next==null || next.detached!=present || next.opening || next.previous==null
+                || !before.endsWith(next.previous)) return;
+        synchronized (user) {
+            if (next.epoch!=user.editEpoch()) return;
+            next.detached=!present;
+            if (next.withdrawn) return;
+            long now=System.currentTimeMillis()/1000;
+            for (String[] pair:next.pairs) if (next.fromPrevious(pair))
+                user.link(pair[0],pair[1],now,present);
+            conversation.link(next.conversation,present);
+            gainMemo.clear();
+        }
+    }
 
     /** 撤回最近一次学习：text 必须与那次上屏的文本一致。返回是否撤回了 */
     public boolean unlearnLast(String text) {
         drainOps();
         Learned l = lastLearn;
         if (l == null || text == null || !text.equals(l.text)) return false;
-        lastLearn = null;
-        long now = System.currentTimeMillis() / 1000;
-        conversation.undo(l.conversation);
-        user.undoChoice(l.choice);
-        for (String[] pw : l.pairs) user.unlearnWord(pw[0], pw[1], l.scene, now);
-        if (l.phrase != null) user.removePhrase(l.phrase);   // 只删这次新造的词条（经回调删用户层），不清旧词频和授权
-        if (l.sentence) user.removeLastHistory(l.text);
+        revise(l,"");
         return true;
+    }
+
+    void revise(Learned l,String retained) {
+        if (l==null) return;
+        drainOps();
+        synchronized (user) {
+            if (l.epoch!=user.editEpoch()) return; // explicit review, clear, import or forget wins
+            user.revise(l.edit,retained);
+            boolean remove=!l.text.equals(retained);
+            if (l.withdrawn==remove) return;
+            l.withdrawn=remove;
+            long now=System.currentTimeMillis()/1000;
+            if (remove) {
+                if (lastLearn==l) lastLearn=null;
+                conversation.undo(l.conversation);
+                if (!user.undoChoice(l.choice)) l.choice=null;
+                for (String[] pw:l.pairs) user.unlearnWord(l.left(pw),pw[1],l.scene,now);
+                if (l.phrase!=null && !user.knows(l.phrase)) user.removePhrase(l.phrase);
+            } else {
+                for (String[] pw:l.pairs) user.learnWord(l.left(pw),pw[1],l.scene,now);
+                if (l.phrase!=null && !user.isPhrase(l.phrase)) {
+                    user.putPhrase(l.phrase,l.spelling);
+                    addUserEntry(l.phrase,l.spelling.split(" "));
+                }
+                if (l.choice!=null) l.choice=user.chose(l.text,l.choiceKind,now);
+                if (l.selected!=null)
+                    l.conversation=conversation.record(l.window,l.text,l.selected,l.detached ? null : l.previous,l.opening,System.nanoTime());
+            }
+            gainMemo.clear();
+        }
+    }
+
+    /** Snapshot only the local decoder's pending choices, never editor text. */
+    static final class Pending {
+        private final ArrayList<Integer> entries=new ArrayList<>();
+        private int count;
+        private long revision;
+    }
+    void savePending(Pending saved) {
+        saved.entries.addAll(pending);
+        saved.count=pendingSelections;
+        saved.revision=installRevision;
+    }
+    void restorePending(Pending saved) {
+        cancelPending();
+        if (installRevision!=saved.revision) return;
+        pending.addAll(saved.entries);
+        pendingSelections=saved.count;
     }
 
     public void cancelPending() { pending.clear(); pendingSelections = 0; }
@@ -3787,16 +3868,23 @@ public final class Engine {
 
     /** learn 由调用方在入队时决定（切换输入框后，旧任务不会按新权限学习） */
     public void commitText(String text, boolean learn) {
+        commitTracked(text,learn);
+    }
+
+    Learned commitTracked(String text,boolean learn) {
         drainOps();
+        Learned rec=null;
         if (learn && !privacy && !reviewFirst && known(text) && learnable(text)) {
             String p0 = learnable(learnPrev()) ? learnPrev() : null;
             user.learnWord(p0, text, scene, System.currentTimeMillis() / 1000);
-            Learned rec = new Learned();
-            rec.text = text; rec.scene = scene; rec.pairs.add(new String[]{p0, text});
+            rec=new Learned();
+            rec.epoch=user.editEpoch();
+            rec.text = text; rec.scene = scene; rec.previous=p0; rec.pairs.add(new String[]{p0, text});
             lastLearn = rec;
         }
         sessionWord = known(text) ? text : null;
         setContext(context + text);
+        return rec;
     }
 
     private void pushContext(String text, String last) {

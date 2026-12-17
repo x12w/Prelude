@@ -468,6 +468,92 @@ public final class EditingUiTest extends Instrumentation {
         }});
     }
 
+    private void backspace(float dx,float dy,boolean hold) {
+        float[] start=key("DEL",.35f);
+        float dp=board.getResources().getDisplayMetrics().density;
+        float x=start[0]+dx*dp,y=start[1]+dy*dp;
+        long down=SystemClock.uptimeMillis();
+        event(down,MotionEvent.ACTION_DOWN,start[0],start[1]);
+        SystemClock.sleep(hold ? 495 : 35);
+        event(down,MotionEvent.ACTION_MOVE,x,y);
+        SystemClock.sleep(hold ? 300 : 35);
+        event(down,MotionEvent.ACTION_UP,x,y);
+        settle();
+    }
+
+    // Use the system input connection and touch dispatch, including the
+    // repeat timer, composing buffer and Android selection callbacks.
+    private void deletion(final InputMethodService ime,final android.widget.EditText text,SharedPreferences prefs) {
+        board=(View)get(ime,"view");
+        final String sample="abcdefghij👩🏽‍💻";
+        boolean known=prefs.contains(DeleteSwipe.ENABLED),enabled=prefs.getBoolean(DeleteSwipe.ENABLED,true);
+        try {
+            check(prefs.edit().putBoolean(DeleteSwipe.ENABLED,true).commit(),"enable deletion swipes");
+            ui(new Runnable() { public void run() {
+                text.setText(sample); text.setSelection(sample.length());
+            }});
+            settle();
+            backspace(-16,0,false);
+            check("abcdefghij".contentEquals(text.getText()),"delete one joined emoji");
+            backspace(14,0,false);
+            check(sample.contentEquals(text.getText()),"restore joined emoji");
+            ui(new Runnable() { public void run() { text.setSelection(2,6); }});
+            settle();
+            backspace(-51,0,false);
+            check("abghij👩🏽‍💻".contentEquals(text.getText()),"delete selection only");
+            backspace(14,0,false);
+            check(sample.contentEquals(text.getText()) && text.getSelectionStart()==2
+                    && text.getSelectionEnd()==6,"restore Android selection");
+            backspace(0,-50,false);
+            check(text.length()==0,"clear across selection");
+            backspace(14,0,false);
+            check(sample.contentEquals(text.getText()) && text.getSelectionStart()==2
+                    && text.getSelectionEnd()==6,"restore field and selection");
+            ui(new Runnable() { public void run() {
+                for (char key:"nihao".toCharArray()) dispatch(ime,"onKey",String.valueOf(key));
+            }});
+            settle();
+            backspace(0,-50,false);
+            check("".equals(get(ime,"input")) && sample.contentEquals(text.getText())
+                    && text.getSelectionStart()==2 && text.getSelectionEnd()==6,"clear draft above selected text");
+            backspace(14,0,false);
+            check("nihao".equals(get(ime,"input")) && sample.contentEquals(text.getText())
+                    && text.getSelectionStart()==2 && text.getSelectionEnd()==6,"restore draft without consuming selection");
+            backspace(0,-50,false);
+            ui(new Runnable() { public void run() { text.setSelection(2); }});
+            settle();
+            backspace(14,0,false);
+            check("".equals(get(ime,"input")) && sample.contentEquals(text.getText())
+                    && text.getSelectionEnd()==2,"changed selection invalidates draft recovery");
+            ui(new Runnable() { public void run() { text.setSelection(10); }});
+            settle();
+            backspace(.5f,0,true);
+            check(text.length()<=sample.length()-2 && text.getText().toString().endsWith("👩🏽‍💻"),
+                    "hold through a small MOVE without deleting the suffix");
+            backspace(14,0,false);
+            check(sample.contentEquals(text.getText()) && text.getSelectionEnd()==10,"undo one hold");
+            ui(new Runnable() { public void run() {
+                for (char key:"nihao".toCharArray()) dispatch(ime,"onKey",String.valueOf(key));
+            }});
+            settle();
+            check("nihao".equals(get(ime,"input")),"pending pinyin");
+            backspace(0,-50,false);
+            check("".equals(get(ime,"input")) && sample.contentEquals(text.getText()),"only clear pinyin");
+            backspace(14,0,false);
+            check("nihao".equals(get(ime,"input")) && sample.contentEquals(text.getText()),"restore pinyin");
+            backspace(0,-50,false);
+            check(prefs.edit().putBoolean(DeleteSwipe.ENABLED,false).commit(),"disable deletion swipes");
+            settle();
+            backspace(0,-50,false);
+            check(sample.contentEquals(text.getText()),"disabled clear leaves field intact");
+            backspace(0,0,false);
+            check("abcdefghi👩🏽‍💻".contentEquals(text.getText()),"regular key still works");
+        } finally {
+            if (known) prefs.edit().putBoolean(DeleteSwipe.ENABLED,enabled).commit();
+            else prefs.edit().remove(DeleteSwipe.ENABLED).commit();
+        }
+    }
+
     /** Use a real Android EditText in the isolated preview. Only run when
      * this disposable package is both the default IME and the editor. */
     private void exits(Context c,SharedPreferences prefs) throws Exception {
@@ -552,10 +638,23 @@ public final class EditingUiTest extends Instrumentation {
                     if (current!=null && current.isInputViewShown() && (Boolean)get(current,"inputViewStarted")
                             && current.getCurrentInputEditorInfo()!=null &&
                             c.getPackageName().equals(current.getCurrentInputEditorInfo().packageName)) break;
+                    // Starting instrumentation restarts the preview IME process.
+                    // The first show request can arrive while Android is rebinding.
+                    if (retry==5 || retry==25) ui(new Runnable() { public void run() {
+                        if (!text.isAttachedToWindow()) return;
+                        text.requestFocus();
+                        android.view.inputmethod.InputMethodManager manager=editor.getSystemService(android.view.inputmethod.InputMethodManager.class);
+                        manager.restartInput(text);
+                        manager.showSoftInput(text,0);
+                    }});
                 }
                 final InputMethodService ime=current;
                 check(ime!=null && ime.isInputViewShown() && text.hasFocus() && c.getPackageName()
                         .equals(ime.getCurrentInputEditorInfo().packageName),"preview input active");
+                if ("yes".equals(args.getString("deletion"))) {
+                    deletion(ime,text,prefs);
+                    return;
+                }
                 ui(new Runnable() { public void run() {
                     if (pen) { writeCross(ime,full); return; }
                     for (char k:typed.toCharArray()) dispatch(ime,"onKey",nine ? "T"+k : String.valueOf(k));
@@ -790,7 +889,7 @@ public final class EditingUiTest extends Instrumentation {
             fresh.presetCells(KeyboardLayout.UNIFIED);
             check(prefs.edit().putString(key,fresh.encode()).commit(),"prepare board");
             if ("yes".equals(args.getString("split"))) split(c,prefs);
-            else if ("yes".equals(args.getString("exits"))) exits(c,prefs);
+            else if ("yes".equals(args.getString("exits")) || "yes".equals(args.getString("deletion"))) exits(c,prefs);
             else if ("yes".equals(args.getString("tour"))) tour(c,prefs);
             else {
                 open(c);

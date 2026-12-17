@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "兴趣词库改为按需下载。旧版选择已保留，点「下载并启用」即可继续使用。在「已下载」管理更新和开关。拖动悬浮键盘的斜箭头调整大小，双击还原。横屏普通键盘也能预览输入。可在「分体键位」单独调整左右两侧的按键。";
+    static final String SUMMARY = "从删除键向左划可删字，30 秒内右划可撤销。上划清空正在组词的内容，没有组词时清空整个文本框。隐私输入无法恢复。输入记录会随实际删改修正。可在「首页 → 键盘」关闭手势。";
 
     private UpdateBulletin() { }
 

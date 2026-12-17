@@ -10,6 +10,9 @@ public class KeyboardView extends android.view.View {
         float[] keyPrior();
         void onComposeTap(int index);
         default void onCursorMove(int steps) { }
+        default boolean hasDraft() { return false; }
+        default boolean canUndoDelete() { return false; }
+        default boolean deletingSelection() { return false; }
     }
     public List<String> candidates=new ArrayList<>(),clips=new ArrayList<>();
     public String composing="";
@@ -66,6 +69,7 @@ public class KeyboardView extends android.view.View {
     boolean hideKey = true;
     void setShowHideKey(boolean b) { hideKey=b; }
     public void reloadKeys() { }
+    void cancelTouch() { }
     public void reloadLayout() { }
     public void reloadTheme() { }
     public boolean numeric;
@@ -74,7 +78,10 @@ public class KeyboardView extends android.view.View {
     public void showNumbers(){numeric=true;}
     public void showSymbols(){numeric=false;}
     public void showModes(){}
-    public void clearInk(){}
+    final List<float[]> strokes=new ArrayList<>();
+    public List<float[]> inkStrokes(){return strokes;}
+    void setInk(List<float[]> ink){strokes.clear();strokes.addAll(ink);}
+    public void clearInk(){strokes.clear();}
     public void toggleShift(){capitals.tap();}
     public boolean undoStroke(){return false;}
     public boolean isClipboard(){return false;}

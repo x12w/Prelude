@@ -1,28 +1,54 @@
 package com.shurufa.ime;
 
+import java.util.ArrayList;
 import java.util.Properties;
 
 /** Aggregate transition counts. No key strings, timestamps, app IDs or coordinates. */
 final class KeyCounts {
     private final int[][][] counts = {null, new int[27][26], new int[27][26], new int[9][8], new int[27][26]};
 
-    private final long[] revision=new long[counts.length];
+    private final ArrayList<Receipt> edits=new ArrayList<>();
 
-    // Only the most recent confirmed commit can be undone. Copies are bounded by 27 rows.
+    // Keep only per-row transition totals. No ordered key sequence is stored.
+    // Reapplying later increments handles edits in the middle of the field,
+    // even when a counter crosses the 255 rescaling threshold.
     final class Receipt {
-        private final long version;
         private final int mode;
-        private final int[][] before;
+        private final int[][] before,increments;
+        private boolean active=true;
         Receipt(int mode) {
             this.mode = mode;
-            version = ++revision[mode];
             before = new int[counts[mode].length][];
+            increments = new int[before.length][];
         }
-        void undo() {
+        void add(int from,int key) {
+            if (increments[from]==null) increments[from]=new int[counts[mode][from].length];
+            increments[from][key]++;
+        }
+        private void apply(int from) {
+            int[] row=counts[mode][from], delta=increments[from];
+            if (before[from]==null) before[from]=row.clone();
+            else System.arraycopy(row,0,before[from],0,row.length);
+            if (!active) return;
+            for (int key=0;key<row.length;key++) for (int n=delta[key];n>0;n--) {
+                if (row[key]==255) for (int j=0;j<row.length;j++) row[j]/=2;
+                row[key]++;
+            }
+        }
+        void undo() { change(false); }
+        boolean change(boolean restore) {
             synchronized (KeyCounts.this) {
-                if (revision[mode] != version) return;
-                revision[mode]++;
-                for (int i=0; i<before.length; i++) if (before[i] != null) counts[mode][i] = before[i];
+                int start=edits.indexOf(this);
+                if (start<0 || active==restore) return false;
+                active=restore;
+                for (int row=0;row<before.length;row++) if (before[row]!=null) {
+                    System.arraycopy(before[row],0,counts[mode][row],0,before[row].length);
+                    for (int i=start;i<edits.size();i++) {
+                        Receipt later=edits.get(i);
+                        if (later.mode==mode && later.increments[row]!=null) later.apply(row);
+                    }
+                }
+                return true;
             }
         }
     }
@@ -34,12 +60,12 @@ final class KeyCounts {
         int previous = 0;
         for (int i=0; i<code.length(); i++) {
             int key = KeyPredictor.index(mode, code.charAt(i));
-            int[] row = counts[mode][previous];
-            if (receipt.before[previous] == null) receipt.before[previous] = row.clone();
-            if (row[key] == 255) for (int j=0; j<row.length; j++) row[j] /= 2;
-            row[key]++;
+            receipt.add(previous,key);
             previous = key+1;
         }
+        if (edits.size()>=128) edits.remove(0);
+        edits.add(receipt);
+        for (int i=0;i<receipt.increments.length;i++) if (receipt.increments[i]!=null) receipt.apply(i);
         return receipt;
     }
 
@@ -54,10 +80,13 @@ final class KeyCounts {
             probabilities[i] = (float)((1-weight)*probabilities[i] + weight*row[i]/total);
     }
 
+    synchronized void finishEdits() { edits.clear(); }
+
     synchronized void clearLanguage(boolean english) {
+        for (int i=edits.size()-1;i>=0;i--)
+            if ((edits.get(i).mode==KeyPredictor.ENGLISH)==english) edits.remove(i);
         for (int mode=1;mode<counts.length;mode++)
             if ((mode==KeyPredictor.ENGLISH)==english) {
-                revision[mode]++;
                 for (int[] row:counts[mode]) java.util.Arrays.fill(row,0);
             }
     }

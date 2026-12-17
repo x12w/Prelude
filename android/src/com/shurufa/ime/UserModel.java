@@ -73,12 +73,15 @@ public final class UserModel {
         return new Choice(next, previous);
     }
 
-    synchronized void undoChoice(Choice item) {
-        if (item == null || item.added.step != choiceStep || recent.get(item.added.key()) != item.added) return;
+    synchronized boolean undoChoice(Choice item) {
+        // A cursor edit can remove an earlier choice while a different word
+        // is more recent. Only withdraw the exact score we still own.
+        if (item == null || recent.get(item.added.key()) != item.added) return false;
         recent.remove(item.added.key());
-        if (item.replaced != null && uni.containsKey(item.replaced.word))
+        if (item.replaced != null && uni.containsKey(item.replaced.word) && !recent.containsKey(item.replaced.key()))
             recent.put(item.replaced.key(), item.replaced);
-        choiceStep--;
+        if (item.added.step == choiceStep) choiceStep--;
+        return true;
     }
 
     /** 每次查询只取一次快照。两天或 32 次改选后证据减半，只提升同种输入的整词。 */
@@ -104,6 +107,8 @@ public final class UserModel {
     interface Listener { void forgot(String w); void cleared(); void restored(); }
     Listener listener;
     private volatile ReviewHistory history = new ReviewHistory();
+    private int editEpoch;
+    synchronized int editEpoch() { return editEpoch; }
     int maxHistory = RecordArchive.MAX_HISTORY;
 
     private static Stat get(HashMap<String, Stat> m, String k) {
@@ -115,10 +120,7 @@ public final class UserModel {
     synchronized void learnWord(String prev, String w, String scene, long now) {
         get(uni, w).bump(now, halfLife);
         total.bump(now, halfLife);
-        if (prev != null) {
-            get(bi, prev + "\u0001" + w).bump(now, halfLife);
-            get(leftTotal, prev).bump(now, halfLife);
-        }
+        link(prev,w,now,true);
         if (scene != null && !scene.isEmpty()) {
             get(sceneMap, scene + "\u0001" + w).bump(now, halfLife);
             get(sceneTotal, scene).bump(now, halfLife);
@@ -128,8 +130,20 @@ public final class UserModel {
     /** 撤回一次 learnWord（上屏后马上删掉，多半是选错了） */
     synchronized void unlearnWord(String prev, String w, String scene, long now) {
         dec(uni, w, now); decStat(total, now);
-        if (prev != null) { dec(bi, prev + "\u0001" + w, now); dec(leftTotal, prev, now); }
+        link(prev,w,now,false);
         if (scene != null && !scene.isEmpty()) { dec(sceneMap, scene + "\u0001" + w, now); dec(sceneTotal, scene, now); }
+    }
+
+    synchronized void link(String prev,String word,long now,boolean present) {
+        if (prev==null) return;
+        String key=prev+"\u0001"+word;
+        if (present) {
+            get(bi,key).bump(now,halfLife);
+            get(leftTotal,prev).bump(now,halfLife);
+        } else {
+            dec(bi,key,now);
+            dec(leftTotal,prev,now);
+        }
     }
 
     private void dec(HashMap<String, Stat> m, String k, long now) {
@@ -141,11 +155,37 @@ public final class UserModel {
 
     private void decStat(Stat s, long now) { s.count = Math.max(0, s.eff(now, halfLife) - 1); s.last = now; }
 
-    synchronized void removeLastHistory(String text) {
-        if (!history.rows.isEmpty()) {
-            ReviewHistory.Row row = history.rows.get(history.rows.size() - 1);
-            if (row.text.equals(text)) history.edit(row, null);
+    /** Only the row created by this exact accepted commit may be revised. A
+     * partial word is unreviewed and gets no inherited reading or neighbour. */
+    static final class RowEdit {
+        ReviewHistory.Row original,current,following;
+        int slot=-1;
+        RowEdit(ReviewHistory.Row row) { original=current=row; }
+    }
+
+    synchronized void revise(RowEdit edit,String retained) {
+        if (edit==null) return;
+        ArrayList<ReviewHistory.Row> rows=history.rows;
+        boolean complete=edit.original.text.equals(retained);
+        boolean keep=complete || retained.length()>=2 && !ReviewHistory.sensitive(retained);
+        if (edit.current!=null) {
+            int index=rows.size()-1;
+            while (index>=0 && rows.get(index).origin!=edit.current.origin) index--;
+            if (index<0 || rows.get(index).approved()) return;
+            // A previous edit may have severed the link to its predecessor.
+            // Do not reconnect the row to an unrelated message on recovery.
+            if (rows.get(index).origin==edit.original.origin) edit.original=rows.get(index);
+            edit.slot=index;
+            if (index+1<rows.size() && rows.get(index+1).follows) edit.following=rows.get(index+1);
+            history.edit(rows.get(index),null);
+            edit.current=null;
         }
+        if (!keep || edit.slot<0 || edit.slot>rows.size() || rows.size()>=maxHistory) return;
+        edit.current=complete ? edit.original : new ReviewHistory.Row(retained,"",0);
+        rows.add(edit.slot,edit.current);
+        if (complete && edit.following!=null && edit.slot+1<rows.size()
+                && rows.get(edit.slot+1).origin==edit.following.origin && !edit.following.approved())
+            rows.set(edit.slot+1,edit.following);
     }
 
     synchronized void learnSentence(String s) { learnSentence(s, ""); }
@@ -171,6 +211,7 @@ public final class UserModel {
     }
 
     synchronized void editRecord(ReviewHistory.Row row, String replacement) {
+        editEpoch++;
         history.edit(row, replacement);
     }
 
@@ -192,6 +233,7 @@ public final class UserModel {
         }
         save(file, next);
         history = next;
+        editEpoch++;
         return true;
     }
 
@@ -207,6 +249,7 @@ public final class UserModel {
         } else if (!next.decide(chosen, approve, now)) return false;
         save(file, next);
         history = next;
+        if (chosen!=null) editEpoch++;
         return true;
     }
 
@@ -259,6 +302,7 @@ public final class UserModel {
     }
 
     synchronized void clear() {
+        editEpoch++;
         recent.clear(); choiceStep = 0;
         uni.clear(); bi.clear(); sceneMap.clear(); leftTotal.clear(); sceneTotal.clear();
         phrases.clear(); history.clear(); total = new Stat();
@@ -279,11 +323,12 @@ public final class UserModel {
     public synchronized void removeHistory(int idx) { editHistory(idx, null); }
 
     public synchronized void editHistory(int idx, String text) {
+        editEpoch++;
         int i = history.rows.size() - 1 - idx;
         if (i >= 0 && i < history.rows.size()) history.edit(history.rows.get(i), text);
     }
 
-    public synchronized void clearHistory() { history.clear(); }
+    public synchronized void clearHistory() { editEpoch++; history.clear(); }
 
     /** 学到的词，按当前（衰减后）次数降序：[词, 次数] */
     public synchronized List<Object[]> wordsByCount() {
@@ -307,6 +352,7 @@ public final class UserModel {
 
     /** 忘掉一个词：删除它的计数、相关的二元/场景记录和自造词 */
     public synchronized void forgetWord(String w) {
+        editEpoch++;
         history.forget(w);
         for (int kind = 1; kind <= 5; kind++) recent.remove(kind + w);
         Stat s = uni.remove(w);
@@ -388,6 +434,7 @@ public final class UserModel {
     }
 
     synchronized void publishImport(ReviewHistory next,RecordArchive additions) {
+        editEpoch++;
         history=next;
         boolean restore=false;
         for (Map.Entry<String,RecordArchive.Word> entry:additions.chinese.entrySet()) {
@@ -452,6 +499,7 @@ public final class UserModel {
     /** 载入快照：替换当前内容（不是增量合并），重复载入同一文件结果不变 */
     synchronized void load(File f) throws IOException {
         if (!f.exists()) return;
+        editEpoch++;
         recent.clear(); choiceStep = 0;
         uni.clear(); bi.clear(); sceneMap.clear(); leftTotal.clear(); sceneTotal.clear();
         phrases.clear(); history.clear(); total = new Stat();

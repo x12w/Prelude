@@ -397,11 +397,7 @@ public final class EnglishEngine {
         w = w.toLowerCase(Locale.ROOT);
         Double u = userUni.get(w);
         userUni.put(w, (u == null ? 0 : u) + 1);
-        if (prev != null) {
-            String k = prev.toLowerCase(Locale.ROOT) + " " + w;
-            Double b = userBi.get(k);
-            userBi.put(k, (b == null ? 0 : b) + 1);
-        }
+        link(prev,w,true);
     }
 
     /** 撤回一次 learn */
@@ -410,11 +406,16 @@ public final class EnglishEngine {
         w = w.toLowerCase(Locale.ROOT);
         Double u = userUni.get(w);
         if (u != null) { if (u <= 1) userUni.remove(w); else userUni.put(w, u - 1); }
-        if (prev != null) {
-            String k = prev.toLowerCase(Locale.ROOT) + " " + w;
-            Double b = userBi.get(k);
-            if (b != null) { if (b <= 1) userBi.remove(k); else userBi.put(k, b - 1); }
-        }
+        link(prev,w,false);
+    }
+
+    synchronized void link(String prev,String word,boolean present) {
+        if (prev==null) return;
+        String key=prev.toLowerCase(Locale.ROOT)+" "+word.toLowerCase(Locale.ROOT);
+        Double value=userBi.get(key);
+        if (present) userBi.put(key,(value==null ? 0 : value)+1);
+        else if (value!=null && value<=1) userBi.remove(key);
+        else if (value!=null) userBi.put(key,value-1);
     }
 
     public synchronized List<Object[]> userWords() {
@@ -426,18 +427,22 @@ public final class EnglishEngine {
         return v;
     }
 
+    private int editEpoch;
+    synchronized int editEpoch() { return editEpoch; }
+
     public synchronized void forget(String w) {
+        editEpoch++;
         userUni.remove(w);
         java.util.Iterator<String> it = userBi.keySet().iterator();
         while (it.hasNext()) { String k = it.next(); if (k.startsWith(w + " ") || k.endsWith(" " + w)) it.remove(); }
     }
 
-    public synchronized void clearUser() { userUni.clear(); userBi.clear(); }
+    public synchronized void clearUser() { editEpoch++; userUni.clear(); userBi.clear(); }
 
     synchronized void exportRecords(RecordArchive out) { out.english.putAll(userUni); }
     synchronized boolean hasUserWord(String word) { return userUni.containsKey(word); }
     synchronized int userWordCount() { return userUni.size(); }
-    synchronized void publishImport(Map<String,Double> additions) { userUni.putAll(additions); }
+    synchronized void publishImport(Map<String,Double> additions) { editEpoch++; userUni.putAll(additions); }
 
     public synchronized void save(File f) throws IOException {
         stageImport(f,Collections.<String,Double>emptyMap());
@@ -459,6 +464,7 @@ public final class EnglishEngine {
 
     public synchronized void loadUser(File f) {
         if (!f.exists()) return;
+        editEpoch++;
         try {
             BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), "UTF-8"));
             String l;
