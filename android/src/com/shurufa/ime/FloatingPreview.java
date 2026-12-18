@@ -193,10 +193,22 @@ final class FloatingPreview extends View {
         if (line==null) {
             String text=hint ? I18n.t(content==null && !waiting ? "应用未提供文本" : "输入预览") : content.text;
             font.setColor(hint ? ui.dim : ui.text);
-            int width=(int)Math.ceil(Layout.getDesiredWidth(text,font))+2;
-            line=StaticLayout.Builder.obtain(text,0,text.length(),font,width)
-                    .setIncludePad(false).setMaxLines(1).build();
+            line=layout(text,font);
         }
+        drawLine(c,line,content,ui,paint,selection,dp,w,h);
+    }
+
+    static StaticLayout layout(String text,TextPaint font) {
+        int width=(int)Math.ceil(Layout.getDesiredWidth(text,font))+2;
+        return StaticLayout.Builder.obtain(text,0,text.length(),font,width)
+                .setIncludePad(false).setMaxLines(1).build();
+    }
+
+    /** Both the editor mirror and the reversible delete strip keep the
+     * caret in view, including in mixed-direction text and reversed ranges. */
+    static void drawLine(Canvas c,StaticLayout line,FloatingText content,PreludeUi ui,
+            Paint paint,Path selection,float dp,float w,float h) {
+        boolean hint=content==null || content.text.isEmpty();
         float visible=Math.max(1,w-38*dp);
         float x=hint ? 0 : line.getPrimaryHorizontal(content.end);
         float edge=Math.min(32*dp,visible*.2f);

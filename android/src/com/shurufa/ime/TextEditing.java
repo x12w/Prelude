@@ -63,6 +63,19 @@ final class TextEditing {
     }
 
     static int move(String text, int at, int count) {
+        return walk(text,at,count,null);
+    }
+
+    /** A drag can revisit the same boundary many times. Index the available
+     * stops once, with exactly the same cluster rules as the final cut. */
+    static int[] backwards(String text,int at,int limit) {
+        int[] stops=new int[limit+1];
+        stops[0]=at;
+        walk(text,at,-limit,stops);
+        return stops;
+    }
+
+    private static int walk(String text,int at,int count,int[] stops) {
         int index=Math.max(0,Math.min(text.length(),at));
         if (count==0 || text.isEmpty()) return index;
         BreakIterator chars=BreakIterator.getCharacterInstance(Locale.ROOT);
@@ -74,6 +87,7 @@ final class TextEditing {
                 index=sign>0 ? chars.following(index) : chars.preceding(index);
                 if (index==BreakIterator.DONE) return sign>0 ? text.length() : 0;
             } while (index>0 && index<text.length() && joined(text,index));
+            if (stops!=null) stops[stops.length+count]=index;
         }
         return index;
     }

@@ -26,6 +26,7 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -632,7 +633,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
         line.addView(ui.icon(R.drawable.ic_next, ui.dim, 19));
         line.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) {
-                ui.choice(title, labels, (Integer) value.getTag(), new PreludeUi.OnPick() {
+                String[] hints=labels==CompositionExit.MOVE_LABELS ? CompositionExit.MOVE_HINTS : null;
+                ui.choice(title, labels,hints, (Integer) value.getTag(), new PreludeUi.OnPick() {
                     public void pick(int i) { value.setTag(i); value.setText(I18n.t(labels[i])); pick.pick(i); }
                 }).show();
             }
@@ -878,6 +880,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     }
 
     @Override public void onSharedPreferenceChanged(SharedPreferences p, String key) {
+        if (DeleteSwipe.preference(key)) refreshDeleteRow(getWindow().getDecorView());
         if (UpdateBulletin.ENABLED.equals(key) && !p.getBoolean(key,true)) {
             showNews=false;
             View news=content.findViewWithTag("news.card");
@@ -1266,6 +1269,84 @@ public final class SettingsActivity extends Activity implements SharedPreference
         page.addView(box,space);
     }
 
+    private void refreshDeleteRow(View root) {
+        TextView value=root.findViewWithTag("delete.value"),summary=root.findViewWithTag("delete.summary");
+        if (value==null || summary==null) return;
+        ArrayList<String> enabled=new ArrayList<>();
+        if (DeleteSwipe.allowed(prefs,DeleteSwipe.LEFT)) enabled.add(I18n.t("左划删除"));
+        if (DeleteSwipe.allowed(prefs,DeleteSwipe.RESTORE)) enabled.add(I18n.t("右划撤销"));
+        if (DeleteSwipe.allowed(prefs,DeleteSwipe.ALL)) enabled.add(I18n.t("上划清空"));
+        summary.setText(enabled.isEmpty()?I18n.t("点按删除，长按连删"):TextUtils.join(" · ",enabled));
+        value.setText(enabled.isEmpty()?I18n.t("关闭"):DeleteSwipe.speed(prefs)+"%");
+    }
+
+    private void deleteSettings() {
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        final LinearLayout controls=new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        final Switch master=makeSwitch();
+        master.setTag("preference."+DeleteSwipe.ENABLED);
+        master.setContentDescription(I18n.t("启用删除键手势"));
+        master.setChecked(prefs.getBoolean(DeleteSwipe.ENABLED,true));
+        LinearLayout enable=rowContainer(new View.OnClickListener() {
+            public void onClick(View v) { master.toggle(); }
+        });
+        startRow(enable,0,I18n.t("启用删除键手势"),null);
+        enable.addView(master);
+        body.addView(enable);
+        controls.setVisibility(master.isChecked() ? View.VISIBLE : View.GONE);
+        master.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            public void onCheckedChanged(CompoundButton b,boolean on) {
+                prefs.edit().putBoolean(DeleteSwipe.ENABLED,on).apply();
+                controls.setVisibility(on ? View.VISIBLE : View.GONE);
+            }
+        });
+        body.addView(controls);
+        LinearLayout directions=card();
+        switchRow(directions,0,I18n.t("左划删除"),I18n.t("按住左右滑动调整范围，松手确认。滑回起点取消。"),DeleteSwipe.SWIPE_LEFT,true);
+        switchRow(directions,0,I18n.t("右划撤销"),I18n.t("在同一输入框内，30 秒内恢复上一次删除。隐私输入除外。"),DeleteSwipe.SWIPE_RIGHT,true);
+        switchRow(directions,0,I18n.t("上划清空"),I18n.t("上划清空正在输入的内容，没有待输入内容时清空整个文本框。"),DeleteSwipe.SWIPE_UP,true);
+        controls.addView(directions);
+        LinearLayout label=rowContainer(null);
+        startRow(label,0,I18n.t("滑动灵敏度"),null);
+        final TextView percent=ui.label(DeleteSwipe.speed(prefs)+"%",15,ui.accent,true);
+        label.addView(percent);
+        controls.addView(label);
+        final SeekBar speed=new SeekBar(this);
+        speed.setTag(DeleteSwipe.SENSITIVITY);
+        speed.setMax(DeleteSwipe.MAX_SPEED-DeleteSwipe.MIN_SPEED);
+        speed.setProgress(DeleteSwipe.speed(prefs)-DeleteSwipe.MIN_SPEED);
+        speed.setThumbTintList(android.content.res.ColorStateList.valueOf(ui.accent));
+        speed.setProgressTintList(android.content.res.ColorStateList.valueOf(ui.accent));
+        speed.setContentDescription(I18n.t("滑动灵敏度"));
+        speed.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            private boolean tracking;
+            public void onStartTrackingTouch(SeekBar bar) { tracking=true; }
+            public void onProgressChanged(SeekBar bar,int progress,boolean user) {
+                percent.setText((progress+DeleteSwipe.MIN_SPEED)+"%");
+                if (!tracking) save();
+            }
+            public void onStopTrackingTouch(SeekBar bar) { tracking=false; save(); }
+            private void save() {
+                prefs.edit().putInt(DeleteSwipe.SENSITIVITY,speed.getProgress()+DeleteSwipe.MIN_SPEED).apply();
+            }
+        });
+        controls.addView(speed,new LinearLayout.LayoutParams(-1,ui.px(42)));
+        TextView hint=ui.label(I18n.t("数值越高，需要滑动的距离越短。"),13,ui.dim,false);
+        hint.setPadding(ui.px(14),0,ui.px(14),ui.px(6));
+        controls.addView(hint);
+        ui.dialog(I18n.t("删除键手势"),null,body,
+                new PreludeUi.Btn(I18n.t("恢复默认"),0,new Runnable() {
+                    public void run() {
+                        master.setChecked(true);
+                        for (String key:new String[]{DeleteSwipe.SWIPE_LEFT,DeleteSwipe.SWIPE_RIGHT,DeleteSwipe.SWIPE_UP})
+                            ((Switch)controls.findViewWithTag("preference."+key)).setChecked(true);
+                        speed.setProgress(DeleteSwipe.DEFAULT_SPEED-DeleteSwipe.MIN_SPEED);
+                    }
+                },false),new PreludeUi.Btn(I18n.t("完成"),1,null)).show();
+    }
+
     private void buildSettings(LinearLayout page) {
         setupPanel(page);
         if (showNews && prefs.getBoolean(UpdateBulletin.ENABLED,true)) versionNews(page);
@@ -1277,20 +1358,28 @@ public final class SettingsActivity extends Activity implements SharedPreference
         LinearLayout p = card();
         switchRow(p,R.drawable.ic_text,I18n.t("自动补全成对符号"),I18n.t("输入左括号或引号时补齐另一半，光标两侧都有文字时除外"),TextEditing.PAIRS,true);
         switchRow(p,R.drawable.ic_edit,I18n.t("滑动移动光标"),I18n.t("在空格键或输入行上左右滑动"),TextEditing.SWIPE,true);
-        info(I18n.t("向左划得越远，删除的字越多。有选区时只删除选区。松手前滑回起点可取消。")
-                +"\n\n"+I18n.t("上划清空正在输入的内容，没有待输入内容时清空整个文本框。")
-                +"\n\n"+I18n.t("在原输入框内，30 秒内右划可撤销最近一次删除。继续输入、移动光标或收起键盘后失效。隐私输入无法恢复。"))
-                .switchRow(p,R.drawable.ic_backspace,I18n.t("删除键手势"),
-                        I18n.t("左划删除，右划撤销。上划清空组词或整个输入框"),DeleteSwipe.ENABLED,true);
+        TextView delete=ui.label("",15,ui.dim,false);
+        delete.setTag("delete.value");
+        limitValue(delete);
+        LinearLayout gestures=rowContainer(new View.OnClickListener() {
+            public void onClick(View v) { deleteSettings(); }
+        });
+        gestures.setTag(DeleteSwipe.ENABLED);
+        startRow(gestures,R.drawable.ic_backspace,I18n.t("删除键手势"),"","delete.summary");
+        gestures.addView(delete);
+        refreshDeleteRow(gestures);
+        gestures.addView(ui.icon(R.drawable.ic_next,ui.dim,19));
+        p.addView(gestures);
         switchRow(p, R.drawable.ic_keyboard, I18n.t("输入时显示收起键"), I18n.t("在候选栏右侧显示收起键盘按钮"), "show_hide_key", true);
         page.addView(p);
 
         page.addView(header(I18n.t("未完成的输入")));
         LinearLayout unfinished=card();
-        for (final String event:new String[]{CompositionExit.SWITCH,CompositionExit.HIDE}) {
-            boolean switching=CompositionExit.SWITCH.equals(event);
-            choiceRow(unfinished,switching ? R.drawable.ic_keyboard : R.drawable.ic_layout_down,
-                    I18n.t(switching ? "切换输入法时" : "收起键盘时"),null,CompositionExit.LABELS,
+        for (final String event:new String[]{CompositionExit.SWITCH,CompositionExit.HIDE,CompositionExit.MOVE}) {
+            boolean switching=CompositionExit.SWITCH.equals(event), moving=CompositionExit.MOVE.equals(event);
+            choiceRow(unfinished,moving ? R.drawable.ic_edit : switching ? R.drawable.ic_keyboard : R.drawable.ic_layout_down,
+                    I18n.t(moving ? "点击输入框移动光标时" : switching ? "切换输入法时" : "收起键盘时"),
+                    null,moving ? CompositionExit.MOVE_LABELS : CompositionExit.LABELS,
                     CompositionExit.read(prefs,event),new PreludeUi.OnPick() {
                 public void pick(int i) { prefs.edit().putInt(event,i).apply(); }
             });
@@ -1466,7 +1555,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 line.setSelected(true);
                 detail=I18n.t("当前")+" · "+detail;
             }
-            line.addView(textBlock(methodName(mode),detail),new LinearLayout.LayoutParams(0,-2,1));
+            line.addView(textBlock(methodName(mode),detail,null),new LinearLayout.LayoutParams(0,-2,1));
             line.addView(ui.icon(R.drawable.ic_next,ui.dim,19));
             LinearLayout item=new LinearLayout(this);
             item.setGravity(Gravity.CENTER_VERTICAL);
@@ -2326,7 +2415,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         return cfg.screenWidthDp < 360 || cfg.fontScale > 1.1f;
     }
 
-    private LinearLayout textBlock(String title, String summary) {
+    private LinearLayout textBlock(String title,String summary,String summaryTag) {
         LinearLayout col = column();
         col.setPadding(0, 0, ui.px(compactRows() ? 4 : 8), 0);
         TextView t = ui.label(title, 16, ui.text, true);
@@ -2334,6 +2423,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         col.addView(t);
         if (summary != null) {
             TextView s = ui.label(summary, 13, ui.dim, false);
+            s.setTag(summaryTag);
             s.setPadding(0, ui.px(4), 0, 0);
             s.setLineSpacing(0, 1.1f);
             col.addView(s);
@@ -2365,6 +2455,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
     SettingsActivity info(String text) { pendingInfo = text; return this; }
 
     private void startRow(LinearLayout row, int icon, final String title, String summary) {
+        startRow(row,icon,title,summary,null);
+    }
+
+    private void startRow(LinearLayout row,int icon,String title,String summary,String summaryTag) {
         if (icon != 0) {
             LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(ui.px(23), ui.px(23));
             size.rightMargin = ui.px(compactRows() ? 8 : 15);
@@ -2372,10 +2466,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }
         final String tip = pendingInfo;
         pendingInfo = null;
-        if (tip == null) { row.addView(textBlock(title, summary), new LinearLayout.LayoutParams(0, -2, 1)); return; }
+        View text = textBlock(title,summary,summaryTag);
+        if (tip == null) { row.addView(text, new LinearLayout.LayoutParams(0, -2, 1)); return; }
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        View text = textBlock(title, summary);
         head.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         ImageView i = ui.icon(R.drawable.ic_about, ui.dim, 18);
         i.setPadding(ui.px(6), ui.px(6), ui.px(6), ui.px(6));

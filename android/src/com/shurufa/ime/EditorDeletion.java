@@ -27,6 +27,10 @@ final class EditorDeletion {
         int start() { return offset+from; }
         int end() { return offset+to; }
         boolean selected() { return to!=from; }
+        boolean same(Snapshot s) {
+            return s!=null && s.offset==offset && s.from==from && s.to==to
+                    && s.reversed==reversed && text.equals(s.text);
+        }
         boolean contains(int position,String value) {
             return position>=offset && text.startsWith(value,position-offset);
         }
@@ -74,9 +78,13 @@ final class EditorDeletion {
     }
 
     static Snapshot read(InputConnection ic,int left) {
+        return read(ic,left,EDGE);
+    }
+
+    static Snapshot read(InputConnection ic,int left,int right) {
         if (Build.VERSION.SDK_INT>=31) {
             try {
-                Snapshot s=Modern.read(ic,left,EDGE);
+                Snapshot s=Modern.read(ic,left,right);
                 if (s!=null) return s;
             } catch (RuntimeException | AbstractMethodError unsupported) { }
         }
@@ -85,7 +93,7 @@ final class EditorDeletion {
         // A truncated prefix has no reliable absolute index on older editors.
         try {
             int limit=Math.min(LIMIT,Math.max(LOCAL,left));
-            CharSequence before=ic.getTextBeforeCursor(limit+1,0), after=ic.getTextAfterCursor(EDGE,0);
+            CharSequence before=ic.getTextBeforeCursor(limit+1,0), after=ic.getTextAfterCursor(right,0);
             if (before==null || after==null || before.length()>limit) return null;
             CharSequence selected=ic.getSelectedText(0);
             if (selected!=null && selected.length()>LIMIT) return null;

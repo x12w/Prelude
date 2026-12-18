@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "从删除键向左划可删字，30 秒内右划可撤销。上划清空正在组词的内容，没有组词时清空整个文本框。隐私输入无法恢复。输入记录会随实际删改修正。可在「首页 → 键盘」关闭手势。";
+    static final String SUMMARY = "从删除键左划，来回滑动预览删除范围，松手确认。右划预览要恢复的内容。在「删除键手势」调整灵敏度和各方向开关。组词时点输入框，默认带着组词移动，可在「未完成的输入」更改。";
 
     private UpdateBulletin() { }
 

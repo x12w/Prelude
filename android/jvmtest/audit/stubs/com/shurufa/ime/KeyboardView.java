@@ -13,10 +13,12 @@ public class KeyboardView extends android.view.View {
         default boolean hasDraft() { return false; }
         default boolean canUndoDelete() { return false; }
         default boolean deletingSelection() { return false; }
+        default DeletePreview.Source beginDeletePreview(boolean restore) { return null; }
     }
     public List<String> candidates=new ArrayList<>(),clips=new ArrayList<>();
     public String composing="";
     public boolean privacy,highlight;
+    void expireDeletePreview() { }
     public List<String> hints = new ArrayList<>();
     public KeyboardView(android.content.Context c,Listener l){}
     public void setState(String s,List<String> list){composing=s;candidates=new ArrayList<>(list);}

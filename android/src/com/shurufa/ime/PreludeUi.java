@@ -404,6 +404,10 @@ public final class PreludeUi {
     interface OnPick { void pick(int index); }
 
     Dialog choice(String title, String[] items, int selected, final OnPick l) {
+        return choice(title,items,null,selected,l);
+    }
+
+    Dialog choice(String title,String[] items,String[] hints,int selected,final OnPick l) {
         LinearLayout list = new LinearLayout(ctx);
         list.setOrientation(LinearLayout.VERTICAL);
         final Dialog[] holder = new Dialog[1];
@@ -423,7 +427,18 @@ public final class PreludeUi {
                 lp.rightMargin = px(14);
                 r.addView(dot, lp);
             }
-            r.addView(label(I18n.t(items[i]), 16, active ? onTonal : text, active), new LinearLayout.LayoutParams(0, -2, 1));
+            TextView name=label(I18n.t(items[i]),16,active ? onTonal : text,active);
+            if (hints==null) r.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+            else {
+                LinearLayout copy=new LinearLayout(ctx);
+                copy.setOrientation(LinearLayout.VERTICAL);
+                copy.setPadding(0,0,px(8),0);
+                copy.addView(name);
+                TextView hint=label(I18n.t(hints[i]),13,active ? onTonal : dim,false);
+                hint.setPadding(0,px(4),0,0);
+                copy.addView(hint);
+                r.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+            }
             if (active) r.addView(icon(R.drawable.ic_ok, accent, 22));
             r.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { holder[0].dismiss(); l.pick(idx); }

@@ -605,6 +605,7 @@ public final class DeleteTests {
         try {
             ime.onCreate(); view=(KeyboardView)ime.onCreateInputView(); flush();
             gestures(); editor(); rangeReplay(); isolation(); drafts(); counters(); records(); practice();
+            DragAndTapTests.run();
             System.out.println("PASS "+checks+" backspace, swipe, undo and confirmed history checks");
         } finally { ime.onDestroy(); worker.shutdownNow(); }
     }

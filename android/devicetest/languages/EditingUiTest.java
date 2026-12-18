@@ -481,6 +481,289 @@ public final class EditingUiTest extends Instrumentation {
         settle();
     }
 
+    private void toggleGesture(final String key) {
+        ui(new Runnable() { public void run() {
+            android.widget.Switch control=(android.widget.Switch)tag("preference."+key);
+            boolean before=control.isChecked();
+            control.performClick();
+            check(before!=control.isChecked(),"toggle "+key);
+        }});
+        settle();
+    }
+
+    private void gestureSettings(SharedPreferences prefs) {
+        click(DeleteSwipe.ENABLED);
+        if (!prefs.getBoolean(DeleteSwipe.ENABLED,true)) toggleGesture(DeleteSwipe.ENABLED);
+        for (String key:new String[]{DeleteSwipe.SWIPE_LEFT,DeleteSwipe.SWIPE_RIGHT,DeleteSwipe.SWIPE_UP}) {
+            boolean before=prefs.getBoolean(key,true);
+            toggleGesture(key);
+            check(before!=prefs.getBoolean(key,true),"independent switch "+key);
+        }
+        ui(new Runnable() { public void run() {
+            android.widget.SeekBar bar=(android.widget.SeekBar)tag(DeleteSwipe.SENSITIVITY);
+            bar.setProgress(bar.getMax());
+        }});
+        check(DeleteSwipe.speed(prefs)==200,"sensitivity control");
+        dialog("恢复默认");
+        toggleGesture(DeleteSwipe.SWIPE_UP);
+        toggleGesture(DeleteSwipe.ENABLED);
+        check(!DeleteSwipe.allowed(prefs,DeleteSwipe.LEFT) && !prefs.getBoolean(DeleteSwipe.SWIPE_UP,true),
+                "master switch preserves inactive directions");
+        toggleGesture(DeleteSwipe.ENABLED);
+        check(DeleteSwipe.allowed(prefs,DeleteSwipe.LEFT) && !DeleteSwipe.allowed(prefs,DeleteSwipe.ALL),
+                "resume only the chosen directions");
+        dialog("完成");
+        ui(new Runnable() { public void run() {
+            String summary=((TextView)tag("delete.summary")).getText().toString();
+            check(summary.contains(I18n.t("左划删除")) && summary.contains(I18n.t("右划撤销"))
+                    && !summary.contains(I18n.t("上划清空")),"gesture summary follows settings");
+        }});
+        click(DeleteSwipe.ENABLED);
+        dialog("恢复默认");
+        dialog("完成");
+        check(DeleteSwipe.speed(prefs)==100 && DeleteSwipe.allowed(prefs,DeleteSwipe.LEFT)
+                && DeleteSwipe.allowed(prefs,DeleteSwipe.RESTORE) && DeleteSwipe.allowed(prefs,DeleteSwipe.ALL),
+                "restore defaults");
+        for (int i=0;i<CompositionExit.MOVE_LABELS.length;i++) {
+            click(CompositionExit.MOVE);
+            dialog(CompositionExit.MOVE_LABELS[i]);
+            check(prefs.getInt(CompositionExit.MOVE,-1)==i,"cursor choice "+i);
+        }
+    }
+
+    private void range(final android.widget.EditText text,SharedPreferences prefs) {
+        final String sample="abcdef👩🏽‍💻";
+        ui(new Runnable() { public void run() {
+            text.setText(sample); text.setSelection(sample.length());
+        }});
+        settle();
+        stage("initial-range");
+        // After rebinding, isInputViewShown can precede the end of the
+        // system window's opening animation and touch-region update.
+        int stable=0, height=-1;
+        for (int i=0;i<16 && stable<3;i++) {
+            settle();
+            android.view.WindowInsets insets=text.getRootWindowInsets();
+            int next=insets==null ? 0 : insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+            stable=next>0 && height==next && board.isShown() && board.isAttachedToWindow() ? stable+1 : 0;
+            height=next;
+        }
+        check(stable>=3,"stable IME insets");
+        float[] p=key("DEL",.35f);
+        float dp=board.getResources().getDisplayMetrics().density;
+        long down=SystemClock.uptimeMillis();
+        event(down,MotionEvent.ACTION_DOWN,p[0],p[1]);
+        SystemClock.sleep(45);
+        DeleteSwipe finger=(DeleteSwipe)get(board,"deletion");
+        check(finger.tap(),"backspace captured "+finger.action()+" "+p[0]+","+p[1]+" area="+get(board,"touchArea")
+                +" shown="+board.isShown()+" attached="+board.isAttachedToWindow()+" insets="
+                +text.getRootWindowInsets().isVisible(android.view.WindowInsets.Type.ime())+" downX="+get(board,"downX"));
+        int[] dx={-53,-16,-73,-2,-34};
+        String[] expected={"abcd","abcdef","abc",sample,"abcde"};
+        for (int i=0;i<dx.length;i++) {
+            event(down,MotionEvent.ACTION_MOVE,p[0]+dx[i]*dp,p[1]);
+            SystemClock.sleep(70);
+            waitForIdleSync();
+            DeletePreview.Frame frame=(DeletePreview.Frame)get(board,"deleteFrame");
+            check(frame!=null && frame.line!=null && expected[i].equals(frame.line.text),"live preview "+i
+                    +" got "+(frame==null ? "none" : frame.line==null ? "no text" : frame.line.text+" x"+frame.count)
+                    +" state="+get(finger,"state")+" action="+finger.action()+" editor="+text.getText()
+                    +" enabled="+prefs.getBoolean(DeleteSwipe.ENABLED,true)+"/"+prefs.getBoolean(DeleteSwipe.SWIPE_LEFT,true)
+                    +" privacy="+get(board,"privacyOn")+" secure="+get(board,"secure"));
+            check(sample.contentEquals(text.getText()) && text.getSelectionEnd()==sample.length(),
+                    "no host change before release");
+        }
+        event(down,MotionEvent.ACTION_UP,p[0]-34*dp,p[1]);
+        settle();
+        check("abcde".contentEquals(text.getText()) && get(board,"deleteFrame")==null,"release confirms last range");
+        down=SystemClock.uptimeMillis();
+        event(down,MotionEvent.ACTION_DOWN,p[0],p[1]);
+        SystemClock.sleep(35);
+        event(down,MotionEvent.ACTION_MOVE,p[0]+13*dp,p[1]);
+        SystemClock.sleep(60);
+        DeletePreview.Frame undo=(DeletePreview.Frame)get(board,"deleteFrame");
+        check(undo!=null && sample.equals(undo.line.text) && "abcde".contentEquals(text.getText()),"live undo");
+        event(down,MotionEvent.ACTION_MOVE,p[0]+dp,p[1]);
+        SystemClock.sleep(70);
+        undo=(DeletePreview.Frame)get(board,"deleteFrame");
+        check(undo!=null && "abcde".equals(undo.line.text) && "abcde".contentEquals(text.getText()),"retract undo");
+        event(down,MotionEvent.ACTION_MOVE,p[0]+13*dp,p[1]);
+        SystemClock.sleep(70);
+        undo=(DeletePreview.Frame)get(board,"deleteFrame");
+        check(undo!=null && sample.equals(undo.line.text) && "abcde".contentEquals(text.getText()),"resume undo");
+        event(down,MotionEvent.ACTION_CANCEL,p[0]+13*dp,p[1]);
+        settle();
+        check("abcde".contentEquals(text.getText()),"cancelled recovery");
+        backspace(13,0,false);
+        check(sample.contentEquals(text.getText()),"undo on release");
+        check(prefs.edit().putBoolean(DeleteSwipe.SWIPE_RIGHT,false).commit(),"disable only undo");
+        down=SystemClock.uptimeMillis();
+        event(down,MotionEvent.ACTION_DOWN,p[0],p[1]);
+        SystemClock.sleep(35);
+        event(down,MotionEvent.ACTION_MOVE,p[0]-56*dp,p[1]);
+        SystemClock.sleep(55);
+        event(down,MotionEvent.ACTION_UP,p[0]-16*dp,p[1]);
+        settle();
+        backspace(13,0,false);
+        check("abcdef".contentEquals(text.getText()),"reverse within drag even when undo is disabled");
+        check(prefs.edit().putBoolean(DeleteSwipe.SWIPE_RIGHT,true).putBoolean(DeleteSwipe.SWIPE_UP,false)
+                .putInt(DeleteSwipe.SENSITIVITY,200).commit(),"adjust speed");
+        settle();
+        backspace(0,-64,false); check("abcdef".contentEquals(text.getText()),"up disabled");
+        backspace(-31,0,false); check("abc".contentEquals(text.getText()),"high sensitivity");
+        backspace(13,0,false);
+        check(prefs.edit().putBoolean(DeleteSwipe.SWIPE_UP,true).putInt(DeleteSwipe.SENSITIVITY,50).commit(),"lower speed");
+        settle();
+        backspace(-31,0,false); check("abcde".contentEquals(text.getText()),"low sensitivity");
+        prefs.edit().putInt(DeleteSwipe.SENSITIVITY,100).commit();
+        settle();
+        down=SystemClock.uptimeMillis();
+        event(down,MotionEvent.ACTION_DOWN,p[0],p[1]);
+        SystemClock.sleep(35);
+        event(down,MotionEvent.ACTION_MOVE,p[0]-33*dp,p[1]);
+        SystemClock.sleep(55);
+        ui(new Runnable() { public void run() { text.setSelection(3); }});
+        event(down,MotionEvent.ACTION_UP,p[0]-33*dp,p[1]);
+        settle();
+        check("abcde".contentEquals(text.getText()) && text.getSelectionEnd()==3,"external move cancels pending cut");
+    }
+
+    private void moveCursor(final android.widget.EditText text,final int tap,boolean pointer) {
+        if (!pointer) {
+            ui(new Runnable() { public void run() { text.setSelection(tap); }});
+        } else {
+            int[] at=new int[2];
+            text.getLocationOnScreen(at);
+            float x=at[0]+text.getTotalPaddingLeft()+text.getLayout().getPrimaryHorizontal(tap)-text.getScrollX();
+            float y=at[1]+text.getHeight()*.5f;
+            long now=SystemClock.uptimeMillis();
+            event(now,MotionEvent.ACTION_DOWN,x,y);
+            SystemClock.sleep(36);
+            event(now,MotionEvent.ACTION_UP,x,y);
+        }
+        settle();
+    }
+
+    private void relocation(final InputMethodService ime,final android.widget.EditText text,SharedPreferences prefs,
+                            java.util.List<String> methods,java.util.List<String> sequences,int count) {
+        board=(View)get(ime,"view");
+        range(text,prefs);
+        for (int i=0;i<count;i++) {
+            final String mode=methods.get(i),keys=sequences.get(i);
+            ui(new Runnable() { public void run() { dispatch(ime,"onTool","mode:"+mode); }});
+            settle();
+            final boolean nine=i==2;
+            boolean english=i==1,external=i>=6,expression=i==5;
+            String draft=english ? "enWord" : expression ? "toolCode" : "input";
+            for (int action=0;action<4;action++) for (int side=0;side<2;side++) {
+                check(prefs.edit().putInt(CompositionExit.MOVE,action).commit(),"set reposition option");
+                ui(new Runnable() { public void run() {
+                    dispatch(ime,"onKey","CLEAR");
+                    text.setText("ABCD"); text.setSelection(2);
+                }});
+                settle();
+                ui(new Runnable() { public void run() {
+                    for (char k:keys.toCharArray()) dispatch(ime,"onKey",nine ? "T"+k : String.valueOf(k));
+                }});
+                settle();
+                String label=mode+" "+action+"/"+side;
+                LanguageSession other=external ? (LanguageSession)get(ime,"extension") : null;
+                String display="",first="你好",raw=keys,prefix="",pending=keys;
+                if (external) {
+                    check(other!=null,"language active "+label);
+                    for (int j=0;j<40 && other.loading;j++) settle();
+                    check(!other.loading,"language ready "+label);
+                    display=other.display();
+                    first=other.result.words.isEmpty()?display:other.result.words.get(0);
+                } else if (english || i==4 || expression) {
+                    if (english) display=keys;
+                    String list=expression ? "toolValues":"simple";
+                    for (int j=0;j<35 && ((java.util.List<?>)get(ime,list)).isEmpty();j++) settle();
+                    java.util.List<?> words=(java.util.List<?>)get(ime,list);
+                    first=words.isEmpty()?keys:words.get(0).toString();
+                } else {
+                    for (int j=0;j<35 && !keys.equals(get(ime,"candsFor"));j++) settle();
+                    if (i==3 || nine) {
+                        selectPrefix(ime,nine);
+                        pending=(String)get(ime,draft);
+                        for (int j=0;j<35 && !pending.equals(get(ime,"candsFor"));j++) settle();
+                        if (!nine) { prefix="你"; first="好"; raw="hao"; }
+                    }
+                }
+                check(pending.equals(external ? other.raw : get(ime,draft))
+                                && ("AB"+display+"CD").contentEquals(text.getText()),
+                        "draft before tap "+label+" "+text.getText());
+                String insert=action==CompositionExit.KEEP ? "" : CompositionExit.resolve(action,prefix,raw,first);
+                int tap=side==0 ? 1 : 3+display.length();
+                moveCursor(text,tap,side==0);
+                boolean keep=action==CompositionExit.KEEP;
+                int target=side==0 ? 1 : 3+insert.length();
+                String result="AB"+insert+"CD";
+                if (keep && !display.isEmpty()) {
+                    result=result.substring(0,target)+display+result.substring(target);
+                    target+=display.length();
+                }
+                for (int j=0;j<15 && !result.contentEquals(text.getText());j++) settle();
+                String got=external ? other.raw : (String)get(ime,draft);
+                check(result.contentEquals(text.getText()) && text.getSelectionStart()==target
+                        && text.getSelectionEnd()==target && (keep ? pending : "").equals(got),
+                        "tap "+label+" expected "+result+"@"+target+" got "+text.getText()
+                        +"@"+text.getSelectionEnd()+" draft="+got);
+                if (keep && i<2) {
+                    ui(new Runnable() { public void run() { dispatch(ime,"onKey","a"); }});
+                    settle();
+                    check((keys+"a").equals(get(ime,draft)),"continue composing "+label);
+                }
+            }
+            if (english || external) {
+                LanguageSession active=external ? (LanguageSession)get(ime,"extension") : null;
+                String display=external ? active.display() : (String)get(ime,"enWord");
+                int from=text.getSelectionEnd()-display.length();
+                if (display.length()>1) {
+                    moveCursor(text,from+1,true);
+                    check(text.getSelectionStart()==from+1 && text.getSelectionEnd()==from+1
+                                    && (Integer)(external?get(active,"caret"):get(ime,"enCur"))==1,
+                            "move inside the word "+mode+" @"+text.getSelectionStart()+".."+text.getSelectionEnd());
+                    // Two independent single taps. A double tap selects the
+                    // whole word and intentionally ends mirrored composition.
+                    SystemClock.sleep(android.view.ViewConfiguration.getDoubleTapTimeout());
+                    moveCursor(text,from+display.length(),true);
+                    check(text.getSelectionStart()==from+display.length() && text.getSelectionStart()==text.getSelectionEnd()
+                                    && display.equals(external?active.display():get(ime,"enWord"))
+                                    && (Integer)(external?get(active,"caret"):get(ime,"enCur"))==-1,
+                            "return to end of the same word "+mode+" @"+text.getSelectionStart()+".."+text.getSelectionEnd()
+                                    +" draft="+(external?active.display():get(ime,"enWord")));
+                    if (english) {
+                        moveCursor(text,from+1,false);
+                        check((Integer)get(ime,"enCur")==1,"tap again inside "+get(ime,"enWord"));
+                        ui(new Runnable() { public void run() { dispatch(ime,"onKey","x"); }});
+                        settle();
+                        String updated=display.charAt(0)+"x"+display.substring(1);
+                        check(("ABC"+updated+"D").contentEquals(text.getText()) && updated.equals(get(ime,"enWord"))
+                                && text.getSelectionEnd()==from+2,"insert within active word "+text.getText()+" @"+text.getSelectionEnd());
+                        moveCursor(text,from+display.length()+1,true);
+                        check(updated.equals(get(ime,"enWord")) && text.getSelectionEnd()==from+updated.length()
+                                && (Integer)get(ime,"enCur")==-1,"tap end after insertion "+text.getText()+" @"+text.getSelectionEnd()
+                                        +" draft="+get(ime,"enWord")+" cur="+get(ime,"enCur"));
+                        ui(new Runnable() { public void run() { dispatch(ime,"onKey","z"); }});
+                        settle();
+                        check(("ABC"+updated+"zD").contentEquals(text.getText()),
+                                "resume typing at end of word "+text.getText()+" draft="+get(ime,"enWord"));
+                        ui(new Runnable() { public void run() { text.setSelection(2,5); }});
+                        settle();
+                        check(text.getSelectionStart()==2 && text.getSelectionEnd()==5
+                                && "".equals(get(ime,"enWord")) && ("ABC"+updated+"zD").contentEquals(text.getText()),
+                                "text selection preserves the span as plain text without a duplicate");
+                        ui(new Runnable() { public void run() { dispatch(ime,"onKey","r"); }});
+                        settle();
+                        check(("ABr"+updated.substring(2)+"zD").contentEquals(text.getText()),
+                                "replace only the active selection "+text.getText());
+                    }
+                }
+            }
+        }
+    }
+
     // Use the system input connection and touch dispatch, including the
     // repeat timer, composing buffer and Android selection callbacks.
     private void deletion(final InputMethodService ime,final android.widget.EditText text,SharedPreferences prefs) {
@@ -608,6 +891,7 @@ public final class EditingUiTest extends Instrumentation {
                 check(InputChoices.activate(prefs,methods.get(mode)),"choose keyboard "+mode);
                 editor=startActivitySync(home);
                 settle();
+                if ("yes".equals(args.getString("realtime"))) gestureSettings(prefs);
                 String setting=which==0?CompositionExit.SWITCH:CompositionExit.HIDE;
                 if (which<2 && mode==0) {
                     click(setting);
@@ -653,6 +937,10 @@ public final class EditingUiTest extends Instrumentation {
                         .equals(ime.getCurrentInputEditorInfo().packageName),"preview input active");
                 if ("yes".equals(args.getString("deletion"))) {
                     deletion(ime,text,prefs);
+                    return;
+                }
+                if ("yes".equals(args.getString("realtime"))) {
+                    relocation(ime,text,prefs,methods,sequences,extra);
                     return;
                 }
                 ui(new Runnable() { public void run() {
@@ -725,8 +1013,12 @@ public final class EditingUiTest extends Instrumentation {
             }
             if (old.containsKey(dictionary)) rollback.putBoolean(dictionary,(Boolean)old.get(dictionary));
             else rollback.remove(dictionary);
-            for (String k:new String[]{CompositionExit.SWITCH,CompositionExit.HIDE}) {
+            for (String k:new String[]{CompositionExit.SWITCH,CompositionExit.HIDE,CompositionExit.MOVE,DeleteSwipe.SENSITIVITY}) {
                 if (old.containsKey(k)) rollback.putInt(k,(Integer)old.get(k));
+                else rollback.remove(k);
+            }
+            for (String k:new String[]{DeleteSwipe.ENABLED,DeleteSwipe.SWIPE_LEFT,DeleteSwipe.SWIPE_RIGHT,DeleteSwipe.SWIPE_UP}) {
+                if (old.containsKey(k)) rollback.putBoolean(k,(Boolean)old.get(k));
                 else rollback.remove(k);
             }
             rollback.commit();
@@ -889,7 +1181,8 @@ public final class EditingUiTest extends Instrumentation {
             fresh.presetCells(KeyboardLayout.UNIFIED);
             check(prefs.edit().putString(key,fresh.encode()).commit(),"prepare board");
             if ("yes".equals(args.getString("split"))) split(c,prefs);
-            else if ("yes".equals(args.getString("exits")) || "yes".equals(args.getString("deletion"))) exits(c,prefs);
+            else if ("yes".equals(args.getString("exits")) || "yes".equals(args.getString("deletion"))
+                    || "yes".equals(args.getString("realtime"))) exits(c,prefs);
             else if ("yes".equals(args.getString("tour"))) tour(c,prefs);
             else {
                 open(c);

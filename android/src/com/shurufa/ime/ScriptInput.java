@@ -42,6 +42,16 @@ final class ScriptInput {
         Edit(String raw,int caret) { this.raw=raw; this.caret=caret; }
     }
 
+    /** Replaying on a copy keeps an unfinished kana or Hangul syllable
+     * reversible. A negative caret means the raw end, not a visible index. */
+    static Edit erase(LanguageProfile p,String raw,int caret,int steps) {
+        if (caret<0) return new Edit(raw.substring(0,Math.max(0,raw.length()-steps)),-1);
+        Edit current=new Edit(raw,caret);
+        for (int i=0;i<steps && current.caret>0 && !current.raw.isEmpty();i++)
+            current=edit(p,current.raw,current.caret,null);
+        return current;
+    }
+
     /** A null key deletes one keystroke. Some kana pairs (kyo -> きょ) have no
      * independent raw-key boundary in the middle. In that case materialise
      * the displayed reading so an edit never changes either neighbouring kana. */

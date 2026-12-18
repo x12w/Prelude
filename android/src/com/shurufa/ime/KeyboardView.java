@@ -44,6 +44,7 @@ public final class KeyboardView extends View {
         default boolean hasDraft() { return false; }
         default boolean canUndoDelete() { return false; }
         default boolean deletingSelection() { return false; }
+        default DeletePreview.Source beginDeletePreview(boolean restore) { return null; }
     }
 
     // —— 自定义皮肤 ——
@@ -86,7 +87,7 @@ public final class KeyboardView extends View {
 
     void setEditor(KeyboardCanvas next) {
         if (!trial || editor == next) return;
-        deletion.cancel();
+        cancelDelete();
         cursorSwipe.cancel();
         handler.removeCallbacks(repeat);
         handler.removeCallbacks(longPress);
@@ -356,6 +357,13 @@ public final class KeyboardView extends View {
     private boolean dragging = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final DeleteSwipe deletion=new DeleteSwipe();
+    private DeletePreview.Source deleteSource;
+    private DeletePreview.Frame deleteFrame;
+    private boolean previewStarted;
+    private int previewSteps;
+    private final TextPaint deleteFont=new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final Path deleteSelection=new Path();
+    private android.text.StaticLayout deleteLine;
     private float deleteX,deleteY;
     private boolean deleteDraft;
     private final Runnable repeat = new Runnable() {
@@ -847,6 +855,7 @@ public final class KeyboardView extends View {
     public boolean isShift() { return capitals.upper(); }
     public void setPrivacy(boolean on) {
         if (on && !privacyOn) {
+            if (deletion.armed()) cancelTouch();
             setRecentEmoji(null);
             setRecentKaomoji(null);
         }
@@ -1502,7 +1511,8 @@ public final class KeyboardView extends View {
     // Keep the hint in the touched pane, including when the panes have different heights.
     private final RectF deleteHint=new RectF();
     private boolean deleteUsesBar() {
-        if (!deletion.preview() || isEmoji()) return false;
+        if (deleteFrame!=null && deleteFrame.line!=null) return true;
+        if (!deletion.preview() || deletion.cancelled() || isEmoji()) return false;
         // Number pads and custom layouts can put backspace in the first
         // row. Reserve the strip instead of painting over its text or icons.
         float top=panes==null ? 0 : panes.barY(deleteX>=getWidth()*.5f);
@@ -1510,7 +1520,7 @@ public final class KeyboardView extends View {
     }
 
     private void drawDeleteHint(Canvas c) {
-        if (!deletion.preview()) return;
+        if (!deletion.preview() || deletion.cancelled()) return;
         String action=deleteAction();
         boolean unavailable=DeleteSwipe.RESTORE.equals(action) && !listener.canUndoDelete();
         String label=action==null ? I18n.t("取消") : DeleteSwipe.ALL.equals(action)
@@ -1518,12 +1528,16 @@ public final class KeyboardView extends View {
                 : secure || privacyOn ? I18n.t("清空文本框，无法撤销") : I18n.t("清空文本框")
                 : unavailable ? I18n.t("暂无可恢复内容")
                 : DeleteSwipe.RESTORE.equals(action) ? I18n.t("撤销删除")
-                : listener.deletingSelection() ? I18n.t("删除选区")
-                : I18n.t("删除")+" ×"+DeleteSwipe.steps(action);
+                : (deleteFrame!=null ? deleteFrame.selected : listener.deletingSelection()) ? I18n.t("删除选区")
+                : I18n.t("删除")+" ×"+(deleteFrame==null ? DeleteSwipe.steps(action) : deleteFrame.count);
         boolean right=deleteX>=getWidth()*.5f;
         float min=panes==null ? 0 : panes.x(right);
         float top=panes==null ? 0 : panes.barY(right);
         float width=bankWidth();
+        if (deleteFrame!=null && deleteFrame.line!=null && !unavailable) {
+            drawDeleteLine(c,min,top,width,label,action==null);
+            return;
+        }
         textPaint.setTextSize(14*dp);
         float length=textPaint.measureText(label);
         if (length>width-36*dp) textPaint.setTextSize(14*dp*Math.max(.5f,(width-36*dp)/length));
@@ -1537,6 +1551,33 @@ public final class KeyboardView extends View {
         c.drawRoundRect(deleteHint,16*dp,16*dp,paint);
         textPaint.setColor(action==null || unavailable ? theme.onTonal : theme.onAccent);
         c.drawText(label,deleteHint.centerX()-textPaint.measureText(label)/2,centerY(deleteHint),textPaint);
+    }
+
+    private void drawDeleteLine(Canvas c,float left,float top,float width,String label,boolean cancel) {
+        c.save();
+        c.translate(left,top);
+        c.clipRect(0,0,width,barH);
+        if (isEmoji()) c.drawColor(theme.keyboard);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(theme.key);
+        c.drawRoundRect(5*dp,5*dp,width-5*dp,barH-5*dp,12*dp,12*dp,paint);
+        textPaint.setTextSize(13*dp);
+        float max=Math.max(36*dp,width*.4f);
+        if (textPaint.measureText(label)>max) textPaint.setTextSize(11*dp);
+        String badge=TextUtils.ellipsize(label,textPaint,max,TextUtils.TruncateAt.END).toString();
+        float x=width-26*dp-textPaint.measureText(badge);
+        deleteHint.set(x,9*dp,width-9*dp,barH-9*dp);
+        paint.setColor(cancel ? theme.tonal : theme.accent);
+        c.drawRoundRect(deleteHint,9*dp,9*dp,paint);
+        textPaint.setColor(cancel ? theme.onTonal : theme.onAccent);
+        c.drawText(badge,deleteHint.centerX()-textPaint.measureText(badge)/2,centerY(deleteHint),textPaint);
+        if (deleteLine==null) {
+            deleteFont.setColor(theme.text);
+            deleteFont.setTextSize((width<240*dp ? 15 : 17)*dp);
+            deleteLine=FloatingPreview.layout(deleteFrame.line.text,deleteFont);
+        }
+        FloatingPreview.drawLine(c,deleteLine,deleteFrame.line,theme,paint,deleteSelection,dp,x+6*dp,barH);
+        c.restore();
     }
 
     private void clipPane(Canvas c,int side,float top,float bottom) {
@@ -2570,10 +2611,10 @@ public final class KeyboardView extends View {
     private final CursorSwipe cursorSwipe = new CursorSwipe();
 
     void startDelete(int pointer,float x,float y) {
+        cancelDelete();
         deleteX=x; deleteY=y;
         deleteDraft=listener.hasDraft();
-        deletion.start(pointer,x,y,dp,getContext().getSharedPreferences("settings",Context.MODE_PRIVATE)
-                .getBoolean(DeleteSwipe.ENABLED,true));
+        deletion.start(pointer,x,y,dp,getContext().getSharedPreferences("settings",Context.MODE_PRIVATE));
         handler.removeCallbacks(repeat);
         handler.postDelayed(repeat,400);
     }
@@ -2582,7 +2623,38 @@ public final class KeyboardView extends View {
         String action=deletion.action();
         if (action!=null && !DeleteSwipe.RESTORE.equals(action) && deletion.preview()
                 && deleteDraft!=listener.hasDraft()) return null;
-        return action;
+        return deleteFrame!=null && deleteFrame.count==0 ? null : action;
+    }
+
+    private void cancelDelete() {
+        deletion.cancel();
+        previewStarted=false;
+        previewSteps=-1;
+        deleteSource=null;
+        deleteFrame=null;
+        deleteLine=null;
+        deleteSelection.rewind();
+    }
+
+    private void updateDeletePreview() {
+        if (!deletion.horizontal() || secure || privacyOn || deleteDraft!=listener.hasDraft()) return;
+        String code=deletion.action();
+        if (!previewStarted && code!=null) {
+            previewStarted=true;
+            deleteSource=listener.beginDeletePreview(deletion.restoring());
+        }
+        if (deleteSource==null) return;
+        int steps=code==null ? 0 : deletion.restoring() ? 1 : DeleteSwipe.steps(code);
+        if (previewSteps==steps) return;
+        previewSteps=steps;
+        deleteLine=null;
+        deleteFrame=deleteSource.at(steps);
+        if (deleteFrame!=null && !deleteFrame.selected && deleteFrame.count<steps)
+            deletion.limit(deleteFrame.count);
+    }
+
+    void expireDeletePreview() {
+        if (deletion.horizontal() && deletion.restoring()) { cancelTouch(); invalidate(); }
     }
 
     private boolean deleteTouch(MotionEvent e) {
@@ -2597,10 +2669,12 @@ public final class KeyboardView extends View {
         // Motion events continue during a stationary long press. Only
         // leaving the repeat zone or entering a gesture cancels the timer.
         if (deletion.preview()) handler.removeCallbacks(repeat);
+        if (!overlap) updateDeletePreview();
         if (overlap || kind==MotionEvent.ACTION_UP || kind==MotionEvent.ACTION_POINTER_UP) {
             // A rolling second finger can settle a tap but must never confirm a swipe.
             boolean nextKey=overlap && deletion.tap() && touchArea==2;
             String action=overlap && !nextKey ? null : deleteAction();
+            if (action!=null && deleteSource!=null && !deleteSource.current()) action=null;
             if (deletion.tap() && pressed!=null && !secure && animScale>0) {
                 releasedKey=pressed;
                 releasedAt=android.os.SystemClock.uptimeMillis();
@@ -2682,7 +2756,7 @@ public final class KeyboardView extends View {
     }
 
     void cancelTouch() {
-        deletion.cancel();
+        cancelDelete();
         cursorSwipe.cancel();
         handler.removeCallbacks(showFlick);
         flickPopup=false;

@@ -153,12 +153,11 @@ final class LanguageSession {
         } else raw=ScriptInput.add(profile,raw,key);
         autoSpace=false;
     }
-    void erase() {
-        if (caret>=0) {
-            ScriptInput.Edit edit=ScriptInput.edit(profile,raw,caret,null);
-            raw=edit.raw;
-            caret=edit.caret;
-        } else if (!raw.isEmpty()) raw=raw.substring(0,raw.length()-1);
+    void erase() { erase(1); }
+    void erase(int steps) {
+        ScriptInput.Edit edit=ScriptInput.erase(profile,raw,caret,steps);
+        raw=edit.raw;
+        caret=edit.caret;
         if (raw.isEmpty()) { caret=-1; privateSpan=false; }
     }
 

@@ -416,6 +416,42 @@ public final class LanguageServiceTest {
         finish();
     }
 
+    private static void dragAndTap(String code,String keys) throws Exception {
+        for (int action=0;action<4;action++) {
+            ime.prefs.putInt(CompositionExit.MOVE,action);
+            start(TYPE_CLASS_TEXT,0); ready();
+            ime.editor.fixed="ab"; ime.editor.after="cd";
+            type(keys); ready();
+            String shown=ScriptInput.compose(code,keys);
+            int end=2+shown.length();
+            ime.onUpdateSelection(2,2,end,end,2,end);
+            check(ime.editor.composing.equals(shown) && ime.hasDraft(),code+" own composing callback");
+            DeletePreview.Source drag=ime.beginDeletePreview(false);
+            for (int n:new int[]{1,4,2,0,64,1}) {
+                String result=ScriptInput.compose(code,keys.substring(0,Math.max(0,keys.length()-n)));
+                check(drag.at(n).line.text.equals(result) && ime.editor.composing.equals(shown),
+                        code+" reversible script preview "+n);
+            }
+            String commit=action==0 ? first() : action==1 ? keys : "";
+            int tap=action%2==0 ? 1 : end+1;
+            check(ime.editor.setSelection(tap,tap),"native caret");
+            ime.onUpdateSelection(end,end,tap,tap,-1,-1); ready();
+            check(ime.editor.fixed.equals(tap==1?"a":"ab"+commit+"c")
+                    && ime.editor.after.equals(tap==1?"b"+commit+"cd":"d")
+                    && ime.editor.composing.equals(action==3?shown:""),code+" tap "+action
+                    +" "+ime.editor.fixed+"|"+ime.editor.composing+"|"+ime.editor.after);
+            if (action==3) {
+                ime.onKey("DEL_LEFT:2"); ready();
+                check(ime.editor.composing.equals(ScriptInput.compose(code,keys.substring(0,keys.length()-2))),
+                        code+" edit after move");
+                ime.onKey(DeleteSwipe.RESTORE); ready();
+                check(ime.editor.composing.equals(shown),code+" recover at new location");
+            }
+            finish();
+        }
+        ime.prefs.edit().remove(CompositionExit.MOVE).apply();
+    }
+
     static void run(Path path) throws Exception {
         ime.onCreate(); view=(KeyboardView)ime.onCreateInputView();
         ready();
@@ -428,6 +464,7 @@ public final class LanguageServiceTest {
             LanguageProfile p=LanguageProfile.forCode(code).get(0);
             if (code.equals("fr") || code.equals("ja")) practice(p);
             ime.prefs.putString("mode",p.mode).putBoolean("predict_empty",false);
+            dragAndTap(code,keys);
             for (int action=0;action<3;action++) {
                 for (boolean hide:new boolean[]{false,true}) {
                     String event=hide?CompositionExit.HIDE:CompositionExit.SWITCH;

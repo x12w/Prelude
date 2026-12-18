@@ -48,6 +48,11 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
     public void onComposeTap(int i) {}
     public void onCursorMove(int n) { moved+=n; }
     public boolean hasDraft() { return composing; }
+    public boolean canUndoDelete() { return true; }
+    @Override public DeletePreview.Source beginDeletePreview(boolean restore) {
+        DeletePreview.Source base=DeletePreview.text("","你🧑🏽‍💻好",-1,0);
+        return restore ? DeletePreview.recovery(base,DeletePreview.line("你🧑🏽‍💻好呀",-1,1)) : base;
+    }
 
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
@@ -186,6 +191,19 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         swipe(x,y,12*dp);
         check(emitted.equals(Collections.singletonList("DEL_RESTORE")),label+" edge restore "+emitted);
         emitted.clear();
+        event(MotionEvent.ACTION_DOWN,x,y);
+        event(MotionEvent.ACTION_MOVE,x-85*dp,y);
+        DeletePreview.Frame frame=(DeletePreview.Frame)get(board,"deleteFrame");
+        check(frame!=null && frame.count==3 && frame.line.text.isEmpty(),label+" bounded live range");
+        event(MotionEvent.ACTION_MOVE,x-67*dp,y);
+        frame=(DeletePreview.Frame)get(board,"deleteFrame");
+        check(frame!=null && frame.count==2 && frame.line.text.equals("你"),label+" retract one");
+        event(MotionEvent.ACTION_MOVE,x-49*dp,y);
+        frame=(DeletePreview.Frame)get(board,"deleteFrame");
+        check(frame!=null && frame.count==1 && frame.line.text.equals("你🧑🏽‍💻"),label+" retract emoji");
+        event(MotionEvent.ACTION_CANCEL,x-49*dp,y);
+        check(emitted.isEmpty() && get(board,"deleteFrame")==null && get(board,"deleteSource")==null,
+                label+" no preview retained");
         composing=true;
         event(MotionEvent.ACTION_DOWN,x,y);
         composing=false; // recognition or language conversion finished under the thumb

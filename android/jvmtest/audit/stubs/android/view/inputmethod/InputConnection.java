@@ -6,6 +6,10 @@ public class InputConnection {
     public int deletes,deleteUps;
     public boolean quote;
     public String after="",selected="";
+    private int composingCaret=-1;
+    private int caret() { return composingCaret<0 ? composing.length() : Math.min(composing.length(),composingCaret); }
+    private String beforeCaret() { return fixed+composing.substring(0,caret()); }
+    private String afterCaret() { return composing.substring(caret())+after; }
     public boolean snapshot=true, permitsSelection=true, acceptsClose=true, unknownOffset;
     public int batch, batches, arrows;
     public boolean beginBatchEdit(){batch++;batches++;return true;}
@@ -14,15 +18,15 @@ public class InputConnection {
         if(!accepts || position==0 && !acceptsClose)return false;
         if(position==0) after=s.toString()+(after==null?"":after);
         else fixed+=s;
-        composing="";selected="";
+        composing="";selected="";composingCaret=-1;
         return true;
     }
     public SurroundingText getSurroundingText(int left,int right,int flags){
         reads++;
         if(!snapshot || after==null)return null;
-        String chosen=selected==null?"":selected, prefix=fixed+composing;
+        String chosen=selected==null?"":selected, prefix=beforeCaret(), suffix=afterCaret();
         int start=Math.max(0,prefix.length()-left);
-        String s=prefix.substring(start)+chosen+after.substring(0,Math.min(right,after.length()));
+        String s=prefix.substring(start)+chosen+suffix.substring(0,Math.min(right,suffix.length()));
         return new SurroundingText(s,prefix.length()-start,prefix.length()-start+chosen.length(),unknownOffset?-1:start);
     }
     public boolean extract=true, acceptsDelete=true, ignoreDelete;
@@ -30,8 +34,8 @@ public class InputConnection {
         reads++;
         if(!extract || after==null)return null;
         ExtractedText out=new ExtractedText();
-        String left=fixed+composing, middle=selected==null?"":selected;
-        out.text=left+middle+after; out.selectionStart=left.length();out.selectionEnd=left.length()+middle.length();
+        String left=beforeCaret(), middle=selected==null?"":selected;
+        out.text=left+middle+afterCaret(); out.selectionStart=left.length();out.selectionEnd=left.length()+middle.length();
         return out;
     }
     public boolean performContextMenuAction(int action){
@@ -40,16 +44,30 @@ public class InputConnection {
     }
     public boolean setSelection(int a,int b){
         if(!permitsSelection || after==null)return false;
+        if(a==b && !composing.isEmpty() && a>=fixed.length() && a<=fixed.length()+composing.length()){
+            composingCaret=a-fixed.length();
+            return true;
+        }
         String text=fixed+composing+(selected==null?"":selected)+after;
         if(a<0 || a>text.length() || b<0 || b>text.length())return false;
         fixed=text.substring(0,Math.min(a,b));after=text.substring(Math.max(a,b));
-        selected=text.substring(Math.min(a,b),Math.max(a,b));composing="";
+        selected=text.substring(Math.min(a,b),Math.max(a,b));composing="";composingCaret=-1;
         return true;
     }
-    public void setComposingText(CharSequence s,int position){composing=s.toString();}
-    public void finishComposingText(){fixed+=composing;composing="";}
+    public boolean setComposingText(CharSequence s,int position){composing=s.toString();selected="";composingCaret=-1;return true;}
+    public boolean finishComposingText(){
+        if(!composing.isEmpty()) { after=afterCaret();fixed=beforeCaret(); }
+        composing="";composingCaret=-1;return true;
+    }
+    public boolean setComposingRegion(int start,int end) {
+        int at=beforeCaret().length();
+        if(!setSelection(start,end))return false;
+        composing=selected;selected="";
+        composingCaret=at>=start && at<end?at-start:-1;
+        return true;
+    }
     public CharSequence getTextBeforeCursor(int n,int flags){
-        ++reads; String all=fixed+composing;
+        ++reads; String all=beforeCaret();
         return all.substring(Math.max(0,all.length()-n));
     }
     public boolean deleteSurroundingText(int n,int right){
@@ -59,7 +77,7 @@ public class InputConnection {
         if(after!=null)after=after.substring(Math.min(right,after.length()));
         return true;
     }
-    public CharSequence getTextAfterCursor(int n,int flags){reads++;return after==null?null:after.substring(0,Math.min(n,after.length()));}
+    public CharSequence getTextAfterCursor(int n,int flags){reads++;return after==null?null:afterCaret().substring(0,Math.min(n,afterCaret().length()));}
     public CharSequence getSelectedText(int flags){reads++;return selected;}
     public boolean sendKeyEvent(android.view.KeyEvent k){
         if(k.type==android.view.KeyEvent.ACTION_DOWN && (k.code==android.view.KeyEvent.KEYCODE_DPAD_LEFT

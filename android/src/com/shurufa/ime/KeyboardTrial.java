@@ -35,6 +35,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
     private boolean viaLanguageKey;
     private volatile boolean closed;
     private final Runnable expireUndo=new Runnable() { public void run() {
+        if (!canUndoDelete()) { shown.recovery=null; keys.expireDeletePreview(); }
         if (!closed) worker.execute(new Runnable() { public void run() { typing.expireUndo(); } });
     } };
     private int sequence;
@@ -153,7 +154,20 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     public boolean hasDraft() { return shown.draft || !keys.inkStrokes().isEmpty(); }
     public boolean canUndoDelete() {
-        return shown.undoAt>=0 && android.os.SystemClock.uptimeMillis()-shown.undoAt<DeleteSwipe.RECOVER_MS;
+        SharedPreferences prefs=ui.ctx.getSharedPreferences("settings",Context.MODE_PRIVATE);
+        return shown.undoAt>=0 && android.os.SystemClock.uptimeMillis()-shown.undoAt<DeleteSwipe.RECOVER_MS
+                && DeleteSwipe.allowed(prefs,DeleteSwipe.RESTORE) && !prefs.getBoolean("privacy",false);
+    }
+
+    @Override public DeletePreview.Source beginDeletePreview(final boolean restore) {
+        if (restore && !canUndoDelete()
+                || ui.ctx.getSharedPreferences("settings",Context.MODE_PRIVATE).getBoolean("privacy",false)) return null;
+        final TrialTyping.Result start=shown;
+        final DeletePreview.Source preview=start.preview(restore);
+        return new DeletePreview.Source() {
+            public DeletePreview.Frame at(int steps) { return preview.at(steps); }
+            public boolean current() { return shown==start && (!restore || canUndoDelete()); }
+        };
     }
 
     public void onKey(String code) {
