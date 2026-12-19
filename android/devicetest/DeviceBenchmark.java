@@ -154,7 +154,7 @@ public final class DeviceBenchmark extends Instrumentation {
         engine.t9=false;
     }
 
-    private boolean dailyOnly, memory, spokenOnly;
+    private boolean dailyOnly, memory, spokenOnly, nineOnly;
     private Object[] retained;
 
     // Run separately from the timing trials. Keep the same engines alive before
@@ -365,6 +365,62 @@ public final class DeviceBenchmark extends Instrumentation {
         result.putString("spoken","ok");
     }
 
+    // The same fixture runs against the previous APK. Examples exercise the
+    // actual Android Runtime, including selection, without opening a user store.
+    private void nine(Engine engine,AssetManager assets,Bundle result) throws Exception {
+        boolean enabled=Arrays.asList(assets.list("")).contains("nine-initials.bin");
+        engine.t9=true;
+        engine.setContext("");
+        for (String group:new String[]{"short","long"}) {
+            String[] codes=group.equals("short")
+                    ? new String[]{"wybzd","wmsjd","wzdl","zmyl","zdxxb","nmtykm","whzls","wdjl"}
+                    : new String[]{"nsmshhl","wmyqqcfb","jtwscsm","jtwsyqcfb",
+                            "dwyhwmsjyxbl","zyaqdljgwfgxx","mtwmyqqcf","wzldwdh"};
+            long[] first=new long[96],total=new long[96];
+            for (int i=-24;i<total.length;i++) {
+                String code=Engine.toT9(codes[(i+24)%codes.length]);
+                long t=System.nanoTime();
+                List<Engine.Candidate> rows=engine.query(code,false);
+                long m=System.nanoTime();
+                engine.rerankCopy(rows);
+                long end=System.nanoTime();
+                if (engine.neural.lastError!=null) throw new AssertionError("nine-key runtime");
+                if (i>=0) {
+                    first[i]=m-t;
+                    total[i]=end-t;
+                }
+            }
+            result.putString("p50-p95-nine-"+group+"-first",timing(first));
+            result.putString("p50-p95-nine-"+group+"-total",timing(total));
+        }
+        if (enabled) {
+            for (String[] pair:new String[][]{{"nsmshhl","你什么时候回来"},{"wmyqqcfb","我们一起去吃饭吧"}}) {
+                engine.resetSession("chat");
+                String code=Engine.toT9(pair[0]);
+                List<Engine.Candidate> rows=engine.query(code,false), ranked=engine.rerankCopy(rows);
+                if (ranked!=null) rows=ranked;
+                boolean found=false;
+                for (int i=0;i<Math.min(5,rows.size());i++) {
+                    Engine.Candidate c=rows.get(i);
+                    if (!c.text.equals(pair[1]) || c.completion || c.consumed!=code.length()) continue;
+                    Engine.SelectResult pick=engine.selectDeferred(code,c,false);
+                    found=pair[1].equals(pick.commit) && pick.remaining.isEmpty();
+                    break;
+                }
+                if (!found) throw new AssertionError("nine-key selection "+code);
+            }
+        }
+        if (memory) {
+            memory(result,"nine-warm",engine);
+            if (enabled) {
+                engine.getClass().getDeclaredMethod("loadNineInitials",InputStream.class)
+                        .invoke(engine,new Object[]{null});
+                memory(result,"nine-unloaded",engine);
+            }
+        }
+        result.putString("nine",enabled ? "ok" : "baseline");
+    }
+
     private void bench(Bundle result) throws Exception {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
@@ -392,9 +448,19 @@ public final class DeviceBenchmark extends Instrumentation {
         optional(a,e,"spoken.bin","loadSpoken");
         optional(a,e,"chat-spellings.bin","loadChatSpellings");
         optional(a,e,"aligned-zh.bin","loadAligned");
+        if (nineOnly) memory(result,"before-nine",e);
+        long beforeNine=System.nanoTime();
+        optional(a,e,"nine-initials.bin","loadNineInitials");
+        optional(a,e,"nine-order.bin","loadNineOrder");
+        if (nineOnly) result.putLong("load-nine-ms",(System.nanoTime()-beforeNine)/1000000);
         memory(result,"chinese",e);
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);
+        if (nineOnly) {
+            try { nine(e,a,result); }
+            finally { e.loadDaily(null); e.neural.close(); }
+            return;
+        }
         if (spokenOnly) {
             try { spoken(e,a,result); }
             finally { e.loadDaily(null); e.neural.close(); }
@@ -449,6 +515,7 @@ public final class DeviceBenchmark extends Instrumentation {
     }
 
     @Override public void onCreate(Bundle args) {
+        nineOnly=args!=null && "true".equals(args.getString("nine"));
         spokenOnly=args!=null && "true".equals(args.getString("spoken"));
         memory=args!=null && "true".equals(args.getString("memory"));
         dailyOnly=memory || args!=null && "true".equals(args.getString("daily"));

@@ -703,6 +703,26 @@ impl Resources {
                 choices.truncate(RANKED);
             }
         }
+        if t9 && context.is_empty() {
+            if let Some((keep, sentences)) =
+                self.nine
+                    .predict(&self.trie, &self.model, input, choices.first())
+            {
+                let mut pos = keep.min(choices.len());
+                for word in sentences {
+                    if choices.iter().take(pos).any(|c| c.text == word) {
+                        continue;
+                    }
+                    choices.retain(|c| c.text != word);
+                    choices.insert(pos, Choice::new(&word, n));
+                    pos += 1;
+                    if pos == 1 && choices.len() > 1 {
+                        pos += 1;
+                    }
+                }
+                choices.truncate(RANKED);
+            }
+        }
         self.trie.append_homophones(&mut choices, input, t9);
         self.supplement(&mut choices, input);
         choices

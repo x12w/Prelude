@@ -246,6 +246,10 @@ python3 platforms/apple/prepare.py
 
 可在准备脚本后加 `macos`、`ios` 或 `simulator` 只构建需要的目标。打开 `platforms/apple/Prelude.xcodeproj`，按本文前面的说明操作。完整增强版的五个目标库备好后，用 `python3 platforms/package.py --apple --source` 生成工程和源码压缩包。
 
+### 九键整句预测（本地开发版）
+
+iOS 键盘的资源准备脚本启用 `platforms/prepare.py --nine`。无上文时可试九键 `6767445`，查找「你什么时候回来」。原生引擎按需加载数字模型（P9N1）和排序表（P9R2）。已有上文、手动分词、重复按键和可按完整拼音解读的数字串沿用原路径。桌面资源保持原配置。见[测试范围与数据](nine-key-initials.md)和[原生引擎对照](nine-native.tsv)。这些结果来自 Linux 上的 Rust 引擎回放，未在 iOS 实机上测量。
+
 ### 模型与测试复现
 
 ```sh

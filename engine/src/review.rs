@@ -11,8 +11,14 @@ pub struct Record {
 }
 
 pub fn eligible(text: &str) -> bool {
+    safe_han(text, 16)
+}
+
+// Longer generated predictions still use the same exclusions. The history
+// size limit is deliberately independent of the prediction window.
+pub(crate) fn safe_han(text: &str, max_len: usize) -> bool {
     let cs: Vec<char> = text.chars().collect();
-    if !(2..=16).contains(&cs.len()) || !cs.iter().all(|c| ('一'..='鿿').contains(c)) {
+    if !(2..=max_len).contains(&cs.len()) || !cs.iter().all(|c| ('一'..='鿿').contains(c)) {
         return false;
     }
     let numerals = "零〇一二三四五六七八九两兩幺壹贰叁肆伍陆柒捌玖";

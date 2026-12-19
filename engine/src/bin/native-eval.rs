@@ -3,12 +3,14 @@
 //! 7 columns: source, id, group, length, context, target, spelling (daily words)
 //! 4 columns: source, context, target, spelling (open_test.tsv)
 //! 1-2 columns: spelling [TAB context] prints choices for manual inspection.
+//! --outcomes: replay rows as non-text metrics for comparisons within the same Rust build.
 //! --word-scores: one context per line, emit ranked word probabilities.
 //! --keystrokes: type through real sessions, reporting first and subsequent key costs.
 //! --check-dictionary <data>: check exact single characters, T9 and Wubi codes.
 use shurufa_engine::native::{key, Resources, Session};
 use std::{
     collections::BTreeMap,
+    hash::{DefaultHasher, Hash, Hasher},
     io::{self, BufRead},
     path::Path,
     time::Instant,
@@ -124,13 +126,15 @@ fn check_dictionary(engine: &Resources, data: &Path, width: usize) -> io::Result
 fn main() -> io::Result<()> {
     let mut args = std::env::args().skip(1);
     let dir = args.next().ok_or_else(|| {
-        invalid("native-eval assets [beam] [--word-scores|--keystrokes|--check-dictionary data] < cases.tsv")
+        invalid("native-eval assets [beam] [--word-scores|--keystrokes|--check-dictionary data] [--outcomes] < cases.tsv")
     })?;
     let (mut width, mut scores, mut replay) = (24usize, false, false);
     let mut check = None;
+    let mut outcomes = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--word-scores" => scores = true,
+            "--outcomes" => outcomes = true,
             "--keystrokes" => replay = true,
             "--check-dictionary" => {
                 check = Some(args.next().ok_or_else(|| invalid("missing data path"))?)
@@ -185,7 +189,7 @@ fn main() -> io::Result<()> {
             _ => return Err(invalid("bad case")),
         };
         let numeric = raw.bytes().next().is_some_and(|b| b.is_ascii_digit());
-        let t9 = matches!(kind, "t9" | "t9_full") || numeric;
+        let t9 = kind == "t9" || kind.starts_with("t9_") || numeric;
         let keys = if t9 && !numeric {
             digits(raw)?
         } else {
@@ -212,6 +216,9 @@ fn main() -> io::Result<()> {
             engine.query(&keys, ctx, t9, width)
         };
         let time = begin.elapsed().as_micros();
+        if outcomes && target.is_empty() {
+            return Err(invalid("missing evaluation target"));
+        }
         if target.is_empty() {
             println!(
                 "{keys} [{time}µs] {}",
@@ -228,10 +235,29 @@ fn main() -> io::Result<()> {
             .iter()
             .position(|c| c.text == target && c.consumed == keys.len())
             .unwrap_or(usize::MAX);
+        let errors = distance(target, choices.first().map_or("", |c| c.text.as_str()));
+        if outcomes {
+            let mut hash = DefaultHasher::new();
+            let mut aligned = 0usize;
+            for c in &choices {
+                (&c.text, c.consumed, &c.hint).hash(&mut hash);
+                if c.consumed == keys.len() && c.text.chars().count() == target.chars().count() {
+                    aligned += 1;
+                }
+            }
+            let top = if rank < 5 { rank + 1 } else { 0 };
+            let shown = usize::from(!choices.is_empty());
+            let exact = rank.checked_add(1).unwrap_or(0);
+            println!(
+                "{set}\t{kind}\t{top}\t{shown}\t{errors}\t{aligned}\t{exact}\t-\t{:016x}",
+                hash.finish()
+            );
+            continue;
+        }
         let stats = results.entry(format!("{set}/{kind}")).or_default();
         stats.one += usize::from(rank == 0);
         stats.three += usize::from(rank < 3);
-        stats.errors += distance(target, choices.first().map_or("", |c| c.text.as_str()));
+        stats.errors += errors;
         stats.chars += target.chars().count();
         stats.times.push(time);
     }

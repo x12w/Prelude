@@ -2,8 +2,8 @@
 # Alternate the same two engines without running concurrent benchmarks.
 set -euo pipefail
 umask 077
-if (( $# != 2 )); then
-    echo "Usage: $0 PREVIOUS_TREE GENERATED_CASES" >&2
+if (( $# < 2 || $# > 3 )) || [[ $# == 3 && $3 != --nine-long ]]; then
+    echo "Usage: $0 PREVIOUS_TREE GENERATED_CASES [--nine-long]" >&2
     exit 2
 fi
 baseline=$(realpath "$1")
@@ -19,6 +19,24 @@ awk -F '\t' 'BEGIN {OFS=FS}
         $1=(++n[$2]<=200 ? "warm" : "measured")
         print
     }' "$cases/valid-chat.tsv" >"$tmp/sample.tsv"
+expected=11
+if [[ "${3:-}" == --nine-long ]]; then
+    # Preserve the length distribution for LCCC. The source file is sorted
+    # into length bands, so sample at evenly spaced offsets across all bands.
+    awk -F '\t' 'BEGIN {OFS=FS}
+        $1 ~ /^lccc-/ && $2=="t9_initial" { rows[n++]=$0 }
+        END {
+            if (n<700) exit 1
+            for (i=0;i<700;i++) {
+                # 313 is coprime to 700. Warmup also sees every length band.
+                $0=rows[int(((i*313)%700+0.5)*n/700)]
+                $1=i<200 ? "warm" : "measured"
+                $2="t9_long"
+                print
+            }
+        }' "$cases/valid-long.tsv" >>"$tmp/sample.tsv"
+    expected=13
+fi
 for version in before after; do
     repo=$root
     if [[ "$version" == before ]]; then repo=$baseline; fi
@@ -34,10 +52,10 @@ for version in before after after before; do
     if [[ "$version" == before ]]; then repo=$baseline; fi
     java -Xmx1600m -cp "$tmp/$version:$jar" -Ddeferred=true -DfirstFrameTiming=true com.shurufa.ime.PredictionEval \
         "$root/data" "$tmp/sample.tsv" "$repo/prediction" >"$tmp/run.tsv"
-    awk -F '\t' -v run="$run" -v version="$version" 'BEGIN {OFS=FS}
+    awk -F '\t' -v run="$run" -v version="$version" -v expected="$expected" 'BEGIN {OFS=FS}
         $1 ~ /^measured(-first)?$/ && $3==500 {
             print run,version,($1=="measured" ? "total" : "first"),$2,$3,$8,$9
             n++
         }
-        END { if(n!=11) exit 1 }' "$tmp/run.tsv"
+        END { if(n!=expected) exit 1 }' "$tmp/run.tsv"
 done

@@ -66,24 +66,25 @@ def _initializers(model: memoryview):
     return tensors
 
 
-def pack_initials(source: Path, dest: Path) -> None:
-    """Extract the fixed PIS1 operators. The native host never executes an ONNX graph."""
+def pack_initials(source: Path, dest: Path, *, nine=False) -> None:
+    """Extract the fixed PIS1/P9I1 operators. The native host never executes an ONNX graph."""
     data = memoryview(source.read_bytes())
     offset = 4 + 4095 * 2 + 3 * 4096 * (128 + 4)
-    if (len(data) <= offset + 4 or data[:4] != b'PIS1'
+    header = b'P9I1' if nine else b'PIS1'
+    if (len(data) <= offset + 4 or data[:4] != header
             or struct.unpack_from('<I', data, offset)[0] != len(data)-offset-4):
-        raise ValueError('bad PIS1 encoder size')
+        raise ValueError('bad initials encoder format or size')
     tensors = _initializers(data[offset+4:])
     # PIN1 reads letter initials only. The Android encoder can append separate
     # numeric and complete-syllable rows without changing any desktop weight.
     old = 4096 + 26
-    if len(tensors['emb.weight']) == (old + 642) * 192:
+    if not nine and len(tensors['emb.weight']) == (old + 642) * 192:
         if len(tensors['emb.weight.scale']) != (old + 642) * 4:
             raise ValueError('invalid phonetic scale table')
         tensors['emb.weight'] = tensors['emb.weight'][:old * 192]
         tensors['emb.weight.scale'] = tensors['emb.weight.scale'][:old * 4]
     with dest.open('wb') as out:
-        out.write(b'PIN1')
+        out.write(b'P9N1' if nine else b'PIN1')
         out.write(data[4:offset])
 
         def field(name, n):

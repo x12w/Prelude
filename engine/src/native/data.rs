@@ -1,6 +1,6 @@
 //! Portable, read-only indexes. The OS input method owns one copy, shared by
 //! all its clients. No paths in a client process are searched for user data.
-use super::initials::Initials;
+use super::initials::{Initials, NineSource};
 use super::model::Model;
 use super::spelling::Spelling;
 use super::words::Words;
@@ -252,6 +252,7 @@ pub struct Resources {
     pub(super) words: Option<Words>,
     pub(super) spelling: Option<Spelling>,
     pub(super) initials: Option<Initials>,
+    pub(super) nine: NineSource,
 }
 
 impl Resources {
@@ -290,6 +291,7 @@ impl Resources {
             words,
             spelling,
             initials,
+            nine: NineSource::new(dir),
             rare,
             links: Table::load(&dir.join("links.tsv"))?,
             wubi: Table::load(&dir.join("wubi.tsv"))?,

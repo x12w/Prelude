@@ -40,6 +40,8 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 
 ## 日常用语与长句预测
 
+Android 0.2.12 Beta 的[九键整句预测](docs/nine-key-initials.md)包括 `nine-initials.bin` 和 `nine-order.bin`。数字简拼模型在下述 LCCC-base、CC0 中文句子、MASSIVE 和 CrossWOZ 的训练分区上学习。另根据本地中文对话选词表的独立用法、首选读音和清洗后训练分句的频次下界调整采样。排序表从训练统计和已有中文模型生成。应用不附原始对话、选词表、公开网页摘录或评测样本。沿用下述来源及使用限制，LCCC 原始对话的商用权限仍未明确。另用 [CPED 测试分区](https://github.com/scutcyr/CPED/tree/1e4b81c28a123f22387e06664f37e5dc9322380f)中的影视对白做离线对照，仅报告汇总指标。
+
 Android 0.2.11 Beta 的[口语预测](training/spoken/README.md)延续下表及上文的来源与使用限制。`aligned-zh.bin` 中的短句读音参数使用 LCCC-base、上述 CC0 中文句子、MASSIVE 和 CrossWOZ 的训练分区。`spoken.bin` 在 LCCC-base 训练分区统计预先限定的短句结构，另用自编中文口语及流行语。`spoken-en.tsv` 由 SODA、Tatoeba 英文及 MASSIVE 英文训练分区的聚合词频和自编短语表制成。原始对话、验证集、测试集均不装入 APK。LCCC 原始对话的商业使用权限仍未明确。对照回放另使用 ASCEND、CS-Dialogue 和 DiaBLa 的测试数据。
 
 多语言兴趣词库由[原有中文专题](training/words/domains/README.md)与[多语言专题](training/words/locale_domains/README.md)编选，原词和读音按语言及地区保留。来源和用例索引见各自目录的 `sources.tsv`、`evidence.tsv`。示例、原词和简短说明随相应目录或选定的词库提供。来源链接仅用于核对词语用法。

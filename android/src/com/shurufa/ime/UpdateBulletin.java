@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "在「输入法」中选择语言，打开「兴趣词库」按地区和主题选词库。中文聊天和英文补全更贴近日常用语。试试用 xswl 输入「笑死我了」，或在英文键盘上输入 ttyl 后按空格。";
+    static final String SUMMARY = "中文九键更容易用简拼打出整句话。在空白输入框里，每个字只按一次拼音首字母所在的键。试试输入 6767445，选「你什么时候回来」。新模型已内置。";
 
     private UpdateBulletin() { }
 

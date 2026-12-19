@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Build separately with the same local preview key. Does not connect to any device.
 set -euo pipefail
-if (( $# != 3 )); then echo "Usage: $0 ONNXRUNTIME_1.20.0_JAR SIGNED_LANGUAGE_DIRECTORY OUTPUT.apk" >&2; exit 2; fi
+if (( $# != 3 )); then echo "Usage: $0 ONNXRUNTIME_1.20.0_JAR {SIGNED_LANGUAGE_DIRECTORY|--builtin} OUTPUT.apk" >&2; exit 2; fi
 : "${ANDROID_HOME:?Set ANDROID_HOME}" "${PREVIEW_KEYSTORE:?Set the same preview keystore as build-preview.sh}"
 export PREVIEW_PASSWORD=${PREVIEW_PASSWORD:-android}
 jar=$(realpath "$1")
-packs=$(realpath "$2")
+packs=$2
+if [[ "$packs" != --builtin ]]; then packs=$(realpath "$packs"); fi
 out=$(realpath -m "$3")
 key=$(realpath "$PREVIEW_KEYSTORE")
 printf '%s  %s\n' c46608681692b3693914defb42fa3119ad7cb6146870581ece247e0ed5793fe8 "$jar" | sha256sum --quiet -c -
@@ -15,7 +16,7 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp"/{bin,apk,assets} "$(dirname "$out")"
-cp "$packs/manifest.json" "$packs"/*.plp "$tmp/assets/"
+if [[ "$packs" != --builtin ]]; then cp "$packs/manifest.json" "$packs"/*.plp "$tmp/assets/"; fi
 # Compile against the actual views and service. Only test classes enter the APK.
 # Non-final placeholders keep javac from inlining a test server into the probes.
 mkdir -p "$tmp/gen"

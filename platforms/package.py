@@ -16,7 +16,8 @@ ROOT = Path(__file__).resolve().parents[1]
 APPLE = ROOT / 'platforms/apple'
 GUIDE = ROOT / 'docs/native-input.md'
 GUIDE_FILES = ('native-evaluation.tsv', 'english-resources.md', 'cold-initials.md',
-               'cold-native.tsv', 'cold-android.tsv')
+               'cold-native.tsv', 'cold-android.tsv',
+               'nine-key-initials.md', 'nine-native.tsv', 'nine-android.tsv', 'nine-latency.tsv')
 ASSETS = ('pinyin.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
                'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
@@ -38,6 +39,9 @@ def assets(base, desktop):
     if desktop:
         for name in ('words.bin', 'spelling.bin', 'initials.bin'):
             yield base / name
+    else:
+        yield base / 'nine-initials.bin'
+        yield base / 'nine-order.bin'
     for notice in sorted((ROOT / 'licenses').glob('*.txt')):
         yield base / 'licenses' / notice.name
     for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
@@ -93,7 +97,8 @@ def source():
         'training/desktop/*.py', 'training/desktop/*.rs',
         'android/models/prediction.sha256', 'data/lm/vocab.txt',
         'data/lexicon.tsv', 'data/bigram.tsv', 'data/wubi.tsv', 'data/desktop.bin', 'data/spelling.bin',
-        'prediction/sentence.bin', 'prediction/daily-zh.bin', 'prediction/aligned-zh.bin', 'prediction/words.tsv',
+        'prediction/sentence.bin', 'prediction/daily-zh.bin', 'prediction/aligned-zh.bin',
+        'prediction/nine-initials.bin', 'prediction/nine-order.bin', 'prediction/words.tsv',
         'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
         'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv',
         'prediction/chat-spellings.bin', 'android/models/en-slots.bin', 'android/models/keys.onnx',

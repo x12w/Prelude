@@ -523,7 +523,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 try (InputStream catalog=this.getAssets().open("emoji-catalog.tsv")) { Emoji.loadCatalog(catalog); }
                 catch (java.io.IOException ignored) { }
             }
-            if ((resources & InputChoices.ZH)!=0) loadChinese((resources & InputChoices.ZH_MODEL)!=0);
+            if ((resources & InputChoices.ZH)!=0) loadChinese(resources);
             else if (shared!=null) {
                 Engine old=shared;
                 shared=null;
@@ -535,13 +535,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             long ms=System.currentTimeMillis()-t0;
             loaded(loadError!=null ? loadError : "词库已加载（"+ms+"ms）");
         } catch (Exception | LinkageError err) {
-            resourceMask=resources&~(InputChoices.ZH|InputChoices.ZH_MODEL);
+            resourceMask=resources&~(InputChoices.ZH|InputChoices.ZH_MODEL|InputChoices.ZH_NINE_MODEL);
             loadError="加载失败："+err;
             main.post(new Runnable() { public void run() { if (fieldActive) refresh(loadError); } });
         }
     }
 
-    private void loadChinese(boolean useModel) throws java.io.IOException {
+    private void loadChinese(int resources) throws java.io.IOException {
+        boolean useModel=(resources & InputChoices.ZH_MODEL)!=0;
         Engine e=shared;
         boolean first=e==null;
         if (first) {
@@ -596,6 +597,17 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 e.loadDaily(null);
                 if (e.neural!=null) e.neural.close();
                 e.neural=null;
+            }
+            // Loading the nine-key encoder is independent of a layout switch.
+            // It follows the set of enabled keyboards, on the decoder worker.
+            if (useModel && e.neural!=null) {
+                if ((resources & InputChoices.ZH_NINE_MODEL)==0) e.loadNineInitials(null);
+                else if (first || resourceMask<0 || (resourceMask & InputChoices.ZH_NINE_MODEL)==0) {
+                    try (InputStream data=getAssets().open("nine-initials.bin")) { e.loadNineInitials(data); }
+                    catch (java.io.IOException ignored) { } // Ordinary nine-key paths still work.
+                    try (InputStream data=getAssets().open("nine-order.bin")) { e.loadNineOrder(data); }
+                    catch (java.io.IOException ignored) { } // Character scores remain available.
+                }
             }
             applyPrefs(e);
             shared=e;

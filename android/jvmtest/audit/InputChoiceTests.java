@@ -235,6 +235,28 @@ public final class InputChoiceTests {
         check(ShurufaIME.engine().neural!=null && ShurufaIME.english()==null && ime.keyPrior()!=null
                 && opened.contains("model.onnx"),"Chinese isolated");
         finish();
+        check(!opened.contains("nine-initials.bin") && !opened.contains("nine-order.bin"),
+                "full keyboard alone should not load digit resources");
+        check(InputChoices.save(p,"zh",modes("qwerty","t9"),true,true,true)
+                && InputChoices.activate(p,"t9"),"activate nine-key with candidate predictions");
+        normal();
+        for (char key:Engine.toT9("wmyqqcfb").toCharArray()) ime.onKey("T"+key);
+        settled();
+        int index=view.candidates.indexOf("我们一起去吃饭吧");
+        check(opened.contains("nine-initials.bin") && opened.contains("nine-order.bin")
+                && index>=0 && index<5,"deferred nine-key reply "+view.candidates);
+        ime.onCandidate(index);
+        settled();
+        check(ime.editor.fixed.equals("我们一起去吃饭吧") && ime.editor.composing.isEmpty(),
+                "commit all nine-key initials exactly once");
+        finish();
+        check(InputChoices.setLayout(p,"t9",false),"retire only the digit keyboard");
+        normal(); settled();
+        Field encoder=Engine.class.getDeclaredField("nineInitials");
+        encoder.setAccessible(true);
+        check(ShurufaIME.engine().neural!=null && encoder.get(ShurufaIME.engine())==null,
+                "retire digit resources while keeping the full keyboard model");
+        finish();
         check(InputChoices.save(p,"zh",modes("qwerty"),true,false,false),"toggle off");
         normal(); type("ni"); settled();
         check(ShurufaIME.engine().neural==null && ime.keyPrior()==null,"live model retirement");
@@ -285,6 +307,12 @@ public final class InputChoiceTests {
         check(InputChoices.needsSetup(p,"qwerty") && !InputChoices.setLayout(p,"qwerty",true),"require lexicon choice");
         check(InputChoices.save(p,"zh",modes("qwerty","t9","hand"),true,true,true)
                 && InputChoices.save(p,"en",modes("english"),true,false,false),"test layouts");
+        check((InputChoices.resources(p)&InputChoices.ZH_NINE_MODEL)!=0,"enabled nine-key model");
+        check(InputChoices.setLayout(p,"t9",false)
+                && (InputChoices.resources(p)&InputChoices.ZH_MODEL)!=0
+                && (InputChoices.resources(p)&InputChoices.ZH_NINE_MODEL)==0,"no nine-key model for QWERTY");
+        check(InputChoices.setLayout(p,"t9",true)
+                && (InputChoices.resources(p)&InputChoices.ZH_NINE_MODEL)!=0,"restore nine-key resources");
         check(InputChoices.quick(p).equals(Arrays.asList("qwerty","english")),"one per language");
         InputChoices.activate(p,"t9");
         check(InputChoices.quick(p).equals(Arrays.asList("t9","english")),"menu choice sets preferred");

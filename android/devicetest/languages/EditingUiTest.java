@@ -837,6 +837,36 @@ public final class EditingUiTest extends Instrumentation {
         }
     }
 
+    // Send all digits in one main-loop turn. Check the displayed slots, so
+    // English, symbol and emoji insertions cannot hide a wrong commit index.
+    private void nineSentence(final InputMethodService ime,final android.widget.EditText text) {
+        final String code="6767445", expected="你什么时候回来";
+        for (int i=0;i<100;i++) {
+            Object engine=get(ime,"shared");
+            if (engine!=null && get(engine,"nineInitials")!=null) break;
+            settle();
+        }
+        check(get(ime,"shared")!=null && get(get(ime,"shared"),"nineInitials")!=null,"nine-key model ready");
+        ui(new Runnable() { public void run() {
+            check(text.length()==0,"blank test field");
+            for (char digit:code.toCharArray()) dispatch(ime,"onKey","T"+digit);
+        }});
+        for (int i=0;i<60;i++) {
+            settle();
+            if (((java.util.List<?>)get(get(ime,"view"),"candidates")).contains(expected)) break;
+        }
+        ui(new Runnable() { public void run() {
+            java.util.List<?> bar=(java.util.List<?>)get(get(ime,"view"),"candidates");
+            int index=bar.indexOf(expected);
+            check(code.equals(get(ime,"input")) && index>=0 && index<5,"displayed nine-key sentence "+bar);
+            ((ShurufaIME)ime).onCandidate(index);
+        }});
+        settle();
+        check(expected.contentEquals(text.getText()) && text.getSelectionStart()==expected.length()
+                && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text.getText())<0
+                && "".equals(get(ime,"input")),"committed once with no remaining input");
+    }
+
     /** Use a real Android EditText in the isolated preview. Only run when
      * this disposable package is both the default IME and the editor. */
     private void exits(Context c,SharedPreferences prefs) throws Exception {
@@ -847,6 +877,7 @@ public final class EditingUiTest extends Instrumentation {
         String primary=InputChoices.primary(prefs);
         String[] results={"你好","nihao",""};
         final boolean edges="yes".equals(args.getString("edges"));
+        final boolean coldNine="yes".equals(args.getString("nine"));
         String[] delays={KeyboardLayout.delayKey("hand"),KeyboardLayout.delayKey("fullhand")};
         String dictionary=InputChoices.key("en",InputChoices.DICTIONARY);
         Intent home=new Intent().setClassName(c,"com.shurufa.ime.SettingsActivity")
@@ -888,12 +919,12 @@ public final class EditingUiTest extends Instrumentation {
                 final boolean shortcut=immediate && which!=2;
                 final String prefix=mode==0 ? "" : "OK ";
                 final String typed=sequences.get(mode);
-                check(InputChoices.activate(prefs,methods.get(mode)),"choose keyboard "+mode);
+                check(InputChoices.activate(prefs,coldNine ? "t9" : methods.get(mode)),"choose keyboard "+mode);
                 editor=startActivitySync(home);
                 settle();
                 if ("yes".equals(args.getString("realtime"))) gestureSettings(prefs);
                 String setting=which==0?CompositionExit.SWITCH:CompositionExit.HIDE;
-                if (which<2 && mode==0) {
+                if (which<2 && mode==0 && !coldNine) {
                     click(setting);
                     dialog(CompositionExit.LABELS[i]);
                 } else prefs.edit().putInt(setting,i).commit();
@@ -935,6 +966,7 @@ public final class EditingUiTest extends Instrumentation {
                 final InputMethodService ime=current;
                 check(ime!=null && ime.isInputViewShown() && text.hasFocus() && c.getPackageName()
                         .equals(ime.getCurrentInputEditorInfo().packageName),"preview input active");
+                if (coldNine) { nineSentence(ime,text); return; }
                 if ("yes".equals(args.getString("deletion"))) {
                     deletion(ime,text,prefs);
                     return;
@@ -1182,7 +1214,7 @@ public final class EditingUiTest extends Instrumentation {
             check(prefs.edit().putString(key,fresh.encode()).commit(),"prepare board");
             if ("yes".equals(args.getString("split"))) split(c,prefs);
             else if ("yes".equals(args.getString("exits")) || "yes".equals(args.getString("deletion"))
-                    || "yes".equals(args.getString("realtime"))) exits(c,prefs);
+                    || "yes".equals(args.getString("realtime")) || "yes".equals(args.getString("nine"))) exits(c,prefs);
             else if ("yes".equals(args.getString("tour"))) tour(c,prefs);
             else {
                 open(c);

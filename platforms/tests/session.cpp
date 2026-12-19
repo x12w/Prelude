@@ -298,6 +298,20 @@ int main(int argc, char **argv) {
     touch.expect("5468426","今天");
     touch.laterPage("94","旖");
     touch.laterPage("94","燚");
+    if (std::filesystem::is_regular_file(std::filesystem::path(argv[1]) / "nine-initials.bin")) {
+        touch.expect("6767445","你什么时候回来");
+        prelude_reset(touch.s);
+        touch.type("9697723");
+        auto stale = touch.view().revision;
+        touch.key('2');
+        CHECK(!prelude_choose(touch.s,stale,0));
+        touch.select("我们一起去吃饭吧");
+        CHECK(!touch.view().composing && std::string(touch.view().commit)=="我们一起去吃饭吧");
+        touch.expect("64426","你好");
+        prelude_privacy(touch.s,PRE_SECURE);
+        touch.pass('6');
+        prelude_privacy(touch.s,PRE_NORMAL);
+    }
     touch.key(PRE_SET_PINYIN);
     touch.expect("nihao","你好");
     touch.expect("woqulvyou","我去旅游");

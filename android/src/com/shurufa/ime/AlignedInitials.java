@@ -26,6 +26,7 @@ final class AlignedInitials implements AutoCloseable {
     private static final int VOCAB=4096, HISTORY=8, HIDDEN=128, SHORT=24, BEAM=8;
     private final char[] alphabet=new char[VOCAB], ids=new char[0xa000-0x4e00];
     private final int[][] letters;
+    private final boolean digitsOnly;
     private final HashMap<String,Integer> keys=new HashMap<>();
     private final Head recent, older, choices;
     private final OrtEnvironment env;
@@ -47,8 +48,17 @@ final class AlignedInitials implements AutoCloseable {
 
     AlignedInitials(InputStream src,List<String> words,List<short[]> syllables,
                     List<String> names,int size) throws IOException {
+        this(src,words,syllables,names,size,false);
+    }
+
+    // P9I1 shares the tensor shapes and character head, but rows 4096..4103
+    // are the eight digits. Never interpret a letter model as this encoder.
+    AlignedInitials(InputStream src,List<String> words,List<short[]> syllables,
+                    List<String> names,int size,boolean digitsOnly) throws IOException {
+        this.digitsOnly=digitsOnly;
         DataInputStream in=new DataInputStream(src);
-        if (in.readInt()!=0x50495331) throw new IOException("PIS1 format");
+        if (in.readInt()!=(digitsOnly ? 0x50394931 : 0x50495331))
+            throw new IOException("initial encoder format");
         byte[] table=new byte[2*(VOCAB-1)];
         in.readFully(table);
         ByteBuffer.wrap(table).order(ByteOrder.LITTLE_ENDIAN).asCharBuffer().get(alphabet,1,VOCAB-1);
@@ -68,6 +78,9 @@ final class AlignedInitials implements AutoCloseable {
         try (OrtSession.SessionOptions options=new OrtSession.SessionOptions()) {
             env=OrtEnvironment.getEnvironment();
             options.setIntraOpNumThreads(1);
+            // The digit encoder sees a different length at almost every key.
+            // Keep the CPU arena, without a separate memory plan per shape.
+            if (digitsOnly) options.setMemoryPatternOptimization(false);
             options.addConfigEntry("session.intra_op.allow_spinning","0");
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             session=env.createSession(data,options);
@@ -86,6 +99,7 @@ final class AlignedInitials implements AutoCloseable {
     private int[][] index(String extra,List<String> words,List<short[]> syllables,
                           List<String> names,int count) throws IOException {
         if (extra!=null) {
+            if (digitsOnly) throw new IOException("unexpected P9I1 rows");
             String[] forms=extra.split(",",-1);
             if (forms.length!=642) throw new IOException("PIS1 phonetic rows");
             for (int i=0;i<forms.length;i++) {
@@ -95,7 +109,7 @@ final class AlignedInitials implements AutoCloseable {
                         || keys.put(token,26+i)!=null) throw new IOException("PIS1 phonetic key");
             }
         }
-        BitSet[] ok=new BitSet[26+keys.size()];
+        BitSet[] ok=new BitSet[digitsOnly ? 8 : 26+keys.size()];
         for (int i=0;i<ok.length;i++) ok[i]=new BitSet(VOCAB);
         for (int i=0;i<count;i++) {
             String w=words.get(i);
@@ -105,7 +119,7 @@ final class AlignedInitials implements AutoCloseable {
             if (id==0) continue;
             String name=names.get(py[0]);
             char initial=name.charAt(0);
-            ok[initial-'a'].set(id);
+            ok[digitsOnly ? Engine.t9Digit(initial)-'2' : initial-'a'].set(id);
             if (extra!=null) {
                 ok[26+Engine.t9Digit(initial)-'2'].set(id);
                 Integer exact=keys.get("+"+name), digits=keys.get("+"+Engine.toT9(name));
@@ -137,14 +151,14 @@ final class AlignedInitials implements AutoCloseable {
 
     synchronized Result predict(String context,String code,List<String> seeds) {
         int n=code.length();
-        if (failed || n<MIN || n>MAX) return null;
+        if (failed || n<(digitsOnly ? 3 : MIN) || n>MAX) return null;
         boolean nine=Engine.isDigit(code.charAt(0));
-        if (nine && keys.isEmpty()) return null;
+        if (digitsOnly ? !nine || !context.isEmpty() : nine && keys.isEmpty()) return null;
         int[] row=new int[n];
         for (int i=0;i<n;i++) {
             int ch=nine ? code.charAt(i)-'2' : code.charAt(i)-'a';
             if (ch<0 || ch>=(nine ? 8 : 26)) return null;
-            row[i]=nine ? ch+26 : ch;
+            row[i]=nine && !digitsOnly ? ch+26 : ch;
         }
         return infer(context,row,seeds);
     }
@@ -193,12 +207,13 @@ final class AlignedInitials implements AutoCloseable {
     private Result decode(FloatBuffer logits,FloatBuffer adjustment,int left,int[] columnsByKey,
                           List<String> seeds) throws IOException {
         int n=columnsByKey.length, live=1;
+        int capacity=digitsOnly ? (n<=6 ? 16 : 24) : BEAM;
         double[] forced=new double[seeds.size()];
-        int[][] tokens=new int[n+1][BEAM], parent=new int[n+1][BEAM];
-        double[] scores=new double[BEAM], next=new double[BEAM];
+        int[][] tokens=new int[n+1][capacity], parent=new int[n+1][capacity];
+        double[] scores=new double[capacity], next=new double[capacity];
         int[] options=new int[SHORT];
         float[] values=new float[SHORT], features=new float[HIDDEN];
-        int[] history=new int[BEAM+seeds.size()];
+        int[] history=new int[capacity+seeds.size()];
         double[] bias=new double[history.length];
         float[][] columns=new float[history.length][SHORT];
         float[] condition=new float[HIDDEN];
@@ -258,8 +273,8 @@ final class AlignedInitials implements AutoCloseable {
                 base+=scores[p];
                 for (int j=0;j<count;j++) {
                     double score=base+column[j];
-                    if (width==BEAM && score<=next[width-1]) continue;
-                    int at=Math.min(width,BEAM-1);
+                    if (width==capacity && score<=next[width-1]) continue;
+                    int at=Math.min(width,capacity-1);
                     while (at>0 && next[at-1]<score) {
                         next[at]=next[at-1];
                         tokens[i+1][at]=tokens[i+1][at-1];
@@ -269,7 +284,7 @@ final class AlignedInitials implements AutoCloseable {
                     next[at]=score;
                     tokens[i+1][at]=options[j];
                     parent[i+1][at]=p;
-                    if (width<BEAM) width++;
+                    if (width<capacity) width++;
                 }
             }
             live=width;

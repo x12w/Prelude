@@ -51,7 +51,9 @@ def main():
     for family in (['macosx'] if mac else []) + (['ios'] if ios else []):
         cmd = [sys.executable, HERE.parent / 'prepare.py', OUT / family / 'data', '--data', args.data]
         desktop = args.data / 'desktop.bin'
-        if family == 'macosx' and not args.light and desktop.exists():
+        if family == 'ios':
+            cmd.append('--nine')
+        elif not args.light and desktop.exists():
             cmd += ['--desktop', desktop]
             if (args.data / 'spelling.bin').exists():
                 cmd += ['--spelling', args.data / 'spelling.bin']

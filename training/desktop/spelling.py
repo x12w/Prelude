@@ -20,8 +20,10 @@ DIM, HEAD, VOCAB = 192, 32, 4096
 LAYERS = 4
 
 
-def samples(directory, streams, *, initials=False, balanced=False, whole=False, syllables=False):
+def samples(directory, streams, *, initials=False, balanced=False, whole=False, syllables=False, nine=False):
     vocab, files = sources(streams)
+    if nine and (initials or whole or syllables):
+        raise ValueError("nine-key samples require an independent encoder")
     if balanced:
         # Every pass uses further deterministic crops from the same TRAIN
         # split. Shorter conversational sources are otherwise <1% of rows.
@@ -35,6 +37,8 @@ def samples(directory, streams, *, initials=False, balanced=False, whole=False, 
     exe = directory / ('samples.exe' if os.name == 'nt' else 'samples')
     subprocess.run(['rustc', '-O', '--edition=2021', HERE / 'samples.rs', '-o', exe], check=True)
     flags = ['--syllables'] if syllables else ['--whole'] if whole else ['--initials'] if initials else []
+    if nine:
+        flags = ["--nine"]
     subprocess.run([exe, directory, vocab, lexicon, *flags, *files], check=True)
 
 

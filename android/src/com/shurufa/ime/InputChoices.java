@@ -255,15 +255,18 @@ final class InputChoices {
 
     // Shared Chinese/English assets are loaded independently on the worker.
     // Other languages do not need a Chinese engine, even for key prediction.
-    static final int ZH=1, ZH_MODEL=2, EN=4, EN_MODEL=8, KEY_MODEL=16;
+    static final int ZH=1, ZH_MODEL=2, EN=4, EN_MODEL=8, KEY_MODEL=16, ZH_NINE_MODEL=32;
     static int resources(SharedPreferences p) {
-        if (!managed(p)) return ZH|ZH_MODEL|EN|EN_MODEL|KEY_MODEL;
+        if (!managed(p)) return ZH|ZH_MODEL|EN|EN_MODEL|KEY_MODEL|ZH_NINE_MODEL;
         Set<String> zh=new LinkedHashSet<>(methods(p,"zh"));
         boolean chinese=uses(p,"zh",DICTIONARY);
         boolean english=uses(p,"en",DICTIONARY);
         int flags=0;
         if (chinese) flags|=ZH;
-        if (chinese && phonetic(zh) && option(p,"zh",CANDIDATES)) flags|=ZH_MODEL;
+        if (chinese && phonetic(zh) && option(p,"zh",CANDIDATES)) {
+            flags|=ZH_MODEL;
+            if (zh.contains("t9")) flags|=ZH_NINE_MODEL;
+        }
         if (english) flags|=EN;
         if (english && option(p,"en",CANDIDATES)) flags|=EN_MODEL;
         if (phonetic(zh) && option(p,"zh",KEYS) || uses(p,"en",KEYS)) flags|=KEY_MODEL;

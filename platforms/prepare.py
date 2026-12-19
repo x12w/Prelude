@@ -212,7 +212,7 @@ def build_supplement(out, phrases):
             dest.write(f'{key}\t{word}\t{mask}\n')
 
 
-def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=True, chat=True):
+def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=True, chat=True, nine=False):
     data, dest = data.resolve(), dest.resolve()
     if dest in (data, BASE, ROOT, ROOT / 'android/models'):
         raise ValueError('Choose a separate output directory, outside the source dictionaries')
@@ -225,6 +225,11 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
     if chat:
         validate(BASE / 'chat-spellings.bin', pins['chat-spellings.bin'])
     validate(BASE / 'rare.tsv', RARE_SHA)
+    if nine and (desktop or not transformer or not initials):
+        raise ValueError('--nine requires the mobile profile with initials enabled')
+    if nine:
+        validate(BASE / 'nine-initials.bin', pins['nine-initials.bin'])
+        validate(BASE / 'nine-order.bin', pins['nine-order.bin'])
     if desktop:
         validate(desktop, DESKTOP_SHA)
         if transformer:
@@ -250,6 +255,9 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         shutil.copyfile(desktop or BASE / 'sentence.bin', tmp / 'sentence.bin')
         if desktop and transformer:
             pack(BASE / 'daily-zh.bin', data / 'lexicon.tsv', tmp / 'words.bin')
+        if nine:
+            pack_initials(BASE / 'nine-initials.bin', tmp / 'nine-initials.bin', nine=True)
+            shutil.copyfile(BASE / 'nine-order.bin', tmp / 'nine-order.bin')
         if spelling:
             shutil.copyfile(spelling, tmp / 'spelling.bin')
             if initials:
@@ -266,7 +274,9 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
                 os.replace(file, path)
         for name, magic, enabled in [('words.bin', b'PWW1', desktop and transformer),
                                      ('spelling.bin', b'PSP1', spelling),
-                                     ('initials.bin', b'PIN1', spelling and initials)]:
+                                     ('initials.bin', b'PIN1', spelling and initials),
+                                     ('nine-initials.bin', b'P9N1', nine),
+                                     ('nine-order.bin', b'P9R2', nine)]:
             old = dest / name
             if not enabled and old.is_file():
                 with old.open('rb') as src:
@@ -280,6 +290,8 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         model += ' + spelling'
         if initials:
             model += ' + initials'
+    if nine:
+        model += ' + nine-key initials'
     print(f'{dest} ({model})')
 
 
@@ -289,9 +301,10 @@ if __name__ == '__main__':
     cli.add_argument('--data', type=Path, default=ROOT / 'data')
     cli.add_argument('--desktop', type=Path, help='WX05 model from training/desktop/train.py')
     cli.add_argument('--spelling', type=Path, help='PSP1 model from training/desktop/spelling.py')
+    cli.add_argument('--nine', action='store_true', help='Include the iOS nine-key initials model')
     cli.add_argument('--no-transformer', action='store_true', help='Stage WX05 alone for comparison')
-    cli.add_argument('--no-initials', action='store_true', help='Compare the desktop encoder without PIN1')
+    cli.add_argument('--no-initials', action='store_true', help='Omit the aligned initials model (PIN1 or P9N1)')
     cli.add_argument('--no-chat-priors', action='store_true', help='Compare the original dictionary counts')
     args = cli.parse_args()
     stage(args.data, args.dest, args.desktop, not args.no_transformer, args.spelling,
-          not args.no_initials, not args.no_chat_priors)
+          not args.no_initials, not args.no_chat_priors, nine=args.nine)

@@ -49,24 +49,62 @@ impl Quantized {
     }
 }
 
+impl Quantized {
+    fn tile(&self, index: usize, output: &mut [f32]) {
+        let scales: &[f32; BLOCK] = self.scales[index * BLOCK..][..BLOCK].try_into().unwrap();
+        let weights = &self.rows[index * output.len()..][..output.len()];
+        for (dst, src) in output
+            .as_chunks_mut::<BLOCK>()
+            .0
+            .iter_mut()
+            .zip(weights.as_chunks::<BLOCK>().0)
+        {
+            for k in 0..BLOCK {
+                dst[k] = src[k] as f32 * scales[k];
+            }
+        }
+    }
+}
+
+enum Tiles {
+    Expanded(Vec<f32>),
+    Compact(Quantized),
+}
+
 pub(super) struct Projection {
     size: usize,
-    weights: Vec<f32>,
+    weights: Tiles,
     bias: Vec<f32>,
 }
 
 impl Projection {
-    pub(super) fn read(r: &mut &[u8], rows: usize, cols: usize, bias: bool) -> io::Result<Self> {
-        let q = Quantized::read(r, rows, cols)?;
-        // Dequantize once. Tile across output channels for contiguous SIMD
-        // loads and reuse each block for several positions in the history.
-        let mut weights = vec![0.; cols * rows];
+    pub(super) fn read(
+        r: &mut &[u8],
+        rows: usize,
+        cols: usize,
+        bias: bool,
+        compact: bool,
+    ) -> io::Result<Self> {
+        let mut q = Quantized::read(r, rows, cols)?;
+        // Tile across output channels. The keyboard extension keeps its
+        // projection matrices in int8 and decodes only one tile at a time.
+        let mut packed = vec![0i8; cols * rows];
         for (i, row) in q.rows.chunks_exact(cols).enumerate() {
             let start = i / BLOCK * BLOCK * cols + i % BLOCK;
             for (j, &w) in row.iter().enumerate() {
-                weights[start + j * BLOCK] = w as f32 * q.scales[i];
+                packed[start + j * BLOCK] = w;
             }
         }
+        q.rows = packed;
+        let weights = if compact {
+            Tiles::Compact(q)
+        } else {
+            let mut values = vec![0.; rows * cols];
+            for (i, tile) in values.chunks_exact_mut(BLOCK * cols).enumerate() {
+                q.tile(i, tile);
+            }
+            Tiles::Expanded(values)
+        };
         Ok(Self {
             size: rows,
             weights,
@@ -96,9 +134,23 @@ impl Projection {
 
     #[inline(always)]
     fn project(&self, x: &[f32], result: &mut [f32]) {
-        let cols = self.weights.len() / self.size;
+        let cols = match &self.weights {
+            Tiles::Expanded(w) => w.len(),
+            Tiles::Compact(q) => q.rows.len(),
+        } / self.size;
         debug_assert_eq!(x.len() / cols * self.size, result.len());
-        for (i, w) in self.weights.chunks_exact(BLOCK * cols).enumerate() {
+        let mut tile = match self.weights {
+            Tiles::Compact(_) => vec![0.; BLOCK * cols],
+            Tiles::Expanded(_) => Vec::new(),
+        };
+        for i in 0..self.size / BLOCK {
+            let w = match &self.weights {
+                Tiles::Expanded(w) => &w[i * BLOCK * cols..][..BLOCK * cols],
+                Tiles::Compact(q) => {
+                    q.tile(i, &mut tile);
+                    &tile[..]
+                }
+            };
             let offset = i * BLOCK;
             let initial: [f32; BLOCK] = self.bias[offset..offset + BLOCK].try_into().unwrap();
             for (input, out) in x.chunks(4 * cols).zip(result.chunks_mut(4 * self.size)) {
@@ -250,13 +302,18 @@ pub(super) struct Transformer<const D: usize = DIM> {
 }
 
 impl Transformer {
-    pub(super) fn read(
+    pub(super) fn read(r: &[u8], vocab: usize, output: usize, depth: usize) -> io::Result<Self> {
+        Self::read_tiled(r, vocab, output, depth, false)
+    }
+
+    pub(super) fn read_tiled(
         mut r: &[u8],
         vocab: usize,
         output: usize,
         depth: usize,
+        compact: bool,
     ) -> io::Result<Self> {
-        let mut model = Self::weights(&mut r, vocab, output, depth)?;
+        let mut model = Self::weights(&mut r, vocab, output, depth, compact)?;
         model.cos = floats(&mut r, (WINDOW + 1) * HEAD / 2)?;
         model.sin = floats(&mut r, (WINDOW + 1) * HEAD / 2)?;
         if !r.is_empty() {
@@ -274,7 +331,7 @@ impl Transformer<128> {
         } else {
             (12288, 12286, 4, 33, 1000.)
         };
-        let mut model = Self::weights(r, vocab, output, depth)?;
+        let mut model = Self::weights(r, vocab, output, depth, false)?;
         for i in 0..positions {
             for j in 0..HEAD / 2 {
                 let angle = i as f32 * base.powf(-(2. * j as f32) / HEAD as f32);
@@ -316,7 +373,13 @@ impl Transformer<128> {
 }
 
 impl<const D: usize> Transformer<D> {
-    fn weights(r: &mut &[u8], vocab: usize, output: usize, depth: usize) -> io::Result<Self> {
+    fn weights(
+        r: &mut &[u8],
+        vocab: usize,
+        output: usize,
+        depth: usize,
+        compact: bool,
+    ) -> io::Result<Self> {
         let bias = floats(r, output)?;
         let embedding = Quantized::read(r, vocab, D)?;
         let mut layers = Vec::new();
@@ -324,10 +387,10 @@ impl<const D: usize> Transformer<D> {
             layers.push(Layer {
                 norm: Norm::read(r, D)?,
                 ffnorm: Norm::read(r, D)?,
-                qkv: Projection::read(r, D * 3, D, false)?,
-                out: Projection::read(r, D, D, false)?,
-                up: Projection::read(r, D * 3, D, true)?,
-                down: Projection::read(r, D, D * 3, true)?,
+                qkv: Projection::read(r, D * 3, D, false, compact)?,
+                out: Projection::read(r, D, D, false, compact)?,
+                up: Projection::read(r, D * 3, D, true, compact)?,
+                down: Projection::read(r, D, D * 3, true, compact)?,
             });
         }
         let norm = Norm::read(r, D)?;
@@ -477,6 +540,41 @@ mod tests {
     }
 
     #[test]
+    fn compact_and_expanded_projections_are_identical() {
+        let (size, cols) = (3 * BLOCK, 35);
+        let mut bytes: Vec<u8> = (0..size * cols).map(|i| (i * 31 + 23) as u8).collect();
+        for i in 0..2 * size {
+            bytes.extend(((i as f32 + 1.) / 2000.).to_le_bytes());
+        }
+        let read = |compact| {
+            let mut data = &bytes[..];
+            let result = Projection::read(&mut data, size, cols, true, compact).unwrap();
+            assert!(data.is_empty());
+            result
+        };
+        let expanded = read(false);
+        let compact = read(true);
+        for n in 1..=9 {
+            let x: Vec<f32> = (0..cols * n).map(|i| ((i % 17) as f32 - 8.) / 7.).collect();
+            let mut reference = vec![0.; size * n];
+            for (row, input) in reference.chunks_exact_mut(size).zip(x.chunks_exact(cols)) {
+                for (i, value) in row.iter_mut().enumerate() {
+                    *value = expanded.bias[i];
+                    for (k, &v) in input.iter().enumerate() {
+                        let weight = bytes[i * cols + k] as i8 as f32 * ((i as f32 + 1.) / 2000.);
+                        *value += weight * v;
+                    }
+                }
+            }
+            for net in [&expanded, &compact] {
+                let mut actual = vec![0.; size * n];
+                net.run(&x, &mut actual);
+                assert_eq!(reference, actual);
+            }
+        }
+    }
+
+    #[test]
     fn dispatched_projection_preserves_results() {
         // Compare every tile width against an independent one-row dot
         // product. The projection also runs in the scalar fallback.
@@ -484,10 +582,15 @@ mod tests {
         let size = 2 * BLOCK;
         let projection = Projection {
             size,
-            weights: (0..cols * size)
-                .map(|i| ((i % 13) as f32 - 6.) / 19.)
-                .collect(),
+            weights: Tiles::Expanded(
+                (0..cols * size)
+                    .map(|i| ((i % 13) as f32 - 6.) / 19.)
+                    .collect(),
+            ),
             bias: (0..size).map(|i| i as f32 / 15.).collect(),
+        };
+        let Tiles::Expanded(weights) = &projection.weights else {
+            unreachable!()
         };
         let x = (0..cols * 9)
             .map(|i| ((i % 23) as f32 - 11.) / 7.)
@@ -499,7 +602,7 @@ mod tests {
                 for j in 0..size {
                     let mut value = projection.bias[j];
                     for (k, v) in row.iter().enumerate() {
-                        value += projection.weights[(j / BLOCK * cols + k) * BLOCK + j % BLOCK] * v;
+                        value += weights[(j / BLOCK * cols + k) * BLOCK + j % BLOCK] * v;
                     }
                     reference.push(value);
                 }

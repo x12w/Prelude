@@ -93,6 +93,7 @@ public final class Engine {
                 && o.next==offerNext && o.starters==offerStarters) && (!c.classic || offerClassics) && (!c.prediction || o.classics == offerClassics)
                 && (!c.completion || offerCompletions && o.context==contextRevision && o.nine==t9
                     && o.next==offerNext && o.chatEnabled==preferChat && o.enhanced==enhanceIncomplete)
+                && (c.nineInput==null || nineInitials!=null && smartInput())
                 && (!c.isSymbol() || offerSymbols)
                 && (!c.prediction || (!privacy && o.context == contextRevision));
     }
@@ -116,7 +117,8 @@ public final class Engine {
     }
     private final HashMap<String, Double> hints = new HashMap<>();
     private DailyWords daily;
-    private AlignedInitials aligned;
+    private AlignedInitials aligned, nineInitials;
+    private NineOrder nineOrder;
     private int[][] dailyReadings;
 
     void loadDaily(InputStream data) throws IOException {
@@ -125,13 +127,27 @@ public final class Engine {
         dailyReadings=daily==null ? null : completionReadings(daily);
         if (daily!=null) daily.readings(this);
         if (old!=null) old.close();
-        if (data==null) loadAligned(null);
+        if (data==null) {
+            loadAligned(null);
+            loadNineInitials(null);
+        }
     }
 
     void loadAligned(InputStream data) throws IOException {
         AlignedInitials old=aligned;
         aligned=data==null ? null : new AlignedInitials(data,words,syls,sylNames,baseEntries);
         if (old!=null) old.close();
+    }
+
+    void loadNineInitials(InputStream data) throws IOException {
+        AlignedInitials old=nineInitials;
+        nineInitials=data==null ? null : new AlignedInitials(data,words,syls,sylNames,baseEntries,true);
+        nineOrder=null;
+        if (old!=null) { old.close(); installRevision++; }
+    }
+
+    void loadNineOrder(InputStream data) throws IOException {
+        nineOrder=nineInitials==null || data==null ? null : new NineOrder(data);
     }
 
     void loadDailyLinks(InputStream data) throws IOException {
@@ -298,6 +314,7 @@ public final class Engine {
         // Only generated replies are removed and regenerated during the second
         // pass. Existing words promoted by the chat model remain ordinary paths.
         private boolean generatedReply, chatRank;
+        private String nineInput;
         int omitted; // 正数为省略的韵母数，-1 仅表示未输完的尾音，0 不参与专用排序。
         public boolean completion = false;
         private boolean rare; // 展开分组中的补充词，选中时才为它分配词条。
@@ -1313,6 +1330,9 @@ public final class Engine {
         Candidate symbol = null;
         boolean refresh=origin!=null && origin.pending!=null && origin.context==contextRevision
                 && origin.nine==t9 && current(src.get(0));
+        // Only an otherwise empty first frame runs the cold-start encoder.
+        // In that case there is no general beam left to rerank.
+        if (refresh && src.get(0).nineInput!=null) return null;
         int symbolIndex = 0;
         for (Candidate c : src) {
             // A model-only path is reinserted once after the background pass.
@@ -1323,6 +1343,7 @@ public final class Engine {
             d.corrected = c.corrected; d.extra = c.extra; d.entered = c.entered; d.origin = c.origin;
             d.omitted = c.omitted; d.finalInitial = c.finalInitial; d.classic = c.classic; d.rare = c.rare;
             d.reserveThird = c.reserveThird; d.generatedReply=c.generatedReply; d.chatRank=c.chatRank;
+            d.nineInput=c.nineInput;
             out.add(d);
         }
         boolean currentContext = origin != null && origin.context == contextRevision;
@@ -1347,6 +1368,7 @@ public final class Engine {
             String code=norm(origin.pending);
             phoneticAlternative(code,out,origin);
             spokenReplies(out,code,origin);
+            if (t9 && code.equals(origin.pending)) nineSentences(out,code,origin);
         }
         // Apply the same post-completion cap as query(). Preserve the optional
         // exact-character appendix, and count the tap-only symbol separately.
@@ -1443,6 +1465,7 @@ public final class Engine {
         if (t9) keepSpelling(result,in);
         if (doRerank || result.isEmpty()) phoneticAlternative(in,result,null);
         spokenReplies(result,in,null);
+        if (t9 && (doRerank || result.isEmpty()) && in.equals(raw)) nineSentences(result,in,null);
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
         appendExact(result, in);
         demoteSuppressed(result);
@@ -1611,6 +1634,139 @@ public final class Engine {
             }
             next=target+1;
         }
+    }
+
+    /**
+     * Recover a whole reply even when the word beam only has shorter mixed
+     * readings. A digit constrains exactly one character, including the last.
+     * Never use this prior for a locked syllable, history or full spelling.
+     */
+    private void nineSentences(List<Candidate> out,String code,Origin origin) {
+        int n=code.length();
+        if (nineInitials==null || sentence==null || !smartInput() || !preferChat || !offerNext
+                || !offerStarters || n<3 || n>AlignedInitials.MAX || !pending.isEmpty()
+                || !fullContext().isEmpty() || repetition(code)) return;
+        for (int i=0;i<n;i++) if (code.charAt(i)<'2' || code.charAt(i)>'9') return;
+        if (fullNineSpelling(code)) return;
+        // Tap-only insertions must never change the automatic choice. Count
+        // the first five regular readings, independently of their UI slots.
+        int readings=0;
+        for (Candidate c:out) {
+            if (c.completion || c.isSymbol()) continue;
+            if (c.corrected || protectChoice(c) || readings==0 && c.extra!=null && !c.classic) return;
+            if (++readings==5) break;
+        }
+        Candidate head=out.isEmpty() ? null : out.get(0);
+        // A valid mix may have no all-full parse (e.g. jt+wanshang+yq+chifanma).
+        // Protect it before running either network. If the optional transition
+        // table is missing, only fill an empty list or rerank same-length text.
+        boolean mixed=head!=null && head.text.length()<n;
+        boolean dense=mixed && (head.finalInitial || head.text.length()*2<=n);
+        double odds=nineOrder==null ? Double.NEGATIVE_INFINITY : nineOrder.initialsOdds(code);
+        if (mixed && (odds<0 || dense && odds<1.25)) return;
+        if (head==null && n>6 && nineOrder!=null && odds<0) return;
+        AlignedInitials.Result r=nineInitials.predict("",code,Collections.<String>emptyList());
+        if (r==null) return;
+        ArrayList<Candidate> pool=new ArrayList<>();
+        for (int i=0;i<r.text.length;i++) {
+            String text=r.text[i];
+            if (ReviewHistory.sensitive(text) || WordPack.suppressedWords.contains(text)) continue;
+            int[] path=alignedEntries(text,code,null,false);
+            if (path==null) continue;
+            double lm=sentence.score(0,text);
+            Candidate c=new Candidate(text,text,n,r.score[i]+(n<=6 ? .15 : .35)*lm,path,lm,false);
+            c.nineInput=code;
+            c.omitted=n;
+            c.chatRank=c.generatedReply=true;
+            c.origin=origin;
+            pool.add(c);
+        }
+        if (pool.isEmpty()) return;
+        Collections.sort(pool,BY_CAND);
+        double evidence=pool.get(0).score;
+        if (n<=6) {
+            if (nineOrder!=null) nineOrder.apply(code,r.text,pool);
+        } else if (daily!=null && !out.isEmpty() && n<=DailyPaths.MAX_LENGTH && pool.size()>=2) {
+            // Never run a second network on an otherwise empty first frame.
+            // Share prefixes across at most eight long hypotheses.
+            int k=Math.min(pool.size(),Math.min(8,(DailyPaths.MAX_STATES-1)/(n-1)));
+            double[] weights=scorePaths(pool,k,"",32);
+            if (weights!=null) {
+                for (int j=0;j<k;j++) {
+                    Candidate c=pool.get(j);
+                    c.score+=.8*weights[j]-.35*c.lmPart;
+                }
+                Collections.sort(pool.subList(0,k),BY_CAND);
+            }
+        }
+        // Keep fluent mixed and unfinished readings first. A short reply
+        // may precede a low-priority homophone when both the digit pattern
+        // and the language model support it.
+        boolean uncertain=mixed && (odds<1.25 || dense && odds<2.25);
+        boolean lead=head==null || !uncertain && head.score<=-9
+                && evidence>=-((n<=6 ? 1.75 : 2.85)+.3*ninePreference)*n;
+        if (lead && head!=null && (head.classic || head.finalInitial)) {
+            lead=odds>=1.5 && !head.chatRank && (head.classic && evidence>=-1.2*n
+                    || head.score<=-18 && pool.get(0).lmPart/n>=1+sentence.score(0,head.text)/head.text.length());
+        }
+        // Keep curated and exact dictionary choices on page one. When
+        // the digits are ambiguous, also preserve fluent mixed readings
+        // that match multiple full syllables, including unfinished tails.
+        Candidate[] reserved=new Candidate[Math.min(5,out.size())];
+        for (int i=0;i<reserved.length;i++) {
+            Candidate item=out.get(i);
+            if (!item.completion && !item.isSymbol() && item.consumed==n
+                    && (item.chatRank || item.omitted==n && item.entries.length==1
+                    || i==0 && n<=4 && item.omitted==n && item.score>=-16
+                    || mixed && (odds<2.25 || item.finalInitial) && explicitNineMix(item,code))) reserved[i]=item;
+        }
+        if (reserved.length>0 && reserved[0]!=null) lead=false;
+        int at=lead ? 0 : uncertain ? 4 : 1;
+        // Keep space for the original spelling and for curated replies. Do
+        // not compare raw word-beam scores with digit-conditioned log odds.
+        int slots=out.isEmpty() ? 5 : uncertain ? 1 : n<5 ? 3 : 4;
+        for (Candidate c:pool) {
+            if (slots==0 || at>=5) break;
+            int old=-1;
+            for (int j=0;j<out.size();j++) if (out.get(j).text.equals(c.text)) { old=j; break; }
+            if (old>=0) {
+                Candidate existing=out.get(old);
+                if (!existing.completion && (old<=at || existing.classic || existing.corrected
+                        || existing.extra!=null || protectChoice(existing))) {
+                    if (at==0) at=1;
+                    continue;
+                }
+                // Earlier insertions shift indices. Track the original
+                // reservation by identity when upgrading a duplicate.
+                for (int j=0;j<reserved.length;j++) if (reserved[j]==existing) reserved[j]=c;
+                out.remove(old);
+            }
+            at=Math.min(out.size(),at);
+            if (!out.isEmpty()) c.score=at==0 ? out.get(0).score+.01 : out.get(at-1).score-.01;
+            out.add(at,c);
+            slots--;
+            at++;
+            if (at==1 || n<5 && at==3) at++;
+        }
+        for (int i=0;i<reserved.length;i++) if (reserved[i]!=null) {
+            int position=out.indexOf(reserved[i]);
+            if (position>i) out.add(i,out.remove(position));
+        }
+    }
+
+    // Reuse the candidate's specific reading, not just the length of its
+    // text. An explicit syllable needs multiple keys. Do not count "a" etc.
+    private boolean explicitNineMix(Candidate c,String code) {
+        int n=c.text.length();
+        if (n<3 || n+2>code.length() || c.consumed!=code.length()) return false;
+        if (sentence.score(0,c.text)<-5.*n) return false;
+        String[] syllables=pinyinOf(c).split("'");
+        if (syllables.length!=n) return false;
+        int omitted=WordPack.initialCount(code,syllables,true,true);
+        if (omitted<=0) return false;
+        int full=n-omitted;
+        for (String s:syllables) if (s.length()==1) full--;
+        return full>=2 && full>=n/2;
     }
 
     private void spokenNext(List<Candidate> out) {
@@ -3448,6 +3604,22 @@ public final class Engine {
         return b.toString();
     }
 
+    // The same digits can be a sequence of initials AND a full spelling.
+    // Give every complete syllabification priority, even when its candidate
+    // has already been pruned by the first-pass word beam.
+    private boolean fullNineSpelling(String code) {
+        int n=code.length();
+        boolean[] reachable=new boolean[n+1];
+        reachable[0]=true;
+        for (int i=0;i<n;i++) if (reachable[i]) {
+            for (int j=i+1;j<=Math.min(n,i+maxSylLen);j++) {
+                if (!reachable[j] && t9Codes.contains(code.substring(i,j))) reachable[j]=true;
+            }
+            if (reachable[n]) return true;
+        }
+        return false;
+    }
+
     private void buildT9() {
         sylDigits.clear();
         for (String sy : sylNames) {
@@ -3958,7 +4130,8 @@ public final class Engine {
             setContext(context + c.text);
             return result;
         }
-        if (in.isEmpty() || (c.completion || c.chatRank) && !current(c)) return new SelectResult(null, in);
+        if (in.isEmpty() || (c.completion || c.chatRank) && !current(c)
+                || c.nineInput!=null && !raw.equals(c.nineInput)) return new SelectResult(null, in);
         if (c.rare) {
             if (!current(c) || new WordPack.Term(c.text,c.extra,1).matchFull(in,0,t9)<0)
                 return new SelectResult(null, in);

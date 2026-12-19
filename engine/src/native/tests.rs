@@ -79,6 +79,37 @@ fn type_text(s: &mut Session, text: &str) {
 }
 
 #[test]
+fn optional_nine_model_is_lazy_and_fails_closed() {
+    let base = fixture();
+    let f = Fixture::new();
+    fs::write(f.0.join("nine-initials.bin"), b"P9N1").unwrap();
+    fs::write(f.0.join("nine-order.bin"), b"P9R2").unwrap();
+    let data = Resources::load(&f.0).unwrap();
+    let query = |r: &Resources, keys: &str, ctx: &str, nine: bool| {
+        r.query(keys, ctx, nine, 6)
+            .into_iter()
+            .map(|c| (c.text, c.consumed, c.hint))
+            .collect::<Vec<_>>()
+    };
+    for (keys, ctx, nine) in [
+        ("nihao", "", false),
+        ("64426", "", true),
+        ("646", "你", true),
+        ("646'4", "", true),
+        ("666", "", true),
+    ] {
+        assert_eq!(query(&data, keys, ctx, nine), query(&base, keys, ctx, nine));
+        assert!(!data.nine.attempted());
+    }
+    for keys in ["646", "6464", "646"] {
+        let expected = query(&base, keys, "", true);
+        assert!(!expected.is_empty());
+        assert_eq!(query(&data, keys, "", true), expected);
+        assert!(data.nine.attempted());
+    }
+}
+
+#[test]
 fn exact_initial_mixed_and_t9() {
     let data = fixture();
     for (keys, t9) in [

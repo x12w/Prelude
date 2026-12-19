@@ -207,7 +207,8 @@ public final class InputSetupTest extends Instrumentation {
         for (String name:new String[]{"qwerty","t9","wubi","hand","fullhand","writing","dictionary","candidate_model","touch_prior"})
             choose(name);
         tap("@保存"); idleIO();
-        check(InputChoices.methods(prefs,"zh").size()==5 && requests==0 && InputChoices.resources(prefs)==31,
+        check(InputChoices.methods(prefs,"zh").size()==5 && requests==0 && InputChoices.resources(prefs)==(InputChoices.ZH|InputChoices.ZH_MODEL|InputChoices.ZH_NINE_MODEL
+                |InputChoices.EN|InputChoices.EN_MODEL|InputChoices.KEY_MODEL),
                 "built-in Chinese and English need no connection");
         if (builtin) {
             check(InputChoices.modes(prefs).length==6,"only bundled layouts selected");
@@ -388,7 +389,8 @@ public final class InputSetupTest extends Instrumentation {
         check(!InputChoices.uses(prefs,"zh"),"preset scope does not resume language");
         tap("language.zh");
         tap("selection.language.zh");
-        check(InputChoices.resources(prefs)==31 && InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),
+        check(InputChoices.resources(prefs)==(InputChoices.ZH|InputChoices.ZH_MODEL|InputChoices.ZH_NINE_MODEL
+                |InputChoices.EN|InputChoices.EN_MODEL|InputChoices.KEY_MODEL) && InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),
                 "restore after restart");
         tap("selection.zh"); tap("selection.toggle.fullhand"); tap("selection.toggle.hand"); tap("@保存");
         step("selection.layout.hand",6);

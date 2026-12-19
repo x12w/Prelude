@@ -110,6 +110,16 @@ public final class PredictionEval {
                 if (Files.isRegularFile(aligned)) try (InputStream dataIn=Files.newInputStream(aligned)) {
                     Engine.class.getDeclaredMethod("loadAligned",InputStream.class).invoke(e,dataIn);
                 }
+                Path nine=Paths.get(args[2],"nine-initials.bin");
+                if (!Boolean.getBoolean("noNineInitials") && Files.isRegularFile(nine))
+                    try (InputStream dataIn=Files.newInputStream(nine)) {
+                        Engine.class.getDeclaredMethod("loadNineInitials",InputStream.class).invoke(e,dataIn);
+                    }
+                Path order=Paths.get(args[2],"nine-order.bin");
+                if (Files.isRegularFile(order) && !Boolean.getBoolean("noNineOrder"))
+                    try (InputStream dataIn=Files.newInputStream(order)) {
+                        Engine.class.getDeclaredMethod("loadNineOrder",InputStream.class).invoke(e,dataIn);
+                    }
                 Path pairs = Paths.get(args[2],"daily-zh-links.bin");
                 if (Files.isRegularFile(pairs) && !Boolean.getBoolean("noLinks"))
                     try (InputStream table=Files.newInputStream(pairs)) {
@@ -199,11 +209,27 @@ public final class PredictionEval {
         evaluate(load(args),Paths.get(args[1]),System.getProperty("outcomes"));
     }
 
+    // Compare ordered lists, including the first frame, without exporting
+    // public held-out utterances or their predictions.
+    private static String digest(List<Engine.Candidate> list,java.security.MessageDigest hash) {
+        if (list==null) return "-";
+        StringBuilder row=new StringBuilder();
+        for (Engine.Candidate c:list)
+            row.append(c.consumed).append('/').append(c.completion ? '1' : '0')
+                    .append(c.corrected ? '1' : '0').append('/').append(c.text.length()).append(':').append(c.text);
+        StringBuilder hex=new StringBuilder();
+        for (byte b:hash.digest(row.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+            hex.append(Integer.toHexString(256+(b&255)),1,3);
+        return hex.toString();
+    }
+
     static void evaluate(Engine e, Path input, String outcomes) throws Exception {
         Map<String, Stats> groups = new LinkedHashMap<>();
         e.query("jintian"); e.predictNext(12);
         boolean deferred = Boolean.getBoolean("deferred");
         boolean edits = Boolean.getBoolean("pairedEdits");
+        java.security.MessageDigest hash=Boolean.getBoolean("candidateDigest")
+                ? java.security.MessageDigest.getInstance("SHA-256") : null;
         boolean frames = Boolean.getBoolean("firstFrameTiming");
         List<String> ranks = new ArrayList<>();
         int limit = Integer.getInteger("limit", Integer.MAX_VALUE);
@@ -238,6 +264,17 @@ public final class PredictionEval {
             if (outcomes != null) {
                 String rowResult=key+"\t"+rank+"\t"+(result.isEmpty() ? "0" : "1");
                 if (edits) rowResult+="\t"+Stats.distance(p[4],result.isEmpty() ? "" : result.get(0).text);
+                if (hash!=null) {
+                    int width=0, exact=0;
+                    for (int i=0;i<result.size();i++) {
+                        Engine.Candidate c=result.get(i);
+                        if (c.consumed==code.length() && c.text.length()==p[4].length()) {
+                            ++width;
+                            if (c.text.equals(p[4]) && exact==0) exact=i+1;
+                        }
+                    }
+                    rowResult+="\t"+width+"\t"+exact+"\t"+digest(first,hash)+"\t"+digest(result,hash);
+                }
                 ranks.add(rowResult);
             }
         }

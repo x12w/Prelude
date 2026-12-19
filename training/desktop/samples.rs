@@ -9,9 +9,12 @@ const VOCAB: u16 = 4096;
 const HISTORY: usize = 8;
 const IGNORE: u16 = u16::MAX;
 
+mod nine_usage;
 struct Samples {
+    usage: Option<nine_usage::Usage>,
     seed: u64,
     initials: bool,
+    nine: bool,
     syllables: HashMap<String, u16>,
     whole: bool,
     buckets: Vec<BufWriter<File>>,
@@ -32,6 +35,20 @@ impl Samples {
     }
 
     fn clause(&mut self, chars: &[(u16, &str)]) -> io::Result<()> {
+        // One digit per Han character. Keep utterances intact and batch by
+        // exact length, without exposing any preceding text to the encoder.
+        if self.nine {
+            for span in chars.chunks(24).filter(|s| s.len() >= 3) {
+                self.usage.as_mut().unwrap().observe(span);
+                self.bytes.clear();
+                for &(ch, py) in span {
+                    let digit = b"22233344455566677778889999"[(py.as_bytes()[0] - b'a') as usize];
+                    self.push(VOCAB + (digit - b'2') as u16, ch);
+                }
+                self.buckets[span.len() - 3].write_all(&self.bytes)?;
+            }
+            return Ok(());
+        }
         if self.initials {
             return self.initial_clause(chars);
         }
@@ -191,15 +208,18 @@ fn main() -> io::Result<()> {
         }
     }
     let initials = whole || !syllables.is_empty() || args.peek().is_some_and(|s| s == "--initials");
-    if initials {
+    let nine = args.peek().is_some_and(|s| s == "--nine");
+    if initials || nine {
         args.next();
     }
     let mut out = Samples {
+        usage: nine.then(nine_usage::Usage::new),
         initials,
+        nine,
         syllables,
         whole,
         seed: if whole { 80912347 } else { 519237491 },
-        buckets: (1..=8)
+        buckets: (if nine { 3..=24 } else { 1..=8 })
             .map(|i| File::create(dir.join(format!("{i}.bin"))).map(BufWriter::new))
             .collect::<io::Result<_>>()?,
         bytes: Vec::new(),
@@ -229,6 +249,9 @@ fn main() -> io::Result<()> {
             span.clear();
             line.clear();
         }
+    }
+    if let Some(usage) = out.usage {
+        usage.write(BufWriter::new(File::create(dir.join("odds.bin"))?))?;
     }
     for mut f in out.buckets {
         f.flush()?;
