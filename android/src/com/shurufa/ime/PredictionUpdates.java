@@ -114,7 +114,14 @@ final class PredictionUpdates {
         }
     }
 
-    private static InterestCatalog.Selection interestWords,mergedInterests;
+    private static volatile InterestCatalog.Selection interestWords;
+    private static InterestCatalog.Selection mergedInterests;
+
+    // Called from the input thread. Loading and signature verification stay on a worker.
+    static InterestCatalog.Selection readyInterests() {
+        InterestCatalog.Selection active=interestWords;
+        return active==null ? InterestCatalog.Selection.NONE : active;
+    }
     private static volatile boolean interestError;
 
     static Set<String> chosenInterests(Context c) {
@@ -141,6 +148,7 @@ final class PredictionUpdates {
             interestError=next.packCount+InterestStore.pending(c)!=chosenInterests(c).size();
             if (interestWords!=null && next.digest.equals(interestWords.digest) && !urgent) return;
             interestWords=next;
+            if (urgent) InterestCatalog.Span.recall();
         }
         if (ShurufaIME.engine()!=null) {
             attach(c,null);

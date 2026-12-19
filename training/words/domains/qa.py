@@ -29,7 +29,7 @@ def setup(classes, common, rivals):
     inputs = [ROOT/'data'/s for s in ('lexicon.tsv','bigram.tsv','lm/vocab.txt')]
     inputs.extend(ROOT/'prediction'/s for s in (
         'chat-links.tsv','chat.tsv','context.tsv','words.tsv','incomplete.tsv','official.tsv','spellings.tsv',
-        'chat-spellings.bin','sentence.bin','daily-zh.bin','aligned-zh.bin','daily-zh-links.bin','classics.bin',
+        'chat-spellings.bin','spoken.bin','sentence.bin','daily-zh.bin','aligned-zh.bin','daily-zh-links.bin','classics.bin',
         'candidates.onnx'))
     for p in [*sources, *inputs, JAR]:
         fingerprint['files'][str(p.relative_to(ROOT))] = digest(p.read_bytes()) if p.is_file() else None

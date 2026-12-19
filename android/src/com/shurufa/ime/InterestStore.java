@@ -37,11 +37,20 @@ final class InterestStore {
     static final class Changed extends IOException { }
     static final class Cancelled extends IOException { }
     static final class Incompatible extends IOException { }
+    static final class Unlisted extends IOException { }
 
     private static SharedPreferences settings(Context c) { return c.getSharedPreferences("settings",Context.MODE_PRIVATE); }
     private static SharedPreferences state(Context c) { return c.getSharedPreferences("interest_updates",Context.MODE_PRIVATE); }
     static long checked(Context c) { return state(c).getLong(FEED+"checked",0); }
     static int attention(Context c) { return state(c).getInt(FEED+ATTENTION,0); }
+    static Set<String> idsFor(Iterable<String> ids,String code) {
+        Set<String> result=new LinkedHashSet<>();
+        for (String id:ids) if (!id.isEmpty() && languageOf(id).equals(code)) result.add(id);
+        return result;
+    }
+    static int attention(Context c,String code) {
+        return idsFor(java.util.Arrays.asList(state(c).getString(FEED+"affected","").split(" ")),code).size();
+    }
     static boolean any(Context c) {
         return !settings(c).getString(FILES,"").isEmpty() || !settings(c).getString(CHOSEN,"").isEmpty();
     }
@@ -75,7 +84,8 @@ final class InterestStore {
 
     static final class Feed {
         final int serial,size,minApp;
-        final String receipt,index;
+        final String receipt,index,locales;
+        final int localesSize;
         final Set<String> revoked=new LinkedHashSet<>();
         final long expires;
         Directory directory;
@@ -95,6 +105,12 @@ final class InterestStore {
             require(serial>0 && minApp>0 && issued>0 && expires>issued && expires-issued<=366L*86400
                     && (installed || issued<=System.currentTimeMillis()/1000+86400)
                     && size>0 && size<=MAX_INDEX && sha(index),"Interest manifest");
+            if (doc.containsKey("localesSha256") || doc.containsKey("localesSize")) {
+                locales=Manifest.str(doc,"localesSha256");
+                localesSize=Manifest.integer(doc,"localesSize");
+                require(sha(locales) && !locales.equals(index) && localesSize>0 && localesSize<=MAX_LOCALES,
+                        "Locale catalog header");
+            } else { locales=null; localesSize=0; }
             Object denied=doc.get("revoked");
             require(denied instanceof List && ((List<?>)denied).size()<=400,"Interest revocations");
             for (Object value:(List<?>)denied) {
@@ -103,9 +119,14 @@ final class InterestStore {
             }
         }
 
-        void attach(byte[] bytes) throws IOException {
+        void attach(byte[] bytes,byte[] extra) throws IOException {
             require(bytes.length==size && index.equals(WordPack.sha256(bytes)),"Interest directory checksum");
             directory=new Directory(bytes);
+            if (locales!=null) {
+                require(extra!=null && extra.length==localesSize && locales.equals(WordPack.sha256(extra)),
+                        "Locale directory checksum");
+                directory.append(new Directory(extra,true));
+            }
             for (Item item:directory.items.values()) require(!revoked.contains(item.sha),"Revoked offer");
         }
     }
@@ -114,14 +135,28 @@ final class InterestStore {
     private static Feed receipt(Context c,String hash,boolean installed) throws IOException {
         Feed f=new Feed(read(path(c,hash,".sig"),Manifest.MAX),installed);
         require(hash.equals(f.receipt),"Receipt hash");
-        f.attach(read(path(c,f.index,".catalog"),f.size));
+        f.attach(read(path(c,f.index,".catalog"),f.size),
+                f.locales==null ? null : read(path(c,f.locales,".catalog"),f.localesSize));
         return f;
     }
 
-    private static Directory seed(Context c) throws IOException {
-        try (InputStream in=c.getAssets().open("interests/catalog.tsv")) {
-            return new Directory(WordPack.readBytes(in));
+    // Until the first extended snapshot is available the APK can still preview
+    // the new packs. A seed never authorizes a download or changes an IME.
+    private static Directory offers(Context c,Feed current) throws IOException {
+        if (current!=null && current.locales!=null) return current.directory;
+        Directory index;
+        if (current==null) {
+            try (InputStream in=c.getAssets().open("interests/catalog.tsv")) {
+                index=new Directory(WordPack.readBytes(in));
+            }
+        } else {
+            index=new Directory();
+            index.append(current.directory);
         }
+        try (InputStream in=c.getAssets().open("interests/locales.tsv")) {
+            index.append(new Directory(WordPack.readBytes(in),true));
+        } catch (java.io.FileNotFoundException legacy) { /* Legacy or minimal build. */ }
+        return index;
     }
 
     private static final class Ref {
@@ -154,6 +189,17 @@ final class InterestStore {
     }
 
     static int installedCount(Context c) { return refs(settings(c).getString(FILES,"")).size(); }
+    static int installedCount(SharedPreferences preferences,String code) {
+        return idsFor(refs(preferences.getString(FILES,"")).keySet(),code).size();
+    }
+    static int installedCount(Context c,String code) {
+        return installedCount(settings(c),code);
+    }
+    static int pending(Context c,String code) {
+        Set<String> wanted=idsFor(PredictionUpdates.chosenInterests(c),code);
+        wanted.removeAll(refs(settings(c).getString(FILES,"")).keySet());
+        return wanted.size();
+    }
     static int pending(Context c) {
         Set<String> wanted=PredictionUpdates.chosenInterests(c);
         wanted.removeAll(refs(settings(c).getString(FILES,"")).keySet());
@@ -212,8 +258,19 @@ final class InterestStore {
             if (current!=null) receipts.put(current.receipt,current);
             Set<String> damaged=new HashSet<>();
             Map<String,Content> bodies=load(c,refs(files),null,receipts,damaged);
-            Directory index=current==null ? seed(c) : current.directory;
-            catalog=new InterestCatalog(index,bodies,damaged);
+            catalog=new InterestCatalog(offers(c,current),bodies,damaged);
+        }
+
+        InterestCatalog forLanguage(String code) {
+            return new InterestCatalog(catalog,code);
+        }
+
+        Set<String> replacing(String code,Set<String> desired) throws IOException {
+            require(idsFor(desired,code).size()==desired.size(),"Selection language mismatch");
+            Set<String> merged=new LinkedHashSet<>(chosen);
+            merged.removeAll(idsFor(chosen,code));
+            merged.addAll(desired);
+            return merged;
         }
 
         void ensureCurrent(Context c) throws IOException {
@@ -242,7 +299,9 @@ final class InterestStore {
 
     private static void attention(Context c,Library lib) {
         int count=lib.catalog.attention.size();
-        if (count!=attention(c)) state(c).edit().putInt(FEED+ATTENTION,count).apply();
+        String affected=String.join(" ",lib.catalog.attention);
+        if (count!=attention(c) || !state(c).getString(FEED+"affected","").equals(affected))
+            state(c).edit().putInt(FEED+ATTENTION,count).putString(FEED+"affected",affected).apply();
     }
 
     static Library check(Context c) throws IOException {
@@ -254,6 +313,18 @@ final class InterestStore {
         attention(c,lib);
         cleanup(c);
         return lib;
+    }
+
+    private static byte[] verifiedIndex(Context c,String sha,int size) throws IOException {
+        File local=path(c,sha,".catalog");
+        if (local.isFile()) try {
+            byte[] cached=read(local,size);
+            if (cached.length==size && sha.equals(WordPack.sha256(cached))) return cached;
+        } catch (IOException ignored) { }
+        byte[] bytes=InterestSource.read(c,sha+".catalog",size);
+        require(bytes.length==size && sha.equals(WordPack.sha256(bytes)),"Catalog checksum");
+        write(local,bytes);
+        return bytes;
     }
 
     private static Feed fetch(Context c) throws IOException {
@@ -273,16 +344,15 @@ final class InterestStore {
             revoke(c,withdrawn);
         }
         if (f.minApp>AppUpdate.installedVersion(c)) throw new Incompatible();
-        File catalog=path(c,f.index,".catalog");
-        try {
-            f.attach(read(catalog,f.size));
-        } catch (IOException notCached) {
-            byte[] bytes=InterestSource.read(c,f.index+".catalog",f.size);
-            f.attach(bytes);
-            write(catalog,bytes);
-        }
+        f.attach(verifiedIndex(c,f.index,f.size),
+                f.locales==null ? null : verifiedIndex(c,f.locales,f.localesSize));
+        require(f.locales!=null || !s.getBoolean(FEED+"extended",false),"Missing locale catalog");
         SharedPreferences.Editor edit=s.edit();
+        if (f.locales!=null) edit.putBoolean(FEED+"extended",true);
         for (Item offer:f.directory.items.values()) {
+            String region=s.getString(FEED+"locale_"+offer.id,offer.locale);
+            require(region.equals(offer.locale),"Changed dictionary scope");
+            edit.putString(FEED+"locale_"+offer.id,offer.locale);
             int prior=s.getInt(FEED+"max_"+offer.id,0);
             require(!withdrawn.contains(offer.sha) && (offer.version>prior || offer.version==prior
                     && offer.sha.equals(s.getString(FEED+"known_"+offer.id,""))),"Dictionary rollback");
@@ -364,6 +434,7 @@ final class InterestStore {
                 // show it and ask for the user's new selection before downloading.
                 for (String id:fetch) {
                     Item item=feed.directory.items.get(id), offered=shown.catalog.packs.get(id).offer;
+                    if (item==null && offered!=null && feed.locales==null) throw new Unlisted();
                     if (item==null || offered==null || !item.sha.equals(offered.sha)) throw new Changed();
                     Ref old=bindings.get(id);
                     require(old==null || item.version>old.version || item.version==old.version && old.digest.equals(item.sha),
@@ -388,6 +459,7 @@ final class InterestStore {
             Set<String> order=new LinkedHashSet<>();
             if (current!=null) order.addAll(current.directory.items.keySet());
             order.addAll(shown.catalog.packs.keySet());
+            order.addAll(bindings.keySet());
             for (String id:order) {
                 if (bindings.containsKey(id)) ordered.put(id,bindings.get(id));
                 if (wanted.contains(id)) chosen.add(id);
@@ -430,6 +502,7 @@ final class InterestStore {
             try {
                 Feed f=new Feed(read(path(c,hash,".sig"),Manifest.MAX),true);
                 keep.add(f.index+".catalog");
+                if (f.locales!=null) keep.add(f.locales+".catalog");
             } catch (IOException ignored) { }
         }
         for (File file:files) {

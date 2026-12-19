@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "全键拼音打 nue、lue 就能选「虐」「略」。连打 nuedai、gonglue 可输入「虐待」「攻略」。九键打 683 或 583 后，在左侧点 nue 或 lue 锁定读音。原来的 nve、lve 仍可用。";
+    static final String SUMMARY = "在「输入法」中选择语言，打开「兴趣词库」按地区和主题选词库。中文聊天和英文补全更贴近日常用语。试试用 xswl 输入「笑死我了」，或在英文键盘上输入 ttyl 后按空格。";
 
     private UpdateBulletin() { }
 

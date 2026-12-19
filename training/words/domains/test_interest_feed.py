@@ -90,6 +90,65 @@ class ChannelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             feed.build(self.root/'bad',fixture(),self.key,'beta',1,62,revoked=[sha])
 
+    def test_locale_revisions(self):
+        from locale_feed import revisions, compile_locales
+        table = self.root/'locale_versions.tsv'
+        table.write_text("pack\tversion\nfr-groupe\t2\n", encoding='utf8')
+        self.assertEqual(revisions(self.root), {'fr-groupe': 2})
+        for rows in ('fr-groupe\t2\nfr-groupe\t3', 'fr-groupe\t0', 'fr-groupe\t123456789012'):
+            table.write_text("pack\tversion\n"+rows+"\n", encoding='utf8')
+            with self.assertRaises(ValueError):
+                revisions(self.root)
+        with self.assertRaises(ValueError):
+            compile_locales(versions={'en-bad-id': 2})
+
+    def test_signed_locales(self):
+        from locale_feed import compile_locales, without_shortcuts
+        extra, files = compile_locales()
+        feed.build(self.two, self.lib, self.key, 'beta', 2, 62, previous=self.one, locales=(extra, files))
+        doc, items = feed.verify(self.two, self.public)
+        self.assertEqual(doc['sha256'], self.doc['sha256'])
+        self.assertEqual(len(items), 519)
+        self.assertEqual(len({x['locale'] for x in items.values() if 'locale' in x}), 49)
+        self.assertEqual(items['en-gbcraft']['locale'], 'en-GB')
+        self.assertNotIn('mise à jour'.encode(), extra)
+        p = self.two/(doc['localesSha256']+'.catalog')
+        p.write_bytes(extra[:-1]+b'x')
+        with self.assertRaises(ValueError):
+            feed.verify(self.two,self.public)
+        p.write_bytes(extra)
+        with self.assertRaises(ValueError):
+            feed.build(self.root/'missing',self.lib,self.key,'beta',3,62,previous=self.two)
+        item = items['fr-groupe']
+        raw = files[item['sha256']+'.pdi']
+        self.assertIn('mise à jour'.encode(), raw)
+        base = without_shortcuts(raw)
+        self.assertNotEqual(raw,base)
+        def bad(data):
+            meta = dict(item,size=len(data),sha256=feed.digest(data))
+            with self.assertRaises(ValueError):
+                feed.validate_file('fr-groupe',meta,data)
+        bad(raw.replace(b'fr-groupe',b'en-groupe',1))
+        bad(raw.replace(b'fr\t',b'en\t',1))
+        bad(raw[:-1])
+        for block in ('0\n','1\nphrase\tfoo\t-\n','1\nword\tfoo\t-\n',
+                      '2\nform\tfoo\t-\nform\tfoo\t-\n', '1\nform\tfoo\x1ebar\t-\n'):
+            bad(base+b'PreludeShortcuts1\t'+block.encode())
+
+    def test_language_binding(self):
+        from locale_feed import LOCALES, language
+        from stage_android import line, BUNDLES
+        for scope in ('fr','en-Hans','en-GB-CA','en-123','EN','en_US'):
+            with self.assertRaises(ValueError):
+                language('en-gbcraft',scope)
+        def row(code):
+            return line(code+'-talk','topic','name','intro','tags',1,1,150,'1'*64,
+                        'word:word',code,'名称')
+        raw=('\n'.join([LOCALES,row('fr'),row('en'),BUNDLES,
+                         'both\tpair\tfr-talk en-talk'])+'\n').encode()
+        with self.assertRaises(ValueError):
+            feed.entries(dict(size=len(raw),sha256=feed.digest(raw),locales=True,revoked=[]),raw)
+
     def test_limits_and_identity(self):
         doc, packs = feed.verify(self.one,self.public)
         first = packs['first']

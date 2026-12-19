@@ -12,14 +12,14 @@ stage_prelude_assets() {
   ' i18n/ui.tsv || { echo "检查 android/i18n/ui.tsv 的语言列和重复文案。" >&2; return 1; }
   cp i18n/ui.tsv "$dest/"
   # Only browse metadata and examples. Bodies and glossaries are requested by the user.
-  python3 -B ../training/words/domains/stage_android.py "$dest/interests" || return 1
+  python3 -B ../training/words/domains/stage_android.py "$dest/interests" --locales || return 1
   for name in lexicon.tsv bigram.tsv lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
     cp "$data/$name" "$dest/"
   done
   cp ../prediction/candidates.onnx "$dest/model.onnx"
   cp models/en-slots.bin "$dest/"
   cp ../prediction/shapes.tsv ../prediction/classics.bin ../prediction/sentence.bin "$dest/"
-  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,chat-spellings,aligned-zh}.bin "$dest/"
+  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,chat-spellings,aligned-zh}.bin "$dest/"
   # Keep attribution and license terms alongside the resources in both APKs.
   mkdir -p "$dest/licenses"
   cp ../licenses/{daily-en,FlagEmbedding-MIT}.txt "$dest/licenses/"
@@ -29,7 +29,7 @@ stage_prelude_assets() {
      ../licenses/{THUOCL-MIT,jieba-MIT,phrase-pinyin-data-MIT,pypinyin-MIT,Unicode-License-V3}.txt \
      ../licenses/{shapes-NOTICE,han-ideographs-CC0,chaizi-CC-BY-3.0}.txt \
      ../licenses/{dictionary-MIT,poetry-MIT,CDial-GPT-MIT,androidx-autofill-Apache-2.0}.txt "$dest/licenses/"
-  cp ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/chat-links.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv emoji/emoji-catalog.tsv emoji/emoji-readings.tsv emoji/emoji-en.tsv models/keys.onnx models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
+  cp ../prediction/spoken-en.tsv ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/chat-links.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv emoji/emoji-catalog.tsv emoji/emoji-readings.tsv emoji/emoji-en.tsv models/keys.onnx models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
   # Verify the staged bytes against the same pinned hashes the offline loader uses.
   check_prelude_word_asset "$dest/official.tsv" BASE_SHA || return 1
   check_prelude_word_asset "$dest/spellings.tsv" BASE_RULES || return 1

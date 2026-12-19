@@ -154,7 +154,7 @@ public final class DeviceBenchmark extends Instrumentation {
         engine.t9=false;
     }
 
-    private boolean dailyOnly, memory;
+    private boolean dailyOnly, memory, spokenOnly;
     private Object[] retained;
 
     // Run separately from the timing trials. Keep the same engines alive before
@@ -295,6 +295,7 @@ public final class DeviceBenchmark extends Instrumentation {
             en.load(words,pairs);
         }
         optional(assets,en,"daily-en.bin","loadDaily");
+        optional(assets,en,"spoken-en.tsv","loadChat");
         memory(result,"english",e,en);
         boolean trained=Arrays.asList(assets.list("")).contains("daily-zh.bin");
         result.putBoolean("daily",trained);
@@ -332,6 +333,38 @@ public final class DeviceBenchmark extends Instrumentation {
         }
     }
 
+    private static void spoken(Engine engine,final AssetManager assets,Bundle result) throws Exception {
+        java.lang.reflect.Field field=Engine.class.getDeclaredField("aligned");
+        field.setAccessible(true);
+        AlignedInitials network=(AlignedInitials)field.get(engine);
+        String[] syllables={"wo","ma","shang","jiu","dao"};
+        for (boolean nine:new boolean[]{false,true}) for (boolean tail:new boolean[]{false,true}) {
+            AlignedInitials.Result r=network.spell("",syllables,nine,tail,java.util.Collections.<String>emptyList());
+            if (r==null || r.text.length==0) throw new AssertionError("Extended phonetic encoder");
+        }
+        for (String[] p:new String[][]{{"yyds","永远的神"},{"xswl","笑死我了"},{"nue","虐"},{"lue","略"},
+                {"qingxujiazhi","情绪价值"},{Engine.toT9("qingxujiazhi"),"情绪价值"}}) {
+            engine.t9=Character.isDigit(p[0].charAt(0));
+            engine.setContext("");
+            List<Engine.Candidate> first=engine.query(p[0],false), ranked=engine.rerankCopy(first);
+            boolean found=false;
+            if (ranked!=null) for (int i=0;i<Math.min(ranked.size(),5);i++) {
+                Engine.Candidate c=ranked.get(i);
+                if (p[1].equals(c.text) && c.consumed==p[0].length() && !c.completion) found=true;
+            }
+            if (!found || engine.neural.lastError!=null) throw new AssertionError("device "+p[0]);
+        }
+        EnglishArchive source=new EnglishArchive(new EnglishArchive.Assets() {
+            public InputStream open(String name) throws IOException { return assets.open(name); }
+        });
+        EnglishEngine en=source.open(true);
+        try {
+            if (!en.probe() || en.autoCorrect("afk",null)!=null || en.autoCorrect("omw",null)!=null
+                    || !"the".equals(en.autoCorrect("teh",null))) throw new AssertionError("English chat");
+        } finally { en.loadDaily(null); }
+        result.putString("spoken","ok");
+    }
+
     private void bench(Bundle result) throws Exception {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
@@ -356,11 +389,17 @@ public final class DeviceBenchmark extends Instrumentation {
         memory(result,"dictionary",e);
         optional(a,e,"daily-zh.bin","loadDaily");
         optional(a,e,"daily-zh-links.bin","loadDailyLinks");
+        optional(a,e,"spoken.bin","loadSpoken");
         optional(a,e,"chat-spellings.bin","loadChatSpellings");
         optional(a,e,"aligned-zh.bin","loadAligned");
         memory(result,"chinese",e);
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);
+        if (spokenOnly) {
+            try { spoken(e,a,result); }
+            finally { e.loadDaily(null); e.neural.close(); }
+            return;
+        }
         if (dailyOnly) {
             daily(e,a,result);
             e.neural.close();
@@ -410,6 +449,7 @@ public final class DeviceBenchmark extends Instrumentation {
     }
 
     @Override public void onCreate(Bundle args) {
+        spokenOnly=args!=null && "true".equals(args.getString("spoken"));
         memory=args!=null && "true".equals(args.getString("memory"));
         dailyOnly=memory || args!=null && "true".equals(args.getString("daily"));
         start();

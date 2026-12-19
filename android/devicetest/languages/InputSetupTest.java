@@ -256,6 +256,8 @@ public final class InputSetupTest extends Instrumentation {
         for (String code:InputChoices.codes(prefs)) tap("practice."+code);
         check("english".equals(InputChoices.primary(prefs)),"exercises preserve startup keyboard");
         tap("guide.skip"); step("guide.page.6",4);
+        for (String code:InputChoices.codes(prefs))
+            step("zh".equals(code) ? "interests.open" : "interests.open."+code,4);
         tap("guide.next");
         check(prefs.getBoolean("onboarded",false),"setup finished");
         check("english".equals(InputChoices.primary(prefs)),"first selection remains primary");
@@ -268,6 +270,7 @@ public final class InputSetupTest extends Instrumentation {
                     .putExtra("tab",tab).putExtra("language","en")
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK|Intent.FLAG_ACTIVITY_NEW_TASK));
             settle();
+            step("interests.open",4);
             tap("selection.en"); tap("selection.toggle.candidate_model");
             if (tab==1) {
                 recreate();
@@ -279,6 +282,14 @@ public final class InputSetupTest extends Instrumentation {
             } else step("selection.toggle.candidate_model",5);
             tap("@保存");
             check(InputChoices.uses(prefs,"en",InputChoices.CANDIDATES)==(tab==4),"English option "+tab);
+            step("interests.open",4);
+            if (tab==4) {
+                String chat=PredictionPrefs.key("en","prefer_chat");
+                tap("preference."+chat);
+                check(!prefs.getBoolean(chat,true) && prefs.getBoolean("prefer_chat",true),"separate chat ranking");
+                tap("preference."+chat);
+                check(prefs.getBoolean(chat,false),"restore chat ranking");
+            }
             check(InputChoices.uses(prefs,"zh",InputChoices.CANDIDATES)
                     && InputChoices.uses(prefs,"ko",InputChoices.CANDIDATES),"sibling languages "+tab);
         }
@@ -286,6 +297,7 @@ public final class InputSetupTest extends Instrumentation {
                 .putExtra("tab",1).putExtra("language","ru")
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK|Intent.FLAG_ACTIVITY_NEW_TASK));
         settle();
+        step("interests.open",4);
         tap("selection.ru"); tap("selection.disable");
         check(!InputChoices.uses(prefs,"ru") && LanguagePacks.version(c,"ru")>0,"disable retains pack");
         tap("selection.ru");

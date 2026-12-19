@@ -79,10 +79,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
         showTab(tab);
         predictions.resume();
     }
-    void interestLink(LinearLayout group) {
-        TextView link=row(group,R.drawable.ic_interests,I18n.t("兴趣词库"),InterestActivity.summary(this),
+    void interestLink(LinearLayout group,final String code) {
+        TextView link=row(group,R.drawable.ic_interests,I18n.t("兴趣词库"),InterestActivity.summary(this,code),
                 new View.OnClickListener() {
-                    public void onClick(View v) { InterestActivity.open(SettingsActivity.this); }
+                    public void onClick(View v) { InterestActivity.open(SettingsActivity.this,code); }
                 });
         ((View)link.getParent()).setTag("interests.open");
         link.setCompoundDrawables(null,null,ui.glyph(R.drawable.ic_next,ui.dim,19),null);
@@ -366,7 +366,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req==InterestActivity.REQUEST) {
-            if (res==RESULT_OK && content!=null && "zh".equals(language)) showTab(tab,content.getScrollY());
+            if (res==RESULT_OK && content!=null) showTab(tab,content.getScrollY());
             return;
         }
         if (recordTransfer!=null && recordTransfer.result(req,res,data,tab==2 && !reviewOpen)) return;

@@ -12,12 +12,19 @@ import java.util.Set;
 final class InterestSearch {
     private final Map<String,String> categoryKeys=new LinkedHashMap<>();
     private final Map<InterestCatalog.Pack,WordPack.Term> examples=new LinkedHashMap<>();
+    private final Map<InterestCatalog.Pack,String> literals=new LinkedHashMap<>();
     private final Map<InterestCatalog.Pack,Integer> scores=new LinkedHashMap<>();
-    private String raw,key;
+    private final Map<String,String> regions=new LinkedHashMap<>();
+    private String raw,key,folded,alternate;
+    private static String nativeKey(String word) {
+        return InterestCatalog.normalize(word,false);
+    }
+
+    void label(String scope,String name) { regions.put(scope,nativeKey(name)); }
     private boolean nine;
 
     InterestSearch(Map<String,String> labels) {
-        for (Map.Entry<String,String> e:labels.entrySet()) categoryKeys.put(e.getKey(),InterestCatalog.normalize(e.getValue()));
+        for (Map.Entry<String,String> e:labels.entrySet()) categoryKeys.put(e.getKey(),nativeKey(e.getValue()));
     }
 
     void query(String text) {
@@ -25,16 +32,21 @@ final class InterestSearch {
         if (!text.equals(raw)) {
             raw=text;
             key=InterestCatalog.normalize(text);
+            folded=nativeKey(text);
             nine=key.matches("[2-9]{2,}");
+            // Query both spellings. Do not collapse a genuine nu + er or lu + e boundary.
+            alternate=key.replace("nue","nve").replace("lue","lve");
             examples.clear();
+            literals.clear();
             scores.clear();
         }
     }
 
     boolean active() { return !raw.isEmpty(); }
 
-    boolean matches(WordPack.Term term) {
-        return !active() || (!key.isEmpty() && rank(term)>0);
+    boolean matches(WordPack.Term term) { return matches(term,"zh"); }
+    boolean matches(WordPack.Term term,String code) {
+        return !active() || (!key.isEmpty() && rank(term,code)>0);
     }
 
     // Compare to the engine's nine-key encoding without creating a new string for every word.
@@ -45,12 +57,31 @@ final class InterestSearch {
         return true;
     }
 
-    private int rank(WordPack.Term t) {
+    private int rank(WordPack.Term t,String code) {
+        if (!"zh".equals(code)) {
+            String word=nativeKey(t.word);
+            if (word.equals(folded)) return 5;
+            if (word.contains(folded)) return 3;
+            if (code.equals("ja") || code.equals("ko")) {
+                if (nativeKey(t.reading).contains(folded)) return 3;
+                if (nativeKey(ScriptInput.fold(code,t.reading)).startsWith(folded)) return 2;
+                if (code.equals("ko") && ScriptInput.initials(t.word).startsWith(raw)) return 2;
+            } else if (word.indexOf('ß')>=0 || word.indexOf('œ')>=0 || word.indexOf('æ')>=0) {
+                if (ScriptInput.fold(code,word).contains(folded)) return 2;
+            }
+            return 0;
+        }
         if (t.word.equals(key)) return 5;
-        if (starts(t.full)) return t.full.length()==key.length() ? 5 : 2;
+        if (starts(t.full) || !key.equals(alternate) && t.full.startsWith(alternate)) return t.full.length()==key.length() ? 5 : 2;
         if (t.word.contains(key)) return 2;
         if (starts(t.initials)) return t.initials.length()==key.length() ? 3 : 1;
         return 0;
+    }
+
+    String shortcut(InterestCatalog.Pack p) { return literals.get(p); }
+
+    boolean matches(InterestCatalog.Shortcut t) {
+        return !active() || !folded.isEmpty() && t.key.contains(folded);
     }
 
     WordPack.Term example(InterestCatalog.Pack p) { return examples.get(p); }
@@ -63,16 +94,27 @@ final class InterestSearch {
         WordPack.Term example=null;
         int best=0;
         for (WordPack.Term t:p.words) {
-            int value=rank(t);
+            int value=rank(t,p.code);
             if (value>best) { example=t; best=value; }
             if (best==5) break;
         }
+        if (best<5 && !folded.isEmpty()) for (InterestCatalog.Shortcut t:p.shortcuts) {
+            int value=t.key.equals(folded) ? 5 : t.key.contains(folded) ? 3 : 0;
+            if (value>best) {
+                literals.put(p,t.text);
+                example=null;
+                best=value;
+            }
+            if (best==5) break;
+        }
         String title=p.titleKey;
-        String category=categoryKeys.get(p.category);
+        String query="zh".equals(p.code) ? key : folded;
+        String category=categoryKeys.get(p.category),region=regions.get(p.locale);
         int n;
-        if (title.equals(key)) n=6;
-        else if (title.contains(key) || best==5) n=5;
-        else if (p.keywords.contains(key) || (category!=null && category.contains(key))) n=4;
+        if (title.equals(query)) n=6;
+        else if (title.contains(query) || best==5) n=5;
+        else if (p.keywords.contains(query) || (category!=null && category.contains(folded))
+                || region!=null && region.contains(folded)) n=4;
         else n=best;
         scores.put(p,n);
         if (example!=null) examples.put(p,example);

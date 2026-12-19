@@ -24,10 +24,14 @@ python3 -B "$src/test_domain.py" -v
 
 ```bash
 stage=$(mktemp -d)
-python3 -B training/words/domains/stage_android.py "$stage/interests"
+python3 -B training/words/domains/stage_android.py "$stage/interests" --locales
 ```
 
-从 0.2.7 起，APK 只保留 `interests/catalog.tsv`。它收录浏览目录、版本、文件大小与摘要、少量示例和组合成员。完整词条和释义只进独立下载包。用例、来源表和 `extras.tsv` 留在仓库中。更新时保留原 ID，应用用它恢复选择。已下载的词库可离线开关或删除。
+0.2.7 起的基础目录在 `interests/catalog.tsv`。多语言版本另带 `interests/locales.tsv`，使用 `stage_android.py --locales` 构建。后者读取 [多语言词库源表](../locale_domains/README.md)，以 `locale_weights.tsv` 中复核过的拼音冲突权重生成 169 个中文扩展包，以原有读音和搭配生成 348 个其他语言包。保存或修改读音后，应重新复核冲突表。两个目录收录浏览目录、版本、文件大小与摘要、少量示例和组合成员。完整词条和释义只进独立下载包。用例、来源表和 `extras.tsv` 留在仓库中。更新时保留原 ID，应用用它恢复选择。已下载的词库可离线开关或删除。
+
+扩展目录由 [locale_feed.py](locale_feed.py) 生成。它使用多语言源表的固定 ID、原词和读音。中文部分保留此前试算的 169 个包的词条与权重。遇到不同拼音时先复核 [locale_weights.tsv](locale_weights.tsv)。外语搭配补齐必要的组成词，日语同形多读按读音区分。独立索引叠加在当前语言上，不替换基础模型词表。371 个扩展包还带有 1,015 条特殊写法和 1,586 条短语，供用户确认后加入快速输入。基础目录下的 225 个中文包及其格式不变。
+
+扩展包默认为第 1 版。[locale_versions.tsv](locale_versions.tsv) 只列出另行指定版本的包，每行一个 ID、一个制表符和一个十进制正整数。比如更改 `fr-groupe` 的词条、搭配、释义或快捷短语时，把该 ID 的版本从 1 提升到 2。应用的示例目录和签名工具共用此表。其他包保留各自的版本号，下一次检查只需获取新目录，待用户确认后再下载发生变化的包。后续生成必须传入 `--previous` 并保留 `--locales`。
 
 ### 生成和复核更新目录
 
@@ -38,7 +42,7 @@ src=training/words/domains
 tmp=$(mktemp -d)
 openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/test.pem"
 openssl pkey -in "$tmp/test.pem" -pubout -out "$tmp/test.pub"
-python3 -B "$src/interest_feed.py" "$tmp/beta-1" --sign "$tmp/test.pem" --channel beta --serial 1 --min-app 62
+python3 -B "$src/interest_feed.py" "$tmp/beta-1" --sign "$tmp/test.pem" --channel beta --serial 1 --min-app 62 --locales
 python3 -B "$src/interest_feed.py" "$tmp/beta-1" --verify "$tmp/test.pub" --channel beta
 python3 -B "$src/test_interest_feed.py" -v
 ```

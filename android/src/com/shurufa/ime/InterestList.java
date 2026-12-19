@@ -21,7 +21,8 @@ import java.util.Set;
 
 /** Virtualized rows. A group's checkbox changes its member IDs, never a second copy of its words. */
 final class InterestList extends BaseAdapter {
-    private static final int CATEGORY=0,BUNDLE=1,PACK=2,WORD=3,INTRO=4,EMPTY=5,MANAGE=6;
+    private static final int CATEGORY=0,BUNDLE=1,PACK=2,WORD=3,INTRO=4,EMPTY=5,MANAGE=6,SHORTCUT=7;
+    private static final Object SHORTCUTS=new Object();
     private final InterestActivity host;
     private final PreludeUi ui;
     private final InterestCatalog catalog;
@@ -29,7 +30,9 @@ final class InterestList extends BaseAdapter {
     private final Map<String,String> categories=new LinkedHashMap<>();
     private final InterestSearch search;
     private final List<Object> rows=new ArrayList<>();
-    private final InterestCatalog.Group all;
+    private InterestCatalog.Group all;
+    final Map<String,InterestCatalog.Group> sections=new LinkedHashMap<>();
+    private String area;
     private InterestCatalog.Pack detail;
     InterestCatalog.Group visible;
     int termCount;
@@ -43,12 +46,49 @@ final class InterestList extends BaseAdapter {
         for (String key:order) if (catalog.categories.containsKey(key)) categories.put(key,I18n.t(key));
         for (String key:catalog.categories.keySet()) if (!categories.containsKey(key)) categories.put(key,I18n.t(key));
         search=new InterestSearch(categories);
+        for (InterestCatalog.Pack pack:catalog.packs.values())
+            search.label(pack.locale,InterestActivity.region(pack.locale));
+        region("");
+    }
+
+    // Geographic filters apply to browsing, not to the draft, the downloads
+    // tab or a named bundle. No hidden pack is added by Select all.
+    void region(String scope) {
+        if (scope.equals(area)) return;
+        area=scope;
         all=new InterestCatalog.Group("*",I18n.t("全部词库"));
-        for (InterestCatalog.Pack p:catalog.packs.values()) all.add(p);
+        sections.clear();
+        for (String key:categories.keySet()) {
+            InterestCatalog.Group section=new InterestCatalog.Group(key,key);
+            for (InterestCatalog.Pack p:catalog.categories.get(key).members) {
+                if (area.isEmpty() || area.equals(p.locale)) section.add(p);
+            }
+            if (!section.members.isEmpty()) sections.put(key,section);
+        }
+        for (InterestCatalog.Pack p:catalog.packs.values()) if (area.isEmpty() || area.equals(p.locale)) all.add(p);
+    }
+
+    static String name(InterestCatalog.Pack p) {
+        return "zh".equals(I18n.current()) ? p.zhTitle : p.title;
+    }
+
+    static String name(InterestCatalog.Group g) {
+        if ("zh".equals(I18n.current()) || g.members.isEmpty() || "zh".equals(g.members.get(0).code)) return g.title;
+        // Older catalog bundles only have a Chinese title. Name the collection
+        // by its first two local topics, with the size given on the second line.
+        String title=g.members.get(0).title;
+        if (g.members.size()>1) title+=" · "+g.members.get(1).title;
+        return title;
+    }
+
+    private static String description(InterestCatalog.Pack p) {
+        if ("zh".equals(p.code)) return p.intro;
+        String nativeName=InterestActivity.region(p.locale)+" · "+p.title;
+        return "zh".equals(I18n.current()) ? nativeName+"\n"+p.intro : nativeName;
     }
 
     boolean searching() { return search.active(); }
-    boolean hasMatchedWord(InterestCatalog.Pack p) { return search.example(p)!=null; }
+    boolean hasMatchedWord(InterestCatalog.Pack p) { return search.example(p)!=null || search.shortcut(p)!=null; }
 
     void filter(int tab,boolean root,InterestCatalog.Group group,InterestCatalog.Pack preview,String query) {
         search.query(query);
@@ -58,8 +98,13 @@ final class InterestList extends BaseAdapter {
         termCount=0;
         if (detail!=null) {
             mode=WORD;
-            if (!searching()) rows.add(detail.intro+(detail.local==null ? "\n"+I18n.t("以下为示例，下载后可查看全部词条。") : ""));
-            for (WordPack.Term t:detail.words) if (search.matches(t)) { rows.add(t); termCount++; }
+            if (!searching()) rows.add(description(detail)+(detail.local==null ? "\n"+I18n.t("以下为示例，下载后可查看全部词条。") : ""));
+            if (!detail.shortcuts.isEmpty()) {
+                if (!searching()) rows.add(SHORTCUTS);
+                if (searching() || host.expandedShortcuts())
+                    for (InterestCatalog.Shortcut t:detail.shortcuts) if (search.matches(t)) { rows.add(t); termCount++; }
+            }
+            for (WordPack.Term t:detail.words) if (search.matches(t,detail.code)) { rows.add(t); termCount++; }
         } else if (root && tab==InterestActivity.DOWNLOADED) {
             mode=MANAGE;
             List<InterestCatalog.Pack> found=search.packs(catalog.packs.values(),null);
@@ -71,7 +116,7 @@ final class InterestList extends BaseAdapter {
         } else if (root && tab==InterestActivity.CATEGORIES && !searching()) {
             mode=CATEGORY;
             rows.add(all);
-            for (String key:categories.keySet()) rows.add(catalog.categories.get(key));
+            rows.addAll(sections.values());
         } else if (root && tab==InterestActivity.BUNDLES) {
             mode=BUNDLE;
             rows.addAll(search.groups(catalog.bundles.values()));
@@ -84,7 +129,9 @@ final class InterestList extends BaseAdapter {
                             term.word,term.reading,entry.getValue().title));
                 }
             }
-            for (InterestCatalog.Pack p:search.packs(group==null ? catalog.packs.values() : group.members,
+            Iterable<InterestCatalog.Pack> scope=group!=null ? group.members :
+                    tab==InterestActivity.CATEGORIES ? all.members : catalog.packs.values();
+            for (InterestCatalog.Pack p:search.packs(scope,
                     tab==InterestActivity.CHOSEN ? chosen : null)) {
                 visible.add(p);
                 rows.add(p);
@@ -97,9 +144,10 @@ final class InterestList extends BaseAdapter {
     @Override public int getCount() { return rows.size(); }
     @Override public Object getItem(int i) { return rows.get(i); }
     @Override public long getItemId(int i) { return i; }
-    @Override public int getViewTypeCount() { return 7; }
+    @Override public int getViewTypeCount() { return 8; }
     @Override public int getItemViewType(int i) {
         Object item=getItem(i);
+        if (item==SHORTCUTS || item instanceof InterestCatalog.Shortcut) return SHORTCUT;
         return item==null ? EMPTY : item instanceof String ? INTRO : mode;
     }
 
@@ -107,35 +155,41 @@ final class InterestList extends BaseAdapter {
 
     private static int icon(String key) {
         switch (key) {
+            case "格斗竞技": case "体育游戏": case "射击竞技": case "竞技射击":
+            case "休闲手游": case "休闲塔防": case "即时战略": case "策略手游":
             case "玩家口语": return R.drawable.ic_topic_game;
+            case "动漫追番": case "影视追剧": case "国产动画": case "日漫与热血": case "日漫与轻改":
             case "动漫作品": return R.drawable.ic_topic_film;
+            case "饮食日常": case "吃喝日常": case "地方生活": case "地方饮食": case "园艺与水族":
             case "生活兴趣": return R.drawable.ic_topic_mug;
+            case "开发协作": case "同人创作": case "影像创作": case "手作工艺": case "手作生活":
             case "创作技术": return R.drawable.ic_edit;
             case "同好文化": return R.drawable.ic_topic_ticket;
+            case "聊天习惯": case "地区表达": case "直播创作": case "同好交换":
             case "同好口语": return R.drawable.ic_topic_chat;
-            case "组队竞技": return R.drawable.ic_topic_team;
+            case "队伍与对局": case "共斗冒险": case "组队竞技": return R.drawable.ic_topic_team;
             case "策略卡牌": return R.drawable.ic_topic_cards;
-            case "派对社交": return R.drawable.ic_topic_balloon;
-            case "二游养成": return R.drawable.ic_spark;
+            case "运动生活": case "体育观赛": case "体育竞技": case "派对社交": return R.drawable.ic_topic_balloon;
+            case "二次元手游": case "养成冒险": case "抽卡养成": case "二游养成": return R.drawable.ic_spark;
             case "女性向": return R.drawable.ic_topic_heart;
             case "武侠网游": return R.drawable.ic_topic_mountains;
-            case "网游冒险": return R.drawable.ic_topic_compass;
-            case "沙盒经营": return R.drawable.ic_topic_cube;
+            case "旅行交通": case "出行与交通": case "网游冒险": return R.drawable.ic_topic_compass;
+            case "模拟经营": case "沙盒建造": case "沙盒经营": return R.drawable.ic_topic_cube;
             case "单机联机": return R.drawable.ic_topic_screen;
-            case "音乐游戏": return R.drawable.ic_topic_music;
+            case "音乐创作": case "音乐现场": case "现场演出": case "音乐游戏": return R.drawable.ic_topic_music;
             default: return R.drawable.ic_interests;
         }
     }
 
     private String samples(InterestCatalog.Group group) {
-        if (group==all) return I18n.format("%d 个分类",categories.size())+" · "+
-                I18n.format("%d 个组合",catalog.bundles.size());
+        if (group==all) return I18n.format("%d 个分类",sections.size())+" · "+
+                (area.isEmpty() ? I18n.format("%d 个组合",catalog.bundles.size()) : InterestActivity.region(area));
         StringBuilder out=new StringBuilder();
         int n=0;
         for (InterestCatalog.Pack p:group.members) {
-            String name=p.topic;
+            String name="zh".equals(p.code) ? p.topic : name(p);
             if (out.indexOf(name)>=0) continue;
-            if (n++>0) out.append("、");
+            if (n++>0) out.append("zh".equals(ui.language) ? "、" : " · ");
             out.append(name);
             if (n>=3) break;
         }
@@ -144,10 +198,12 @@ final class InterestList extends BaseAdapter {
 
     private String words(InterestCatalog.Pack p) {
         WordPack.Term match=search.example(p);
-        if (match!=null) return match.word+"  ·  "+match.reading;
-        StringBuilder examples=new StringBuilder();
+        String where="zh".equals(p.code) ? "" : InterestActivity.region(p.locale)+" · ";
+        if (search.shortcut(p)!=null) return where+search.shortcut(p);
+        if (match!=null) return where+match.word+(match.word.equalsIgnoreCase(match.reading) ? "" : " · "+match.reading);
+        StringBuilder examples=new StringBuilder(where);
         for (int i=0;i<Math.min(3,p.words.size());i++) {
-            if (i!=0) examples.append("、");
+            if (i!=0) examples.append("zh".equals(ui.language) ? "、" : " · ");
             examples.append(p.words.get(i).word);
         }
         return examples.toString();
@@ -272,31 +328,31 @@ final class InterestList extends BaseAdapter {
         void bundle(InterestCatalog.Group group) {
             int count=group.selected(chosen),n=group.members.size();
             checked(count,n);
-            name.setText(group.title);
+            name.setText(InterestList.name(group));
             String number=InterestActivity.packsLabel(n)+" · "+(group.missing==0 ?
                     InterestActivity.wordsLabel(group.coverage.cardinality()) : InterestActivity.bytes(bytes(group)));
             sub.setText(count==0 || count==n ? number : I18n.format("已选 %d / %d",count,n));
-            body.setContentDescription(group.title+", "+I18n.format("已选 %d / %d",count,n));
+            body.setContentDescription(InterestList.name(group)+", "+I18n.format("已选 %d / %d",count,n));
             body.setTag("interests.bundle."+group.id);
             this.group=group;
-            next.setContentDescription(I18n.format("查看%s",group.title));
+            next.setContentDescription(I18n.format("查看%s",InterestList.name(group)));
             next.setTag("interests.members."+group.id);
         }
 
         void pack(InterestCatalog.Pack p) {
             checked(chosen.contains(p.id) ? 1 : 0,1);
-            name.setText(p.title);
+            name.setText(InterestList.name(p));
             int icon=p.local==null ? R.drawable.ic_download : R.drawable.ic_book;
             meta.setCompoundDrawables(p.local!=null && p.update() ? null : ui.glyph(icon,ui.dim,15),null,null,null);
             meta.setText(p.local==null ? InterestActivity.bytes(p.size) : p.update() ? I18n.t("可更新") :
                     Integer.toString(p.count));
             sub.setText(words(p));
-            body.setContentDescription(p.title+", "+InterestActivity.wordsLabel(p.count)+", "+
+            body.setContentDescription(InterestList.name(p)+", "+InterestActivity.wordsLabel(p.count)+", "+
                     (p.local==null ? I18n.t("下载")+" "+InterestActivity.bytes(p.size) : p.update() ?
                             I18n.t("可更新") : I18n.t("已下载"))+", "+sub.getText());
             body.setTag("interests.pack."+p.id);
             this.pack=p;
-            next.setContentDescription(I18n.format("查看%s",p.title));
+            next.setContentDescription(I18n.format("查看%s",InterestList.name(p)));
             next.setTag("interests.preview."+p.id);
         }
     }
@@ -359,25 +415,79 @@ final class InterestList extends BaseAdapter {
 
         void bind(InterestCatalog.Pack p) {
             item=p;
-            name.setText(p.title);
+            name.setText(InterestList.name(p));
             boolean on=host.enabled(p.id) && p.local!=null;
             info.setText(p.local==null ? I18n.t("本地文件损坏") :
                     (on ? I18n.t("已启用") : I18n.t("已停用"))+" · v"+p.local.item.version+" · "+
                             InterestActivity.wordsLabel(p.count)+" · "+InterestActivity.bytes(p.local.item.size));
             title.setTag("interests.preview."+p.id);
             active.setTag("interests.enable."+p.id);
-            active.setContentDescription(p.title);
+            active.setContentDescription(InterestList.name(p));
             active.setOnCheckedChangeListener(null);
             active.setChecked(on);
             active.setOnCheckedChangeListener(this);
             active.setEnabled(p.local!=null);
             active.jumpDrawablesToCurrentState();
             remove.setTag("interests.delete."+p.id);
-            remove.setContentDescription(I18n.t("删除")+" "+p.title);
+            remove.setContentDescription(I18n.t("删除")+" "+InterestList.name(p));
             update.setTag("interests.update."+p.id);
             update.setVisibility(p.update() ? VISIBLE : GONE);
             if (p.update()) update.setText((p.damaged ? I18n.t("重新下载") : I18n.t("更新"))+
                     " · v"+p.offer.version+" · "+InterestActivity.bytes(p.size));
+        }
+    }
+
+    private final class ShortcutRow extends LinearLayout implements View.OnClickListener {
+        private final TextView title=ui.label("",16,ui.text,true);
+        private final TextView note=ui.label("",13,ui.dim,false);
+        private final ImageView action=ui.icon(R.drawable.ic_next,ui.accent,20);
+        private final TextView count=ui.label("",14,ui.accent,true);
+        private InterestCatalog.Shortcut literal;
+
+        ShortcutRow() {
+            super(host);
+            setMinimumHeight(px(54));
+            setGravity(Gravity.CENTER_VERTICAL);
+            setFocusable(true);
+            setOnClickListener(this);
+            setPadding(px(16),px(11),px(16),px(11));
+            LinearLayout stack=new LinearLayout(host);
+            stack.setOrientation(VERTICAL);
+            stack.setPadding(0,0,px(12),0);
+            stack.addView(title);
+            stack.addView(note);
+            addView(stack,new LayoutParams(0,-2,1));
+            count.setPadding(0,0,px(8),0);
+            addView(count);
+            addView(action);
+        }
+
+        void bind(InterestCatalog.Shortcut entry,int index) {
+            literal=entry;
+            boolean header=entry==null;
+            boolean saved=!header && QuickText.list(host).contains(entry.text);
+            String label=header ? I18n.t("短语与特殊写法") : entry.text;
+            count.setVisibility(header ? VISIBLE : GONE);
+            count.setText(header ? Integer.toString(detail.shortcuts.size()) : "");
+            title.setText(label);
+            title.setTextColor(header ? ui.accent : ui.text);
+            String hint=header ? (host.expandedShortcuts() ? I18n.t("添加快速输入") : "")
+                    : saved ? I18n.t("已加入快速输入") : "zh".equals(I18n.current()) ? entry.note : "";
+            note.setText(hint);
+            note.setVisibility(hint.isEmpty() ? GONE : VISIBLE);
+            action.setImageDrawable(ui.glyph(header ? R.drawable.ic_next
+                    : saved ? R.drawable.ic_ok : R.drawable.ic_layout_add,ui.accent,20));
+            action.setRotation(header && host.expandedShortcuts() ? 90f : 0f);
+            setTag(header ? "interests.shortcuts" : "interests.shortcut."+entry.text);
+            boolean last=index+1>=getCount() || getItemViewType(index+1)!=SHORTCUT;
+            setBackground(ui.ripple(ui.corners(header ? ui.tonal : ui.card,header || index==0 ? 16 : 0,last ? 16 : 0)));
+            setContentDescription(label+" · "+(header ? count.getText()
+                    : saved ? I18n.t("已加入快速输入") : I18n.t("添加快速输入")));
+        }
+
+        public void onClick(View view) {
+            if (literal==null) host.toggleShortcuts();
+            else host.saveShortcut(literal.text);
         }
     }
 
@@ -404,11 +514,16 @@ final class InterestList extends BaseAdapter {
 
         void bind(WordPack.Term t,int i) {
             name.setText(t.word);
+            boolean show=!t.word.equalsIgnoreCase(t.reading);
+            pinyin.setVisibility(show ? VISIBLE : GONE);
             pinyin.setText(t.reading);
-            String text=detail.definitions.get(t.word);
+            name.setLayoutParams(new LinearLayout.LayoutParams(show ? -2 : 0,-2,show ? 0 : 1));
+            name.setMaxWidth(Math.max(px(120),host.getResources().getDisplayMetrics().widthPixels-px(76)));
+            // Supplemental explanations in the current packs are Chinese only.
+            String text="zh".equals(detail.code) || "zh".equals(I18n.current()) ? detail.definitions.get(t.word) : null;
             note.setVisibility(text==null ? GONE : VISIBLE);
             note.setText(text);
-            boolean first=i==0 || (i==1 && !searching());
+            boolean first=i==0 || getItemViewType(i-1)!=WORD;
             setBackground(ui.corners(ui.card,first ? 16 : 0,i==getCount()-1 ? 16 : 0));
         }
     }
@@ -416,6 +531,11 @@ final class InterestList extends BaseAdapter {
     @Override public View getView(int i,View recycled,ViewGroup parent) {
         Object item=getItem(i);
         int type=getItemViewType(i);
+        if (type==SHORTCUT) {
+            ShortcutRow row=recycled==null ? new ShortcutRow() : (ShortcutRow)recycled;
+            row.bind(item==SHORTCUTS ? null : (InterestCatalog.Shortcut)item,i);
+            return row;
+        }
         if (type==MANAGE) {
             Installed card=recycled==null ? new Installed() : (Installed)recycled;
             card.bind((InterestCatalog.Pack)item);

@@ -80,6 +80,12 @@ public final class InterestTest {
         check(s.packs(c.packs.values(),null).isEmpty(),"punctuation cannot allow bulk selection");
         s.query("  ");
         check(!s.active() && s.packs(c.packs.values(),null).size()==c.packs.size(),"cleared search");
+        s.query("lue");
+        check(s.matches(new WordPack.Term("略","lve",1)),"lue searches lve");
+        s.query("nue");
+        check(s.matches(new WordPack.Term("虐","nve",1)) && s.matches(new WordPack.Term("怒而","nu er",1)),"nue and nu + er");
+        s.query("strasse");
+        check(s.matches(new WordPack.Term("Straße","Straße",1),"de"),"expanded eszett search");
         check(InterestCatalog.normalize("LÜ").equals("lv") && InterestCatalog.normalize("lǚ").equals("lv"),"pinyin ü");
     }
 
@@ -102,6 +108,10 @@ public final class InterestTest {
         check(chosen.merge(local,official).byWord("平和")==local.byWord("平和"),"user supplied reading preserved");
         WordPack.setSuppressed(ids());
         InterestCatalog.Selection all=c.selection(c.packs.keySet());
+        checkChineseIndex(all);
+    }
+
+    private static void checkChineseIndex(InterestCatalog.Selection all) {
         WordPack indexed=all.merge(WordPack.EMPTY,WordPack.EMPTY);
         check(indexed.terms.size()>WordPack.MAX_TERMS,"aggregate independent of individual file limit");
         for (WordPack.Term word:all.words) {
@@ -349,11 +359,129 @@ public final class InterestTest {
         if (e.neural!=null) e.neural.close();
     }
 
+    private static void languages(String[] args) throws Exception {
+        revision="v1"; override=damage=fail="";
+        requests.clear();
+        Context c=app("languages");
+        InterestStore.Library initial=InterestStore.browse(c);
+        InterestStore.Library legacy=change(c,initial,ids("naruto-memes"),ids("naruto-memes"));
+        check(bodies()==1 && legacy.chosen.size()==1,"old selection before upgrade");
+        String digest=legacy.catalog.packs.get("naruto-memes").local.item.sha;
+        revision="locales";
+        InterestStore.Library fresh=InterestStore.check(c);
+        check(bodies()==1 && fresh.catalog.packs.size()==742 && fresh.catalog.bundles.size()==301,
+                "catalog migration without pack downloads");
+        check(fresh.chosen.equals(legacy.chosen) && fresh.catalog.installed.size()==1 &&
+                fresh.catalog.installed.get("naruto-memes").item.sha.equals(digest),"legacy selection retained");
+        String[] languages={"zh","en","ja","ko","es","fr","de","pt","ru"};
+        int[] expected={394,46,36,35,45,46,43,48,49};
+        for (int i=0;i<languages.length;i++) {
+            String lang=languages[i];
+            InterestCatalog local=fresh.forLanguage(lang);
+            check(local.packs.size()==expected[i],"catalog "+lang);
+            for (InterestCatalog.Group group:local.bundles.values()) for (InterestCatalog.Pack p:group.members)
+                check(lang.equals(p.code) && local.packs.containsKey(p.id),"cross-language bundle");
+        }
+        invalid(() -> fresh.replacing("ja",ids("en-party")));
+        Set<String> pick=fresh.replacing("en",ids("en-party"));
+        InterestStore.Library en=change(c,fresh,pick,ids("en-party"));
+        check(bodies()==2 && en.chosen.equals(ids("naruto-memes","en-party")),"only requested body");
+        InterestCatalog.Selection paired=InterestStore.selected(c,en.chosen);
+        check(paired.forLanguage("en").contains("LFG") && !paired.forLanguage("es").contains("LFG")
+                && !paired.forLanguage("en").after("looking").isEmpty(),"separate native lexicons");
+        check(paired.merge(WordPack.EMPTY,WordPack.EMPTY).byWord("LFG")==null,"no English in Chinese");
+        Set<String> rest=new LinkedHashSet<>(en.catalog.packs.keySet());
+        rest.removeAll(en.chosen);
+        InterestStore.Library full=change(c,en,en.catalog.packs.keySet(),rest);
+        check(bodies()==742 && full.catalog.installed.size()==742,"all files authenticated");
+        InterestCatalog.Selection all=InterestStore.selected(c,full.chosen);
+        check(all.packCount==742 && all.words.size()>22565,"all downloaded files indexed");
+        checkChineseIndex(all);
+        String samples=System.getProperty("topicReplay");
+        if (samples!=null) {
+            Path dir=Paths.get(samples);
+            Engine e=PredictionEval.load(new String[]{args[1],"-",args[2]});
+            try {
+                e.install(all.merge(WordPack.EMPTY,OfficialWords.words()));
+                PredictionEval.evaluate(e,dir.resolve("topics.tsv"),dir.resolve("topics-selected.tsv").toString());
+            } finally { if (e.neural!=null) e.neural.close(); }
+        }
+        for (String code:languages) {
+            InterestCatalog cat=full.forLanguage(code);
+            check(cat.attention.isEmpty() && cat.installed.size()==cat.packs.size(),"complete "+code);
+            if (!code.equals("zh")) {
+                InterestLexicon lex=all.forLanguage(code);
+                for (InterestCatalog.Pack p:cat.packs.values()) {
+                    for (WordPack.Term t:p.words) check(lex.contains(t.word),p.id+" "+t.word);
+                    for (String[] link:p.local.links) check(!lex.after(link[0]).isEmpty(),"link "+p.id);
+                }
+            }
+        }
+        int forms=0,phrases=0;
+        InterestSearch literals=new InterestSearch(Collections.emptyMap());
+        for (InterestCatalog.Pack entry:full.catalog.packs.values()) {
+            for (InterestCatalog.Shortcut t:entry.shortcuts) {
+                if (t.phrase) phrases++; else forms++;
+                literals.query(t.text);
+                check(literals.matches(t),"find shortcut "+entry.id);
+            }
+        }
+        check(forms==1015 && phrases==1586,"all literal forms and phrases");
+        for (String[] test:new String[][]{{"zh-sf","sf6","SF6"},{"fr-groupe","mise a jour","mise à jour"}}) {
+            InterestCatalog.Pack p=full.catalog.packs.get(test[0]);
+            literals.query(test[1]);
+            check(literals.packs(Collections.singletonList(p),null).contains(p)
+                    && test[2].equals(literals.shortcut(p)),"lookup across downloaded packs "+p.id);
+        }
+        fail="manifest.json";
+        if (args.length==4) LocalePredictionTest.run(Paths.get(args[2]).getParent(),Paths.get(args[3]),full,all);
+        InterestStore.Library off=change(c,full,full.replacing("en",ids()),ids());
+        check(off.forLanguage("en").installed.size()==46 && off.chosen.size()==696,"scoped disable");
+        InterestCatalog.Selection active=InterestStore.selected(c,off.chosen);
+        check(active.forLanguage("en")==InterestLexicon.EMPTY && active.forLanguage("ko").size()>2000,
+                "language isolation on change");
+        InterestCatalog.Span span=new InterestCatalog.Span();
+        check(span.use(all,"en",true)==all.forLanguage("en"),"pin first input");
+        check(span.use(active,"en",true)==all.forLanguage("en"),"avoid switching halfway through a word");
+        check(span.use(active,"ja",true)==active.forLanguage("ja"),"never pin the previous language");
+        check(span.use(active,"en",true)==InterestLexicon.EMPTY,"no stale Japanese dictionary");
+        check(span.use(all,"en",true)==InterestLexicon.EMPTY,"do not re-enable on a partial word");
+        check(span.use(all,"en",false)==all.forLanguage("en"),"changes effective on next word");
+        span.use(all,"en",true);
+        InterestCatalog.Span.recall();
+        check(span.use(active,"en",true)==InterestLexicon.EMPTY,"immediate recall of a pinned dictionary");
+        InterestStore.Library removed=InterestStore.change(c,off,off.chosen,ids(),"en-party",null);
+        check(removed.chosen.equals(off.chosen) && InterestStore.installedCount(c,"en")==45
+                && InterestStore.installedCount(c,"zh")==394,"scoped deletion");
+        fail="";
+        revision="regional";
+        requests.clear();
+        InterestStore.Library next=InterestStore.check(c);
+        check(bodies()==0 && next.forLanguage("fr").attention.equals(ids("fr-groupe"))
+                && next.forLanguage("en").attention.equals(ids("en-gbcraft"))
+                && next.forLanguage("ja").attention.isEmpty(),"enabled and disabled update notices by language");
+        check(!next.chosen.contains("zh-sf") && !next.catalog.installed.containsKey("zh-sf")
+                && next.chosen.size()==removed.chosen.size()-1
+                && next.chosen.contains("fr-groupe"),"withdraw one Chinese pack without fetching others");
+        invalid(()->change(c,removed,removed.chosen,ids("fr-groupe")));
+        InterestStore.Library updated=change(c,next,next.chosen,ids("fr-groupe","en-gbcraft"));
+        check(bodies()==2 && updated.chosen.equals(next.chosen) && !updated.chosen.contains("en-gbcraft")
+                && updated.forLanguage("fr").attention.isEmpty() && updated.forLanguage("en").attention.isEmpty(),
+                "only selected updates fetched, disabled state retained");
+        for (String key:ids("fr-groupe","en-gbcraft"))
+            check(updated.catalog.installed.get(key).item.version==removed.catalog.installed.get(key).item.version+1,
+                    "individual version "+key);
+        revision="locales";
+        invalid(()->InterestStore.check(c));
+        System.out.println("PASS 742 dictionaries, 301 bundles, 9 languages, old selection, offline controls and individual updates");
+    }
+
     public static void main(String[] args) throws Exception {
         Path dir=Paths.get(args[0]);
         transport(dir);
         channel();
         persistence(app("app"),args);
+        languages(args);
         System.out.println("PASS "+checks+" interest dictionary assertions");
     }
 }

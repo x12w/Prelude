@@ -29,7 +29,7 @@ import java.util.Map;
 /** After InputSetupTest on a disposable emulator. Measure dispatch separately
  * from waiting for a cold, signed resource to become available on the worker. */
 public final class SwitchUiTest extends Instrumentation {
-    private boolean disposable,editing,edge;
+    private boolean disposable,editing,edge,dictionaries;
     private InputMethodService ime;
     private View keyboard;
     private EditText editor;
@@ -47,6 +47,7 @@ public final class SwitchUiTest extends Instrumentation {
         disposable=args!=null && "yes".equals(args.getString("disposable"));
         editing=args!=null && "yes".equals(args.getString("editing"));
         edge=args!=null && "yes".equals(args.getString("edge"));
+        dictionaries=args!=null && "yes".equals(args.getString("dictionaries"));
         start();
     }
 
@@ -427,6 +428,75 @@ public final class SwitchUiTest extends Instrumentation {
 
     // Run with -e edge yes under gesture and three-button navigation. Leave
     // space outside the IME content and check the pixels on the composed display.
+    private void chooseWord(final String typed,final String word,boolean space) {
+        text("",0);
+        for (int i=0;i<typed.length();i++) {
+            char c=typed.charAt(i);
+            key(Character.isDigit(c) ? "T"+c : String.valueOf(c));
+        }
+        final boolean[] picked={false};
+        final String[] visible={""};
+        for (int i=0;i<100 && !picked[0];i++) {
+            SystemClock.sleep(40);
+            ui(new Runnable() { public void run() {
+                List<?> words=(List<?>)get(keyboard,"candidates");
+                int index=words.indexOf(word);
+                visible[0]=words.toString();
+                if (index>=0) {
+                    ((ShurufaIME)ime).onCandidate(index);
+                    picked[0]=true;
+                }
+            }});
+        }
+        check(picked[0],"missing "+word+" for "+typed+" on "+mode()+" "+visible[0]);
+        String expected=space ? word+" " : word;
+        expect(expected,expected.length());
+        text("",0);
+    }
+
+    private void dictionaries(Context target) throws Exception {
+        check(target.checkSelfPermission("android.permission.INTERNET")
+                ==android.content.pm.PackageManager.PERMISSION_DENIED,"offline fixture required");
+        InterestStore.Library original=InterestStore.browse(target);
+        check(original.chosen.isEmpty(),"clean selections required");
+        java.util.Set<String> selected=new java.util.LinkedHashSet<>(java.util.Arrays.asList(
+                "en-party","ja-genshin","fr-groupe","ko-coop","de-zocken",
+                "es-lollat","pt-papo","ru-game","naruto-memes"));
+        java.util.Set<String> fetch=new java.util.LinkedHashSet<>(selected);
+        fetch.removeAll(original.catalog.installed.keySet());
+        InterestStore.Library active=InterestStore.change(target,original,selected,fetch,null,null);
+        try {
+            text("",0);
+            for (char c:"ttyl".toCharArray()) key(String.valueOf(c));
+            key("SPACE");
+            expect("ttyl ",5);
+            chooseWord("lfg","LFG",true);
+            select(LanguageProfile.forCode("ja").get(0).mode);
+            chooseWord("genshin","原神",false);
+            select(LanguageProfile.forCode("fr").get(0).mode);
+            chooseWord("equipe","équipe",true);
+            select(LanguageProfile.forCode("es").get(0).mode);
+            chooseWord("campeon","campeón",true);
+            select(LanguageProfile.forCode("pt").get(0).mode);
+            chooseWord("ola","olá",true);
+            select(LanguageProfile.forCode("de").get(0).mode);
+            chooseWord("mitspieler","Mitspieler",true);
+            select(LanguageProfile.forCode("ko").get(0).mode);
+            chooseWord(ScriptInput.fold("ko","겜친"),"겜친",true);
+            select(LanguageProfile.forCode("ru").get(0).mode);
+            chooseWord("играем","играем",true);
+            select("qwerty");
+            chooseWord("motoucun","摸头村",false);
+            chooseWord("xswl","笑死我了",false);
+            select("t9");
+            chooseWord("66868286","摸头村",false);
+        } finally {
+            InterestStore.change(target,active,original.chosen,Collections.<String>emptySet(),null,null);
+            select("english");
+        }
+        check(PredictionUpdates.chosenInterests(target).isEmpty(),"restore original selection");
+    }
+
     private void navigationEdge() {
         final View input=(View)get(get(ime,"fullHand"),"window");
         final View frame=(View)input.getParent();
@@ -503,7 +573,11 @@ public final class SwitchUiTest extends Instrumentation {
             check(ids.length==21 && "english".equals(ids[0]),"expected 21 layouts starting with English, got "+ids.length);
             check(ids[0].equals(InputChoices.primary(prefs)),"startup layout changed: "+InputChoices.primary(prefs));
             editor(target);
-            if (edge) {
+            if (dictionaries) {
+                dictionaries(target);
+                out.putString("result","dictionaries ok");
+                status=-1;
+            } else if (edge) {
                 navigationEdge();
                 out.putString("result","navigation edge ok");
                 status=-1;

@@ -35,6 +35,8 @@ public final class EnglishEngine {
     private volatile float[][] starts;
     private double logTotal;
     private DailyWords daily;
+    private EnglishChat chat;
+    volatile boolean preferChat=true;
     // 用户习惯（本机）：词次数、二元次数
     private final HashMap<String, Double> userUni = new HashMap<>();
     private final HashMap<String, Double> userBi = new HashMap<>();
@@ -118,6 +120,7 @@ public final class EnglishEngine {
     synchronized void adopt(EnglishEngine prepared) {
         if (prepared==this) return;
         DailyWords prior=daily;
+        chat=prepared.chat;
         daily=prepared.daily;
         prepared.daily=null;
         logf=prepared.logf;
@@ -136,10 +139,17 @@ public final class EnglishEngine {
     }
 
     synchronized void loadDaily(InputStream data) throws IOException {
+        chat=null;
         DailyWords old = daily;
         daily = data == null ? null : new DailyWords(data, false);
         if (old != null) old.close();
     }
+
+    synchronized void loadChat(InputStream data) throws IOException {
+        chat=data==null ? null : new EnglishChat(data);
+    }
+
+    private EnglishChat conversation() { return preferChat && !privacy ? chat : null; }
 
     synchronized float[] keyMass(String previous,String typed) {
         if (privacy || daily==null || previous==null) return null;
@@ -209,14 +219,14 @@ public final class EnglishEngine {
     /** Space uses the separate correction path, independent of the word model. */
     public synchronized List<Suggestion> suggest(String typed, String context, int k) {
         String history = privacy ? null : WordContext.english(context);
-        return suggest(typed,WordContext.last(history),k,false,daily == null ? null : daily.next(history));
+        return suggest(typed,WordContext.last(history),k,false,daily == null || privacy ? null : daily.next(history),conversation());
     }
 
     synchronized List<Suggestion> dictionaryCompletions(String typed,int k) {
-        return suggest(typed,null,k,true,null);
+        return suggest(typed,null,k,true,null,null);
     }
 
-    private List<Suggestion> suggest(String typed,String prev,int k,boolean dictionary,DailyWords.Scores scores) {
+    private List<Suggestion> suggest(String typed,String prev,int k,boolean dictionary,DailyWords.Scores scores,EnglishChat speech) {
         ArrayList<Suggestion> out = new ArrayList<>();
         if (!ready() || typed.isEmpty()) return out;
         String in = typed.toLowerCase(Locale.ROOT);
@@ -227,7 +237,9 @@ public final class EnglishEngine {
         for (int i = lo; i < words.length && words[i].startsWith(in) && range.size() < 6000; i++) range.add(i);
         for (int i : range) {
             String w = words[i];
-            double s = (dictionary ? logf[i] : base(w)+bigram(prev,w)) - 0.25 * (w.length() - in.length()) * (w.equals(in) ? 0 : 1);
+            double s = (dictionary ? logf[i] : base(w)+bigram(prev,w));
+            s-=(speech==null || scores!=null ? .25 : .13)*(w.length()-in.length());
+            if (speech!=null && scores==null) s+=speech.adjustment(w,logf[i]);
             if (scores != null) s += .82 * Math.log1p(scores.probability(w) / Math.max(1e-7, Math.exp(logf[i])));
             if (w.equals(in)) s += 2; // 原样就是一个词时优先
             put(best, new Suggestion(w, s, false));
@@ -236,12 +248,22 @@ public final class EnglishEngine {
             String w = e.getKey();
             if (w.startsWith(in) && !index.containsKey(w)) put(best, new Suggestion(w, Math.log(1e-7) + Math.log(1 + e.getValue()) + (w.equals(in) ? 2 : 0), false));
         }
+        if (speech!=null) for (Map.Entry<String,Double> e:speech.completions(in).entrySet()) {
+            String w=e.getKey();
+            double s=e.getValue()-.25*(w.length()-in.length())+(w.equals(in) ? 2 : 0);
+            if (scores!=null) {
+                if (in.length()<3 || index.containsKey(w)) continue;
+                s-=2;
+            } else if (in.length()<3) s-=.75;
+            put(best,new Suggestion(w,s,false));
+        }
         // 纠错：一次编辑（相邻键替换代价低）
         if (!dictionary && correction && in.length() >= 2) {
             for (Object[] v : edits(in)) {
                 String w = (String) v[0];
                 if (!index.containsKey(w) && (privacy || !userUni.containsKey(w))) continue;
                 double s = base(w) + bigram(prev, w) - (Double) v[1];
+                if (speech!=null && scores==null) s-=.65;
                 put(best, new Suggestion(w, s, true));
             }
         }
@@ -298,9 +320,11 @@ public final class EnglishEngine {
     public synchronized String autoCorrect(String typed, String prev) {
         String in = typed.toLowerCase(Locale.ROOT);
         if (!correction || in.length() < 2 || mixedCase(typed) || (!privacy && userUni.containsKey(in))) return null;
+        EnglishChat speech=conversation();
+        if (speech!=null && speech.literal(in)) return null;
         double typedScore = Double.NEGATIVE_INFINITY;
         Suggestion bestC = null;
-        for (Suggestion s : suggest(in, WordContext.last(prev), 8, false, null)) {
+        for (Suggestion s : suggest(in, WordContext.last(prev), 8, false, null, null)) {
             if (s.word.equals(in)) typedScore = s.score;
             else if (s.corrected && bestC == null && !(in.length() <= 3 && s.word.length() < in.length())) bestC = s;
         }
@@ -315,6 +339,22 @@ public final class EnglishEngine {
     static final double AUTO_MARGIN = 5.0;
 
     /** 下一词联想 */
+    synchronized List<String> predict(String context,int k,InterestLexicon interests) {
+        List<String> base=predict(context,k);
+        if (privacy || context==null || !ready() || k<=0 || !"en".equals(interests.language)) return base;
+        int at=1;
+        for (InterestLexicon.Entry term:interests.after(WordContext.last(WordContext.english(context)))) {
+            int old=-1;
+            for (int i=0;i<base.size();i++) if (base.get(i).equalsIgnoreCase(term.word)) { old=i; break; }
+            if (old>=0 && old<=at) continue;
+            if (old>=0) base.remove(old);
+            base.add(Math.min(at,base.size()),term.word);
+            if (base.size()>k) base.remove(k);
+            if ((at+=2)>=Math.min(k,6)) break;
+        }
+        return base;
+    }
+
     public synchronized List<String> predict(String context, int k) {
         ArrayList<String> out = new ArrayList<>();
         if (privacy || context == null || !ready() || k <= 0) return out;

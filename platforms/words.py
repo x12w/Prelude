@@ -74,6 +74,14 @@ def pack_initials(source: Path, dest: Path) -> None:
             or struct.unpack_from('<I', data, offset)[0] != len(data)-offset-4):
         raise ValueError('bad PIS1 encoder size')
     tensors = _initializers(data[offset+4:])
+    # PIN1 reads letter initials only. The Android encoder can append separate
+    # numeric and complete-syllable rows without changing any desktop weight.
+    old = 4096 + 26
+    if len(tensors['emb.weight']) == (old + 642) * 192:
+        if len(tensors['emb.weight.scale']) != (old + 642) * 4:
+            raise ValueError('invalid phonetic scale table')
+        tensors['emb.weight'] = tensors['emb.weight'][:old * 192]
+        tensors['emb.weight.scale'] = tensors['emb.weight.scale'][:old * 4]
     with dest.open('wb') as out:
         out.write(b'PIN1')
         out.write(data[4:offset])

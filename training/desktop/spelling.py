@@ -20,7 +20,7 @@ DIM, HEAD, VOCAB = 192, 32, 4096
 LAYERS = 4
 
 
-def samples(directory, streams, *, initials=False, balanced=False, whole=False):
+def samples(directory, streams, *, initials=False, balanced=False, whole=False, syllables=False):
     vocab, files = sources(streams)
     if balanced:
         # Every pass uses further deterministic crops from the same TRAIN
@@ -34,7 +34,7 @@ def samples(directory, streams, *, initials=False, balanced=False, whole=False):
         raise ValueError('Unexpected lexicon version')
     exe = directory / ('samples.exe' if os.name == 'nt' else 'samples')
     subprocess.run(['rustc', '-O', '--edition=2021', HERE / 'samples.rs', '-o', exe], check=True)
-    flags = ['--whole'] if whole else ['--initials'] if initials else []
+    flags = ['--syllables'] if syllables else ['--whole'] if whole else ['--initials'] if initials else []
     subprocess.run([exe, directory, vocab, lexicon, *flags, *files], check=True)
 
 

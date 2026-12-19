@@ -21,7 +21,7 @@ def fixtures(out, preview_channel=None):
         encoded = base64.b64encode(public).decode()
         if preview_channel:
             # Used only by the isolated offline preview. Release builds never call this file.
-            build(out/'assets/fixture', lib, key, preview_channel, 1, 62)
+            build(out/'assets/fixture', lib, key, preview_channel, 1, 62, locales=True)
             (out/'gen/InterestSource.java').write_text('''package com.shurufa.ime;
 import android.content.Context;
 import java.io.IOException;
@@ -44,6 +44,14 @@ final class InterestSource {
         for bundle in lib.bundles:
             (out/'reference'/(bundle+'.tsv')).write_bytes(lib.merge([bundle]))
         first = build(out/'v1', lib, key, 'beta', 1, 62)
+        build(out/'locales', lib, key, 'beta', 2, 62, previous=out/'v1', locales=True)
+        from locale_feed import compile_locales, revisions
+        current = verify(out/'locales', public)[1]
+        versions = revisions()
+        for pack in ('en-gbcraft', 'fr-groupe', 'zh-sf'):
+            versions[pack] = current[pack]['version'] + 1
+        build(out/'regional', lib, key, 'beta', 3, 62, revoked=[current['zh-sf']['sha256']],
+              previous=out/'locales', locales=compile_locales(versions=versions))
         name = 'naruto-memes'
         lib.catalog[name]['version'] = 2
         old = lib.entries[name][0]

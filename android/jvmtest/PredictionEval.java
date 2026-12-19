@@ -92,6 +92,10 @@ public final class PredictionEval {
                 Engine.class.getDeclaredField("preferChat").setBoolean(e, !Boolean.getBoolean("formal"));
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path sentence = Paths.get(args[2], "sentence.bin");
+            Path spoken=Paths.get(args[2],"spoken.bin");
+            if (!Boolean.getBoolean("noSpoken") && Files.isRegularFile(spoken)) try (InputStream in=Files.newInputStream(spoken)) {
+                Engine.class.getDeclaredMethod("loadSpoken",InputStream.class).invoke(e,in);
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path spellingPrior=Paths.get(args[2],"chat-spellings.bin");
             if (Files.isRegularFile(spellingPrior)) try (InputStream in=Files.newInputStream(spellingPrior)) {
                 Engine.class.getDeclaredMethod("loadChatSpellings",InputStream.class).invoke(e,in);
@@ -192,17 +196,20 @@ public final class PredictionEval {
     }
 
     public static void main(String[] args) throws Exception {
-        Engine e = load(args);
+        evaluate(load(args),Paths.get(args[1]),System.getProperty("outcomes"));
+    }
+
+    static void evaluate(Engine e, Path input, String outcomes) throws Exception {
         Map<String, Stats> groups = new LinkedHashMap<>();
         e.query("jintian"); e.predictNext(12);
         boolean deferred = Boolean.getBoolean("deferred");
         boolean edits = Boolean.getBoolean("pairedEdits");
-        String outcomes = System.getProperty("outcomes");
+        boolean frames = Boolean.getBoolean("firstFrameTiming");
         List<String> ranks = new ArrayList<>();
         int limit = Integer.getInteger("limit", Integer.MAX_VALUE);
         String filter = System.getProperty("tasks", ".*");
         System.out.println("data\ttask\tn\ttop1\ttop3\ttop5\tshown\tms_p50\tms_p95");
-        for (String row : Files.readAllLines(Paths.get(args[1]))) {
+        for (String row : Files.readAllLines(input)) {
             String[] p = row.split("\t", -1);
             if (p.length != 5) throw new IllegalArgumentException("expected 5 columns");
             if (!p[1].matches(filter)) continue;
@@ -212,16 +219,20 @@ public final class PredictionEval {
             e.setContext(p[2]);
             e.t9 = p[1].equals("t9") || p[1].startsWith("t9_");
             String code = e.t9 ? Engine.toT9(p[3]) : p[3];
-            long start = System.nanoTime();
+            long firstElapsed=0, start = System.nanoTime();
             List<Engine.Candidate> result,first=null;
             if (code.isEmpty()) result = e.predictNext(12);
             else if (deferred) {
                 // Match the two-stage keyboard path, including completion/symbol reinsertion.
                 first = e.query(code, false);
+                if (frames) firstElapsed=System.nanoTime()-start;
                 List<Engine.Candidate> second = e.rerankCopy(first);
                 result = second == null ? first : second;
             } else result = e.query(code);
             int rank = s.count(result, code, p[4], System.nanoTime() - start);
+            if (frames && first!=null)
+                groups.computeIfAbsent(p[0]+"-first\t"+p[1], unused -> new Stats())
+                        .count(first,code,p[4],firstElapsed);
             if (first!=null && Boolean.getBoolean("checkTaps")) checkTaps(e,first,result);
             if (Boolean.getBoolean("checkManual")) checkManual(e,code,result);
             if (outcomes != null) {

@@ -454,6 +454,13 @@ final class LanguageEngine {
     synchronized Result predict(LanguageProfile profile,String raw,String[] previous,Map<String,Integer> learned,
                     boolean correction,boolean allowEmoji,boolean wantKeys,boolean complete,
                     boolean useDictionary,boolean useModel) {
+        return predict(profile,raw,previous,learned,correction,allowEmoji,wantKeys,complete,useDictionary,useModel,
+                InterestLexicon.EMPTY);
+    }
+
+    synchronized Result predict(LanguageProfile profile,String raw,String[] previous,Map<String,Integer> learned,
+                    boolean correction,boolean allowEmoji,boolean wantKeys,boolean complete,
+                    boolean useDictionary,boolean useModel,InterestLexicon interests) {
         if (!profile.code.equals(code)) throw new IllegalArgumentException("profile mismatch");
         if (!useDictionary) {
             Result plain=new Result();
@@ -464,6 +471,7 @@ final class LanguageEngine {
             }
             return plain;
         }
+        String lastWord=previous.length==0 ? null : previous[previous.length-1];
         if (profile.japanese()) previous=japaneseContext(previous);
         int[] ids = context(previous);
         int last = ids.length == 0 ? 0 : ids[ids.length-1];
@@ -582,6 +590,38 @@ final class LanguageEngine {
             char tail = fragment ? typed.charAt(typed.length()-1) : 0;
             boolean jamo = tail >= 'ㄱ' && tail <= 'ㅣ';
             insert(result.words,typed,jamo ? 5 : fragment && length <= 3 ? 4 : 1);
+        }
+        if (code.equals(interests.language)) {
+            if (prefix.isEmpty()) {
+                List<InterestLexicon.Entry> following=interests.after(lastWord);
+                if (following.isEmpty() && japanese && previous.length>0)
+                    following=interests.after(previous[previous.length-1]);
+                int at=1;
+                for (InterestLexicon.Entry term:following) {
+                    insert(result.words,term.word,at);
+                    result.known.put(term.word,term.word);
+                    if ((at+=2)>5) break;
+                }
+            } else {
+                int added=0;
+                for (InterestLexicon.Hit hit:interests.lookup(prefix,lastWord,complete)) {
+                    InterestLexicon.Entry term=hit.entry;
+                    if (deliberate && !marksMatch(plain,term.reading,false)) continue;
+                    if (japanese && raw.endsWith("n'") && !term.reading.startsWith(typed)) continue;
+                    String w=latin ? casing(term.word,raw) : term.word;
+                    // No speculative completion can replace a Space conversion. A
+                    // known reading keeps its conversion unless explicitly learned.
+                    boolean convert=japanese && hit.exact && !unresolved(typed)
+                            && !exact && added==0 && length>2;
+                    int at=convert || hit.exact && w.equals(typed) && length>=3 ? 0
+                            : hit.exact || hit.related || boost(term.word,learned)>1 ? 1 : length>=3 ? 2 : 4;
+                    if (convert) result.conversion=w;
+                    insert(result.words,w,at+2*added);
+                    result.known.put(w,term.word);
+                    if (++added==3) break;
+                }
+            }
+            while (result.words.size()>LIMIT+2) result.words.remove(result.words.size()-1);
         }
         if (allowEmoji && length > 0 && (!latin || length >= 2)) {
             List<String> values = emoji.get(prefix);

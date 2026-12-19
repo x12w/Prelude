@@ -457,13 +457,14 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
 
     private void fillWords(final LinearLayout c) {
         c.removeAllViews();
-        if (InterestActivity.available(prefs)) {
-            LinearLayout picker=item(c,R.drawable.ic_interests,I18n.t("兴趣词库"),InterestActivity.summary(this));
+        for (final String code:InputChoices.codes(prefs)) if (InterestActivity.available(prefs,code)) {
+            LinearLayout picker=item(c,R.drawable.ic_interests,I18n.name(code)+" · "+I18n.t("兴趣词库"),
+                    InterestActivity.summary(this,code));
             picker.addView(ui.icon(R.drawable.ic_next,ui.dim,19));
             picker.setBackground(ui.ripple(ui.round(0,16)));
-            picker.setTag("interests.open");
+            picker.setTag("zh".equals(code) ? "interests.open" : "interests.open."+code);
             picker.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { InterestActivity.open(OnboardingActivity.this); }
+                public void onClick(View v) { InterestActivity.open(OnboardingActivity.this,code); }
             });
         }
         final boolean on = OfficialWords.enabled(this);

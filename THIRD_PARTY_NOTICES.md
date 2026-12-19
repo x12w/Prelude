@@ -40,6 +40,10 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 
 ## 日常用语与长句预测
 
+Android 0.2.11 Beta 的[口语预测](training/spoken/README.md)延续下表及上文的来源与使用限制。`aligned-zh.bin` 中的短句读音参数使用 LCCC-base、上述 CC0 中文句子、MASSIVE 和 CrossWOZ 的训练分区。`spoken.bin` 在 LCCC-base 训练分区统计预先限定的短句结构，另用自编中文口语及流行语。`spoken-en.tsv` 由 SODA、Tatoeba 英文及 MASSIVE 英文训练分区的聚合词频和自编短语表制成。原始对话、验证集、测试集均不装入 APK。LCCC 原始对话的商业使用权限仍未明确。对照回放另使用 ASCEND、CS-Dialogue 和 DiaBLa 的测试数据。
+
+多语言兴趣词库由[原有中文专题](training/words/domains/README.md)与[多语言专题](training/words/locale_domains/README.md)编选，原词和读音按语言及地区保留。来源和用例索引见各自目录的 `sources.tsv`、`evidence.tsv`。示例、原词和简短说明随相应目录或选定的词库提供。来源链接仅用于核对词语用法。
+
 0.2.5 开发版增加了长简拼模型 `aligned-zh.bin` 和词典统计表 `chat-spellings.bin`。前者在原中文训练分区上以拼音首字母为输入训练，后者只记录已有词典读音的索引和量化频次。开发版延续下文所列中文来源与限制。[无上文评测](docs/cold-initials.md) 中新增的 CS-Dialogue 与 ASCEND 样本只用于离线对比。
 
 0.2.4 Beta 重训了 `keys.onnx`、`sentence.bin`，加入 `daily-zh.bin`、`daily-en.bin`、`daily-zh-links.bin` 和 `daily-initials.bin`。下表补充这些文件及 V3 语言包的来源。输入法只加载离线参数、字词表和聚合统计。数据版本与哈希见 [语料清单](training/daily/sources.tsv) 和 [离线模型清单](training/daily/teachers.tsv)。

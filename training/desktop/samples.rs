@@ -12,6 +12,7 @@ const IGNORE: u16 = u16::MAX;
 struct Samples {
     seed: u64,
     initials: bool,
+    syllables: HashMap<String, u16>,
     whole: bool,
     buckets: Vec<BufWriter<File>>,
     bytes: Vec<u8>,
@@ -88,7 +89,16 @@ impl Samples {
     /// letter stands for exactly one character, including a/e/o initials.
     /// Sample subclauses as well as complete messages. Never join two turns.
     fn initial_clause(&mut self, chars: &[(u16, &str)]) -> io::Result<()> {
-        if chars.len() < if self.whole { 7 } else { 4 } {
+        let spoken = !self.syllables.is_empty();
+        if chars.len()
+            < if spoken {
+                3
+            } else if self.whole {
+                7
+            } else {
+                4
+            }
+        {
             return Ok(());
         }
         for i in 0..chars.len().div_ceil(if self.whole { 16 } else { 14 }) {
@@ -96,12 +106,14 @@ impl Samples {
             // Other batches retain interior segments with visible context.
             let complete = self.whole && i == 0 && self.draw(4) != 0;
             let n = if complete { 24 } else { 7 + self.draw(18) }.min(chars.len());
-            let size = if !self.whole && self.draw(5) == 0 {
+            let size = if spoken {
+                (3 + self.draw(10)).min(chars.len())
+            } else if !self.whole && self.draw(5) == 0 {
                 4 + self.draw(n - 3)
             } else {
                 n
             };
-            let start = if complete {
+            let start = if complete || spoken && self.draw(3) == 0 {
                 0
             } else {
                 self.draw(chars.len() - size + 1)
@@ -118,7 +130,12 @@ impl Samples {
                 }
             }
             for &(ch, code) in &chars[start..start + size] {
-                self.push(VOCAB + (code.as_bytes()[0] - b'a') as u16, ch);
+                let key = if spoken {
+                    self.syllables[code]
+                } else {
+                    VOCAB + (code.as_bytes()[0] - b'a') as u16
+                };
+                self.push(key, ch);
             }
             let bin = (self.bytes.len() - 1) / 32;
             while self.bytes.len() < 32 * (bin + 1) {
@@ -166,12 +183,20 @@ fn main() -> io::Result<()> {
     }
     let mut args = args.peekable();
     let whole = args.peek().is_some_and(|s| s == "--whole");
-    let initials = whole || args.peek().is_some_and(|s| s == "--initials");
+    let mut syllables = HashMap::new();
+    if args.peek().is_some_and(|s| s == "--syllables") {
+        let table = read_to_string(dir.join("syllables"))?;
+        for (i, value) in table.lines().enumerate() {
+            syllables.insert(value.to_owned(), VOCAB + i as u16);
+        }
+    }
+    let initials = whole || !syllables.is_empty() || args.peek().is_some_and(|s| s == "--initials");
     if initials {
         args.next();
     }
     let mut out = Samples {
         initials,
+        syllables,
         whole,
         seed: if whole { 80912347 } else { 519237491 },
         buckets: (1..=8)

@@ -172,7 +172,8 @@ final class TrialTyping {
         if (emoji && !Emoji.hasEnglishIndex()) Emoji.loadEnglish(context.getAssets().open("emoji-en.tsv"));
         String word=text.substring(start,position);
         LanguageEngine.Result matches=EnglishCandidates.build(null,word,null,false,false,
-                PredictionPrefs.enabled(prefs,"en","symbol_cand"),emoji,Collections.<String>emptyList());
+                PredictionPrefs.enabled(prefs,"en","symbol_cand"),emoji,Collections.<String>emptyList(),
+                PredictionUpdates.interests(context).forLanguage("en"));
         if (matches.words.size()<2) return;
         result.englishSuffix=word;
         result.language=matches;
@@ -439,7 +440,8 @@ final class TrialTyping {
                 result.language=e.predict(current,raw,personal ? dialog.toArray(new String[0]) : new String[0],
                         Collections.<String,Integer>emptyMap(),PredictionPrefs.enabled(prefs,current.code,"correction"),
                         personal && PredictionPrefs.enabled(prefs,current.code,"emoji_cand"),
-                        touch,PredictionPrefs.enabled(prefs,current.code,LanguageSession.COMPLETE),dict,model);
+                        touch,PredictionPrefs.enabled(prefs,current.code,LanguageSession.COMPLETE),dict,model,
+                        dict && personal ? PredictionUpdates.interests(context).forLanguage(current.code) : InterestLexicon.EMPTY);
                 if (dict) LanguageSession.decorate(result.language,current.code,raw,
                         personal && PredictionPrefs.enabled(prefs,current.code,"symbol_cand"));
                 if (predict) result.labels.addAll(result.language.words);

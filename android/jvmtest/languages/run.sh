@@ -21,7 +21,7 @@ PROJECT=$(cd "$ROOT/../.." && pwd)
 export ENGLISH_DATA="${ENGLISH_DATA:-$PROJECT/data}"
 if [[ -f "$ENGLISH_DATA/en_words.tsv" ]]; then
   mkdir -p "$W/assets"
-  cp "$ENGLISH_DATA"/en_{words,bigram}.tsv "$PROJECT"/android/models/{en-slots.bin,keys.onnx} "$PROJECT/prediction/daily-en.bin" "$W/assets/"
+  cp "$ENGLISH_DATA"/en_{words,bigram}.tsv "$PROJECT"/android/models/{en-slots.bin,keys.onnx} "$PROJECT"/prediction/{daily-en.bin,spoken-en.tsv} "$W/assets/"
   python3 -B "$PROJECT/training/languages/test_english_pack.py" --fixtures "$W/fixtures"
 fi
 for channel in beta stable; do

@@ -11,6 +11,8 @@ import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 import java.nio.LongBuffer;
 import java.util.Arrays;
+import java.util.BitSet;
+import java.util.HashMap;
 import java.util.Collections;
 import java.util.List;
 
@@ -20,10 +22,11 @@ import java.util.List;
  * of the current key. No context, hidden state or beam survives a query.
  */
 final class AlignedInitials implements AutoCloseable {
-    static final int MIN=7, MAX=24;
+    static final int MIN=4, MAX=24;
     private static final int VOCAB=4096, HISTORY=8, HIDDEN=128, SHORT=24, BEAM=8;
     private final char[] alphabet=new char[VOCAB], ids=new char[0xa000-0x4e00];
-    private final int[][] letters=new int[26][];
+    private final int[][] letters;
+    private final HashMap<String,Integer> keys=new HashMap<>();
     private final Head recent, older, choices;
     private final OrtEnvironment env;
     private final OrtSession session;
@@ -54,22 +57,6 @@ final class AlignedInitials implements AutoCloseable {
             if (k<0 || k>=ids.length || ids[k]!=0) throw new IOException("PIS1 alphabet");
             ids[k]=(char)i;
         }
-        // The network cannot invent a reading. Allow all and only readings
-        // in the current base lexicon, including polyphonic characters.
-        boolean[][] ok=new boolean[26][VOCAB];
-        for (int i=0;i<size;i++) {
-            String w=words.get(i);
-            short[] py=syllables.get(i);
-            if (w.length()!=1 || py.length!=1) continue;
-            int id=id(w.charAt(0));
-            if (id>0) ok[names.get(py[0]).charAt(0)-'a'][id]=true;
-        }
-        for (int i=0;i<letters.length;i++) {
-            int n=0;
-            for (boolean hit:ok[i]) if (hit) n++;
-            letters[i]=new int[n];
-            for (int j=VOCAB-1;j>0;j--) if (ok[i][j]) letters[i][--n]=j;
-        }
         recent=new Head(in);
         older=new Head(in);
         choices=new Head(in);
@@ -84,7 +71,55 @@ final class AlignedInitials implements AutoCloseable {
             options.addConfigEntry("session.intra_op.allow_spinning","0");
             options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             session=env.createSession(data,options);
+            try {
+                String extra=session.getMetadata().getCustomMetadata().get("prelude.spoken_rows");
+                letters=index(extra,words,syllables,names,size);
+            } catch (Exception | LinkageError failure) {
+                session.close();
+                throw failure;
+            }
         } catch (Exception | LinkageError e) { throw new IOException("PIS1 network",e); }
+    }
+
+    // A key is an initial (n, 6) or an explicitly completed syllable (+ni, +64).
+    // No decoder can turn a locked syllable into a sequence of abbreviations.
+    private int[][] index(String extra,List<String> words,List<short[]> syllables,
+                          List<String> names,int count) throws IOException {
+        if (extra!=null) {
+            String[] forms=extra.split(",",-1);
+            if (forms.length!=642) throw new IOException("PIS1 phonetic rows");
+            for (int i=0;i<forms.length;i++) {
+                String token=forms[i];
+                if ((i<8 ? !token.equals(String.valueOf((char)('2'+i)))
+                        : !token.matches("\\+(?:[a-z]{1,6}|[2-9]{1,6})"))
+                        || keys.put(token,26+i)!=null) throw new IOException("PIS1 phonetic key");
+            }
+        }
+        BitSet[] ok=new BitSet[26+keys.size()];
+        for (int i=0;i<ok.length;i++) ok[i]=new BitSet(VOCAB);
+        for (int i=0;i<count;i++) {
+            String w=words.get(i);
+            short[] py=syllables.get(i);
+            if (w.length()!=1 || py.length!=1) continue;
+            int id=id(w.charAt(0));
+            if (id==0) continue;
+            String name=names.get(py[0]);
+            char initial=name.charAt(0);
+            ok[initial-'a'].set(id);
+            if (extra!=null) {
+                ok[26+Engine.t9Digit(initial)-'2'].set(id);
+                Integer exact=keys.get("+"+name), digits=keys.get("+"+Engine.toT9(name));
+                if (exact!=null) ok[exact].set(id);
+                if (digits!=null) ok[digits].set(id);
+            }
+        }
+        int[][] choices=new int[ok.length][];
+        for (int i=0;i<ok.length;i++) {
+            int[] row=choices[i]=new int[ok[i].cardinality()];
+            int n=0;
+            for (int hit=ok[i].nextSetBit(0);hit>=0;hit=ok[i].nextSetBit(hit+1)) row[n++]=hit;
+        }
+        return choices;
     }
 
     private int id(char ch) {
@@ -98,17 +133,49 @@ final class AlignedInitials implements AutoCloseable {
         Result(String[] text,double[] score) { this.text=text; this.score=score; }
     }
 
+    boolean supportsPhonetic() { return !keys.isEmpty() && !failed; }
+
     synchronized Result predict(String context,String code,List<String> seeds) {
         int n=code.length();
         if (failed || n<MIN || n>MAX) return null;
-        int left=0;
+        boolean nine=Engine.isDigit(code.charAt(0));
+        if (nine && keys.isEmpty()) return null;
+        int[] row=new int[n];
+        for (int i=0;i<n;i++) {
+            int ch=nine ? code.charAt(i)-'2' : code.charAt(i)-'a';
+            if (ch<0 || ch>=(nine ? 8 : 26)) return null;
+            row[i]=nine ? ch+26 : ch;
+        }
+        return infer(context,row,seeds);
+    }
+
+    synchronized Result spell(String context,String[] syllables,boolean nine,boolean tail,List<String> seeds) {
+        if (!supportsPhonetic() || syllables.length<3 || syllables.length>12) return null;
+        int[] row=new int[syllables.length];
+        for (int i=0;i<row.length;i++) {
+            String s=syllables[i];
+            if (s.isEmpty()) return null;
+            if (tail && i==row.length-1) {
+                char c=s.charAt(0);
+                if (c<'a' || c>'z') return null;
+                row[i]=nine ? 26+Engine.t9Digit(c)-'2' : c-'a';
+            } else {
+                Integer id=keys.get("+"+(nine ? Engine.toT9(s) : s));
+                if (id==null) return null;
+                row[i]=id;
+            }
+        }
+        return infer(context,row,seeds);
+    }
+
+    private Result infer(String context,int[] row,List<String> seeds) {
+        int n=row.length, left=0;
         while (left<Math.min(HISTORY,context.length()) && id(context.charAt(context.length()-1-left))!=0) left++;
         long[] input=new long[left+n];
         for (int i=0;i<left;i++) input[i]=id(context.charAt(context.length()-left+i));
         for (int i=0;i<n;i++) {
-            int ch=code.charAt(i)-'a';
-            if (ch<0 || ch>=26 || letters[ch].length==0) return null;
-            input[left+i]=VOCAB+ch;
+            if (letters[row[i]].length==0) return null;
+            input[left+i]=VOCAB+row[i];
         }
         try (OnnxTensor tensor=OnnxTensor.createTensor(env,LongBuffer.wrap(input),new long[]{input.length});
              OrtSession.Result outputs=session.run(Collections.singletonMap("ids",tensor))) {
@@ -116,16 +183,16 @@ final class AlignedInitials implements AutoCloseable {
             if (!Arrays.equals(a.getInfo().getShape(),new long[]{input.length,VOCAB})
                     || !Arrays.equals(b.getInfo().getShape(),new long[]{input.length,HIDDEN}))
                 throw new IOException("PIS1 shape");
-            return decode(a.getFloatBuffer(),b.getFloatBuffer(),left,code,seeds);
+            return decode(a.getFloatBuffer(),b.getFloatBuffer(),left,row,seeds);
         } catch (Exception | LinkageError unavailable) {
             failed=true;
             return null;
         }
     }
 
-    private Result decode(FloatBuffer logits,FloatBuffer adjustment,int left,String code,
+    private Result decode(FloatBuffer logits,FloatBuffer adjustment,int left,int[] columnsByKey,
                           List<String> seeds) throws IOException {
-        int n=code.length(), live=1;
+        int n=columnsByKey.length, live=1;
         double[] forced=new double[seeds.size()];
         int[][] tokens=new int[n+1][BEAM], parent=new int[n+1][BEAM];
         double[] scores=new double[BEAM], next=new double[BEAM];
@@ -137,7 +204,7 @@ final class AlignedInitials implements AutoCloseable {
         float[] condition=new float[HIDDEN];
         for (int i=0;i<n;i++) {
             int count=0;
-            for (int label:letters[code.charAt(i)-'a']) {
+            for (int label:letters[columnsByKey[i]]) {
                 float v=logits.get((left+i)*VOCAB+label);
                 if (!Float.isFinite(v)) throw new IOException("PIS1 logit");
                 if (count==SHORT && v<=values[count-1]) continue;

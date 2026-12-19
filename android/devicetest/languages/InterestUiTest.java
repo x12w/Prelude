@@ -114,8 +114,10 @@ public final class InterestUiTest extends Instrumentation {
         });
     }
 
-    private void open() {
+    private void open() { open("zh"); }
+    private void open(String language) {
         Intent i=new Intent().setClassName(getTargetContext(),"com.shurufa.ime.InterestActivity")
+                .putExtra("language",language)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         screen=startActivitySync(i);
         final boolean[] ready={false};
@@ -276,6 +278,104 @@ public final class InterestUiTest extends Instrumentation {
         } catch (Exception bad) { throw new AssertionError(bad); }
     }
 
+    private void shot(String key) throws Exception {
+        if (!"yes".equals(args.getString("shots"))) return;
+        waitForIdleSync();
+        // Keep the previous language's download toast out of the screenshot.
+        SystemClock.sleep(key.startsWith("preview-") ? 320 : 3100);
+        android.graphics.Bitmap bitmap=getUiAutomation().takeScreenshot();
+        check(bitmap!=null,"screenshot "+key);
+        try (java.io.OutputStream out=new java.io.FileOutputStream(new java.io.File(
+                getTargetContext().getExternalFilesDir(null),"locales-"+key+".png"))) {
+            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out),"saved "+key);
+        } finally { bitmap.recycle(); }
+    }
+
+    private void localized(Context context) throws Exception {
+        String[] packs={"en-gbcraft","ja-genshin","ko-coop","es-lollat","fr-groupe","de-zocken","pt-papo","ru-game","zh-sf"};
+        Set<String> expected=new LinkedHashSet<>();
+        for (final String id:packs) {
+            String code=id.substring(0,2);
+            if ("yes".equals(args.getString("native"))) I18n.change(context,code);
+            open(code);
+            selected(0,false);
+            if (code.equals("en")) {
+                click("region.en-GB");
+                query("crochet");
+                ui(new Runnable() { public void run() {
+                    check(((ListView)tag("list")).getCount()==1,"British bundle only");
+                    tag("pack.en-gbcraft");
+                }});
+                click("bulk");
+                selected(1,true);
+                click("region.en-US");
+                ui(new Runnable() { public void run() { tag("pack.en-uscraft"); }});
+                selected(1,true);
+                click("region.en-GB");
+                query("");
+                shot("regions");
+                click("tab.2");
+            } else {
+                shot(code);
+                query(id);
+                click("pack."+id);
+                selected(1,true);
+                click("tab.2");
+            }
+            click("preview."+id);
+            shot("preview-"+code);
+            click("back");
+            click("apply");
+            if (catalog.packs.get(id).local==null && UpdateChecks.metered(context)) confirm("继续");
+            closed();
+            expected.add(id);
+            check(PredictionUpdates.chosenInterests(context).equals(expected),"isolated additions "+code);
+        }
+        // Downloaded phrases are explicit shortcuts, never dictionary readings.
+        java.util.List<String> old=QuickText.list(context);
+        try {
+            if ("yes".equals(args.getString("native"))) I18n.change(context,"fr");
+            open("fr");
+            click("tab.2");
+            click("preview.fr-groupe");
+            click("shortcuts");
+            shot("expressions");
+            query("mise a jour");
+            click("shortcut.mise à jour");
+            confirm("取消");
+            check(QuickText.list(context).equals(old),"cancelled shortcut");
+            click("shortcut.mise à jour");
+            confirm("保存");
+            check(QuickText.list(context).contains("mise à jour"),"exact spelling in Shortcuts");
+            click("shortcut.mise à jour");
+            check(QuickText.list(context).size()==old.size()+1,"no duplicate shortcut");
+            click("back");
+            click("back");
+            closed();
+            if ("yes".equals(args.getString("native"))) I18n.change(context,"zh");
+            open("zh");
+            query("SF6");
+            click("preview.zh-sf");
+            click("shortcut.SF6");
+            confirm("保存");
+            check(QuickText.list(context).contains("SF6"),"special forms retain case and digits");
+            click("back");
+            click("back");
+            closed();
+            check(PredictionUpdates.chosenInterests(context).equals(expected),"no implicit selection");
+        } finally { QuickText.save(context,old); }
+        open("en");
+        selected(1,false);
+        click("tab.2");
+        click("bulk");
+        confirm("清空选择");
+        click("apply");
+        closed();
+        expected.remove("en-gbcraft");
+        check(PredictionUpdates.chosenInterests(context).equals(expected),"scoped clear");
+        check(InterestStore.installedCount(context,"en")>0,"disabled file retained");
+    }
+
     @Override public void onStart() {
         Context context=getTargetContext();
         Set<String> before=null;
@@ -295,8 +395,8 @@ public final class InterestUiTest extends Instrumentation {
             prepare.add("detective");
             prepare.removeAll(start.catalog.installed.keySet());
             catalog=InterestStore.change(context,start,Collections.<String>emptySet(),prepare,null,null).catalog;
-            openSelection(context);
-            searchAndApply(context);
+            if ("yes".equals(args.getString("multilingual"))) localized(context);
+            else { openSelection(context); searchAndApply(context); }
             result.putString("result","ok");
             status=Activity.RESULT_OK;
         } catch (Throwable failure) {

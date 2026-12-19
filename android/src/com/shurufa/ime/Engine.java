@@ -81,13 +81,19 @@ public final class Engine {
         }
     }
 
+    private boolean sameSource(Origin o) {
+        return o!=null && o.privacy==privacy && o.revision==installRevision
+                && (privacy || o.pack==installed && o.rows==user.reviewed());
+    }
+
     boolean current(Candidate c) {
         Origin o = c.origin;
-        return o != null && (!c.classic || offerClassics) && (!c.prediction || o.classics == offerClassics)
+        return sameSource(o) && (!c.chatRank || o.context==contextRevision && o.nine==t9
+                && o.chatEnabled==preferChat && o.enhanced==enhanceIncomplete
+                && o.next==offerNext && o.starters==offerStarters) && (!c.classic || offerClassics) && (!c.prediction || o.classics == offerClassics)
                 && (!c.completion || offerCompletions && o.context==contextRevision && o.nine==t9
                     && o.next==offerNext && o.chatEnabled==preferChat && o.enhanced==enhanceIncomplete)
-                && (!c.isSymbol() || offerSymbols) && o.privacy == privacy && o.revision == installRevision
-                && (privacy || (o.pack == installed && o.rows == user.reviewed()))
+                && (!c.isSymbol() || offerSymbols)
                 && (!c.prediction || (!privacy && o.context == contextRevision));
     }
 
@@ -137,6 +143,10 @@ public final class Engine {
     volatile boolean enhanceIncomplete = true, preferChat = true;
     IncompleteRanker incompleteRanker;
     private ChatPrior chat = ChatPrior.EMPTY;
+    private SpokenModel spoken;
+    void loadSpoken(InputStream in) throws IOException {
+        spoken=in==null ? null : new SpokenModel(in,words,baseEntries,syls,sylNames);
+    }
     private ChatSpellings chatSpellings;
 
     void loadChatSpellings(InputStream in) throws IOException {
@@ -285,6 +295,9 @@ public final class Engine {
         private boolean alternative;
         public boolean corrected = false;
         boolean finalInitial, classic, reserveThird;
+        // Only generated replies are removed and regenerated during the second
+        // pass. Existing words promoted by the chat model remain ordinary paths.
+        private boolean generatedReply, chatRank;
         int omitted; // 正数为省略的韵母数，-1 仅表示未输完的尾音，0 不参与专用排序。
         public boolean completion = false;
         private boolean rare; // 展开分组中的补充词，选中时才为它分配词条。
@@ -1292,20 +1305,24 @@ public final class Engine {
         Origin origin = src.get(0).origin;
         // 设置在首屏和重排之间改变时，旧列表中可能已经混入了新词。只为这一次切换重新解码。
         if (origin != null && origin.pending != null && origin.context == contextRevision && origin.nine==t9
-                && current(src.get(0)) && (origin.enhanced != enhanceIncomplete
+                && sameSource(origin) && (origin.enhanced != enhanceIncomplete
                 || origin.chatEnabled != preferChat || origin.corrections != correction || origin.completions != offerCompletions
                 || origin.classics != offerClassics || origin.next != offerNext || origin.starters != offerStarters))
             return query(origin.pending);
         ArrayList<Candidate> out = new ArrayList<>(), completions = new ArrayList<>();
         Candidate symbol = null;
+        boolean refresh=origin!=null && origin.pending!=null && origin.context==contextRevision
+                && origin.nine==t9 && current(src.get(0));
         int symbolIndex = 0;
         for (Candidate c : src) {
+            // A model-only path is reinserted once after the background pass.
+            if (c.generatedReply && refresh) continue;
             if (c.isSymbol()) { symbol = c; symbolIndex = out.size() + completions.size(); continue; }
             if (c.completion) { completions.add(c); continue; }
             Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
             d.corrected = c.corrected; d.extra = c.extra; d.entered = c.entered; d.origin = c.origin;
             d.omitted = c.omitted; d.finalInitial = c.finalInitial; d.classic = c.classic; d.rare = c.rare;
-            d.reserveThird = c.reserveThird;
+            d.reserveThird = c.reserveThird; d.generatedReply=c.generatedReply; d.chatRank=c.chatRank;
             out.add(d);
         }
         boolean currentContext = origin != null && origin.context == contextRevision;
@@ -1326,9 +1343,14 @@ public final class Engine {
         insertCompletions(out, completions);
         if (currentContext && origin.nine==t9 && !privacy && offerCompletions && offerNext) keepContinuation(out);
         if (t9 && origin!=null && origin.pending!=null) keepSpelling(out,norm(origin.pending));
+        if (refresh) {
+            String code=norm(origin.pending);
+            phoneticAlternative(code,out,origin);
+            spokenReplies(out,code,origin);
+        }
         // Apply the same post-completion cap as query(). Preserve the optional
         // exact-character appendix, and count the tap-only symbol separately.
-        if (alignedResult || origin != null && origin.last != null) {
+        if (alignedResult || origin != null && origin.last != null || out.size()>src.size()) {
             int keep=Math.max(maxCandidates,src.size()-(symbol==null ? 0 : 1));
             if (out.size()>keep) out.subList(keep,out.size()).clear();
         }
@@ -1419,12 +1441,201 @@ public final class Engine {
             if (doRerank || neural==null) keepContinuation(result);
         }
         if (t9) keepSpelling(result,in);
+        if (doRerank || result.isEmpty()) phoneticAlternative(in,result,null);
+        spokenReplies(result,in,null);
         while (result.size() > maxCandidates) result.remove(result.size() - 1);
         appendExact(result, in);
         demoteSuppressed(result);
         if (offerSymbols && in.length() == raw.length()) SymbolCandidates.insert(result, in, t9);
         return stamp(result, profile, doRerank || privacy ? null : raw, last, paths,
                 scores==null ? null : scores.keyMass(this,in,t9));
+    }
+
+    /**
+     * Use one segmentation, only after it has survived ordinary ranking.
+     * Full syllables and the final initial get different embeddings. A model
+     * disagreement earns one alternative, never a silent change to Space.
+     */
+    private void phoneticAlternative(String code,List<Candidate> list,Origin origin) {
+        if (aligned==null || !aligned.supportsPhonetic() || sentence==null || privacy || !preferChat
+                || !offerNext || !pending.isEmpty() || code.length()<4 || code.length()>40
+                || neural==null || alpha<=0 || code.indexOf('\'')>=0) return;
+        if (t9) {
+            for (int i=0;i<code.length();i++) if (code.charAt(i)<'2' || code.charAt(i)>'9') return;
+        }
+        String left=fullContext();
+        if (left.isEmpty() && !offerStarters) return;
+        Candidate head=list.isEmpty() ? null : list.get(0);
+        if (head!=null && (head.corrected || head.classic || head.extra!=null || protectChoice(head)
+                || head.completion || head.isSymbol() || head.text.length()<3 || head.text.length()>9
+                || head.score>-8 || repetition(head.text))) return;
+        boolean onsets=head==null || head.consumed!=code.length() || head.text.length()==code.length();
+        boolean tail=false;
+        String[] reading=null;
+        AlignedInitials.Result result;
+        if (onsets) {
+            if (!t9 || !smartInput() || code.length()>9) return;
+            result=aligned.predict(left,code,Collections.<String>emptyList());
+        } else {
+            if (code.length()<6 || head.entries.length<2) return;
+            reading=pinyinOf(head).split("'");
+            if (reading.length!=head.text.length()) return;
+            StringBuilder input=new StringBuilder();
+            for (String s:reading) input.append(t9 ? toT9(s) : s);
+            if (!code.contentEquals(input)) {
+                int last=reading[reading.length-1].length();
+                if (!smartInput() || last<2 || code.length()!=input.length()-last+1
+                        || input.indexOf(code)!=0) return;
+                tail=true;
+            }
+            result=aligned.spell(left,reading,t9,tail,Collections.singletonList(head.text));
+        }
+        if (result==null) return;
+        int history=sentence.advance(0,left);
+        String best=null;
+        double winner=Double.NEGATIVE_INFINITY, base=Double.NEGATIVE_INFINITY;
+        for (int j=0;j<result.text.length;j++) {
+            String text=result.text[j];
+            double merit=result.score[j]+(onsets ? .4 : .55)*sentence.score(history,text);
+            if (head!=null && head.text.equals(text)) base=Math.max(base,merit);
+            if (merit>winner) { winner=merit; best=text; }
+        }
+        if (best==null || winner<=base || WordPack.suppressedWords.contains(best)
+                || !ReviewHistory.eligible(best) || repetition(best)) return;
+        // Many digit strings have hundreds of possible initial sequences.
+        // Back off if neither the encoder nor the character model supports it.
+        if (onsets && winner < -2.04*best.length()) return;
+        int at=Math.min(list.size(),onsets || winner-base<2 ? 2 : 1);
+        for (int i=0;i<list.size();i++) {
+            Candidate old=list.get(i);
+            if (!old.text.equals(best)) continue;
+            if (i<=at || old.classic || old.extra!=null || old.completion || old.corrected
+                    || old.consumed!=code.length() || protectChoice(old)) return;
+            old.chatRank=true;
+            list.add(at,list.remove(i));
+            return;
+        }
+        int[] path=alignedEntries(best,code,reading,tail);
+        if (path==null) return;
+        double score=at>0 ? list.get(at-1).score-.02 : winner;
+        Candidate c=new Candidate(best,best,code.length(),score,path,sentence.score(history,best),false);
+        c.finalInitial=tail;
+        c.omitted=tail ? 1 : onsets ? code.length() : 0;
+        c.origin=origin;
+        c.generatedReply=c.chatRank=true;
+        list.add(at,c);
+    }
+
+    private boolean protectChoice(Candidate c) {
+        if (c.entered!=null || c.rare || hasLiveCounts && user.knows(c.text)
+                || personal.terms.byWord(c.text)!=null || queryPack.byWord(c.text)!=null) return true;
+        for (int id:c.entries) if (userOnly.get(id)) return true;
+        return false;
+    }
+
+    private static boolean repetition(String text) {
+        if (text.length()<3) return false;
+        for (int i=1;i<text.length();i++) if (text.charAt(i)!=text.charAt(0)) return false;
+        return true;
+    }
+
+    private boolean preferReply(SpokenModel.Match m,String code,Candidate head,boolean opening) {
+        if (head==null || head.text.equals(m.text)) return true;
+        if (protectChoice(head) || repetition(head.text) || head.score>-9 && !head.corrected) return false;
+        boolean pure=m.omitted==m.text.length();
+        if (head.classic && !(pure && m.casual && !t9 && m.confidence>=60
+                && head.score<-16 && m.text.length()>=4)) return false;
+        if (t9 && (head.finalInitial || head.extra!=null && head.consumed==code.length())) return false;
+        if (m.whole) return m.text.length()>2 && (m.authored || m.strength>=23);
+        if (!opening || m.text.length()<3) return false;
+        if (head.consumed==code.length() && !head.corrected && (head.entries.length==1
+                || pinyinOf(head).replace("'","").length()==code.length())) return false;
+        if (pure) {
+            if (t9) return code.length()>=5 && m.confidence>=100 && m.strength>=14;
+            if (!mayBeIncomplete(code)) return false;
+            if (code.length()==3) return m.confidence>=110 && m.strength>=(m.authored ? 14 : 16);
+            return m.confidence>=60 && (m.casual || m.strength>=14 || m.authored && m.confidence>=128);
+        }
+        if (t9 && code.length()<7) return false;
+        // The specialist has already compared homophones for this stem.
+        // Whole-phrase frequency alone cannot decide between 你好吗 and 你好美.
+        if (m.tail && head.finalInitial && head.consumed==code.length()
+                && head.text.length()==m.text.length()
+                && head.text.regionMatches(0,m.text,0,m.text.length()-1)) return false;
+        return m.tail ? m.strength>=18 : m.strength>=17 && m.omitted>1;
+    }
+
+    // Keep the neural beam intact. A reply has an exact syllable path, so it
+    // can be offered even if every component was pruned by the character beam.
+    private void spokenReplies(List<Candidate> out,String code,Origin origin) {
+        if (spoken==null || privacy || !preferChat || code.length()<(t9 ? 3 : 2) || !pending.isEmpty()) return;
+        boolean opening=PredictionModel.atStart(fullContext());
+        if (opening && !offerStarters) return;
+        // A complete spelling, including an explicit correction like shenmo,
+        // must never be reinterpreted as several abbreviated syllables.
+        if (code.equals("zh") || code.equals("ch") || code.equals("sh")) return;
+        boolean abbreviated=smartInput() && (t9 || mayBeIncomplete(code));
+        List<SpokenModel.Match> matches=spoken.typed(code,t9,abbreviated);
+        if (matches==null) return;
+        int next=0;
+        for (SpokenModel.Match m:matches) {
+            if (WordPack.suppressedWords.contains(m.text)) continue;
+            boolean pure=m.omitted==m.text.length();
+            if (next>0 && !m.authored && (t9 || m.confidence<70)) continue;
+            if (t9 && !m.whole && !m.authored && (pure ? m.confidence<32 : code.length()<6)) continue;
+            Candidate head=out.isEmpty() ? null : out.get(0);
+            boolean lead=preferReply(m,code,head,opening);
+            int target=Math.max(next,lead ? 0 : m.text.length()==2 && !m.whole ? 3
+                    : pure && (t9 || m.confidence<20) ? 2 : 1);
+            if (target>=4) break;
+            int existing=-1;
+            for (int i=0;i<out.size();i++) if (out.get(i).text.equals(m.text)) { existing=i; break; }
+            Candidate c=existing<0 ? null : out.get(existing);
+            if (c!=null && !c.completion && !c.corrected && c.consumed==code.length()) {
+                if (existing>target && c.entered==null && !c.classic) {
+                    c.chatRank=true;
+                    out.remove(existing);
+                    out.add(target,c);
+                }
+            } else {
+                if (c!=null && (c.extra!=null || c.entered!=null || c.classic)) continue;
+                if (existing>=0) out.remove(existing);
+                int at=Math.min(out.size(),target);
+                double score=out.isEmpty() ? -12.0 : out.get(Math.max(0,at-1)).score+(at==0 ? .01 : -.01);
+                c=new Candidate(m.text,m.text,code.length(),score,m.ids,score,false);
+                c.omitted=m.omitted;
+                c.finalInitial=m.tail;
+                c.origin=origin;
+                c.generatedReply=c.chatRank=true;
+                out.add(at,c);
+            }
+            next=target+1;
+        }
+    }
+
+    private void spokenNext(List<Candidate> out) {
+        if (spoken==null || privacy || !preferChat || !offerNext || out.isEmpty()) return;
+        List<SpokenModel.Match> matches=spoken.next(fullContext());
+        if (matches==null) return;
+        int target=1;
+        for (SpokenModel.Match m:matches) {
+            if (target>3 || m.confidence<32 || WordPack.suppressedWords.contains(m.text)) continue;
+            if (m.text.length()==1 && m.confidence<146) continue;
+            int existing=-1;
+            for (int i=0;i<out.size();i++) if (out.get(i).text.equals(m.text)) { existing=i; break; }
+            if (existing>=0 && existing<=target) {
+                if (existing==1) target=3;
+                if (target>out.size()) return;
+                continue;
+            }
+            double score=out.get(target-1).score-.01;
+            Candidate c=existing>=0 ? out.remove(existing)
+                    : new Candidate(m.text,m.text,0,score,m.ids,score,true);
+            c.chatRank=true;
+            out.add(target,c);
+            target+=2;
+            if (target>out.size()) return;
+        }
     }
 
     /** A whole, explicitly mapped spelling must remain reachable beside the
@@ -3397,6 +3608,9 @@ public final class Engine {
     private boolean initialSequence(String input) {
         int n=input.length();
         if (n<AlignedInitials.MIN || n>AlignedInitials.MAX) return false;
+        // A short stem ending in a doubled key also matches a repeated tap.
+        // Keep the existing repeat-aware decoder and exact phrase matches.
+        if (n<7 && input.charAt(n-1)==input.charAt(n-2)) return false;
         int vowels=0;
         for (int i=0;i<n;i++) {
             char key=input.charAt(i);
@@ -3409,7 +3623,7 @@ public final class Engine {
     // Restore dictionary IDs, including the correct readings of polyphones.
     // Prefer a whole term to a row of single characters when learning from
     // a subsequent confirmed selection. This lookup never creates entries.
-    private int[] alignedEntries(String text,String code) {
+    private int[] alignedEntries(String text,String code,String[] expected,boolean tail) {
         int n=text.length(), count=0, mask=wordSlots.length-1;
         int[] path=new int[n];
         for (int pos=0;pos<n;) {
@@ -3421,8 +3635,15 @@ public final class Engine {
                     if (id>=baseEntries || !term.equals(words.get(id)) || hidden(id) || rareHidden(id)) continue;
                     short[] py=syls.get(id);
                     if (py.length!=term.length()) continue;
-                    for (int j=0;j<py.length;j++)
-                        if (sylNames.get(py[j]).charAt(0)!=code.charAt(pos+j)) continue slots;
+                    for (int j=0;j<py.length;j++) {
+                        int k=pos+j;
+                        String sound=sylNames.get(py[j]);
+                        if (expected==null || tail && k==n-1) {
+                            char typed=expected==null ? code.charAt(k) : code.charAt(code.length()-1);
+                            if ((t9 ? t9Digit(sound.charAt(0)) : sound.charAt(0))!=typed) continue slots;
+                        } else if (t9 ? !sylDigits.get(py[j]).equals(toT9(expected[k]))
+                                : !sound.equals(expected[k])) continue slots;
+                    }
                     if (pick<0 || freq[id]>freq[pick]) pick=id;
                 }
             }
@@ -3495,19 +3716,33 @@ public final class Engine {
         for (int i=0;i<r.text.length;i++) {
             String text=r.text[i];
             if (!seen.add(text) || WordPack.suppressedWords.contains(text)) continue;
-            int[] path=alignedEntries(text,code);
+            int[] path=alignedEntries(text,code,null,false);
             if (path==null) continue;
             double lm=sentence==null ? 0 : sentence.score(history,text);
             Candidate c=new Candidate(text,text,code.length(),r.score[i]+(left.isEmpty() ? .32 : .18)*lm,path,lm,false);
             c.omitted=code.length();
+            c.chatRank=true;
             c.origin=head.origin;
             pool.add(c);
         }
         if (pool.isEmpty()) return false;
         Collections.sort(pool,BY_CAND);
-        // Compare a small shortlist only when history can help. If the
-        // decoder agrees with a confident prediction, skip a second graph.
-        if (daily!=null && !left.isEmpty() && code.length()<=DailyPaths.MAX_LENGTH && pool.size()>=2
+        // At a cold start, short abbreviations have many possible readings.
+        // Replace the character backoff with one batched word-path score.
+        // Keep the long-phrase path and its latency unchanged.
+        if (daily!=null && left.isEmpty() && code.length()<7 && pool.size()>=2
+                && pool.get(0).score-pool.get(1).score<2.5) {
+            int k=Math.min(8,pool.size());
+            double[] weights=scorePaths(pool,k,"",32);
+            if (weights!=null) {
+                for (int j=0;j<k;j++) {
+                    Candidate c=pool.get(j);
+                    c.score+=1.1*weights[j]-.32*c.lmPart;
+                }
+                Collections.sort(pool.subList(0,k),BY_CAND);
+                pool.subList(k,pool.size()).clear();
+            }
+        } else if (daily!=null && !left.isEmpty() && code.length()<=DailyPaths.MAX_LENGTH && pool.size()>=2
                 && (pool.get(0).score-pool.get(1).score<4 || !pool.get(0).text.equals(head.text))) {
             int k=Math.min(pool.size(),Math.min(6,(DailyPaths.MAX_STATES-1)/(code.length()-1)));
             double[] weights=scorePaths(pool,k,left.substring(Math.max(0,left.length()-wordContextChars)),16);
@@ -3723,7 +3958,7 @@ public final class Engine {
             setContext(context + c.text);
             return result;
         }
-        if (in.isEmpty() || c.completion && !current(c)) return new SelectResult(null, in);
+        if (in.isEmpty() || (c.completion || c.chatRank) && !current(c)) return new SelectResult(null, in);
         if (c.rare) {
             if (!current(c) || new WordPack.Term(c.text,c.extra,1).matchFull(in,0,t9)<0)
                 return new SelectResult(null, in);
@@ -4092,6 +4327,7 @@ public final class Engine {
     private List<Candidate> finishPredictions(ArrayList<Candidate> out, int k, DailyWords.Scores scores) {
         if (privacy) return new ArrayList<>();
         preferChoices(5, 0, out, scores!=null && scores.length>4);
+        spokenNext(out);
         demoteSuppressed(out);
         return stamp(out.subList(0, Math.min(out.size(), k)),null,null,null,false,
                 scores==null ? null : scores.keyMass(this,"",t9));

@@ -51,13 +51,17 @@ def compile_feed(lib):
     return data, files
 
 
-def stage(destination):
+def stage(destination, locales=False):
     index, _ = compile_feed(Lexicons())
     destination.mkdir(parents=True, exist_ok=False)
     (destination / 'catalog.tsv').write_bytes(index)
+    if locales:
+        from locale_feed import compile_locales
+        more, _ = compile_locales()
+        (destination / 'locales.tsv').write_bytes(more)
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 2:
-        sys.exit('Usage: stage_android.py NEW_ASSET_FOLDER')
-    stage(Path(sys.argv[1]))
+    if len(sys.argv) != 2 and not (len(sys.argv) == 3 and sys.argv[2] == '--locales'):
+        sys.exit('Usage: stage_android.py NEW_ASSET_FOLDER [--locales]')
+    stage(Path(sys.argv[1]), len(sys.argv) == 3)

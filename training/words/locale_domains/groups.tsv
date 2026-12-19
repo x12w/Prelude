@@ -1,0 +1,227 @@
+id	title	members
+bundle-zh-fighting	格斗对战与练习室	zh-sf zh-kof zh-tekken zh-gear zh-smash
+bundle-zh-fps	小队突击与撤离	zh-apex zh-r6 zh-tarkov
+bundle-zh-armour	装甲载具对战	zh-tank zh-wt
+bundle-zh-loot	星际刷装小队	zh-wf zh-destiny
+bundle-zh-souls	篝火与交界地	zh-elden zh-sekiro zh-souls
+bundle-zh-bugs	圣巢与纺络	zh-hollow zh-silk
+bundle-zh-rpg	角色扮演与世界探索	zh-bg zh-p5 zh-cyber zh-witch zh-fallout zh-skyrim
+bundle-zh-empire	文明与国家经营	zh-civ zh-stellaris zh-vic
+bundle-zh-bases	生产线与殖民地	zh-city zh-factor zh-oni zh-rim
+bundle-zh-family	好友同乐与本地聚会	zh-mario zh-spla zh-beast zh-split
+bundle-zh-pets	页游精灵与天梯对战	zh-roco zh-seer zh-aola
+bundle-zh-neighbours	小岛邻里与庄园互访	zh-mole zh-obi zh-ac
+bundle-zh-casual	消除与塔防闯关	zh-luobo zh-kaixin zh-pvz
+bundle-zh-chase	休闲追逃与好友开黑	zh-escape zh-catmouse zh-sausage
+bundle-zh-supercell	部落策略与攻防	zh-clash zh-coc zh-boom
+bundle-ja-fps	排位募集与报点	ja-coop ja-apex ja-valo
+bundle-ja-team	联机狩猎与组队副本	ja-coop ja-monsterhunter ja-ffxiv
+bundle-ja-arcade	格斗与机厅音游	ja-streetfighter ja-rhythm ja-prsk
+bundle-ja-monster	宝可梦对战与卡店	ja-pokemon ja-pokeca
+bundle-ja-gacha	抽卡、探索与育成	ja-gacha ja-genshin ja-uma
+bundle-ja-oshi	追星、换谷与约拍	ja-oshi ja-trade ja-cosplay
+bundle-ja-creators	同人展会与作品交流	ja-doujin ja-anime ja-cosplay
+bundle-ja-live	虚拟主播与音乐投稿	ja-vtuber ja-vocaloid ja-prsk
+bundle-ja-trip	铁路、登山与沿途休息	ja-rail ja-trail ja-sauna
+bundle-ja-shop	探店、阅读与日常	ja-ramen ja-kissaten ja-books
+bundle-ko-pc	网吧与好友组队	ko-coop ko-chat ko-pcbang
+bundle-ko-league	英雄联盟与职业联赛	ko-lol ko-lck
+bundle-ko-shoot	韩服射击竞技	ko-pubg ko-valo ko-overwatch
+bundle-ko-rpg	韩服网游与副本	ko-lostark ko-maple
+bundle-ko-gacha	角色养成与抽卡	ko-genshin ko-bluearchive
+bundle-ko-concert	应援、抢票与演唱会	ko-idol ko-concert
+bundle-ko-events	小卡交换与生日应援	ko-idol ko-photocard ko-birthdaycafe
+bundle-ko-fan	网漫、网文与同人活动	ko-webnovel ko-webtoon ko-doujin
+bundle-ko-culture	韩剧、直播与粉丝交流	ko-kdrama ko-chzzk ko-idol
+bundle-ko-cafe	探店与拍照	ko-cafe ko-food ko-photos
+bundle-ko-trip	通勤与登山	ko-transit ko-trail
+bundle-ko-sports	棒球观赛与足球游戏	ko-kbo ko-fconline
+bundle-en-party	找队与竞技报点	en-party en-valorant en-lol
+bundle-en-build	联机建造与好友服务器	en-minecraft en-roblox en-fortnite
+bundle-en-challenge	格斗与速通挑战	en-speedrun en-fgc
+bundle-en-table	英语跑团与卡牌	en-dnd en-mtg
+bundle-en-fantasy	团队副本与养成	en-wow en-gacha
+bundle-en-fan	动漫、同人和线下展会	en-anime en-fanfic en-con en-naruto
+bundle-en-live	追星、直播和聊天	en-kpop en-stream en-chat
+bundle-en-books	同人作品与读书会	en-fanfic en-book
+bundle-en-us	美式生活与球场	en-us en-basketball en-soccer
+bundle-en-uk	英式聊天与足球看台	en-gb en-football
+bundle-en-ca	加拿大咖啡与冰场	en-canada en-hockey
+bundle-en-au	澳大利亚口语与板球	en-australia en-cricket
+bundle-en-in	印度英语与板球	en-india en-cricket
+bundle-en-sg	新加坡日常与聊天	en-singapore en-chat
+bundle-en-trail	跑步与徒步	en-run en-hike
+bundle-en-home	咖啡、阅读与编织	en-coffee en-book en-knit
+bundle-es-esgame	西班牙服开黑与团战	es-grupo es-loles es-goes
+bundle-es-latin	拉美服开黑与团战	es-grupo es-lollat es-golat es-freefire
+bundle-es-party	队内语音与竞技对局	es-grupo es-valorant es-fortnite
+bundle-es-mobile	手机对战与卡组	es-brawl es-clash
+bundle-es-explore	联机建造与探索	es-minecraft es-genshin
+bundle-es-fan	追番与经典少年漫	es-anime es-naruto es-dragon
+bundle-es-con	同人创作与展会	es-con es-fanfic es-lectura
+bundle-es-stream	直播、聊天与说唱	es-stream es-chat es-freestyle
+bundle-es-iberia	西班牙朋友邀约与看球	es-espana es-futes es-tapas
+bundle-es-mx	墨西哥聚餐与约球	es-mexico es-futmx es-tacos
+bundle-es-ar	阿根廷聊天、牌局与马黛茶	es-argentina es-truco es-mate
+bundle-es-pitch	阿根廷看球与球场口语	es-argentina es-futar
+bundle-es-pr	波多黎各聚会与棒球	es-puertorico es-beisbol
+bundle-fr-lol	英雄联盟与法国赛区	fr-lol fr-lfl
+bundle-fr-fps	组排与战术射击	fr-groupe fr-valorant fr-cs
+bundle-fr-krosmoz	法语网游与副本	fr-dofus fr-wakfu fr-wow
+bundle-fr-creative	沙盒建造与好友对局	fr-minecraft fr-fortnite
+bundle-fr-race	竞速与车球	fr-trackmania fr-rocket
+bundle-fr-mobile	冒险养成与图鉴	fr-genshin fr-pokemon
+bundle-fr-fan	漫画、同人和会展	fr-manga fr-naruto fr-convention fr-fanfic
+bundle-fr-books	阅读与同人写作	fr-livres fr-fanfic
+bundle-fr-table	跑团与桌游	fr-jdr fr-plateau
+bundle-fr-stream	聊天、直播和说唱	fr-messages fr-stream fr-rap
+bundle-fr-stadium	足球和橄榄球转播	fr-foot fr-rugby
+bundle-fr-sport	骑行、滚球与网球	fr-tour fr-petanque fr-tennis
+bundle-fr-outdoor	法语登山与攀岩	fr-rando fr-grimpe
+bundle-fr-fr	法国日常、烘焙与出行	fr-france fr-boulangerie fr-transports
+bundle-fr-qc	魁北克生活与上网	fr-quebec fr-qcnum
+bundle-fr-hockey	加拿大法语冰场与观赛	fr-quebec fr-hockey
+bundle-de-group	联机开黑与聊天	de-zocken de-chat
+bundle-de-esport	电竞组队与报点	de-lol de-valorant de-cs
+bundle-de-sim	德语模拟经营	de-farming de-anno de-ets
+bundle-de-craft	沙盒与开放世界	de-minecraft de-gothic
+bundle-de-online	网游与角色培养	de-wow de-genshin de-pokemon
+bundle-de-cards	德语牌局与叫牌	de-skat de-doko
+bundle-de-table	桌游、跑团与棋局	de-dsa de-brett de-schach
+bundle-de-fan	追番与展会	de-anime de-naruto de-con
+bundle-de-read	阅读与同人出版	de-books de-fanfic
+bundle-de-stadium	德国联赛与球场	de-fuss de-handball
+bundle-de-alps	山地徒步与滑雪	de-berge de-ski
+bundle-de-rail	德国通勤与骑行	de-bahn de-rad
+bundle-de-de	德国烘焙与厨房	de-backstube de-kueche
+bundle-de-at	奥地利咖啡馆、通勤与看球	de-at de-oebb de-oefb
+bundle-de-ch	瑞士德语区交通与看球	de-ch de-sbb de-nati
+bundle-pt-brgames	巴西服开黑与战术射击	pt-jogar pt-ff pt-valorant pt-cs
+bundle-pt-brpc	巴西服网游组队	pt-jogar pt-lol pt-tibia pt-rag
+bundle-pt-brbuild	巴西服沙盒与角色扮演	pt-mc pt-rp
+bundle-pt-brcollect	巴西服收集与探索	pt-pogo pt-genshin
+bundle-pt-brfan	巴西动漫、展会与同人	pt-naruto pt-anime pt-manga pt-con pt-fanfic
+bundle-pt-brlive	巴西直播和粉丝聊天	pt-papo pt-live pt-kpop
+bundle-pt-brbook	巴西阅读与同人写作	pt-livros pt-fanfic
+bundle-pt-brfoot	巴西足球与梦幻阵容	pt-futebol pt-cartola pt-fc
+bundle-pt-brsports	巴西排球与跑步	pt-volei pt-corrida
+bundle-pt-brfestival	巴西节庆与音乐舞蹈	pt-carnaval pt-frevo pt-junina
+bundle-pt-brbahia	巴伊亚与卡波耶拉	pt-bahia pt-capoeira
+bundle-pt-brnet	巴西日常与上网	pt-papo pt-digital
+bundle-pt-brsouth	巴西南部与牌局	pt-sul pt-truco
+bundle-pt-brne	巴西东北部与六月节	pt-nordeste pt-junina pt-frevo
+bundle-pt-ptgame	葡萄牙游戏与数码设备	pt-ptconversa pt-pttech pt-ptjogos
+bundle-pt-ptplay	葡萄牙看球与纸牌	pt-ptconversa pt-ptbola pt-sueca
+bundle-pt-lisbon	里斯本约饭与出行	pt-ptmesa pt-lisboa
+bundle-pt-porto	波尔图探店与通勤	pt-ptmesa pt-porto
+bundle-ru-team	开黑与队伍聊天	ru-game ru-chat
+bundle-ru-moba	竞技分路与选人	ru-dota ru-lol ru-mlbb
+bundle-ru-fps	战术报点与撤离	ru-cs ru-valorant ru-eft
+bundle-ru-vehicle	装甲载具与战机	ru-tank ru-wt
+bundle-ru-zone	禁区探险与联机	ru-stalker ru-stalcraft
+bundle-ru-craft	服务器与公会活动	ru-wow ru-mc
+bundle-ru-gacha	养成与抽卡	ru-genshin ru-hsr
+bundle-ru-fandom	追番与漫展	ru-naruto ru-anime ru-manga ru-con
+bundle-ru-books	俄语阅读和同人创作	ru-books ru-fic
+bundle-ru-live	直播与聊天	ru-stream ru-chat
+bundle-ru-table	桌游、纸牌与棋局	ru-board ru-durak ru-chess
+bundle-ru-rpg	角色扮演与推理	ru-mafia ru-rpg
+bundle-ru-sports	球场与冰场	ru-hockey ru-football ru-figure
+bundle-ru-trail	跑步、骑行与滑雪	ru-run ru-bike ru-ski
+bundle-ru-dacha	度假屋、林间与钓鱼	ru-dacha ru-forest ru-fish
+bundle-ru-moscow	莫斯科与铁路出行	ru-msk ru-rail
+bundle-ru-spb	圣彼得堡与铁路出行	ru-spb ru-rail
+bundle-ja-ninja	火影忍者与究极风暴	ja-naruto ja-storm
+bundle-ko-ninja	火影忍者与究极风暴	ko-naruto ko-storm
+bundle-es-ninja	火影忍者与究极风暴	es-naruto es-storm
+bundle-fr-ninja	火影忍者与究极风暴	fr-naruto fr-storm
+bundle-de-ninja	火影忍者与究极风暴	de-naruto de-storm
+bundle-pt-ninja	火影忍者与究极风暴	pt-naruto pt-storm
+bundle-ru-ninja	火影忍者与究极风暴	ru-naruto ru-storm
+bundle-en-ninja	火影忍者与究极风暴	en-naruto en-storm
+bundle-zh-naruto	火影手游赛事、训练与玩梗	zh-naruto-arena zh-naruto-lab zh-naruto-echo
+bundle-zh-rogue	地牢闯关与装备搭配	zh-dead zh-soulknight zh-prequel zh-survivor
+bundle-zh-duel	忍者格斗与连招	zh-storm zh-naruto-lab
+bundle-zh-mobile	武侠副本与结义	zh-zhuxian zh-dream
+bundle-zh-guild	联盟与同盟策略	zh-sgm zh-lagrange
+bundle-zh-survival	生存与营地建设	zh-after zh-rim
+bundle-zh-dolls	少女前线系列战术人形	zh-gf zh-gf2
+bundle-zh-anime-rpg	日系养成、周回与会战	zh-uma zh-fgo zh-pcr
+bundle-zh-tactical	战棋与角色培养	zh-whmx zh-gf2
+bundle-zh-snow	战术人形与队员搭配	zh-gf zh-snow
+bundle-zh-lawn	草坪系列一代与二代	zh-pvz zh-pvz2
+bundle-zh-mods	草坪改版与植物搭配	zh-hybrid zh-fusion
+bundle-ja-kansai	关西街坊与咖啡店	ja-osaka ja-kyoto ja-kissaten
+bundle-ja-hokkaido	北海道铁路与旅途	ja-hokkaido ja-rail
+bundle-ja-hakata	博多屋台与拉面	ja-hakata ja-ramen
+bundle-ja-okinawa	冲绳日常与出游	ja-okinawa ja-trail
+bundle-ko-busan	釜山出行与街头小吃	ko-busan ko-transit ko-food
+bundle-ko-jeju	济州徒步与探店	ko-jeju ko-trail ko-cafe
+bundle-en-nz	新西兰聊天与徒步	en-newzealand en-hike
+bundle-en-ie	爱尔兰日常与熟人聊天	en-ireland en-chat
+bundle-en-za	南非见面与板球	en-southafrica en-cricket
+bundle-en-my	马来西亚约饭和聊天	en-malaysia en-chat
+bundle-en-ph	菲律宾日常与玩家组队	en-philippines en-phgames en-party
+bundle-es-do	多米尼加日常与棒球	es-dominicana es-beisbol
+bundle-es-cr	哥斯达黎加聊天与约局	es-costarica es-chat es-grupo
+bundle-es-uy	乌拉圭日常和聊天	es-uruguay es-chat
+bundle-es-ve	委内瑞拉聊天与棒球	es-venezuela es-beisbol
+bundle-fr-marseille	马赛街坊、球场与滚球	fr-marseille fr-foot fr-petanque
+bundle-fr-lille	里尔集市与餐桌	fr-lille fr-cuisine
+bundle-fr-cm	杜阿拉日常与聊天	fr-douala fr-messages
+bundle-ru-minsk	明斯克日常与餐桌	ru-minsk ru-meal
+bundle-ru-tashkent	塔什干社区与聊天	ru-tashkent ru-chat
+bundle-zh-clubs	放学后社团与音乐	zh-kon zh-gbc zh-yuru
+bundle-zh-sf-anime	时间循环与世界线	zh-haruhi zh-sg zh-madoka
+bundle-zh-sf-mecha	少年与世界之谜	zh-eva zh-fma zh-titan
+bundle-zh-action	热血长篇与能力对决	zh-jojo zh-dragon zh-bleach
+bundle-zh-jump	少年漫与江户奇谈	zh-gintama zh-inuyasha
+bundle-zh-yokai	妖怪与日常奇遇	zh-natsume zh-feiren
+bundle-zh-sports	球场故事与赛后热议	zh-blue zh-slam
+bundle-zh-fantasy	横滨与罗刹街异能	zh-bsd zh-rakshasa
+bundle-zh-friends	数码伙伴与精灵对战	zh-digimon zh-seer zh-roco
+bundle-zh-circle	弹幕与乐队同人	zh-touhou zh-gbc
+bundle-zh-kungfu	侠义与少年国创	zh-jingju zh-rainbow zh-xialan zh-fog
+bundle-zh-heroes	特摄英雄与变身玩具	zh-armor zh-rider zh-ultra
+bundle-zh-mechas	国产动画与合体机甲	zh-beastgod zh-fruit
+bundle-zh-jiangnan	苏州与上海闲话	zh-suzhou zh-shanghai
+bundle-zh-sichuan	成都与重庆街坊	zh-chengdu zh-chongqing
+bundle-zh-capital	京津口语与早点	zh-beijing zh-tianjin
+bundle-zh-rivers	长江中下游街坊	zh-wuhan zh-nanjing
+bundle-zh-central	中原与关中日常	zh-henan zh-guanzhong
+bundle-zh-seaside	东南沿海乡音	zh-yue zh-minnan
+bundle-zh-north	北方沿海与老城	zh-qingdao zh-tianjin
+bundle-en-uscraft	美式编织图解与线材	en-knit en-uscraft
+bundle-en-gbcraft	英式编织图解与线材	en-knit en-gbcraft
+bundle-zh-canton	广府日常与早茶	zh-yue zh-dimsum
+bundle-zh-sichuan-food	成都闲聊与街边吃食	zh-chengdu zh-chengdufood
+bundle-zh-hotpot	重庆闲聊与火锅点单	zh-chongqing zh-cqpot
+bundle-zh-sw-food	川渝小店与火锅	zh-chengdufood zh-cqpot
+bundle-zh-coastal	潮汕牛肉与泉州小吃	zh-teochew zh-quanzhou
+bundle-zh-shaanxi	关中乡音与西安面点	zh-guanzhong zh-xianfood
+bundle-zh-noodles	兰州牛肉面与陕晋面食	zh-lanzhou zh-xianfood zh-shanxi
+bundle-zh-guangxi	桂林柳州嗦粉	zh-guilin zh-liuzhou
+bundle-zh-yungui	昆明贵阳米线与小吃	zh-kunming zh-guiyang
+bundle-zh-west-food	新疆与兰州面食	zh-xinjiang zh-lanzhou
+bundle-zh-plateau	拉萨与呼和浩特茶食	zh-lhasa zh-hohhot
+bundle-zh-ne-food	东北闲聊与家常菜	zh-northeast zh-northeastfood
+bundle-zh-hucai	上海闲聊与本帮菜	zh-shanghai zh-hufan
+bundle-zh-canal	江南与淮扬茶点	zh-suzhou zh-yangzhou zh-hufan
+bundle-zh-min-food	闽南闲聊与泉州小吃	zh-minnan zh-quanzhou
+bundle-zh-lufan	山东街头与烧烤	zh-qingdao zh-zibo
+bundle-zh-rails	铁路出行与车迷	zh-rail zh-railfan
+bundle-zh-commute	公交、地铁与市内换乘	zh-bus zh-metro
+bundle-zh-transport	城际铁路与城市接驳	zh-rail zh-metro zh-bus
+bundle-zh-spotter	航空与铁路摄影	zh-airfan zh-railfan
+bundle-zh-maker	积木拼搭与木作	zh-brick zh-wood
+bundle-zh-yarn	钩织与棒针图解	zh-crochet zh-knit
+bundle-zh-pixels	拼豆与十字绣图纸	zh-beads zh-xstitch
+bundle-zh-plant	阳台种植与多肉养护	zh-succulent zh-garden
+bundle-zh-aquarium	水草造景与海水缸	zh-planted zh-reef
+bundle-zh-boardlife	雪板与滑板动作	zh-snowboard zh-skate
+bundle-zh-weekend	岩馆和飞盘约局	zh-climb zh-disc
+bundle-zh-nets	隔网球类与约球	zh-tennis zh-volley
+bundle-zh-billiards	中式八球与斯诺克	zh-eight zh-snooker
+bundle-zh-chessboard	象棋与国际象棋	zh-xiangqi zh-chess
+bundle-zh-qi	围棋和中国象棋	zh-go zh-xiangqi
+bundle-zh-rink	花样滑冰与冰球	zh-figure zh-hockey

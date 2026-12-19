@@ -1,0 +1,2 @@
+# The seventh column (note) is optional. Retain its tab when the value is empty.
+training/words/locale_domains/terms.tsv whitespace=-blank-at-eol

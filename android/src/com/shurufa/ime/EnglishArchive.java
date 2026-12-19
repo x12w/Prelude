@@ -239,6 +239,8 @@ final class EnglishArchive {
             catch (IOException bad) {
                 if (wordTemplate!=null) throw bad; // The built-in pair predictor works without ORT.
             }
+            try (InputStream data=assets.open("spoken-en.tsv")) { next.loadChat(data); }
+            catch (IOException bad) { /* Optional conversational layer. Keep the signed model. */ }
         }
         return next;
     }

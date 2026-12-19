@@ -139,6 +139,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private Object waitingWubi;
     private static final int KIND_ENGINE = 0, KIND_WUBI = 1, KIND_HAND = 2, KIND_HAND_DONE = 3, KIND_EN = 4, KIND_EN_PRED = 5;
     private static volatile EnglishEngine en;
+    private final InterestCatalog.Span enInterests=new InterestCatalog.Span();
     private String enWord = "";       // 正在输入的英文单词
     private int enCur = -1;           // 编辑英文单词时的光标（-1 表示在末尾）
     private boolean enAutoSpace = false, enPrivateSpan;
@@ -447,10 +448,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             EnglishEngine g=englishStore(this);
             g.adopt(prepared);
             g.privacy=!learnOk;
-            g.correction=PredictionPrefs.enabled(getSharedPreferences("settings",MODE_PRIVATE),"en","correction");
+            englishOptions(g,getSharedPreferences("settings",MODE_PRIVATE));
             en=g;
         } else retireEnglishDictionary();
         swapEnglishKeys(next,downloaded ? plan.english : "");
+    }
+
+    private static void englishOptions(EnglishEngine g,SharedPreferences p) {
+        g.correction=PredictionPrefs.enabled(p,"en","correction");
+        g.preferChat=InputChoices.option(p,"en",InputChoices.CANDIDATES)
+                && p.getBoolean(PredictionPrefs.key("en","prefer_chat"),true);
     }
 
     private static void retireEnglishDictionary() {
@@ -479,6 +486,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         long t0=System.currentTimeMillis();
         loadError=null;
         try {
+            PredictionUpdates.interests(this);
             if (resourceMask<0 || ((resources^resourceMask) & (InputChoices.EN|InputChoices.EN_MODEL))!=0
                     || !plan.english.equals(englishRevision) || plan.separateKeys!=(englishKeys!=null)) {
                 try {
@@ -551,6 +559,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             } catch (java.io.IOException ignored) { } // 可选增强损坏时沿用通用排序，不影响主词典与神经模型。
             try (InputStream chat = this.getAssets().open("chat.tsv")) { e.loadChat(chat); }
             catch (java.io.IOException ignored) { } // 词表不匹配时使用普通词频。
+            try (InputStream data=getAssets().open("spoken.bin")) { e.loadSpoken(data); }
+            catch (java.io.IOException ignored) { } // 可选口语模型与旧版词典不匹配时沿用原解码。
             try (InputStream data=getAssets().open("chat-spellings.bin")) { e.loadChatSpellings(data); }
             catch (java.io.IOException ignored) { } // 主词典的九键、纠错仍可用。
             try (InputStream pairs = this.getAssets().open("chat-links.tsv")) { e.loadLinks(pairs); }
@@ -658,7 +668,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         e.fuzzyPenaltyParsable = 8.0 + fd;
         e.fuzzyPenaltyBroken = 5.0 + fd * 0.6;
         EnglishEngine g = en;
-        if (g != null) { g.privacy = e.privacy; g.correction = PredictionPrefs.enabled(p,"en","correction"); }
+        if (g != null) { g.privacy = e.privacy; englishOptions(g,p); }
     }
 
     @Override
@@ -2027,7 +2037,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 return true;
             }
             enAutoSpace = false;
-            if (enWord.isEmpty()) enPrivateSpan=false;
+            if (enWord.isEmpty()) { enPrivateSpan=false; enInterests.clear(); }
             if (privacyActive()) enPrivateSpan=true;
             if (enWord.isEmpty()) enPrev = !optEnPredict || enPrivateSpan ? null
                     : outQ.isEmpty() ? enContext(ic) : enPrev;
@@ -2132,7 +2142,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean extra=textKeys && !enPrivateSpan && !privacyActive() && !hasSelection;
         boolean emojis=extra && optEnEmoji;
         enResult=EnglishCandidates.build(g,enWord,enPrev,optEnAuto,view!=null && view.isCapsLock(),
-                extra && optEnSymbol,emojis,emojis ? recentFor(false) : java.util.Collections.<String>emptyList());
+                extra && optEnSymbol,emojis,emojis ? recentFor(false) : java.util.Collections.<String>emptyList(),
+                extra && optEnDict ? enInterests.use(PredictionUpdates.readyInterests(),"en",true) : InterestLexicon.EMPTY);
         if (extra && optEnPredict) enResult.prior=g.keyMass(enPrev,enWord);
         simple=enResult.words;
         simpleHints=new ArrayList<>();
@@ -2224,7 +2235,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         simpleHints = new ArrayList<>();
         candKind = KIND_ENGINE;
         if (g != null && last != null && enAutoSpace && optEnPredict && !privacyActive()) {
-            for (String w : g.predict(last, 10)) simple.add(enNextCase(w));
+            for (String w : g.predict(last,10,PredictionUpdates.readyInterests().forLanguage("en"))) simple.add(enNextCase(w));
             enFirstKeys=g.keyMass(last,"");
             if (!simple.isEmpty()) candKind = KIND_EN_PRED;
         }
@@ -3696,7 +3707,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 CharSequence b=ic.getTextBeforeCursor(editorSeed ? WordContext.ENGLISH_CHARACTERS : 1,0);
                 if (b!=null && b.length()>0 && b.charAt(b.length()-1)==' ') {
                     String ctx=editorSeed ? WordContext.english(b.toString()) : enPrev;
-                    for (String w : g.predict(ctx,10)) simple.add(enNextCase(w));
+                    for (String w : g.predict(ctx,10,PredictionUpdates.readyInterests().forLanguage("en"))) simple.add(enNextCase(w));
                     enFirstKeys=g.keyMass(ctx,"");
                 }
                 if (!simple.isEmpty()) candKind = KIND_EN_PRED;
@@ -4861,13 +4872,14 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
             if (PredictionPrefs.changed(p,"en","correction",key) || "en_autocorrect".equals(key)
                     || PredictionPrefs.changed(p,"en","emoji_cand",key) || PredictionPrefs.changed(p,"en","symbol_cand",key)
+                    || PredictionPrefs.key("en","prefer_chat").equals(key)
                     || "en_predict".equals(key) || "en_autocap".equals(key)) {
                 readOptions();
-                if (en!=null) en.correction=PredictionPrefs.enabled(p,"en","correction");
+                if (en!=null) englishOptions(en,p);
                 if (fieldActive && !chinese && !secureField && view!=null) {
                     if (!optEnPredict) forgetEnglishPrediction(false);
                     if (!enWord.isEmpty()) enSuggest();
-                    else if ("en_predict".equals(key)) enPredict(enPrev);
+                    else if ("en_predict".equals(key) || PredictionPrefs.key("en","prefer_chat").equals(key)) enPredict(enPrev);
                     else if ("en_autocap".equals(key)) {
                         if (optEnCap && textKeys) enMaybeCapitalize(getCurrentInputConnection());
                         else view.setShift(false);

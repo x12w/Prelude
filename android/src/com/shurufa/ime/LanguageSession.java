@@ -60,6 +60,7 @@ final class LanguageSession {
             } });
         } });
     }
+    private final InterestCatalog.Span interests=new InterestCatalog.Span();
     String raw="";
     LanguageEngine.Result result=new LanguageEngine.Result();
     boolean loading, privateSpan, autoSpace;
@@ -131,6 +132,7 @@ final class LanguageSession {
     }
 
     void boundary() {
+        interests.clear();
         ticket++; boundaryId++;
         pending=null;
         previous.clear(); result=new LanguageEngine.Result();
@@ -146,6 +148,7 @@ final class LanguageSession {
 
     String display() { return ScriptInput.compose(profile.code,raw); }
     void type(String key) {
+        if (raw.isEmpty()) interests.clear();
         if (caret>=0) {
             ScriptInput.Edit edit=ScriptInput.edit(profile,raw,caret,key);
             raw=edit.raw;
@@ -162,6 +165,7 @@ final class LanguageSession {
     }
 
     void clear() {
+        interests.clear();
         raw=""; caret=-1; privateSpan=false;
         loading=false; ticket++; pending=null;
         result=new LanguageEngine.Result();
@@ -259,13 +263,15 @@ final class LanguageSession {
             usage=new LinkedHashMap<>(counts);
         } else usage=Collections.emptyMap();
         final String[] prior=personal ? previous.toArray(new String[0]) : new String[0];
+        final InterestLexicon local=dictionary && personal
+                ? interests.use(PredictionUpdates.readyInterests(),profile.code,!input.isEmpty()) : InterestLexicon.EMPTY;
         final Query query=new Query() {
             LanguageEngine.Result compute() {
                 try {
                     LanguageEngine engine=LanguagePacks.engine(context,profile.code);
                     if (recent==null || recent.get()!=engine)
                         recent=new java.lang.ref.WeakReference<>(engine);
-                    LanguageEngine.Result r=engine.predict(profile,input,prior,usage,correction,emoji,touch,complete,dictionary,model);
+                    LanguageEngine.Result r=engine.predict(profile,input,prior,usage,correction,emoji,touch,complete,dictionary,model,local);
                     if (dictionary) decorate(r,profile.code,input,symbols);
                     if (!predict) r.words.clear();
                     return r;

@@ -48,7 +48,8 @@ final class LanguageDownloads {
         for (LanguagePanel panel : new ArrayList<>(views)) panel.changed(code);
     }
 
-    private static void notice(Context context,String code,int percent) {
+    private static void notice(Context context,String code,int percent) { notice(context,code,percent,null); }
+    private static void notice(Context context,String code,int percent,String interestLanguage) {
         if (CHECK.equals(code)) return;
         boolean interests=code==null;
         int id=interests ? 76609 : 77000+code.hashCode();
@@ -59,19 +60,19 @@ final class LanguageDownloads {
             String channel=interests ? "interest_downloads" : CHANNEL;
             String label=interests ? I18n.t("兴趣词库") : I18n.t("语言包");
             n.createNotificationChannel(new NotificationChannel(channel,label,NotificationManager.IMPORTANCE_LOW));
-            Intent open=interests ? new Intent(context,InterestActivity.class) :
+            Intent open=interests ? new Intent(context,InterestActivity.class).putExtra("language",interestLanguage) :
                     new Intent(context,SettingsActivity.class).putExtra("tab",1).putExtra("language",code);
             open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent pending=PendingIntent.getActivity(context,id,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             n.notify(id,new Notification.Builder(context,channel).setSmallIcon(R.drawable.ic_download)
-                    .setContentTitle(interests ? label : label+" · "+I18n.name(code)).setContentIntent(pending)
+                    .setContentTitle(label+" · "+I18n.name(interests ? interestLanguage : code)).setContentIntent(pending)
                     .setCategory(Notification.CATEGORY_PROGRESS).setOnlyAlertOnce(true).setOngoing(true)
                     .setContentText(percent>0 ? percent+"%" : I18n.t("正在检查"))
                     .setProgress(100,percent,percent==0).build());
         } catch (RuntimeException denied) { /* The in-app progress indicator remains available. */ }
     }
 
-    static void interestNotice(Context c,int percent) { notice(c,null,percent); }
+    static void interestNotice(Context c,int percent,String language) { notice(c,null,percent,language); }
 
     // A language pack's four components share a signed revision. Only a catalogue is
     // fetched here. The user always chooses which packages to install or repair.

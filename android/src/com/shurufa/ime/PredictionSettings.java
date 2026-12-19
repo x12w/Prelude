@@ -115,6 +115,8 @@ final class PredictionSettings {
         if (PredictionPrefs.enabled(prefs(),"en","correction"))
             a.switchRow(box,R.drawable.ic_correct,I18n.t("空格自动改正"),I18n.t("仅纠正明显的拼写错误，保留用过的词"),"en_autocorrect",true);
         a.switchRow(box,R.drawable.ic_spark,I18n.t("下一词联想"),null,"en_predict",true);
+        if (InputChoices.option(prefs(),"en",InputChoices.CANDIDATES))
+            a.switchRow(box,R.drawable.ic_text,I18n.t("聊天用语优先"),null,PredictionPrefs.key("en","prefer_chat"),true);
         glyphOptions(box,"en");
         page.addView(box);
     }
@@ -212,9 +214,9 @@ final class PredictionSettings {
     }
 
     void resources(LinearLayout page) {
-        if (InterestActivity.available(prefs())) {
+        if (InterestActivity.available(prefs(),"zh")) {
             LinearLayout box=a.card();
-            a.interestLink(box);
+            a.interestLink(box,"zh");
             page.addView(box);
         }
         buildUpdates(page,false);
