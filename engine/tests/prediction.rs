@@ -29,6 +29,36 @@ impl Drop for Data {
 }
 
 #[test]
+fn full_ue_spelling_is_not_a_correction() {
+    let data = Data::new();
+    fs::write(
+        data.0.join("lexicon.tsv"),
+        "虐\tnve\t500\n略\tlve\t400\n虐待\tnve dai\t900\n攻略\tgong lve\t850\n女儿\tnu er\t800\n绿萼\tlu e\t10\n",
+    )
+    .unwrap();
+    let mut e = data.engine();
+    e.config.correction = false;
+    for prefix in ["nu", "lu"] {
+        let index = usize::from(b'e' - b'a');
+        assert!(e.next_letter_prior(prefix)[index] > e.next_letter_prior("")[index]);
+    }
+    for (input, word) in [
+        ("nue", "虐"),
+        ("nve", "虐"),
+        ("lue", "略"),
+        ("lve", "略"),
+        ("nuedai", "虐待"),
+        ("gonglue", "攻略"),
+        ("nuer", "女儿"),
+        ("lu'e", "绿萼"),
+    ] {
+        let best = &e.query(input)[0];
+        assert_eq!(best.text, word, "{input}");
+        assert_eq!(best.consumed, input.len());
+    }
+}
+
+#[test]
 fn complete_and_predict() {
     let data = Data::new();
     let mut e = data.engine();

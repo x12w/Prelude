@@ -2800,6 +2800,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (!t9) return e.segmentation(in,r);
         Engine.Candidate top = r.get(0);
         String disp = top.entered != null ? top.entered : e.pinyinOf(top);
+        if (in.indexOf('v') < 0) disp = Engine.ueSpelling(disp);
         if (top.consumed < in.length()) disp += "'" + in.substring(top.consumed).replaceAll("^'+", "");
         return disp;
     }

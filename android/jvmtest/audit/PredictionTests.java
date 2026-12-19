@@ -314,9 +314,69 @@ final class PredictionTests {
         e.privacy=false;
     }
 
+    private static void umlautE(Engine e) throws Exception {
+        e.setContext("");
+        for (String[] row:new String[][]{
+                {"nue","虐"}, {"lue","略"}, {"nüe","虐"}, {"lüe","略"},
+                {"nue'dai","虐待"}, {"ce'lue","策略"}, {"qiang'lue","抢掠"},
+                {"xiong'cai'da'lue","雄才大略"}, {"zhu'zhou'wei'nue","助纣为虐"},
+                {"nu'er","女儿"}, {"lu'en","卢恩"}, {"xue'xi","学习"}, {"yue'liang","月亮"}}) {
+            String code=row[0].replace("'","");
+            List<Engine.Candidate> list=e.query(code);
+            Engine.Candidate top=list.get(0);
+            check(top.text.equals(row[1]) && !top.corrected && !top.completion && top.consumed==code.length(),
+                    "exact spelling "+code+" → "+top.text);
+            check(e.isFullPinyin(code) && e.segmentation(code,list).equals(row[0]), "display "+code);
+        }
+        List<Engine.Group> groups=e.expand("nuedai");
+        check(groups.get(1).label.equals("nue dai") && groups.get(1).items.get(0).text.equals("虐待")
+                && groups.get(2).label.equals("nue") && groups.get(2).items.get(0).text.equals("虐"),
+                "expanded groups keep typed vowels");
+        Engine.SelectResult part=e.select("nuelue",e.expand("nuelue").stream()
+                .filter(g->g.label.equals("nue")).findFirst().get().items.get(0),false);
+        check(part.commit==null && part.remaining.equals("lue"), "partial selection keeps u");
+        check("虐略".equals(e.select("lue",typed(e,"lue"),false).commit), "finish ue selection");
+        e.setContext("");
+        Engine.Candidate word=typed(e,"gonglue");
+        check(e.select("gonglue",word).commit.equals("攻略")
+                && e.user.records().get(0).reading.equals("gong lve"), "history keeps dictionary spelling");
+        e.user.clear(); e.setContext("");
+        InputHabits.Spelling habits=new InputHabits.Spelling();
+        habits.add("nuedai","nve'dai",false,false,0);
+        habits.add("gonglue","gong'lve",false,false,0);
+        check(habits.kind()==InputHabits.KIND_FULL, "ue is not an abbreviation");
+        check(WordPack.initialCount("nu'e",new String[]{"nve"})<0, "manual boundary cannot be crossed");
+        // 排除 luo、luan 等读音的词频影响，单独比较两个韵母前缀的按键概率。
+        Engine prior=Engine.forTrial(new ByteArrayInputStream(bytes("虐\tnve\t100\n略\tlve\t200\n")),
+                false,null,WordPack.EMPTY);
+        for (String prefix:new String[]{"nu","lu"}) {
+            float[] next=prior.nextLetterPrior(prefix);
+            check(next['e'-'a']>0.8f && Arrays.equals(next,prior.nextLetterPrior(prefix.replace('u','v'))),
+                    "e after "+prefix);
+        }
+
+        Path lexicon=Paths.get(System.getProperty("data"),"lexicon.tsv");
+        WordPack.Term entry=new WordPack.Term("略星","lve xing",100);
+        WordPack pack=new WordPack(1,"ue",Collections.singletonList(entry));
+        check(pack.matches("luexing").contains(entry) && pack.completions("lue").contains(entry)
+                && pack.starting("lu").contains(entry) && entry.matchFull("lue'xing",0,false)==8,
+                "vocabulary overlay accepts ue");
+        check(pack.matches(Engine.toT9("luexing")).size()==1 && entry.matchFull("lu'exing",0,false)<0,
+                "no duplicate T9 term or match across a manual break");
+        try (InputStream in=Files.newInputStream(lexicon)) {
+            Engine trial=Engine.forTrial(in,false,null,pack);
+            check(typed(trial,"nuedai").text.equals("虐待") && typed(trial,"gonglue").text.equals("攻略"),
+                    "trial keyboard with correction disabled");
+            check(text(trial.query("luexing")).contains("略星"), "trial keyboard overlay");
+            trial.t9=true;
+            check(typed(trial,"nue'324").text.equals("虐待"), "locked T9 syllable with numeric suffix");
+        }
+    }
+
     static void run(Engine e,File dir,Path p) throws Exception {
         e.reviewFirst=true; e.privacy=false; e.t9=false; e.resetSession("test");
         colloquialSpellings(e);
+        umlautE(e);
         for (String[] example:new String[][]{{"nihao","你好"},{"nh","你好"},{"rgzn","人工智能"},
                 {"damoxing","大模型"},{"shurufa","输入法"},{"weitiao","微调"},{"chonggou","重构"}}) {
             check(typed(e,example[0]).text.equals(example[1]),"typed "+example[0]);

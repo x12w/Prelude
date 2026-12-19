@@ -49,7 +49,7 @@ final class WordPack {
             for (String syl : syllables) {
                 if (at >= code.length()) return -1;
                 String key = t9 && Character.isDigit(code.charAt(at)) ? Engine.toT9(syl) : syl;
-                if (!code.startsWith(key, at)) return -1;
+                if (!code.startsWith(key, at) && !matchesUe(code, at, key)) return -1;
                 at += key.length();
                 if (at < code.length() && code.charAt(at) == '\'') at++;
             }
@@ -99,6 +99,9 @@ final class WordPack {
             add(byFirst, t.full.substring(0, 1), t, terms.size());
             String head = t.full.substring(0, 2);
             add(leading, head, t, terms.size());
+            String first = t.syllables[0];
+            String alias = Engine.ueSpelling(first);
+            if (!alias.equals(first)) add(leading, alias.substring(0, 2), t, terms.size());
             add(leading, Engine.toT9(head), t, terms.size());
         }
         for (Term t : ordered) {
@@ -120,7 +123,17 @@ final class WordPack {
 
     private static void indexCode(Map<String, List<Term>> target, String key, Term t) {
         add(target, key, t, MATCH_LIMIT);
+        // u、v 同在九键的 8 上，数字索引只收录一次。
+        if (t.reading.contains("ve")) {
+            String alias = Engine.ueSpelling(key);
+            if (!alias.equals(key)) add(target, alias, t, MATCH_LIMIT);
+        }
         add(target, Engine.toT9(key), t, MATCH_LIMIT);
+    }
+
+    private static boolean matchesUe(String code, int at, String syllable) {
+        return syllable.equals("nve") && code.startsWith("nue",at)
+                || syllable.equals("lve") && code.startsWith("lue",at);
     }
 
     private static void add(Map<String, List<Term>> table, String key, Term t, int limit) {
@@ -186,7 +199,8 @@ final class WordPack {
                     boolean full = len == s.length();
                     boolean tail = allowTail && k == syllables.length-1 && i+len == n && len >= 2;
                     if (!full && !tail && !(initial && (len == 1 || (len == 2 && retroflex)))) continue;
-                    if (!code.regionMatches(i, segment, 0, len)) continue;
+                    if (!code.regionMatches(i, segment, 0, len)
+                            && !(full && matchesUe(code, i, segment))) continue;
                     int end = i + len;
                     if (end < n && (code.charAt(end) == '\'' || nine && code.charAt(end) == '1')) end++;
                     int v = full ? value : value + 1;

@@ -93,7 +93,7 @@ final class SymbolCandidates {
         put("；", "fen hao");
         put("？", "wen hao");
         put("！", "tan hao", "gan tan hao", "jing tan hao");
-        put("……", "sheng lue hao");
+        put("……", "sheng lue hao", "sheng lve hao");
         put("——", "po zhe hao");
         put("·", "jian ge hao");
         put("（", "zuo kuo hao");

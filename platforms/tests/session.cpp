@@ -213,6 +213,9 @@ int main(int argc, char **argv) {
     a.expect("lu","路");
     for (auto raw:{"lve","lue"}) a.expect(raw,"略");
     for (auto raw:{"nve","nue"}) a.expect(raw,"虐");
+    for (auto raw:{"gonglve","gonglue"}) a.expect(raw,"攻略");
+    for (auto raw:{"nvedai","nuedai"}) a.expect(raw,"虐待");
+    a.expect("nuer","女儿");
     a.laterPage("yi","旖");
     a.laterPage("yi","燚");
     a.expect("shenmo","什么");

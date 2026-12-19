@@ -9,6 +9,41 @@ import static com.shurufa.ime.PredictionProbe.*;
 
 /** 逐键驱动真实服务。先排空两次排序，再明确推进停顿定时器，不依赖测试机器的速度。 */
 final class PinyinLineTests {
+    private static void umlautE() throws Exception {
+        for (String[] example : new String[][]{
+                {"nue","虐"}, {"lue","略"}, {"nve","虐"}, {"lve","略"},
+                {"nue'dai","虐待"}, {"gong'lue","攻略"}, {"nu'er","女儿"}}) {
+            normal();
+            type(example[0].replace("'","")); settled();
+            check(view.composing.equals(example[0]) && first().equals(example[1]),
+                    "ue line "+example[0]+" → "+view.composing+" "+first());
+            ime.onKey("SPACE"); settled();
+            check(ime.editor.fixed.equals(example[1]) && view.composing.isEmpty(), "ue commit "+example[0]);
+            finish(); ShurufaIME.engine().user.clear();
+        }
+        normal();
+        type("lu"); ime.onKey("SEP"); type("e"); settled();
+        check(view.composing.equals("lu'e") && first().equals("绿萼"), "manual break before e");
+        finish(); ShurufaIME.engine().user.clear();
+
+        ime.prefs.putString("mode","t9");
+        for (String[] example : new String[][]{{"nue","虐"}, {"lue","略"}}) {
+            normal();
+            String code=Engine.toT9(example[0]);
+            for (char digit:code.toCharArray()) ime.onKey("T"+digit);
+            settled();
+            List<String> labels=ShurufaIME.engine().t9Syllables(code,new int[1]);
+            check(labels.contains(example[0]) && !labels.contains(example[0].replace('u','v')),
+                    "one selectable T9 spelling "+labels);
+            ime.onKey("PY:"+example[0]); settled();
+            check(first().equals(example[1]) && view.composing.startsWith(example[0]), "T9 lock "+example[0]);
+            ime.onKey("SPACE"); settled();
+            check(ime.editor.fixed.equals(example[1]), "T9 commit "+example[0]);
+            finish(); ShurufaIME.engine().user.clear();
+        }
+        ime.prefs.putString("mode","qwerty");
+    }
+
     static void run() throws Exception {
         int before = checks;
         int[] draws = {0};
@@ -112,6 +147,7 @@ final class PinyinLineTests {
         check(ime.editor.fixed.equals("什么") && view.composing.isEmpty(),"no late T9 split after commit");
         finish(); ShurufaIME.engine().user.clear();
         ime.prefs.putString("mode","qwerty");
+        umlautE();
         System.out.println("Pinyin line assertions " + (checks-before));
     }
 }

@@ -29,6 +29,7 @@ final class SymbolCandidateTests {
                 {"jiahao","+"}, {"jianhao","-"}, {"denghao","="}, {"baifenzhi","%"},
                 {"baifenhao","%"}, {"cheng","×"}, {"chuyi","÷"}, {"budengyu","≠"},
                 {"dayudengyu","≥"}, {"xiaoyu","<"}, {"tanhao","！"}, {"wenhao","？"},
+                {"shengluehao","……"}, {"shenglvehao","……"},
                 {"genhao","√"}, {"qianfenhao","‰"}, {"sheshidu","℃"}, {"xiegang","/"},
                 {"fanzhe","NONE"}, {"youjiantou","→"}, {"aite","@"}}) {
             for (boolean nine : new boolean[]{false,true}) {

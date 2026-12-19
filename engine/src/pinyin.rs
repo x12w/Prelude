@@ -41,6 +41,8 @@ pub(crate) const INITIALS: &[&str] = &[
     "z", "c", "s", "y", "w",
 ];
 
+pub(crate) const UE_ALIASES: [(&str, &str); 2] = [("nue", "nve"), ("lue", "lve")];
+
 impl Syllabifier {
     pub fn new<I: IntoIterator<Item = String>>(syllables: I) -> Self {
         let full: HashSet<String> = syllables.into_iter().collect();
@@ -48,6 +50,11 @@ impl Syllabifier {
         for s in &full {
             for k in 1..s.len() {
                 prefixes.insert(s[..k].to_string());
+            }
+        }
+        for (typed, reading) in UE_ALIASES {
+            if full.contains(reading) {
+                prefixes.insert(typed[..2].to_string());
             }
         }
         let max_len = full.iter().map(|s| s.len()).max().unwrap_or(6);
@@ -63,7 +70,15 @@ impl Syllabifier {
     }
 
     pub fn is_syllable(&self, s: &str) -> bool {
-        self.full.contains(s)
+        self.reading(s).is_some()
+    }
+
+    // 只在匹配一个完整音节时接受 u 代替 ü，保留 nu + er 等其他切分。
+    fn reading(&self, s: &str) -> Option<&String> {
+        self.full.get(s).or_else(|| {
+            let (_, reading) = UE_ALIASES.iter().find(|(typed, _)| *typed == s)?;
+            self.full.get(*reading)
+        })
     }
 
     /// 返回 lattice[i] = [(j, seg)]，j 为结束位置（不含）。
@@ -82,8 +97,8 @@ impl Syllabifier {
                     break;
                 }
                 let at_end = j == n || b[j] == b'\'';
-                if self.full.contains(piece) {
-                    lat[i].push((j, Seg::Full(piece.to_string())));
+                if let Some(reading) = self.reading(piece) {
+                    lat[i].push((j, Seg::Full(reading.clone())));
                 } else if INITIALS.contains(&piece) || (at_end && self.prefixes.contains(piece)) {
                     lat[i].push((j, Seg::Prefix(piece.to_string())));
                 }
@@ -100,7 +115,7 @@ pub fn normalize(input: &str) -> String {
         .filter_map(|c| match c {
             'a'..='z' | '\'' => Some(c),
             'A'..='Z' => Some(c.to_ascii_lowercase()),
-            'ü' => Some('v'),
+            'ü' | 'Ü' => Some('v'),
             _ => None,
         })
         .collect()
@@ -134,6 +149,21 @@ mod tests {
         assert!(lat[0].contains(&(4, Seg::Full("xian".into()))));
         assert!(lat[0].contains(&(2, Seg::Full("xi".into()))));
         assert!(lat[2].contains(&(4, Seg::Full("an".into()))));
+    }
+
+    #[test]
+    fn umlaut_e_variants_keep_other_paths() {
+        let s = Syllabifier::new(["nve", "lve", "nu", "lu", "er", "e"].map(String::from));
+        for (typed, reading) in [("nue", "nve"), ("lue", "lve")] {
+            assert!(s.is_syllable(typed));
+            assert!(s.is_prefix(&typed[..2]));
+            assert!(s.lattice(typed)[0].contains(&(3, Seg::Full(reading.into()))));
+        }
+        assert_eq!(normalize("NÜElüe"), "nvelve");
+        let lat = s.lattice("nuer");
+        assert!(lat[0].contains(&(2, Seg::Full("nu".into()))));
+        assert!(lat[2].contains(&(4, Seg::Full("er".into()))));
+        assert!(s.lattice("lu'e")[0].iter().all(|(end, _)| *end <= 2));
     }
 
     #[test]

@@ -16,7 +16,7 @@ use crate::cloud::{CloudPredictor, CloudRequest, NoCloud};
 use crate::lexicon::Lexicon;
 use crate::lm::NgramLm;
 use crate::neural::ContextScorer;
-use crate::pinyin::{normalize, Seg, Syllabifier};
+use crate::pinyin::{normalize, Seg, Syllabifier, UE_ALIASES};
 use crate::prediction::{at_start, Hints, Prediction};
 use crate::review::Record;
 use crate::user::{now_secs, UserModel};
@@ -198,6 +198,11 @@ impl Engine {
         for (s, f) in sf {
             for k in 1..=s.len() {
                 *self.syl_prefix_freq.entry(s[..k].to_string()).or_default() += f + 1.0;
+            }
+        }
+        for (typed, reading) in UE_ALIASES {
+            if let Some(&freq) = self.syl_prefix_freq.get(reading) {
+                self.syl_prefix_freq.entry(typed.into()).or_insert(freq);
             }
         }
     }

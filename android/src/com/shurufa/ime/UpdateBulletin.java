@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "从删除键左划，来回滑动预览删除范围，松手确认。右划预览要恢复的内容。在「删除键手势」调整灵敏度和各方向开关。组词时点输入框，默认带着组词移动，可在「未完成的输入」更改。";
+    static final String SUMMARY = "全键拼音打 nue、lue 就能选「虐」「略」。连打 nuedai、gonglue 可输入「虐待」「攻略」。九键打 683 或 583 后，在左侧点 nue 或 lue 锁定读音。原来的 nve、lve 仍可用。";
 
     private UpdateBulletin() { }
 

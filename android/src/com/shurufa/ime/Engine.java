@@ -325,6 +325,7 @@ public final class Engine {
         for (int pi = 0; pi < parts.length; pi++) {
             if (pi > 0) out.append('\'');
             String s = parts[pi];
+            String keys = foldUmlaut(s);
             int n = s.length();
             if (n == 0) continue;
             double[] best = new double[n + 1];
@@ -334,7 +335,7 @@ public final class Engine {
             for (int i = 0; i < n; i++) {
                 if (best[i] == Double.MAX_VALUE) continue;
                 for (int j = i + 1; j <= Math.min(n, i + maxSylLen); j++) {
-                    String t = s.substring(i, j);
+                    String t = keys.substring(i, j);
                     double c = sylId.containsKey(t) ? 1 : INITIALS.contains(t) ? 1.5 : j == i + 1 ? 3 : -1;
                     if (c < 0) continue;
                     // 同代价时偏向前一个音节更长（xian 不拆成 xi'an，fangan → fang'an）
@@ -476,7 +477,8 @@ public final class Engine {
             if (a < 0 || b < 0) continue;
             // 内置词表按频次降序。保留常用词、单字和拼写适配涉及的读音，避免与输入法并存时翻倍占用堆内存。
             String py = line.substring(a + 1, b);
-            if (keep != null && words.size() >= 20000 && a > 1 && !keep.contains(py)) continue;
+            if (keep != null && words.size() >= 20000 && a > 1 && !keep.contains(py)
+                    && !py.contains("nve") && !py.contains("lve")) continue;
             boolean ok = true;
             for (int i = 0; i < py.length(); i++) {
                 char c = py.charAt(i);
@@ -492,8 +494,11 @@ public final class Engine {
         // 较旧的主表混用了 nu/nv、lu/lv。即便试打小词表没有独立的 v 音节也能正常分词。
         if (sylId.containsKey("nu")) syl("nv");
         if (sylId.containsKey("lu")) syl("lv");
+        // 一个读音只有一个编号。保留 nu + er、lu + e 等原有路径，不改写原始按键。
+        alias("nue","nve");
+        alias("lue","lve");
         finishIndex();
-        for (String s : sylNames) {
+        for (String s : sylId.keySet()) {
             for (int k = 1; k < s.length(); k++) prefixes.add(s.substring(0, k));
             maxSylLen = Math.max(maxSylLen, s.length());
         }
@@ -539,6 +544,8 @@ public final class Engine {
                     }
             }
             addPrefix(first, id);
+            String alias = ueSpelling(first);
+            if (!alias.equals(first)) addPrefix(alias, id);
             addPrefix(toT9(first), id);
         }
     }
@@ -547,6 +554,11 @@ public final class Engine {
         ArrayList<Integer> ids = byFirstSyllable.get(prefix);
         if (ids == null) { ids = new ArrayList<>(); byFirstSyllable.put(prefix, ids); }
         if (ids.size() < 80) ids.add(id);
+    }
+
+    private void alias(String spelling, String reading) {
+        Short id = sylId.get(reading);
+        if (id != null) sylId.putIfAbsent(spelling, id);
     }
 
     private short syl(String s) {
@@ -1192,8 +1204,36 @@ public final class Engine {
             char c = raw.charAt(i);
             if ((c >= 'a' && c <= 'z') || c == '\'') b.append(c);
             else if (c >= 'A' && c <= 'Z') b.append(Character.toLowerCase(c));
+            else if (c == 'ü' || c == 'Ü') b.append('v');
         }
         return b.toString();
+    }
+
+    private static String foldUmlaut(String s) {
+        return s.replace('ü','v').replace('Ü','v');
+    }
+
+    // 只转换分好音节的读音，不在连续输入中替换（例如 nu + er）。
+    static String ueSpelling(String reading) {
+        if (reading.indexOf("ve") < 0) return reading;
+        return reading.replace("nve","nue").replace("lve","lue");
+    }
+
+    private static String dictionaryReading(String reading) {
+        String folded = foldUmlaut(reading);
+        return folded.indexOf("ue") < 0 ? folded : folded.replace("nue","nve").replace("lue","lve");
+    }
+
+    private static boolean matchesUmlaut(String reading, int at, char key) {
+        if (key=='ü' || key=='Ü') return true;
+        return key=='u' && at>0 && (reading.startsWith("nve",at-1) || reading.startsWith("lve",at-1));
+    }
+
+    // 纠错和成语表以词典读音建索引，别把合法的 ue 当成一次错键。主解码仍保留所有切分。
+    private String indexedSpelling(String in) {
+        if (t9 || in.indexOf('\'')>=0 || !in.contains("nue") && !in.contains("lue")) return in;
+        String code = dictionaryReading(segmentRaw(in)).replace("'", "");
+        return !fullParse(code,false,false) && fullParse(in,false,false) ? in : code;
     }
 
     private String prevWord() {
@@ -1309,14 +1349,15 @@ public final class Engine {
                 && fullContext().isEmpty();
         boolean abbreviatedOpening=opening && assistTyping() && in.length()>=3 && isPureInitials(in)
                 && !hasWholeReading(in);
+        String spelling = indexedSpelling(in);
         WordRepair.Query edits=correction && fuzzyLattice && repairs!=null && assistTyping()
-                && in.length()>=3 && in.length()<=WordRepair.MAX_LENGTH ? repairs.new Query(in) : null;
+                && in.length()>=3 && in.length()<=WordRepair.MAX_LENGTH ? repairs.new Query(spelling) : null;
         ArrayList<Candidate> result = queryCore(in, last, scores, edits, abbreviatedOpening);
         if (in.isEmpty()) return result;
         if (correction && !t9 && !fuzzyLattice) {
             HashMap<String, Candidate> best = new HashMap<>();
             for (Candidate c : result) best.put(c.text, c);
-            for (String[] v : correctionVariants(in)) {
+            for (String[] v : correctionVariants(spelling)) {
                 String var = v[0];
                 double cost = Double.parseDouble(v[1]);
                 int taken = 0;
@@ -1350,7 +1391,7 @@ public final class Engine {
             }
         }
         if (initials) preferInitials(in, result);
-        if (assistTyping()) repairWords(in, result, initials, edits);
+        if (assistTyping()) repairWords(spelling, result, initials, edits);
         recallChatSpellings(in,result);
         if (last != null) {
             protectLastInitial(last, result);
@@ -1360,7 +1401,7 @@ public final class Engine {
             protectAmbiguousEnding(in, result);
         boolean mayComplete = offerCompletions && !privacy && in.length() >= 2 && in.indexOf('\'') < 0;
         List<Candidate> passages = new ArrayList<>();
-        if (offerClassics && classics != null) classics.typed(in,t9,privacy || !offerNext ? "" : fullContext(),mayComplete,
+        if (offerClassics && classics != null) classics.typed(spelling,t9,privacy || !offerNext ? "" : fullContext(),mayComplete,
                 !t9 && !initials,result,passages);
         preferChoices(choiceKind(in, initials), in.length(), result, false);
         IncompleteRanker.Input profile = initials && assistTyping() ? incompleteInput(in, result) : null;
@@ -1466,7 +1507,7 @@ public final class Engine {
     /** 整串能切成完整音节（如 hang、change），用于判断字母串更像拼音还是英文 */
     public boolean isFullPinyin(String in) {
         if (t9 || in.isEmpty() || in.indexOf('\'') >= 0) return false;
-        for (String p : segmentRaw(in).split("'")) if (!sylId.containsKey(p)) return false;
+        for (String p : segmentRaw(foldUmlaut(in)).split("'")) if (!sylId.containsKey(p)) return false;
         return true;
     }
 
@@ -1481,20 +1522,28 @@ public final class Engine {
             if (c.isSymbol() || c.completion || c.prediction || c.consumed<=0 || c.consumed>in.length()) continue;
             String reading=c.entered!=null ? c.entered : pinyinOf(c);
             if (reading.isEmpty()) continue;
+            StringBuilder surface=null;
             int p=0;
             boolean aligned=true;
             for (int j=0; j<reading.length(); j++) {
                 char ch=reading.charAt(j);
                 if (ch=='\'') {
                     if (p<c.consumed && in.charAt(p)=='\'') p++;
-                } else if (p>=c.consumed || in.charAt(p++)!=ch) {
-                    aligned=false;
-                    break;
+                } else {
+                    if (p>=c.consumed) { aligned=false; break; }
+                    char key=in.charAt(p++);
+                    if (ch==key) continue;
+                    if (ch!='v' || !matchesUmlaut(reading,j,key)) {
+                        aligned=false; break;
+                    }
+                    if (surface==null) surface=new StringBuilder(reading);
+                    surface.setCharAt(j,key);
                 }
             }
             if (!aligned) continue;
             if (p<c.consumed && in.charAt(p)=='\'') p++;
             if (p!=c.consumed) continue;
+            if (surface!=null) reading=surface.toString();
             if (p==in.length()) return reading+(in.endsWith("'") ? "'" : "");
             if (prefix==null) {
                 String tail=in.substring(p);
@@ -1519,6 +1568,7 @@ public final class Engine {
     private void appendRare(List<Candidate> out, String reading, int syllables, int end,
                             HashSet<String> seen, int limit, boolean expanded) {
         if (syllables > 8 || limit <= 0) return;
+        reading = dictionaryReading(reading);
         String row = rareLookup(reading);
         if (row == null) return;
         double floor = out.isEmpty() ? 0 : out.get(out.size() - 1).score;
@@ -1609,6 +1659,7 @@ public final class Engine {
         String in = norm(raw);
         List<String> syl = leadingSyllables(in,ranked);
         if (syl.isEmpty()) return out;
+        String display = raw.length()==in.length() && (raw.indexOf('ü')>=0 || raw.indexOf('Ü')>=0) ? raw : in;
         prepareHints(in);
         List<Edge> edges = edgesFrom(in, 0, lattice(in), new ArrayList<Seg>());
         if (correction && in.length() >= 2) addSpellingEdges(in, 0, in.substring(0, 2), edges);
@@ -1620,7 +1671,7 @@ public final class Engine {
                 if (end<in.length() && in.charAt(end)=='\'') end++;
             }
             if (!in.startsWith(syl.get(i),end)) break;
-            label.append(syl.get(i));
+            label.append(display,end,end+syl.get(i).length());
             end += syl.get(i).length();
             addGroup(out,edges,ranked,label.toString(),i+1,end);
         }
@@ -1633,7 +1684,7 @@ public final class Engine {
             String other=in.substring(0,i);
             if (other.equals(syl.get(0)) || !sylId.containsKey(other) || isVowelless(other)
                     || !fullParse(in.substring(i,limit),false,false)) continue;
-            addGroup(out,edges,ranked,other,1,i);
+            addGroup(out,edges,ranked,display.substring(0,i),1,i);
         }
         return out;
     }
@@ -1642,7 +1693,7 @@ public final class Engine {
                           String reading, int syllables, int end) {
         List<Candidate> items = new ArrayList<>();
         HashSet<String> seen = new HashSet<>();
-        String spelling=reading.replace(' ','\'');
+        String spelling=dictionaryReading(reading).replace(' ','\'');
         // Keep the actual ranking of exact words, including installed and reviewed
         // terms. Equal key lengths alone cannot distinguish xi'an from xian.
         for (Candidate c : ranked) {
@@ -1909,7 +1960,8 @@ public final class Engine {
         HashMap<String, Candidate> byWord = new HashMap<>();
         for (Candidate c : result) byWord.put(c.text, c);
         for (WordPack.Term term : matches) {
-            boolean exact = in.equals(t9 ? toT9(term.full) : term.full);
+            boolean exact = in.equals(t9 ? toT9(term.full) : term.full)
+                    || in.length()==term.full.length() && term.matchFull(in,0,t9)==in.length();
             int len = term.word.length();
             double prior = overlayPrior(term);
             int omitted = initials ? WordPack.initialCount(in, term.syllables) : -1;
@@ -3045,6 +3097,12 @@ public final class Engine {
     private final HashMap<String, int[]> sylByPrefix = new HashMap<>();
     static boolean keyPriorContext = true;
 
+    private static void addSyllablePrefix(HashMap<String, ArrayList<Integer>> index, String prefix, int id) {
+        ArrayList<Integer> list = index.get(prefix);
+        if (list == null) index.put(prefix, list = new ArrayList<>());
+        list.add(id);
+    }
+
     private void buildSylPrefixFreq() {
         double[] sf = new double[sylNames.size()];
         sylFreq = sf;
@@ -3074,10 +3132,12 @@ public final class Engine {
         HashMap<String, ArrayList<Integer>> byPre = new HashMap<>();
         for (int i = 0; i < ns; i++) {
             String n = sylNames.get(i);
-            for (int k = 0; k < n.length(); k++) {
-                ArrayList<Integer> l = byPre.get(n.substring(0, k));
-                if (l == null) byPre.put(n.substring(0, k), l = new ArrayList<>());
-                l.add(i);
+            for (int k = 0; k < n.length(); k++) addSyllablePrefix(byPre, n.substring(0,k), i);
+            // nu、lu 后的 e 与 nv、lv 后的 e 共用读音统计，不重复累加开头的 n、l。
+            String alias = ueSpelling(n);
+            if (!alias.equals(n) && sylId.get(alias)==i) {
+                addSyllablePrefix(byPre, alias.substring(0,2), i);
+                sylPrefixFreq.put(alias, sf[i]+1);
             }
         }
         sylByPrefix.clear();
@@ -3186,7 +3246,7 @@ public final class Engine {
             for (int k = 1; k < d.length(); k++) t9Prefixes.add(d.substring(0, k));
             ArrayList<String> l = t9SylByCode.get(d);
             if (l == null) { l = new ArrayList<>(); t9SylByCode.put(d, l); }
-            l.add(sy);
+            l.add(ueSpelling(sy));
         }
         // 同码音节按单字频率排序
         for (ArrayList<String> l : t9SylByCode.values()) {
@@ -3230,6 +3290,7 @@ public final class Engine {
             if ((c >= 'a' && c <= 'z') || (c >= '2' && c <= '9')) b.append(c);
             else if (c == '1' || c == '\'') b.append('\'');
             else if (c >= 'A' && c <= 'Z') b.append(Character.toLowerCase(c));
+            else if (c == 'ü' || c == 'Ü') b.append('v');
         }
         return b.toString();
     }
