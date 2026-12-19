@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdlib.h>
 #import "PREInput.h"
+#import "PREEnglishEdit.h"
 
 typedef NS_ENUM(NSInteger, Layer) { Letters, Numbers, Symbols };
 
@@ -65,7 +66,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     // serial queue, never the document proxy or UIKit.
     PREInput *_english;
     NSOperationQueue *_queries;
-    NSString *_requested;
+    NSString *_requested, *_requestedRight, *_typedEnglish;
     NSData *_probabilities;
     NSUInteger _generation;
     BOOL _delivered, _literalField;
@@ -246,8 +247,8 @@ static NSString *returnTitle(UIReturnKeyType type) {
     }
 }
 
-// The extension never owns text in the document until it is confirmed.
-// Dropping a provisional sequence is safe on cursor and document changes.
+// English is already in the document. Forget replacement rights on
+// movement or external editing without writing anything back.
 - (void)externalEdit {
     if (_changing) return;
     if (_state.mode == PRE_ENGLISH_PREDICT) {
@@ -271,7 +272,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     ++_generation;
     [_queries cancelAllOperations];
     _english = nil;
-    _requested = nil;
+    _requested = _requestedRight = _typedEnglish = nil;
     _delivered = NO;
     _probabilities = nil;
 }
@@ -280,7 +281,8 @@ static NSString *returnTitle(UIReturnKeyType type) {
     if (_secure || _literalField || !_hasDocument || _layer != Letters || _state.mode != PRE_ENGLISH_PREDICT)
         return nil;
     id<UITextDocumentProxy> proxy = self.textDocumentProxy;
-    if (proxy.isSecureTextEntry || proxy.selectedText.length) return nil;
+    if (proxy.isSecureTextEntry || proxy.selectedText.length ||
+        ![_document isEqual:proxy.documentIdentifier]) return nil;
     NSString *right = proxy.documentContextAfterInput;
     if (right.length) {
         unichar first = [right characterAtIndex:0];
@@ -288,25 +290,42 @@ static NSString *returnTitle(UIReturnKeyType type) {
             first == '\'' || first == 0x2019 || first == '@' || first == '_') return nil;
     }
     NSString *before = proxy.documentContextBeforeInput;
-    if (!before.length) return nil;
+    if (!before.length) return @"";
     NSUInteger pos = before.length > 128 ? before.length - 128 : 0;
     if (pos && CFStringIsSurrogateLowCharacter([before characterAtIndex:pos])) ++pos;
     return [before substringFromIndex:pos];
 }
 
-- (void)requestEnglish {
+- (NSString *)englishRight {
+    NSString *right = self.textDocumentProxy.documentContextAfterInput ?: @"";
+    return right.length > 32 ? [right substringToIndex:32] : right;
+}
+
+- (BOOL)currentEnglish {
+    return [_requested isEqualToString:[self englishContext]] &&
+           [_requestedRight isEqualToString:[self englishRight]];
+}
+
+- (void)requestEnglish { [self requestEnglishAfterKey:nil]; }
+
+- (void)requestEnglishAfterKey:(NSString *)key {
     if (_state.mode != PRE_ENGLISH_PREDICT) return;
     NSString *text = [self englishContext];
-    if (!text) {
+    if (!text.length) {
         [self discardEnglish];
         _state = _input.state;
         [self refresh];
         return;
     }
-    if ([_requested isEqualToString:text]) return;
+    NSString *right = [self englishRight];
+    BOOL sameEdge = [_requestedRight isEqualToString:right];
+    if (sameEdge && [_requested isEqualToString:text]) return;
+    NSString *typed = (!_requested || sameEdge) ? PRETypedEnglish(_requested, _typedEnglish, key, text) : nil;
     [_queries cancelAllOperations];
     NSUInteger epoch = ++_generation;
     _requested = text.copy;
+    _requestedRight = right.copy;
+    _typedEnglish = typed;
     _delivered = NO;
     _probabilities = nil;
     [self.view setNeedsLayout];
@@ -317,12 +336,12 @@ static NSString *returnTitle(UIReturnKeyType type) {
     PREInput *worker = _english;
     __weak typeof(self) weak = self;
     [_queries addOperationWithBlock:^{
-        PREState *answer = [worker englishAfter:text];
+        PREState *answer = [worker englishAfter:text typed:typed];
         NSData *weights = [worker englishKeyProbabilities];
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) owner = weak;
             if (!owner || owner->_generation != epoch || !answer ||
-                ![[owner englishContext] isEqualToString:text]) return;
+                ![owner currentEnglish]) return;
             owner->_state = answer;
             owner->_probabilities = weights;
             owner->_delivered = YES;
@@ -331,8 +350,8 @@ static NSString *returnTitle(UIReturnKeyType type) {
     }];
 }
 
-- (void)didInsert {
-    if (_state.mode == PRE_ENGLISH_PREDICT) [self requestEnglish];
+- (void)didInsert:(NSString *)key {
+    if (_state.mode == PRE_ENGLISH_PREDICT) [self requestEnglishAfterKey:key];
     else [self refresh];
 }
 
@@ -530,7 +549,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     _changing = YES;
     [self.textDocumentProxy insertText:text];
     _changing = NO;
-    [self didInsert];
+    [self didInsert:text];
 }
 
 - (void)switchTo:(unsigned)key {
@@ -557,10 +576,27 @@ static NSString *returnTitle(UIReturnKeyType type) {
     if (_state.mode == PRE_ENGLISH_PREDICT) {
         // A callback from an old row can never replace text or select a
         // result from another field. The worker is idle after delivery.
-        if (!_delivered || sender.superview != _candidates ||
-            ![_requested isEqualToString:[self englishContext]]) return;
+        if (!_delivered || sender.superview != _candidates || ![self currentEnglish]) return;
         PREState *pick = [_english choose:sender.tag revision:sender.revision];
-        if (pick.commit.length) [self insert:pick.commit];
+        if (!pick.commit.length) return;
+        if (pick.englishEdit == PRE_EN_APPEND) {
+            [self insert:pick.commit];
+        } else if (pick.englishEdit == PRE_EN_REPLACE && [pick.englishPrefix isEqualToString:_typedEnglish]) {
+            _changing = YES;
+            PRERepairEnglish(_requested, _typedEnglish, pick.commit, ^NSString *{
+                NSString *text = [self englishContext];
+                return text && [self->_requestedRight isEqualToString:[self englishRight]] ? text : nil;
+            }, ^{
+                [self.textDocumentProxy deleteBackward];
+            }, ^(NSString *suffix) {
+                [self.textDocumentProxy insertText:suffix];
+            });
+            _changing = NO;
+            [self discardEnglish];
+            _state = _input.state;
+            [self refresh];
+            [self requestEnglish];
+        }
         return;
     }
     if (!_secure) [self apply:[_input choose:sender.tag revision:sender.revision]];
@@ -569,7 +605,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
 - (void)page:(UIButton *)sender {
     [self synchronize:NO];
     if (_state.mode == PRE_ENGLISH_PREDICT) {
-        if (_delivered && [_requested isEqualToString:[self englishContext]])
+        if (_delivered && [self currentEnglish])
             [self apply:[_english key:(unsigned)sender.tag modifiers:0]];
         return;
     }
@@ -630,7 +666,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     _changing = YES;
     [self.textDocumentProxy deleteBackward];
     _changing = NO;
-    [self didInsert];
+    [self didInsert:@""];
 }
 
 - (void)startRepeat {

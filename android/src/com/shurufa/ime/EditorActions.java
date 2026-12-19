@@ -10,12 +10,13 @@ final class EditorActions {
     // Keep only generated punctuation, never a copy of a field or its context.
     private String closing="";
     void reset() { closing=""; }
+    void generated(String right) { closing=right+closing.substring(0,Math.min(15,closing.length())); }
 
     private static CharSequence before(InputConnection ic,String replacing) {
         int length=replacing.length();
         CharSequence s=ic.getTextBeforeCursor(length+1,0);
         if (s==null || length==0) return s;
-        // A composing span (English and downloaded keyboards) is replaced, so
+        // A composing span from a downloaded keyboard is replaced, so
         // its own letters do not count as text to the left of the insertion.
         if (!s.toString().endsWith(replacing)) return null;
         return s.subSequence(0,s.length()-length);
@@ -53,7 +54,7 @@ final class EditorActions {
             if (!ic.commitText(key,1)) return false;
             try {
                 if (ic.commitText(right,0)) {
-                    closing=right+closing.substring(0,Math.min(15,closing.length()));
+                    generated(right);
                 }
             } catch (RuntimeException rejected) {
                 // The opener is already present. Never replay it or delete host text.

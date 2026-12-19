@@ -20,6 +20,30 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
     UIButton *_check, *_install, *_restore;
 }
 
+- (UIStackView *)undoPickOption {
+    UISwitch *toggle = [UISwitch new];
+    NSString *dir = PREEnglishDirectory();
+    int saved = dir.length ? prelude_undo_pick(dir.fileSystemRepresentation, -1) : -1;
+    toggle.enabled = saved >= 0;
+    toggle.on = saved != 0;
+    toggle.accessibilityLabel = @"退格撤销选词";
+    [toggle addTarget:self action:@selector(changeUndoPick:) forControlEvents:UIControlEventValueChanged];
+    UILabel *title = label(toggle.accessibilityLabel, UIFontTextStyleHeadline);
+    title.isAccessibilityElement = NO;
+    UIStackView *row = [[UIStackView alloc] initWithArrangedSubviews:@[title, toggle]];
+    row.alignment = UIStackViewAlignmentCenter;
+    row.spacing = 12;
+    [row.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
+    return row;
+}
+
+- (void)changeUndoPick:(UISwitch *)toggle {
+    NSString *dir = PREEnglishDirectory();
+    if (dir.length && prelude_undo_pick(dir.fileSystemRepresentation, toggle.isOn) == toggle.isOn) return;
+    toggle.on = !toggle.isOn;
+    UIAccessibilityPostNotification(UIAccessibilityAnnouncementNotification, @"设置未保存");
+}
+
 - (UISegmentedControl *)exitOptions:(int)event {
     UISegmentedControl *options = [[UISegmentedControl alloc] initWithItems:@[@"首选", @"原文", @"舍弃剩余"]];
     options.tag = event;
@@ -113,9 +137,11 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
         label(@"试试输入 nihao 或 nh，再按空格。", UIFontTextStyleHeadline),
         test, done,
         label(@"点键盘左上角切换拼音、九键、五笔或英文。组词时点“原码”保留拼音，点 × 取消。左右滑动空格键可以移动光标。", UIFontTextStyleBody),
-        label(@"切换到“英文预测”，输入 good mor，再点 morning 试试。选择“英文直通”可以关闭联想。", UIFontTextStyleBody),
+        label(@"英文会直接写入输入框。试试输入 good mor，再点 morning 补全并添加空格。选择“英文直通”可以关闭联想。", UIFontTextStyleBody),
         privacy,
         label(@"未完成的输入", UIFontTextStyleTitle2),
+        [self undoPickOption],
+        label(@"拼音还没选完时，按删除键先撤销上一次选词，保留原始按键。", UIFontTextStyleFootnote),
         label(@"切换闻弦输入方式时", UIFontTextStyleHeadline), [self exitOptions:PRE_ON_SWITCH],
         label(@"点菜单中的“收起键盘”时", UIFontTextStyleHeadline), [self exitOptions:PRE_ON_CLOSE],
         label(PREEnglishDirectory().length ?

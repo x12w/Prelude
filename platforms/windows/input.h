@@ -95,7 +95,7 @@ inline int privacy(ITfContext *ctx, TfEditCookie ec, ITfRange *selection) {
     return result;
 }
 
-inline std::string preceding(TfEditCookie ec, ITfRange *selection) {
+inline std::string preceding(TfEditCookie ec, ITfRange *selection, bool *readable = nullptr) {
     ComPtr<ITfRange> range;
     LONG shifted = 0;
     ULONG n = 0;
@@ -103,7 +103,9 @@ inline std::string preceding(TfEditCookie ec, ITfRange *selection) {
     if (FAILED(selection->Clone(&range)) || !range ||
         FAILED(range->Collapse(ec, TF_ANCHOR_START)) ||
         FAILED(range->ShiftStart(ec, -LONG(std::size(text)), &shifted, nullptr)) ||
-        FAILED(range->GetText(ec, 0, text, ULONG(std::size(text)), &n)) || !n) return {};
+        FAILED(range->GetText(ec, 0, text, ULONG(std::size(text)), &n))) return {};
+    if (readable) *readable = true;
+    if (!n) return {};
     return utf8(std::wstring(text + (IS_LOW_SURROGATE(text[0]) ? 1 : 0), text + n));
 }
 

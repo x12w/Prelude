@@ -22,7 +22,10 @@ enum PreludeKey {
     PRE_HOME, PRE_END, PRE_UP, PRE_DOWN, PRE_PAGE_UP, PRE_PAGE_DOWN, PRE_TAB,
     PRE_TOGGLE, PRE_PUNCTUATION, PRE_PREDICT, PRE_SCHEME, PRE_F12,
     PRE_SET_PINYIN, PRE_SET_ENGLISH, PRE_SET_WUBI, PRE_SET_T9, PRE_FINISH,
-    PRE_SET_ENGLISH_PREDICT, PRE_CLOSE, PRE_SWITCH_OUT
+    PRE_SET_ENGLISH_PREDICT, PRE_CLOSE, PRE_SWITCH_OUT,
+    // Shorten predictions for one verified plain Backspace on desktop.
+    // The host handles the actual deletion exactly once.
+    PRE_ENGLISH_ERASED
 };
 enum { PRE_PAGE_SIZE = 9 };
 typedef struct PreludeView {
@@ -47,6 +50,20 @@ void prelude_context(PreludeSession *s, const char *before);
 // Touch clients with immediate insertion only. A choice appends a suffix.
 // Recheck the document context before choosing and reset on selection changes.
 int32_t prelude_english_after(PreludeSession *s, const char *before);
+// Opt in to corrections only for a whole ASCII prefix the touch keyboard
+// itself inserted. A NULL, stale or partial typed run allows suffixes only.
+int32_t prelude_english_after_typed(PreludeSession *s, const char *before, const char *typed);
+// Call after prelude_context, before the first literal letter, only when
+// the desktop client can verify and replace that word. Expires at a boundary.
+void prelude_english_anchor(PreludeSession *s);
+// Predictive English emits each literal key immediately. Only an explicit
+// choice can request an edit. prefix (optional) borrows the exact typed ASCII.
+// PRE_EN_APPEND inserts only the missing suffix and space. PRE_EN_REPLACE
+// requires an anchor or a verified touch run, and a fresh match before the caret. Never
+// insert the full replacement at a stale position. Without an anchor the
+// engine offers suffixes only. Reset on external movement or rejected edits.
+enum PreludeEnglishEdit { PRE_EN_IDLE, PRE_EN_TYPING, PRE_EN_APPEND, PRE_EN_REPLACE };
+int32_t prelude_english_edit(const PreludeSession *s, const char **prefix);
 // Writes 26 A-Z probabilities on success. No output in private/secure fields.
 int32_t prelude_english_keys(const PreludeSession *s, float out[26]);
 // test is side-effect free. key and choose return 1 on success. Only deliver

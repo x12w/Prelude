@@ -28,6 +28,15 @@ final class InputHabits {
         int syllables, omitted;
         boolean corrected, unknown, nonFirst;
 
+        Spelling() { }
+        Spelling(Spelling earlier) {
+            syllables=earlier.syllables;
+            omitted=earlier.omitted;
+            corrected=earlier.corrected;
+            unknown=earlier.unknown;
+            nonFirst=earlier.nonFirst;
+        }
+
         void add(String raw, String reading, boolean correction, boolean completion, int rank) {
             add(raw,reading,correction,completion,rank,false);
         }

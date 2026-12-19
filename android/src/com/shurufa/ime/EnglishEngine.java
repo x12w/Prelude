@@ -314,7 +314,7 @@ public final class EnglishEngine {
     }
 
     /**
-     * 空格时是否自动改正：原词不认识，或虽在词表里但远比纠错结果罕见（如 teh、recieve）。
+     * 判断是否将纠错建议排在原词之前，如 teh、recieve。
      * 用户自己用过的词不改。
      */
     public synchronized String autoCorrect(String typed, String prev) {

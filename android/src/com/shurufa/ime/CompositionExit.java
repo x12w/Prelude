@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
  * The prefix is a conversion already chosen explicitly by the user. */
 final class CompositionExit {
     static final String SWITCH="composition_on_switch", HIDE="composition_on_hide", MOVE="composition_on_move";
+    static final String UNDO_PICK="backspace_undo_pick";
     static final int FIRST=0, RAW=1, DISCARD=2, KEEP=3;
     static final String[] LABELS={"首选上屏","原文上屏","舍弃剩余输入"};
     static final String[] MOVE_LABELS={LABELS[FIRST],LABELS[RAW],LABELS[DISCARD],"保留组词"};
@@ -17,6 +18,22 @@ final class CompositionExit {
     };
 
     private CompositionExit() { }
+
+    /** Only the consumed keys belong to this choice. The rest may have
+     * changed since the pick. Keep manual separators and locked T9 readings. */
+    static final class Pick<T> {
+        final Pick<T> previous;
+        final String keys;
+        final int prefixLength;
+        final T prior;
+
+        Pick(Pick<T> previous,String raw,String remaining,String prefix,T prior) {
+            this.previous=previous;
+            keys=raw.substring(0,raw.length()-remaining.length());
+            prefixLength=prefix.length();
+            this.prior=prior;
+        }
+    }
 
     static int read(SharedPreferences p,String event) {
         boolean move=MOVE.equals(event);

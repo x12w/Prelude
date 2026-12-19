@@ -50,7 +50,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
         typing = new TrialTyping(c.getApplicationContext(), prefs.getBoolean("correction", true));
         keys = new KeyboardView(c, this);
         pinyin = new PinyinLine(main, new Runnable() {
-            public void run() { keys.setComposingOnly(pinyin.text()); }
+            public void run() { keys.setComposingOnly(shown.prefix+pinyin.text()); }
         });
         keys.setTrial();
         keys.setFeedback(prefs.getInt("vib", 2), prefs.getInt("vib_mode", 0), prefs.getBoolean("key_sound", false));
@@ -120,6 +120,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                     final TrialTyping.Result next = typing.input(key, visible, strokes);
                     main.post(new Runnable() { public void run() {
                         if (closed || ticket != sequence) return;
+                        if (!shown.prefix.equals(next.prefix)) pinyin.clear();
                         shown = next;
                         main.removeCallbacks(expireUndo);
                         if (next.undoAt>=0) main.postAtTime(expireUndo,next.undoAt+DeleteSwipe.RECOVER_MS);
@@ -128,12 +129,13 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         String line = next.englishSuffix.isEmpty() ? next.composing : next.englishSuffix;
                         if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
-                        keys.setState(line, next.labels, next.hints);
+                        keys.setState(next.prefix+line, next.labels, next.hints);
+                        keys.setHighlightFirst(next.englishSuffix.isEmpty());
                         if (keys.isMore()) {
                             if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && next.language==null) keys.hidePanel();
                             else expand(next);
                         }
-                        keys.setComposeCursor(next.caret);
+                        keys.setComposeCursor(next.caret<0 ? -1 : next.caret+next.prefix.length());
                         keys.setT9Syllables(next.syllables);
                         if (next.labels.isEmpty()) keys.showToolsNow();
                         if (observer != null) observer.typed(next.text, !next.composing.isEmpty());
@@ -244,6 +246,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     public void onCursorMove(int steps) { send("MOVE:"+steps,null); }
     public void onComposeTap(int index) {
+        index=Math.max(0,index-shown.prefix.length());
         if (!pinyin.text().isEmpty()) index = TextEditing.rawIndex(pinyin.text(),shown.pinyinInput,index,shown.t9);
         send("CARET:" + index, null);
     }

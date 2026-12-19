@@ -115,15 +115,32 @@ check '你好中国，国|' ctrl+shift+F12 l g y i
 check '你好中国，国你好|' w q v b space
 check 'abc|' ctrl+shift+F12 ctrl+a BackSpace Shift_L a b c
 check 'abc北京|' Shift_L b e i j i n g 1
-check 'thank you|' ctrl+a BackSpace ctrl+shift+e t h a n k space Tab
-check 'thank you!|' Shift_L exclam Shift_L
-check 'good morning|' ctrl+a BackSpace g o o d space m o r Tab
+check 't|' ctrl+a BackSpace ctrl+shift+e t
+check 'thank|' h a n k
+check 'thank you |' space Tab
+check 'thank you!|' BackSpace Shift_L exclam Shift_L
+check 'good mor|' ctrl+a BackSpace g o o d space m o r
+check 'good morx|' x
+check 'good mor|' BackSpace
+check 'good morning |' Tab
+check 'teh|' ctrl+a BackSpace t e h
+check 'the |' Tab
+check 'hel1|' ctrl+a BackSpace h e l 1
+check 'hel|' BackSpace
+check 'teh|' ctrl+a BackSpace t e h Escape
 check 'teh |' ctrl+a BackSpace t e h space Escape
 check 'teh 你好|' ctrl+shift+e n i h a o space
+# Fourth choice for ni'hao is 你. Return exposes the exact remaining raw keys.
+check "ni'hao|" ctrl+a BackSpace n i apostrophe h a o 4 BackSpace Return
 check '是|' ctrl+a BackSpace s h i Page_Down Page_Up space
 check '人工|' ctrl+a BackSpace r e n g o n g space
 check '人工智能|' ctrl+semicolon 1
 if command -v prelude-settings >/dev/null; then
+    [[ $(prelude-settings undo-pick) == 'undo-pick on' ]]
+    prelude-settings undo-pick off
+    check '你ha|' ctrl+a BackSpace n i apostrophe h a o 4 BackSpace Return
+    prelude-settings undo-pick on
+    check "ni'haom|" ctrl+a BackSpace n i apostrophe h a o 4 m BackSpace Return
     # Shift can be an engine key (IBus) or an alternative trigger (Fcitx).
     # Keep the two preferences different and preserve the surrounding text.
     prelude-settings switch raw

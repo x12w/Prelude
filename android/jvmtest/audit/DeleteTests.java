@@ -303,10 +303,10 @@ public final class DeleteTests {
         field("保留你好吗","");
         finish(); normal(); ime.editor.fixed="原文";
         ime.onKey("LANG"); type("Apple"); settled();
-        left(2); check(ime.editor.composing.equals("App"),"English partial delete");
-        ime.onKey(UNDO); check(ime.editor.composing.equals("Apple"),"case preserved");
-        ime.onKey(UP); field("原文",""); check(ime.editor.composing.isEmpty(),"clear mirrored English only");
-        ime.onKey(UNDO); check(ime.editor.composing.equals("Apple"),"restore as English composition");
+        left(2); check(ime.editor.fixed.equals("原文App") && ime.editor.composing.isEmpty(),"English partial delete");
+        ime.onKey(UNDO); check(ime.editor.fixed.equals("原文Apple") && ime.editor.composing.isEmpty(),"case preserved");
+        ime.onKey(UP); field("原文",""); check(ime.editor.composing.isEmpty(),"clear active English only");
+        ime.onKey(UNDO); check(ime.editor.fixed.equals("原文Apple") && ime.editor.composing.isEmpty(),"restore as literal English");
         finish(); normal(); ime.editor.fixed="待办";
         type("v12"); ime.onKey(UP); field("待办","");
         check(view.utility.isEmpty(),"V mode closed");

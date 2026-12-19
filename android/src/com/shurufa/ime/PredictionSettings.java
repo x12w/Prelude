@@ -113,7 +113,7 @@ final class PredictionSettings {
         LinearLayout box=a.card();
         option(box,"en",R.drawable.ic_correct,I18n.t("拼写纠错"),null,"correction");
         if (PredictionPrefs.enabled(prefs(),"en","correction"))
-            a.switchRow(box,R.drawable.ic_correct,I18n.t("空格自动改正"),I18n.t("仅纠正明显的拼写错误，保留用过的词"),"en_autocorrect",true);
+            a.switchRow(box,R.drawable.ic_correct,I18n.t("纠错建议优先"),I18n.t("将可能的正确拼写排在前面。点选候选词才会替换原文。"),"en_autocorrect",true);
         a.switchRow(box,R.drawable.ic_spark,I18n.t("下一词联想"),null,"en_predict",true);
         if (InputChoices.option(prefs(),"en",InputChoices.CANDIDATES))
             a.switchRow(box,R.drawable.ic_text,I18n.t("聊天用语优先"),null,PredictionPrefs.key("en","prefer_chat"),true);

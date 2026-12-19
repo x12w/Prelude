@@ -17,6 +17,9 @@ enum PreludeBoundary { PRE_ON_SWITCH, PRE_ON_CLOSE };
 enum PreludeExitAction { PRE_FIRST, PRE_RAW, PRE_DISCARD };
 // Pass -1 to read. Returns the selected action, or -1 on failure.
 int32_t prelude_composition_action(const char *user, int32_t event, int32_t choice);
+// Undo the last provisional selection before deleting raw keys. Default on.
+// Pass -1 to read, 0 to disable or 1 to enable. Returns -1 on error.
+int32_t prelude_undo_pick(const char *user, int32_t enabled);
 enum PreludeEnglishOperation {
     PRE_EN_STATUS, PRE_EN_CHECK, PRE_EN_INSTALL, PRE_EN_RESTORE
 };

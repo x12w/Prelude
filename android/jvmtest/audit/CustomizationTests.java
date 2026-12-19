@@ -119,7 +119,7 @@ final class CustomizationTests {
         press("EMO:😀");
         check(press("DEL").text.equals("什么嗯"),"delete supplementary character");
         press("LANG");
-        check(type("en").text.equals("什么嗯en") && shown.labels.isEmpty(),"literal English");
+        check(type("en").text.equals("什么嗯en") && shown.labels.contains("en") && shown.composing.isEmpty(),"literal English with suggestions");
         check(press("KAO:m(_ _)m").text.equals("什么嗯enm(_ _)m"),"kaomoji with space");
         press("RESET");
         press("MODE:t9");

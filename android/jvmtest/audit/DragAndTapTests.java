@@ -142,7 +142,7 @@ final class DragAndTapTests {
         check(view.composing.equals("nihao"),"undo at draft caret");
         ime.onKey("CLEAR"); ime.onKey("LANG"); type("Apple");
         drag=ime.beginDeletePreview(false); frame(drag,3,"Ap","",3);
-        check(ime.editor.composing.equals("Apple"),"no temporary English writes");
+        check(ime.editor.fixed.equals("Apple") && ime.editor.composing.isEmpty(),"no temporary English writes");
         finish();
         start(TYPE_CLASS_TEXT,PRIVATE); settled();
         ime.editor.fixed="123456";
@@ -224,23 +224,24 @@ final class DragAndTapTests {
             ime.prefs.putInt(CompositionExit.MOVE,action);
             normal(); ime.editor.fixed="ab"; ime.editor.after="cd";
             ime.onKey("LANG"); type("teh"); settled();
-            ime.onUpdateSelection(2,2,5,5,2,5);
-            check(ime.editor.composing.equals("teh") && ime.hasDraft(),"English mirror callback");
-            String w=action==0 ? first() : action==1 ? "teh" : "";
+            ime.onUpdateSelection(2,2,5,5,-1,-1);
+            check(ime.editor.fixed.equals("abteh") && ime.editor.composing.isEmpty() && ime.hasDraft(),"English callback");
+            String w="teh";
             click(5,tap); settled();
             if (tap==1) field("a","b"+w+"cd"); else field("ab"+w+"c","d");
-            check(ime.editor.composing.equals(action==3 ? "teh" : ""),"English policy "+action);
-            if (action==3) { type("a"); settled(); check(ime.editor.composing.equals("teha"),"continue after retarget"); }
+            check(ime.editor.composing.isEmpty() && !ime.hasDraft(),"English ignores exit policy "+action);
+            type("a"); settled();
+            if (tap==1) field("aa","btehcd"); else field("abtehca","d");
             finish();
         }
         ime.prefs.putInt(CompositionExit.MOVE,3);
         normal(); ime.editor.fixed="ab"; ime.onKey("LANG"); type("hello"); settled();
         click(7,4); type("x"); settled();
-        check(ime.editor.composing.equals("hexllo"),"retarget inside a mirrored word");
+        field("abhex","llo"); check(view.composing.equals("hexllo"),"retarget inside a literal word");
         finish();
         normal(); ime.editor.fixed="ab"; ime.onKey("LANG"); type("hello"); settled();
         click(7,4); click(4,7); type("x"); settled();
-        check(ime.editor.composing.equals("hellox"),"tap back at end of composing word");
+        field("abhellox",""); check(view.composing.equals("hellox"),"tap back at end of word");
         finish();
         normal(); ime.editor.fixed="ab"; ime.onKey("LANG"); type("word"); settled();
         ime.editor.setSelection(0,0); ime.editor.after="abxxxx"; ime.onUpdateSelection(6,6,0,0,-1,-1);
@@ -250,7 +251,7 @@ final class DragAndTapTests {
         ime.editor.setSelection(1,3); ime.onUpdateSelection(6,6,1,3,-1,-1);
         check("bw".equals(ime.editor.selected) && !ime.hasDraft(),"preserve host selection, release old mirror");
         type("x"); settled();
-        check("x".equals(ime.editor.composing) && "ord".equals(ime.editor.after),"selection replaced only once");
+        check("ax".equals(ime.editor.fixed) && ime.editor.composing.isEmpty() && "ord".equals(ime.editor.after),"selection replaced only once");
         finish();
     }
 
@@ -321,7 +322,7 @@ final class DragAndTapTests {
             click(5,i==0?1:3); settled();
             if (i==0) field("A","BtehCD");
             else field("ABt","ehCD");
-            check(!ime.hasDraft(),"editor refused composing region, keep exactly one copy");
+            check(ime.hasDraft()==(i==1),"English needs no composing region");
             finish();
         }
     }

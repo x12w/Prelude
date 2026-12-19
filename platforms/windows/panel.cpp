@@ -54,7 +54,8 @@ bool Panel::show(const PreludeView &v, RECT anchor, bool modeChanged) {
         title += L"  联想";
     }
     for (int i = 0; i < count; ++i) {
-        rows[i] = std::to_wstring(i + 1) + L"   " + wide(v.words[i]);
+        rows[i] = v.mode == PRE_ENGLISH_PREDICT ? wide(v.words[i]) :
+                  std::to_wstring(i + 1) + L"   " + wide(v.words[i]);
         if (*v.hints[i]) rows[i] += L"   " + wide(v.hints[i]);
     }
     MONITORINFO screen{};

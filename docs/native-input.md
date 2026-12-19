@@ -2,13 +2,13 @@
 
 在普通文本框中输入 `nihao` 或 `nh`，按空格上屏“你好”。试试 `xi'an` 分开音节、`nihoa` 纠正相邻字母错序，或在“人工”后按 `Ctrl + ;` 查看联想。iOS 在键盘左上角切换拼音、九键、五笔 86 和英文。
 
-本轮本地预览包位于项目的 `dist/prelude-0.2.5-preview/`，附有 `SHA256SUMS` 和可独立构建的 `Prelude-Native-Source.zip`。桌面包已包含增强模型，运行不需要 Python、显卡或网络连接。安装只需选择自己正在使用的平台和输入法框架。原生包仍使用独立的 0.1.0 预览版号。
+预览目录中的 `SHA256SUMS` 可用于核对文件。`Prelude-Native-Source.zip` 包含独立构建所需的源码和资源。桌面包已包含增强模型，运行不需要 Python、显卡或网络连接。安装只需选择自己正在使用的平台和输入法框架。原生包仍使用独立的 0.1.0 预览版号。
 
 | 平台 | 从哪里开始 | 验证范围 |
 | --- | --- | --- |
-| Linux / Ubuntu 24.04 amd64 | `deb/` 中的数据、设置工具和一个框架包 | 在隔离环境安装。用 Fcitx 5 和 IBus 分别在 X11 的 GTK 3 输入框试打。未在 Wayland 桌面实测 |
+| Linux / Ubuntu 24.04 amd64 | `deb/` 中的数据、设置工具和一个框架包 | 试打时在隔离环境用 Fcitx 5 和 IBus 分别驱动 X11 的 GTK 3 输入框。未在 Wayland 桌面实测 |
 | Linux / NixOS | 源码中的 `platforms/linux/default.nix` | 构建 Nix 包，实测框架的按键、候选、提交与隐私事件 |
-| Windows x64、x86 | `Prelude-Windows.zip` | 在 Wine WoW64 注册两种位数的 DLL，以 COM 测试宿主试打并注销。未在原生 Windows 桌面实测 |
+| Windows x64、x86 | `Prelude-Windows.zip` | 在 Wine WoW64 下用 COM 测试宿主分别加载两种位数的 DLL。未在原生 Windows 桌面实测 |
 | macOS 12 及以上 | `Prelude-Xcode.zip` 中的 `PreludeMac` 方案 | Apple Silicon 和 Intel 核心静态库。尚未用 Apple SDK 构建或实机启用 |
 | iOS / iPadOS 15 及以上 | 同一工程中的 `Prelude` 方案 | arm64 真机、arm64 和 x86_64 模拟器核心静态库。尚未签名或实机启用 |
 
@@ -20,14 +20,14 @@ Windows 包未签名。Apple 包为带预编译核心、词库和源码的 Xcode
 | --- | --- |
 | 拼音和五笔 86 切换 | `Ctrl + Shift + F12`。部分键盘还需按 Fn。macOS 菜单也可切换 |
 | 切换英文直通 | 单按 Shift，再按返回上次输入方式。Fcitx 5 默认备用切换键也可切到系统键盘 |
-| 开关英文预测 | `Ctrl + Shift + E`。试输入 `good mor`，按 Tab 补为 `good morning`。按空格和标点保留原拼写，支持大小写 |
+| 开关英文预测 | `Ctrl + Shift + E`。逐键写入。输入 `good mor`，点选 `morning` 或按 Tab 补全并加一个空格。空格、标点和数字均保留原拼写 |
 | 中文选词 | 空格确认高亮项，数字 1～9 或鼠标选本页对应项。每页最多 9 项 |
 | 中文候选和翻页 | ↑、↓、Tab、Shift + Tab 移动高亮。Page Up、Page Down 或 `-`、`=` 翻页 |
 | 修改组词 | ←、→、Home、End 移动拼音光标，Backspace、Delete 编辑。单引号分词 |
-| 分段选择 | 输入 `shihao` 点“是”，再选“好”。剩余拼音的开头按退格可撤销前一段 |
+| 分段选择 | 输入 `shihao` 点“是”，再选“好”。选「好」之前按退格可恢复 `shihao` |
 | 原码和取消 | 回车保留已经选好的字及剩余原码。Esc 放弃当前组词或关闭联想 |
 | 标点 | `Ctrl + .` 切换中文与英文标点。数字后的小数点保留半角 |
-| 下一词 | 空闲时按 `Ctrl + ;` 打开或收起，空格或数字选词。正常打字时自动结合前文排序和补全 |
+| 下一词 | 空闲时按 `Ctrl + ;` 打开或收起，中文可用空格或数字选词，英文用 Tab 或点击。正常打字时自动结合前文排序和补全 |
 
 - 全拼、首字母简拼和混拼可以连用。`nihaom` 可找“你好吗”，`wxhn` 可找“我喜欢你”。用 v 表示 ü，如 `nv` 输入“女”、`lvyou` 输入“旅游”。`lue` 和 `lve` 均可找“略”。
 - 补全项会标出剩余拼音。尝试 `niha`、`zhonguo`、`shennme` 和 `nihap`。程序允许补全词尾，或在末词尝试一次漏键、多键、相邻颠倒或 QWERTY 邻键修正。有分词符时关闭纠错。需要原码时按回车。
@@ -44,7 +44,12 @@ Windows 包未签名。Apple 包为带预编译核心、词库和源码的 Xcode
 | 原文上屏 | `prelude-settings switch raw` | 切换时保留剩余编码 |
 | 舍弃剩余输入 | `prelude-settings close discard` | 结束时只保留选好的部分 |
 
-`switch` 和 `close` 均接受 `first`、`raw`、`discard`。省略最后的参数可查看当前选择。在 Windows 解压目录内用 `.\prelude-settings.exe`。macOS 在输入法菜单设置，iOS 在宿主应用选择。iOS 英文字母已经直接写入，点选候选只补全后缀。
+`switch` 和 `close` 均接受 `first`、`raw`、`discard`。省略最后的参数可查看当前选择。在 Windows 解压目录内用 `.\prelude-settings.exe`。macOS 在输入法菜单设置，iOS 在宿主应用选择。[英文预测](english-resources.md#桌面和-ios)逐字写入，切换或收起时保留原拼写。
+
+**退格撤销选词**默认开启。输入 `ni'hao` 选了「你」，再输入 `m`，按退格可恢复 `ni'haom`。每次撤销一段，保留分词符和后续编辑。整句上屏后，退格照常删除文字。
+
+- Linux 和 Windows 使用 `prelude-settings undo-pick off` 关闭，使用 `prelude-settings undo-pick on` 打开。省略参数可查看当前开关。
+- macOS 在输入法菜单勾选「退格撤销选词」。iOS 在宿主应用的「未完成的输入」中设置。
 
 只有当前输入框仍有效、前端明确报告了操作，才能处理草稿。Fcitx 5 的备用切换键和轮换归入切换，主触发键关闭和明确停用归入关闭。IBus 在仍有焦点的停用事件中按关闭处理。macOS 响应系统请求结束组词，iOS 可从键盘菜单收起。Windows 支持输入法内的模式切换。系统地球键、进程退出、切换焦点或直接卸载输入服务可能没有可靠的结束事件，此时清理未确认部分，避免跨输入框提交。
 
@@ -114,7 +119,7 @@ ditto "build/mac/Build/Products/Release/PreludeMac.app" \
 
 ### iPhone 与 iPad
 
-1. 选择 `Prelude` 方案。真机运行时给 `Prelude` 和 `PreludeKeyboard` 选择同一个开发团队，在项目构建设置里把 `PRELUDE_IOS_ID` 设为自己的唯一标识。扩展自动使用它加 `.keyboard`。为两个目标注册同一 App Group `group.$(PRELUDE_IOS_ID)`，用以共享英文更新和两项组词设置。
+1. 选择 `Prelude` 方案。真机运行时给 `Prelude` 和 `PreludeKeyboard` 选择同一个开发团队，在项目构建设置里把 `PRELUDE_IOS_ID` 设为自己的唯一标识。扩展自动使用它加 `.keyboard`。为两个目标注册同一 App Group `group.$(PRELUDE_IOS_ID)`，用以共享英文更新和组词设置。
 2. 运行宿主应用，在“设置 → 通用 → 键盘 → 键盘 → 添加新键盘”中选择闻弦。扩展不要求“允许完全访问”。回到宿主的试打区，通过系统地球键切换。
 3. 拼音键盘点“分词”断开音节。九键拼音用 2～9 输入，1 分词，`64426` 可找“你好”。点选候选或按空格确认，“原码”保留编码，× 取消。候选条可横滑，箭头翻页。上屏后的联想需要点选，空格仍输入空格。
 4. 长按退格连续删除，横滑空格或组词行移动光标。英文键盘点一次 Shift 临时大写，双击锁定。菜单可选英文预测或直通。数字、网址和邮箱输入框临时切换布局。移除键盘后可卸载宿主应用。
@@ -231,6 +236,8 @@ foreach ($arch in @("win64", "win32")) {
     cmake --install build/$arch --config Release --prefix "$PWD/build/$arch-stage"
 }
 Copy-Item build/win32-stage/Prelude32.dll build/win64-stage/
+# 让合并包的设置工具也能在 32 位 Windows 以及 64 位系统的 WoW64 环境中运行
+Copy-Item build/win32-stage/prelude-settings.exe build/win64-stage/ -Force
 python platforms/package.py --windows build/win64-stage
 ```
 
@@ -242,6 +249,9 @@ python platforms/package.py --windows build/win64-stage
 rustup target add aarch64-apple-darwin x86_64-apple-darwin \
   aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 python3 platforms/apple/prepare.py
+mkdir -p build
+clang -fobjc-arc -fblocks -framework Foundation platforms/tests/english-edit.m -o build/english-edit
+./build/english-edit
 ```
 
 可在准备脚本后加 `macos`、`ios` 或 `simulator` 只构建需要的目标。打开 `platforms/apple/Prelude.xcodeproj`，按本文前面的说明操作。完整增强版的五个目标库备好后，用 `python3 platforms/package.py --apple --source` 生成工程和源码压缩包。

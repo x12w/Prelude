@@ -65,10 +65,30 @@ pub unsafe extern "C" fn prelude_load_user(dir: *const c_char, user: *const c_ch
     if let Some(handle) = resources.as_ref() {
         if let Ok(Some(path)) = catch_unwind(|| directory(user)) {
             handle.configure_english(path.join(store::FILE), store::read_verified);
+            let prefs = path.clone();
+            handle.configure_undo_pick(move || composition::undo_pick(&prefs));
             handle.configure_exits(move |closing| composition::read(&path, closing));
         }
     }
     resources
+}
+
+/// # Safety
+/// user is NULL or an absolute path encoded as a UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_undo_pick(user: *const c_char, enabled: i32) -> i32 {
+    catch_unwind(|| {
+        let Some(path) = directory(user) else {
+            return -1;
+        };
+        if !(-1..=1).contains(&enabled)
+            || enabled != -1 && composition::set_undo_pick(&path, enabled == 1).is_err()
+        {
+            return -1;
+        }
+        i32::from(composition::undo_pick(&path))
+    })
+    .unwrap_or(-1)
 }
 
 /// # Safety

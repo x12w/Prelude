@@ -449,9 +449,6 @@ pub(super) struct State {
     context: Vec<usize>,
     scores: Vec<f32>,
     previous: String,
-    // Touch keyboards insert English immediately. A completion may append
-    // a suffix, never delete or replace an editor's preceding characters.
-    pub suffix: usize,
 }
 
 impl State {
@@ -459,7 +456,6 @@ impl State {
         self.context.clear();
         self.scores.clear();
         self.previous.clear();
-        self.suffix = 0;
     }
 
     pub fn key_prior(&self, typed: &str) -> Option<[f32; 26]> {
@@ -477,7 +473,6 @@ impl State {
         private: bool,
         append: bool,
     ) -> Vec<Choice> {
-        self.suffix = if append { typed.len() } else { 0 };
         if typed.len() > 32
             || !typed.bytes().all(|b| b.is_ascii_alphabetic() || b == b'\'')
             || !private && blocked(context)
@@ -617,7 +612,11 @@ impl State {
         ranked.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then(a.cmp(b)));
         let mut out = Vec::<Choice>::new();
         for (id, _) in ranked {
-            let text = case(model.words[id].name(&model.lex), typed);
+            let mut text = case(model.words[id].name(&model.lex), typed);
+            if append && !text.starts_with(typed) {
+                // A suffix-only client cannot capitalize an existing "i".
+                text.replace_range(..typed.len(), typed);
+            }
             if !out.iter().any(|c| c.text == text) {
                 out.push(Choice {
                     text,

@@ -56,6 +56,7 @@ pub mod key {
     pub const SET_ENGLISH_PREDICT: u32 = 279;
     pub const CLOSE: u32 = 280;
     pub const SWITCH_OUT: u32 = 281;
+    pub const ENGLISH_ERASED: u32 = 282;
 }
 
 pub(super) fn tail(s: &str) -> &str {
@@ -72,6 +73,7 @@ enum Action {
     Boundary { closing: bool },
     Cancel,
     Back,
+    EnglishErased,
     Delete,
     Move(usize),
     Navigate(i32),
@@ -89,7 +91,10 @@ pub struct Session {
     chinese: Mode,
     resume: Mode,
     english: super::english::State,
-    appended: String,
+    // These letters have already been committed. They are never preedit.
+    pub(super) appended: String,
+    replace_english: bool,
+    pub(super) english_pick: Option<(String, bool)>,
     pub(super) mode: Mode,
     pub(super) punctuation: bool,
     pub(super) revision: u64,
@@ -119,6 +124,8 @@ impl Session {
             resume: Mode::Pinyin,
             english: Default::default(),
             appended: String::new(),
+            replace_english: false,
+            english_pick: None,
             mode: Mode::Pinyin,
             punctuation: true,
             revision: 1,
@@ -163,11 +170,13 @@ impl Session {
     fn begin(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         self.commit.clear();
+        self.english_pick = None;
     }
     fn clear(&mut self) {
         self.predicted = None;
         self.english.reset();
         self.appended.clear();
+        self.replace_english = false;
         self.input.clear();
         self.segments.clear();
         self.cursor = 0;
@@ -188,7 +197,7 @@ impl Session {
         }
     }
     pub fn set_context(&mut self, value: &str) {
-        if self.privacy != Privacy::Normal || self.composing() {
+        if self.privacy != Privacy::Normal || self.composing() || !self.appended.is_empty() {
             return;
         }
         let value = tail(value);
@@ -200,6 +209,9 @@ impl Session {
     }
     fn emit(&mut self, text: &str) {
         self.commit.push_str(text);
+        self.remember(text);
+    }
+    fn remember(&mut self, text: &str) {
         if self.privacy == Privacy::Normal {
             self.context.push_str(text);
             self.context = tail(&self.context).into();
@@ -209,14 +221,6 @@ impl Session {
         self.selected = 0;
         self.choices = if self.input.is_empty() {
             vec![]
-        } else if self.mode == Mode::EnglishPredict {
-            self.english.suggest(
-                &self.data.english,
-                &self.context,
-                &self.input,
-                self.privacy == Privacy::Private,
-                false,
-            )
         } else if self.mode == Mode::Wubi {
             self.data.wubi(&self.input)
         } else {
@@ -247,6 +251,9 @@ impl Session {
     /// A touch client has already inserted the letters into its proxy.
     /// Derive suggestions from the current field; never request a deletion.
     pub fn english_after(&mut self, before: &str) -> bool {
+        self.english_after_typed(before, "")
+    }
+    pub(super) fn english_after_typed(&mut self, before: &str, typed: &str) -> bool {
         if !self.touch
             || self.mode != Mode::EnglishPredict
             || self.privacy != Privacy::Normal
@@ -260,7 +267,11 @@ impl Session {
         let text = tail(before);
         let left =
             text.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '\'' || c == '’');
-        self.appended = text[left.len()..].replace('’', "'");
+        let word = &text[left.len()..];
+        // Suffix-only completions are safe for pre-existing text. A repair
+        // must belong entirely to this keyboard and match the client exactly.
+        self.replace_english = !typed.is_empty() && typed.is_ascii() && word == typed;
+        self.appended = word.replace('’', "'");
         if self.context != left {
             self.english.reset();
             self.context = left.into();
@@ -271,29 +282,60 @@ impl Session {
             self.english.reset();
             return true;
         }
-        self.choices = self
-            .english
-            .suggest(&self.data.english, left, &self.appended, false, true);
+        self.suggest_english();
         true
     }
+    fn suggest_english(&mut self) {
+        self.selected = 0;
+        self.choices = self.english.suggest(
+            &self.data.english,
+            &self.context,
+            &self.appended,
+            self.privacy == Privacy::Private,
+            !self.replace_english,
+        );
+    }
+    pub(super) fn english_anchor(&mut self) {
+        if !self.touch
+            && self.mode == Mode::EnglishPredict
+            && self.privacy == Privacy::Normal
+            && self.appended.is_empty()
+        {
+            self.replace_english = true;
+        }
+    }
+
     pub fn english_keys(&self) -> Option<[f32; 26]> {
         if self.mode != Mode::EnglishPredict || self.privacy != Privacy::Normal {
             return None;
         }
-        self.english.key_prior(if self.touch {
-            &self.appended
-        } else {
-            &self.input
-        })
+        self.english.key_prior(&self.appended)
     }
     fn accept(&mut self, index: usize) {
         let Some(c) = self.choices.get(index).cloned() else {
             return;
         };
         if self.mode == Mode::EnglishPredict {
-            if let Some(suffix) = c.text.get(self.english.suffix..) {
-                self.emit(suffix);
+            let prefix = std::mem::take(&mut self.appended);
+            let replace = self.replace_english && !c.text.starts_with(&prefix);
+            if replace {
+                self.commit.push_str(&c.text);
+            } else if let Some(suffix) = c.text.get(prefix.len()..) {
+                // Touch proxies cannot atomically replace an arbitrary range.
+                // Append only when the retained letters actually match.
+                if !c.text[..prefix.len()].eq_ignore_ascii_case(&prefix) {
+                    self.clear();
+                    return;
+                }
+                self.commit.push_str(suffix);
+            } else {
+                self.clear();
+                return;
             }
+            self.commit.push(' ');
+            self.remember(&c.text);
+            self.remember(" ");
+            self.english_pick = Some((prefix, replace));
             self.clear();
             return;
         }
@@ -325,8 +367,12 @@ impl Session {
     fn finish(&mut self, raw: bool) {
         // A boundary commits the selected path once. Predictions must never
         // insert themselves on Space, Enter, mode changes or punctuation.
+        if self.mode == Mode::EnglishPredict {
+            let word = std::mem::take(&mut self.appended);
+            self.remember(&word);
+        }
         while self.composing() {
-            if raw || self.mode == Mode::EnglishPredict || self.choices.is_empty() {
+            if raw || self.choices.is_empty() {
                 self.emit(&self.preedit());
                 break;
             }
@@ -354,16 +400,25 @@ impl Session {
             }
             Some(ExitAction::First) => {
                 self.selected = 0;
-                if self.mode == Mode::EnglishPredict && !self.choices.is_empty() {
-                    self.accept(0);
-                } else {
-                    self.finish(false);
-                }
+                self.finish(false);
             }
         }
     }
 
     fn type_char(&mut self, c: char) {
+        if self.mode == Mode::EnglishPredict {
+            // Publish the literal once, even without a model or matches.
+            // Only remember the word in prediction context at its boundary.
+            self.commit.push(c);
+            // A long identifier stops matching after 32 letters, but keep
+            // the actual tail for the next word, never a stale prefix.
+            if self.appended.len() == 64 {
+                self.appended.remove(0);
+            }
+            self.appended.push(c);
+            self.suggest_english();
+            return;
+        }
         if self.mode == Mode::Wubi
             && self.cursor == self.input.len()
             && !self.input.is_empty()
@@ -403,7 +458,7 @@ impl Session {
         if let Some((raw, _)) = self.segments.pop() {
             self.predicted = None;
             self.input.insert_str(0, &raw);
-            self.cursor = raw.len();
+            self.cursor += raw.len();
         }
     }
 
@@ -452,6 +507,7 @@ impl Session {
         }
         let active = self.composing();
         let visible = active || !self.choices.is_empty();
+        let typing = !self.appended.is_empty();
         // XKB, ToUnicodeEx and NSEvent have already resolved Caps Lock.
         // Only predictive English accepts Caps-Lock printable input.
         let mods = if self.mode == Mode::EnglishPredict && mods & 16 != 0 && mods & !17 == 0 {
@@ -493,8 +549,8 @@ impl Session {
                     Mode::Wubi
                 }))
             }
-            FINISH if visible => return Some(Action::Finish),
-            CLOSE | SWITCH_OUT if visible => {
+            FINISH if visible || typing => return Some(Action::Finish),
+            CLOSE | SWITCH_OUT if visible || typing => {
                 return Some(Action::Boundary {
                     closing: key == CLOSE,
                 })
@@ -507,6 +563,15 @@ impl Session {
         let letter = char::from_u32(key)?;
         if self.mode == Mode::EnglishPredict {
             match key {
+                ENGLISH_ERASED
+                    if !self.touch
+                        && typing
+                        && self.replace_english
+                        && self.appended.len() <= 32
+                        && mods == 0 =>
+                {
+                    return Some(Action::EnglishErased)
+                }
                 65..=90 | 97..=122 => {
                     return Some(Action::Type(if mods == 1 {
                         letter.to_ascii_uppercase()
@@ -514,15 +579,13 @@ impl Session {
                         letter
                     }))
                 }
-                39 if self.cursor > 0 && !self.input[..self.cursor].ends_with('\'') => {
-                    return Some(Action::Type('\''))
-                }
-                49..=57 if !self.touch && (key - 49) < self.page().len() as u32 => {
-                    return Some(Action::Accept(self.page_start() + (key - 49) as usize));
-                }
-                32..=126 if active || visible || key == 32 && self.privacy == Privacy::Normal => {
+                39 if typing && !self.appended.ends_with('\'') => return Some(Action::Type('\'')),
+                // Digits and punctuation are literal in English. Selection
+                // is always explicit (click or Tab), even with a visible list.
+                32..=126 if typing || visible || key == 32 && self.privacy == Privacy::Normal => {
                     return Some(Action::Literal(letter))
                 }
+                ESCAPE if typing => return Some(Action::Cancel),
                 TAB if mods == 0 && !self.choices.is_empty() => {
                     return Some(Action::Accept(self.selected))
                 }
@@ -533,7 +596,7 @@ impl Session {
         }
         Some(match key {
             PUNCTUATION => Action::Punctuation,
-            PREDICT if !active && self.privacy == Privacy::Normal => Action::Predict,
+            PREDICT if !active && !typing && self.privacy == Privacy::Normal => Action::Predict,
             ESCAPE if visible => Action::Cancel,
             BACKSPACE if active => Action::Back,
             DELETE if active => Action::Delete,
@@ -577,6 +640,14 @@ impl Session {
         self.begin();
         match action {
             Action::Type(c) => self.type_char(c),
+            Action::EnglishErased => {
+                self.appended.pop();
+                if self.appended.is_empty() {
+                    self.clear();
+                } else {
+                    self.suggest_english();
+                }
+            }
             Action::Literal(c) => {
                 self.finish(false);
                 if let Some(s) = self.punctuation(c) {
@@ -608,6 +679,15 @@ impl Session {
             Action::Boundary { closing } => self.settle(closing),
             Action::Raw => self.finish(true),
             Action::Cancel => self.clear(),
+            // An unfinished selection is local. Restore exactly its original
+            // keys, including separators, without editing the newer suffix.
+            Action::Back
+                if !self.segments.is_empty()
+                    && self.data.undo_pick.get().is_none_or(|enabled| enabled()) =>
+            {
+                self.undo_word();
+                self.refresh();
+            }
             Action::Back | Action::Delete => {
                 if matches!(action, Action::Back) {
                     if self.cursor > 0 {

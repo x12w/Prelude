@@ -20,7 +20,7 @@ GUIDE_FILES = ('native-evaluation.tsv', 'english-resources.md', 'cold-initials.m
                'nine-key-initials.md', 'nine-native.tsv', 'nine-android.tsv', 'nine-latency.tsv')
 ASSETS = ('pinyin.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
-               'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
+               'iOS/*.h', 'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
                'Prelude.xcodeproj/xcshareddata/xcschemes/*.xcscheme')
 
 
@@ -91,7 +91,7 @@ def source():
         'platforms/apple/.gitignore', 'platforms/linux/CMakeLists.txt', 'platforms/linux/*.conf',
         'platforms/linux/*.cpp', 'platforms/linux/*.h', 'platforms/linux/*.sh',
         'platforms/linux/prelude.xml.in', 'platforms/linux/default.nix',
-        'platforms/tests/*.cpp', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh',
+        'platforms/tests/*.cpp', 'platforms/tests/*.m', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh',
         'platforms/windows/CMakeLists.txt', 'platforms/windows/*.cpp', 'platforms/windows/*.h',
         'platforms/windows/*.cmd', 'platforms/windows/*.def', 'platforms/windows/icon.py',
         'training/desktop/*.py', 'training/desktop/*.rs',

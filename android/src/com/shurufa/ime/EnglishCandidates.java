@@ -2,8 +2,8 @@ package com.shurufa.ime;
 
 import java.util.List;
 
-/** The first item remains the word accepted by Space. Literal symbols and
- * emoji require an explicit pick, even when a name has no word completion. */
+/** All words, corrections, symbols and emoji require an explicit pick.
+ * The leading item is only a ranking preference. */
 final class EnglishCandidates {
     static LanguageEngine.Result build(EnglishEngine engine,String typed,String previous,boolean auto,
             boolean lock,boolean symbols,boolean emoji,List<String> recent) {

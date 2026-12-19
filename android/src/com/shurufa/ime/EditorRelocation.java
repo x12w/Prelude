@@ -6,7 +6,7 @@ import android.view.inputmethod.InputConnection;
  * Never commit a pending word to that new caret by accident. Positions are
  * absolute UTF-16 offsets, as used by InputConnection. */
 final class EditorRelocation {
-    private static final int EDGE=48;
+    static final int EDGE=48;
 
     /** Store offsets and a short fingerprint, excluding the IME's own
      * composing span. No copy of the surrounding field survives a call. */
@@ -23,6 +23,13 @@ final class EditorRelocation {
             EditorDeletion.Snapshot s=EditorDeletion.read(ic,EDGE+composing.length());
             if (s==null || !s.endsWith(composing)) return null;
             return new Origin(s,s.start()-composing.length(),composing.length());
+        }
+
+        /** Before a literal keystroke, the host selection is the range
+         * that commitText is about to replace. */
+        static Origin beforeTyping(InputConnection ic) {
+            EditorDeletion.Snapshot s=EditorDeletion.read(ic,EDGE);
+            return s==null ? null : new Origin(s,s.start(),s.to-s.from);
         }
 
         private static EditorDeletion.Snapshot outside(EditorDeletion.Snapshot s,int start,int length) {

@@ -644,6 +644,78 @@ public final class EditingUiTest extends Instrumentation {
         settle();
     }
 
+    private void sendKeys(final InputMethodService ime,final String... keys) {
+        ui(new Runnable() { public void run() {
+            for (String key:keys) dispatch(ime,"onKey",key);
+        }});
+        settle();
+    }
+
+    private void pickEnglish(final InputMethodService ime,String choice) {
+        final int index=((java.util.List<?>)get(ime,"simple")).indexOf(choice);
+        check(index>=0,"English choice "+choice+" in "+get(ime,"simple"));
+        ui(new Runnable() { public void run() {
+            try { ime.getClass().getMethod("onCandidate",int.class).invoke(ime,index); }
+            catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+        }});
+        settle();
+    }
+
+    private void literal(final InputMethodService ime,final android.widget.EditText text,SharedPreferences prefs) {
+        for (int i=0;i<2;i++) {
+            check(prefs.edit().putBoolean(CompositionExit.UNDO_PICK,i==0).commit(),"set backspace");
+            sendKeys(ime,"n","i","h","a","o");
+            for (int retry=0;retry<35 && !"nihao".equals(get(ime,"candsFor"));retry++) settle();
+            selectPrefix(ime,false);
+            sendKeys(ime,"DEL");
+            check(text.length()==0 && (i==0 ? "nihao":"ha").equals(get(ime,"input"))
+                    && (i==0 ? "":"你").equals(get(ime,"pendingLocal")),"partial pick rollback "+i);
+            sendKeys(ime,"CLEAR");
+        }
+        check(prefs.edit().putBoolean(CompositionExit.UNDO_PICK,true).commit(),"reset backspace");
+        ui(new Runnable() { public void run() {
+            dispatch(ime,"onTool","mode:english"); text.setText("old !"); text.setSelection(4);
+        }});
+        settle();
+        String typed="";
+        for (String code:new String[]{"t","e","h"}) {
+            sendKeys(ime,code);
+            typed+=code;
+            check(("old "+typed+"!").contentEquals(text.getText())
+                    && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text.getText())==-1,
+                    "English literal step "+typed+" "+text.getText());
+        }
+        pickEnglish(ime,"the");
+        check("old the !".contentEquals(text.getText()) && text.getSelectionStart()==8,
+                "correction only inside word "+text.getText());
+        sendKeys(ime,".","t","e","h","SPACE",",");
+        check("old the.teh ,!".contentEquals(text.getText()),"keep manual space "+text.getText());
+        sendKeys(ime,"H","e","l","l","o");
+        sendKeys(ime,"DEL_LEFT:2");
+        check("old the.teh ,Hel!".contentEquals(text.getText()),"literal cut "+text.getText());
+        sendKeys(ime,DeleteSwipe.RESTORE);
+        check("old the.teh ,Hello!".contentEquals(text.getText()),"literal restore "+text.getText());
+        ui(new Runnable() { public void run() {
+            text.setText("🐖 old!"); text.setSelection(3,6);
+        }});
+        settle();
+        sendKeys(ime,"p","i","g");
+        check("🐖 pig!".contentEquals(text.getText()),"literal overwrites selection once");
+        pickEnglish(ime,"🐖");
+        check("🐖 🐖!".contentEquals(text.getText()) && text.getSelectionStart()==5,
+                "emoji preserves both neighbours and has no space");
+        sendKeys(ime,"p","l","u","s");
+        pickEnglish(ime,"+");
+        check("🐖 🐖+!".contentEquals(text.getText()),"symbol no space");
+        sendKeys(ime,"h","e","l");
+        pickEnglish(ime,"hello");
+        check("🐖 🐖+hello !".contentEquals(text.getText()),"suffix only once");
+        sendKeys(ime,"t","e","h");
+        ui(new Runnable() { public void run() { dispatch(ime,"onTool","mode:qwerty"); }});
+        settle();
+        check("🐖 🐖+hello teh!".contentEquals(text.getText()),"switch keeps typo");
+    }
+
     private void relocation(final InputMethodService ime,final android.widget.EditText text,SharedPreferences prefs,
                             java.util.List<String> methods,java.util.List<String> sequences,int count) {
         board=(View)get(ime,"view");
@@ -693,10 +765,10 @@ public final class EditingUiTest extends Instrumentation {
                 check(pending.equals(external ? other.raw : get(ime,draft))
                                 && ("AB"+display+"CD").contentEquals(text.getText()),
                         "draft before tap "+label+" "+text.getText());
-                String insert=action==CompositionExit.KEEP ? "" : CompositionExit.resolve(action,prefix,raw,first);
+                String insert=english ? keys : action==CompositionExit.KEEP ? "" : CompositionExit.resolve(action,prefix,raw,first);
                 int tap=side==0 ? 1 : 3+display.length();
                 moveCursor(text,tap,side==0);
-                boolean keep=action==CompositionExit.KEEP;
+                boolean keep=!english && action==CompositionExit.KEEP;
                 int target=side==0 ? 1 : 3+insert.length();
                 String result="AB"+insert+"CD";
                 if (keep && !display.isEmpty()) {
@@ -714,6 +786,19 @@ public final class EditingUiTest extends Instrumentation {
                     settle();
                     check((keys+"a").equals(get(ime,draft)),"continue composing "+label);
                 }
+            }
+            if (english) {
+                // The last outside tap retired the live word. Start another
+                // at the original test site to exercise real inner carets.
+                ui(new Runnable() { public void run() {
+                    text.setText("ABCD"); text.setSelection(3);
+                }});
+                settle();
+                ui(new Runnable() { public void run() {
+                    for (char k:keys.toCharArray()) dispatch(ime,"onKey",String.valueOf(k));
+                }});
+                settle();
+                check(keys.equals(get(ime,"enWord")),"English anchor before inside taps");
             }
             if (english || external) {
                 LanguageSession active=external ? (LanguageSession)get(ime,"extension") : null;
@@ -884,7 +969,7 @@ public final class EditingUiTest extends Instrumentation {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
         try {
             check(InputChoices.enabled(prefs,"english") && InputChoices.activate(prefs,"qwerty"),"two keyboards");
-            check(prefs.edit().putBoolean(dictionary,true).commit(),"enable mirrored English text");
+            check(prefs.edit().putBoolean(dictionary,true).commit(),"enable English suggestions");
             final boolean detailed="yes".equals(args.getString("details"));
             java.util.List<String> methods=new java.util.ArrayList<>(java.util.Arrays.asList("qwerty","english"));
             java.util.List<String> sequences=new java.util.ArrayList<>(java.util.Arrays.asList("nihao","teh"));
@@ -923,6 +1008,13 @@ public final class EditingUiTest extends Instrumentation {
                 editor=startActivitySync(home);
                 settle();
                 if ("yes".equals(args.getString("realtime"))) gestureSettings(prefs);
+                if ("yes".equals(args.getString("literal"))) {
+                    check(prefs.getBoolean(CompositionExit.UNDO_PICK,true),"undo enabled by default");
+                    toggleGesture(CompositionExit.UNDO_PICK);
+                    check(!prefs.getBoolean(CompositionExit.UNDO_PICK,true),"disable undo from UI");
+                    toggleGesture(CompositionExit.UNDO_PICK);
+                    check(prefs.getBoolean(CompositionExit.UNDO_PICK,false),"enable undo from UI");
+                }
                 String setting=which==0?CompositionExit.SWITCH:CompositionExit.HIDE;
                 if (which<2 && mode==0 && !coldNine) {
                     click(setting);
@@ -966,6 +1058,7 @@ public final class EditingUiTest extends Instrumentation {
                 final InputMethodService ime=current;
                 check(ime!=null && ime.isInputViewShown() && text.hasFocus() && c.getPackageName()
                         .equals(ime.getCurrentInputEditorInfo().packageName),"preview input active");
+                if ("yes".equals(args.getString("literal"))) { literal(ime,text,prefs); return; }
                 if (coldNine) { nineSentence(ime,text); return; }
                 if ("yes".equals(args.getString("deletion"))) {
                     deletion(ime,text,prefs);
@@ -1019,10 +1112,10 @@ public final class EditingUiTest extends Instrumentation {
                     expected=prefix+(nine ? new String[]{"你好","64426",""} : new String[]{"你好","你hao","你"})[i];
                 } else if (english) {
                     for (int retry=0;retry<35 && !text.getText().toString().equals(prefix+typed);retry++) settle();
-                    check(typed.equals(get(ime,"enWord")) && text.getText().toString().equals(prefix+typed),"mirrored only");
-                    java.util.List<?> words=(java.util.List<?>)get(ime,"simple");
-                    expected=prefix+(i==CompositionExit.DISCARD ? "" :
-                            i==CompositionExit.FIRST && !words.isEmpty() ? words.get(0).toString() : typed);
+                    check(typed.equals(get(ime,"enWord")) && text.getText().toString().equals(prefix+typed)
+                            && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text.getText())==-1,
+                            "English already present without a composing span");
+                    expected=prefix+typed;
                 } else {
                     for (int retry=0;retry<35 && !typed.equals(get(ime,"candsFor"));retry++) settle();
                     check(typed.equals(get(ime,"input")) && text.length()==0,"pending only");
@@ -1049,7 +1142,7 @@ public final class EditingUiTest extends Instrumentation {
                 if (old.containsKey(k)) rollback.putInt(k,(Integer)old.get(k));
                 else rollback.remove(k);
             }
-            for (String k:new String[]{DeleteSwipe.ENABLED,DeleteSwipe.SWIPE_LEFT,DeleteSwipe.SWIPE_RIGHT,DeleteSwipe.SWIPE_UP}) {
+            for (String k:new String[]{CompositionExit.UNDO_PICK,DeleteSwipe.ENABLED,DeleteSwipe.SWIPE_LEFT,DeleteSwipe.SWIPE_RIGHT,DeleteSwipe.SWIPE_UP}) {
                 if (old.containsKey(k)) rollback.putBoolean(k,(Boolean)old.get(k));
                 else rollback.remove(k);
             }
@@ -1213,7 +1306,7 @@ public final class EditingUiTest extends Instrumentation {
             fresh.presetCells(KeyboardLayout.UNIFIED);
             check(prefs.edit().putString(key,fresh.encode()).commit(),"prepare board");
             if ("yes".equals(args.getString("split"))) split(c,prefs);
-            else if ("yes".equals(args.getString("exits")) || "yes".equals(args.getString("deletion"))
+            else if ("yes".equals(args.getString("literal")) || "yes".equals(args.getString("exits")) || "yes".equals(args.getString("deletion"))
                     || "yes".equals(args.getString("realtime")) || "yes".equals(args.getString("nine"))) exits(c,prefs);
             else if ("yes".equals(args.getString("tour"))) tour(c,prefs);
             else {

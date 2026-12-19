@@ -1,5 +1,7 @@
 #include "input.h"
+#include <functional>
 #include <mutex>
+#include <string_view>
 
 namespace prelude {
 // One immutable dictionary per process while any TSF thread needs it.
@@ -32,10 +34,16 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
     std::shared_ptr<PreludeResources> data;
     std::unique_ptr<PreludeSession, decltype(&prelude_destroy)> session{nullptr, prelude_destroy};
     bool shift = false, ownEdit = false;
+    bool englishAnchored = false, pendingBackspace = false;
+    size_t englishEdge = 0;
     Panel panel{*this};
 
+    static size_t edge(std::string_view text) {
+        return std::hash<std::string_view>{}(text.substr(text.size()>24 ? text.size()-24 : 0));
+    }
+
     void cancel() {
-        shift = ownEdit = false;
+        shift = ownEdit = englishAnchored = pendingBackspace = false;
         panel.hide();
         prelude_reset(session.get());
     }
@@ -76,6 +84,9 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
         } else {
             shift = false;
             key = {translate(vk, lp, mods), mods};
+            // A test may be repeated or not followed by KeyDown. This
+            // only requests verification at the next real editor change.
+            pendingBackspace = englishAnchored && key.code == PRE_BACKSPACE && !(mods & ~PRE_CAPS);
         }
         if (!key.code) return S_OK;
         try {
@@ -87,6 +98,36 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                 *eaten = test || process(key);
         } catch (...) { cancel(); }
         return S_OK;
+    }
+
+    bool wordAtCaret(TfEditCookie ec, ITfRange *selection, std::string_view prefix) const {
+        BOOL empty = FALSE;
+        if (FAILED(selection->IsEmpty(ec, &empty)) || !empty) return false;
+        auto now = preceding(ec, selection);
+        return now.ends_with(prefix) &&
+               edge(std::string_view(now).substr(0,now.size()-prefix.size())) == englishEdge;
+    }
+
+    // The host handled Backspace. Only continue suggesting when the read
+    // lock confirms exactly one letter was removed from the same word.
+    bool afterBackspace(ITfContext *ctx, TfEditCookie ec) {
+        auto *s = session.get();
+        const char *raw = nullptr;
+        if (prelude_english_edit(s, &raw) != PRE_EN_TYPING) return false;
+        std::string prefix(raw);
+        if (prefix.size() < 2 || prefix.size() > 32) return false;
+        prefix.pop_back();
+        TF_SELECTION current{};
+        ULONG fetched = 0;
+        if (FAILED(ctx->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &current, &fetched)) ||
+            fetched != 1 || !current.range) return false;
+        ComPtr<ITfRange> range;
+        range.Attach(current.range);
+        if (privacy(ctx, ec, range.Get()) != PRE_NORMAL || !wordAtCaret(ec, range.Get(), prefix)) return false;
+        auto point = caret(ctx, ec, range.Get());
+        PreludeView after{};
+        return context.Get() == ctx && s == session.get() && prelude_key(s, PRE_ENGLISH_ERASED, 0) &&
+               prelude_view(s, &after) && panel.show(after, point, false);
     }
 
     friend struct Transaction;
@@ -112,33 +153,79 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
         PreludeView before{}, after{};
         prelude_view(s, &before);
         if (key.revision && key.revision != before.revision) return S_FALSE;
-        if (!before.composing && !before.count && level == PRE_NORMAL && before.mode != PRE_ENGLISH &&
-            key.code <= '~') {
-            auto text = preceding(ec, range.Get());
+        bool typing = prelude_english_edit(s, nullptr) == PRE_EN_TYPING;
+        bool start = !typing && before.mode == PRE_ENGLISH_PREDICT && key.pick < 0 &&
+                     !(key.modifiers & PRE_CTRL) && ((key.code >= 'A' && key.code <= 'Z') ||
+                                                   (key.code >= 'a' && key.code <= 'z'));
+        if (start) englishAnchored = false;
+        if (!before.composing && (!before.count || start) && !typing && level == PRE_NORMAL &&
+            before.mode != PRE_ENGLISH && key.pick < 0 && key.code <= '~') {
+            bool readable = false;
+            auto text = preceding(ec, range.Get(), &readable);
             if (context.Get() != ctx || s != session.get()) return S_FALSE;
             prelude_context(s, text.c_str());
+            if (start && readable) {
+                englishEdge = edge(text);
+                englishAnchored = true;
+                prelude_english_anchor(s);
+            }
         }
         auto point = caret(ctx, ec, range.Get());
         if (context.Get() != ctx || s != session.get()) return S_FALSE;
         bool accepted = key.pick >= 0 ? prelude_choose(s, key.revision, key.pick)
                                       : prelude_key(s, key.code, key.modifiers);
         if (!accepted || !prelude_view(s, &after)) return S_FALSE;
-        // Keep composition out of the document until confirmation. No raw
-        // pinyin is left behind in the application on cancel or focus loss.
+        // Pinyin remains local. English key commits are already in the
+        // document when the user clicks a suggestion or presses Tab.
         bool committing = *after.commit;
         if (committing) {
             auto text = wide(after.commit);
-            ComPtr<ITfInsertAtSelection> insert;
-            hr = ctx->QueryInterface(IID_ITfInsertAtSelection, &insert);
-            if (SUCCEEDED(hr)) {
+            const char *raw = nullptr;
+            int change = prelude_english_edit(s, &raw);
+            std::string prefix(raw);
+            auto revision = after.revision;
+            if (change >= PRE_EN_APPEND && !prefix.empty() && englishAnchored) {
+                if (!wordAtCaret(ec, range.Get(), prefix) ||
+                    ctx != context.Get() || s != session.get()) {
+                    cancel();
+                    return S_OK;
+                }
+            }
+            if (change == PRE_EN_REPLACE) {
+                // Move a clone, never the user's selection. Verify the
+                // exact bounded range under this TSF write lock.
+                ComPtr<ITfRange> word;
+                LONG moved = 0;
+                WCHAR original[32]{};
+                ULONG n = 0;
+                if (!englishAnchored || prefix.empty() || prefix.size()>std::size(original) ||
+                    FAILED(range->Clone(&word)) || !word ||
+                    FAILED(word->ShiftStart(ec, -LONG(prefix.size()), &moved, nullptr)) ||
+                    moved != -LONG(prefix.size()) ||
+                    FAILED(word->GetText(ec, 0, original, ULONG(std::size(original)), &n)) ||
+                    n != prefix.size() || std::wstring(original,n) != wide(prefix.c_str()) ||
+                    ctx != context.Get() || s != session.get()) {
+                    cancel();
+                    return S_OK;
+                }
                 ownEdit = true;
-                hr = insert->InsertTextAtSelection(ec, TF_IAS_NOQUERY, text.data(), LONG(text.size()), nullptr);
+                hr = word->SetText(ec, 0, text.data(), LONG(text.size()));
+                if (SUCCEEDED(hr) && SUCCEEDED(word->Collapse(ec, TF_ANCHOR_END))) {
+                    TF_SELECTION end{word.Get(), {TF_AE_END, FALSE}};
+                    ctx->SetSelection(ec, 1, &end);
+                }
+            } else {
+                ComPtr<ITfInsertAtSelection> insert;
+                hr = ctx->QueryInterface(IID_ITfInsertAtSelection, &insert);
+                if (SUCCEEDED(hr)) {
+                    ownEdit = true;
+                    hr = insert->InsertTextAtSelection(ec, TF_IAS_NOQUERY, text.data(), LONG(text.size()), nullptr);
+                }
             }
             if (FAILED(hr)) {
                 cancel();
                 return S_FALSE;
             }
-            auto revision = after.revision;
             if (ctx != context.Get() || !prelude_view(session.get(), &after) || after.revision != revision)
                 return S_OK;
         }
@@ -226,11 +313,16 @@ public:
     }
     HRESULT STDMETHODCALLTYPE OnInitDocumentMgr(ITfDocumentMgr *) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE OnUninitDocumentMgr(ITfDocumentMgr *) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE OnEndEdit(ITfContext *c, TfEditCookie, ITfEditRecord *record) override {
+    HRESULT STDMETHODCALLTYPE OnEndEdit(ITfContext *c, TfEditCookie ec, ITfEditRecord *record) override {
         BOOL moved = FALSE;
-        if (c == context.Get() && !ownEdit && record && SUCCEEDED(record->GetSelectionStatus(&moved)) && moved)
-            cancel();
-        ownEdit = false;
+        if (c != context.Get()) return S_OK;
+        bool verify = pendingBackspace, own = ownEdit;
+        ownEdit = pendingBackspace = false;
+        if (!own && record && SUCCEEDED(record->GetSelectionStatus(&moved)) && moved) {
+            try {
+                if (!verify || !afterBackspace(c, ec)) cancel();
+            } catch (...) { cancel(); }
+        }
         return S_OK;
     }
     void clicked(Key key) override { process(key, true); }

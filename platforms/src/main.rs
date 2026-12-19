@@ -11,6 +11,7 @@ use std::{
 const HELP:&str="Usage: prelude-settings switch|close [first|raw|discard]\n\
   first accepts the first candidate. raw keeps the remaining keystrokes.\n\
   discard keeps only words already selected. With no value, show the current choice.\n\
+  prelude-settings undo-pick [on|off] (Backspace undoes the last partial choice, on by default)\n\
   prelude-settings english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]\n\
   status and restore are offline. check and install use the official HTTPS catalog\n\
   unless --catalog points to a local copy. All downloads require a signed receipt.";
@@ -110,6 +111,23 @@ fn run() -> io::Result<()> {
         return Ok(());
     }
     let dir = default_directory().ok_or_else(|| io::Error::other("missing per-user directory"))?;
+    if op == "undo-pick" {
+        if let Some(value) = args.next() {
+            if args.next().is_some() || (value != "on" && value != "off") {
+                return Err(io::Error::other(HELP));
+            }
+            composition::set_undo_pick(&dir, value == "on")?;
+        }
+        println!(
+            "undo-pick {}",
+            if composition::undo_pick(&dir) {
+                "on"
+            } else {
+                "off"
+            }
+        );
+        return Ok(());
+    }
     if op == "close" || op == "switch" {
         let closing = op == "close";
         if let Some(value) = args.next() {

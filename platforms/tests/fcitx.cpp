@@ -18,9 +18,14 @@ struct Client final : InputContext {
     const char *frontend() const override { return "prelude-test"; }
     void commitStringImpl(const std::string &text) override { commit += text; }
     void forwardKeyImpl(const ForwardKeyEvent &) override {}
-    void deleteSurroundingTextImpl(int,unsigned) override {}
+    void deleteSurroundingTextImpl(int offset,unsigned size) override {
+        CHECK(offset==-int(size) && size<=commit.size());
+        commit.resize(commit.size()-size); // English test run is ASCII.
+        erased+=size;
+    }
     void updatePreeditImpl() override {}
     std::string commit;
+    unsigned erased=0;
     bool send(KeySym sym, KeyStates mods = KeyStates(), bool up = false) {
         KeyEvent ev(this,Key(sym, mods),up);
         return keyEvent(ev);
@@ -110,6 +115,29 @@ int main(int argc, char **argv) {
     CHECK(panel.candidateList());
     client.focusOut(); client.focusIn();
     CHECK(!panel.candidateList());
+
+    // Run a click through the actual candidate callback. The client must
+    // see the typo first. A correction needs the same field and caret.
+    CHECK(client.send(FcitxKey_E,KeyStates(KeyState::Ctrl) | KeyState::Shift));
+    client.commit.clear();
+    client.surroundingText().setText("say ",4,4);
+    client.type("teh");
+    CHECK(client.commit=="teh" && panel.clientPreedit().empty());
+    list=panel.candidateList();
+    CHECK(list && list->candidate(0).text().toString()=="the");
+    client.surroundingText().setText("say teh",7,7);
+    list->candidate(0).select(&client);
+    CHECK(client.erased==3 && client.commit=="the ");
+    client.commit.clear();
+    client.surroundingText().setText("say ",4,4);
+    client.type("teh");
+    list->candidate(0).select(&client); // callback from the previous list
+    CHECK(client.erased==3 && client.commit=="teh");
+    list=panel.candidateList();
+    CHECK(list);
+    client.surroundingText().setText("new teh",7,7);
+    list->candidate(0).select(&client);
+    CHECK(client.erased==3 && client.commit=="teh" && !panel.candidateList());
     client.focusOut();
     std::puts("OK: Fcitx 5 loaded the addon and delivered key, click, page, focus and privacy events");
 }

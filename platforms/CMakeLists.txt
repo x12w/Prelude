@@ -22,11 +22,6 @@ if(PRELUDE_RUST_TARGET)
 endif()
 set(RUST_OUT "${RUST_OUT}/release")
 set(SETTINGS_CLI "${RUST_OUT}/prelude-settings${CMAKE_EXECUTABLE_SUFFIX}")
-if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 4)
-  # The x86 build only supplies the 32-bit TSF DLL to the combined package.
-  set(CARGO_OPTIONS --lib)
-  unset(SETTINGS_CLI)
-endif()
 if(MSVC)
   set(RUST_LIB "${RUST_OUT}/prelude_platform.lib")
   add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/utf-8;/W4>")
@@ -42,7 +37,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 file(GLOB RUST_SOURCES CONFIGURE_DEPENDS "${ROOT}/engine/src/*.rs" "${ROOT}/engine/src/native/*.rs"
      "${ROOT}/platforms/src/*.rs")
 add_custom_command(OUTPUT "${RUST_LIB}" ${SETTINGS_CLI}
-  COMMAND "${CMAKE_COMMAND}" -E env --unset=MAKEFLAGS "${CARGO}" build --locked --release ${CARGO_OPTIONS}
+  COMMAND "${CMAKE_COMMAND}" -E env --unset=MAKEFLAGS "${CARGO}" build --locked --release
           --manifest-path "${ROOT}/platforms/Cargo.toml" --target-dir "${RUST_TARGET_DIR}" ${TRIPLE}
   DEPENDS ${RUST_SOURCES} Cargo.toml Cargo.lock core/Cargo.toml
           "${ROOT}/android/models/en-slots.bin" "${ROOT}/prediction/exclusions.txt" "${ROOT}/prediction/syllables.txt"
@@ -50,9 +45,7 @@ add_custom_command(OUTPUT "${RUST_LIB}" ${SETTINGS_CLI}
   VERBATIM)
 add_custom_target(rust_core ALL DEPENDS "${RUST_LIB}" ${SETTINGS_CLI})
 if(WIN32)
-  if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-    install(PROGRAMS "${SETTINGS_CLI}" DESTINATION .)
-  endif()
+  install(PROGRAMS "${SETTINGS_CLI}" DESTINATION .)
 else()
   install(PROGRAMS "${SETTINGS_CLI}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()

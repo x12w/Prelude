@@ -243,6 +243,7 @@ impl Table {
 pub struct Resources {
     pub(super) english: super::english::EnglishSource,
     pub(super) exits: std::sync::OnceLock<Box<dyn Fn(bool) -> super::ExitAction + Send + Sync>>,
+    pub(super) undo_pick: std::sync::OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
     pub(super) trie: Trie,
     pub(super) repairs: super::correction::Repairs,
     pub(super) model: Model,
@@ -285,6 +286,7 @@ impl Resources {
         Ok(Arc::new(Self {
             english: super::english::EnglishSource::new(dir),
             exits: std::sync::OnceLock::new(),
+            undo_pick: std::sync::OnceLock::new(),
             repairs: super::correction::Repairs::new(&trie),
             trie,
             model,

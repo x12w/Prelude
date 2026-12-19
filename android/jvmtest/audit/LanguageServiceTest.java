@@ -268,14 +268,24 @@ public final class LanguageServiceTest {
                 if (fast) next=draft(target);
             } finally {core.countDown();lang.countDown();}
             ready();
-            if (!fast) check(ime.editor.composing.isEmpty(),edge+" stale editor "+ime.editor.composing);
-            check(previous==null ? ime.editor.fixed.startsWith("!") && ime.editor.fixed.length()>1
-                    : ime.editor.fixed.equals("!"+previous),edge+" dropped/duplicate input "+ime.editor.fixed);
+            boolean english=target.equals("english");
+            if (!fast || english) check(ime.editor.composing.isEmpty(),edge+" stale editor "+ime.editor.composing);
+            // Even while the previous engine is blocked, English writes
+            // directly after (and never over) its pending output.
+            String whole=ime.editor.fixed;
+            if (fast && english) {
+                check(whole.endsWith(next),edge+" missing literal "+whole);
+                whole=whole.substring(0,whole.length()-next.length());
+            }
+            check(previous==null ? whole.startsWith("!") && whole.length()>1
+                    : whole.equals("!"+previous),edge+" dropped/duplicate input "+ime.editor.fixed);
             ime.onTool("emoji");
             check(view.emojiRecent!=null && view.emojiRecent.equals(java.util.Collections.singletonList(owner(target))),
                     edge+" expression leak "+view.emojiRecent);
             ime.onTool("emoji");
             if (!fast) { next=draft(target); ready(); }
+            if (english) check(ime.editor.fixed.equals(whole+next) && ime.editor.composing.isEmpty(),
+                    edge+" English should be literal "+ime.editor.fixed);
             check(next==null ? !view.composing.isEmpty() : view.composing.equals(next),
                     edge+" expected "+next+" got "+view.composing);
             LanguageProfile p=LanguageProfile.get(target);

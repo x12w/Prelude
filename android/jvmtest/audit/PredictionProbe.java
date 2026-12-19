@@ -233,7 +233,7 @@ public final class PredictionProbe {
         start(TYPE_CLASS_TEXT|TYPE_TEXT_FLAG_CAP_SENTENCES,0); settled();
         check(view.isShift() && !view.isCapsLock(),"honor sentence capitalization at first open");
         ime.onKey("SHIFT"); type("a");
-        check(!view.isShift() && "a".equals(ime.editor.composing),"manual cancellation at start");
+        check(!view.isShift() && "a".equals(ime.editor.fixed) && ime.editor.composing.isEmpty(),"manual cancellation at start");
         finish();
         ime.prefs.putBoolean("en_autocap",false);
         start(TYPE_CLASS_TEXT|TYPE_TEXT_FLAG_CAP_SENTENCES,0); settled();

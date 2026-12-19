@@ -11,6 +11,7 @@
 #include <fcitx/surroundingtext.h>
 #include <algorithm>
 #include <memory>
+#include <vector>
 #define XK(name) FcitxKey_##name
 #include "keys.h"
 
@@ -22,6 +23,7 @@ struct State final : InputContextProperty {
     ~State() override { prelude_destroy(session); }
     PreludeSession *session;
     LinuxKeys keys;
+    EnglishAnchor english;
     int privacy = PRE_NORMAL;
 };
 
@@ -33,17 +35,18 @@ int privacyOf(InputContext *ic) {
     return flags.test(CapabilityFlag::Sensitive) ? PRE_PRIVATE : PRE_NORMAL;
 }
 
-void readContext(InputContext *ic, State *state) {
+Surrounding readSurrounding(InputContext *ic, State *state) {
     if (state->privacy != PRE_NORMAL ||
-        !ic->capabilityFlags().test(CapabilityFlag::SurroundingText)) return;
+        !ic->capabilityFlags().test(CapabilityFlag::SurroundingText)) return {};
     const auto &surrounding = ic->surroundingText();
-    if (!surrounding.isValid()) return;
+    if (!surrounding.isValid()) return {};
     const auto &text = surrounding.text();
     const auto end = std::min(surrounding.cursor(), surrounding.anchor());
     const auto start = end > 64 ? end - 64 : 0;
     const auto firstByte = start ? utf8::ncharByteLength(text.begin(), start) : 0;
     const auto endByte = end ? utf8::ncharByteLength(text.begin(), end) : 0;
-    prelude_context(state->session, text.substr(firstByte, endByte - firstByte).c_str());
+    return {text.substr(firstByte, endByte - firstByte), end, true,
+            surrounding.cursor() != surrounding.anchor()};
 }
 
 void render(InputContext *ic, State *state, bool deliver);
@@ -82,7 +85,10 @@ public:
         : ic_(ic->watch()), state_(state), revision_(v.revision), page_(v.page),
           pages_((v.total + PRE_PAGE_SIZE - 1) / PRE_PAGE_SIZE) {
         setPageSize(PRE_PAGE_SIZE);
-        setLabels({"1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. "});
+        if (v.mode == PRE_ENGLISH_PREDICT)
+            setLabels(std::vector<std::string>(PRE_PAGE_SIZE, ""));
+        else
+            setLabels({"1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. "});
         setLayoutHint(CandidateLayoutHint::Horizontal);
         for (int i = 0; i < v.count; ++i) append<Word>(state, v, i);
         setGlobalCursorIndex(v.highlighted);
@@ -103,6 +109,22 @@ void render(InputContext *ic, State *state, bool deliver) {
     if (deliver && *v.commit) {
         auto live = ic->watch();
         auto revision = v.revision;
+        const char *raw = nullptr;
+        const int change = prelude_english_edit(state->session, &raw);
+        if (change >= PRE_EN_APPEND && *raw) {
+            const std::string prefix(raw);
+            const bool replace = change == PRE_EN_REPLACE;
+            if (!ic->hasFocus() || !state->english.matches(readSurrounding(ic, state), prefix, replace)) {
+                prelude_reset(state->session);
+                render(ic, state, false);
+                return;
+            }
+            if (replace) {
+                ic->deleteSurroundingText(-int(prefix.size()), prefix.size());
+                if (!live.isValid() || ic->property("preludeSession") != state ||
+                    !prelude_view(state->session, &v) || v.revision != revision) return;
+            }
+        }
         ic->commitString(std::string(v.commit));
         if (!live.isValid() || ic->property("preludeSession") != state ||
             !prelude_view(state->session, &v) || v.revision != revision) return;
@@ -158,7 +180,12 @@ public:
         const auto raw = event.rawKey();
         PreludeView before{};
         prelude_view(state->session, &before);
-        if (needsContext(before, raw.sym(), raw.states().toInteger(), event.isRelease())) readContext(ic, state);
+        bool typing = prelude_english_edit(state->session, nullptr) == PRE_EN_TYPING;
+        if (needsContext(before, typing, raw.sym(), raw.states().toInteger(), event.isRelease())) {
+            auto text = readSurrounding(ic, state);
+            if (text.available) prelude_context(state->session, text.before.c_str());
+            if (before.mode == PRE_ENGLISH_PREDICT && raw.sym() != ';') state->english.start(state->session, text);
+        }
         if (state->keys.dispatch(state->session, raw.sym(), raw.states().toInteger(), event.isRelease())) {
             event.filterAndAccept();
             PreludeView now{};
@@ -167,7 +194,14 @@ public:
             render(ic, state, true);
             if (live.isValid() && !now.composing && (now.mode != before.mode || now.punctuation != before.punctuation))
                 instance_->showInputMethodInformation(ic);
-        } else if (!event.isRelease() && before.count && !before.composing && !raw.isModifier()) {
+        } else if (typing && ic->hasFocus() && !event.isRelease() && raw.sym() == FcitxKey_BackSpace &&
+                   !(raw.states().toInteger() & ~0x12u) &&
+                   state->english.erased(state->session, readSurrounding(ic, state))) {
+            auto live = ic->watch();
+            event.filterAndAccept();
+            ic->deleteSurroundingText(-1, 1);
+            if (live.isValid() && ic->property("preludeSession") == state) render(ic, state, false);
+        } else if (!event.isRelease() && (before.count || typing) && !before.composing && !raw.isModifier()) {
             resetState(ic);
         }
     }

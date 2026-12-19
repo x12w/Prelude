@@ -473,7 +473,8 @@ public final class Engine {
     private static boolean learnable(String w) { return w != null && !ReviewHistory.sensitive(w); }
     private String scene = "";
     private final ArrayList<Integer> pending = new ArrayList<>();
-    private int pendingSelections = 0;
+    // A single displayed choice can contribute several dictionary entries.
+    private final ArrayList<Integer> pendingStarts = new ArrayList<>();
 
     // ================= 加载 =================
 
@@ -4132,6 +4133,7 @@ public final class Engine {
         }
         if (in.isEmpty() || (c.completion || c.chatRank) && !current(c)
                 || c.nineInput!=null && !raw.equals(c.nineInput)) return new SelectResult(null, in);
+        int start=pending.size();
         if (c.rare) {
             if (!current(c) || new WordPack.Term(c.text,c.extra,1).matchFull(in,0,t9)<0)
                 return new SelectResult(null, in);
@@ -4140,7 +4142,7 @@ public final class Engine {
             if ((c.extra != null || c.completion) && c.consumed != in.length()) return new SelectResult(null, in);
             for (int id : c.entries) pending.add(id);
         }
-        pendingSelections++;
+        pendingStarts.add(start);
         String remaining = in.substring(Math.min(c.consumed, in.length()));
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
         if (!remaining.isEmpty()) return new SelectResult(null, remaining);
@@ -4158,7 +4160,7 @@ public final class Engine {
             if (reading.length() > 0) reading.append('/');
             reading.append(c.extra);
         }
-        boolean phrase = pendingSelections > 1 && selected.size() > 1 && text.length() <= 8;
+        boolean phrase = pendingStarts.size() > 1 && selected.size() > 1 && text.length() <= 8;
         cancelPending();
         SelectResult result = new SelectResult(text.toString(), "");
         if (learn && !privacy && !selected.isEmpty())
@@ -4314,22 +4316,28 @@ public final class Engine {
     /** Snapshot only the local decoder's pending choices, never editor text. */
     static final class Pending {
         private final ArrayList<Integer> entries=new ArrayList<>();
-        private int count;
+        private final ArrayList<Integer> starts=new ArrayList<>();
         private long revision;
     }
     void savePending(Pending saved) {
         saved.entries.addAll(pending);
-        saved.count=pendingSelections;
+        saved.starts.addAll(pendingStarts);
         saved.revision=installRevision;
     }
     void restorePending(Pending saved) {
         cancelPending();
         if (installRevision!=saved.revision) return;
         pending.addAll(saved.entries);
-        pendingSelections=saved.count;
+        pendingStarts.addAll(saved.starts);
     }
 
-    public void cancelPending() { pending.clear(); pendingSelections = 0; }
+    void undoPendingPick() {
+        if (pendingStarts.isEmpty()) return;
+        int from=pendingStarts.remove(pendingStarts.size()-1);
+        pending.subList(from,pending.size()).clear();
+    }
+
+    public void cancelPending() { pending.clear(); pendingStarts.clear(); }
 
     public void commitText(String text) {
         commitText(text, !privacy);
@@ -4384,8 +4392,7 @@ public final class Engine {
         }
         // 编辑框里的旧文字不作为学习前词，除非末尾正是本输入框刚上屏的那个词
         prevLearnable = lastWord != null && lastWord.equals(sessionWord);
-        pending.clear();
-        pendingSelections = 0;
+        cancelPending();
     }
 
     // Combine word counts and neural scores first. Add independent suffix evidence last,

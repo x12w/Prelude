@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "中文九键更容易用简拼打出整句话。在空白输入框里，每个字只按一次拼音首字母所在的键。试试输入 6767445，选「你什么时候回来」。新模型已内置。";
+    static final String SUMMARY = "英文逐键写入输入框，点选候选词才会替换原文。拼音选到一半时，按退格可撤销上次选词，保留原始按键。可在「未完成的输入」中关闭。";
 
     private UpdateBulletin() { }
 

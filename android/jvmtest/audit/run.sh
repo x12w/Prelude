@@ -7,9 +7,9 @@ HERE=$(cd "$(dirname "$0")" && pwd); S=$HERE/../../src/com/shurufa/ime
 DATA=$(cd "${1:-$HERE/../../../data}" && pwd); J=${2:-$HERE/../onnxruntime-1.20.0.jar}
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT; mkdir -p $W/cls $W/private $W/jvm
 javac --release 8 -Xlint:-options -nowarn -encoding UTF-8 -cp "$J" -d $W/cls \
-  $S/{InterestCatalog,InterestLexicon,KeyboardSplit,FloatingText,FloatingSize,DeletePreview,EditorRelocation}.java $HERE/WindowTests.java $HERE/DeleteTests.java $HERE/DragAndTapTests.java \
+  $S/{InterestCatalog,InterestLexicon,KeyboardSplit,FloatingText,FloatingSize,DeletePreview,EditorRelocation,EnglishEdit}.java $HERE/WindowTests.java $HERE/DeleteTests.java $HERE/DragAndTapTests.java \
   $S/{ShurufaIME,CompositionExit,PredictionPrefs,InputChoices,LanguageSession,ScriptInput,LanguageProfile,LanguageEngine,LanguageArchive,LanguageNetwork,RecurrentNetwork,DailyCompact,DailyWords,DailyAttention,DailyPaths,DailyLinks,DailyReuse,DailyTails,DailyLetters,WordContext,PinyinLine,KeyboardMotion,KeyboardSize,KeyboardTools,KeyboardFill,UpdateBulletin,KeyboardLayout,KeyboardConsistency,SeparatorKey,LanguageKey,KeyboardEdit,KeyboardFlow,KeyboardDrafts,KeyboardGuideState,KeyboardSymbols,ShiftState,SpellingRules,TrialTyping,InputHabits,KeyCounts,KeyPredictor,Engine,IncompleteRanker,AlignedInitials,NineOrder,ChatSpellings,SpokenModel,ChatPrior,SentencePrior,ConversationWindow,Classics,ShapeIndex,DecimalExpression,SpecialInput,VerificationCode,FreshPaste,WordRepair,SymbolCandidates,SymbolNames,EnglishArchive,EnglishEngine,EnglishChat,EnglishCandidates,Neural,UserModel,ReviewHistory,RecordArchive,RecordTransfer,PredictionModel,WordPack,Handwriting,TouchModel,TouchCalibration,WubiTable,Emoji,Kaomoji,ExpressionHistory,ExpressionPages,EmojiSuggestions,HwCnn,QuickText,TextEditing,EditorActions,EditorDeletion,CommitTrail,DeleteSwipe,CursorSwipe,KeyboardFit,KeyboardPacking,KeyboardLibrary}.java \
-  $(find $HERE/stubs -name '*.java' | sort) $HERE/ImeProbe.java $HERE/EngineProbe.java $HERE/PredictionProbe.java $HERE/EnglishCandidateTests.java $HERE/LanguageIsolationTests.java $HERE/InputChoiceTests.java $HERE/PredictionTests.java $HERE/CustomizationTests.java $HERE/KeyboardLayoutTests.java $HERE/KeyboardBatchTests.java $HERE/KeyboardBoardTests.java $HERE/SymbolCandidateTests.java $HERE/EditingTests.java $HERE/ExpandedCandidateTests.java $HERE/InitialsTests.java $HERE/IncompleteTests.java $HERE/ChatTests.java $HERE/EmojiTests.java $HERE/PinyinLineTests.java $HERE/ToolsTests.java $HERE/DualPredictionTests.java $HERE/FreshPasteTests.java $HERE/VerificationTests.java $HERE/RecordTransferTests.java
+  $(find $HERE/stubs -name '*.java' | sort) $HERE/ImeProbe.java $HERE/EngineProbe.java $HERE/PredictionProbe.java $HERE/EnglishCandidateTests.java $HERE/LiteralInputTests.java $HERE/LanguageIsolationTests.java $HERE/InputChoiceTests.java $HERE/PredictionTests.java $HERE/CustomizationTests.java $HERE/KeyboardLayoutTests.java $HERE/KeyboardBatchTests.java $HERE/KeyboardBoardTests.java $HERE/SymbolCandidateTests.java $HERE/EditingTests.java $HERE/ExpandedCandidateTests.java $HERE/InitialsTests.java $HERE/IncompleteTests.java $HERE/ChatTests.java $HERE/EmojiTests.java $HERE/PinyinLineTests.java $HERE/ToolsTests.java $HERE/DualPredictionTests.java $HERE/FreshPasteTests.java $HERE/VerificationTests.java $HERE/RecordTransferTests.java
 cd $W/jvm
 java -Dstdout.encoding=UTF-8 -Xmx256m -cp "$W/cls:$J" com.shurufa.ime.RecordTransferTests "$W"
 echo "=== IME ==="; java -Dstdout.encoding=UTF-8 -Xmx2g -cp $W/cls:"$J" -Ddata="$DATA" -Dprediction=$HERE/../../../prediction -Dmodels=$HERE/../../models -Demoji=$HERE/../../emoji -Dsandbox=$W/private com.shurufa.ime.ImeProbe
@@ -22,6 +22,10 @@ java -Dstdout.encoding=UTF-8 -Xmx2g -cp "$W/cls:$J" -Ddata="$DATA" -Dprediction=
 mkdir "$W/deletion"
 java -Dstdout.encoding=UTF-8 -Xmx2g -cp "$W/cls:$J" -Ddata="$DATA" -Dprediction="$HERE/../../../prediction" \
   -Dmodels="$HERE/../../models" -Demoji="$HERE/../../emoji" -Dsandbox="$W/deletion" com.shurufa.ime.DeleteTests
+
+mkdir "$W/literal"
+java -Dstdout.encoding=UTF-8 -Xmx2g -cp "$W/cls:$J" -Ddata="$DATA" -Dprediction="$HERE/../../../prediction" \
+  -Dmodels="$HERE/../../models" -Demoji="$HERE/../../emoji" -Dsandbox="$W/literal" com.shurufa.ime.LiteralInputTests
 
 mkdir "$W/choices"
 java -Dstdout.encoding=UTF-8 -Xmx2g -cp "$W/cls:$J" -Ddata="$DATA" -Dprediction="$HERE/../../../prediction" \

@@ -9,12 +9,14 @@ using namespace prelude;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 
 struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelection,
-                    ITfRange, ITfSource, ITfInputScope, ITfReadOnlyProperty {
+                    ITfRange, ITfSource, ITfInputScope, ITfReadOnlyProperty, ITfEditRecord {
     ULONG refs = 1;
     ComPtr<ITfKeyEventSink> keys;
     ComPtr<IUnknown> threadSink, editSink;
     ComPtr<ITfEditSession> pending;
     std::wstring text;
+    size_t rangeStart = 0;
+    bool selection = false;
     bool locked = false, readonly = false;
     InputScope scope = IS_DEFAULT;
     int reads = 0, writes = 0;
@@ -65,6 +67,18 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         status->dwDynamicFlags = readonly ? TF_SD_READONLY : 0;
         return S_OK;
     }
+    HRESULT STDMETHODCALLTYPE GetSelectionStatus(BOOL *moved) override {
+        *moved = TRUE;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetTextAndPropertyUpdates(DWORD,const GUID **,ULONG,IEnumTfRanges **) override {
+        return E_NOTIMPL;
+    }
+    void endEdit() {
+        ComPtr<ITfTextEditSink> sink;
+        CHECK(editSink && SUCCEEDED(editSink->QueryInterface(IID_ITfTextEditSink, &sink)));
+        CHECK(sink->OnEndEdit(this, 42, this) == S_OK);
+    }
     HRESULT STDMETHODCALLTYPE GetAppProperty(REFGUID id, ITfReadOnlyProperty **prop) override {
         CHECK(id == GUID_PROP_INPUTSCOPE);
         *prop = this;
@@ -84,15 +98,33 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Clone(ITfRange **r) override { *r = this; AddRef(); return S_OK; }
-    HRESULT STDMETHODCALLTYPE Collapse(TfEditCookie, TfAnchor) override { return S_OK; }
-    HRESULT STDMETHODCALLTYPE ShiftStart(TfEditCookie, LONG, LONG *n, const TF_HALTCOND *) override {
-        *n = -LONG(text.size());
+    HRESULT STDMETHODCALLTYPE Collapse(TfEditCookie, TfAnchor) override {
+        rangeStart = text.size();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE IsEmpty(TfEditCookie, BOOL *value) override {
+        *value = !selection;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE ShiftStart(TfEditCookie, LONG count, LONG *n, const TF_HALTCOND *) override {
+        *n = std::max(count, -LONG(text.size()));
+        rangeStart = size_t(LONG(text.size()) + *n);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetText(TfEditCookie, DWORD, WCHAR *p, ULONG size, ULONG *n) override {
         CHECK(scope == IS_DEFAULT);
         ++reads;
-        *n = ULONG(text.copy(p, size));
+        *n = ULONG(text.copy(p, size, rangeStart));
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetText(TfEditCookie ec, DWORD flags, const WCHAR *s, LONG n) override {
+        CHECK(ec == 42 && flags == 0 && scope == IS_DEFAULT && !selection);
+        ++writes;
+        text.replace(rangeStart, std::wstring::npos, s, n);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE SetSelection(TfEditCookie ec, ULONG n, const TF_SELECTION *value) override {
+        CHECK(ec == 42 && n == 1 && value->range == this && rangeStart == text.size());
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE InsertTextAtSelection(TfEditCookie ec, DWORD flags, const WCHAR *s, LONG n, ITfRange **) override {
@@ -109,6 +141,14 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         CHECK(writes == before);
         if (eaten) CHECK(keys->OnKeyDown(this, k, 0, &eaten) == S_OK);
         return eaten;
+    }
+    void predictEnglish() {
+        BYTE state[256]{};
+        state[VK_CONTROL] = state[VK_SHIFT] = 0x80;
+        CHECK(SetKeyboardState(state));
+        CHECK(key('E'));
+        state[VK_CONTROL] = state[VK_SHIFT] = 0;
+        CHECK(SetKeyboardState(state));
     }
     void shift() {
         CHECK(!key(VK_SHIFT));
@@ -153,7 +193,6 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
     STUB(GetPreservedKeyDescription, (REFGUID, BSTR *))
     STUB(SimulatePreservedKey, (ITfContext *, REFGUID, BOOL *))
     STUB(InWriteSession, (TfClientId, BOOL *))
-    STUB(SetSelection, (TfEditCookie, ULONG, const TF_SELECTION *))
     STUB(GetStart, (TfEditCookie, ITfRange **))
     STUB(GetEnd, (TfEditCookie, ITfRange **))
     STUB(GetActiveView, (ITfContextView **))
@@ -164,7 +203,6 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
     STUB(GetDocumentMgr, (ITfDocumentMgr **))
     STUB(CreateRangeBackup, (TfEditCookie, ITfRange *, ITfRangeBackup **))
     STUB(InsertEmbeddedAtSelection, (TfEditCookie, DWORD, IDataObject *, ITfRange **))
-    STUB(SetText, (TfEditCookie, DWORD, const WCHAR *, LONG))
     STUB(GetFormattedText, (TfEditCookie, IDataObject **))
     STUB(GetEmbedded, (TfEditCookie, REFGUID, REFIID, IUnknown **))
     STUB(InsertEmbedded, (TfEditCookie, DWORD, IDataObject *))
@@ -173,7 +211,6 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
     STUB(ShiftEndToRange, (TfEditCookie, ITfRange *, TfAnchor))
     STUB(ShiftStartRegion, (TfEditCookie, TfShiftDir, BOOL *))
     STUB(ShiftEndRegion, (TfEditCookie, TfShiftDir, BOOL *))
-    STUB(IsEmpty, (TfEditCookie, BOOL *))
     STUB(IsEqualStart, (TfEditCookie, ITfRange *, TfAnchor, BOOL *))
     STUB(IsEqualEnd, (TfEditCookie, ITfRange *, TfAnchor, BOOL *))
     STUB(CompareStart, (TfEditCookie, ITfRange *, TfAnchor, LONG *))
@@ -232,6 +269,40 @@ int main(int argc, char **argv) {
     CHECK(host.key('N') && host.key('H') && host.key(VK_SPACE) && host.writes == 4);
     CHECK(host.reads == reads);
     host.scope = IS_DEFAULT;
+    host.text.clear();
+    host.predictEnglish();
+    CHECK(host.key('T') && host.text == L"t");
+    CHECK(host.key('E') && host.text == L"te");
+    CHECK(host.key('H') && host.text == L"teh");
+    CHECK(host.key(VK_SPACE) && host.text == L"teh ");
+    CHECK(host.key('T') && host.key('E') && host.key('H'));
+    CHECK(host.key(VK_TAB) && host.text == L"teh the ");
+    CHECK(host.key('H') && host.key('E') && host.key('L'));
+    CHECK(host.text == L"teh the hel");
+    host.shift();
+    CHECK(!host.key('A') && host.text == L"teh the hel");
+    host.shift();
+    CHECK(host.key('T') && host.key('E') && host.key('H'));
+    host.text = L"other teh";
+    CHECK(host.key(VK_TAB) && host.text == L"other teh");
+    CHECK(host.key('T') && host.key('E') && host.key('H'));
+    host.selection = true;
+    CHECK(host.key(VK_TAB) && host.text == L"other tehteh");
+    host.selection = false;
+    host.text = L"good ";
+    CHECK(host.key('M') && host.key('O') && host.key('R') && host.key('X'));
+    host.endEdit();
+    CHECK(!host.key(VK_BACK) && host.text == L"good morx");
+    host.text.pop_back();
+    host.endEdit();
+    CHECK(host.key(VK_TAB) && host.text == L"good morning ");
+    CHECK(host.key('T') && host.key('E') && host.key('H'));
+    host.endEdit();
+    CHECK(!host.key(VK_BACK));
+    host.text = L"different te";
+    host.endEdit();
+    CHECK(!host.key(VK_TAB) && host.text == L"different te");
+    host.predictEnglish();
     host.readonly = true;
     CHECK(!host.key('C'));
     host.readonly = false;

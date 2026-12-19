@@ -1375,6 +1375,8 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
         page.addView(header(I18n.t("未完成的输入")));
         LinearLayout unfinished=card();
+        switchRow(unfinished,R.drawable.ic_backspace,I18n.t("退格撤销选词"),
+                I18n.t("拼音还没选完时，按删除键先撤销上一次选词"),CompositionExit.UNDO_PICK,true);
         for (final String event:new String[]{CompositionExit.SWITCH,CompositionExit.HIDE,CompositionExit.MOVE}) {
             boolean switching=CompositionExit.SWITCH.equals(event), moving=CompositionExit.MOVE.equals(event);
             choiceRow(unfinished,moving ? R.drawable.ic_edit : switching ? R.drawable.ic_keyboard : R.drawable.ic_layout_down,
@@ -1386,7 +1388,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             unfinished.getChildAt(unfinished.getChildCount()-1).setTag(event);
         }
         page.addView(unfinished);
-        TextView explanation=ui.label(I18n.t("保留已选的词，只处理还没确认的部分。"),13,ui.dim,false);
+        TextView explanation=ui.label(I18n.t("切换、收起或移动光标时，保留已选的词。英文直接输入，不受这些设置影响。"),13,ui.dim,false);
         explanation.setPadding(ui.px(14),ui.px(6),ui.px(14),0);
         page.addView(explanation);
 

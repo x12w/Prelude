@@ -55,6 +55,7 @@
 		09417E2D20744372A8465BB6 /* PreludeMac.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PreludeMac.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0D69B5645D4304AA9CB79DCE /* Prelude.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Prelude.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		1E1005EE21F40C352EADF09D /* Keyboard.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Keyboard.m; sourceTree = "<group>"; };
+		25EA8B51F7C041CCAC746F27 /* PREEnglishEdit.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = PREEnglishEdit.h; sourceTree = "<group>"; };
 		28903B6337ED2A16CD734FE7 /* main.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
 		31933EB264C43630C25EC7DE /* Keyboard.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Keyboard.plist; sourceTree = "<group>"; };
 		538EC70ECE767BEFEC4BBE01 /* Host.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Host.plist; sourceTree = "<group>"; };
@@ -139,6 +140,7 @@
 				64970CFBF2A1237DB121922A /* Host.m */,
 				49EA511B95A4B0C532BF0B03 /* Prelude.entitlements */,
 				1E1005EE21F40C352EADF09D /* Keyboard.m */,
+				25EA8B51F7C041CCAC746F27 /* PREEnglishEdit.h */,
 			);
 			name = iOS;
 			path = iOS;

@@ -12,6 +12,7 @@ PreludeResources *resources = nullptr;
 struct State {
     PreludeSession *session = prelude_create(resources, 0);
     LinuxKeys keys;
+    EnglishAnchor english;
     uint64_t shown = 0;
     int privacy = PRE_NORMAL;
     bool focused = false;
@@ -30,6 +31,20 @@ State &get(IBusEngine *engine) {
     return *reinterpret_cast<PreludeEngine *>(engine)->state;
 }
 
+Surrounding surrounding(IBusEngine *engine) {
+    auto &state = get(engine);
+    if (state.privacy != PRE_NORMAL || !(engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT)) return {};
+    IBusText *text = nullptr;
+    guint cursor = 0, anchor = 0;
+    ibus_engine_get_surrounding_text(engine, &text, &cursor, &anchor);
+    if (!text || !text->text) return {};
+    const guint end = std::min(cursor, anchor);
+    if (end > ibus_text_get_length(text)) return {};
+    const char *first = g_utf8_offset_to_pointer(text->text, end > 64 ? end-64 : 0);
+    const char *last = g_utf8_offset_to_pointer(first, std::min(end, 64u));
+    return {std::string(first, last), end, true, cursor != anchor};
+}
+
 void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
     auto &state = get(engine);
     state.stopNotice();
@@ -38,6 +53,21 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
     state.shown = v.revision;
     if (deliver && *v.commit) {
         auto revision = v.revision;
+        const char *raw = nullptr;
+        const int change = prelude_english_edit(state.session, &raw);
+        if (change >= PRE_EN_APPEND && *raw) {
+            const std::string prefix(raw);
+            const bool replace = change == PRE_EN_REPLACE;
+            if (!state.focused || !state.english.matches(surrounding(engine), prefix, replace)) {
+                prelude_reset(state.session);
+                render(engine, false);
+                return;
+            }
+            if (replace) {
+                ibus_engine_delete_surrounding_text(engine, -int(prefix.size()), prefix.size());
+                if (!prelude_view(state.session, &v) || v.revision != revision) return;
+            }
+        }
         ibus_engine_commit_text(engine, ibus_text_new_from_string(v.commit));
         if (!prelude_view(state.session, &v) || v.revision != revision) return;
     }
@@ -48,8 +78,11 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
     if (v.count) {
         auto *table = ibus_lookup_table_new(PRE_PAGE_SIZE, v.highlighted, TRUE, FALSE);
         ibus_lookup_table_set_orientation(table, IBUS_ORIENTATION_HORIZONTAL);
-        for (int i = 0; i < v.count; ++i)
+        for (int i = 0; i < v.count; ++i) {
+            if (v.mode == PRE_ENGLISH_PREDICT)
+                ibus_lookup_table_append_label(table, ibus_text_new_from_string(""));
             ibus_lookup_table_append_candidate(table, ibus_text_new_from_string(label(v, i).c_str()));
+        }
         ibus_engine_update_lookup_table(engine, table, TRUE);
     } else {
         ibus_engine_hide_lookup_table(engine);
@@ -92,29 +125,28 @@ void contentType(IBusEngine *engine, guint purpose, guint hints) {
     }
 }
 
-void readContext(IBusEngine *engine) {
-    auto &state = get(engine);
-    if (state.privacy != PRE_NORMAL || !(engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT)) return;
-    IBusText *text = nullptr;
-    guint cursor = 0, anchor = 0;
-    ibus_engine_get_surrounding_text(engine, &text, &cursor, &anchor);
-    if (!text || !text->text) return;
-    const guint end = std::min(cursor, anchor);
-    if (end > ibus_text_get_length(text)) return;
-    const char *first = g_utf8_offset_to_pointer(text->text, end > 64 ? end-64 : 0);
-    const char *last = g_utf8_offset_to_pointer(first, std::min(end, 64u));
-    prelude_context(state.session, std::string(first, last).c_str());
-}
-
 gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
     auto &state = get(engine);
     if (state.privacy == PRE_SECURE) return FALSE;
     const bool release = mask & IBUS_RELEASE_MASK;
     PreludeView before{};
     prelude_view(state.session, &before);
-    if (needsContext(before, sym, mask, release)) readContext(engine);
+    bool typing = prelude_english_edit(state.session, nullptr) == PRE_EN_TYPING;
+    if (needsContext(before, typing, sym, mask, release)) {
+        auto text = surrounding(engine);
+        if (text.available) prelude_context(state.session, text.before.c_str());
+        if (before.mode == PRE_ENGLISH_PREDICT && sym != ';') state.english.start(state.session, text);
+    }
     if (!state.keys.dispatch(state.session, sym, mask & ~IBUS_RELEASE_MASK, release)) {
-        if (!release && before.count && !before.composing &&
+        if (typing && !release && state.focused && sym == IBUS_KEY_BackSpace && !(mask & ~0x12u) &&
+            state.english.erased(state.session, surrounding(engine))) {
+            // Forwarding the raw key makes GTK reset the input method.
+            // Ask for the one verified ASCII deletion and consume the key.
+            ibus_engine_delete_surrounding_text(engine, -1, 1);
+            render(engine, false);
+            return TRUE;
+        }
+        if (!release && (before.count || typing) && !before.composing &&
             !(sym >= IBUS_KEY_Shift_L && sym <= IBUS_KEY_Hyper_R)) reset(engine);
         return FALSE;
     }

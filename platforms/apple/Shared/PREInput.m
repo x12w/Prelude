@@ -16,6 +16,9 @@
     _highlighted = v.highlighted;
     _preedit = @(v.preedit);
     _commit = changed ? @(v.commit) : @"";
+    const char *prefix = NULL;
+    _englishEdit = prelude_english_edit(session, &prefix);
+    _englishPrefix = prefix ? @(prefix) : @"";
     for (int i = 0; i < v.cursor && _caret < _preedit.length; ++i) {
         unichar ch = [_preedit characterAtIndex:_caret++];
         if (ch >= 0xd800 && ch <= 0xdbff && _caret < _preedit.length) ++_caret;
@@ -50,6 +53,7 @@
 - (void)dealloc { prelude_destroy(_session); }
 - (PREState *)state { return [[PREState alloc] initWithSession:_session changed:NO]; }
 - (void)reset { prelude_reset(_session); }
+- (void)anchorEnglish { prelude_english_anchor(_session); }
 - (void)setPrivacy:(int)level { prelude_privacy(_session, level); }
 - (void)contextBefore:(NSString *)text {
     // Avoid converting the host's entire document to UTF-8.
@@ -62,8 +66,8 @@
     prelude_context(_session, text.UTF8String);
 }
 
-- (PREState *)englishAfter:(NSString *)text {
-    if (!prelude_english_after(_session,text.UTF8String)) return nil;
+- (PREState *)englishAfter:(NSString *)text typed:(NSString *)typed {
+    if (!prelude_english_after_typed(_session, text.UTF8String, typed.UTF8String)) return nil;
     return self.state;
 }
 

@@ -12,6 +12,10 @@ use std::{
 pub struct Shared(Arc<Resources>);
 
 impl Shared {
+    pub fn configure_undo_pick(&self, enabled: impl Fn() -> bool + Send + Sync + 'static) {
+        let _ = self.0.undo_pick.set(Box::new(enabled));
+    }
+
     pub fn configure_exits(
         &self,
         read: impl Fn(bool) -> super::ExitAction + Send + Sync + 'static,
@@ -33,6 +37,7 @@ pub struct Handle {
     session: Session,
     preedit: CString,
     commit: CString,
+    english_prefix: CString,
     page: Vec<(CString, CString)>,
 }
 
@@ -61,6 +66,12 @@ impl Handle {
             if self.session.revision != last {
                 self.preedit = CString::new(self.session.preedit()).unwrap();
                 self.commit = CString::new(self.session.commit.as_bytes()).unwrap();
+                let prefix = self
+                    .session
+                    .english_pick
+                    .as_ref()
+                    .map_or(&self.session.appended, |(word, _)| word);
+                self.english_prefix = CString::new(prefix.as_bytes()).unwrap();
                 self.page = self
                     .session
                     .page()
@@ -81,6 +92,7 @@ impl Handle {
             self.session.reset();
             self.preedit = CString::default();
             self.commit = CString::default();
+            self.english_prefix = CString::default();
             self.page.clear();
             0
         })
@@ -126,8 +138,37 @@ pub unsafe extern "C" fn prelude_create(data: *const Shared, options: u32) -> *m
         session: Session::new(data.0.clone(), options & 1 != 0, options & 2 != 0),
         preedit: CString::default(),
         commit: CString::default(),
+        english_prefix: CString::default(),
         page: Vec::new(),
     }))
+}
+
+/// # Safety
+/// s is NULL or an exclusively owned session. A desktop adapter must
+/// validate the replacement in the original client before delivering it.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_english_anchor(s: *mut Handle) {
+    if let Some(h) = s.as_mut() {
+        h.session.english_anchor();
+    }
+}
+
+/// # Safety
+/// s must be NULL or a live handle. prefix is NULL or a writable pointer.
+/// The returned bytes are borrowed until the next mutation, like View.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_english_edit(s: *const Handle, prefix: *mut *const c_char) -> i32 {
+    if !prefix.is_null() {
+        *prefix = s
+            .as_ref()
+            .map_or(std::ptr::null(), |h| h.english_prefix.as_ptr());
+    }
+    let Some(h) = s.as_ref() else { return 0 };
+    match &h.session.english_pick {
+        Some((_, true)) => 3,
+        Some((_, false)) => 2,
+        None => i32::from(!h.session.appended.is_empty()),
+    }
 }
 
 /// # Safety
@@ -188,6 +229,18 @@ pub unsafe extern "C" fn prelude_context(s: *mut Handle, before: *const c_char) 
 /// s is NULL or an exclusively owned live session. before is a UTF-8 C string.
 #[no_mangle]
 pub unsafe extern "C" fn prelude_english_after(s: *mut Handle, before: *const c_char) -> i32 {
+    prelude_english_after_typed(s, before, std::ptr::null())
+}
+
+/// # Safety
+/// As for prelude_english_after. typed is NULL or a NUL-terminated UTF-8
+/// string of letters verified by the same client immediately before the caret.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_english_after_typed(
+    s: *mut Handle,
+    before: *const c_char,
+    typed: *const c_char,
+) -> i32 {
     let Some(h) = s.as_mut() else {
         return 0;
     };
@@ -195,7 +248,11 @@ pub unsafe extern "C" fn prelude_english_after(s: *mut Handle, before: *const c_
         return 0;
     }
     let text = CStr::from_ptr(before).to_str().unwrap_or_default();
-    h.update(|session| session.english_after(text))
+    if typed.is_null() {
+        return h.update(|session| session.english_after(text));
+    }
+    let typed = CStr::from_ptr(typed).to_str().unwrap_or_default();
+    h.update(|session| session.english_after_typed(text, typed))
 }
 
 /// # Safety

@@ -44,14 +44,13 @@ public final class InputChoiceTests {
             check(ime.editor.fixed.equals(expected),"nine key "+item+" "+ime.editor.fixed);
             finish(); normal();
             ime.onKey("LANG"); type("Teh"); settled();
-            String eng=item==0 ? first() : item==1 ? "Teh" : "";
-            check(!ime.editor.composing.isEmpty(),"English span");
+            String eng="Teh";
+            check(ime.editor.composing.isEmpty() && ime.editor.fixed.equals(eng),"English already inserted");
             ime.onKey("LANG"); settled();
             check(ime.editor.fixed.equals(eng) && ime.editor.composing.isEmpty(),
                     "English switch "+item+" "+ime.editor.fixed);
             finish(); normal();
             ime.onKey("LANG"); type("Teh"); settled();
-            eng=other==0 ? first() : other==1 ? "Teh" : "";
             ime.onFinishInputView(false); ime.onWindowHidden(); settled();
             check(ime.editor.fixed.equals(eng) && ime.editor.composing.isEmpty(),
                     "English close "+other+" "+ime.editor.fixed);
@@ -59,7 +58,7 @@ public final class InputChoiceTests {
             java.util.concurrent.CountDownLatch gate=pause();
             try { type("nihao"); ime.onKey("LANG"); type("X"); } finally { gate.countDown(); }
             settled();
-            check((ime.editor.fixed+ime.editor.composing).equals(outcomes[item]+"X"),"queued switch "+item);
+            check(ime.editor.fixed.equals(outcomes[item]+"X") && ime.editor.composing.isEmpty(),"queued switch "+item);
             finish();
         }
         p.edit().putInt(sw,1).putInt(hide,2).apply();
@@ -175,7 +174,7 @@ public final class InputChoiceTests {
         check(InputChoices.save(p,"en",modes("english"),true,false,false),"English base only");
         try {
             start(TYPE_CLASS_TEXT,0); type("hello");
-            check(ime.editor.composing.equals("hello") && ime.editor.fixed.isEmpty(),"English opening prefix");
+            check(ime.editor.fixed.equals("hello") && ime.editor.composing.isEmpty(),"English opening prefix");
         } finally { coldEnglish.countDown(); }
         settled();
         check(view.candidates.contains("hello") && ime.keyPrior()==null && ShurufaIME.engine()==null,"English independent");

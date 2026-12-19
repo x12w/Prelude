@@ -10,6 +10,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, readonly) BOOL composing, punctuation;
 @property(nonatomic, readonly) NSUInteger caret; // UTF-16 index for Cocoa
 @property(nonatomic, readonly) NSString *preedit, *commit;
+@property(nonatomic, readonly) int englishEdit;
+@property(nonatomic, readonly) NSString *englishPrefix;
 @property(nonatomic, readonly) NSArray<NSString *> *words, *hints;
 @end
 
@@ -19,7 +21,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)reset;
 - (void)setPrivacy:(int)level;
 - (void)contextBefore:(nullable NSString *)text;
-- (nullable PREState *)englishAfter:(NSString *)text;
+- (void)anchorEnglish;
+- (nullable PREState *)englishAfter:(NSString *)text typed:(nullable NSString *)typed;
 - (nullable NSData *)englishKeyProbabilities;
 - (nullable PREState *)key:(unsigned)key modifiers:(unsigned)modifiers;
 - (nullable PREState *)choose:(NSInteger)index revision:(uint64_t)revision;

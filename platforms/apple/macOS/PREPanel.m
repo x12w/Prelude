@@ -52,7 +52,8 @@
     CGFloat width = [head sizeWithAttributes:@{NSFontAttributeName:font}].width + (paging ? 128 : 30);
     NSMutableArray<NSString *> *rows = [NSMutableArray array];
     for (NSUInteger i = 0; i < state.words.count; i++) {
-        NSString *row = [NSString stringWithFormat:@"%lu    %@    %@", (unsigned long)i + 1,
+        NSString *row = state.mode == PRE_ENGLISH_PREDICT ? state.words[i] :
+                        [NSString stringWithFormat:@"%lu    %@    %@", (unsigned long)i + 1,
                          state.words[i], state.hints[i]];
         [rows addObject:row];
         width = MAX(width, [row sizeWithAttributes:@{NSFontAttributeName:font}].width + 40);

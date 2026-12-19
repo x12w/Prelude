@@ -130,8 +130,8 @@ final class EditingTests {
         check(view.composing.equals("64426") && view.composeCursor==3,"T9 insert");
         finish();ime.prefs.putString("mode","qwerty").putBoolean("start_english",true);normal();
         type("hllo");ime.onCursorMove(-3);ime.onKey("e");settled();
-        check(ime.editor.composing.equals("hello") && view.composeCursor==2,"English draft correction");
-        ime.onKey("(");settled();field("hello(",")");
+        check(ime.editor.fixed.equals("he") && ime.editor.after.equals("llo") && ime.editor.composing.isEmpty() && view.composeCursor==2,"English draft correction");
+        ime.onKey("(");settled();field("he(","llo");
         finish();ime.prefs.putBoolean("start_english",false);
         ShurufaIME.engine().user.clear();
     }

@@ -17,6 +17,8 @@ final class TrialTyping {
     private InterestCatalog.Selection interests;
     private java.util.Set<String> suppressed;
     private String text = "", raw = "", mode = "qwerty";
+    private String prefix="";
+    private CompositionExit.Pick<Void> lastPick;
     private int cursor, position;
     private String closing="";
     private boolean pairs;
@@ -25,7 +27,9 @@ final class TrialTyping {
     private final ArrayList<String> dialog = new ArrayList<>();
     private List<float[]> ink = Collections.emptyList();
     private Result shown = new Result();
-    private int englishStart=-1;
+    private int englishStart=-1, englishEnd;
+    private EnglishEngine english;
+    private String englishVersion;
     private Undo undo;
     void expireUndo() {
         if (undo!=null && android.os.SystemClock.uptimeMillis()-undo.time>=DeleteSwipe.RECOVER_MS) undo=null;
@@ -33,23 +37,27 @@ final class TrialTyping {
 
     private final class Undo {
         final String committed=text, pending=raw, pair=closing;
-        final int at=position, draft=cursor, suffix=englishStart;
+        final String chosen=prefix;
+        final CompositionExit.Pick<Void> picks=lastPick;
+        final int at=position, draft=cursor, suffix=englishStart, end=englishEnd;
         final List<float[]> strokes=ink;
         final long time=android.os.SystemClock.uptimeMillis();
         DeletePreview.Frame preview(LanguageProfile profile) {
             if (!strokes.isEmpty()) return new DeletePreview.Frame(null,1,false);
             if (pending.isEmpty()) return DeletePreview.line(committed,at,1);
-            return DeletePreview.line(profile==null ? pending : ScriptInput.compose(profile.code,pending),draft,1);
+            return DeletePreview.line(profile==null ? chosen+pending : ScriptInput.compose(profile.code,pending),
+                    chosen.length()+draft,1);
         }
         void restore() {
             text=committed; raw=pending; closing=pair;
-            position=at; cursor=draft; englishStart=suffix; ink=strokes;
+            prefix=chosen; lastPick=picks;
+            position=at; cursor=draft; englishStart=suffix; englishEnd=end; ink=strokes;
         }
     }
 
     /** 发回界面后不再修改，防止连按或切换布局时点选上一批候选。 */
     static final class Result {
-        String text = "", composing = "", pinyinInput = "";
+        String text = "", composing = "", pinyinInput = "", prefix="";
         boolean t9;
         String englishSuffix="";
         LanguageEngine.Result language;
@@ -66,7 +74,7 @@ final class TrialTyping {
             if (strokeCount>0) return DeletePreview.ink(strokeCount);
             if (keys.isEmpty()) return DeletePreview.text("",text,textCaret,limit);
             if (profile!=null) return DeletePreview.language(profile,keys,draftAt);
-            return DeletePreview.text("",keys,draftAt,0);
+            return DeletePreview.text(prefix,keys,draftAt,0);
         }
         List<float[]> restoreInk;
         final ArrayList<String> labels = new ArrayList<>(), hints = new ArrayList<>();
@@ -106,6 +114,7 @@ final class TrialTyping {
             int left=TextEditing.move(text,position,-128), right=TextEditing.move(text,position,128);
             text=text.substring(left,right);
             position-=left;
+            if (englishStart>=0) { englishStart-=left; englishEnd-=left; }
         }
     }
 
@@ -125,6 +134,8 @@ final class TrialTyping {
     }
 
     private void reset() {
+        prefix="";
+        lastPick=null;
         raw = "";
         cursor = 0;
         ink = Collections.emptyList();
@@ -145,37 +156,39 @@ final class TrialTyping {
         autoSpace = false;
     }
 
-    // English practice displays letters directly to keep the onboarding tests
-    // instant. Replace just the current suffix when a literal was explicitly picked.
     private void pickEnglish(String value) {
-        int start=position-shown.englishSuffix.length();
-        if (shown.englishSuffix.isEmpty() || !text.startsWith(shown.englishSuffix,start)) return;
-        text=text.substring(0,start)+text.substring(position);
-        position=start;
-        typeSymbol(value);
+        if (englishStart<0 || shown.englishSuffix.isEmpty()
+                || !text.startsWith(shown.englishSuffix,englishStart)) return;
+        text=text.substring(0,englishStart)+text.substring(englishEnd);
+        position=englishStart;
+        englishStart=-1;
+        autoSpace=!shown.language.literal(value);
+        if (autoSpace) append(value+" ");
+        else typeSymbol(value);
     }
 
-    private void englishPreview(Result result,String code) throws java.io.IOException {
-        if (!code.equals("DEL") && !code.equals("DEL_REPEAT") && !DeleteSwipe.gesture(code)
-                && !(code.length()==1 && Character.isLetter(code.charAt(0)))) return;
-        int start=position;
-        while (start>0) {
-            char c=text.charAt(start-1);
-            if (!(c>='a' && c<='z' || c>='A' && c<='Z' || c=='\'')) break;
-            if (position-start>=40) return;
-            start--;
-        }
-        if (position-start<2) return;
+    // A private dictionary for this trial. Never attach the user's history.
+    private void englishPreview(Result result) throws java.io.IOException {
+        if (englishStart<0 || englishEnd-englishStart>64) return;
         android.content.SharedPreferences prefs=context.getSharedPreferences("settings",Context.MODE_PRIVATE);
         if (prefs.getBoolean("privacy",false) || !InputChoices.uses(prefs,"en",InputChoices.DICTIONARY)) return;
+        String version=LanguagePacks.englishToken(context);
+        if (english==null || !version.equals(englishVersion)) {
+            try {
+                english=version.isEmpty() ? null : LanguagePacks.readEnglish(context,version).open(false);
+            } catch (java.io.IOException unavailable) { english=null; }
+            if (english==null) english=new EnglishArchive(LanguagePacks.assets(context)).open(false);
+            englishVersion=version;
+        }
+        english.correction=PredictionPrefs.enabled(prefs,"en","correction");
         boolean emoji=PredictionPrefs.enabled(prefs,"en","emoji_cand");
         if (emoji && !Emoji.hasEnglishIndex()) Emoji.loadEnglish(context.getAssets().open("emoji-en.tsv"));
-        String word=text.substring(start,position);
-        LanguageEngine.Result matches=EnglishCandidates.build(null,word,null,false,false,
+        String word=text.substring(englishStart,englishEnd);
+        LanguageEngine.Result matches=EnglishCandidates.build(english,word,null,prefs.getBoolean("en_autocorrect",true),false,
                 PredictionPrefs.enabled(prefs,"en","symbol_cand"),emoji,Collections.<String>emptyList(),
                 PredictionUpdates.interests(context).forLanguage("en"));
-        if (matches.words.size()<2) return;
         result.englishSuffix=word;
+        if (position<englishEnd) result.caret=position-englishStart;
         result.language=matches;
         result.labels.addAll(matches.words);
     }
@@ -190,9 +203,18 @@ final class TrialTyping {
             else accept(word,false,!mode.startsWith("ext.ja."));
             return;
         }
-        typeSymbol(shown.labels.get(index));
         int used = index < shown.words.size() ? shown.words.get(index).consumed : raw.length();
-        raw = raw.substring(used).replaceFirst("^'+", "");
+        String remaining=raw.substring(used).replaceFirst("^'+", "");
+        String value=shown.labels.get(index);
+        if (remaining.isEmpty()) {
+            if (!prefix.isEmpty()) append(prefix);
+            typeSymbol(value);
+            reset();
+            return;
+        }
+        lastPick=new CompositionExit.Pick<>(lastPick,raw,remaining,prefix,null);
+        prefix+=value;
+        raw=remaining;
         cursor = raw.length();
         ink = Collections.emptyList();
     }
@@ -201,10 +223,10 @@ final class TrialTyping {
         if (!chinese) { reset(); return; }
         LanguageProfile ext = LanguageProfile.get(mode);
         if (ext != null) append(ScriptInput.compose(ext.code,raw));
-        else if (shown.labels.isEmpty()) append(raw);
+        else if (shown.labels.isEmpty()) append(prefix+raw);
         else {
             pick(0);
-            if (!raw.isEmpty()) append(raw);
+            if (!raw.isEmpty()) append(prefix+raw);
         }
         reset();
     }
@@ -218,7 +240,7 @@ final class TrialTyping {
                 String keys=mode.equals("t9") ? Engine.toT9(raw.replace("'","")) : raw;
                 String first=!shown.labels.isEmpty() ? shown.labels.get(0) : LanguageProfile.get(mode)==null
                         ? keys : ScriptInput.compose(LanguageProfile.get(mode).code,raw);
-                append(CompositionExit.resolve(action,"",keys,first));
+                append(CompositionExit.resolve(action,prefix,keys,first));
             }
         }
         reset();
@@ -232,18 +254,24 @@ final class TrialTyping {
         LanguageProfile profile = chinese ? LanguageProfile.get(mode) : null;
         boolean swipe=DeleteSwipe.gesture(code);
         boolean backspace=code.equals("DEL") || code.equals("DEL_REPEAT");
+        boolean unpick=backspace && lastPick!=null && prefs.getBoolean(CompositionExit.UNDO_PICK,true);
         boolean recovery=DeleteSwipe.allowed(prefs,DeleteSwipe.RESTORE) && !prefs.getBoolean("privacy",false);
         if (swipe && !DeleteSwipe.allowed(prefs,code)) return shown;
         if (!recovery) undo=null;
         else expireUndo();
-        if (backspace || swipe && !DeleteSwipe.RESTORE.equals(code)) {
+        if (unpick) undo=null;
+        else if (backspace || swipe && !DeleteSwipe.RESTORE.equals(code)) {
             if (recovery && (undo==null || !code.equals("DEL_REPEAT"))) undo=new Undo();
         } else if (!swipe) {
             undo=null;
-            if (!chinese && code.length()==1 && Character.isLetter(code.charAt(0))
-                    && InputChoices.uses(prefs,"en",InputChoices.DICTIONARY)) {
-                if (englishStart<0) englishStart=position;
-            } else if (!code.startsWith("TEXT_AT:")) englishStart=-1;
+            if (!chinese && code.length()==1 && (Character.isLetter(code.charAt(0))
+                    || code.equals("'") && englishStart>=0)
+                    && InputChoices.enabled(prefs,"english") && InputChoices.uses(prefs,"en",InputChoices.DICTIONARY)
+                    && !prefs.getBoolean("privacy",false)) {
+                if (englishStart<0) englishStart=englishEnd=position;
+                englishEnd++;
+            } else if (!code.startsWith("TEXT_AT:") && !code.startsWith("MOVE:") && !code.startsWith("CARET:")
+                    && !code.startsWith("PICK:") && !code.startsWith("PICK_EMO:")) englishStart=-1;
         }
         if ("LIT:'".equals(code) && profile!=null && profile.japanese() && raw.endsWith("n")) code="'";
         int draftLength=profile==null ? raw.length() : ScriptInput.compose(profile.code,raw).length();
@@ -269,20 +297,7 @@ final class TrialTyping {
         } else if (code.startsWith("TEXT_AT:")) {
             int tap=Math.max(0,Math.min(text.length(),Integer.parseInt(code.substring(8))));
             int action=CompositionExit.read(prefs,CompositionExit.MOVE);
-            if (tap!=position && englishStart>=0) {
-                int start=englishStart, end=position;
-                String word=text.substring(start,end);
-                englishStart=-1;
-                if (action==CompositionExit.DISCARD || action==CompositionExit.KEEP && (tap<start || tap>end)) {
-                    text=text.substring(0,start)+text.substring(end);
-                    tap=CompositionExit.target(tap,start,end,0);
-                    if (action==CompositionExit.KEEP) {
-                        position=englishStart=tap;
-                        append(word);
-                        tap=position;
-                    }
-                }
-            } else if (tap!=position && action!=CompositionExit.KEEP && (!raw.isEmpty() || !ink.isEmpty())) {
+            if (tap!=position && action!=CompositionExit.KEEP && (!raw.isEmpty() || !ink.isEmpty())) {
                 int at=position;
                 settle(action);
                 tap=CompositionExit.target(tap,at,at,position-at);
@@ -301,7 +316,7 @@ final class TrialTyping {
             if (visible!=shown) return shown;
             int index=Integer.parseInt(code.substring(6));
             if (!chinese && !shown.englishSuffix.isEmpty())
-                position=Math.max(0,position-shown.englishSuffix.length()+Math.min(index,shown.englishSuffix.length()));
+                position=englishStart+Math.max(0,Math.min(index,shown.englishSuffix.length()));
             else cursor=Math.max(0,Math.min(draftLength,index));
         } else if (code.equals("INK")) ink = strokes;
         else if (DeleteSwipe.RESTORE.equals(code)) {
@@ -324,15 +339,22 @@ final class TrialTyping {
                     int left=TextEditing.move(raw,cursor,-n);
                     raw=raw.substring(0,left)+raw.substring(cursor);
                     cursor=left;
+                    if (raw.isEmpty()) reset();
                 }
             } else {
                 int limit=Math.max(0,englishStart);
                 int left=all ? limit : Math.max(limit,TextEditing.move(text,position,-n));
-                text=text.substring(0,left)+text.substring(all && englishStart<0 ? text.length() : position);
+                int right=all ? englishStart<0 ? text.length() : englishEnd : position;
+                text=text.substring(0,left)+text.substring(right);
+                englishEnd-=right-left;
                 position=left;
-                if (position<=englishStart) englishStart=-1;
                 closing=""; boundary();
             }
+        } else if (unpick) {
+            prefix=prefix.substring(0,lastPick.prefixLength);
+            raw=lastPick.keys+raw;
+            cursor+=lastPick.keys.length();
+            lastPick=lastPick.previous;
         } else if (backspace) {
             if (mode.equals("t9") && cursor==raw.length() && raw.endsWith("'") && cursor >= 2 && Character.isLetter(raw.charAt(cursor-2))) {
                 int start = cursor-1;
@@ -345,9 +367,12 @@ final class TrialTyping {
             } else if (cursor > 0) {
                 raw = raw.substring(0, cursor-1) + raw.substring(cursor);
                 cursor--;
+                if (raw.isEmpty()) reset();
             } else if (raw.isEmpty() && position>0) {
                 boundary();
                 int left=TextEditing.move(text,position,-1);
+                if (left<englishStart) englishStart=-1;
+                englishEnd-=position-left;
                 text=text.substring(0,left)+text.substring(position);
                 position=left;
             }
@@ -376,10 +401,10 @@ final class TrialTyping {
             ScriptInput.Edit edit=ScriptInput.edit(profile,raw,cursor,code);
             raw=edit.raw; cursor=edit.caret;
         } else if (code.equals("SPACE")) {
-            if (raw.isEmpty() && ink.isEmpty()) append(" ");
+            if (raw.isEmpty() && ink.isEmpty()) { append(" "); autoSpace=false; }
             else finishWord();
         } else if (code.equals("ENTER")) {
-            if (!raw.isEmpty()) { append(raw); reset(); }
+            if (!raw.isEmpty()) { append(prefix+raw); reset(); }
             else if (!ink.isEmpty()) finishWord();
             else append("\n");
         } else if (profile == null && chinese && (code.matches("[a-z]") || code.matches("T[1-9]") || code.equals("SEP") || code.equals("'"))) {
@@ -396,7 +421,7 @@ final class TrialTyping {
             cursor += letter.length();
         } else {
             finishWord();
-            if (profile!=null) {
+            if (profile!=null || !chinese) {
                 if (autoSpace && ".,?!;:".contains(code) && position>0 && text.charAt(position-1)==' ') {
                     text=text.substring(0,position-1)+text.substring(position);
                     position--;
@@ -407,11 +432,12 @@ final class TrialTyping {
             else typeSymbol(code.equals("LIT:'") ? "'" : code);
         }
         Result result = new Result();
-        if (position<=englishStart) englishStart=-1;
+        if (position<englishStart || position>englishEnd || englishEnd<=englishStart || englishEnd>text.length()) englishStart=-1;
         result.draft=!raw.isEmpty() || englishStart>=0 || !ink.isEmpty();
         if (undo!=null) { result.undoAt=undo.time; result.recovery=undo.preview(profile); }
         if ((swipe || code.startsWith("TEXT_AT:")) && (mode.equals("hand") || mode.equals("fullhand"))) result.restoreInk=ink;
         result.text = text;
+        result.prefix=prefix;
         result.textCaret=position;
         result.composing = raw;
         shown = result;
@@ -425,7 +451,7 @@ final class TrialTyping {
             if (cursor<result.composing.length()) result.caret=cursor;
             return result;
         }
-        if (!chinese) englishPreview(result,code);
+        if (!chinese) englishPreview(result);
         else if (current != null) {
             boolean personal = !prefs.getBoolean("privacy",false);
             boolean dict=InputChoices.option(prefs,current.code,InputChoices.DICTIONARY);
@@ -457,6 +483,7 @@ final class TrialTyping {
             }
         } else if (!raw.isEmpty()) {
             Engine e = dictionary();
+            e.setContext(prefix);
             e.t9 = mode.equals("t9");
             e.offerSymbols = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("symbol_cand", true);
             result.pinyinInput = raw;

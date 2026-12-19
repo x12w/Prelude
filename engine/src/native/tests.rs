@@ -218,6 +218,56 @@ fn switch_and_close_preserve_selected_segments() {
 }
 
 #[test]
+fn backspace_restores_only_the_last_partial_choice() {
+    for touch in [false, true] {
+        let data = fixture();
+        let mut s = Session::new(data, touch, true);
+        type_text(&mut s, "ni'hao'ni");
+        for word in ["你", "好"] {
+            let index = s.page().iter().position(|c| c.text == word).unwrap();
+            assert!(s.choose(s.revision, index));
+            assert!(s.commit.is_empty());
+        }
+        type_text(&mut s, "hao");
+        assert_eq!(s.preedit(), "你好nihao");
+        let previous = s.revision;
+        assert!(s.key(key::BACKSPACE, 0));
+        assert_eq!(s.preedit(), "你hao'nihao");
+        assert_eq!(s.caret(), s.preedit().chars().count());
+        assert!(!s.choose(previous, 0));
+        assert!(s.key(key::BACKSPACE, 0));
+        assert_eq!(s.preedit(), "ni'hao'nihao");
+        assert!(s.commit.is_empty());
+        assert!(s.key(key::BACKSPACE, 0));
+        assert_eq!(s.preedit(), "ni'hao'niha");
+        s.reset();
+        type_text(&mut s, "nihao");
+        let first = s.page().iter().position(|c| c.text == "你").unwrap();
+        assert!(s.choose(s.revision, first));
+        s.set_privacy(Privacy::Private);
+        assert!(!s.key(key::BACKSPACE, 0));
+        assert!(s.preedit().is_empty());
+    }
+}
+
+#[test]
+fn backspace_uses_original_t9_keys_and_respects_opt_out() {
+    for enabled in [true, false] {
+        let data = fixture();
+        assert!(data.undo_pick.set(Box::new(move || enabled)).is_ok());
+        let mut s = Session::new(data, true, true);
+        assert!(s.key(key::SET_T9, 0));
+        type_text(&mut s, "641426");
+        let index = s.page().iter().position(|c| c.text == "你").unwrap();
+        assert!(s.choose(s.revision, index));
+        assert_eq!(s.preedit(), "你426");
+        assert!(s.key(key::BACKSPACE, 0));
+        assert_eq!(s.preedit(), if enabled { "64'426" } else { "你42" });
+        assert!(s.commit.is_empty());
+    }
+}
+
+#[test]
 fn editing_undo_and_touch() {
     let mut s = Session::new(fixture(), true, true);
     type_text(&mut s, "nihao");

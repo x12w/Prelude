@@ -78,7 +78,7 @@ final class EnglishCandidateTests {
         ime.onTool("expand"); ime.prefs.putBoolean(EMOJI,false); settled();
         check(!view.candidates.contains("🐖") && view.groups.size()==1 && view.composing.equals("pig"),"disable emoji in place");
         ime.onTool("more:1:0");
-        check(ime.editor.fixed.equals("🐷"),"stale selection after opt-out");
+        check(ime.editor.fixed.equals("🐷pig"),"stale selection after opt-out");
         ime.prefs.putBoolean(EMOJI,true); settled();
         check(view.more && view.groups.size()==2,"live enable");
         ime.onTool("more:0:0"); settled();

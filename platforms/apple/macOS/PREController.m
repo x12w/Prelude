@@ -56,12 +56,14 @@ static unsigned code(NSEvent *event, unsigned mods) {
     PREInput *_input;
     PREPanel *_panel;
     BOOL _shiftAlone, _marked;
+    NSUInteger _englishStart;
 }
 
 - (id)initWithServer:(IMKServer *)server delegate:(id)delegate client:(id)client {
     if ((self = [super initWithServer:server delegate:delegate client:client])) {
         _input = [[PREInput alloc] initWithOptions:0];
         _panel = [PREPanel new];
+        _englishStart = NSNotFound;
     }
     return self;
 }
@@ -74,6 +76,7 @@ static unsigned code(NSEvent *event, unsigned mods) {
     [_input reset];
     [_panel dismiss];
     _shiftAlone = NO;
+    _englishStart = NSNotFound;
     if (_marked) {
         _marked = NO;
         @try { [[self client] setMarkedText:@"" selectionRange:NSMakeRange(0, 0) replacementRange:current]; }
@@ -91,12 +94,34 @@ static unsigned code(NSEvent *event, unsigned mods) {
     [super inputControllerWillClose];
 }
 
+- (BOOL)matchesEnglish:(PREState *)s client:(id<IMKTextInput>)client {
+    if (_englishStart == NSNotFound || !s.englishPrefix.length) return NO;
+    @try {
+        NSRange word = NSMakeRange(_englishStart, s.englishPrefix.length);
+        NSRange caret = [client selectedRange];
+        return !caret.length && caret.location == NSMaxRange(word) &&
+               [[[client attributedSubstringFromRange:word] string] isEqualToString:s.englishPrefix] &&
+               _input.state.revision == s.revision;
+    } @catch (NSException *exception) { return NO; }
+}
+
 - (void)render:(PREState *)s client:(id<IMKTextInput>)client showMode:(BOOL)showMode {
     if (!s) return;
     @try {
         if (s.commit.length) {
             _marked = NO;
-            [client insertText:s.commit replacementRange:current];
+            NSRange range = current;
+            if (s.englishEdit >= PRE_EN_APPEND && s.englishPrefix.length && _englishStart != NSNotFound) {
+                if (![self matchesEnglish:s client:client]) {
+                    [self cancelComposition];
+                    return;
+                }
+                if (s.englishEdit == PRE_EN_REPLACE) range = NSMakeRange(_englishStart, s.englishPrefix.length);
+            } else if (s.englishEdit == PRE_EN_REPLACE) {
+                [self cancelComposition];
+                return;
+            }
+            [client insertText:s.commit replacementRange:range];
             if (_input.state.revision != s.revision) return;
         }
         if (s.composing || _marked) {
@@ -141,16 +166,46 @@ static unsigned code(NSEvent *event, unsigned mods) {
         key = PRE_TOGGLE;
     } else {
         _shiftAlone = NO;
-        if (event.type != NSEventTypeKeyDown || (mods & (PRE_ALT | PRE_META))) return NO;
+        if (event.type != NSEventTypeKeyDown) return NO;
+        if (mods & (PRE_ALT | PRE_META)) {
+            if (_input.state.mode == PRE_ENGLISH_PREDICT) [self cancelComposition];
+            return NO;
+        }
         if ((mods & PRE_CAPS) && _input.state.mode != PRE_ENGLISH_PREDICT) return NO;
         key = code(event, mods);
-        if (!key) return NO;
+        if (!key) {
+            if (_input.state.mode == PRE_ENGLISH_PREDICT) [self cancelComposition];
+            return NO;
+        }
     }
     PREState *before = _input.state;
-    if (!before.composing && !before.words.count && before.mode != PRE_ENGLISH &&
+    BOOL start = before.mode == PRE_ENGLISH_PREDICT && before.englishEdit != PRE_EN_TYPING &&
+                 !(mods & PRE_CTRL) && ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'));
+    if (!before.composing && (!before.words.count || start) && before.englishEdit != PRE_EN_TYPING && before.mode != PRE_ENGLISH &&
         (!(mods & PRE_CTRL) || key == ';')) [_input contextBefore:context(client)];
+    if (start) {
+        _englishStart = NSNotFound;
+        @try {
+            NSRange selection = [client selectedRange];
+            if (selection.location != NSNotFound && !selection.length) {
+                _englishStart = selection.location;
+                [_input anchorEnglish];
+            }
+        } @catch (NSException *exception) { /* Completion only. */ }
+    }
     PREState *s = [_input key:key modifiers:mods];
-    if (!s) return NO;
+    if (!s) {
+        if (key == PRE_BACKSPACE && !(mods & ~PRE_CAPS) && before.englishEdit == PRE_EN_TYPING &&
+            [self matchesEnglish:before client:client]) {
+            PREState *shorter = [_input key:PRE_ENGLISH_ERASED modifiers:0];
+            if (shorter) {
+                [self render:shorter client:client showMode:NO];
+                return NO; // Let the editor actually delete the letter.
+            }
+        }
+        if (before.mode == PRE_ENGLISH_PREDICT) [self cancelComposition];
+        return NO;
+    }
     [self render:s client:client showMode:s.mode != before.mode || s.punctuation != before.punctuation];
     return YES;
 }
@@ -172,6 +227,10 @@ static unsigned code(NSEvent *event, unsigned mods) {
 - (void)closeFirst:(id)sender    { [self setAction:PRE_FIRST forEvent:PRE_ON_CLOSE]; }
 - (void)closeRaw:(id)sender      { [self setAction:PRE_RAW forEvent:PRE_ON_CLOSE]; }
 - (void)closeDiscard:(id)sender  { [self setAction:PRE_DISCARD forEvent:PRE_ON_CLOSE]; }
+- (void)toggleUndoPick:(id)sender {
+    int enabled = prelude_undo_pick(NULL, -1);
+    if (enabled < 0 || prelude_undo_pick(NULL, !enabled) != !enabled) NSBeep();
+}
 
 - (NSMenu *)menu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"闻弦"];
@@ -185,6 +244,11 @@ static unsigned code(NSEvent *event, unsigned mods) {
         item.state = s.mode == modes[i] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [menu addItem:NSMenuItem.separatorItem];
+    int undoPick = prelude_undo_pick(NULL, -1);
+    NSMenuItem *undo = [menu addItemWithTitle:@"退格撤销选词" action:@selector(toggleUndoPick:) keyEquivalent:@""];
+    undo.target = self;
+    undo.enabled = undoPick >= 0;
+    undo.state = undoPick ? NSControlStateValueOn : NSControlStateValueOff;
     NSArray *events = @[@"切换输入方式时", @"结束组词时"];
     NSArray *choices = @[@"选中首选项", @"输入原始文本", @"舍弃剩余输入"];
     SEL handlers[][3] = {
