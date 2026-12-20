@@ -17,9 +17,11 @@ stage_prelude_assets() {
     cp "$data/$name" "$dest/"
   done
   cp ../prediction/candidates.onnx "$dest/model.onnx"
+  cp ../prediction/dialogue-split.onnx "$dest/"
+  cp ../prediction/frequency-zh.bin ../prediction/hand-readings.tsv "$dest/"
   cp models/en-slots.bin "$dest/"
   cp ../prediction/shapes.tsv ../prediction/classics.bin ../prediction/sentence.bin "$dest/"
-  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,chat-spellings,aligned-zh,nine-initials,nine-order}.bin "$dest/"
+  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,dialogue-zh,dialogue-next,chat-spellings,aligned-zh,nine-initials,nine-order}.bin "$dest/"
   # Keep attribution and license terms alongside the resources in both APKs.
   mkdir -p "$dest/licenses"
   cp ../licenses/{daily-en,FlagEmbedding-MIT}.txt "$dest/licenses/"

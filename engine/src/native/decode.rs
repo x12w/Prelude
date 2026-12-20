@@ -17,7 +17,16 @@ pub struct Choice {
 }
 
 impl Choice {
-    fn new(text: &str, consumed: usize) -> Self {
+    /// Do not drop a full-span single character from the first five to
+    /// display a longer guess for the same short code.
+    pub(super) fn protect_single(out: &[Self], n: usize) -> bool {
+        n > 0
+            && out.get(4).is_some_and(|c| {
+                c.consumed == n && c.hint.is_empty() && c.text.chars().count() == 1
+            })
+    }
+
+    pub(super) fn new(text: &str, consumed: usize) -> Self {
         Self {
             text: text.into(),
             consumed,
@@ -301,7 +310,106 @@ impl Resources {
 
     pub fn predict(&self, context: &str) -> Vec<Choice> {
         let ctx = super::session::tail(context).trim_end();
-        let neural = self.next_words(ctx);
+        let mut choices = self.base_predictions(ctx);
+        if let Some(phrases) = self
+            .dialogue
+            .as_ref()
+            .filter(|_| !crate::review::sensitive(ctx))
+        {
+            phrases.suggest(&self.trie, "", ctx, false, false, &mut choices);
+            choices.truncate(18);
+        }
+        choices
+    }
+
+    fn complete_phrase(&self, input: &str, nine: bool, choices: &mut Vec<Choice>) {
+        let head = &choices[0].text;
+        let short = !nine
+            && (4..=6).contains(&input.len())
+            && head.chars().count() == input.len()
+            && super::initials::short(input);
+        if !short && input.len() < 6
+            || !(3..=8).contains(&head.chars().count())
+            || choices[0].consumed != input.len()
+            || choices
+                .iter()
+                .take(5)
+                .any(|c| !c.hint.is_empty() && c.text.starts_with(head))
+        {
+            return;
+        }
+        let scores = self.continuations.next(head);
+        let Some(&(tail, p)) = scores.first() else {
+            return;
+        };
+        if p < if short { 0.24 } else { 0.13 } {
+            return;
+        }
+        let text = format!("{head}{tail}");
+        if !crate::review::eligible(&text) || choices.iter().any(|c| c.text == text) {
+            return;
+        }
+        let spelling = self.words.as_ref().map_or("", |words| words.spelling(tail));
+        let hint = if spelling.is_empty() {
+            let Some(hint) = self.continuations.hint(&self.trie, tail, nine) else {
+                return;
+            };
+            hint
+        } else if nine {
+            super::data::t9(spelling)
+        } else {
+            spelling.to_owned()
+        };
+        choices.insert(
+            4.min(choices.len()),
+            Choice {
+                text,
+                hint,
+                consumed: input.len(),
+            },
+        );
+    }
+
+    fn base_predictions(&self, ctx: &str) -> Vec<Choice> {
+        let mut neural = self.next_words(ctx);
+        let extra = self.continuations.next(ctx);
+        if !extra.is_empty() {
+            let short = ctx.chars().take(5).count() <= 4;
+            let preserve = short && !neural.is_empty();
+            let scale = if neural.is_empty() {
+                // The small mobile profile otherwise predicts mainly single
+                // characters. Retain the most likely character alternatives.
+                let history = self.model.history(ctx);
+                for (c, logp) in self.model.followers(history, 12) {
+                    neural.push((c.to_string(), 0.28 * logp.exp()));
+                }
+                // Keep curated multi-character context links such as 人工
+                // → 智能. The character model cannot propose these by itself.
+                if (2..=6).contains(&ctx.chars().count()) {
+                    for (_, word, n) in self.links.lookup(&format!("!{ctx}"), false) {
+                        let weight = (n.min(100) as f32 / 100.).powi(3) * 0.36;
+                        if let Some((_, p)) = neural.iter_mut().find(|(w, _)| w == word) {
+                            *p += weight;
+                        } else {
+                            neural.push((word.to_owned(), weight));
+                        }
+                    }
+                }
+                1.
+            } else {
+                0.22
+            };
+            for (text, p) in extra {
+                let boost = scale * p * if preserve && text.len() > 3 { 1.75 } else { 1. };
+                if let Some((_, value)) = neural.iter_mut().find(|(w, _)| w == text) {
+                    *value += boost;
+                } else {
+                    neural.push((text.to_owned(), boost));
+                }
+            }
+            // A short input is highly ambiguous. Keep the desktop lead.
+            neural[usize::from(preserve)..].sort_by(|a, b| b.1.total_cmp(&a.1));
+        }
         if !neural.is_empty() {
             return neural
                 .into_iter()
@@ -371,7 +479,7 @@ impl Resources {
 
     pub fn query(&self, input: &str, context: &str, t9: bool, width: usize) -> Vec<Choice> {
         let context = super::session::tail(context);
-        self.decode(input, context, t9, width, &self.next_words(context))
+        self.decode(input, context, t9, width, &self.next_words(context), true)
     }
 
     pub(super) fn decode(
@@ -381,8 +489,10 @@ impl Resources {
         t9: bool,
         width: usize,
         predicted: &[(String, f32)],
+        dialogue: bool,
     ) -> Vec<Choice> {
         let n = input.len();
+        let dialogue = dialogue && self.dialogue.is_some() && !crate::review::sensitive(context);
         if n == 0
             || n > LIMIT
             || input.starts_with('\'')
@@ -686,8 +796,9 @@ impl Resources {
         // An 'a', 'e' or 'o' amongst consonants can be an initial or a vowel.
         // A compact full-span reading, including a one-edit repair, should
         // not be displaced by a sentence one character per key.
+        let short = dialogue && super::initials::short(input);
         if !t9
-            && super::initials::accepts(input)
+            && (super::initials::accepts(input) || short)
             && !beams[n].first().is_some_and(|p| p.exact)
             && (initials_only
                 || !choices
@@ -696,9 +807,18 @@ impl Resources {
         {
             if let (Some(model), Some(spelling)) = (&self.initials, &self.spelling) {
                 let sentences = model.predict(spelling, &self.model, context, input, &choices);
-                for (pos, text) in sentences.into_iter().enumerate() {
+                let mut pos = usize::from(
+                    short
+                        && (n == 3 || beams[n].first().is_some_and(|p| p.prev == 0))
+                        && !choices.is_empty(),
+                );
+                for text in sentences {
+                    if choices.iter().take(pos).any(|c| c.text == text) {
+                        continue;
+                    }
                     choices.retain(|c| c.text != text);
                     choices.insert(pos, Choice::new(&text, n));
+                    pos += 1;
                 }
                 choices.truncate(RANKED);
             }
@@ -722,6 +842,30 @@ impl Resources {
                 }
                 choices.truncate(RANKED);
             }
+        }
+        if let Some(phrases) = self.dialogue.as_ref().filter(|_| dialogue) {
+            let exact = beams[n].first().is_some_and(|p| p.exact);
+            self.keys
+                .supplement(self, input, context, t9, exact, &mut choices);
+            phrases.suggest(&self.trie, input, context, t9, exact, &mut choices);
+            // Inside a clause only use attested phrase extensions, never
+            // splice a speculative ending onto a partially committed word.
+            let aligned_initials = !t9
+                && short
+                && n >= 4
+                && choices.first().is_some_and(|c| c.text.chars().count() == n);
+            let spelled = exact
+                && n >= 6
+                && choices
+                    .first()
+                    .is_some_and(|c| c.text == beams[n][0].text(&beams));
+            if (spelled || aligned_initials)
+                && crate::prediction::at_start(context)
+                && !input.contains('\'')
+            {
+                self.complete_phrase(input, t9, &mut choices);
+            }
+            choices.truncate(RANKED);
         }
         self.trie.append_homophones(&mut choices, input, t9);
         self.supplement(&mut choices, input);

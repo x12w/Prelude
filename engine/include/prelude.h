@@ -1,5 +1,5 @@
 // Prelude native input session. All strings are UTF-8, all indexes zero based.
-// A resource set is immutable and may be shared. A session is single-threaded
+// Model data is immutable and may be shared. A session is single-threaded
 // and belongs to exactly one input context. No clipboard, network or history.
 #ifndef PRELUDE_NATIVE_H
 #define PRELUDE_NATIVE_H
@@ -25,7 +25,10 @@ enum PreludeKey {
     PRE_SET_ENGLISH_PREDICT, PRE_CLOSE, PRE_SWITCH_OUT,
     // Shorten predictions for one verified plain Backspace on desktop.
     // The host handles the actual deletion exactly once.
-    PRE_ENGLISH_ERASED
+    PRE_ENGLISH_ERASED,
+    // The client already deleted the character and confirmed the new suffix,
+    // but cannot guarantee another range edit. Offer append-only choices.
+    PRE_ENGLISH_ERASED_BY_CLIENT
 };
 enum { PRE_PAGE_SIZE = 9 };
 typedef struct PreludeView {
@@ -45,6 +48,14 @@ void prelude_destroy(PreludeSession *s);
 // PRE_PRIVATE still converts, PRE_SECURE passes every event through.
 void prelude_reset(PreludeSession *s);
 void prelude_privacy(PreludeSession *s, int32_t privacy);
+// Opt-in desktop suggestions. When passive, selection is by click. Ctrl+;
+// enables normal numerical selection. Pass unhandled keys on and reset.
+void prelude_auto_next(PreludeSession *s, int32_t enabled);
+int32_t prelude_passive(const PreludeSession *s);
+// Replace explicit pinyin shortcuts (lowercase key, TAB, single-line phrase).
+// Empty TSV clears the table. Returns 0 on invalid input. Never used in private
+// fields. A change takes effect on the next composition refresh.
+int32_t prelude_set_shortcuts(const PreludeResources *data, const char *rows);
 // Call when idle, with at most 64 preceding characters. Ignored in private mode.
 void prelude_context(PreludeSession *s, const char *before);
 // Touch clients with immediate insertion only. A choice appends a suffix.

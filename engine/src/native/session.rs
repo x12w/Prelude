@@ -57,6 +57,7 @@ pub mod key {
     pub const CLOSE: u32 = 280;
     pub const SWITCH_OUT: u32 = 281;
     pub const ENGLISH_ERASED: u32 = 282;
+    pub const ENGLISH_ERASED_BY_CLIENT: u32 = 283;
 }
 
 pub(super) fn tail(s: &str) -> &str {
@@ -86,6 +87,8 @@ enum Action {
 pub struct Session {
     data: Arc<Resources>,
     touch: bool,
+    auto_next: bool,
+    pub(super) passive: bool,
     width: usize,
     privacy: Privacy,
     chinese: Mode,
@@ -118,6 +121,8 @@ impl Session {
         Self {
             data,
             touch,
+            auto_next: false,
+            passive: false,
             width: if light { 6 } else { 24 },
             privacy: Privacy::Normal,
             chinese: Mode::Pinyin,
@@ -173,6 +178,7 @@ impl Session {
         self.english_pick = None;
     }
     fn clear(&mut self) {
+        self.passive = false;
         self.predicted = None;
         self.english.reset();
         self.appended.clear();
@@ -194,6 +200,15 @@ impl Session {
         if self.privacy != privacy {
             self.reset();
             self.privacy = privacy;
+        }
+    }
+    /// Desktop next-word previews are clickable, but must leave application
+    /// navigation and literal keys alone until the user requests selection.
+    pub fn set_auto_next(&mut self, enabled: bool) {
+        self.auto_next = enabled && !self.touch;
+        if !self.auto_next && self.passive {
+            self.begin();
+            self.clear();
         }
     }
     pub fn set_context(&mut self, value: &str) {
@@ -218,6 +233,7 @@ impl Session {
         }
     }
     fn refresh(&mut self) {
+        self.passive = false;
         self.selected = 0;
         self.choices = if self.input.is_empty() {
             vec![]
@@ -234,8 +250,23 @@ impl Session {
                 self.mode == Mode::T9,
                 self.width,
                 predicted,
+                self.privacy == Privacy::Normal && self.segments.is_empty(),
             )
         };
+        if self.mode == Mode::Pinyin && self.privacy == Privacy::Normal && self.segments.is_empty()
+        {
+            if let Some(text) = self.data.shortcut(&self.input) {
+                self.choices.retain(|c| c.text != text);
+                self.choices.insert(
+                    0,
+                    Choice {
+                        text,
+                        consumed: self.input.len(),
+                        hint: String::new(),
+                    },
+                );
+            }
+        }
     }
     fn predict(&mut self) {
         if self.privacy == Privacy::Normal && self.mode != Mode::English && !self.composing() {
@@ -343,8 +374,9 @@ impl Session {
         if rest.is_empty() {
             self.emit(&(self.prefix() + &c.text));
             self.clear();
-            if self.touch {
+            if self.touch || self.auto_next {
                 self.predict();
+                self.passive = self.auto_next && !self.choices.is_empty();
             }
         } else {
             self.predicted = None;
@@ -506,7 +538,7 @@ impl Session {
             return None;
         }
         let active = self.composing();
-        let visible = active || !self.choices.is_empty();
+        let visible = active || (!self.passive && !self.choices.is_empty());
         let typing = !self.appended.is_empty();
         // XKB, ToUnicodeEx and NSEvent have already resolved Caps Lock.
         // Only predictive English accepts Caps-Lock printable input.
@@ -563,10 +595,10 @@ impl Session {
         let letter = char::from_u32(key)?;
         if self.mode == Mode::EnglishPredict {
             match key {
-                ENGLISH_ERASED
+                ENGLISH_ERASED | ENGLISH_ERASED_BY_CLIENT
                     if !self.touch
                         && typing
-                        && self.replace_english
+                        && (self.replace_english || key == ENGLISH_ERASED_BY_CLIENT)
                         && self.appended.len() <= 32
                         && mods == 0 =>
                 {
@@ -597,7 +629,7 @@ impl Session {
         Some(match key {
             PUNCTUATION => Action::Punctuation,
             PREDICT if !active && !typing && self.privacy == Privacy::Normal => Action::Predict,
-            ESCAPE if visible => Action::Cancel,
+            ESCAPE if visible || self.passive => Action::Cancel,
             BACKSPACE if active => Action::Back,
             DELETE if active => Action::Delete,
             RETURN if active => Action::Raw,
@@ -641,6 +673,9 @@ impl Session {
         match action {
             Action::Type(c) => self.type_char(c),
             Action::EnglishErased => {
+                if key == key::ENGLISH_ERASED_BY_CLIENT {
+                    self.replace_english = false;
+                }
                 self.appended.pop();
                 if self.appended.is_empty() {
                     self.clear();
@@ -744,7 +779,9 @@ impl Session {
             }
             Action::Punctuation => self.punctuation ^= true,
             Action::Predict => {
-                if self.choices.is_empty() {
+                if self.passive {
+                    self.passive = false;
+                } else if self.choices.is_empty() {
                     self.predict()
                 } else {
                     self.clear()

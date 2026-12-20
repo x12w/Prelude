@@ -1,0 +1,12 @@
+{
+  "accepted": 18906440,
+  "clauses": 19679754,
+  "dialogues": 6820506,
+  "han": 149105838,
+  "keys": "3f4803bda07a6b009d77076e662a057b3a581f431ade2d1afc3ff19a5c175abb",
+  "messages": 20073720,
+  "normalized_sha256": "279bdd9009854bf89d806fff3081bf3d97996eca46e807fc7ef1e0e89f2079b6",
+  "raw_train_sha256": "2162e0ed923fba62329cabf7e1493fbe59248afc94a62508e4abdea61e624627",
+  "terms": 8971,
+  "training_lines": 13947852
+}

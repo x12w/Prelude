@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Exercise the installed input method in a real GTK 3 widget. Always isolate
+# Exercise the installed input method in a real GTK 3 or Qt widget. Always isolate
 # both the display and session bus before starting a daemon or sending keys.
 set -euo pipefail
-case "$1" in fcitx|ibus) ;; *) echo "Usage: $0 fcitx|ibus" >&2; exit 2;; esac
+case "$1" in desktop|fcitx|ibus) ;; *) echo "Usage: $0 desktop|fcitx|ibus" >&2; exit 2;; esac
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS IBUS_ADDRESS XAUTHORITY
+unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS IBUS_ADDRESS XAUTHORITY
+unset FCITX_CONFIG_HOME FCITX_CONFIG_DIRS FCITX_DATA_HOME
 export HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
 export XDG_DATA_HOME="$work/data"
 export XDG_RUNTIME_DIR="$work/runtime" IBUS_ADDRESS_FILE="$work/ibus.addr"
@@ -13,7 +14,10 @@ export LC_ALL=C.UTF-8 XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 NO_AT_BRIDGE=1 GSETTI
 mkdir -p "$XDG_CONFIG_HOME/fcitx5" "$XDG_CACHE_HOME"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
 xvfb-run -a dbus-run-session -- bash -seu -- "$1" <<'TEST'
-if [[ $1 == fcitx ]]; then
+if [[ $1 == desktop ]]; then
+    export GTK_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
+    prelude-service >"$HOME/daemon" 2>&1 &
+elif [[ $1 == fcitx ]]; then
     export GTK_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
     cat > "$XDG_CONFIG_HOME/fcitx5/profile" <<'PROFILE'
 [Groups/0]
@@ -44,6 +48,24 @@ cleanup() {
     wait || true
 }
 trap cleanup EXIT
+if [[ $1 == desktop ]]; then
+    for i in {1..65}; do
+        if busctl --user status org.wenxian.Prelude.Service >/dev/null 2>&1; then break; fi
+        sleep .1
+    done
+    for name in org.wenxian.Prelude.Service org.fcitx.Fcitx5; do
+        [[ $(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetConnectionUnixProcessID s "$name") == "u $daemon" ]]
+    done
+    # Both names must be owned by our process, even with the old addon installed.
+    ! grep -q '/libprelude\.so' "/proc/$daemon/maps" || exit 1
+    [[ -f $XDG_CONFIG_HOME/prelude/compat/profile && ! -f $XDG_CONFIG_HOME/fcitx5/profile ]]
+    rc=0
+    timeout 4 prelude-service >"$HOME/duplicate" 2>&1 || rc=$?
+    [[ $rc == 2 ]]
+fi
+if [[ -n ${PRELUDE_QT_CLIENT:-} ]]; then
+    QT_QPA_PLATFORM=xcb QT_IM_MODULE=$GTK_IM_MODULE "$PRELUDE_QT_CLIENT" "$HOME/result" &
+else
 python3 - <<'PY' &
 import gi, os
 gi.require_version('Gtk', '3.0')
@@ -71,18 +93,19 @@ GLib.timeout_add(50, snapshot)
 GLib.timeout_add_seconds(45, Gtk.main_quit)
 Gtk.main()
 PY
+fi
 gui=$!
-window=$(timeout 8 xdotool search --sync --onlyvisible --name '^Prelude GTK test$')
+window=$(timeout 8 xdotool search --sync --onlyvisible --name '^Prelude (GTK|Qt) test$')
 xdotool windowfocus --sync "$window"
-# Do not switch engines until the widget has entered the GTK main loop.
+# Wait for the widget and its asynchronous input context to obtain focus.
 for i in {1..50}; do if [[ -s $HOME/result ]]; then break; fi; sleep .1; done
 [[ -s $HOME/result ]]
-if [[ $1 == fcitx ]]; then
+if [[ $1 != ibus ]]; then
+    active() { fcitx5-remote -n; }
     for i in {1..50}; do
-        if fcitx5-remote -s prelude && fcitx5-remote -o; then break; fi
+        if fcitx5-remote -s prelude && fcitx5-remote -o && [[ $(active) == prelude ]]; then break; fi
         sleep .1
     done
-    active() { fcitx5-remote -n; }
 else
     for i in {1..50}; do if [[ -s $IBUS_ADDRESS_FILE ]]; then break; fi; sleep .1; done
     # Some versions return nonzero even after switching. Verify active ID.
@@ -124,7 +147,18 @@ check 'good morx|' x
 check 'good mor|' BackSpace
 check 'good morning |' Tab
 check 'teh|' ctrl+a BackSpace t e h
-check 'the |' Tab
+if [[ -n ${PRELUDE_QT_CLIENT:-} ]]; then
+    # Some Qt versions withdraw surrounding-text support between edits.
+    # The candidate must then extend "teh" (e.g. "tehran"), never replace it.
+    xdotool key Tab
+    for i in {1..20}; do
+        sleep .1
+        if [[ $(cat "$HOME/result") == 'the |' || $(cat "$HOME/result") == 'tehran |' ]]; then break; fi
+    done
+    [[ $(cat "$HOME/result") == 'the |' || $(cat "$HOME/result") == 'tehran |' ]]
+else
+    check 'the |' Tab
+fi
 check 'hel1|' ctrl+a BackSpace h e l 1
 check 'hel|' BackSpace
 check 'teh|' ctrl+a BackSpace t e h Escape
@@ -134,6 +168,31 @@ check 'teh 你好|' ctrl+shift+e n i h a o space
 check "ni'hao|" ctrl+a BackSpace n i apostrophe h a o 4 BackSpace Return
 check '是|' ctrl+a BackSpace s h i Page_Down Page_Up space
 check '人工|' ctrl+a BackSpace r e n g o n g space
+if [[ $1 == desktop ]]; then
+    check '人工1 |' 1 space
+    config() {
+        printf '%s\n' "$1" >"$XDG_CONFIG_HOME/prelude/desktop.json"
+        busctl --user call org.wenxian.Prelude.Service /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s prelude
+    }
+    # Appearance reload during composition must preserve the page, raw
+    # keystrokes and selection. Only the private compatibility profile changes.
+    check '|' ctrl+a BackSpace n i apostrophe h a o 4
+    config '{"style":"mechanical","accent":"bamboo","theme":2,"vertical":true,"fontSize":19}'
+    grep -qx 'Theme=prelude-mechanical-bamboo-dark' "$XDG_CONFIG_HOME/prelude/compat/conf/classicui.conf"
+    check "ni'hao|" BackSpace Return
+    check '|' ctrl+a BackSpace s h i Page_Down
+    config '{"style":"liquid","accent":"amber","theme":1,"reduceTransparency":true}'
+    grep -qx 'Theme=prelude-liquid-amber-light' "$XDG_CONFIG_HOME/prelude/compat/conf/classicui.conf"
+    check '是|' Page_Up space
+    config '{"shortcuts":{"nh":"自定义短语"}}'
+    check '自定义短语|' ctrl+a BackSpace n h space
+    config '{"privateMode":true,"shortcuts":{"nh":"自定义短语"}}'
+    check '你好|' ctrl+a BackSpace n h space
+    config '{"wubi":true,"vertical":true,"theme":2}'
+    check '国|' ctrl+a BackSpace l g y i
+    config '{}'
+    check '人工|' ctrl+a BackSpace r e n g o n g space
+fi
 check '人工智能|' ctrl+semicolon 1
 if command -v prelude-settings >/dev/null; then
     [[ $(prelude-settings undo-pick) == 'undo-pick on' ]]
@@ -150,7 +209,7 @@ if command -v prelude-settings >/dev/null; then
     check 'Xnihao!e|' n i h a o Shift_L e Shift_L
     prelude-settings switch first
     check 'Xnihao!e你好|' n i h a o Shift_L Shift_L
-    if [[ $1 == fcitx ]]; then
+    if [[ $1 != ibus ]]; then
         prelude-settings close raw
         xdotool key --delay 50 ctrl+a BackSpace n i h a o
         fcitx5-remote -c
@@ -162,5 +221,7 @@ if command -v prelude-settings >/dev/null; then
     check '人工智能|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
 fi
 check '人工智能|direct' Tab n i h a o
-echo "OK: $1 in GTK 3, conversion, English prediction and passthrough, paging, context and password bypass"
+client="GTK 3"
+if [[ -n ${PRELUDE_QT_CLIENT:-} ]]; then client="Qt"; fi
+echo "OK: $1 in $client, conversion, English prediction and passthrough, paging, context and password bypass"
 TEST

@@ -36,8 +36,23 @@ final class Skin {
         boolean preset() { return id != null && id.startsWith(PRESET); }
     }
 
-    static final int CLASSIC = 4;
-    static final String[] STYLES = {"标准", "扁平", "圆润", "小圆角", "经典"};
+    // 编号同时用于预设 id、默认方案和自定义方案，只在末尾新增。
+    static final int CLASSIC = 4, FROSTED = 5, LIQUID = 6, MECHANICAL = 7, CONTRAST = 8;
+    static final String[] STYLES = {"标准", "扁平", "圆润", "小圆角", "经典",
+            "磨砂透明", "液态玻璃", "机械键帽", "高对比"};
+    static boolean glass(int style) { return style == FROSTED || style == LIQUID; }
+    static final String REDUCE_TRANSPARENCY = "skin_reduce_transparency";
+
+    // Shared with the four Linux materials. Only an explicit reset applies these colors.
+    static int suggestedPalette(int style) {
+        switch (style) {
+            case FROSTED: return 0;
+            case LIQUID: return 2;
+            case MECHANICAL: return 1;
+            case CONTRAST: return 4;
+            default: return -1;
+        }
+    }
     static final String PRESET = "preset_";
     /** 0.1.37 的预设 id → 样式、配色（已在用的不失效） */
     private static final Object[][] LEGACY = {
@@ -73,7 +88,7 @@ final class Skin {
         return out;
     }
 
-    final boolean on;
+    final boolean on, reduceTransparency;
     final int version, keyAlpha, textColor, palette, style;
     final Bitmap[] img = new Bitmap[SLOTS.length];
     /** 图片亮度 0–1（-1 表示没有图）：lum[0] 背景整体，barLum 背景顶部候选栏那一条 */
@@ -98,7 +113,8 @@ final class Skin {
         return n == 0 ? -1 : (float) (sum / n);
     }
 
-    private Skin(boolean on, int version, Profile p) {
+    private Skin(boolean on, int version, Profile p, boolean reduce) {
+        reduceTransparency = reduce && glass(p.style);
         this.on = on; this.version = version;
         keyAlpha = p.keyAlpha; textColor = p.textColor; palette = p.palette; style = p.style;
     }
@@ -184,7 +200,12 @@ final class Skin {
     static void activate(Context c, String id) {
         Profile p = get(c, id);
         if (p == null) return;
-        prefs(c).edit().putString("skin_active", id).putInt("palette", p.palette).apply();
+        SharedPreferences settings = prefs(c);
+        SharedPreferences.Editor editor = settings.edit();
+        // 老版本未单独保存默认配色。首次切换前先记住它，之后可以原样切回。
+        if (!settings.contains("default_palette"))
+            editor.putInt("default_palette", PreludeUi.paletteOf(c));
+        editor.putString("skin_active", id).putInt("palette", p.palette).apply();
         bump(c);
     }
 
@@ -248,7 +269,7 @@ final class Skin {
 
     static Skin load(Context c, Profile p) {
         if (p == null) p = get(c, DEFAULT);
-        Skin s = new Skin(!p.builtin(), version(c), p);
+        Skin s = new Skin(!p.builtin(), version(c), p, prefs(c).getBoolean(REDUCE_TRANSPARENCY, false));
         if (!s.on) return s;
         for (int i = 0; i < SLOTS.length; i++) {
             File f = file(c, p.id, SLOTS[i]);
@@ -256,6 +277,8 @@ final class Skin {
                 BitmapFactory.Options o = new BitmapFactory.Options();
                 o.inSampleSize = 1;
                 try { s.img[i] = BitmapFactory.decodeFile(f.getPath(), o); } catch (Throwable ignored) { }
+                if (i == 0 && s.img[i] != null && glass(s.style))
+                    s.img[i] = KeyMaterial.blur(s.img[i], s.style == FROSTED);
                 try { s.lum[i] = luminance(s.img[i], 0, 1); } catch (Throwable ignored) { }
             }
         }

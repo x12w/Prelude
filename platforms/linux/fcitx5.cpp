@@ -12,6 +12,16 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#ifdef PRELUDE_EMBEDDED
+#include "desktop/preferences.h"
+#include "catalog.h"
+#include "desktop/candidate_panel.h"
+#include <fcitx-config/rawconfig.h>
+#include <fcitx-utils/misc.h>
+#include <fcitx/action.h>
+#include <fcitx/statusarea.h>
+#include <fcitx/userinterfacemanager.h>
+#endif
 #define XK(name) FcitxKey_##name
 #include "keys.h"
 
@@ -24,15 +34,33 @@ struct State final : InputContextProperty {
     PreludeSession *session;
     LinuxKeys keys;
     EnglishAnchor english;
+    EnglishAnchor observed;
+    uint64_t observedRevision = 0;
+    bool pendingErase = false;
     int privacy = PRE_NORMAL;
+    bool privateMode = false;
+    bool vertical = false;
+    bool passive() const { return prelude_passive(session); }
+#ifdef PRELUDE_EMBEDDED
+    prelude::CandidatePanel *panel = nullptr;
+    void configure(const prelude::Preferences &prefs, bool setScheme) {
+        privateMode = prefs.privateMode;
+        vertical = prefs.vertical;
+        prelude_auto_next(session, prefs.autoNext);
+        if (setScheme) {
+            prelude_reset(session);
+            prelude_key(session, prefs.wubi ? PRE_SET_WUBI : PRE_SET_PINYIN, 0);
+        }
+    }
+#endif
 };
 
-int privacyOf(InputContext *ic) {
+int privacyOf(InputContext *ic, const State *state) {
     const auto flags = ic->capabilityFlags();
     if (flags.testAny(CapabilityFlags(CapabilityFlag::Password) | CapabilityFlag::Disable |
                       CapabilityFlag::Digit | CapabilityFlag::Number | CapabilityFlag::Dialable))
         return PRE_SECURE;
-    return flags.test(CapabilityFlag::Sensitive) ? PRE_PRIVATE : PRE_NORMAL;
+    return state->privateMode || flags.test(CapabilityFlag::Sensitive) ? PRE_PRIVATE : PRE_NORMAL;
 }
 
 Surrounding readSurrounding(InputContext *ic, State *state) {
@@ -61,7 +89,7 @@ public:
     void select(InputContext *ic) const override {
         const auto keepAlive = ic->inputPanel().candidateList();
         if (!keepAlive || index_ >= keepAlive->size() || &keepAlive->candidate(index_) != this ||
-            ic->property("preludeSession") != state_ || !ic->hasFocus() || privacyOf(ic) != state_->privacy) return;
+            ic->property("preludeSession") != state_ || !ic->hasFocus() || privacyOf(ic, state_) != state_->privacy) return;
         if (prelude_choose(state_->session, revision_, index_)) render(ic, state_, true);
     }
 };
@@ -76,7 +104,7 @@ class Page final : public CommonCandidateList {
         if (!ic || ic->property("preludeSession") != state_) return;
         const auto keepAlive = ic->inputPanel().candidateList();
         PreludeView v{};
-        if (keepAlive.get() == this && ic->hasFocus() && privacyOf(ic) == state_->privacy && prelude_view(state_->session, &v)
+        if (keepAlive.get() == this && ic->hasFocus() && privacyOf(ic, state_) == state_->privacy && prelude_view(state_->session, &v)
             && v.revision == revision_ && prelude_key(state_->session, key, 0))
             render(ic, state_, false);
     }
@@ -85,11 +113,12 @@ public:
         : ic_(ic->watch()), state_(state), revision_(v.revision), page_(v.page),
           pages_((v.total + PRE_PAGE_SIZE - 1) / PRE_PAGE_SIZE) {
         setPageSize(PRE_PAGE_SIZE);
-        if (v.mode == PRE_ENGLISH_PREDICT)
+        if (state->passive()) pages_ = 1;
+        if (v.mode == PRE_ENGLISH_PREDICT || state->passive())
             setLabels(std::vector<std::string>(PRE_PAGE_SIZE, ""));
         else
             setLabels({"1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. "});
-        setLayoutHint(CandidateLayoutHint::Horizontal);
+        setLayoutHint(state->vertical ? CandidateLayoutHint::Vertical : CandidateLayoutHint::Horizontal);
         for (int i = 0; i < v.count; ++i) append<Word>(state, v, i);
         setGlobalCursorIndex(v.highlighted);
     }
@@ -129,6 +158,9 @@ void render(InputContext *ic, State *state, bool deliver) {
         if (!live.isValid() || ic->property("preludeSession") != state ||
             !prelude_view(state->session, &v) || v.revision != revision) return;
     }
+#ifdef PRELUDE_EMBEDDED
+    state->panel->prepare(ic, v.count != 0, state->passive());
+#endif
     if (v.composing) {
         Text preedit(v.preedit, TextFormatFlags(TextFormatFlag::Underline) | TextFormatFlag::DontCommit);
         preedit.setCursor(utf8::ncharByteLength(v.preedit, v.cursor));
@@ -137,7 +169,8 @@ void render(InputContext *ic, State *state, bool deliver) {
     }
     if (v.count) {
         panel.setCandidateList(std::make_unique<Page>(ic, state, v));
-        if (v.total > PRE_PAGE_SIZE)
+        if (state->passive()) panel.setAuxUp(Text("联想   Ctrl + ;  选词"));
+        else if (v.total > PRE_PAGE_SIZE)
             panel.setAuxDown(Text(std::to_string(v.page + 1) + "/" +
                                    std::to_string((v.total + PRE_PAGE_SIZE - 1) / PRE_PAGE_SIZE)));
     }
@@ -149,21 +182,80 @@ class Engine final : public InputMethodEngine {
     Instance *instance_;
     std::unique_ptr<PreludeResources, decltype(&prelude_unload)> data_;
     FactoryFor<State> factory_;
-    std::unique_ptr<HandlerTableEntry<EventHandler>> capabilities_;
+    std::unique_ptr<HandlerTableEntry<EventHandler>> capabilities_, surrounding_;
+#ifdef PRELUDE_EMBEDDED
+    prelude::Preferences prefs_;
+    prelude::CandidatePanel panel_{instance_, prefs_};
+    SimpleAction settings_;
+#endif
+
+    State *makeState() {
+        auto *state = new State(data_.get());
+#ifdef PRELUDE_EMBEDDED
+        state->configure(prefs_, true);
+        state->panel = &panel_;
+#endif
+        return state;
+    }
 
     void checkPrivacy(InputContext *ic, State *state) {
-        const int privacy = privacyOf(ic);
+        const int privacy = privacyOf(ic, state);
         if (privacy != state->privacy) {
             state->privacy = privacy;
             state->keys = {};
+            state->english = {};
+            state->observed = {};
+            state->pendingErase = false;
             prelude_privacy(state->session, privacy);
             render(ic, state, false);
+        }
+    }
+    // Qt can report the new surrounding text and immediately withdraw support
+    // for range edits (e.g. a cursor-rectangle-only query). Let the widget
+    // handle Backspace in that case. Resume suffix prediction only after a
+    // subsequent update confirms the exact edit, cursor and preceding edge.
+    void observeEnglish(InputContext *ic, State *state) {
+        if (state->privacy != PRE_NORMAL || privacyOf(ic, state) != PRE_NORMAL) return;
+        const char *raw = nullptr;
+        PreludeView v{};
+        if (prelude_english_edit(state->session, &raw) != PRE_EN_TYPING ||
+            !prelude_view(state->session, &v) || !raw || !*raw) return;
+        std::string_view prefix(raw);
+        auto text = readSurrounding(ic, state);
+        if (!text.available) return;
+        if (state->pendingErase) {
+            state->pendingErase = false;
+            prefix.remove_suffix(1);
+            if (!state->observed.matches(text, prefix, true) ||
+                !prelude_key(state->session, PRE_ENGLISH_ERASED_BY_CLIENT, 0)) {
+                resetState(ic);
+                return;
+            }
+            state->english = {};
+            prelude_view(state->session, &v);
+            state->observedRevision = v.revision;
+            render(ic, state, false);
+            return;
+        }
+        state->observed.valid = !text.selected && text.before.ends_with(prefix) && prefix.size() <= 32;
+        if (state->observed.valid) {
+            state->observed.position = text.position - prefix.size();
+            state->observed.edge = EnglishAnchor::fingerprint(
+                std::string_view(text.before).substr(0, text.before.size() - prefix.size()));
+            state->observedRevision = v.revision;
         }
     }
 public:
     Engine(Instance *instance, PreludeResources *data)
         : instance_(instance), data_(data, prelude_unload),
-          factory_([this](InputContext &) { return new State(data_.get()); }) {
+          factory_([this](InputContext &) { return makeState(); }) {
+#ifdef PRELUDE_EMBEDDED
+        settings_.setShortText("闻弦设置");
+        settings_.setIcon("prelude");
+        settings_.connect<SimpleAction::Activated>([](InputContext *) { startProcess({PRELUDE_GUI}); });
+        instance_->userInterfaceManager().registerAction("prelude-settings", &settings_);
+        reloadConfig();
+#endif
         instance_->inputContextManager().registerProperty("preludeSession", &factory_);
         capabilities_ = instance_->watchEvent(EventType::InputContextCapabilityChanged, EventWatcherPhase::Default,
             [this](Event &event) {
@@ -171,12 +263,73 @@ public:
                 if (ic->hasFocus() && instance_->inputMethod(ic) == "prelude")
                     checkPrivacy(ic, ic->propertyFor(&factory_));
             });
+        surrounding_ = instance_->watchEvent(EventType::InputContextSurroundingTextUpdated, EventWatcherPhase::Default,
+            [this](Event &event) {
+                auto *ic = static_cast<InputContextEvent &>(event).inputContext();
+                if (ic->hasFocus() && instance_->inputMethod(ic) == "prelude")
+                    observeEnglish(ic, ic->propertyFor(&factory_));
+            });
     }
+#ifdef PRELUDE_EMBEDDED
+    void activate(const InputMethodEntry &, InputContextEvent &event) override {
+        auto *ic = event.inputContext();
+        checkPrivacy(ic, ic->propertyFor(&factory_));
+        ic->statusArea().addAction(StatusGroup::InputMethod, &settings_);
+    }
+
+    void reloadConfig() override {
+        bool valid = false;
+        auto next = prelude::Preferences::load(&valid);
+        const bool shortcutsChanged = prefs_.shortcuts != next.shortcuts;
+        if (!valid || (shortcutsChanged && !prelude_set_shortcuts(data_.get(), next.rows().c_str()))) {
+            // On first startup we have no known-good privacy setting.
+            if (!factory_.registered()) prefs_.privateMode = true;
+            FCITX_WARN() << "Invalid Prelude settings, ignoring update";
+            return;
+        }
+        const bool schemeChanged = prefs_.wubi != next.wubi;
+        const bool appearanceChanged = prefs_.fontSize != next.fontSize || prefs_.theme != next.theme ||
+                                       prefs_.style != next.style || prefs_.accent != next.accent;
+        prefs_ = std::move(next);
+        if (!factory_.registered() || appearanceChanged) {
+            // Keep the compatibility renderer for XIM, unsupported compositors
+            // and clients which cannot place their own candidate window.
+            if (auto *ui = instance_->addonManager().addon("classicui")) {
+                RawConfig config;
+                config["Theme"] = prelude::looks::theme(prefs_.style, prefs_.accent, prefs_.theme == 2);
+                config["DarkTheme"] = prelude::looks::theme(prefs_.style, prefs_.accent, true);
+                config["UseDarkTheme"] = prefs_.theme == 0 ? "True" : "False";
+                config["UseAccentColor"] = "False";
+                config["Font"] = "Sans " + std::to_string(prefs_.fontSize);
+                ui->setConfig(config);
+            }
+        }
+        if (!factory_.registered()) return;
+        instance_->inputContextManager().foreach([&](InputContext *ic) {
+            auto *state = ic->propertyFor(&factory_);
+            state->configure(prefs_, schemeChanged);
+            if (shortcutsChanged) prelude_reset(state->session);
+            const auto privacy = privacyOf(ic, state);
+            if (schemeChanged || shortcutsChanged || privacy != state->privacy) {
+                state->privacy = privacy;
+                prelude_privacy(state->session, state->privacy);
+                state->english = {};
+                state->observed = {};
+                state->pendingErase = false;
+                state->keys = {};
+            }
+            if (ic->hasFocus() && instance_->inputMethod(ic) == "prelude")
+                render(ic, state, false);
+            return true;
+        });
+    }
+#endif
     void keyEvent(const InputMethodEntry &, KeyEvent &event) override {
         auto *ic = event.inputContext();
         auto *state = ic->propertyFor(&factory_);
         checkPrivacy(ic, state);
         if (state->privacy == PRE_SECURE) return;
+        if (state->pendingErase && !event.isRelease()) resetState(ic);
         const auto raw = event.rawKey();
         PreludeView before{};
         prelude_view(state->session, &before);
@@ -201,6 +354,10 @@ public:
             event.filterAndAccept();
             ic->deleteSurroundingText(-1, 1);
             if (live.isValid() && ic->property("preludeSession") == state) render(ic, state, false);
+        } else if (typing && !event.isRelease() && raw.sym() == FcitxKey_BackSpace &&
+                   !(raw.states().toInteger() & ~0x12u) && state->observed.valid &&
+                   state->observedRevision == before.revision && ic->hasFocus()) {
+            state->pendingErase = true;
         } else if (!event.isRelease() && (before.count || typing) && !before.composing && !raw.isModifier()) {
             resetState(ic);
         }
@@ -208,6 +365,9 @@ public:
     void resetState(InputContext *ic) {
         auto *state = ic->propertyFor(&factory_);
         state->keys = {};
+        state->english = {};
+        state->observed = {};
+        state->pendingErase = false;
         prelude_reset(state->session);
         render(ic, state, false);
     }
@@ -216,7 +376,7 @@ public:
         auto *ic = event.inputContext();
         auto *state = ic->propertyFor(&factory_);
         if (event.type() == EventType::InputContextSwitchInputMethod && ic->hasFocus() &&
-            state->privacy == PRE_NORMAL && privacyOf(ic) == PRE_NORMAL) {
+            state->privacy == PRE_NORMAL && privacyOf(ic, state) == PRE_NORMAL) {
             auto reason = static_cast<InputContextSwitchInputMethodEvent &>(event).reason();
             using Reason = InputMethodSwitchedReason;
             // A capability change may mean a different field. Only handle
@@ -256,4 +416,8 @@ class Factory final : public AddonFactory {
 };
 } // namespace
 
+#ifdef PRELUDE_EMBEDDED
+FCITX_ADDON_FACTORY_V2(prelude, Factory)
+#else
 FCITX_ADDON_FACTORY(Factory)
+#endif

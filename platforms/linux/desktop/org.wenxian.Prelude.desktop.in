@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Prelude
+Name[zh_CN]=闻弦
+GenericName=Input Method Settings
+GenericName[zh_CN]=输入法设置
+Comment=Try Prelude and configure Chinese input
+Comment[zh_CN]=试打、设置和启用闻弦输入法
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/prelude"
+Icon=prelude
+Terminal=false
+Categories=Settings;DesktopSettings;
+Keywords=Input Method;Pinyin;Wubi;Prelude;
+Keywords[zh_CN]=输入法;闻弦;拼音;五笔;Prelude;

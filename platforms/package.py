@@ -16,9 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 APPLE = ROOT / 'platforms/apple'
 GUIDE = ROOT / 'docs/native-input.md'
 GUIDE_FILES = ('native-evaluation.tsv', 'english-resources.md', 'cold-initials.md',
+               'common-frequency.md', 'common-frequency.tsv', 'handwriting-frequency.tsv',
+               'dialogue-prediction.md', 'dialogue-prediction.tsv', 'dialogue-cases.sha256',
+               'android-0.2.14-replay.tsv',
                'cold-native.tsv', 'cold-android.tsv',
                'nine-key-initials.md', 'nine-native.tsv', 'nine-android.tsv', 'nine-latency.tsv')
-ASSETS = ('pinyin.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+ASSETS = ('pinyin.bin', 'dialogue-zh.bin', 'dialogue-next.bin', 'dialogue-keys.bin', 'initials.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
                'iOS/*.h', 'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
                'Prelude.xcodeproj/xcshareddata/xcschemes/*.xcscheme')
@@ -37,7 +40,7 @@ def assets(base, desktop):
     for name in ASSETS:
         yield base / name
     if desktop:
-        for name in ('words.bin', 'spelling.bin', 'initials.bin'):
+        for name in ('words.bin', 'spelling.bin'):
             yield base / name
     else:
         yield base / 'nine-initials.bin'
@@ -50,6 +53,9 @@ def assets(base, desktop):
     expected = ROOT / ('data/desktop.bin' if desktop else 'prediction/sentence.bin')
     if (base / 'sentence.bin').read_bytes() != expected.read_bytes():
         raise ValueError(f'Unexpected character model: {base}')
+    for name in ('dialogue-zh.bin', 'dialogue-next.bin'):
+        if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
+            raise ValueError(f'Unexpected dialogue model: {base / name}')
     if desktop and (base / 'spelling.bin').read_bytes() != (ROOT / 'data/spelling.bin').read_bytes():
         raise ValueError(f'Unexpected spelling model: {base}')
 
@@ -84,6 +90,7 @@ def source():
     patterns = [
         'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/*.txt',
         'docs/native-input.md', 'docs/daily-prediction/streams.sha256',
+        'docs/images/appearance-linux.png', 'docs/images/appearance-linux-candidates.png',
         'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude.h', 'engine/include/prelude_platform.h',
         'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs',
         'engine/src/*.rs', 'engine/src/native/*.rs', 'engine/src/bin/*.rs', 'engine/tests/*.rs',
@@ -91,7 +98,13 @@ def source():
         'platforms/apple/.gitignore', 'platforms/linux/CMakeLists.txt', 'platforms/linux/*.conf',
         'platforms/linux/*.cpp', 'platforms/linux/*.h', 'platforms/linux/*.sh',
         'platforms/linux/prelude.xml.in', 'platforms/linux/default.nix',
+        'platforms/linux/desktop/CMakeLists.txt', 'platforms/linux/desktop/*.cpp',
+        'platforms/linux/desktop/*.h', 'platforms/linux/desktop/*.qml',
+        'platforms/linux/desktop/*.desktop.in', 'platforms/linux/desktop/theme/*.in',
+        'platforms/linux/desktop/theme/catalog.cmake', 'platforms/linux/desktop/theme/catalog.json',
+        'platforms/linux/desktop/theme/day.jpg', 'platforms/linux/desktop/theme/night.jpg',
         'platforms/tests/*.cpp', 'platforms/tests/*.m', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh',
+        'platforms/tests/wayland-test.sh',
         'platforms/windows/CMakeLists.txt', 'platforms/windows/*.cpp', 'platforms/windows/*.h',
         'platforms/windows/*.cmd', 'platforms/windows/*.def', 'platforms/windows/icon.py',
         'training/desktop/*.py', 'training/desktop/*.rs',
@@ -101,7 +114,9 @@ def source():
         'prediction/nine-initials.bin', 'prediction/nine-order.bin', 'prediction/words.tsv',
         'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
         'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv',
-        'prediction/chat-spellings.bin', 'android/models/en-slots.bin', 'android/models/keys.onnx',
+        'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/dialogue-next.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
+        'training/usage.py', 'training/usage_eval.py', 'android/models/hwcnn_chars.txt',
+        'android/models/en-slots.bin', 'android/models/keys.onnx',
         'prediction/daily-en.bin', 'data/en_words.tsv', 'data/en_bigram.tsv', 'training/languages/english_pack.py',
         'training/daily/cold_cases.py', 'training/daily/overlap.rs', 'training/daily/spelling_prior.py',
         'training/daily/mandarin.py', 'training/daily/sources.py', 'training/daily/sources.tsv',
@@ -138,7 +153,10 @@ def archive(dest, name, entries):
                     raise FileNotFoundError(file)
                 entry = ZipInfo(f'Prelude-{name}/{relative}')
                 entry.create_system = 3
-                entry.external_attr = (0o100755 if relative.endswith('.sh') else 0o100644) << 16
+                # Nix hashes the executable bit. Preserve it for launchers and
+                # leave scripts invoked through bash in their original mode.
+                executable = relative.endswith('.sh') and file.stat().st_mode & 0o111
+                entry.external_attr = (0o100755 if executable else 0o100644) << 16
                 if file == GUIDE or (file.parent == GUIDE.parent and file.suffix == '.md'):
                     data = portable_guide(file, relative, files)
                 else:

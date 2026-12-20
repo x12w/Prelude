@@ -7,7 +7,10 @@ import android.content.SharedPreferences;
 final class UpdateBulletin {
     static final String ENABLED = "show_version_news";
     static final String SEEN = "seen_version_news";
-    static final String SUMMARY = "英文逐键写入输入框，点选候选词才会替换原文。拼音选到一半时，按退格可撤销上次选词，保留原始按键。可在「未完成的输入」中关闭。";
+
+    static String summary() {
+        return I18n.t("拼音优先显示常用字词，试试用 wzaidtshang 输入“我在地铁上”。手写生僻字时可查看读音。「外观」新增四种按键样式，配色可单独选。");
+    }
 
     private UpdateBulletin() { }
 

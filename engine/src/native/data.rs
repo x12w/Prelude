@@ -239,8 +239,12 @@ impl Table {
     }
 }
 
-/// Immutable resources may be shared, including across independent input contexts.
+type Shortcuts = std::collections::HashMap<String, String>;
+
+/// Models are immutable. The optional, explicitly supplied phrase table is
+/// shared between sessions and replaced atomically on settings changes.
 pub struct Resources {
+    shortcuts: std::sync::OnceLock<std::sync::RwLock<Shortcuts>>,
     pub(super) english: super::english::EnglishSource,
     pub(super) exits: std::sync::OnceLock<Box<dyn Fn(bool) -> super::ExitAction + Send + Sync>>,
     pub(super) undo_pick: std::sync::OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
@@ -254,6 +258,9 @@ pub struct Resources {
     pub(super) spelling: Option<Spelling>,
     pub(super) initials: Option<Initials>,
     pub(super) nine: NineSource,
+    pub(super) keys: super::segments::KeySource,
+    pub(super) continuations: super::continuations::Source,
+    pub(super) dialogue: Option<super::dialogue::Dialogue>,
 }
 
 impl Resources {
@@ -284,10 +291,15 @@ impl Resources {
             _ => None,
         };
         Ok(Arc::new(Self {
+            shortcuts: std::sync::OnceLock::new(),
             english: super::english::EnglishSource::new(dir),
             exits: std::sync::OnceLock::new(),
             undo_pick: std::sync::OnceLock::new(),
             repairs: super::correction::Repairs::new(&trie),
+            // A missing or invalid optional phrase table must not disable typing.
+            keys: super::segments::KeySource::new(dir),
+            continuations: super::continuations::Source::new(dir),
+            dialogue: super::dialogue::Dialogue::load(&dir.join("dialogue-zh.bin"), &trie).ok(),
             trie,
             model,
             words,
@@ -302,6 +314,40 @@ impl Resources {
 
     pub fn order(&self) -> usize {
         self.model.order()
+    }
+
+    pub(super) fn shortcut(&self, keys: &str) -> Option<String> {
+        self.shortcuts.get()?.read().ok()?.get(keys).cloned()
+    }
+
+    /// One exact lowercase key sequence and one short single-line phrase per
+    /// row. Reject malformed updates without partially replacing the old table.
+    pub fn set_shortcuts(&self, rows: &str) -> bool {
+        if rows.len() > 256 * 1024 {
+            return false;
+        }
+        let mut next = Shortcuts::new();
+        for line in rows.lines() {
+            let Some((key, word)) = line.split_once('\t') else {
+                return false;
+            };
+            if key.is_empty()
+                || key.len() > 32
+                || !key.bytes().all(|b| b.is_ascii_lowercase())
+                || word.trim().is_empty()
+                || word.chars().count() > 64
+                || word.chars().any(char::is_control)
+                || next.len() >= 1000
+                || next.insert(key.into(), word.into()).is_some()
+            {
+                return false;
+            }
+        }
+        let Ok(mut current) = self.shortcuts.get_or_init(Default::default).write() else {
+            return false;
+        };
+        *current = next;
+        true
     }
 
     pub fn has_word_model(&self) -> bool {

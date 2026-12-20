@@ -1,6 +1,8 @@
 package com.shurufa.ime;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -8,12 +10,75 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 
 /**
  * 手写识别：Zinnia（BSD）SVM 识别器的 Java 移植，特征提取与 zinnia/feature.cpp 一致。
  * 模型来自 Tegaki handwriting-zh_CN（LGPL-2.1+），由 tools/convert_zinnia.py 转成 hw.bin。
  */
 public final class Handwriting {
+    /** Read-only labels for shape recognition. Handwriting can be enabled without a Pinyin engine. */
+    static final class Readings {
+        static final Readings EMPTY = new Readings(new String[0]);
+        private static final int FIRST = 0x4e00;
+        private final String[] labels;
+        final Map<String, String> repeats = new HashMap<>();
+
+        private Readings(String[] labels) { this.labels = labels; }
+
+        static Readings read(InputStream data) throws IOException {
+            String[] labels = new String[0xa000 - FIRST];
+            Readings table = new Readings(labels);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(data, "UTF-8"));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                int i = line.isEmpty() ? -1 : line.charAt(0) - FIRST;
+                if (i < 0 || i >= labels.length || labels[i] != null || line.length() < 3
+                        || line.length() > 24 || line.charAt(1) != '\t') throw new IOException("hand-readings");
+                int tab = line.indexOf('\t', 2);
+                if (tab >= 0) {
+                    String part = line.substring(tab + 1);
+                    if (part.length() != 2 || "34".indexOf(part.charAt(0)) < 0
+                            || part.charAt(1) < FIRST || part.charAt(1) >= 0xa000
+                            || table.repeats.put(part, line.substring(0, 1)) != null)
+                        throw new IOException("hand-readings component");
+                }
+                String label = line.substring(2, tab < 0 ? line.length() : tab);
+                if (label.isEmpty() || label.startsWith("/") || label.endsWith("/")
+                        || label.indexOf('/') != label.lastIndexOf('/')) throw new IOException("hand-readings");
+                for (int j = 0; j < label.length(); j++) {
+                    char c = label.charAt(j);
+                    if (c != '/' && !Character.isLowerCase(c)) throw new IOException("hand-readings");
+                }
+                labels[i] = label;
+            }
+            return table;
+        }
+
+        String get(String word) {
+            int i = word.length() == 1 ? word.charAt(0) - FIRST : -1;
+            return i >= 0 && i < labels.length && labels[i] != null ? labels[i] : "";
+        }
+
+        void keepVisual(List<String> out, String best, boolean clear, boolean noContext) {
+            // With no context, a generic sentence starter should not replace
+            // a clear shape. In context protect rare characters penalized as UNK.
+            if (!(clear && noContext) && get(best).isEmpty()) return;
+            int index = out.indexOf(best), target = clear ? 0 : 1;
+            if (index >= 0 && index <= target) return;
+            if (index >= 0) out.remove(index);
+            out.add(Math.min(target, out.size()), best);
+            if (out.size() > 15) out.remove(out.size() - 1);
+        }
+
+        List<String> hints(List<String> words) {
+            List<String> result = new ArrayList<>(words.size());
+            for (String w : words) result.add(get(w));
+            return result;
+        }
+    }
+
     private int[] featIndex;        // 压缩下标 -> 原特征下标
     private String[] chars;
     private float[] bias;

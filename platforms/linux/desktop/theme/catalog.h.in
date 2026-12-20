@@ -1,0 +1,29 @@
+#pragma once
+#include <array>
+#include <string>
+#include <string_view>
+
+namespace prelude::looks {
+struct Palette {
+    unsigned ink, muted, base, key, edge, side, onAccent;
+    double opacity;
+};
+struct Material {
+    std::string_view id, name;
+    int suggested, radius, focus, blur;
+    Palette light, dark;
+};
+struct Accent {
+    std::string_view id, name;
+    unsigned light, dark;
+};
+inline constexpr std::array materials{
+@materials@};
+inline constexpr std::array accents{
+@accents@};
+
+inline std::string theme(int style, int accent, bool dark) {
+    return "prelude-" + std::string(materials.at(style).id) + "-" +
+           std::string(accents.at(accent).id) + (dark ? "-dark" : "-light");
+}
+} // namespace prelude::looks

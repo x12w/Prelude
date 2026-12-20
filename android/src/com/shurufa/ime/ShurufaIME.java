@@ -133,6 +133,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // 输入方式：qwerty 全键拼音 / t9 九键拼音 / wubi 五笔 / hand 手写
     private String mode = "qwerty";
     private static volatile WubiTable wubi;
+    private static volatile Handwriting.Readings handReadings;
+    private int inkRequest = -1;
     private static volatile Handwriting hw;     // 旧的 Zinnia 识别，只在 CNN 加载失败时用
     private static volatile HwCnn cnn;          // 手写 CNN（与笔顺、连笔无关）
     private static volatile boolean wubiLoading, hwLoading;
@@ -207,7 +209,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (shared!=null) shared.install(pack,model,baseline);
             else if (model!=null) model.close();
         } });
-        if (!fieldActive || secureField || !chinese || candKind != KIND_ENGINE || view == null) return;
+        if (!fieldActive || secureField || !chinese || candKind != KIND_ENGINE || view == null || writing()) return;
         boolean refreshPredictions = !cands.isEmpty() || view.showingCandidatesNow();
         ++querySeq;
         cands = new ArrayList<>();
@@ -565,6 +567,11 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
     }
 
+    static InputStream openFrequency(android.content.Context source) {
+        try { return source.getAssets().open("frequency-zh.bin"); }
+        catch (java.io.IOException ignored) { return null; }
+    }
+
     private void loadChinese(int resources) throws java.io.IOException {
         boolean useModel=(resources & InputChoices.ZH_MODEL)!=0;
         Engine e=shared;
@@ -572,7 +579,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (first) {
             e=new Engine(userStore(this));
             try (InputStream lexicon=this.getAssets().open("lexicon.tsv");
-                 InputStream bigram=this.getAssets().open("bigram.tsv")) { e.load(lexicon,bigram); }
+                 InputStream bigram=this.getAssets().open("bigram.tsv");
+                 InputStream usage=openFrequency(this)) { e.load(lexicon,bigram,usage); }
             try (InputStream rules = this.getAssets().open("spellings.tsv")) { e.loadSpellings(rules); }
             catch (java.io.IOException ignored) { } // 内置适配损坏时仍能正常输入，签名词包也可独立提供规则。
             try (InputStream links = this.getAssets().open("context.tsv");
@@ -586,6 +594,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             catch (java.io.IOException ignored) { } // 词表不匹配时使用普通词频。
             try (InputStream data=getAssets().open("spoken.bin")) { e.loadSpoken(data); }
             catch (java.io.IOException ignored) { } // 可选口语模型与旧版词典不匹配时沿用原解码。
+            try (InputStream data=getAssets().open("dialogue-zh.bin")) { e.loadDialogue(data); }
+            catch (java.io.IOException ignored) { } // 保留通用排序和原有口语候选。
             try (InputStream data=getAssets().open("chat-spellings.bin")) { e.loadChatSpellings(data); }
             catch (java.io.IOException ignored) { } // 主词典的九键、纠错仍可用。
             try (InputStream pairs = this.getAssets().open("chat-links.tsv")) { e.loadLinks(pairs); }
@@ -607,6 +617,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 catch (java.io.IOException ignored) { } // Word ranking is optional.
                 try (InputStream data=getAssets().open("aligned-zh.bin")) { e.loadAligned(data); }
                 catch (java.io.IOException ignored) { } // Fallback to the ordinary decoding beam.
+                try (InputStream data=getAssets().open("dialogue-split.onnx")) { e.loadSegments(data); }
+                catch (java.io.IOException ignored) { } // 混拼切分失败时仍保留词典路径。
+                try (InputStream data=getAssets().open("dialogue-next.bin")) { e.loadContinuations(data); }
+                catch (java.io.IOException ignored) { } // 仍可使用通用词联想。
                 try (InputStream data=getAssets().open("daily-zh-links.bin")) { e.loadDailyLinks(data); }
                 catch (java.io.IOException ignored) { } // The scorer also works without the optional table.
                 try {
@@ -652,7 +666,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private void loaded(final String message) {
         main.post(new Runnable() {
             public void run() {
-                if (!fieldActive || view == null) return;
+                if (!fieldActive || view == null || writing()) return;
                 if (!toolCode.isEmpty()) { toolChanged(); return; }
                 if (!chinese && !secureField && optEnDict) {
                     if (!enWord.isEmpty()) { enSuggest(); return; }
@@ -971,6 +985,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
         session++;
         outQ.clear();
+        handGrid = null;
         main.removeCallbacks(hwTimeout);
         enPrev = null;
         clearEnglishContext();
@@ -1059,6 +1074,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         worker.execute(new Runnable() { public void run() { if (shared != null) shared.resetSession(""); } });
         session++;
         outQ.clear();
+        handGrid = null;
         main.removeCallbacks(hwTimeout);
         waitingWubi=null;
         input = "";
@@ -1527,6 +1543,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         if (!configured) return;
         if (inlineEditor!=null) stopInline();
         if (fullHand!=null) fullHand.previewEdit();
+        if (handGrid != null && isHand()) closeMore();
         if (DeleteSwipe.gesture(code)) {
             try { swipeDelete(getCurrentInputConnection(),code); }
             finally { trackDraft(); prepareKeys(); }
@@ -1612,11 +1629,16 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             case "CLEAR":
                 resetComposing();
                 simple = new ArrayList<>();
+                simpleHints = new ArrayList<>();
+                if (isHand()) candKind = KIND_ENGINE;
                 cands = new ArrayList<>();
                 if (view != null) { view.clearInk(); view.setT9Syllables(null); }
                 refresh("");
                 return;
             case "HW_DOWN":
+                // A previous recognition may still be on the worker. Do not
+                // let it restart the commit timer in the middle of this stroke.
+                if (isHand()) ++querySeq;
                 main.removeCallbacks(hwTimeout);
                 return;
             case "SHIFT":
@@ -2352,6 +2374,13 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private boolean isWubi() { return chinese && mode.equals("wubi"); }
     private boolean isHand() { return chinese && (mode.equals("hand") || mode.equals("fullhand")); }
 
+    // Handwriting has no phonetic composing string. While the first stroke
+    // waits for the CNN, a cold dictionary load or an editor callback must
+    // not replace its request with idle predictions.
+    private boolean writing() {
+        return isHand() && (inkRequest == querySeq || view != null && !view.inkStrokes().isEmpty());
+    }
+
     // 只读码表和手写模型可供外观页复用。试打不接触输入法的拼音会话、个人词库或学习队列。
     static WubiTable loadWubi(android.content.Context source) throws java.io.IOException {
         synchronized (WubiTable.class) {
@@ -2366,10 +2395,22 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     static HwCnn loadHandModel(android.content.Context source) throws Exception {
         synchronized (HwCnn.class) {
+            // Both recognition backends and the isolated trial share these
+            // labels. A missing optional table must not disable recognition.
+            if (handReadings == null) {
+                try (InputStream data = source.getAssets().open("hand-readings.tsv")) {
+                    handReadings = Handwriting.Readings.read(data);
+                } catch (java.io.IOException ignore) { handReadings = Handwriting.Readings.EMPTY; }
+            }
             if (cnn == null) cnn = new HwCnn(readAll(source.getAssets().open("hwcnn.onnx")),
                     new String(readAll(source.getAssets().open("hwcnn_chars.txt")), "UTF-8"));
             return cnn;
         }
+    }
+
+    static Handwriting.Readings readings() {
+        Handwriting.Readings table = handReadings;
+        return table == null ? Handwriting.Readings.EMPTY : table;
     }
 
     private void ensureModeData() {
@@ -2561,7 +2602,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         input = "";
         simple = new ArrayList<>();
         simpleHints = new ArrayList<>();
-        if (isHand() && view != null) view.clearInk();
+        if (isHand()) {
+            ++querySeq;
+            if (view != null) view.clearInk();
+        }
         candKind = KIND_ENGINE;
         applyUpdateIfReady(false);
         if (predict && e != null) showPredictions();
@@ -2591,22 +2635,33 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         final Handwriting h = hw;
         final HwCnn net = cnn;
         if (secureField || !fieldActive || !isHand()) return;
+        closeMore();
         if (strokes.isEmpty()) draftOrigin=null;
-        else trackDraft();
+        else {
+            trackDraft();
+            cancelEditorPrediction();
+            activePrediction = -1;
+        }
         if (h==null && net==null && !strokes.isEmpty()) {
             final int field=session, ticket=++querySeq;
+            inkRequest = ticket;
             ensureModeData();
             worker.execute(new Runnable() { public void run() {
                 main.post(new Runnable() { public void run() {
-                    if (field==session && ticket==querySeq && isHand() && fieldActive && !secureField
-                            && (cnn!=null || hw!=null)) onStrokes(strokes,side);
+                    if (field!=session || ticket!=querySeq || !isHand() || !fieldActive || secureField) return;
+                    if (cnn!=null || hw!=null) onStrokes(strokes,side);
+                    else publishHand(ticket, new ArrayList<String>());
                 } });
             } });
             return;
         }
         // 先作废还在路上的识别结果（撤销最后一笔时不能让旧结果回填并自动上屏）
         final int seq = ++querySeq;
-        if (strokes.isEmpty()) { simple = new ArrayList<>(); candKind = KIND_ENGINE; refresh(""); return; }
+        if (strokes.isEmpty()) {
+            simple = new ArrayList<>(); simpleHints = new ArrayList<>();
+            candKind = KIND_ENGINE; refresh(""); return;
+        }
+        inkRequest = seq;
         InputConnection ic = getCurrentInputConnection();
         CharSequence before = ic == null || privacyActive() ? null : ic.getTextBeforeCursor(16, 0);
         final String ctx = before == null ? "" : before.toString();
@@ -2633,18 +2688,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     public int compare(Integer a, Integer b) { return Double.compare(sc[b], sc[a]); }
                 });
                 for (int i = 0; i < Math.min(15, ord.length); i++) out.add(r.get(ord[i]).ch);
-                main.post(new Runnable() {
-                    public void run() {
-                        if (seq != querySeq || !isHand()) return;
-                        simple = out;
-                        simpleHints = new ArrayList<>();
-                        candKind = KIND_HAND;
-                        cands = new ArrayList<>();
-                        refresh("");
-                        main.removeCallbacks(hwTimeout);
-                        main.postDelayed(hwTimeout, KeyboardLayout.handwritingDelay(getSharedPreferences("settings", MODE_PRIVATE),mode));
-                    }
-                });
+                if (!r.isEmpty()) readings().keepVisual(out, r.get(0).ch, false, ctx.isEmpty());
+                publishHand(seq, out);
             }
         });
     }
@@ -2655,7 +2700,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     /** CNN 识别 + 上文下一字分布重排（一次前向拿整张分布） */
     private void cnnClassify(HwCnn net, List<float[]> strokes, String ctx, Engine e, final int seq) {
         List<HwCnn.Result> r;
-        try { r = net.classify(strokes, 30); } catch (Exception ex) { loadError = "手写识别失败：" + ex; return; }
+        try { r = net.classify(strokes, 30); }
+        catch (Exception ex) {
+            loadError = "手写识别失败：" + ex;
+            publishHand(seq, new ArrayList<String>());
+            return;
+        }
         if (seq != querySeq) return;
         float[] next = e != null && e.neural != null && e.alpha > 0 ? e.neural.nextLogProbs(ctx) : null;
         Integer[] ord = new Integer[r.size()];
@@ -2669,22 +2719,43 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         });
         final List<String> out = new ArrayList<>();
         for (int i = 0; i < Math.min(15, ord.length); i++) out.add(r.get(ord[i]).ch);
+        // A rare character can map to UNK in the language model even
+        // when its shape was recognized confidently. Keep it reachable.
+        if (!r.isEmpty()) readings().keepVisual(out, r.get(0).ch,
+                r.size() == 1 || r.get(0).logp - r.get(1).logp >= 2.3f, ctx.isEmpty());
+        if (seq != querySeq) return;
+        net.suggestRepeated(strokes, readings().repeats, out);
+        publishHand(seq, out);
+    }
+
+    private void publishHand(final int seq, final List<String> out) {
+        final List<String> labels = readings().hints(out);
         main.post(new Runnable() {
             public void run() {
-                if (seq != querySeq || !isHand()) return;
+                if (seq != querySeq || !isHand() || !fieldActive || secureField) return;
+                inkRequest = -1;
+                closeMore();
                 simple = out;
-                simpleHints = new ArrayList<>();
+                simpleHints = labels;
                 candKind = KIND_HAND;
                 cands = new ArrayList<>();
                 handAlt = -1;
                 refresh("");
-                main.removeCallbacks(hwTimeout);
-                main.postDelayed(hwTimeout, KeyboardLayout.handwritingDelay(getSharedPreferences("settings", MODE_PRIVATE),mode));
+                scheduleHandCommit();
             }
         });
     }
 
+    private void scheduleHandCommit() {
+        main.removeCallbacks(hwTimeout);
+        if (candKind == KIND_HAND && !simple.isEmpty() && (view == null || !view.isMore()))
+            main.postDelayed(hwTimeout, KeyboardLayout.handwritingDelay(getSharedPreferences("settings", MODE_PRIVATE),mode));
+    }
+
     // —— 手写上屏后：前几个是改选（替换刚上屏的字），后面是下一字预测（接着输入） ——
+    // Keep the complete recognition list while the strip shows five
+    // alternatives and a separate set of next-word predictions.
+    private List<String> handGrid;
     private int handAlt = -1;   // KIND_HAND_DONE 时改选候选的个数；-1 表示全是改选
 
     /** 按光标前的文字算下一字候选，和改选候选拼在一起显示 */
@@ -2694,7 +2765,9 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         CharSequence b = ic == null || privacyActive() ? null : ic.getTextBeforeCursor(16, 0);
         final String ctx = b == null ? "" : b.toString();
         simple = new ArrayList<>(alts);
-        simpleHints = new ArrayList<>();
+        // Only the alternatives were drawn by the user. Next-word
+        // predictions, emoji and symbols have no handwriting label.
+        simpleHints = readings().hints(alts);
         handAlt = alts.size();
         candKind = KIND_HAND_DONE;
         refresh("");
@@ -2710,6 +2783,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                         ArrayList<String> l = new ArrayList<>(alts);
                         for (String c : nx) if (l.size() < alts.size() + 6 && !alts.contains(c)) l.add(c);
                         simple = l;
+                        simpleHints = readings().hints(alts);
+                        if (!alts.isEmpty()) while (simpleHints.size() < l.size()) simpleHints.add("");
                         refresh("");
                     }
                 });
@@ -2735,7 +2810,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     /** 停笔超时：首选上屏、清空书写板，候选保留以便改选 */
     private void hwAutoCommit() {
         InputConnection ic = getCurrentInputConnection();
-        if (ic == null || candKind != KIND_HAND || simple.isEmpty() || !isHand()) return;
+        if (ic == null || candKind != KIND_HAND || simple.isEmpty() || !isHand()
+                || !fieldActive || secureField || view != null && view.isMore()) return;
         lastHw = simple.get(0);
         if (!ic.commitText(lastHw, 1)) return;
         Engine e = shared;
@@ -2797,6 +2873,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     /** 清空输入串（引擎侧的已选部分在后台线程清掉，主线程不等待） */
     private void resetComposing() {
+        handGrid = null;
         waitingWubi=null;
         closeMore();
         main.removeCallbacks(hwTimeout);
@@ -2943,6 +3020,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             if (ic != null && toolsAllowed() && index < toolValues.size()) commitTool(toolValues.get(index));
             return;
         }
+        // While the next stroke is being classified, the visible row
+        // still refers to the previous shape. Never commit its stale index.
+        if (isHand() && inkRequest == querySeq) return;
+        if (isHand() && handGrid != null) closeMore();
         if (ic != null) { index = mapShortcut(ic,index); if (index < 0) return; }
         if (extensionActive()) { if (ic!=null) pickLanguage(index); return; }
         if (ic != null) { index = mapEmojiIndex(ic, index); if (index < 0) return; }
@@ -3824,7 +3905,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             forgetEnglishPrediction(true);
             resetKeys();
             resetNumber();
-            if (chinese && input.isEmpty() && candKind==KIND_ENGINE) {
+            if (chinese && input.isEmpty() && candKind==KIND_ENGINE && !writing()) {
                 // Retire any in-flight list before the debounced cursor read.
                 ++querySeq;
                 activePrediction=-1;
@@ -3855,7 +3936,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void predictFromEditor() {
-        if (!toolCode.isEmpty()) return;
+        if (!toolCode.isEmpty() || writing()) return;
         if (extensionActive()) {
             if (extension.raw.isEmpty() && !emptyTools && !hasSelection) queryLanguage(false);
             return;
@@ -4214,7 +4295,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     }
 
     private void showPredictions() {
-        if (!toolCode.isEmpty()) return;
+        if (!toolCode.isEmpty() || writing()) return;
         if (extensionActive()) { if (!emptyTools) queryLanguage(false); return; }
         cancelEditorPrediction();
         final Engine e = shared;
@@ -4263,9 +4344,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 && candKind == KIND_ENGINE && !isWubi() && !isHand() && shared != null;
         if (!phonetic) pinyin.clear();
         if (view == null) return;
+        if (!isHand() || secureField || simple.isEmpty()) handGrid = null;
+        else if (candKind == KIND_HAND) handGrid = simple;
+        else if (candKind != KIND_HAND_DONE || handAlt <= 0) handGrid = null;
         if (candKind != KIND_ENGINE) {
             boolean enComp = candKind == KIND_EN && !enWord.isEmpty();
-            if (!enComp) closeMore();
+            if (!enComp && handGrid == null) closeMore();
             EmojiSuggestions pool = new EmojiSuggestions();
             if (candKind == KIND_WUBI && !input.isEmpty() && !simple.isEmpty() && suggestEmoji())
                 pool.simple(simple.get(0));
@@ -4291,7 +4375,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 hintsList=new ArrayList<>(hintsList);
                 padForEmoji(hintsList);
             }
-            view.setState(isWubi() ? input : enComp ? enWord : "", shownList, hintsList,
+            if (handGrid != null) view.setHandCandidates(shownList, hintsList);
+            else view.setState(isWubi() ? input : enComp ? enWord : "", shownList, hintsList,
                     shownList.isEmpty() && awaitingCandidates());
             view.setComposeCursor(enComp ? enCur : isWubi() && !input.isEmpty() ? cur : -1);
             view.setHighlightFirst(candKind != KIND_EN_PRED && candKind != KIND_EN);
@@ -4486,7 +4571,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             }
             host.showMore(labels, items, selected, reset, !ready);
             final List<Engine.Candidate> snapshot=groups.get(0).items;
-            if (!ready || requested==snapshot || nine || snapshot.isEmpty()) return;
+            if (!ready || requested==snapshot || snapshot.isEmpty() || (nine && !e.hasExactNineReading(raw))) return;
             requested = snapshot;
             onEngine(new Runnable() { public void run() {
                 if (morePage != MorePage.this || seq != querySeq) return;
@@ -4674,6 +4759,33 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 startActivity(langs);
             }
             return;
+        }
+        if (isHand() && inkRequest == querySeq && (tool.equals("expand") || tool.startsWith("more:"))) return;
+        if (isHand() && handGrid != null && fieldActive && !secureField && view != null
+                && (candKind == KIND_HAND || candKind == KIND_HAND_DONE && handAlt > 0)) {
+            if (tool.equals("expand")) {
+                if (view.isMore()) {
+                    closeMore();
+                    scheduleHandCommit();
+                } else if (!view.holding()) {
+                    main.removeCallbacks(hwTimeout);
+                    view.showHandMore(handGrid, readings().hints(handGrid));
+                }
+                return;
+            }
+            if (tool.startsWith("more:0:")) {
+                if (!view.isMore()) return;
+                int index = Integer.parseInt(tool.substring(7));
+                InputConnection editor = getCurrentInputConnection();
+                if (editor == null || index < 0 || index >= handGrid.size()) return;
+                String word = handGrid.get(index);
+                closeMore();
+                // This grid contains only the original recognition results.
+                // Strip-only emoji and symbols must never shift its indices.
+                if (candKind == KIND_HAND_DONE) replaceHw(editor, word, true);
+                else if (!commitShape(editor, word, true, true)) scheduleHandCommit();
+                return;
+            }
         }
         if (!chinese && candKind==KIND_EN && fieldActive && !secureField && enResult!=null) {
             if (tool.equals("expand")) {

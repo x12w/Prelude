@@ -24,10 +24,10 @@ printf '%s\n' 'package com.shurufa.ime; final class Endpoints { static String BA
 (cd ../.. && source ./stage-assets.sh && prepare_prelude_autofill "$tmp/autofill.jar")
 "$bt/aapt" package -f -m -J "$tmp/gen" -M ../../AndroidManifest.xml -S ../../res -I "$sdk"
 javac -source 8 -target 8 -nowarn -encoding UTF-8 -bootclasspath "$sdk" -cp "$jar:$tmp/autofill.jar" \
-  -sourcepath "../../src:$tmp/gen" -d "$tmp/bin" "$tmp/Endpoints.java" LanguageBenchmark.java LanguageUiTest.java RecordUiTest.java InputSetupTest.java SwitchUiTest.java EditingUiTest.java InterestUiTest.java WindowUiTest.java
+  -sourcepath "../../src:$tmp/gen" -d "$tmp/bin" "$tmp/Endpoints.java" LanguageBenchmark.java LanguageUiTest.java RecordUiTest.java InputSetupTest.java SwitchUiTest.java EditingUiTest.java InterestUiTest.java WindowUiTest.java LookUiTest.java
 "$bt/aapt" package -f -M AndroidManifest.xml -I "$sdk" -A "$tmp/assets" -F "$tmp/test.apk"
 java -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 26 --lib "$sdk" \
-  --output "$tmp/apk" "$tmp"/bin/com/shurufa/ime/{LanguageBenchmark,LanguageUiTest,RecordUiTest,InputSetupTest,SwitchUiTest,EditingUiTest,InterestUiTest,WindowUiTest}*.class
+  --output "$tmp/apk" "$tmp"/bin/com/shurufa/ime/{LanguageBenchmark,LanguageUiTest,RecordUiTest,InputSetupTest,SwitchUiTest,EditingUiTest,InterestUiTest,WindowUiTest,LookUiTest}*.class
 (cd "$tmp/apk" && zip -q ../test.apk classes.dex)
 "$bt/zipalign" -f 4 "$tmp/test.apk" "$tmp/aligned.apk"
 java -jar "$bt/lib/apksigner.jar" sign --ks "$key" --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \

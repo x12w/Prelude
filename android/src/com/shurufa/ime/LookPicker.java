@@ -11,7 +11,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-/** 内置预设：每种按键样式一张卡（缩略图 + 一排配色圆点），同样式的不同配色不再平铺。设置页和首次引导共用。 */
+/** 外观页和首次引导共用。保留一张完整键盘预览，样式选择器仅渲染三枚示例键。 */
 final class LookPicker {
     interface OnPick { void pick(Skin.Profile p); }
 
@@ -56,7 +56,10 @@ final class LookPicker {
     }
 
     static Bitmap thumbnail(Context c, Skin.Profile p, int width) {
-        KeyboardView v = preview(c, p);
+        return thumbnail(preview(c, p), width);
+    }
+
+    private static Bitmap thumbnail(KeyboardView v, int width) {
         v.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         v.layout(0, 0, v.getMeasuredWidth(), v.getMeasuredHeight());
@@ -65,52 +68,66 @@ final class LookPicker {
         return b;
     }
 
-    /** width：卡片内容宽度（像素） */
-    static LinearLayout styleCards(final Context c, final PreludeUi ui, String activeId, int width, final OnPick pick) {
+    private static ImageView picture(PreludeUi ui, Bitmap b, int radius) {
+        ImageView image = new ImageView(ui.ctx);
+        image.setImageBitmap(b);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setAdjustViewBounds(true);
+        image.setBackground(ui.round(ui.card, radius));
+        image.setClipToOutline(true);
+        image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return image;
+    }
+
+    // 展示顺序与保存的样式编号无关。选颜色保留当前键形，选键形保留当前颜色。
+    private static final int[] ORDER = {0, Skin.FROSTED, Skin.LIQUID,
+            Skin.MECHANICAL, Skin.CONTRAST, 1, 2, 3, Skin.CLASSIC};
+
+    static LinearLayout styleCards(Context c, PreludeUi ui, String activeId, int width, final OnPick pick) {
         LinearLayout list = new LinearLayout(c);
         list.setOrientation(LinearLayout.VERTICAL);
         Skin.Profile active = Skin.get(c, activeId);
-        for (int style = 0; style < Skin.STYLES.length; style++) {
-            boolean here = active != null && active.builtin() && active.style == style
-                    && active.palette >= 0 && active.palette < PreludeUi.COLORS.length;
-            int shownPalette = here ? active.palette : ui.palette;
-            final Skin.Profile rep = Skin.get(c, Skin.presetId(style, shownPalette));
+        if (active == null) active = Skin.get(c, Skin.DEFAULT);
+        int current = active.style >= 0 && active.style < Skin.STYLES.length ? active.style : 0;
+        KeyboardView board = preview(c, active);
+        list.addView(picture(ui, thumbnail(board, width), 16), new LinearLayout.LayoutParams(-1, -2));
+        list.addView(swatches(c, ui, current, active.builtin() ? ui.palette : -1, pick),
+                new LinearLayout.LayoutParams(-1, ui.px(48)));
+
+        LinearLayout row = null;
+        for (int i = 0; i < ORDER.length; i++) {
+            if (i % 3 == 0) {
+                row = new LinearLayout(c);
+                LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1, -2);
+                line.bottomMargin = ui.px(8);
+                list.addView(row, line);
+            }
+            int style = ORDER[i];
+            boolean selected = active.builtin() && style == current;
+            final Skin.Profile p = Skin.get(c, Skin.presetId(style, ui.palette));
             LinearLayout card = new LinearLayout(c);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(ui.px(12), ui.px(12), ui.px(12), ui.px(12));
-            GradientDrawable bg = ui.round(ui.card, 24);
-            if (here) bg.setStroke(ui.px(2), ui.accent);
+            card.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            card.setPadding(ui.px(5), ui.px(5), ui.px(5), ui.px(6));
+            GradientDrawable bg = ui.round(selected ? ui.tonal : ui.card, 16);
+            if (selected) bg.setStroke(ui.px(2), ui.accent);
             card.setBackground(ui.ripple(bg));
-            ImageView img = new ImageView(c);
-            img.setImageBitmap(thumbnail(c, rep, width - ui.px(24)));
-            img.setAdjustViewBounds(true);
-            img.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            img.setBackground(ui.round(ui.card, 16));
-            img.setClipToOutline(true);
-            LinearLayout head = new LinearLayout(c);
-            head.setGravity(Gravity.CENTER_VERTICAL);
-            head.setPadding(ui.px(4), 0, 0, ui.px(2));
-            head.addView(ui.label(I18n.t(Skin.STYLES[style]) + (ui.language.equals("zh") ? I18n.t("样式") : ""), 16, ui.text, true), new LinearLayout.LayoutParams(0, -2, 1));
-            // 每张卡预留同样的标记高度，换配色时圆点不会跟着跳动。
-            TextView cur = ui.label(I18n.t(PreludeUi.COLORS[shownPalette]), 13, ui.onTonal, true);
-            cur.setCompoundDrawables(ui.glyph(R.drawable.ic_ok, ui.onTonal, 16), null, null, null);
-            cur.setCompoundDrawablePadding(ui.px(4));
-            cur.setContentDescription(I18n.t("使用中，") + rep.name);
-            cur.setBackground(ui.round(ui.tonal, 16));
-            cur.setPadding(ui.px(10), ui.px(5), ui.px(10), ui.px(5));
-            cur.setVisibility(here ? View.VISIBLE : View.INVISIBLE);
-            head.addView(cur);
-            card.addView(head);
-            LinearLayout dots = swatches(c, ui, style, here ? active.palette : -1, pick);
-            card.addView(dots, new LinearLayout.LayoutParams(-1, -2));
-            // 小屏也先看到可操作的样式和色点，预览随卡片向下展开。
-            LinearLayout.LayoutParams preview = new LinearLayout.LayoutParams(-1, -2);
-            preview.topMargin = ui.px(8);
-            card.addView(img, preview);
-            card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(rep); } });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-            lp.bottomMargin = ui.px(12);
-            list.addView(card, lp);
+            card.setSelected(selected);
+            card.setContentDescription(I18n.t(Skin.STYLES[style]));
+            card.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { pick.pick(p); }
+            });
+            ImageView sample = picture(ui, board.styleSample(p), 11);
+            sample.setMaxWidth(ui.px(122));
+            card.addView(sample, new LinearLayout.LayoutParams(-2, -2));
+            TextView label = ui.label(I18n.t(Skin.STYLES[style]), 14, selected ? ui.onTonal : ui.text, selected);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, ui.px(4), 0, 0);
+            ui.fitLines(label, 11, 14, 2);
+            card.addView(label, new LinearLayout.LayoutParams(-1, -2, 1));
+            LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
+            if (i % 3 != 2) cell.rightMargin = ui.px(8);
+            row.addView(card, cell);
         }
         return list;
     }
@@ -131,7 +148,7 @@ final class LookPicker {
             View dot = new View(c);
             GradientDrawable fill = new GradientDrawable();
             fill.setShape(GradientDrawable.OVAL);
-            fill.setColor(new PreludeUi(c, p.palette).accent);
+            fill.setColor(ui.swatch(p.palette));
             dot.setBackground(fill);
             swatch.addView(dot, new FrameLayout.LayoutParams(ui.px(22), ui.px(22), Gravity.CENTER));
             cell.setSelected(sel);

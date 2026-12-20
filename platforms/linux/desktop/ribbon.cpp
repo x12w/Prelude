@@ -1,0 +1,277 @@
+#include "ribbon.h"
+#include "catalog.h"
+#include <pango/pangocairo.h>
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace prelude {
+namespace {
+void color(cairo_t *c, unsigned rgb, double alpha = 1.) {
+    cairo_set_source_rgba(c, (rgb >> 16) / 255., ((rgb >> 8) & 255) / 255., (rgb & 255) / 255., alpha);
+}
+
+void pill(cairo_t *c, double x, double y, double w, double h, double radius) {
+    radius = std::min({radius, w / 2, h / 2});
+    constexpr auto quarter = std::numbers::pi / 2;
+    cairo_new_sub_path(c);
+    cairo_arc(c, x + w - radius, y + radius, radius, -quarter, 0);
+    cairo_arc(c, x + w - radius, y + h - radius, radius, 0, quarter);
+    cairo_arc(c, x + radius, y + h - radius, radius, quarter, 2 * quarter);
+    cairo_arc(c, x + radius, y + radius, radius, 2 * quarter, 3 * quarter);
+    cairo_close_path(c);
+}
+
+// Confine highlights to the glass surface and leave the text untouched.
+void sheen(cairo_t *cr, double y, double height, bool liquid, bool dark) {
+    auto *gradient = cairo_pattern_create_linear(0, y, 0, y + height);
+    const double light = dark ? .16 : .32;
+    cairo_pattern_add_color_stop_rgba(gradient, 0, 1, 1, 1, light);
+    cairo_pattern_add_color_stop_rgba(gradient, liquid ? .46 : 1., 1, 1, 1, 0);
+    if (liquid) cairo_pattern_add_color_stop_rgba(gradient, 1, .47, .66, 1, .15);
+    cairo_set_source(cr, gradient);
+    cairo_fill_preserve(cr);
+    cairo_pattern_destroy(gradient);
+}
+
+class Type {
+    cairo_t *cr_;
+    PangoLayout *layout_;
+    PangoFontDescription *font_;
+public:
+    explicit Type(cairo_t *cr) : cr_(cr), layout_(pango_cairo_create_layout(cr)),
+                                font_(pango_font_description_from_string("Sans")) {
+        pango_layout_set_single_paragraph_mode(layout_, true);
+        pango_layout_set_ellipsize(layout_, PANGO_ELLIPSIZE_END);
+    }
+    ~Type() {
+        pango_font_description_free(font_);
+        g_object_unref(layout_);
+    }
+    int prepare(const std::string &value, int px, int maxWidth = -1, bool bold = false) {
+        pango_font_description_set_weight(font_, bold ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+        pango_font_description_set_absolute_size(font_, px * PANGO_SCALE);
+        pango_layout_set_font_description(layout_, font_);
+        pango_layout_set_width(layout_, maxWidth > 0 ? maxWidth * PANGO_SCALE : -1);
+        pango_layout_set_text(layout_, value.c_str(), int(value.size()));
+        int width;
+        pango_layout_get_pixel_size(layout_, &width, nullptr);
+        return width;
+    }
+    void paint(int x, int centerY, unsigned rgb) {
+        int h;
+        pango_layout_get_pixel_size(layout_, nullptr, &h);
+        color(cr_, rgb);
+        cairo_move_to(cr_, x, centerY - h / 2);
+        pango_cairo_show_layout(cr_, layout_);
+    }
+};
+} // namespace
+
+int Ribbon::hit(int x, int y) const {
+    for (const auto &r : hits)
+        if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) return r.index;
+    return None;
+}
+
+Ribbon::Recording Ribbon::record(int hovered, int pressed) {
+    Recording recording;
+    recording.surface.reset(cairo_recording_surface_create(CAIRO_CONTENT_COLOR_ALPHA, nullptr));
+    auto *cr = cairo_create(recording.surface.get());
+    draw(cr, hovered, pressed);
+    if (cairo_status(cr) != CAIRO_STATUS_SUCCESS) recording.surface.reset();
+    cairo_destroy(cr);
+    return recording;
+}
+
+bool Ribbon::Recording::paint(void *pixels, int width, int height, int stride, double scale) const {
+    if (!pixels || !surface || cairo_surface_status(surface.get()) != CAIRO_STATUS_SUCCESS) return false;
+    auto *image = cairo_image_surface_create_for_data(static_cast<unsigned char *>(pixels),
+        CAIRO_FORMAT_ARGB32, width, height, stride);
+    auto *cr = cairo_create(image);
+    cairo_scale(cr, scale, scale);
+    cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+    cairo_set_source_surface(cr, surface.get(), 0, 0);
+    cairo_paint(cr);
+    const bool ok = cairo_status(cr) == CAIRO_STATUS_SUCCESS;
+    cairo_destroy(cr);
+    cairo_surface_destroy(image);
+    return ok;
+}
+
+// Layout, hit regions and paint use logical coordinates. The Qt view can be
+// narrower than a desktop panel. Never shrink the font to squeeze in a row.
+void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
+    const auto &material = looks::materials.at(style);
+    const auto &palette = dark ? material.dark : material.light;
+    const auto &swatch = looks::accents.at(accent);
+    const unsigned selectedFill = dark ? swatch.dark : swatch.light;
+    const bool caps = material.id == "mechanical";
+    const bool liquid = material.id == "liquid";
+    const bool contrast = material.id == "contrast";
+    const int px = int(std::round(fontSize * 96. / 72));
+    const int small = std::max(12, px * 3 / 4);
+    const int line = std::max(36, px + 18), top = std::max(36, small + 20);
+    const int pad = 8, limit = std::clamp(maxWidth, 236, vertical ? 408 : 752);
+    int inset = liquid ? 12 : 9;
+    Type text(cr);
+    hits.clear();
+    const auto position = std::to_string(page + 1) + " / " + std::to_string(pages);
+    const int navigation = pages > 1 ? 78 + text.prepare(position, 12, 78, contrast) : 0;
+    width = std::max(236, text.prepare(title, small, limit - navigation - 48, contrast) + navigation + 48);
+    int x = pad, y = top;
+    const auto labelSize = [&](const Item &item) {
+        if (item.label.empty()) return 0;
+        const int number = text.prepare(item.label, small, 44, contrast);
+        return caps ? std::max(small + 7, number + 8) + 7 : number + 7;
+    };
+    const int available = limit - 2 * pad;
+    const int count = int(items.size());
+    int total = std::max(0, count - 1) * 2;
+    for (const auto &item : items) {
+        const int natural = labelSize(item) + text.prepare(item.text, px, -1, contrast);
+        hits.push_back({0, 0, natural, line, int(hits.size())});
+        total += natural + 2 * inset;
+    }
+    // Tighten only the padding if that saves a wrap. Otherwise find the
+    // narrowest row limit that keeps the original line count. A single
+    // ninth candidate should not be stranded under a nearly full first row.
+    if (!vertical && count && total > available) {
+        const int trim = (total - available + 2 * count - 1) / (2 * count);
+        if (inset - trim >= (liquid ? 9 : 7)) inset -= trim;
+    }
+    int widest = 0;
+    for (auto &r : hits) {
+        r.width = std::min(available, r.width + 2 * inset);
+        widest = std::max(widest, r.width);
+    }
+    int wrap = available;
+    if (!vertical && total > available) {
+        const auto rows = [&](int budget) {
+            int n = 1, used = 0;
+            for (const auto &r : hits) {
+                if (used && used + r.width > budget) {
+                    ++n;
+                    used = 0;
+                }
+                used += r.width + 2;
+            }
+            return n;
+        };
+        const int target = rows(available);
+        while (widest < wrap) {
+            const int mid = (widest + wrap) / 2;
+            if (rows(mid) > target) widest = mid + 1;
+            else wrap = mid;
+        }
+    }
+    for (auto &r : hits) {
+        if (x > pad && (vertical || x + r.width > pad + wrap)) {
+            x = pad;
+            y += line + 2;
+        }
+        r.x = x;
+        r.y = y;
+        width = std::max(width, x + r.width + pad);
+        x += r.width + 2;
+    }
+    height = y + line + pad;
+    if (vertical) for (auto &r : hits) r.width = width - 2 * pad;
+
+    const double edge = contrast ? 2. : 1.;
+    pill(cr, edge / 2, edge / 2, width - edge, height - edge, material.radius);
+    color(cr, palette.base, translucent ? palette.opacity : 1.);
+    cairo_fill_preserve(cr);
+    if (material.blur) sheen(cr, 0, height, liquid, dark);
+    color(cr, palette.edge);
+    cairo_set_line_width(cr, edge);
+    cairo_stroke(cr);
+    if (material.blur) {
+        pill(cr, 1.5, 1.5, width - 3, height - 3, material.radius - 1);
+        color(cr, 0xffffff, dark ? (liquid ? .42 : .18) : .8);
+        cairo_stroke(cr);
+    }
+
+    const int middle = top / 2 + 1;
+    color(cr, selectedFill);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_width(cr, 2);
+    int bar = 16;
+    for (int length : {2, 5, 3, 6, 2}) {
+        cairo_move_to(cr, bar, middle - length);
+        cairo_line_to(cr, bar, middle + length);
+        bar += 3;
+    }
+    cairo_stroke(cr);
+    text.prepare(title, small, width - navigation - 48, contrast);
+    text.paint(37, middle, palette.ink);
+
+    for (const auto &r : hits) {
+        const auto &item = items[r.index];
+        const bool chosen = r.index == selected;
+        const bool down = r.index == pressed;
+        const bool over = r.index == hovered;
+        const int shift = down && !contrast ? (caps ? 2 : 1) : 0;
+        const int cy = r.y + line / 2 + shift;
+        const int left = r.x + inset;
+        if (chosen || over || down) {
+            pill(cr, r.x, r.y + shift, r.width, line - shift, material.focus);
+            if (chosen) color(cr, selectedFill);
+            else color(cr, contrast ? palette.side : selectedFill, contrast ? 1. : down ? .22 : .13);
+            cairo_fill_preserve(cr);
+            if (liquid && chosen) {
+                // A narrow, unfilled rim preserves the contrast of the label.
+                color(cr, 0xffffff, .48);
+                cairo_set_line_width(cr, 1.5);
+                cairo_stroke_preserve(cr);
+            }
+            if ((over || down) && (contrast || chosen)) {
+                color(cr, chosen ? palette.onAccent : palette.ink, contrast ? 1. : .6);
+                cairo_set_line_width(cr, 1.5);
+                cairo_stroke_preserve(cr);
+            }
+            cairo_new_path(cr);
+        }
+        const int label = labelSize(item);
+        if (label) {
+            if (caps) {
+                const int cw = label - 7, ch = small + 7;
+                const int base = cy - ch / 2 - 1;
+                pill(cr, left, base + (down ? 0 : 2), cw, ch, 4);
+                color(cr, palette.side);
+                cairo_fill(cr);
+                pill(cr, left, base, cw, ch, 4);
+                color(cr, palette.key);
+                cairo_fill(cr);
+                const int w = text.prepare(item.label, small, cw - 6);
+                text.paint(left + (cw - w) / 2, cy - 1, palette.ink);
+            } else {
+                text.paint(left, cy, chosen ? palette.onAccent : palette.muted);
+            }
+        }
+        text.prepare(item.text, px, std::max(1, r.width - label - 2 * inset), contrast);
+        text.paint(left + label, cy, chosen ? palette.onAccent : palette.ink);
+    }
+    if (pages <= 1) return;
+    const int w = text.prepare(position, 12, 78, contrast);
+    text.paint(width - 72 - w, middle, palette.muted);
+    for (int i = 0; i < 2; ++i) {
+        const int cx = width - 50 + i * 28;
+        const int id = i ? Next : Previous;
+        const bool available = i ? page + 1 < pages : page > 0;
+        if (available) hits.push_back({cx - 14, middle - 14, 28, 28, id});
+        if (available && (hovered == id || pressed == id)) {
+            pill(cr, cx - 12, middle - 12, 24, 24, material.focus);
+            color(cr, selectedFill, pressed == id ? .28 : .14);
+            cairo_fill(cr);
+        }
+        color(cr, palette.ink, available ? 1. : .36);
+        cairo_set_line_width(cr, contrast ? 2.5 : 1.6);
+        const int offset = i ? -2 : 2;
+        cairo_move_to(cr, cx + offset, middle - 4);
+        cairo_line_to(cr, cx - offset, middle);
+        cairo_line_to(cr, cx + offset, middle + 4);
+        cairo_stroke(cr);
+    }
+}
+} // namespace prelude

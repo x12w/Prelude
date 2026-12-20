@@ -100,9 +100,29 @@ public final class ContextBenchmark extends Instrumentation {
         List<?> current=labels(view);
         List<?> painted=(List<?>)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"paintedLabels");
         List<?> rects=(List<?>)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"candRects");
-        return current.size()>where && text.equals(current.get(where)) && painted!=null
-                && painted.size()>where && text.equals(painted.get(where)) && rects.size()>where
-                && ((RectF)rects.get(where)).right<=view.getWidth();
+        if (where<0 || current.size()<=where || !text.equals(current.get(where)) || painted==null
+                || painted.size()<=where || !text.equals(painted.get(where)) || rects.size()<=where) return false;
+        RectF cell=(RectF)rects.get(where);
+        float edge=(Float)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"candListRight");
+        return !cell.isEmpty() && cell.left>=0 && cell.right<=Math.min(edge,view.getWidth());
+    }
+
+    // Narrow displays can clip even a top-five result. Drag inside the
+    // candidate strip and wait for a fresh hit map before tapping the word.
+    private static void scrollCandidates(View view) throws Exception {
+        Class<?> board=Class.forName("com.shurufa.ime.KeyboardView");
+        float edge=(Float)read(board,view,"candListRight");
+        for (Object entry:(List<?>)read(board,view,"candRects")) {
+            RectF cell=(RectF)entry;
+            if (cell.isEmpty() || cell.centerX()<0 || cell.centerX()>=edge) continue;
+            long down=SystemClock.uptimeMillis();
+            for (int action:new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP}) {
+                float x=action==MotionEvent.ACTION_DOWN ? edge*.75f : edge*.35f;
+                MotionEvent e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,cell.centerY(),0);
+                try { view.dispatchTouchEvent(e); } finally { e.recycle(); }
+            }
+            return;
+        }
     }
 
     private static void tap(View view,int index) throws Exception {
@@ -186,6 +206,83 @@ public final class ContextBenchmark extends Instrumentation {
         }
         if (Math.abs(mass-1)>.0001) throw new AssertionError("key normalization");
         return prefix.isEmpty() ? rank<=3 : prefix.length()<6 || rank==1;
+    }
+
+    private void dialogueKeys(String code) throws Throwable {
+        dialogueKeys("dialogue","",code);
+    }
+
+    private void dialogueKeys(String mode,String initial,String code) throws Throwable {
+        fixture(mode);
+        await("dialogue field "+mode,(ime,ic,v)->{
+            if (!mode.equals(ime.getCurrentInputEditorInfo().privateImeOptions)) return false;
+            CharSequence before=ic.getTextBeforeCursor(32,0);
+            return before!=null && initial.contentEquals(before);
+        });
+        for (int i=0;i<code.length();i++) key(code.substring(i,i+1));
+        await("visible spelling "+code,(ime,ic,v)->code.equals(read(ime.getClass(),ime,"candsFor")));
+    }
+
+    private int commonPosition, recentPosition;
+
+    private void checkDialogue() throws Throwable {
+        dialogueKeys("wzaidtshang");
+        await("mixed phrase",(ime,ic,v)->visible(v,0,"我在地铁上"));
+        key("SPACE");
+        await("mixed phrase committed",(ime,ic,v)->ends(ic,"我在地铁上"));
+
+        dialogueKeys("hbl");
+        await("rank a recent expression",(ime,ic,v)->{
+            int i=labels(v).indexOf("夯爆了"), j=labels(v).indexOf("回不来");
+            if (i<0 || i>=5 || j<0 || j>=5) return false;
+            // Replaying the tap in the same fixture can teach the IME this
+            // choice. A fresh keyboard must still lead with the usual reply.
+            if (j!=0) {
+                if (i!=0 || !visible(v,i,"夯爆了")) return false;
+                Object engine=read(ime.getClass(),null,"shared");
+                Object user=read(engine.getClass(),engine,"user");
+                if (!Boolean.TRUE.equals(user.getClass().getMethod("knows",String.class)
+                        .invoke(user,"夯爆了"))) return false;
+            } else if (!visible(v,0,"回不来")) return false;
+            commonPosition=j+1;
+            recentPosition=i+1;
+            return true;
+        });
+        await("tap a recent expression",(ime,ic,v)->{
+            int i=recentPosition-1;
+            if (labels(v).indexOf("夯爆了")!=i) return false;
+            if (!visible(v,i,"夯爆了")) {
+                scrollCandidates(v);
+                return false;
+            }
+            tap(v,i);
+            return true;
+        });
+        await("expression committed",(ime,ic,v)->ends(ic,"夯爆了"));
+
+        dialogueKeys("wait",ContextFixture.WAIT,"dwyh");
+        await("reply with prefix",(ime,ic,v)->visible(v,0,"等我一会"));
+        key("SPACE");
+        await("reply committed",(ime,ic,v)->ends(ic,ContextFixture.WAIT+"等我一会"));
+
+        dialogueKeys("pickup",ContextFixture.PICKUP,"jn");
+        await("two-key tail",(ime,ic,v)->visible(v,0,"接你"));
+        key("SPACE");
+        await("prefix committed once",(ime,ic,v)->{
+            CharSequence before=ic.getTextBeforeCursor(32,0);
+            return before!=null && (ContextFixture.PICKUP+"接你").contentEquals(before);
+        });
+
+        dialogueKeys("weather",ContextFixture.WEATHER,"xyl");
+        await("three-key continuation",(ime,ic,v)->visible(v,0,"下雨了"));
+        key("SPACE");
+        await("weather committed",(ime,ic,v)->ends(ic,ContextFixture.WEATHER+"下雨了"));
+
+        dialogueKeys("wozaiditie");
+        await("direct phrase with separate extension",(ime,ic,v)->
+                visible(v,0,"我在地铁") && labels(v).contains("我在地铁上"));
+        key("SPACE");
+        await("space omits the predicted suffix",(ime,ic,v)->ends(ic,"我在地铁"));
     }
 
     private void checkProtectedEditors() throws Throwable {
@@ -301,6 +398,11 @@ public final class ContextBenchmark extends Instrumentation {
         try {
             check();
             checkProtectedEditors();
+            if (Arrays.asList(getTargetContext().getAssets().list("")).contains("dialogue-zh.bin")) {
+                checkDialogue();
+                result.putString("dialogue-editor","ok");
+                result.putString("dialogue-common-recent",commonPosition+" "+recentPosition);
+            }
             result.putString("editor","ok");
             result.putString("protected-editor","ok");
             result.putString("key-prediction","ok");

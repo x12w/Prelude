@@ -128,6 +128,12 @@ static void english(PreludeResources *data) {
     CHECK(prelude_english_edit(desk.s,&raw)==PRE_EN_TYPING && std::string(raw)=="mor");
     CHECK(std::string(desk.key(PRE_TAB).commit)=="ning ");
     desk.pass(PRE_ENGLISH_ERASED);
+    prelude_context(desk.s,"good ");
+    direct(desk,"morx");
+    desk.pass(PRE_ENGLISH_ERASED);
+    CHECK(!*desk.key(PRE_ENGLISH_ERASED_BY_CLIENT).commit);
+    CHECK(std::string(desk.key(PRE_TAB).commit)=="ning ");
+    CHECK(prelude_english_edit(desk.s,&raw)==PRE_EN_APPEND);
     direct(desk,"hel");
     auto stale=desk.view().revision;
     desk.pass(PRE_RETURN); desk.pass(PRE_BACKSPACE); desk.pass(PRE_LEFT);
@@ -235,6 +241,47 @@ int main(int argc, char **argv) {
     auto *data=prelude_load_user(argv[1],""); // do not access a user's updates
     CHECK(data);
     english(data);
+    if (std::filesystem::is_regular_file(std::filesystem::path(argv[1])/"dialogue-keys.bin")) {
+        Client dialogue(data);
+        dialogue.type("wzaidtshang");
+        dialogue.select("我在地铁上");
+        CHECK(std::string(dialogue.view().commit)=="我在地铁上");
+        prelude_reset(dialogue.s);
+        dialogue.type("hbl");
+        dialogue.select("夯爆了");
+        CHECK(std::string(dialogue.view().commit)=="夯爆了");
+        // Space confirms only the phonetic input. Choosing a longer
+        // completion explicitly can add the remainder.
+        dialogue.expect("wozaiditie","我在地铁");
+        prelude_reset(dialogue.s);
+        dialogue.type("wozaiditie");
+        dialogue.select("我在地铁上");
+        CHECK(std::string(dialogue.view().commit)=="我在地铁上");
+        prelude_reset(dialogue.s);
+        prelude_context(dialogue.s,"今天晚上");
+        dialogue.key(';',PRE_CTRL);
+        dialogue.select("吃什么");
+        CHECK(std::string(dialogue.view().commit)=="吃什么");
+    }
+    {
+        Client preview(data);
+        CHECK(!prelude_passive(preview.s));
+        CHECK(prelude_set_shortcuts(data,"nh\t示例短语\n"));
+        CHECK(!prelude_set_shortcuts(data,"BAD\tbad\n"));
+        preview.expect("nh","示例短语");
+        prelude_privacy(preview.s,PRE_PRIVATE);
+        preview.expect("nh","你好");
+        prelude_privacy(preview.s,PRE_NORMAL);
+        CHECK(prelude_set_shortcuts(data,""));
+        prelude_auto_next(preview.s,1);
+        preview.expect("rengong","人工");
+        CHECK(prelude_passive(preview.s));
+        preview.pass('1'); preview.pass(' '); preview.pass(PRE_TAB);
+        preview.select("智能");
+        CHECK(std::string(preview.view().commit)=="智能");
+        prelude_auto_next(preview.s,0);
+        CHECK(!prelude_passive(preview.s) && !preview.view().count);
+    }
     Client a(data),b(data),touch(data,PRE_TOUCH|PRE_LIGHT);
     prelude_unload(data); // Clients must keep their own references.
     a.pass(' '); a.pass(PRE_BACKSPACE); a.pass(PRE_RETURN); a.pass(PRE_LEFT);

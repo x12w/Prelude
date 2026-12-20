@@ -36,10 +36,13 @@ impl Quantized {
             .split_at_checked(rows * cols)
             .ok_or_else(|| invalid("short weights"))?;
         *input = rest;
-        Ok(Self {
+        Ok(Self::from_bytes(raw, floats(input, rows)?))
+    }
+    pub(super) fn from_bytes(raw: &[u8], scales: Vec<f32>) -> Self {
+        Self {
             rows: raw.iter().map(|&v| v as i8).collect(),
-            scales: floats(input, rows)?,
-        })
+            scales,
+        }
     }
     pub(super) fn row<const N: usize>(&self, id: usize, out: &mut [f32; N]) {
         let scale = self.scales[id];
@@ -85,7 +88,21 @@ impl Projection {
         bias: bool,
         compact: bool,
     ) -> io::Result<Self> {
-        let mut q = Quantized::read(r, rows, cols)?;
+        let q = Quantized::read(r, rows, cols)?;
+        let bias = if bias {
+            floats(r, rows)?
+        } else {
+            vec![0.; rows]
+        };
+        Ok(Self::from_weights(q, bias, compact))
+    }
+
+    pub(super) fn from_weights(mut q: Quantized, bias: Vec<f32>, compact: bool) -> Self {
+        let rows = q.scales.len();
+        let cols = q.rows.len() / rows;
+        debug_assert!(
+            rows.is_multiple_of(BLOCK) && rows == bias.len() && q.rows.len() == rows * cols
+        );
         // Tile across output channels. The keyboard extension keeps its
         // projection matrices in int8 and decodes only one tile at a time.
         let mut packed = vec![0i8; cols * rows];
@@ -105,15 +122,11 @@ impl Projection {
             }
             Tiles::Expanded(values)
         };
-        Ok(Self {
+        Self {
             size: rows,
             weights,
-            bias: if bias {
-                floats(r, rows)?
-            } else {
-                vec![0.; rows]
-            },
-        })
+            bias,
+        }
     }
 
     pub(super) fn run(&self, x: &[f32], result: &mut [f32]) {
@@ -292,6 +305,51 @@ struct Layer {
     down: Projection,
 }
 
+// PDK1 only augments PIN1 when a digit or a spelled syllable is present.
+// Letter-only queries keep the original projections and activation order.
+const RANK: usize = 32;
+struct Residual {
+    a: Projection,
+    b: Projection,
+}
+impl Residual {
+    fn read(r: &mut &[u8], input: usize, output: usize, compact: bool) -> io::Result<Self> {
+        Ok(Self {
+            a: Projection::read(r, RANK, input, false, compact)?,
+            b: Projection::read(r, output, RANK, false, compact)?,
+        })
+    }
+
+    fn add(&self, x: &[f32], out: &mut [f32], scratch: &mut [f32]) {
+        let (low, rest) = scratch.split_at_mut(out.len() / self.b.size * RANK);
+        let delta = &mut rest[..out.len()];
+        self.a.run(x, low);
+        self.b.run(low, delta);
+        for (dst, &d) in out.iter_mut().zip(delta.iter()) {
+            *dst += d;
+        }
+    }
+}
+
+pub(super) struct Adapter {
+    pub(super) embedding: Quantized,
+    layers: Vec<[Residual; 3]>,
+}
+impl Adapter {
+    pub(super) fn read(r: &mut &[u8], keys: usize, compact: bool) -> io::Result<Self> {
+        let embedding = Quantized::read(r, keys, DIM)?;
+        let mut layers = Vec::new();
+        for _ in 0..6 {
+            layers.push([
+                Residual::read(r, DIM, 3 * DIM, compact)?,
+                Residual::read(r, DIM, DIM, compact)?,
+                Residual::read(r, 3 * DIM, DIM, compact)?,
+            ]);
+        }
+        Ok(Self { embedding, layers })
+    }
+}
+
 pub(super) struct Transformer<const D: usize = DIM> {
     embedding: Quantized,
     bias: Vec<f32>,
@@ -454,7 +512,7 @@ impl<const D: usize> Transformer<D> {
     // Use the last state for causal word prediction, or all key positions
     // after the leading context tokens for bidirectional spelling scores.
     pub(super) fn run(&self, x: Vec<f32>, causal: bool, start: usize) -> Vec<f32> {
-        self.encode(x, causal, start, |wide| {
+        self.encode(x, causal, start, None, |wide| {
             for v in wide {
                 let z = 0.797_884_6 * (*v + 0.044715 * *v * *v * *v);
                 *v *= 0.5 * (1. + z.tanh());
@@ -464,8 +522,8 @@ impl<const D: usize> Transformer<D> {
 
     // Only PIN1 uses the vector approximation. Preserve the original
     // output rounding of existing word, spelling and English models.
-    pub(super) fn aligned(&self, x: Vec<f32>, start: usize) -> Vec<f32> {
-        self.encode(x, false, start, gelu)
+    pub(super) fn aligned(&self, x: Vec<f32>, start: usize, extra: Option<&Adapter>) -> Vec<f32> {
+        self.encode(x, false, start, extra, gelu)
     }
 
     fn encode(
@@ -473,17 +531,33 @@ impl<const D: usize> Transformer<D> {
         mut x: Vec<f32>,
         causal: bool,
         start: usize,
+        extra: Option<&Adapter>,
         activate: fn(&mut [f32]),
     ) -> Vec<f32> {
         debug_assert!(x.len() <= (WINDOW + 1) * D && start * D < x.len());
         let mut a = vec![0.; x.len()];
         let mut b = vec![0.; x.len()];
         let mut wide = vec![0.; x.len() * 3];
-        for layer in &self.layers {
+        let mut scratch = vec![
+            0.;
+            if extra.is_some() {
+                (D * 3 + RANK) * (x.len() / D)
+            } else {
+                0
+            }
+        ];
+        for (i, layer) in self.layers.iter().enumerate() {
+            let adapt = extra.map(|m| &m.layers[i]);
             layer.norm.run::<D>(&x, &mut a);
             layer.qkv.run(&a, &mut wide);
+            if let Some(w) = adapt {
+                w[0].add(&a, &mut wide, &mut scratch);
+            }
             self.attend(&mut wide, &mut a, causal);
             layer.out.run(&a, &mut b);
+            if let Some(w) = adapt {
+                w[1].add(&a, &mut b, &mut scratch);
+            }
             for (x, &delta) in x.iter_mut().zip(&b) {
                 *x += delta;
             }
@@ -491,6 +565,9 @@ impl<const D: usize> Transformer<D> {
             layer.up.run(&a, &mut wide);
             activate(&mut wide);
             layer.down.run(&wide, &mut b);
+            if let Some(w) = adapt {
+                w[2].add(&wide, &mut b, &mut scratch);
+            }
             for (x, &delta) in x.iter_mut().zip(&b) {
                 *x += delta;
             }
@@ -501,17 +578,28 @@ impl<const D: usize> Transformer<D> {
     }
 
     pub(super) fn logits(&self, x: &[f32; D], skip: usize) -> impl Fn(usize) -> f32 + '_ {
+        self.embedding.logits(x, skip, &self.bias)
+    }
+}
+
+impl Quantized {
+    pub(super) fn logits<'a, const D: usize>(
+        &'a self,
+        x: &[f32; D],
+        skip: usize,
+        bias: &'a [f32],
+    ) -> impl Fn(usize) -> f32 + 'a {
         // 192 x 128 x 8192 fits in a signed i32 dot product on every target.
         let step = x.iter().fold(1e-8f32, |a, v| a.max(v.abs())) / 8192.;
         let digits = x.map(|v| (v / step).round_ties_even().clamp(-8192., 8192.) as i16);
-        let rows = self.embedding.rows.as_chunks::<D>().0;
+        let rows = self.rows.as_chunks::<D>().0;
         move |i| {
             let dot = rows[skip + i]
                 .iter()
                 .zip(&digits)
                 .map(|(&w, &d)| w as i32 * d as i32)
                 .sum::<i32>();
-            dot as f32 * step * self.embedding.scales[skip + i] + self.bias[i]
+            dot as f32 * step * self.scales[skip + i] + bias[i]
         }
     }
 }

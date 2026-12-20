@@ -1,7 +1,14 @@
 package com.shurufa.ime;
 
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.inputmethodservice.InputMethodService;
+import android.os.Build;
 import android.view.ViewGroup;
+import android.view.Window;
+
+import java.util.function.Consumer;
 
 /** 实际输入窗口和试打页共用。键盘子视图就是有效触摸区域，空白不映射到边缘按键。 */
 final class KeyboardDock extends ViewGroup {
@@ -14,6 +21,14 @@ final class KeyboardDock extends ViewGroup {
     private boolean constrained;
     private FloatingPreview preview;
     private int previewHeight;
+    private final int[] position = new int[2];
+    private Window blurWindow;
+    private boolean blurred;
+    private final Consumer<Boolean> blurListener = new Consumer<Boolean>() {
+        @Override public void accept(Boolean enabled) {
+            if (blurWindow != null) setBlur(enabled);
+        }
+    };
 
     KeyboardDock(Context context, KeyboardView keys, KeyboardSize size) {
         super(context);
@@ -26,7 +41,71 @@ final class KeyboardDock extends ViewGroup {
         refreshBackground();
     }
 
-    void refreshBackground() { setBackgroundColor(keys.keyboardColor()); }
+    void refreshBackground() {
+        if (Build.VERSION.SDK_INT >= 31 && getContext() instanceof InputMethodService) updateBlur();
+        setBackgroundColor(blurred ? Color.TRANSPARENT : keys.keyboardColor());
+    }
+
+    // 仅当普通停靠区从窗口顶边开始时，才能安全模糊窗口背景。悬浮、分体和手写
+    // 共用全高透明窗口，必须在切换过去时撤销模糊，避免遮挡应用正文。
+    private void updateBlur() {
+        InputMethodService ime = (InputMethodService) getContext();
+        if (isAttachedToWindow() && isShown() && getWindowVisibility() == VISIBLE
+                && getHeight() > 0 && keys.getParent() == this && keys.canBlurDock()
+                && !ime.isFullscreenMode() && ime.getWindow() != null) {
+            Window w = ime.getWindow().getWindow();
+            getLocationInWindow(position);
+            if (position[1] == 0 && w != null && w.isFloating()
+                    && w.getAttributes().height == LayoutParams.WRAP_CONTENT) {
+                if (blurWindow == w) return;
+                stopBlur();
+                blurWindow = w;
+                w.getWindowManager().addCrossWindowBlurEnabledListener(blurListener);
+                return;
+            }
+        }
+        stopBlur();
+    }
+
+    private void setBlur(boolean enabled) {
+        if (enabled == blurred) return;
+        blurWindow.setBackgroundBlurRadius(enabled ? Math.min(100, Math.round(dp * 24)) : 0);
+        blurred = enabled;
+        keys.setLiveBlur(enabled);
+        setBackgroundColor(enabled ? Color.TRANSPARENT : keys.keyboardColor());
+    }
+
+    private void stopBlur() {
+        if (blurWindow == null) return;
+        blurWindow.getWindowManager().removeCrossWindowBlurEnabledListener(blurListener);
+        setBlur(false);
+        blurWindow = null;
+    }
+
+    @Override protected void onVisibilityChanged(android.view.View changed, int visibility) {
+        super.onVisibilityChanged(changed, visibility);
+        if (visibility != VISIBLE) stopBlur();
+    }
+
+    @Override protected void onWindowVisibilityChanged(int visibility) {
+        super.onWindowVisibilityChanged(visibility);
+        if (visibility != VISIBLE) stopBlur();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        stopBlur();
+        super.onDetachedFromWindow();
+    }
+
+    @Override protected void dispatchDraw(Canvas c) {
+        if (blurred) {
+            c.save();
+            c.clipOutRect(keys.getLeft(), keys.getTop(), keys.getRight(), keys.getBottom());
+            c.drawColor(keys.keyboardColor());
+            c.restore();
+        }
+        super.dispatchDraw(c);
+    }
     boolean constrained() { return constrained; }
     int heightLimit() { return limit; }
 
@@ -116,5 +195,6 @@ final class KeyboardDock extends ViewGroup {
         int w = keys.getMeasuredWidth(), x = size.leftInset(r - l - w);
         if (previewHeight>0) preview.layout(x,0,x+w,previewHeight);
         keys.layout(x, previewHeight, x + w, previewHeight+keys.getMeasuredHeight());
+        if (Build.VERSION.SDK_INT >= 31 && getContext() instanceof InputMethodService) updateBlur();
     }
 }

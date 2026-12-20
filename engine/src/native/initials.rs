@@ -3,7 +3,7 @@
 use super::{
     data::{invalid, read_blob, Trie},
     model::Model,
-    network::{Projection, Quantized, Transformer, DIM},
+    network::{Adapter, Projection, Quantized, Transformer, DIM},
     spelling::{Spelling, VOCAB},
     Choice,
 };
@@ -19,7 +19,7 @@ const SHORT: usize = 24;
 const BEAM: usize = 8;
 
 pub(super) struct Initials {
-    labels: Vec<char>,
+    pub(super) labels: Vec<char>,
     recent: Quantized,
     older: Quantized,
     choices: Quantized,
@@ -40,14 +40,27 @@ pub(super) fn accepts(keys: &str) -> bool {
         && keys.matches(['a', 'e', 'o']).count() * 5 <= keys.len()
 }
 
+// A separate gate keeps the long-code path and its beam size unchanged.
+pub(super) fn short(keys: &str) -> bool {
+    (3..=6).contains(&keys.len())
+        && keys.bytes().all(|b| b.is_ascii_lowercase())
+        && !keys.contains(['a', 'e', 'i', 'o', 'u', 'v'])
+        && (keys.len() == 3 || keys.as_bytes()[keys.len() - 2] != keys.as_bytes()[keys.len() - 1])
+        && keys.bytes().any(|b| b != keys.as_bytes()[0])
+}
+
 impl Initials {
     pub(super) fn load(path: &Path, spelling: &Spelling) -> io::Result<Self> {
-        Self::read(path, Some(spelling))
+        Self::read(path, Some(spelling), false)
     }
 
-    fn read(path: &Path, spelling: Option<&Spelling>) -> io::Result<Self> {
+    pub(super) fn compact(path: &Path) -> io::Result<Self> {
+        Self::read(path, None, false)
+    }
+
+    fn read(path: &Path, spelling: Option<&Spelling>, nine: bool) -> io::Result<Self> {
         let compact = spelling.is_none();
-        let magic = if compact { b"P9N1" } else { b"PIN1" };
+        let magic = if nine { b"P9N1" } else { b"PIN1" };
         let bytes = read_blob(path, 5_000_000)?;
         let Some(raw) = bytes.strip_prefix(magic) else {
             return Err(invalid("bad initials index"));
@@ -83,7 +96,7 @@ impl Initials {
         keys: &str,
         existing: &[Choice],
     ) -> Vec<String> {
-        if !accepts(keys) {
+        if !accepts(keys) && !short(keys) {
             return vec![];
         }
         let mut ids = context
@@ -121,11 +134,33 @@ impl Initials {
                 break;
             }
         }
-        let predictions = self.search(&ids, &allowed, seeds, BEAM);
-        let mut pool = self.score(predictions, n, lm, context, 0.65);
+        let predictions = self.search(&ids, &allowed, seeds, BEAM, None);
+        let mut pool = self.score(
+            predictions,
+            n,
+            lm,
+            context,
+            if n <= 6 { 0.32 } else { 0.65 },
+        );
         pool.sort_by(|a, b| b.0.total_cmp(&a.0));
-        pool.truncate(3);
+        pool.truncate(if n <= 6 { 5 } else { 3 });
         pool.into_iter().map(|(_, word)| word).collect()
+    }
+
+    pub(super) fn convert(
+        &self,
+        lm: &Model,
+        context: &str,
+        ids: &[usize],
+        allowed: &[&[usize]],
+        extra: Option<&Adapter>,
+        weight: f32,
+    ) -> Vec<(f32, String)> {
+        let paths = self.search(ids, allowed, Vec::new(), BEAM, extra);
+        let mut scores = self.score(paths, allowed.len(), lm, context, weight);
+        scores.retain(|(score, text)| score.is_finite() && crate::review::eligible(text));
+        scores.sort_by(|a, b| b.0.total_cmp(&a.0));
+        scores
     }
 
     fn search(
@@ -134,15 +169,22 @@ impl Initials {
         allowed: &[&[usize]],
         mut seeds: Vec<PathScore>,
         width: usize,
+        extra: Option<&Adapter>,
     ) -> Vec<PathScore> {
         let n = allowed.len();
         let mut input = Vec::with_capacity(ids.len() * DIM);
         for &id in ids {
             let mut emb = [0.; DIM];
-            self.net.embedding(id, &mut emb);
+            if id < VOCAB + 26 {
+                self.net.embedding(id, &mut emb);
+            } else if let Some(m) = extra {
+                m.embedding.row(id - VOCAB - 26, &mut emb);
+            } else {
+                return Vec::new();
+            }
             input.extend(emb.map(|x| x * (DIM as f32).sqrt()));
         }
-        let states = self.net.aligned(input, ids.len() - n);
+        let states = self.net.aligned(input, ids.len() - n, extra);
         let mut condition = vec![0.; HIDDEN * n];
         self.condition.run(&states, &mut condition);
         let mut seed_scores = [0.; 4];
@@ -308,7 +350,7 @@ impl Nine {
     }
 
     fn load(path: &Path, trie: &Trie) -> io::Result<Self> {
-        let encoder = Initials::read(path, None)?;
+        let encoder = Initials::read(path, None, true)?;
         let mut ids = vec![0u16; 0xa000 - 0x4e00];
         for (id, &ch) in encoder.labels.iter().enumerate().skip(1) {
             let slot = &mut ids[ch as usize - 0x4e00];
@@ -453,9 +495,13 @@ impl NineSource {
             .map(|v| model.allowed[v].as_slice())
             .collect::<Vec<_>>();
         let short = keys.len() <= 6;
-        let paths = model
-            .encoder
-            .search(&ids, &allowed, Vec::new(), if short { 16 } else { 24 });
+        let paths = model.encoder.search(
+            &ids,
+            &allowed,
+            Vec::new(),
+            if short { 16 } else { 24 },
+            None,
+        );
         let scores =
             model
                 .encoder

@@ -399,9 +399,11 @@ public final class InputChoiceTests {
         } finally { gate.countDown(); }
         flush();
         check(ShurufaIME.engine()==null && !view.candidates.isEmpty(),"first handwriting result "+view.candidates);
+        HandwritingTests.pad();
         ime.onKey("LANG"); settled();
         check(view.nativeMode && view.layout.equals("fullhand") && view.candidates.isEmpty(),
                 "no late suggestions in full-screen handwriting "+view.layout+view.candidates);
+        HandwritingTests.full();
         ime.onKey("LANG"); settled();
         check(!view.nativeMode && view.candidates.isEmpty(),"no late shape suggestions in English");
         finish();

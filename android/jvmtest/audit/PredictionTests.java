@@ -375,6 +375,7 @@ final class PredictionTests {
 
     static void run(Engine e,File dir,Path p) throws Exception {
         e.reviewFirst=true; e.privacy=false; e.t9=false; e.resetSession("test");
+        FrequencyTests.run(e);
         colloquialSpellings(e);
         umlautE(e);
         for (String[] example:new String[][]{{"nihao","你好"},{"nh","你好"},{"rgzn","人工智能"},

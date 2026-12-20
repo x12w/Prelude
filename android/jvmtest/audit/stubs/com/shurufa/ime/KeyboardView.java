@@ -21,6 +21,7 @@ public class KeyboardView extends android.view.View {
     void expireDeletePreview() { }
     public List<String> hints = new ArrayList<>();
     public KeyboardView(android.content.Context c,Listener l){}
+    void setHandCandidates(List<String> list,List<String> readings){setState("",list,readings,false);}
     public void setState(String s,List<String> list){composing=s;candidates=new ArrayList<>(list);}
     public void setState(String s,List<String> list,List<String> hints){setState(s,list);this.hints=hints==null?new ArrayList<>():new ArrayList<>(hints);}
     private boolean held;
@@ -64,7 +65,12 @@ public class KeyboardView extends android.view.View {
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}
-    public void hidePanel(){more=false;numeric=false;expressions=false;}
+    public void hidePanel(){more=false;numeric=false;expressions=false;moreHints=null;}
+    List<String> moreHints;
+    void showHandMore(List<String> labels, List<String> readings) {
+        showMore(Collections.singletonList("手写"),Collections.singletonList(labels),0,true,false);
+        moreHints=readings;
+    }
     public boolean showingCandidatesNow(){return held || !candidates.isEmpty() || !composing.isEmpty();}
     public boolean holding(){return held;}
     public void showToolsNow(){if(held){held=false;toolTransitions++;composing="";candidates=new ArrayList<>();hints=new ArrayList<>();}}

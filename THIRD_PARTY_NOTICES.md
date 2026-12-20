@@ -4,7 +4,9 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 
 ## 桌面与 iOS 预览版
 
-- Linux 通过系统 Fcitx 5 或 IBus 库加载。Windows 使用系统 TSF 和 COM。Apple 工程使用 InputMethodKit、AppKit 与 UIKit。图标复用项目的 Android 启动图。
+- Linux 可构建独立应用、Fcitx 5 插件和 IBus 引擎。Windows 使用系统 TSF 和 COM。Apple 工程使用 InputMethodKit、AppKit 与 UIKit。图标复用项目的 Android 启动图和矢量图形。
+- Linux 独立版动态链接 [Fcitx 5](https://github.com/fcitx/fcitx5) 的核心库。随应用构建的动态库 `libprelude-keyboard.so` 使用同版本的键盘模块和 Wayland 窗口封装，保留上游 LGPL-2.1-or-later 许可。安装目录 `share/prelude/licenses/fcitx5/` 包含许可、版本与对应源码地址。可用同版本上游源码重新构建此库。设置界面使用 Qt 6，候选窗使用 Wayland、Cairo 和 Pango。用 wayland-scanner 生成的 input-method-v1 客户端源自 wayland-protocols，原始协议和 Intel Corporation 的许可声明随附在 `share/prelude/licenses/wayland-protocols/`。构建时如启用 ext-background-effect-v1，其 XML 和版权声明也安装到该目录。旧版 KWin 的可选模糊接口来自 Plasma Wayland Protocols，协议及 LGPL-2.1-or-later 声明安装在 `share/prelude/licenses/plasma-wayland-protocols/`。
+- Linux 外观预览的日景和夜景取自本项目的《闻弦输入法 · 跨平台外观设计》交互稿。预览用的缩小图和配色数据随源码提供。
 - `pinyin.bin` 合并下文列出的基础拼音词典、项目词表、官方新词和读音规则。`links.tsv` 合并上下文与二元搭配。五笔 86 单独存放于 `wubi.tsv`，沿用下文 rime-wubi 的署名与 LGPL-3.0 许可。[转换程序](platforms/prepare.py) 把列重排为编码、词、权重，并按编码排序，允许独立替换。
 - 原生资源中的 `rare.tsv` 来自下文生僻词补充表。按拼音、单字九键编码重排并附音节边界，保留原有许可和署名。轻量版仅使用单字部分。
 - 轻量版复用 Android 的 WX01 整句索引。桌面 WX05 索引和 PSP1 按键模型来自项目中文训练分区。PWW1 词预测模型由内置 `daily-zh.bin` 的已量化权重和词典读音重新打包。[日常用语与长句预测](#日常用语与长句预测) 中的中文数据来源和限制同样适用。仅供本地预览与效果评估，LCCC 原始对话的商业使用权限未明确。
@@ -24,7 +26,7 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 | 万象词库 `data/lexicon.tsv` 主表 | [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) 提交 `aea2b289f60833f1a34c75a4cf16ecb42062802e`：dicts/zi、jichu、duoyin（主表），diming、mingren（实体层）；各文件 SHA-256 见 [构建器](training/build_lexicon.py) | 数据 CC BY 4.0（licenses/CC-BY-4.0.txt），署名：amzxyz 及万象词库贡献者。只用数据文件，未使用该仓库的程序代码 | training/build_lexicon.py：去声调、只留 2–6 字、按词频截取（多字词 21.5 万 + 实体 1 万）、换算到引擎词频刻度、按 jieba 修补偏低词、按 training/lexicon_adjust.tsv 互换 12 对疑似错位的同音词权重并压低语料偏置词 | 已附许可原文，设置页“开源组件与数据”列出了署名 |
 | THUOCL 清华开放中文词库 | [thunlp/THUOCL](https://github.com/thunlp/THUOCL) 提交 `a30ce79d895d01ab5132a5c74c29703ff7efb4cc`（IT、财经、汽车、成语、饮食、法律、医学、动物、历史名人、地名） | MIT（licenses/THUOCL-MIT.txt） | 万象没有的领域词按文档频率换算后取前 1 万，降一档且不高于同音主表词 | 已附许可原文 |
 | jieba 词典 dict.txt | [fxsjy/jieba](https://github.com/fxsjy/jieba) 提交 `67fa2e36e72f69d9134b8a1037b83fbb070b9775` | MIT（licenses/jieba-MIT.txt） | 单字的独立成词频率排序；修补万象偏低的词（几何平均）；万象没有的词取前 3000 作回退。旧版 `training/build_data.py` 的"评论语料 ×50"不再用于词频 | 已附许可原文 |
-| pypinyin | PyPI | MIT | 构建期给词语注音，不随包分发代码 | — |
+| pypinyin | PyPI，手写注音使用 0.55.0 的 `pinyin_dict.json` | [MIT](licenses/pypinyin-MIT.txt) | 构建期给词语注音，提取部分带声调读音生成 `prediction/hand-readings.tsv`，不随包分发代码 | — |
 | 聊天候选权重 `prediction/chat.tsv` | [清华 CoAI LCCC-base](https://coai.cs.tsinghua.edu.cn/index.php/tools/6)，[Wang 等，NLPCC 2020](https://arxiv.org/abs/2008.03946)。[数据镜像](https://huggingface.co/datasets/silver/lccc/tree/5bd582fa28cd7143f2f9c852e08e23089d677c44)的训练分区 | 镜像标注 MIT，原始对话的授权说明有限。[项目说明](https://github.com/thu-coai/CDial-GPT#disclaimer)和 [MIT 文本](licenses/CDial-GPT-MIT.txt) | [构建与评测方法](docs/conversation-prediction.md)。仅保留内置词索引、词校验值、频次档位与手写短语模板的统计。验证集和测试集只在本地评估 | 原始对话、注音和测试任务不随包分发。上游代码许可不代表原始社交文本的再分发授权 |
 | Android 双模型与对话接续统计 `prediction/candidates.onnx`、`android/models/keys.onnx`、`prediction/chat-links.tsv`、`prediction/sentence.bin` | 上行 LCCC-base 训练分区、下行 CC0 语料、英文二元组（Gutenberg） | 各来源按对应说明处理。没有将原始对话重新授权 | [训练和验证记录](docs/dual-prediction.md)。在 CC0 底模上微调候选模型，另训按键模型。接续表只保存词典索引、校验值和频次档位。长句索引只保存汉字编号与常见二、三字搭配的量化概率 | 仅分发闻弦自行训练的权重和统计表。未打包原始对话、上游预训练模型或解码脚本。镜像标注不代表原始文本的再分发授权 |
 | 成语与古诗文 `prediction/classics.bin` | [码谱 chinese-dictionary](https://github.com/mapull/chinese-dictionary/tree/e804ada333b68afddfdccbe8dcc938a72da157a7)、[JackeyGao 等 chinese-poetry](https://github.com/chinese-poetry/chinese-poetry/tree/b8594f81a89752241442f2ce267d6f66f96704ee) | MIT | 转简、分句、注音，增补常用成语和诗文例句，编译为离线索引 | 已附[成语许可](licenses/dictionary-MIT.txt)和[诗文许可](licenses/poetry-MIT.txt) |
@@ -39,6 +41,12 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 | 中文后缀统计 | [irvin/cc0-sentences](https://github.com/irvin/cc0-sentences) 提交 `b473f2a3ee52920dce26d86cc02117479e257c18` 和 [Common Voice 句子来源说明](https://github.com/common-voice/common-voice#licensing-and-content-source) 提交 `d0e798bd58863940558aba849b68c48a29265cc9` | 所选句子按上游 CC0 声明使用 | 12 份文本去重、转简、统计重复后缀关系，与自编搭配合成 `prediction/context.tsv`。Rust 也内置此表 | 文件清单与逐文件 SHA-256 见 [构建器](training/build_prediction.py)，原始快照不随包分发 |
 
 ## 日常用语与长句预测
+
+[中文对话候选](docs/dialogue-prediction.md)的 `dialogue-zh.bin`、`dialogue-next.bin`、`dialogue-split.onnx` 和 `aligned-zh.bin` 复用下表中 LCCC-base、CC0 中文句子、MASSIVE 和 CrossWOZ 的训练分区。桌面及 iOS 资源中的 `dialogue-keys.bin` 和 `initials.bin` 由对应模型转换。沿用这些来源的使用限制，LCCC 原始对话的商业使用权限仍未明确。应用只带预测所需的词条、量化统计及模型参数。CS-Dialogue、ASCEND 和 [CPED 测试分区](https://github.com/scutcyr/CPED/tree/1e4b81c28a123f22387e06664f37e5dc9322380f)在本轮仅作离线对照。
+
+短语表另参考 amzxyz 及万象词库贡献者的[万象词库](https://github.com/amzxyz/rime-wanxiang-data/tree/aea2b289f60833f1a34c75a4cf16ecb42062802e/dicts)同一快照中的 `abbrev.dict.yaml` 和 `t9_abbrev.dict.yaml`，依 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用，许可原文见 `licenses/CC-BY-4.0.txt`。提取词形后去重，以训练集频次筛选，用本地基准词典重新校读和评分，不采用上游快捷码和原次序。另用项目内编选的中文对话词表、语法模板和自编短语。[文件校验、流行词核对来源和生成方式](training/dialogue/README.md)。
+
+[常用字词调频和手写注音](docs/common-frequency.md)使用下述 LCCC-base 与 CC0 中文句子的训练分区，统计字词出现的分句数。Android 的 `frequency-zh.bin` 和桌面、iOS 的 `pinyin.bin` 使用这些聚合统计调整内置词条分数。手写提示还根据字频筛选需要标注的字。沿用下文的数据使用范围和限制。
 
 Android 0.2.12 Beta 的[九键整句预测](docs/nine-key-initials.md)包括 `nine-initials.bin` 和 `nine-order.bin`。数字简拼模型在下述 LCCC-base、CC0 中文句子、MASSIVE 和 CrossWOZ 的训练分区上学习。另根据本地中文对话选词表的独立用法、首选读音和清洗后训练分句的频次下界调整采样。排序表从训练统计和已有中文模型生成。应用不附原始对话、选词表、公开网页摘录或评测样本。沿用下述来源及使用限制，LCCC 原始对话的商用权限仍未明确。另用 [CPED 测试分区](https://github.com/scutcyr/CPED/tree/1e4b81c28a123f22387e06664f37e5dc9322380f)中的影视对白做离线对照，仅报告汇总指标。
 

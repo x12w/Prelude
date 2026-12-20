@@ -13,6 +13,9 @@ import android.widget.EditText;
 /** Fixed, artificial text in the benchmark APK's own process. No input extras. */
 public final class ContextFixture extends Activity {
     private static final String END="，行李已经全都收拾好了，明天早上你要是有空的话，能不能提前半个小时开车送我去";
+    static final String WAIT="你能不能再";
+    static final String PICKUP="我下楼";
+    static final String WEATHER="外面";
     static final String TRAIN="我买了明早的火车票"+END;
     static final String FLIGHT="我买了明早的飞机票"+END;
     static final String EARLY="明天出门记得一定要注意";
@@ -58,7 +61,9 @@ public final class ContextFixture extends Activity {
                 : InputType.TYPE_TEXT_FLAG_MULTI_LINE));
         editor.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI
                 | (noLearn ? EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING : 0));
-        editor.setText(restricted ? CALL : "return".equals(mode) ? FLIGHT : DOCUMENT);
+        editor.setText(restricted ? CALL : "dialogue".equals(mode) ? "" : "wait".equals(mode) ? WAIT
+                : "pickup".equals(mode) ? PICKUP : "weather".equals(mode) ? WEATHER
+                : "return".equals(mode) ? FLIGHT : DOCUMENT);
         editor.setSelection(editor.length());
         editor.setSaveEnabled(false);
         setContentView(editor);
@@ -78,7 +83,9 @@ public final class ContextFixture extends Activity {
         }
         InputMethodManager imm=getSystemService(InputMethodManager.class);
         String mode=intent.getAction();
-        if ("protected".equals(mode) || "noLearning".equals(mode) || "return".equals(mode)) {
+        if ("protected".equals(mode) || "noLearning".equals(mode) || "return".equals(mode)
+                || "dialogue".equals(mode) || "wait".equals(mode) || "pickup".equals(mode)
+                || "weather".equals(mode)) {
             openEditor(mode);
             editor.post(()->imm.showSoftInput(editor,0));
             return;

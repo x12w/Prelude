@@ -44,9 +44,8 @@ final class HandOverlay extends View {
             // The IME can outlive a change of UI language. Guide and editor
             // previews provide their own instructions for the smaller pad.
             String label = hint == null ? I18n.t("在整个屏幕上书写") : hint;
-            float room = getWidth() - 24 * dp;
-            if (room > 0 && h >= 34 * dp) {
-                text.setColor((kb.hintColor() & 0x00FFFFFF) | 0x99000000);
+            float room = getWidth() - 40 * dp;
+            if (!label.isEmpty() && room > 0 && h >= 34 * dp) {
                 text.setTextSize(14 * dp);
                 float width = text.measureText(label);
                 if (hint == null && width > room) {
@@ -54,7 +53,14 @@ final class HandOverlay extends View {
                     width = text.measureText(label);
                 }
                 if (width > room) text.setTextSize(text.getTextSize() * room / width);
-                c.drawText(label, (getWidth() - text.measureText(label)) / 2, h - 18 * dp, text);
+                // The host can draw text or a photo under the transparent
+                // writing surface. Keep the hint readable until pen-down.
+                float left = (getWidth() - text.measureText(label)) / 2;
+                text.setColor(kb.handHintSurface() | 0xFF000000);
+                c.drawRoundRect(left - 11 * dp, h - 33 * dp, getWidth() - left + 11 * dp, h - 6 * dp,
+                        13.5f * dp, 13.5f * dp, text);
+                text.setColor(kb.handHintText());
+                c.drawText(label, left, h - 19.5f * dp - (text.ascent() + text.descent()) / 2, text);
             }
         }
         for (float[] st : kb.inkStrokes()) draw(c, st, h, 0);
@@ -73,6 +79,26 @@ final class HandOverlay extends View {
         c.drawPath(p, stroke);
     }
 
+    // Android may batch multiple positions in one MOVE or deliver the
+    // endpoint of a quick flick only in UP. Preserve both on either surface.
+    static void samples(ArrayList<Float> path, MotionEvent event, int pointer,
+                        android.graphics.RectF bounds, float dp) {
+        if (path.size() < 2) return;
+        int n = event.getHistorySize();
+        for (int i = 0; i <= n; i++) {
+            float x = i < n ? event.getHistoricalX(pointer, i) : event.getX(pointer);
+            float y = i < n ? event.getHistoricalY(pointer, i) : event.getY(pointer);
+            if (bounds != null) {
+                x = Math.max(bounds.left, Math.min(bounds.right, x));
+                y = Math.max(bounds.top, Math.min(bounds.bottom, y));
+            }
+            int m = path.size();
+            float dx = x - path.get(m - 2), dy = y - path.get(m - 1);
+            float step = (i == n && event.getActionMasked() == MotionEvent.ACTION_UP ? .5f : 2) * dp;
+            if (dx * dx + dy * dy > step * step) { path.add(x); path.add(y); }
+        }
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
         float x = e.getX(), y = e.getY();
         switch (e.getActionMasked()) {
@@ -81,11 +107,11 @@ final class HandOverlay extends View {
                 cur.clear(); cur.add(x); cur.add(y);
                 break;
             case MotionEvent.ACTION_MOVE:
-                int m = cur.size();
-                if (m >= 2 && Math.hypot(x - cur.get(m - 2), y - cur.get(m - 1)) > 2 * dp) { cur.add(x); cur.add(y); }
+                samples(cur, e, 0, null, dp);
                 break;
             case MotionEvent.ACTION_UP:
                 if (!cur.isEmpty()) {
+                    samples(cur, e, 0, null, dp);
                     float h = getHeight();
                     float[] a = new float[cur.size()];
                     for (int i = 0; i < a.length; i += 2) { a[i] = cur.get(i); a[i + 1] = cur.get(i + 1) - h; }

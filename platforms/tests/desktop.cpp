@@ -1,0 +1,97 @@
+// File storage and the settings-window trial must work without a running
+// input service or access to the user's desktop and application data.
+#include "preferences.h"
+#include "trial.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <cstdio>
+#include <cstdlib>
+
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAILED %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
+
+int main(int argc, char **argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir tmp;
+    CHECK(tmp.isValid());
+    qputenv("HOME", tmp.path().toUtf8());
+    qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8());
+    qputenv("XDG_CONFIG_HOME", (tmp.path() + "/config").toUtf8());
+    using prelude::Preferences;
+    bool valid;
+    CHECK(Preferences::load(&valid) == Preferences{} && valid);
+    const auto path = QString::fromStdString(Preferences::path().string());
+    CHECK(path == tmp.path() + "/config/prelude/desktop.json");
+    CHECK(QDir().mkpath(tmp.path() + "/config/prelude"));
+    const auto write = [&](const std::string &bytes) {
+        QFile file(path);
+        CHECK(file.open(QIODevice::WriteOnly));
+        CHECK(file.write(bytes.data(), bytes.size()) == qint64(bytes.size()));
+    };
+    for (const auto *bad : {"", "{", "[]", R"({"version":2})", R"({"theme":-1})",
+                            R"({"privateMode":"on"})", R"({"fontSize":23})",
+                            R"({"theme":4294967296})", R"({"fontSize":13.5})", R"({"version":1.5})",
+                            R"({"style":"invalid"})", R"({"style":2})", R"({"accent":"#ff0000"})",
+                            R"({"reduceTransparency":1})",
+                            R"({"shortcuts":{"A":"invalid"}})", R"({"shortcuts":{"x":"a\u0000b"}})"}) {
+        write(bad);
+        Preferences::load(&valid);
+        CHECK(!valid);
+    }
+    write(std::string(512 * 1024 + 1, ' '));
+    Preferences::load(&valid);
+    CHECK(!valid);
+    // An existing v1 profile (including private phrases) is upgraded only
+    // after an edit. Changing material must never choose a new accent.
+    write(R"({"version":1,"wubi":true,"vertical":true,"privateMode":true,"shortcuts":{"wx":"闻弦"}})");
+    auto old = Preferences::load(&valid);
+    CHECK(valid && old.wubi && old.vertical && old.privateMode && old.shortcuts.at("wx") == "闻弦");
+    CHECK(old.style == 0 && old.accent == 0 && !old.reduceTransparency);
+    old.style = 1;
+    old.accent = 6;
+    old.reduceTransparency = true;
+    write(old.encode());
+    CHECK(Preferences::load(&valid) == old && valid);
+    CHECK(old.encode().find("liquid") != std::string::npos && old.encode().find("amber") != std::string::npos);
+    Preferences settings;
+    settings.vertical = true;
+    settings.theme = 2;
+    settings.fontSize = 19;
+    settings.nativePanel = false;
+    settings.shortcuts["nh"] = "个人短语";
+    write(settings.encode());
+    CHECK(Preferences::load(&valid) == settings && valid);
+
+    prelude::Trial trial;
+    CHECK(trial.apply(settings, true));
+    const auto type = [&](const QString &keys) {
+        for (auto ch : keys) CHECK(trial.key(ch.toUpper().unicode(), QString(ch), 0, false, false));
+    };
+    type("nh");
+    const auto previous = trial.view();
+    CHECK(previous["words"].toStringList().value(0) == "个人短语");
+    settings.style = 2;
+    settings.accent = 1;
+    settings.fontSize = 22;
+    settings.vertical = false;
+    CHECK(trial.apply(settings, false));
+    CHECK(trial.view() == previous);
+    settings.privateMode = true;
+    CHECK(trial.apply(settings, false));
+    type("nh");
+    trial.choose(previous["revision"].toULongLong(), 0);
+    CHECK(trial.view()["text"].toString().isEmpty());
+    type(" ");
+    CHECK(trial.view()["text"] == "你好" && !trial.view()["passive"].toBool());
+    trial.clear();
+    settings.privateMode = false;
+    CHECK(trial.apply(settings, false));
+    type("rengong ");
+    CHECK(trial.view()["passive"].toBool());
+    CHECK(!trial.view()["numbered"].toBool() && trial.view()["pages"].toInt() == 1);
+    type("1 ");
+    CHECK(trial.view()["text"] == "人工1 ");
+    trial.clear();
+    CHECK(trial.view()["text"].toString().isEmpty());
+}

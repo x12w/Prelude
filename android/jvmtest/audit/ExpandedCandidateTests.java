@@ -109,6 +109,18 @@ final class ExpandedCandidateTests {
         ime.onKey("DEL"); flush();
         check(!view.loading && view.resets==initial+1 && view.groups.get(0).get(0).equals(first()),"T9 delete refresh");
         ime.onTool("expand");
+        finish();
+
+        normal();
+        for (char c : Engine.toT9("ren").toCharArray()) ime.onKey("T"+c);
+        settled(); ime.onTool("expand"); settled();
+        int ren = view.groupLabels.indexOf("ren");
+        check(ren>0 && view.groups.get(ren).contains("仁") && !view.groups.get(ren).contains("盆"),
+                "T9 open one exact reading among shared codes");
+        ime.onTool("moretab:"+ren);
+        ime.onTool("more:"+ren+":"+at(ren,"紝"));
+        settled();
+        check(ime.editor.fixed.equals("紝") && !view.isMore(), "commit rare character from T9 reading tab");
         finish(); ime.prefs.putString("mode","qwerty");
     }
 

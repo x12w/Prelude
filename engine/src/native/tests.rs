@@ -459,3 +459,269 @@ fn event_sequences_preserve_session_bounds() {
         assert!(!s.choose(old, PAGE));
     }
 }
+
+#[test]
+fn desktop_suggestions_leave_document_keys_alone() {
+    let mut s = Session::new(fixture(), false, false);
+    type_text(&mut s, "ni ");
+    assert!(s.choices.is_empty());
+    s.reset();
+    s.set_auto_next(true);
+    type_text(&mut s, "ni ");
+    assert_eq!(s.commit, "你");
+    assert!(s.passive && !s.composing());
+    assert_eq!(s.page()[0].text, "好");
+    for k in [
+        b'1' as u32,
+        32,
+        key::TAB,
+        key::UP,
+        key::DOWN,
+        key::RETURN,
+        key::BACKSPACE,
+        key::PAGE_DOWN,
+        45,
+        61,
+    ] {
+        assert!(!s.test(k, 0));
+    }
+    let revision = s.revision;
+    assert!(s.key(b';' as u32, 2));
+    assert!(!s.passive && !s.choose(revision, 0));
+    type_text(&mut s, "1");
+    assert_eq!(s.commit, "好");
+    s.reset();
+    type_text(&mut s, "ni ");
+    assert!(s.choose(s.revision, 0));
+    assert_eq!(s.commit, "好");
+    s.reset();
+    type_text(&mut s, "ni hao");
+    assert!(!s.passive && s.composing());
+    assert_eq!(s.preedit(), "hao");
+    s.reset();
+    type_text(&mut s, "ni ");
+    s.set_auto_next(false);
+    assert!(!s.passive && s.choices.is_empty() && s.commit.is_empty());
+    s.set_auto_next(true);
+    s.set_privacy(Privacy::Private);
+    type_text(&mut s, "ni ");
+    assert_eq!(s.commit, "你");
+    assert!(s.choices.is_empty());
+}
+
+#[test]
+fn shortcuts_are_explicit_atomic_and_private() {
+    let data = fixture();
+    let mut s = Session::new(data.clone(), false, false);
+    assert!(data.set_shortcuts("nh\t你好，闻弦\nni\t你"));
+    for bad in ["\tx", "x\t", "A\t坏", "a\tx\tc", "a\tb\na\tc", "n\t\0"] {
+        assert!(!data.set_shortcuts(bad));
+    }
+    type_text(&mut s, "ni");
+    assert_eq!(s.choices.iter().filter(|c| c.text == "你").count(), 1);
+    s.reset();
+    type_text(&mut s, "nh ");
+    assert_eq!(s.commit, "你好，闻弦");
+    s.set_privacy(Privacy::Private);
+    type_text(&mut s, "nh ");
+    assert_eq!(s.commit, "你好");
+    s.set_privacy(Privacy::Normal);
+    assert!(data.set_shortcuts(""));
+    type_text(&mut s, "nh ");
+    assert_eq!(s.commit, "你好");
+}
+
+fn dialogue_fixture() -> Vec<u8> {
+    let mut p = Vec::new();
+    for (id, ch, py) in [(1u32, '你', "ni"), (0, '好', "hao")] {
+        p.extend(id.to_be_bytes());
+        p.extend((ch as u16).to_be_bytes());
+        p.push(py.len() as u8);
+        p.extend(py.as_bytes());
+    }
+    // 你好你好, with 你好 and 好 as possible endings.
+    p.extend([0x34, 80, 150, 120, 170, 160, 0, 0]);
+    for id in [0u16, 1, 0, 1] {
+        p.extend(id.to_be_bytes());
+    }
+    let mut out = b"PDL1".to_vec();
+    for n in [3u32, 2, 1, dialogue::crc32(&p)] {
+        out.extend(n.to_be_bytes());
+    }
+    out.extend(p);
+    out
+}
+
+#[test]
+fn dialogue_obeys_keys_context_and_privacy() {
+    let f = Fixture::new();
+    fs::write(f.0.join("dialogue-zh.bin"), dialogue_fixture()).unwrap();
+    let data = Resources::load(&f.0).unwrap();
+    let model = data.dialogue.as_ref().unwrap();
+    for (code, nine) in [
+        ("nihaonihao", false),
+        ("nhnh", false),
+        ("nhaonih", false),
+        ("6442664426", true),
+        ("6464", true),
+    ] {
+        let mut out = Vec::new();
+        model.suggest(&data.trie, code, "", nine, false, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(
+            (&*out[0].text, out[0].consumed, &*out[0].hint),
+            ("你好你好", code.len(), "")
+        );
+    }
+    for bad in [
+        "n'hnh",
+        "nihaon",
+        "nihaonihaox",
+        "64426'64426",
+        "64",
+        "你好",
+    ] {
+        let mut out = Vec::new();
+        model.suggest(&data.trie, bad, "", bad.starts_with('6'), false, &mut out);
+        assert!(out.is_empty(), "{bad}");
+    }
+    let suffix = data.predict("你好");
+    assert!(suffix.iter().any(|v| v.text == "你好" && v.consumed == 0));
+    let mut after_punctuation = Vec::new();
+    model.suggest(
+        &data.trie,
+        "",
+        "你好。",
+        false,
+        false,
+        &mut after_punctuation,
+    );
+    assert!(after_punctuation.is_empty());
+    for (code, nine, hint) in [("nihaoni", false, "hao"), ("644266", true, "426")] {
+        let out = data.query(code, "", nine, 6);
+        assert_eq!(out[0].text, "你好你");
+        let c = out.iter().find(|c| c.text == "你好你好").unwrap();
+        assert_eq!((&*c.hint, c.consumed), (hint, code.len()));
+    }
+    let mut s = Session::new(data, false, false);
+    type_text(&mut s, "nihaoni");
+    let i = s.page().iter().position(|c| c.text == "你好你好").unwrap();
+    assert!(i > 0);
+    assert!(s.choose(s.revision, i));
+    assert_eq!(s.commit, "你好你好");
+    type_text(&mut s, "nihaoni");
+    let stale = s.revision;
+    s.set_privacy(Privacy::Private);
+    assert!(!s.choose(stale, i));
+    type_text(&mut s, "nihaoni");
+    assert!(s.page().iter().all(|c| c.hint.is_empty()));
+    assert!(s.key(32, 0));
+    assert_eq!(s.commit, "你好你");
+}
+
+#[test]
+fn damaged_dialogue_assets_do_not_disable_the_keyboard() {
+    let f = Fixture::new();
+    let raw = dialogue_fixture();
+    let path = f.0.join("dialogue-zh.bin");
+    fs::write(f.0.join("dialogue-keys.bin"), b"PDK1").unwrap();
+    fs::write(f.0.join("dialogue-next.bin"), b"PDC1").unwrap();
+    let mut broken = vec![raw[..19].to_vec(), raw[..raw.len() - 1].to_vec()];
+    for i in [0, 4, 8, 12, 16, 20, 25, 27, 39, 42, 46, 52] {
+        let mut changed = raw.clone();
+        changed[i] = 0xff;
+        if i >= 20 {
+            let crc = dialogue::crc32(&changed[20..]);
+            changed[16..20].copy_from_slice(&crc.to_be_bytes());
+        }
+        broken.push(changed);
+    }
+    let mut longer = raw.clone();
+    longer.push(0);
+    let crc = dialogue::crc32(&longer[20..]);
+    longer[16..20].copy_from_slice(&crc.to_be_bytes());
+    broken.push(longer);
+    for (i, bytes) in broken.iter().enumerate() {
+        fs::write(&path, bytes).unwrap();
+        let r = Resources::load(&f.0).unwrap();
+        assert!(r.dialogue.is_none(), "damaged PDL1 accepted at {i}");
+        assert_eq!(r.query("nihao", "", false, 6)[0].text, "你好");
+    }
+    fs::write(&path, raw).unwrap();
+    let r = Resources::load(&f.0).unwrap();
+    assert!(r.dialogue.is_some());
+    assert_eq!(r.query("nihaoni", "", false, 6)[0].text, "你好你");
+    assert!(r.continuations.next("你好").is_empty());
+    assert!(r.predict("你好").iter().any(|v| v.text == "你好"));
+}
+
+#[test]
+#[ignore = "requires staged resources from platforms/prepare.py"]
+fn packaged_dialogue() {
+    let dir = PathBuf::from(std::env::var_os("PRELUDE_MODEL_DIR").expect("set PRELUDE_MODEL_DIR"));
+    let r = Resources::load(&dir).unwrap();
+    assert!(r.dialogue.is_some());
+    assert!(!r.continuations.next("今天晚上").is_empty());
+    assert!(r.continuations.next("今天晚上。").is_empty());
+    let mut mixed = Vec::new();
+    r.keys
+        .supplement(&r, "wzaidtshang", "", false, false, &mut mixed);
+    assert!(!mixed.is_empty(), "missing or incompatible PDK1");
+    let width = if r.has_word_model() { 24 } else { 6 };
+    if !r.has_word_model() && dir.join("nine-initials.bin").is_file() {
+        // A second spelling hypothesis must not overwrite the shortlist
+        // already produced by the dedicated long-initials encoder.
+        let code = "589797236";
+        let out = r.query(code, "", true, width);
+        assert!(out.iter().take(5).any(|c| c.text == "今天晚上一起吃饭吗"
+            && c.consumed == code.len()
+            && c.hint.is_empty()));
+        assert!(
+            out.iter()
+                .take(5)
+                .filter(|c| c.text.chars().count() == code.len() && c.consumed == code.len())
+                .count()
+                >= 3
+        );
+    }
+    for (code, nine, word) in [
+        ("shen", false, "深"),
+        ("926", true, "完"),
+        ("936", true, "文"),
+        ("6426", true, "念"),
+        ("43", true, "好的"),
+    ] {
+        let out = r.query(code, "", nine, width);
+        assert!(
+            out.iter()
+                .take(5)
+                .any(|c| c.text == word && c.consumed == code.len() && c.hint.is_empty()),
+            "{code} {word}"
+        );
+    }
+    for (code, nine, word) in [
+        ("zhend", false, "真的"),
+        ("wanl", false, "完了"),
+        ("6664", true, "弄"),
+        ("4242426", true, "改变"),
+        ("744336", true, "十分"),
+    ] {
+        assert_eq!(r.query(code, "", nine, width)[0].text, word, "{code}");
+    }
+    for (py, expected) in [
+        ("wzdts", "我在地铁上"),
+        ("wzaidtshang", "我在地铁上"),
+        ("ciyuan", "词元"),
+        ("shoucuo", "手搓"),
+        ("jintianwanshangchi", "今天晚上吃什么"),
+    ] {
+        let out = r.query(py, "", false, width);
+        assert!(
+            out.iter()
+                .take(5)
+                .any(|c| c.text == expected && c.consumed == py.len()),
+            "{py} {out:?}"
+        );
+        assert!(out[0].hint.is_empty());
+    }
+}

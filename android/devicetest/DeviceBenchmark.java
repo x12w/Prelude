@@ -362,6 +362,33 @@ public final class DeviceBenchmark extends Instrumentation {
             if (!en.probe() || en.autoCorrect("afk",null)!=null || en.autoCorrect("omw",null)!=null
                     || !"the".equals(en.autoCorrect("teh",null))) throw new AssertionError("English chat");
         } finally { en.loadDaily(null); }
+        if (Arrays.asList(assets.list("")).contains("dialogue-zh.bin")) {
+            for (String[] p:new String[][]{{"wzaidtshang","我在地铁上"},{"hbl","夯爆了"},
+                    {"ciyuan","词元"},{"wozaiditie","我在地铁上","我在地铁"},
+                    {Engine.toT9("hd"),"好的"},{Engine.toT9("nan"),"男"},
+                    {Engine.toT9("jintianwanshangchi"),"今天晚上吃什么","今天晚上吃"}}) {
+                engine.resetSession("example.chat");
+                engine.t9=Character.isDigit(p[0].charAt(0));
+                List<Engine.Candidate> first=engine.query(p[0],false), ranked=engine.rerankCopy(first);
+                if (ranked==null) ranked=first;
+                boolean completion=p.length==3;
+                if (ranked.isEmpty() || ranked.get(0).completion || completion && !p[2].equals(ranked.get(0).text))
+                    throw new AssertionError("automatic choice "+p[0]);
+                Engine.Candidate found=null;
+                for (int i=0;i<Math.min(5,ranked.size());i++) {
+                    Engine.Candidate c=ranked.get(i);
+                    if (c.text.equals(p[1]) && c.consumed==p[0].length() && c.completion==completion) found=c;
+                }
+                if (found==null || !p[1].equals(engine.selectDeferred(p[0],found,false).commit))
+                    throw new AssertionError("device tap "+p[0]);
+            }
+            engine.t9=false;
+            engine.setContext("今天晚上");
+            boolean found=false;
+            for (Engine.Candidate c:engine.predictNext(5)) if ("吃什么".equals(c.text)) found=true;
+            if (!found || engine.neural.lastError!=null) throw new AssertionError("device continuation");
+            result.putString("dialogue","ok");
+        }
         result.putString("spoken","ok");
     }
 
@@ -425,8 +452,12 @@ public final class DeviceBenchmark extends Instrumentation {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
         long t0 = System.nanoTime();
-        try (InputStream lex = a.open("lexicon.tsv"); InputStream grams = a.open("bigram.tsv")) {
-            e.load(lex, grams);
+        try (InputStream lex = a.open("lexicon.tsv"); InputStream grams = a.open("bigram.tsv");
+             InputStream usage = Arrays.asList(a.list("")).contains("frequency-zh.bin")
+                     ? a.open("frequency-zh.bin") : null) {
+            if (usage == null) e.load(lex, grams);
+            else Engine.class.getDeclaredMethod("load", InputStream.class, InputStream.class, InputStream.class)
+                    .invoke(e, lex, grams, usage);
         }
         long t1 = System.nanoTime();
         try (InputStream context = a.open("context.tsv"); InputStream words = a.open("words.tsv");
@@ -446,8 +477,11 @@ public final class DeviceBenchmark extends Instrumentation {
         optional(a,e,"daily-zh.bin","loadDaily");
         optional(a,e,"daily-zh-links.bin","loadDailyLinks");
         optional(a,e,"spoken.bin","loadSpoken");
+        optional(a,e,"dialogue-zh.bin","loadDialogue");
+        optional(a,e,"dialogue-next.bin","loadContinuations");
         optional(a,e,"chat-spellings.bin","loadChatSpellings");
         optional(a,e,"aligned-zh.bin","loadAligned");
+        optional(a,e,"dialogue-split.onnx","loadSegments");
         if (nineOnly) memory(result,"before-nine",e);
         long beforeNine=System.nanoTime();
         optional(a,e,"nine-initials.bin","loadNineInitials");

@@ -2,6 +2,18 @@
 
 闻弦是一款以离线预测为主的输入法。Android 版内置全键拼音、九键拼音、五笔、手写和英文。日语、韩语、西班牙语、法语、德语、葡萄牙语和俄语键盘可单独下载。界面语言与打字用的键盘可以自由组合。
 
+## Android 0.2.14 Beta
+
+- **日常对话和新词**　试试 `wzaidtshang` 输入“我在地铁上”，或在“今天晚上”后找“吃什么”。输入 `hbl` 也可点选“夯爆了”。Android 可在中文预测设置里开关「聊天用语优先」。[用法、实测与限制](docs/dialogue-prediction.md) · [语料和训练](training/dialogue/README.md)
+- 全拼和九键优先显示常用字词。试试输入 `hao`，点选常用姓名仍可调整个人排序。九键展开后也能找到完整音节的低频字。
+- Android 普通手写和全屏手写会给低频字标注带声调的拼音。写三个“土”试试“垚 yáo”，展开可暂停自动上屏，选中后只输入汉字。[用法、覆盖范围和测试结果](docs/common-frequency.md)
+- 「外观」新增四种按键样式，配色与键形可分别选择。详见[本版更新与试打方法](docs/whats-new.md)。
+
+## Linux 独立版与 Android 键盘外观
+
+- **Linux**　在「外观」中点击候选、切换横竖排或调整字号。回到「输入设置」可以用真实引擎试打。[候选窗效果和使用范围](docs/native-input.md#候选窗外观)
+- **Android**　在「外观 → 配色与按键样式」选键帽。两端都支持磨砂透明、液态玻璃、机械键帽和高对比。八种强调色可自由搭配，也能手动还原为推荐色。[查看样式和实测截图](docs/keyboard-appearance.md)
+
 ## Android 0.2.13 Beta
 
 - 英文逐键写入输入框。点选单词才会替换当前拼写并补空格，点选标点和表情不补空格。按空格、切换输入法或收起键盘都会保留原文。
@@ -40,7 +52,8 @@
 
 ## [桌面与 iOS 预览版](docs/native-input.md)
 
-- Linux 提供 Fcitx 5 插件和 IBus 引擎，Windows 提供 x64、x86 的 TSF 服务，macOS 使用 InputMethodKit。iPhone 和 iPad 提供带试打页的系统键盘扩展。
+- [Linux 独立版](docs/native-input.md#linux) 提供试打、个人短语、自动联想和候选窗设置。在 KDE Plasma 的 Wayland 会话里，可以从应用启用闻弦或切回原输入法。输入服务复用 Fcitx 5 核心库及兼容模块，单独运行。
+- Linux 仍提供 Fcitx 5 插件和 IBus 引擎，Windows 提供 x64、x86 的 TSF 服务，macOS 使用 InputMethodKit。iPhone 和 iPad 提供带试打页的系统键盘扩展。
 - 桌面支持全拼、简拼、混拼、五笔 86、英文直通与英文预测。输入 `nihao` 或 `nh` 后按空格试打。单按 Shift 临时直通，按 Ctrl+Shift+E 进入英文预测，Tab 接受补全。按 Ctrl+Shift+F12 切换拼音和五笔，按 Ctrl+; 查看下一词。iOS 还提供九键拼音。
 - 桌面可加载更大的离线整句与补全模型。iOS 使用轻量词库和整句索引。新前端按输入框隔离临时状态，不保存个人输入。查看[安装和卸载、功能范围、模型评测](docs/native-input.md)。
 

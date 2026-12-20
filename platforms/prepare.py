@@ -10,10 +10,11 @@ import shutil
 import struct
 import sys
 import tempfile
+import zlib
 if __package__:
-    from .words import canonical, pack, pack_initials
+    from .words import canonical, pack, pack_dialogue, pack_initials
 else:
-    from words import canonical, pack, pack_initials
+    from words import canonical, pack, pack_dialogue, pack_initials
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'prediction'
@@ -88,7 +89,23 @@ def chat_priors(path, lexicon):
         raise ValueError('Trailing PCS1 data')
 
 
-def build_dictionary(data, out, chat=True):
+def frequency_prior(lexicon):
+    """One signed log-prior per pinned row. Bake it into PYP1/PYP2 once."""
+    model = (BASE / 'frequency-zh.bin').read_bytes()
+    if len(model) < 16:
+        raise ValueError('Truncated PFQ1 prior')
+    header, payload = model[:16], model[16:]
+    magic, size, source_crc, check = struct.unpack('>4sIII', header)
+    if (magic != b'PFQ1' or len(payload) != size or zlib.crc32(payload) != check
+            or zlib.crc32(lexicon.read_bytes()) != source_crc):
+        raise ValueError('PFQ1 does not match the base dictionary')
+    deltas = memoryview(payload).cast('b')
+    if not deltas or min(deltas) < -96 or max(deltas) > 32:
+        raise ValueError('Invalid PFQ1 adjustment')
+    return deltas
+
+
+def build_dictionary(data, out, chat=True, frequency=True):
     # Compact breadth-first trie. Each node points to the first child and to
     # a slice of the word pool. The next node gives both exclusive upper bounds.
     entries = defaultdict(dict)
@@ -112,11 +129,28 @@ def build_dictionary(data, out, chat=True):
                     entries[alias][word] = max(entries[alias].get(word, 0), entries[key][word])
 
     lexicon = []
-    for w, py, count in rows(data / 'lexicon.tsv'):
-        add(w, py, int(count))
-        total += int(count)
+    source = data / 'lexicon.tsv'
+    deltas = frequency_prior(source) if frequency else None
+    count = 0
+    for count, (w, py, raw) in enumerate(rows(source), 1):
+        weight = int(raw)
+        if deltas is not None:
+            if count > len(deltas):
+                raise ValueError('PFQ1 entry count mismatch')
+            # Native search already scores individual characters with its
+            # sentence model. Temper routine character adjustments to avoid
+            # crowding out full words on ambiguous nine-key paths, while
+            # retaining the full discount for clearly unsupported outliers.
+            gain = deltas[count - 1] / 16
+            if len(w) == 1 and gain > -1:
+                gain *= .5
+            weight = max(1, round(weight * math.exp(gain)))
+        add(w, py, weight)
+        total += weight
         if chat:
             lexicon.append((w, py))
+    if deltas is not None and count != len(deltas):
+        raise ValueError('PFQ1 entry count mismatch')
     boosts = defaultdict(dict)
     if chat:
         for word, key, prior in chat_priors(BASE / 'chat-spellings.bin', lexicon):
@@ -212,7 +246,8 @@ def build_supplement(out, phrases):
             dest.write(f'{key}\t{word}\t{mask}\n')
 
 
-def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=True, chat=True, nine=False):
+def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=True, chat=True, nine=False,
+          frequency=True):
     data, dest = data.resolve(), dest.resolve()
     if dest in (data, BASE, ROOT, ROOT / 'android/models'):
         raise ValueError('Choose a separate output directory, outside the source dictionaries')
@@ -222,8 +257,12 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
     for name in ['sentence.bin', 'context.tsv', 'words.tsv']:
         validate(BASE / name, pins[name])
     validate(data / 'lexicon.tsv', pins['lexicon.tsv'])
+    if frequency:
+        validate(BASE / 'frequency-zh.bin', pins['frequency-zh.bin'])
     if chat:
         validate(BASE / 'chat-spellings.bin', pins['chat-spellings.bin'])
+        validate(BASE / 'dialogue-zh.bin', pins['dialogue-zh.bin'])
+        validate(BASE / 'dialogue-next.bin', pins['dialogue-next.bin'])
     validate(BASE / 'rare.tsv', RARE_SHA)
     if nine and (desktop or not transformer or not initials):
         raise ValueError('--nine requires the mobile profile with initials enabled')
@@ -234,11 +273,15 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         validate(desktop, DESKTOP_SHA)
         if transformer:
             validate(BASE / 'daily-zh.bin', pins['daily-zh.bin'])
+    keys = chat and initials and (spelling or nine)
+    letters = initials and (spelling or keys)
+    if letters:
+        validate(BASE / 'aligned-zh.bin', pins['aligned-zh.bin'])
+    if keys:
+        validate(BASE / 'dialogue-split.onnx', pins['dialogue-split.onnx'])
     if spelling:
         if not desktop or not transformer:
             raise ValueError('--spelling requires --desktop and the word predictor')
-        if initials:
-            validate(BASE / 'aligned-zh.bin', pins['aligned-zh.bin'])
         # Training on different GPUs can change individual weights. Check the
         # format and character ID mapping here, and every layer at load time.
         with spelling.open('rb') as inp:
@@ -249,7 +292,10 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
     with tempfile.TemporaryDirectory(dir=dest) as directory:
         tmp = Path(directory)
         english(data, tmp / 'english.bin', pins)
-        build_dictionary(data, tmp, chat)
+        build_dictionary(data, tmp, chat, frequency)
+        if chat:
+            shutil.copyfile(BASE / 'dialogue-zh.bin', tmp / 'dialogue-zh.bin')
+            shutil.copyfile(BASE / 'dialogue-next.bin', tmp / 'dialogue-next.bin')
         build_tables(data, tmp)
         build_supplement(tmp, desktop is not None)
         shutil.copyfile(desktop or BASE / 'sentence.bin', tmp / 'sentence.bin')
@@ -260,8 +306,10 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
             shutil.copyfile(BASE / 'nine-order.bin', tmp / 'nine-order.bin')
         if spelling:
             shutil.copyfile(spelling, tmp / 'spelling.bin')
-            if initials:
-                pack_initials(BASE / 'aligned-zh.bin', tmp / 'initials.bin')
+        if letters:
+            pack_initials(BASE / 'aligned-zh.bin', tmp / 'initials.bin')
+        if keys:
+            pack_dialogue(BASE / 'aligned-zh.bin', BASE / 'dialogue-split.onnx', tmp / 'dialogue-keys.bin')
         for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
             shutil.copyfile(ROOT / name, tmp / name)
         (tmp / 'licenses').mkdir()
@@ -273,8 +321,11 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
                 path.parent.mkdir(exist_ok=True)
                 os.replace(file, path)
         for name, magic, enabled in [('words.bin', b'PWW1', desktop and transformer),
+                                     ('dialogue-zh.bin', b'PDL1', chat),
+                                     ('dialogue-next.bin', b'PDC1', chat),
                                      ('spelling.bin', b'PSP1', spelling),
-                                     ('initials.bin', b'PIN1', spelling and initials),
+                                     ('initials.bin', b'PIN1', letters),
+                                     ('dialogue-keys.bin', b'PDK1', keys),
                                      ('nine-initials.bin', b'P9N1', nine),
                                      ('nine-order.bin', b'P9R2', nine)]:
             old = dest / name
@@ -292,6 +343,8 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
             model += ' + initials'
     if nine:
         model += ' + nine-key initials'
+    if chat:
+        model += ' + dialogue' + (' + mixed keys' if keys else '')
     print(f'{dest} ({model})')
 
 
@@ -304,7 +357,8 @@ if __name__ == '__main__':
     cli.add_argument('--nine', action='store_true', help='Include the iOS nine-key initials model')
     cli.add_argument('--no-transformer', action='store_true', help='Stage WX05 alone for comparison')
     cli.add_argument('--no-initials', action='store_true', help='Omit the aligned initials model (PIN1 or P9N1)')
-    cli.add_argument('--no-chat-priors', action='store_true', help='Compare the original dictionary counts')
+    cli.add_argument('--no-chat-priors', action='store_true', help='Disable whole-spelling chat priors')
+    cli.add_argument('--no-frequency', action='store_true', help='Compare with uncalibrated dictionary counts')
     args = cli.parse_args()
     stage(args.data, args.dest, args.desktop, not args.no_transformer, args.spelling,
-          not args.no_initials, not args.no_chat_priors, nine=args.nine)
+          not args.no_initials, not args.no_chat_priors, nine=args.nine, frequency=not args.no_frequency)

@@ -151,7 +151,7 @@ final class AlignedInitials implements AutoCloseable {
 
     synchronized Result predict(String context,String code,List<String> seeds) {
         int n=code.length();
-        if (failed || n<(digitsOnly ? 3 : MIN) || n>MAX) return null;
+        if (failed || n<3 || n>MAX) return null;
         boolean nine=Engine.isDigit(code.charAt(0));
         if (digitsOnly ? !nine || !context.isEmpty() : nine && keys.isEmpty()) return null;
         int[] row=new int[n];
@@ -180,6 +180,24 @@ final class AlignedInitials implements AutoCloseable {
             }
         }
         return infer(context,row,seeds);
+    }
+
+    boolean hasSyllable(String code) { return keys.containsKey("+"+code); }
+
+    synchronized Result mixed(String context,KeySegments.Split split,boolean nine) {
+        if (!supportsPhonetic()) return null;
+        int[] row=new int[split.parts.length];
+        for (int i=0;i<row.length;i++) {
+            String piece=split.parts[i];
+            if ((split.abbreviated & (1<<i))!=0) {
+                row[i]=nine ? 26+piece.charAt(0)-'2' : piece.charAt(0)-'a';
+            } else {
+                Integer id=keys.get("+"+piece);
+                if (id==null) return null;
+                row[i]=id;
+            }
+        }
+        return infer(context,row,Collections.<String>emptyList());
     }
 
     private Result infer(String context,int[] row,List<String> seeds) {

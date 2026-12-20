@@ -57,9 +57,16 @@ public final class PredictionEval {
     static Engine load(String[] args,boolean daily) throws Exception {
         Path data = Paths.get(args[0]);
         Engine e = new Engine();
+        Path usage = Paths.get(args[2], "frequency-zh.bin");
         try (InputStream lex = Files.newInputStream(data.resolve("lexicon.tsv"));
-             InputStream bi = Files.newInputStream(data.resolve("bigram.tsv"))) {
-            e.load(lex, bi);
+             InputStream bi = Files.newInputStream(data.resolve("bigram.tsv"));
+             InputStream weights = Files.isRegularFile(usage) && !Boolean.getBoolean("noFrequency")
+                     ? Files.newInputStream(usage) : null) {
+            // Keep the same evaluator usable against releases without PFQ1.
+            try {
+                Engine.class.getDeclaredMethod("load",InputStream.class,InputStream.class,InputStream.class)
+                        .invoke(e,lex,bi,weights);
+            } catch (NoSuchMethodException ignored) { e.load(lex,bi); }
         }
         if (!"-".equals(args[2])) {
             Engine.class.getField("reviewFirst").setBoolean(e, true);
@@ -96,6 +103,10 @@ public final class PredictionEval {
             if (!Boolean.getBoolean("noSpoken") && Files.isRegularFile(spoken)) try (InputStream in=Files.newInputStream(spoken)) {
                 Engine.class.getDeclaredMethod("loadSpoken",InputStream.class).invoke(e,in);
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+            Path phrases=Paths.get(args[2],"dialogue-zh.bin");
+            if (!Boolean.getBoolean("noDialogue") && Files.isRegularFile(phrases)) try (InputStream in=Files.newInputStream(phrases)) {
+                Engine.class.getDeclaredMethod("loadDialogue",InputStream.class).invoke(e,in);
+            } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path spellingPrior=Paths.get(args[2],"chat-spellings.bin");
             if (Files.isRegularFile(spellingPrior)) try (InputStream in=Files.newInputStream(spellingPrior)) {
                 Engine.class.getDeclaredMethod("loadChatSpellings",InputStream.class).invoke(e,in);
@@ -110,6 +121,16 @@ public final class PredictionEval {
                 if (Files.isRegularFile(aligned)) try (InputStream dataIn=Files.newInputStream(aligned)) {
                     Engine.class.getDeclaredMethod("loadAligned",InputStream.class).invoke(e,dataIn);
                 }
+                Path segments=Paths.get(args[2],"dialogue-split.onnx");
+                if (!Boolean.getBoolean("noDialogue") && !Boolean.getBoolean("noSplit") && Files.isRegularFile(segments))
+                    try (InputStream dataIn=Files.newInputStream(segments)) {
+                        Engine.class.getDeclaredMethod("loadSegments",InputStream.class).invoke(e,dataIn);
+                    } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+                Path continuation=Paths.get(args[2],"dialogue-next.bin");
+                if (!Boolean.getBoolean("noDialogue") && !Boolean.getBoolean("noContinuations")
+                        && Files.isRegularFile(continuation)) try (InputStream dataIn=Files.newInputStream(continuation)) {
+                    Engine.class.getDeclaredMethod("loadContinuations",InputStream.class).invoke(e,dataIn);
+                } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
                 Path nine=Paths.get(args[2],"nine-initials.bin");
                 if (!Boolean.getBoolean("noNineInitials") && Files.isRegularFile(nine))
                     try (InputStream dataIn=Files.newInputStream(nine)) {

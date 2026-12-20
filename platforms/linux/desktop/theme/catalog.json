@@ -1,0 +1,19 @@
+{
+  "onAccent": {"light": "#FFFFFF", "dark": "#101A27"},
+  "styles": [
+    {"id": "frosted", "name": "磨砂透明", "accent": "ocean", "panel": 15, "focus": 9, "blur": 18, "light": {"ink": "#132637", "muted": "#354B63", "base": "#EAF1F8", "opacity": 0.77, "key": "#FFFFFF", "edge": "#98AEC8", "side": "#CADDEC"}, "dark": {"ink": "#F1F7FF", "muted": "#CDDBEE", "base": "#132236", "opacity": 0.85, "key": "#435A75", "edge": "#687F97", "side": "#263E56"}},
+    {"id": "liquid", "name": "液态玻璃", "accent": "violet", "panel": 22, "focus": 18, "blur": 7, "light": {"ink": "#191C39", "muted": "#363555", "base": "#F0EAFE", "opacity": 0.71, "key": "#FFF9FF", "edge": "#ADA5CA", "side": "#D7D0EF"}, "dark": {"ink": "#FBF6FF", "muted": "#E3DBF6", "base": "#1E173B", "opacity": 0.79, "key": "#4F466C", "edge": "#9185B1", "side": "#393257"}},
+    {"id": "mechanical", "name": "机械键帽", "accent": "bamboo", "panel": 11, "focus": 6, "blur": 0, "light": {"ink": "#182829", "muted": "#3C5051", "base": "#CFD8D5", "opacity": 1, "key": "#FCFAF3", "edge": "#9CA9A6", "side": "#82938F"}, "dark": {"ink": "#F4F8F6", "muted": "#CCD8DB", "base": "#242D30", "opacity": 1, "key": "#414E53", "edge": "#182123", "side": "#0D1417"}},
+    {"id": "contrast", "name": "高对比", "accent": "graphite", "panel": 8, "focus": 5, "blur": 0, "light": {"ink": "#000000", "muted": "#15191E", "base": "#FFFFFF", "opacity": 1, "key": "#FFFFFF", "edge": "#000000", "side": "#E4EAF0"}, "dark": {"ink": "#FFFFFF", "muted": "#F4F7FA", "base": "#000000", "opacity": 1, "key": "#000000", "edge": "#FFFFFF", "side": "#1F2933"}}
+  ],
+  "accents": [
+    {"id": "ocean", "name": "海洋蓝", "light": "#195FA8", "dark": "#9BCCFF"},
+    {"id": "bamboo", "name": "青竹绿", "light": "#006B60", "dark": "#78DCC8"},
+    {"id": "violet", "name": "紫藤", "light": "#6850A5", "dark": "#CFB9FF"},
+    {"id": "coral", "name": "珊瑚橙", "light": "#A74725", "dark": "#FFB79C"},
+    {"id": "graphite", "name": "石墨灰", "light": "#4A5563", "dark": "#B9C3CF"},
+    {"id": "blossom", "name": "樱粉", "light": "#A8406A", "dark": "#FFB0CC"},
+    {"id": "amber", "name": "琥珀", "light": "#8A5A00", "dark": "#F5BF5A"},
+    {"id": "indigo", "name": "靛青", "light": "#3949AB", "dark": "#B8C3FF"}
+  ]
+}

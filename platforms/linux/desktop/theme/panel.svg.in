@@ -1,0 +1,3 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48">
+  <rect x="1" y="1" width="46" height="46" rx="@panel@" fill="@base@" stroke="@edge@" stroke-width="@stroke@"/>
+</svg>

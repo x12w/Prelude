@@ -513,11 +513,34 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 refreshLook();
             }
         });
+        switchRow(disp, R.drawable.ic_shield, I18n.t("减少透明度"),
+                I18n.t("磨砂和玻璃样式使用实色底，保留自选图片。"), Skin.REDUCE_TRANSPARENCY, false);
         page.addView(disp);
 
         String active = Skin.activeId(this);
         int w = Math.min(ui.px(640), getResources().getDisplayMetrics().widthPixels - ui.px(32));
-        page.addView(header(I18n.t("配色与按键样式")));
+        LinearLayout title = new LinearLayout(this);
+        title.addView(header(I18n.t("配色与按键样式")), new LinearLayout.LayoutParams(0, -2, 1));
+        TextView color = header(I18n.t(PreludeUi.COLORS[ui.palette]));
+        color.setTextColor(ui.dim);
+        color.setPadding(ui.px(6), ui.px(20), ui.px(12), ui.px(9));
+        Skin.Profile current = Skin.get(this, active);
+        final int suggested = current != null && current.builtin() ? Skin.suggestedPalette(current.style) : -1;
+        if (suggested >= 0 && suggested != ui.palette) {
+            String reset = I18n.format("恢复推荐色 · %s", I18n.t(PreludeUi.COLORS[suggested]));
+            color.setCompoundDrawablesRelative(null, null, ui.glyph(R.drawable.ic_layout_undo, ui.accent, 18), null);
+            color.setCompoundDrawablePadding(ui.px(6));
+            color.setTooltipText(reset);
+            color.setContentDescription(color.getText() + " · " + reset);
+            color.setTag("appearance.resetColor");
+            color.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) { applyProfile(Skin.presetId(current.style, suggested)); }
+            });
+        }
+        color.setMaxWidth(w * 2 / 5);
+        ui.fitLines(color, 11, 14, 1);
+        title.addView(color);
+        page.addView(title);
         page.addView(LookPicker.styleCards(this, ui, active, w, new LookPicker.OnPick() {
             public void pick(Skin.Profile p) { if (!p.id.equals(Skin.activeId(SettingsActivity.this))) applyProfile(p.id); }
         }));
@@ -567,7 +590,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
             page.addView(c, lp);
         }
         page.addView(ui.pillButton(I18n.t("新建方案"), 1, new View.OnClickListener() {
-            public void onClick(View v) { nameDialog(I18n.t("新建方案"), I18n.t("我的方案 ") + (Skin.all(SettingsActivity.this).size() - Skin.presets().size()), null, false); }
+            public void onClick(View v) {
+                Skin.Profile source = Skin.get(SettingsActivity.this, active);
+                nameDialog(I18n.t("新建方案"), I18n.t("我的方案 ") + (Skin.all(SettingsActivity.this).size() - Skin.presets().size()),
+                        source != null && source.builtin() ? source : null, false);
+            }
         }), new LinearLayout.LayoutParams(-1, -2));
     }
 
@@ -1252,7 +1279,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         });
         line.addView(close,new LinearLayout.LayoutParams(ui.px(44),ui.px(44)));
         box.addView(line);
-        TextView body=ui.label(I18n.t(UpdateBulletin.SUMMARY),14,ui.dim,false);
+        TextView body=ui.label(UpdateBulletin.summary(),14,ui.dim,false);
         body.setPadding(0,0,ui.px(6),ui.px(12));
         body.setLineSpacing(0,1.13f);
         box.addView(body);
@@ -2628,6 +2655,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 if (key.equals("clip_verification") || key.equals("privacy"))
                     edit.putLong("verification_after", System.currentTimeMillis());
                 edit.apply();
+                if (Skin.REDUCE_TRANSPARENCY.equals(key)) {
+                    Skin.bump(SettingsActivity.this);
+                    refreshLook();
+                    return;
+                }
                 Engine e = ShurufaIME.engine();
                 EnglishEngine g = ShurufaIME.english();
                 if (key.equals("clip_record")) {

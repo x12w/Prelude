@@ -129,7 +129,8 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         String line = next.englishSuffix.isEmpty() ? next.composing : next.englishSuffix;
                         if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
-                        keys.setState(next.prefix+line, next.labels, next.hints);
+                        if (next.strokeCount > 0) keys.setHandCandidates(next.labels, next.hints);
+                        else keys.setState(next.prefix+line, next.labels, next.hints);
                         keys.setHighlightFirst(next.englishSuffix.isEmpty());
                         if (keys.isMore()) {
                             if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && next.language==null) keys.hidePanel();
@@ -213,7 +214,8 @@ final class KeyboardTrial implements KeyboardView.Listener {
     }
 
     private void expand(TrialTyping.Result result) {
-        if (result.language!=null && !result.language.emojis.isEmpty())
+        if (result.strokeCount > 0) keys.showHandMore(result.labels, result.hints);
+        else if (result.language!=null && !result.language.emojis.isEmpty())
             keys.showMore(java.util.Arrays.asList("全部","表情"),
                     java.util.Arrays.<List<String>>asList(result.labels,result.language.emojis),0);
         else keys.showMore(Collections.singletonList("全部"), Collections.<List<String>>singletonList(result.labels), 0);

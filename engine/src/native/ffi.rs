@@ -181,6 +181,41 @@ pub unsafe extern "C" fn prelude_destroy(s: *mut Handle) {
 }
 
 /// # Safety
+/// data is NULL or a live resource handle. rows is a NUL-terminated UTF-8 TSV.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_set_shortcuts(data: *const Shared, rows: *const c_char) -> i32 {
+    let Some(data) = data.as_ref() else { return 0 };
+    if rows.is_null() {
+        return 0;
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        CStr::from_ptr(rows)
+            .to_str()
+            .is_ok_and(|s| data.0.set_shortcuts(s)) as i32
+    }))
+    .unwrap_or(0)
+}
+
+/// # Safety
+/// s is NULL or an exclusively owned live session.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_auto_next(s: *mut Handle, enabled: i32) {
+    if let Some(h) = s.as_mut() {
+        h.update(|s| {
+            s.set_auto_next(enabled != 0);
+            true
+        });
+    }
+}
+
+/// # Safety
+/// s is NULL or a live session.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_passive(s: *const Handle) -> i32 {
+    s.as_ref().is_some_and(|h| h.session.passive) as i32
+}
+
+/// # Safety
 /// s is NULL or an exclusively owned live session.
 #[no_mangle]
 pub unsafe extern "C" fn prelude_reset(s: *mut Handle) {

@@ -170,3 +170,64 @@ def pack(source: Path, lexicon: Path, dest: Path) -> None:
         norm('out')
         for rotary in ('c91', 'c92'):
             field(rotary, 65 * 16 * 4)
+
+
+def pack_dialogue(source: Path, splitter: Path, dest: Path) -> None:
+    """PDK1 supplements PIN1 with full syllables, numeric keys and mixed input.
+
+    This reads constants from the two verified Android models without running
+    either graph. Quantize each convolution output channel like Projection.
+    """
+    import zlib
+
+    data = memoryview(source.read_bytes())
+    offset = 4 + 4095*2 + 3*4096*(128+4)
+    if (len(data) <= offset + 4 or data[:4] != b'PIS1'
+            or struct.unpack_from('<I', data, offset)[0] != len(data)-offset-4):
+        raise ValueError('bad phonetic model')
+    graph = data[offset+4:]
+    tokens, = (bytes(v) for entry in _blobs(graph, 14)
+               if [bytes(k) for k in _blobs(entry, 1)] == [b'prelude.spoken_rows']
+               for v in _blobs(entry, 2))
+    keys = tokens.decode('ascii').split(',')
+    if (len(keys) != 642 or len(set(keys)) != 642 or keys[:8] != list('23456789')
+            or any(not k.startswith('+') for k in keys[8:])):
+        raise ValueError('unexpected phonetic key order')
+    body = bytearray(struct.pack('<II', zlib.crc32(data[4:4+4095*2]), len(tokens)) + tokens)
+    values = _initializers(graph)
+
+    def field(name, size, skip=0):
+        if len(values[name]) != size + skip:
+            raise ValueError('unexpected dimensions of ' + name)
+        body.extend(values[name][skip:])
+
+    for suffix, stride in [('', 192), ('.scale', 4)]:
+        field('emb.weight' + suffix, 642*stride, (4096+26)*stride)
+    for layer in range(6):
+        for tag, inp, out in [('qkv', 192, 576), ('out', 192, 192), ('down', 576, 192)]:
+            prefix = f'spoken.layers.{layer}.{tag}.weight.'
+            for name, rows, cols in [('a', 32, inp), ('b', out, 32)]:
+                field(prefix + name, rows*cols)
+                field(prefix + name + '.scale', rows*4)
+
+    values = _initializers(memoryview(splitter.read_bytes()))
+    field('table', 35*64*4)
+    for i in range(7):
+        rows, width = (64, 3) if i < 6 else (13, 1)
+        stride = 64*width
+        scales = []
+        weights = values[f'w{i}']
+        if len(weights) != rows*stride*4:
+            raise ValueError('unexpected convolution dimensions')
+        for row in struct.iter_unpack(f'<{stride}f', weights):
+            scale = max(1e-9, *map(abs, row)) / 127
+            scales.append(scale)
+            # [output, input, kernel] -> [output, kernel, input]
+            body.extend(round(x/scale) & 255 for k in range(width) for x in row[k::width])
+        padding = -rows % 16
+        body.extend(bytes(padding*stride))
+        body.extend(struct.pack(f'<{rows}f', *scales))
+        body.extend(bytes(padding*4))
+        field(f'b{i}', rows*4)
+        body.extend(bytes(padding*4))
+    dest.write_bytes(struct.pack('<4sI', b'PDK1', zlib.crc32(body)) + body)

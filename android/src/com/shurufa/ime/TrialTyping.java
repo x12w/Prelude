@@ -97,8 +97,9 @@ final class TrialTyping {
         InterestCatalog.Selection selected = PredictionUpdates.interests(context);
         java.util.Set<String> hidden = WordPack.suppressed;
         if (engine == null || installed != current || interests != selected || suppressed != hidden) {
-            try (InputStream in = context.getAssets().open("lexicon.tsv")) {
-                engine = Engine.forTrial(in, correction, bundled, selected.merge(WordPack.EMPTY,current));
+            try (InputStream in = context.getAssets().open("lexicon.tsv");
+                 InputStream usage = ShurufaIME.openFrequency(context)) {
+                engine = Engine.forTrial(in, correction, bundled, selected.merge(WordPack.EMPTY,current), usage);
             }
             interests = selected;
             installed = current;
@@ -474,8 +475,10 @@ final class TrialTyping {
                 if (cursor==result.composing.length()) result.prior=result.language.prior;
             }
         } else if (!ink.isEmpty()) {
-            for (HwCnn.Result item : ShurufaIME.loadHandModel(context).classify(ink, 20))
-                result.labels.add(item.ch);
+            HwCnn net = ShurufaIME.loadHandModel(context);
+            for (HwCnn.Result item : net.classify(ink, 20)) result.labels.add(item.ch);
+            net.suggestRepeated(ink, ShurufaIME.readings().repeats, result.labels);
+            result.hints.addAll(ShurufaIME.readings().hints(result.labels));
         } else if (!raw.isEmpty() && mode.equals("wubi")) {
             for (WubiTable.Item item : ShurufaIME.loadWubi(context).lookup(raw, 30)) {
                 result.labels.add(item.text);
@@ -485,7 +488,8 @@ final class TrialTyping {
             Engine e = dictionary();
             e.setContext(prefix);
             e.t9 = mode.equals("t9");
-            e.offerSymbols = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("symbol_cand", true);
+            e.preferChat = prefs.getBoolean("prefer_chat", true);
+            e.offerSymbols = prefs.getBoolean("symbol_cand", true);
             result.pinyinInput = raw;
             result.t9 = e.t9;
             result.words = e.query(raw, false);

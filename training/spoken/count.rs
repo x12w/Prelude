@@ -15,6 +15,13 @@ struct Node {
 
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args_os().collect();
+    // PSR1 keeps its original three-character minimum. PDL1 can also
+    // compare competing two-character acknowledgements with the same code.
+    let minimum = match args.get(3) {
+        None => 3,
+        Some(arg) if arg == "--brief" => 2,
+        _ => return Err(io::Error::other("expected --brief")),
+    };
     let mut nodes = vec![Node::default()];
     let mut rows = vec![];
     let mut heads = vec![0; 65536];
@@ -59,7 +66,7 @@ fn main() -> io::Result<()> {
             if index == 0 || ch == '，' {
                 let start = if index == 0 { 0 } else { index + 1 };
                 let clause = chars[start..].split(|&c| c == '，').next().unwrap();
-                if (3..=12).contains(&clause.len()) {
+                if (minimum..=12).contains(&clause.len()) {
                     initials.clear();
                     nine.clear();
                     for c in clause {

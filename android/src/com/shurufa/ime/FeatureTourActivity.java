@@ -153,7 +153,7 @@ public final class FeatureTourActivity extends Activity implements KeyboardGuide
         try { version="  "+getPackageManager().getPackageInfo(getPackageName(),0).versionName; }
         catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
         news.addView(ui.label(I18n.t("本版更新")+version,17,ui.onTonal,true));
-        note(news,I18n.t(UpdateBulletin.SUMMARY),true);
+        note(news,UpdateBulletin.summary(),true);
         heading.setText(I18n.t(TITLES[HOME])+"  "+Integer.bitCount(completed)+"/"+LESSONS.length);
         for (final int item:LESSONS) {
             LinearLayout box=card(body,false);

@@ -73,8 +73,8 @@ if(NOT PRELUDE_LIGHT)
     message(STATUS "Desktop character model: ${PRELUDE_DESKTOP_MODEL}")
     if(PRELUDE_SPELLING AND EXISTS "${PRELUDE_DATA}/spelling.bin")
       list(APPEND MODEL_ARGS --spelling "${PRELUDE_DATA}/spelling.bin")
-      list(APPEND MODEL_DEP "${PRELUDE_DATA}/spelling.bin" "${ROOT}/prediction/aligned-zh.bin")
-      set(SPELLING_DEP "${ASSETS}/spelling.bin" "${ASSETS}/initials.bin")
+      list(APPEND MODEL_DEP "${PRELUDE_DATA}/spelling.bin" "${ROOT}/prediction/aligned-zh.bin" "${ROOT}/prediction/dialogue-split.onnx")
+      set(SPELLING_DEP "${ASSETS}/spelling.bin" "${ASSETS}/initials.bin" "${ASSETS}/dialogue-keys.bin")
     endif()
   else()
     message(STATUS "Using WX01. Run training/desktop/train.py to enable WX05.")
@@ -82,7 +82,8 @@ if(NOT PRELUDE_LIGHT)
 endif()
 file(GLOB NOTICES CONFIGURE_DEPENDS "${ROOT}/licenses/*.txt")
 set(RESOURCE_FILES "${ASSETS}/pinyin.bin" "${ASSETS}/sentence.bin" "${ASSETS}/wubi.tsv"
-    "${ASSETS}/links.tsv" "${ASSETS}/rare.tsv" "${ASSETS}/english.bin")
+    "${ASSETS}/links.tsv" "${ASSETS}/rare.tsv" "${ASSETS}/english.bin" "${ASSETS}/dialogue-zh.bin"
+    "${ASSETS}/dialogue-next.bin")
 if(MODEL_DEP)
   list(APPEND RESOURCE_FILES "${ASSETS}/words.bin" ${SPELLING_DEP})
 endif()
@@ -93,7 +94,8 @@ add_custom_command(OUTPUT ${RESOURCE_FILES}
   DEPENDS prepare.py words.py "${CMAKE_CURRENT_BINARY_DIR}/model.txt"
           "${PRELUDE_DATA}/lexicon.tsv" "${PRELUDE_DATA}/bigram.tsv" "${PRELUDE_DATA}/wubi.tsv"
           "${ROOT}/android/models/prediction.sha256" "${ROOT}/prediction/sentence.bin"
-          "${ROOT}/prediction/chat-spellings.bin"
+          "${ROOT}/prediction/dialogue-zh.bin" "${ROOT}/prediction/dialogue-next.bin"
+          "${ROOT}/prediction/chat-spellings.bin" "${ROOT}/prediction/frequency-zh.bin"
           "${ROOT}/prediction/daily-en.bin" "${ROOT}/android/models/keys.onnx"
           "${ROOT}/android/models/en-slots.bin" "${ROOT}/training/languages/english_pack.py"
           "${PRELUDE_DATA}/en_words.tsv" "${PRELUDE_DATA}/en_bigram.tsv"

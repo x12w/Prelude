@@ -1,4 +1,4 @@
-"""Export a rank-eight residual that is active only for extended input IDs.
+"""Export a low-rank residual that is active only for extended input IDs.
 
 The PIN1 desktop reader and ordinary letter-only Android path keep their
 original matrices. No new character, word or output label is introduced.
@@ -27,21 +27,21 @@ def strip(graph):
 
 
 class Residual(nn.Module):
-    def __init__(self, base):
+    def __init__(self, base, rank):
         super().__init__()
         self.base = base
-        self.a = nn.Linear(base.in_features, 8, bias=False)
-        self.b = nn.Linear(8, base.out_features, bias=False)
+        self.a = nn.Linear(base.in_features, rank, bias=False)
+        self.b = nn.Linear(rank, base.out_features, bias=False)
         nn.init.zeros_(self.b.weight)
 
     def forward(self, x):
         return self.base(x) + self.b(self.a(x))
 
 
-def install(model):
+def install(model, rank=8):
     for layer in model.layers:
         for name in ("qkv", "down", "out"):
-            setattr(layer, name, Residual(getattr(layer, name)))
+            setattr(layer, name, Residual(getattr(layer, name), rank))
     return model
 
 

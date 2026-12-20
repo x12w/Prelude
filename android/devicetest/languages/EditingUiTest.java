@@ -430,6 +430,83 @@ public final class EditingUiTest extends Instrumentation {
         catch (ReflectiveOperationException error) { throw new AssertionError(error); }
     }
 
+    private void captureInk(String name) {
+        if (!"yes".equals(args.getString("checkpoints"))) return;
+        Bundle b=new Bundle();
+        b.putString("stage",name);
+        sendStatus(1,b);
+        SystemClock.sleep(1250);
+    }
+
+    private void stableIme(View keyboard, android.widget.EditText text) {
+        // After rebinding, isInputViewShown can precede the end of the
+        // system window's opening animation and touch-region update.
+        int stable=0, height=-1;
+        for (int i=0;i<16 && stable<3;i++) {
+            settle();
+            android.view.WindowInsets insets=text.getRootWindowInsets();
+            int next=insets==null ? 0 : insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+            stable=next>0 && height==next && keyboard.isShown() && keyboard.isAttachedToWindow() ? stable+1 : 0;
+            height=next;
+        }
+        check(stable>=3,"stable IME insets");
+    }
+
+    private void tapInkCell(View keys, RectF rect) {
+        int[] xy=new int[2];
+        keys.getLocationOnScreen(xy);
+        check(rect!=null && !rect.isEmpty(),"handwriting hit target");
+        float x=xy[0]+rect.centerX(), y=xy[1]+rect.centerY();
+        long down=SystemClock.uptimeMillis();
+        event(down,MotionEvent.ACTION_DOWN,x,y);
+        event(down,MotionEvent.ACTION_UP,x,y);
+        settle();
+    }
+
+    @SuppressWarnings("unchecked")
+    private void handwriting(InputMethodService service, android.widget.EditText text, boolean full) {
+        View keys=(View)get(service,"view");
+        stableIme(keys,text);
+        int[] xy=new int[2];
+        keys.getLocationOnScreen(xy);
+        RectF pad=new RectF((RectF)get(keys,"padRect"));
+        pad.offset(xy[0],xy[1]);
+        if (full) pad.set(xy[0]+20,xy[1]*.22f,xy[0]+keys.getWidth()-20,xy[1]-40);
+        check(pad.width()>120 && pad.height()>120,"writing area");
+        float scale=Math.min(pad.width(),pad.height())/250;
+        float left=pad.centerX()-110*scale,top=pad.centerY()-110*scale;
+        // A fast straight stroke can consist of just DOWN and UP. Three
+        // 土 shapes also test the negative y path in full-screen mode.
+        int[][] earth={{20,34,79,33},{50,8,52,87},{8,89,93,86}};
+        for (int[] offset:new int[][]{{62,0},{0,122},{123,122}}) for (int[] line:earth) {
+            long down=SystemClock.uptimeMillis();
+            event(down,MotionEvent.ACTION_DOWN,left+(line[0]+offset[0])*scale,top+(line[1]+offset[1])*scale);
+            event(down,MotionEvent.ACTION_UP,left+(line[2]+offset[0])*scale,top+(line[3]+offset[1])*scale);
+        }
+        settle();
+        check(((java.util.List<?>)get(keys,"ink")).size()==9,"all nine strokes reached the writing surface");
+        for (int retry=0;retry<30 && !((java.util.List<?>)get(keys,"candidates")).contains("垚");retry++) settle();
+        java.util.List<?> row=(java.util.List<?>)get(keys,"candidates");
+        int at=row.indexOf("垚");
+        java.util.List<?> hints=(java.util.List<?>)get(keys,"hints");
+        check(at>=0 && at<hints.size() && "yáo".equals(hints.get(at)) && text.length()==0,
+                "handwriting row "+row+" / "+hints);
+        captureInk(full ? "full-strip":"pad-strip");
+        tapInkCell(keys,(RectF)get(keys,"moreRect"));
+        java.util.List<java.util.List<String>> grid=(java.util.List<java.util.List<String>>)get(keys,"moreItems");
+        check(grid.size()==1 && grid.get(0).size()==15,"recognition list");
+        int pos=grid.get(0).indexOf("垚");
+        check(pos>=0 && "yáo".equals(((java.util.List<?>)get(keys,"moreReadings")).get(pos)),"grid label");
+        captureInk(full ? "full-grid":"pad-grid");
+        RectF cell=new RectF(((java.util.List<RectF>)get(keys,"moreCellRects")).get(pos));
+        cell.offset(0,(Float)get(keys,"barH")-(Float)get(keys,"panelScroll"));
+        tapInkCell(keys,cell);
+        check("垚".equals(text.getText().toString()),"tap inserts only the recognized character");
+        check(((java.util.List<?>)get(keys,"ink")).isEmpty(),"clear strokes after selection");
+        check(!(Boolean)get(keys,"handwritingRow"),"next words are not shape choices");
+        captureInk(full ? "full-selected":"pad-selected");
+    }
+
     private void writeCross(InputMethodService service,boolean full) {
         try {
             java.util.List<float[]> strokes=java.util.Arrays.asList(
@@ -538,17 +615,7 @@ public final class EditingUiTest extends Instrumentation {
         }});
         settle();
         stage("initial-range");
-        // After rebinding, isInputViewShown can precede the end of the
-        // system window's opening animation and touch-region update.
-        int stable=0, height=-1;
-        for (int i=0;i<16 && stable<3;i++) {
-            settle();
-            android.view.WindowInsets insets=text.getRootWindowInsets();
-            int next=insets==null ? 0 : insets.getInsets(android.view.WindowInsets.Type.ime()).bottom;
-            stable=next>0 && height==next && board.isShown() && board.isAttachedToWindow() ? stable+1 : 0;
-            height=next;
-        }
-        check(stable>=3,"stable IME insets");
+        stableIme(board,text);
         float[] p=key("DEL",.35f);
         float dp=board.getResources().getDisplayMetrics().density;
         long down=SystemClock.uptimeMillis();
@@ -950,6 +1017,32 @@ public final class EditingUiTest extends Instrumentation {
         check(expected.contentEquals(text.getText()) && text.getSelectionStart()==expected.length()
                 && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text.getText())<0
                 && "".equals(get(ime,"input")),"committed once with no remaining input");
+
+        // The ordinary first screen can change with context. An exact
+        // reading must still allow a less frequent character to be chosen.
+        final Object view=get(ime,"view");
+        ui(new Runnable() { public void run() {
+            for (char digit:"736".toCharArray()) dispatch(ime,"onKey","T"+digit);
+        }});
+        settle();
+        ui(new Runnable() { public void run() { dispatch(ime,"onTool","expand"); }});
+        for (int i=0;i<60;i++) {
+            settle();
+            if (((java.util.List<?>)get(view,"moreLabels")).contains("ren")) break;
+        }
+        ui(new Runnable() { public void run() {
+            java.util.List<?> labels=(java.util.List<?>)get(view,"moreLabels");
+            int index=labels.indexOf("ren");
+            check(index>0 && labels.contains("pen"),"nine-key complete readings "+labels);
+            dispatch(ime,"onTool","moretab:"+index);
+            java.util.List<?> row=(java.util.List<?>)((java.util.List<?>)get(view,"moreItems")).get(index);
+            int rare=row.indexOf("紝");
+            check(row.contains("仁") && !row.contains("盆") && rare>=0,"exact reading choices");
+            dispatch(ime,"onTool","more:"+index+":"+rare);
+        }});
+        settle();
+        check((expected+"紝").contentEquals(text.getText()) && "".equals(get(ime,"input")),
+                "nine-key rare selection commits once after a sentence");
     }
 
     /** Use a real Android EditText in the isolated preview. Only run when
@@ -961,7 +1054,9 @@ public final class EditingUiTest extends Instrumentation {
         Map<String,?> old=prefs.getAll();
         String primary=InputChoices.primary(prefs);
         String[] results={"你好","nihao",""};
-        final boolean edges="yes".equals(args.getString("edges"));
+        final String writing=args.getString("handwriting","");
+        final boolean ink="hand".equals(writing) || "fullhand".equals(writing);
+        final boolean edges=ink || "yes".equals(args.getString("edges"));
         final boolean coldNine="yes".equals(args.getString("nine"));
         String[] delays={KeyboardLayout.delayKey("hand"),KeyboardLayout.delayKey("fullhand")};
         String dictionary=InputChoices.key("en",InputChoices.DICTIONARY);
@@ -1004,7 +1099,7 @@ public final class EditingUiTest extends Instrumentation {
                 final boolean shortcut=immediate && which!=2;
                 final String prefix=mode==0 ? "" : "OK ";
                 final String typed=sequences.get(mode);
-                check(InputChoices.activate(prefs,coldNine ? "t9" : methods.get(mode)),"choose keyboard "+mode);
+                check(InputChoices.activate(prefs,ink ? writing : coldNine ? "t9" : methods.get(mode)),"choose keyboard "+mode);
                 editor=startActivitySync(home);
                 settle();
                 if ("yes".equals(args.getString("realtime"))) gestureSettings(prefs);
@@ -1016,7 +1111,7 @@ public final class EditingUiTest extends Instrumentation {
                     check(prefs.getBoolean(CompositionExit.UNDO_PICK,false),"enable undo from UI");
                 }
                 String setting=which==0?CompositionExit.SWITCH:CompositionExit.HIDE;
-                if (which<2 && mode==0 && !coldNine) {
+                if (which<2 && mode==0 && !coldNine && !ink) {
                     click(setting);
                     dialog(CompositionExit.LABELS[i]);
                 } else prefs.edit().putInt(setting,i).commit();
@@ -1059,6 +1154,7 @@ public final class EditingUiTest extends Instrumentation {
                 check(ime!=null && ime.isInputViewShown() && text.hasFocus() && c.getPackageName()
                         .equals(ime.getCurrentInputEditorInfo().packageName),"preview input active");
                 if ("yes".equals(args.getString("literal"))) { literal(ime,text,prefs); return; }
+                if (ink) { handwriting(ime,text,writing.equals("fullhand")); return; }
                 if (coldNine) { nineSentence(ime,text); return; }
                 if ("yes".equals(args.getString("deletion"))) {
                     deletion(ime,text,prefs);
@@ -1307,7 +1403,8 @@ public final class EditingUiTest extends Instrumentation {
             check(prefs.edit().putString(key,fresh.encode()).commit(),"prepare board");
             if ("yes".equals(args.getString("split"))) split(c,prefs);
             else if ("yes".equals(args.getString("literal")) || "yes".equals(args.getString("exits")) || "yes".equals(args.getString("deletion"))
-                    || "yes".equals(args.getString("realtime")) || "yes".equals(args.getString("nine"))) exits(c,prefs);
+                    || "yes".equals(args.getString("realtime")) || "yes".equals(args.getString("nine"))
+                    || args.containsKey("handwriting")) exits(c,prefs);
             else if ("yes".equals(args.getString("tour"))) tour(c,prefs);
             else {
                 open(c);

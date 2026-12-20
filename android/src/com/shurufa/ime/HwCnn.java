@@ -8,6 +8,7 @@ import java.nio.FloatBuffer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 手写识别（CNN 版）。只看字形图像，与笔顺、笔画数、是否连笔无关。
@@ -49,6 +50,84 @@ public final class HwCnn {
         float[] lp = logProbs(strokes);
         if (lp == null) return new ArrayList<>();
         return top(lp, nbest);
+    }
+
+    // Reuse the same recognizer for a short list of characters outside
+    // its alphabet. Require a triangular or square arrangement of complete,
+    // independently recognized components. Never change the auto-commit.
+    void suggestRepeated(List<float[]> strokes, Map<String, String> forms, List<String> out) {
+        if (forms.isEmpty() || out.size() < 2 || strokes.size() < 6 || strokes.size() > 60) return;
+        Bounds all = new Bounds();
+        for (float[] s : strokes) {
+            if (s.length < 2 || s.length % 2 != 0) return;
+            all.include(s);
+        }
+        float w = all.right - all.left, h = all.bottom - all.top;
+        if (!(w > .5f * h && h > .5f * w)) return;
+        Bounds top = new Bounds();
+        List<float[]> upper = new ArrayList<>(), lower = new ArrayList<>();
+        if (!split(strokes, 1, all.top, h, upper, lower)) return;
+        for (float[] s : upper) top.include(s);
+        boolean triangle = top.left > all.left + .10f * w && top.right < all.right - .10f * w;
+        int count = triangle ? 3 : 4;
+        List<List<float[]>> pieces = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) pieces.add(new ArrayList<float[]>());
+        if (!split(lower, 0, all.left, w, pieces.get(0), pieces.get(1))) return;
+        if (triangle) pieces.set(2, upper);
+        else if (!split(upper, 0, all.left, w, pieces.get(2), pieces.get(3))) return;
+        int least = strokes.size(), most = 0;
+        for (List<float[]> part : pieces) {
+            least = Math.min(least, part.size());
+            most = Math.max(most, part.size());
+            Bounds box = new Bounds();
+            for (float[] s : part) box.include(s);
+            float dx = (box.right - box.left) / w, dy = (box.bottom - box.top) / h;
+            if (dx < .18f || dy < .18f || dx > .65f || dy > .65f) return;
+        }
+        if (least < 2 || most - least > 2) return;
+        String component = null, match = null;
+        try {
+            for (List<float[]> part : pieces) {
+                List<Result> r = classify(part, 1);
+                if (r.isEmpty() || r.get(0).logp < -1.35f) return;
+                String current = r.get(0).ch;
+                if (component == null) {
+                    component = current;
+                    match = forms.get(count + current);
+                    if (match == null || match.equals(out.get(0))) return;
+                } else if (!component.equals(current)) return;
+            }
+        } catch (Exception ignored) {
+            return; // Keep the whole-character results on a failed component pass.
+        }
+        if (match != null) {
+            if (!out.remove(match)) out.remove(out.size() - 1);
+            out.add(1, match);
+        }
+    }
+
+    private static final class Bounds {
+        float left = Float.MAX_VALUE, right = -Float.MAX_VALUE;
+        float top = Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+        void include(float[] path) {
+            for (int i=0; i<path.length; i+=2) {
+                left = Math.min(left, path[i]); right = Math.max(right, path[i]);
+                top = Math.min(top, path[i+1]); bottom = Math.max(bottom, path[i+1]);
+            }
+        }
+    }
+
+    private static boolean split(List<float[]> strokes, int axis, float origin, float size,
+                                 List<float[]> first, List<float[]> second) {
+        for (float[] path : strokes) {
+            float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+            for (int i=axis; i<path.length; i+=2) {
+                lo = Math.min(lo, path[i]); hi = Math.max(hi, path[i]);
+            }
+            if (lo < origin + .38f * size && hi > origin + .62f * size) return false;
+            (lo + hi < 2 * origin + size ? first : second).add(path);
+        }
+        return first.size() >= 2 && second.size() >= 2;
     }
 
     public synchronized float[] logProbs(List<float[]> strokes) throws Exception {

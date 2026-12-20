@@ -21,6 +21,9 @@ from adapt import ROOT, VOCAB
 
 SEED = 191209
 BASE = "fbc4deac820e94dc1b3aa7ceb2409c5529d67cbfa2855f560bf9f140e22f5fc8"
+# The historical P9I1 uses BASE. New training may also start from the
+# rank-32 mixed adapter. Never resume an optimizer across these snapshots.
+MIXED = "4c58fb2b27c32a091f91391bf0773beb1922ea4a72a6e7791bf37a2e0dfe8300"
 DIALOGUE = {
     "inventory": "ba9187f589846135fa568331e36b7481bac9e46658590e632489b7b64c573e4b",
     "counts": "5d71a44f0b9a1c193c4150c8d6bf14e6457ebf7b1aa9859b676dd55ba29cb694",
@@ -66,7 +69,7 @@ def supplements(labels):
 @torch.no_grad()
 def warm_start(source, labels):
     data = source.read_bytes()
-    if hashlib.sha256(data).hexdigest() != BASE or data[4:4 + len(labels)] != labels:
+    if hashlib.sha256(data).hexdigest() not in (BASE, MIXED) or data[4:4 + len(labels)] != labels:
         raise ValueError("unexpected input model or label order")
     # Every input here is numeric, so the old adapter is always active.
     # Fold its low-rank matrices once, then fine-tune a private copy.
@@ -111,7 +114,8 @@ def train(folder, dest, args):
     dest.mkdir(parents=True, exist_ok=True)
     resume = dest / "resume.pt"
     start = 0
-    config = (args.peak, args.epochs, args.tokens, steps, device, BASE, DIALOGUE, "整分句")
+    base = hashlib.sha256(args.base.read_bytes()).hexdigest()
+    config = (args.peak, args.epochs, args.tokens, steps, device, base, DIALOGUE, "整分句")
     if args.resume:
         info = torch.load(resume, map_location=device, weights_only=True)
         if info["config"] != config:

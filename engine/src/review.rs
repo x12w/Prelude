@@ -17,17 +17,35 @@ pub fn eligible(text: &str) -> bool {
 // Longer generated predictions still use the same exclusions. The history
 // size limit is deliberately independent of the prediction window.
 pub(crate) fn safe_han(text: &str, max_len: usize) -> bool {
-    let cs: Vec<char> = text.chars().collect();
-    if !(2..=max_len).contains(&cs.len()) || !cs.iter().all(|c| ('一'..='鿿').contains(c)) {
+    // Each character in this range occupies exactly three UTF-8 bytes.
+    if !(2..=max_len).contains(&(text.len() / 3))
+        || !text.chars().all(|c| ('一'..='鿿').contains(&c))
+    {
+        return false;
+    }
+    !sensitive(text)
+}
+
+// Context can include punctuation and ASCII, while a stored phrase cannot.
+// Both paths use the same exclusions.
+pub(crate) fn sensitive(text: &str) -> bool {
+    if text.is_empty() {
         return false;
     }
     let numerals = "零〇一二三四五六七八九两兩幺壹贰叁肆伍陆柒捌玖";
-    !cs.windows(3)
-        .any(|s| (s[0] == s[1] && s[1] == s[2]) || s.iter().all(|c| numerals.contains(*c)))
-        && !include_str!("../../prediction/exclusions.txt")
-            .trim()
-            .split('|')
-            .any(|w| text.contains(w))
+    let (mut prev, mut repeated, mut digits) = ('\0', 0, 0);
+    for c in text.chars() {
+        repeated = if c == prev { repeated + 1 } else { 1 };
+        digits = if numerals.contains(c) { digits + 1 } else { 0 };
+        if repeated >= 3 || digits >= 3 {
+            return true;
+        }
+        prev = c;
+    }
+    include_str!("../../prediction/exclusions.txt")
+        .trim()
+        .split('|')
+        .any(|w| text.contains(w))
 }
 
 impl Record {
