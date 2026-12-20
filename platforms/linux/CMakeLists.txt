@@ -5,13 +5,30 @@ option(PRELUDE_INTEGRATION "Test the staged Linux install with real frameworks" 
 if(NOT PRELUDE_FCITX5 AND NOT PRELUDE_IBUS AND NOT PRELUDE_DESKTOP)
   message(FATAL_ERROR "Enable the desktop app, Fcitx 5 or IBus")
 endif()
+# Use fixed absolute paths. Never look up an executable in the editor's PATH.
+find_program(PRELUDE_WL_PASTE wl-paste)
+find_program(PRELUDE_XCLIP xclip)
+add_compile_definitions(PRELUDE_WL_PASTE="${PRELUDE_WL_PASTE}" PRELUDE_XCLIP="${PRELUDE_XCLIP}")
 set(DATA_PATH "${CMAKE_INSTALL_FULL_DATADIR}/prelude")
 install(DIRECTORY "${ASSETS}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude")
 install(FILES "${ROOT}/android/res/mipmap-mdpi/ic_launcher.png"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/48x48/apps" RENAME prelude.png)
 install(FILES "${ROOT}/android/res/mipmap-xhdpi/ic_launcher.png"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/96x96/apps" RENAME prelude.png)
-if(PRELUDE_DESKTOP)
+# Plugin packages may also ship the full settings app without bringing up
+# a second input framework. Keep headless builds available on minimal systems.
+if(NOT DEFINED PRELUDE_SETTINGS_GUI AND NOT PRELUDE_DESKTOP)
+  find_package(Qt6 6.4 QUIET COMPONENTS Gui Qml Quick QuickControls2 DBus)
+  find_package(nlohmann_json QUIET)
+  find_package(PkgConfig QUIET)
+  if(Qt6_FOUND AND nlohmann_json_FOUND AND PkgConfig_FOUND)
+    pkg_check_modules(GUI_DEPS QUIET pangocairo xkbcommon)
+  endif()
+endif()
+option(PRELUDE_SETTINGS_GUI "Install Qt settings with the Fcitx 5 and IBus adapters" ${GUI_DEPS_FOUND})
+if(PRELUDE_DESKTOP OR PRELUDE_SETTINGS_GUI)
+  add_compile_definitions(PRELUDE_GUI="${CMAKE_INSTALL_FULL_BINDIR}/prelude")
+  set(IBUS_SETUP "<setup>&quot;${CMAKE_INSTALL_FULL_BINDIR}/prelude&quot;</setup>")
   add_subdirectory(desktop)
 endif()
 if(PRELUDE_FCITX5)

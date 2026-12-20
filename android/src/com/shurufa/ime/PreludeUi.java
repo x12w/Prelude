@@ -32,9 +32,9 @@ import android.widget.TextView;
 
 /** 设置、弹窗与键盘共享色阶。只在配色变化时重新计算。 */
 public final class PreludeUi {
-    static final String[] COLORS = {"海洋蓝", "青竹绿", "紫藤", "珊瑚橙", "石墨灰", "樱粉", "琥珀", "靛青"};
-    private static final int[] DAY = {0xFF195FA8, 0xFF006B60, 0xFF6850A5, 0xFFA74725, 0xFF4A5563, 0xFFA8406A, 0xFF8A5A00, 0xFF3949AB};
-    private static final int[] NIGHT = {0xFF9BCCFF, 0xFF78DCC8, 0xFFCFB9FF, 0xFFFFB79C, 0xFFB9C3CF, 0xFFFFB0CC, 0xFFF5BF5A, 0xFFB8C3FF};
+    static final String[] COLORS = EditionLooks.NAMES;
+    private static final int[] DAY = EditionLooks.DAY;
+    private static final int[] NIGHT = EditionLooks.NIGHT;
     static final String[] THEME_MODES = {"系统", "浅色", "深色"};
     static final Typeface MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
 

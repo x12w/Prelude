@@ -53,6 +53,12 @@ Preferences Preferences::load(bool *valid) {
         p.theme = json.value("theme", p.theme);
         p.style = indexOf(looks::materials, json.value("style", "frosted"));
         p.accent = indexOf(looks::accents, json.value("accent", "ocean"));
+        p.quiet = json.value("quiet", false);
+        p.rememberAccent = json.value("rememberAccent", false);
+        p.savedAccents = json.value("savedAccents", p.savedAccents);
+        if (p.savedAccents.size() > looks::materials.size()) return {};
+        for (const auto &[style, accent] : p.savedAccents)
+            if (indexOf(looks::materials, style) < 0 || indexOf(looks::accents, accent) < 0) return {};
         p.reduceTransparency = json.value("reduceTransparency", false);
         if (p.style < 0 || p.accent < 0) return {};
         p.fontSize = json.value("fontSize", p.fontSize);
@@ -70,11 +76,32 @@ Preferences Preferences::load(bool *valid) {
     }
 }
 
+void Preferences::setStyle(int index) {
+    if (index == style) return;
+    style = index;
+    if (!rememberAccent) return;
+    const auto &material = looks::materials.at(index);
+    const auto saved = savedAccents.find(std::string(material.id));
+    setAccent(saved == savedAccents.end() ? material.suggested : indexOf(looks::accents, saved->second));
+}
+
+void Preferences::setAccent(int index) {
+    accent = index;
+    if (rememberAccent)
+        savedAccents[std::string(looks::materials.at(style).id)] = looks::accents.at(index).id;
+}
+
+void Preferences::setRememberAccent(bool enabled) {
+    rememberAccent = enabled;
+    if (enabled) setAccent(accent);
+}
+
 std::string Preferences::encode() const {
     return Json{{"version", 1}, {"autoNext", autoNext}, {"privateMode", privateMode},
                 {"wubi", wubi}, {"vertical", vertical}, {"theme", theme},
                 {"style", looks::materials.at(style).id}, {"accent", looks::accents.at(accent).id},
-                {"reduceTransparency", reduceTransparency}, {"fontSize", fontSize}, {"nativePanel", nativePanel}, {"shortcuts", shortcuts}}.dump(2) + "\n";
+                {"rememberAccent", rememberAccent}, {"savedAccents", savedAccents},
+                {"quiet", quiet}, {"reduceTransparency", reduceTransparency}, {"fontSize", fontSize}, {"nativePanel", nativePanel}, {"shortcuts", shortcuts}}.dump(2) + "\n";
 }
 
 std::string Preferences::rows() const {

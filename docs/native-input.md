@@ -1,5 +1,7 @@
 # 闻弦 · 桌面与 iOS 预览版
 
+**第一次使用**　先看[桌面版使用指南](desktop.md)和[实测范围](desktop-validation.md)。Linux、Windows、macOS 的图形设置都可以试打、管理输入方式和轮换顺序、分开设置预测、更新语言资源、挑选兴趣词库、手写识字与调整外观。已启用输入法时按 `Ctrl + Shift + F10` 打开。
+
 新构建的拼音资源还包含[日常对话与近期用语](dialogue-prediction.md)。例如可用 `wzaidtshang` 找“我在地铁上”，输入 `shoucuo` 可以在同音词中找“手搓”。已有安装需更新引擎和对应资源。
 
 中文拼音的[常用字词调频](common-frequency.md)在构建 `pinyin.bin` 时合并。更新源码后重新准备资源即可，英文预测参数和五笔码表保持原状。
@@ -10,18 +12,24 @@
 
 | 平台 | 从哪里开始 | 验证范围 |
 | --- | --- | --- |
-| Linux / Ubuntu 24.04 amd64 | `deb/` 中的数据、设置工具和一个框架包 | 试打时在隔离环境用 Fcitx 5 和 IBus 分别驱动 X11 的 GTK 3 输入框。未在 Wayland 桌面实测 |
+| Linux / Ubuntu 24.04 amd64 | `deb/` 中的数据、设置工具和一个框架包 | 在独立的 Ubuntu 24.04 环境安装 DEB，Fcitx 5、IBus 分别通过 GTK 3 和 Qt 6 输入实测 |
 | Linux / NixOS | 在 `platforms/linux/default.nix` 启用 `withDesktop` | 独立版在虚拟 KWin 6.8 会话和 Xvfb 中实测 GTK 3、Qt 6、Chrome，以及 xterm 的 XIM 输入 |
 | Windows x64、x86 | `Prelude-Windows.zip` | 在 Wine WoW64 下用 COM 测试宿主分别加载两种位数的 DLL。未在原生 Windows 桌面实测 |
-| macOS 12 及以上 | `Prelude-Xcode.zip` 中的 `PreludeMac` 方案 | Apple Silicon 和 Intel 核心静态库。尚未用 Apple SDK 构建或实机启用 |
-| iOS / iPadOS 15 及以上 | 同一工程中的 `Prelude` 方案 | arm64 真机、arm64 和 x86_64 模拟器核心静态库。尚未签名或实机启用 |
+| macOS 12 及以上 | `Prelude-macOS.zip` 或 `Prelude-Xcode.zip` 中的 `PreludeMac` 方案 | macOS SDK 交叉编译并链接 Intel 和 Apple 芯片双架构，尚无 macOS 实机输入测试 |
+| iOS / iPadOS 15 及以上 | Xcode 工程的 `Prelude` 方案 | arm64 真机、arm64 和 x86_64 模拟器核心静态库。UIKit 代码用 Mac Catalyst SDK 编译检查，仍需 Xcode 签名与设备测试 |
 
-Windows 包未签名。Apple 包为带预编译核心、词库和源码的 Xcode 工程。已检查工程引用、扩展嵌入、启动方案、属性列表、Mach-O 目标与接口符号。用替代声明做的 Objective-C 编译和链接检查不能验证 Apple 系统框架行为。所有预览包均供本地试用，未更改当前系统的默认输入法。
+Windows 包未签名，已在 Wine 下检查两种位数的图形程序和输入服务。macOS 的预览程序仅有本地临时签名，未公证。Xcode 包含源码、各架构预编译核心及资源。所有预览包供本地试用。
 
 ## 电脑键盘
 
 | 操作 | 按键 |
 | --- | --- |
+| 图形设置 | `Ctrl + Shift + F10` |
+| 全部已启用的输入方式 | `Ctrl + Shift + F9`，数字或点击切换，Esc 取消并返回组词 |
+| 轮换快捷列表 | `Ctrl + Shift + G`，列表和顺序可修改 |
+| 九键拼音 | 2 至 9 输入，1 分词，空格或点击确认 |
+| 表情与符号检索 | 无组词时按 `Ctrl + Shift + ;`，键入关键词，Esc 退出 |
+| 剪贴板候选 | `Ctrl + Shift + F11`。需先启用，Linux 需 `xclip` 或 `wl-paste` |
 | 拼音和五笔 86 切换 | `Ctrl + Shift + F12`。部分键盘还需按 Fn。macOS 菜单也可切换 |
 | 切换英文直通 | 单按 Shift，再按返回上次输入方式。Fcitx 5 默认备用切换键也可切到系统键盘 |
 | 开关英文预测 | `Ctrl + Shift + E`。逐键写入。输入 `good mor`，点选 `morning` 或按 Tab 补全并加一个空格。空格、标点和数字均保留原拼写 |
@@ -64,7 +72,7 @@ Windows 包未签名。Apple 包为带预编译核心、词库和源码的 Xcode
 1. 从应用菜单打开「闻弦」，或运行 `prelude`。点击「点此试打」，输入 `nihao` 后按空格。试打使用本地引擎，不会切换系统输入法。
 2. 在 KDE Plasma 6 的 Wayland 会话里，先完成当前输入框里的组词，再点「启用独立版」。闻弦备份 KWin 的输入法选择，再请 KWin 启动 `prelude-service` 并交付 Wayland 输入接口。若约 10 秒内没有检测到服务就绪，应用会尝试恢复原设置。关闭窗口后仍可输入。
 3. 打开「系统与快捷键」，点击「在这里测试当前系统输入法」。这是实际使用系统输入法的 Qt 文本框，离开此页会清空内容。需要时按 `Ctrl + 空格` 切换中文。输入 `rengong`、空格，点「智能」即可得到「人工智能」。自动联想出现时，数字、空格和 Tab 仍交给应用。按 `Ctrl + ;` 后可以用数字选词，Esc 收起联想。单按 Shift 切换英文直通。
-4. 在「快速输入」保存简码和短语，例如 `yx` 对应「有空再聊」。全键拼音输入完整简码后，个人短语排在首位。隐私模式暂停使用个人短语、前文和下一词联想。试打内容和实际键入的文字不会加入个人词库。
+4. 在「短语与记录 → 个人短语」保存简码和短语，例如 `yx` 对应「有空再聊」。全键拼音输入完整简码后，个人短语排在首位。隐私模式暂停使用个人短语、前文和下一词联想。试打不会增加学习次数。实际选词学习需在「预测引擎」中开启。
 5. 想切回去时，打开「系统与快捷键 → 恢复原输入法」。也可在 KDE 系统设置的「虚拟键盘」中直接选择原来的输入法。卸载前请先切回去，再移除软件包或启动入口。
 
 独立版将闻弦引擎直接编入服务，动态链接 Fcitx 5 核心库并复用其 Wayland、D-Bus、XIM 等模块。运行时由同一个进程提供 `org.wenxian.Prelude.Service` 和 `org.fcitx.Fcitx5`。无需加载旧版 `libprelude.so`。请勿同时自启另一个 Fcitx 5 进程。桌面原有的 GTK、Qt 输入模块和 `XMODIFIERS=@im=fcitx` 可继续使用。
@@ -73,11 +81,11 @@ Windows 包未签名。Apple 包为带预编译核心、词库和源码的 Xcode
 - **X11** 下，先退出原有的 Fcitx 5，再在闻弦中点「启动服务」。可用「停止服务」释放接口。XIM 等无法可靠提供前文的应用只提供可安全追加的英文补全。Qt 客户端若暂时撤回修改正文的能力，也可能只提供追加补全。
 - **其他桌面**的 Wayland 输入接口和启动方式各异。应用只对 KWin 提供自动切换。GNOME 等环境可继续选择下文的框架版。
 
-独立版把设置和手动保存的短语写到 `$XDG_CONFIG_HOME/prelude/desktop.json`，短语以明文保存。KWin 备份位于同目录的 `previous-input-method.json`。兼容模块使用 `$XDG_CONFIG_HOME/prelude/compat/` 和 `$XDG_DATA_HOME/prelude/compat/`，可读取已有的 Fcitx 5 配置作为初始值。首次加载设置失败时，应用保留原文件并开启隐私模式。未设置 XDG 路径时使用 `~/.config` 和 `~/.local/share`。原有的退格撤销、切换及关闭行为继续与 `prelude-settings` 共用。
+独立版把外观、隐私、自动联想与旧版简码写到 `$XDG_CONFIG_HOME/prelude/desktop.json`，短语以明文保存。KWin 备份位于同目录的 `previous-input-method.json`。兼容模块使用 `$XDG_CONFIG_HOME/prelude/compat/` 和 `$XDG_DATA_HOME/prelude/compat/`，可读取已有的 Fcitx 5 配置作为初始值。首次加载设置失败时，应用保留原文件并开启隐私模式。未设置 XDG 路径时使用 `~/.config` 和 `~/.local/share`。原有的退格撤销、切换及关闭行为继续与 `prelude-settings` 共用。
 
 ### 候选窗外观
 
-打开「外观」选择明暗模式、样式和强调色。改样式会保留所选颜色，点圆点右侧的还原图标才会切换到推荐色。上方的「晚霞」是外观示例，可以点击候选或翻页，不会向应用提交文字。[查看外观页](images/appearance-linux.png)
+打开「键盘外观」选择明暗模式、样式和强调色。默认保留自选颜色，也可以打开「按样式记住颜色」，分别设置每款样式的强调色。要恢复配套颜色，点「恢复推荐色」。上方的「晚霞」是外观示例，可以点击候选或翻页，不会向应用提交文字。[查看外观页](images/desktop-linux-looks.png)
 
 | 样式 | 推荐色 | 原生候选窗 |
 | --- | --- | --- |
@@ -86,14 +94,20 @@ Windows 包未签名。Apple 包为带预编译核心、词库和源码的 Xcode
 | 机械键帽 | 青竹绿 | 可用数字选词时显示立体序号，按下时下沉 |
 | 高对比 | 石墨灰 | 黑白实底、粗体与加粗边框 |
 
-- **试打**　在「输入设置」输入 `wanxia`。切到「外观」改配色，再回来可以接着选词。输入框内容只在试打窗口内使用。字号可设为 10 至 22 pt。横排空间不足时自动换行，竖排的大字号列表会随方向键滚动。
+[第二辑八款样式](keyboard-appearance.md#第二辑)也可单独选配强调色。
+
+- **试打**　在「试打与输入」输入 `wanxia`。切到「外观」改配色，再回来可以接着选词。输入框内容只在试打窗口内使用。字号可设为 10 至 22 pt。横排空间不足时自动换行，竖排的大字号列表会随方向键滚动。
 - **系统输入**　KWin 原生候选窗和试打共用排版、点击和翻页区域。按住后移出原选项再松开可取消。真实候选由引擎生成，可能与外观示例不同。[查看 KWin 150% 缩放下的真实候选窗](images/appearance-linux-candidates.png)
 - **透明效果**　预览取自内置山水图。实际背景模糊由合成器处理，闻弦不截取应用画面。开启「减少透明度」、处于隐私或敏感输入环境、系统停用模糊或缺少对应协议时，候选窗使用实色。密码框直接透传。
 - **兼容窗口**　关闭「闻弦候选窗」或使用独立版的 X11 兼容窗口时，配色和字号仍然生效，背景为实色。安装在其他 Fcitx 5 进程里的插件、IBus 托管窗口和应用自绘候选沿用各自的主题。
 
-已有的 `desktop.json` 可直接使用。未指定样式和强调色时默认磨砂透明与海洋蓝。新字段 `style` 和 `accent` 保存稳定的名称，`reduceTransparency` 保存布尔值。旧的明暗模式、排列方式、个人短语和隐私选项会保留。材料与配色定义见[外观色表](../platforms/linux/desktop/theme/catalog.json)。
+已有的 `desktop.json` 可直接使用。未指定样式和强调色时默认磨砂透明与海洋蓝。新字段 `style` 和 `accent` 保存稳定的名称，`reduceTransparency` 保存布尔值。`rememberAccent` 和 `savedAccents` 保存按样式选色的开关和颜色名称。旧的明暗模式、排列方式、个人短语和隐私选项会保留。材料与配色定义见[外观色表](../platforms/linux/desktop/theme/catalog.json)。
 
 ### Ubuntu 24.04
+
+安装后可在应用菜单搜索「闻弦」，或运行 `prelude`。随插件安装的图形设置不会再启动一套独立输入服务。剪贴板功能默认关闭，使用时需有 `xclip` 或 `wl-clipboard`。
+
+本地预览包版本为 `0.1.0~preview3`。升级时请将数据包、设置工具及已安装的插件一起更新。如同时安装了两个插件，需把两个插件放进同一条安装命令。
 
 检查桌面正在使用 Fcitx 5 还是 IBus，在 `deb/` 目录运行对应的一条命令。
 
@@ -110,6 +124,8 @@ sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./
 卸载时先从列表移除输入法，再用 `sudo apt remove fcitx5-prelude` 或 `sudo apt remove ibus-prelude`。两种框架都不用后可移除 `prelude-ime-data` 和 `prelude-ime-tools`。其他发行版可从源码构建，避免混装不同发行版的动态库。
 
 ### NixOS
+
+Nix 的插件版默认启用图形设置。按需设置 `withSettings = false` 可构建无界面的插件。独立版始终包含图形界面。
 
 在完整源码目录里构建只含独立版的包。保留生成的链接以便下次登录时 KWin 仍能找到它。
 
@@ -142,6 +158,8 @@ nix-build -o result-prelude -E 'let pkgs = import <nixpkgs> {}; in
 
 ## Windows
 
+先解压并以普通用户运行 `PreludeSettings.exe` 即可试打，无需注册或管理员权限。同目录的 `prelude-settings.exe` 用于命令行操作。以下步骤用于实际启用系统输入。
+
 1. 完整解压 `Prelude-Windows.zip`。将 `Prelude-Windows` 目录放到稳定、普通用户不能改写的位置，例如 `C:\Program Files\Prelude-Windows`。保留两个 DLL、`data` 子目录和脚本之间的相对路径。
 2. 在管理员终端运行该目录中的 `register.cmd`。64 位 Windows 同时注册 x64 和 x86 组件。脚本只注册输入服务，输入语言和默认键盘仍由用户选择。
 3. 打开系统“时间和语言 → 语言和区域”，在“中文（简体）”的语言选项中添加“闻弦输入法”。重新打开目标程序，使用 Win + 空格切换。必要时退出登录再进入。
@@ -155,6 +173,8 @@ nix-build -o result-prelude -E 'let pkgs = import <nixpkgs> {}; in
 
 ### macOS
 
+本地预览也可解压 `Prelude-macOS.zip`，将 `Prelude.app` 放到 `~/Library/Input Methods/`。用输入法菜单里的「闻弦设置…」或运行 `"$HOME/Library/Input Methods/Prelude.app/Contents/MacOS/Prelude" --settings`。应用采用[支持显示界面的代理进程配置](https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/LaunchServicesKeys.html)，设置与输入服务分别启动。若系统限制未公证的本地程序，可从下方工程自行构建。
+
 ```sh
 xcodebuild -project Prelude.xcodeproj -scheme PreludeMac -configuration Release \
   -derivedDataPath build/mac build
@@ -167,7 +187,7 @@ ditto "build/mac/Build/Products/Release/PreludeMac.app" \
 
 ### iPhone 与 iPad
 
-1. 选择 `Prelude` 方案。真机运行时给 `Prelude` 和 `PreludeKeyboard` 选择同一个开发团队，在项目构建设置里把 `PRELUDE_IOS_ID` 设为自己的唯一标识。扩展自动使用它加 `.keyboard`。为两个目标注册同一 App Group `group.$(PRELUDE_IOS_ID)`，用以共享英文更新和组词设置。
+1. 选择 `Prelude` 方案。真机运行时给 `Prelude` 和 `PreludeKeyboard` 选择同一个开发团队，在项目构建设置里把 `PRELUDE_IOS_ID` 设为自己的唯一标识。扩展自动使用它加 `.keyboard`。为两个目标注册同一 App Group `group.$(PRELUDE_IOS_ID)`，用以共享英文更新、组词设置和键盘外观。无共享目录时，可在键盘菜单里调整第二辑的外观。
 2. 运行宿主应用，在“设置 → 通用 → 键盘 → 键盘 → 添加新键盘”中选择闻弦。扩展不要求“允许完全访问”。回到宿主的试打区，通过系统地球键切换。
 3. 拼音键盘点“分词”断开音节。九键拼音用 2～9 输入，1 分词，`64426` 可找“你好”。点选候选或按空格确认，“原码”保留编码，× 取消。候选条可横滑，箭头翻页。上屏后的联想需要点选，空格仍输入空格。
 4. 长按退格连续删除，横滑空格或组词行移动光标。英文键盘点一次 Shift 临时大写，双击锁定。菜单可选英文预测或直通。数字、网址和邮箱输入框临时切换布局。移除键盘后可卸载宿主应用。
@@ -181,11 +201,12 @@ xcodebuild -project Prelude.xcodeproj -scheme Prelude -configuration Debug \
 
 ## 输入范围与隐私
 
-新前端覆盖中文拼音、五笔 86、英文直通和英文预测。九键仅在 iOS 界面提供。Android 的手写、七种可下载语言、按键布局编辑、个人词频学习、剪贴板和历史迁移尚未移植。
+桌面支持全拼、九键、五笔 86、英文直通与英文预测，按需扩展七个语言包。桌面手写是设置中的本地识字板。系统键盘以实体按键为主，未移植 Android 的自由拖动键盘、悬浮分体和按键手势。iOS 键盘沿用全拼、九键、五笔和英文，宿主支持英文资源与外观管理。
 
-- 资源只读。组词和上下文属于当前输入会话，临时前文最多 64 个字符。切换输入框或隐私级别时清理组词、候选和前文。宿主不提供光标前文字时，长上下文联想可能较弱。
+- 组词和上下文属于当前输入会话，临时前文最多 64 个字符。切换输入框或隐私级别时清理组词、候选和前文。宿主不提供光标前文字时，长上下文联想可能较弱。
 - 当系统明确标记密码或安全输入时，桌面端放行按键。Linux 和 Windows 另对明确标记的敏感或私密输入框停用前文读取与下一词联想。宿主未正确告知字段类型时，输入法无法自行识别全部敏感内容。
-- 输入过程中不联网、不读剪贴板，不保存用户打字内容。英文资源由独立设置工具或宿主应用按需下载，键盘只读已验证文件。训练只使用项目既有训练分区。词库、五笔和训练用中文数据的许可说明见随包 `THIRD_PARTY_NOTICES.md`。LCCC 原始对话的商业使用权限尚未明确。
+- 输入服务离线运行。选词学习、剪贴板和验证码提取默认关闭。启用后只在明确请求时读取剪贴板，选词学习只在主动选择整词并成功上屏后记录编码、词条、次数和时间。[数据位置、限制与导出](desktop.md#隐私与数据位置)。
+- 由图形设置、命令行或 iOS 宿主按需下载资源，键盘只读取通过校验的文件。训练只使用项目既有训练分区。词库、五笔和训练用中文数据的许可说明见随包 `THIRD_PARTY_NOTICES.md`。LCCC 原始对话的商业使用权限尚未明确。
 
 
 ## 桌面预测
@@ -259,7 +280,7 @@ xcodebuild -project Prelude.xcodeproj -scheme Prelude -configuration Debug \
 
 Nix 构建会自动取得与运行库匹配的 Fcitx 5 源码。直接使用 CMake 时，请解压与 `Fcitx5Core` 版本相同的 [fcitx5 源码](https://github.com/fcitx/fcitx5/releases)，把 `FCITX_SOURCE` 设为源码树的绝对路径。应用把上游通常内置在可执行文件里的键盘模块编译成动态库。CMake 会核对版本，本次测试使用 5.1.23。
 
-额外构建依赖包括 Fcitx 5 核心与模块开发文件、Qt 6.5 及以上版本的 Quick、Controls、DBus 和 Wayland 支持、Wayland 客户端 1.22 及以上版本、wayland-protocols、wayland-scanner、Cairo、Pango、xkbcommon、xkeyboard-config、iso-codes、Expat 和 nlohmann-json。运行时需安装相应的协议模块、ClassicUI、SVG 加载器和中文字体。KDE 的一键切换使用 `kreadconfig6` 和 `kwriteconfig6`。
+额外构建依赖包括 Fcitx 5 核心与模块开发文件、Qt 6.4 及以上版本的 Quick、Controls、DBus 和 Wayland 支持、Wayland 客户端 1.22 及以上版本、wayland-protocols、wayland-scanner、Cairo、Pango、xkbcommon、xkeyboard-config、iso-codes、Expat 和 nlohmann-json。运行时需安装相应的协议模块、ClassicUI、SVG 加载器和中文字体。KDE 的一键切换使用 `kreadconfig6` 和 `kwriteconfig6`。
 
 有 `ext-background-effect-v1.xml` 时构建标准背景效果支持。有 PlasmaWaylandProtocols 的 `blur.xml` 时同时支持旧版 KWin 模糊接口。两者均为可选依赖。构建时从同一份色表生成 C++ 颜色数据与 64 套兼容主题。运行时无需加载外部设计稿。
 
@@ -289,9 +310,11 @@ bash platforms/tests/wayland-test.sh \
   build/prelude/linux/desktop/prelude-kwin-keys
 ```
 
-#### 旧版框架插件
+#### Fcitx 5 与 IBus 插件
 
 Ubuntu 上需要 `build-essential`、`cmake`、`pkg-config`、`libfcitx5core-dev` 和 `libibus-1.0-dev`。框架集成测试还需要 `ibus-daemon`、`dbus-run-session` 和 Bash。Fcitx 5 最低版本 5.0.20，IBus 最低版本 1.5.26。以下操作全部在单独前缀下进行。
+
+图形设置需要 Qt 6.4 或更新版本。Ubuntu 24.04 另安装 `qt6-base-dev qt6-declarative-dev libpango1.0-dev libxkbcommon-dev nlohmann-json3-dev`。运行需要 Qt Quick、Controls、Templates、Window、Layouts、Shapes、Dialogs 和 QtQml WorkerScript，DEB 的工具包声明了对应依赖。手动指定 `-DPRELUDE_SETTINGS_GUI=ON` 可在缺依赖时提前报错。
 
 ```sh
 cmake -S platforms -B build/linux -DCMAKE_BUILD_TYPE=Release \
@@ -302,7 +325,7 @@ ctest --test-dir build/linux --output-on-failure
 ```
 
 - 只构建一种框架时加 `-DPRELUDE_IBUS=OFF` 或 `-DPRELUDE_FCITX5=OFF`。测试宿主从上面配置的前缀加载插件，务必先安装到该测试前缀。Nix 上如果编译器没有自动设置运行时库路径，可加 `-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON`。
-- Debian 系发行版安装 `dpkg-dev` 后可运行 `bash platforms/linux/package-deb.sh`。脚本在临时目录用 `DESTDIR` 打包，默认生成 `dist/native/deb/` 下的三个包。安装时只选数据包和当前框架。
+- Debian 系发行版安装 `dpkg-dev` 后可运行 `bash platforms/linux/package-deb.sh`。脚本在临时目录用 `DESTDIR` 打包，默认生成 `dist/native/deb/` 下的数据、工具和两个框架包。安装时选择数据、工具和当前框架。若仅需要命令行工具，可在打包时设置 `PRELUDE_SETTINGS_GUI=OFF`。
 - 安装系统包后，按框架运行 `bash platforms/tests/gtk-test.sh fcitx` 或 `bash platforms/tests/gtk-test.sh ibus`。脚本在独立的 Xvfb、D-Bus 和临时用户目录里向 GTK 3 输入框发送测试按键。Ubuntu 另需 `python3-gi gir1.2-gtk-3.0 xvfb xauth xdotool dbus-x11` 和对应的 `fcitx5-frontend-gtk3` 或 `ibus-gtk3`。
 - `-DPRELUDE_LIGHT=ON` 只打包 WX01 和轻量补充表。此时电脑仍使用 24 路搜索，对应评测中的 `wide`。`-DPRELUDE_SPELLING=OFF` 只关闭按键模型。缺少 `data/desktop.bin` 会退回 WX01。切换配置请使用空的安装目录，避免旧资源残留。
 
@@ -322,6 +345,7 @@ foreach ($arch in @("win64", "win32")) {
 Copy-Item build/win32-stage/Prelude32.dll build/win64-stage/
 # 让合并包的设置工具也能在 32 位 Windows 以及 64 位系统的 WoW64 环境中运行
 Copy-Item build/win32-stage/prelude-settings.exe build/win64-stage/ -Force
+Copy-Item build/win32-stage/PreludeSettings.exe build/win64-stage/ -Force
 python platforms/package.py --windows build/win64-stage
 ```
 
@@ -342,7 +366,7 @@ clang -fobjc-arc -fblocks -framework Foundation platforms/tests/english-edit.m -
 
 ### 九键整句预测（本地开发版）
 
-iOS 键盘的资源准备脚本启用 `platforms/prepare.py --nine`。无上文时可试九键 `6767445`，查找「你什么时候回来」。原生引擎按需加载数字模型（P9N1）和排序表（P9R2）。已有上文、手动分词、重复按键和可按完整拼音解读的数字串沿用原路径。桌面资源保持原配置。见[测试范围与数据](nine-key-initials.md)和[原生引擎对照](nine-native.tsv)。这些结果来自 Linux 上的 Rust 引擎回放，未在 iOS 实机上测量。
+iOS 键盘的资源准备脚本启用 `platforms/prepare.py --nine`。无上文时可试九键 `6767445`，查找「你什么时候回来」。原生引擎按需加载数字模型（P9N1）和排序表（P9R2）。已有上文、手动分词、重复按键和可按完整拼音解读的数字串沿用原路径。桌面资源也包含九键数字模型和排序表。见[测试范围与数据](nine-key-initials.md)和[原生引擎对照](nine-native.tsv)。这些结果来自 Linux 上的 Rust 引擎回放，未在 iOS 实机上测量。
 
 ### 模型与测试复现
 

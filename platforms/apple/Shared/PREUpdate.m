@@ -25,7 +25,8 @@
     config.URLCache = nil;
     config.URLCredentialStorage = nil;
     NSURLSession *session = [NSURLSession sessionWithConfiguration:config delegate:self delegateQueue:nil];
-    NSString *base = @"https://apps.x12w.com/prelude/languages/v1/stable/";
+    NSString *base = [name hasPrefix:@"/prelude/"] ? @"https://apps.x12w.com" :
+                      @"https://apps.x12w.com/prelude/languages/v1/stable/";
     NSURL *url = [NSURL URLWithString:[base stringByAppendingString:name]];
     NSURLSessionDataTask *task = [session dataTaskWithURL:url];
     [task resume];
@@ -115,3 +116,17 @@
     });
 }
 @end
+
+#if TARGET_OS_OSX
+size_t PREReadPackage(void *context, const char *path, uint8_t *dest, size_t cap) {
+    @autoreleasepool {
+        NSString *name = @(path);
+        if (![name hasPrefix:@"/prelude/languages/v1/"] &&
+            ![name hasPrefix:@"/prelude/interests/v1/"]) return 0;
+        NSData *data = [[PREDownload new] get:name limit:cap];
+        if (!data.length || data.length > cap) return 0;
+        [data getBytes:dest length:data.length];
+        return data.length;
+    }
+}
+#endif

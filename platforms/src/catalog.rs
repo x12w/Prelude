@@ -58,6 +58,8 @@ pub struct Catalog {
     pub serial: u32,
     pub revoked: Vec<String>,
     pub offer: Option<Offer>,
+    #[cfg(not(target_os = "ios"))]
+    pub languages: std::collections::BTreeMap<String, Offer>,
 }
 
 fn number(v: &Value) -> io::Result<u32> {
@@ -73,45 +75,59 @@ fn b64(v: &Value) -> io::Result<Vec<u8>> {
         .map_err(|_| invalid("invalid base64"))
 }
 
+pub fn verify_envelope(
+    data: &[u8],
+    trust: &Trust,
+    format: &str,
+    expected: Option<(&str, u64)>,
+) -> io::Result<Value> {
+    if data.len() > MANIFEST {
+        return Err(invalid("catalog too large"));
+    }
+    let envelope: Value = serde_json::from_slice(data)?;
+    if envelope["keyId"] != trust.id {
+        return Err(invalid("untrusted public key"));
+    }
+    let message = b64(&envelope["payload"])?;
+    let signature =
+        Signature::from_der(&b64(&envelope["signature"])?).map_err(|_| invalid("invalid DER"))?;
+    trust
+        .key
+        .verify(&message, &signature)
+        .map_err(|_| invalid("catalog signature"))?;
+    let doc: Value = serde_json::from_slice(&message)?;
+    let channel = doc["channel"].as_str().unwrap_or_default();
+    number(&doc["serial"])?;
+    let issued = doc["issued"]
+        .as_u64()
+        .ok_or_else(|| invalid("issue time"))?;
+    let expires = doc["expires"]
+        .as_u64()
+        .ok_or_else(|| invalid("expiration"))?;
+    if !matches!(channel, "stable" | "beta")
+        || doc["format"] != format
+        || expires <= issued
+        || expires - issued > 366 * 86400
+        || expected.is_some_and(|(want, now)| {
+            want != channel || issued > now.saturating_add(86400) || expires <= now
+        })
+    {
+        return Err(invalid(
+            "wrong channel, incompatible format or expired catalog",
+        ));
+    }
+    Ok(doc)
+}
+
 impl Catalog {
     // A previously installed, signed receipt remains usable offline after
     // expiration. Every new check and installation passes the current time.
     pub fn verify(data: &[u8], trust: &Trust, expected: Option<(&str, u64)>) -> io::Result<Self> {
-        if data.len() > MANIFEST {
-            return Err(invalid("catalog too large"));
-        }
-        let envelope: Value = serde_json::from_slice(data)?;
-        if envelope["keyId"] != trust.id {
-            return Err(invalid("untrusted public key"));
-        }
-        let message = b64(&envelope["payload"])?;
-        let signature = Signature::from_der(&b64(&envelope["signature"])?)
-            .map_err(|_| invalid("invalid DER"))?;
-        trust
-            .key
-            .verify(&message, &signature)
-            .map_err(|_| invalid("catalog signature"))?;
-        let doc: Value = serde_json::from_slice(&message)?;
-        let channel = doc["channel"].as_str().unwrap_or_default();
+        let doc = verify_envelope(data, trust, "PreludeLanguages1", expected)?;
+        let channel = doc["channel"].as_str().unwrap();
         let serial = number(&doc["serial"])?;
-        let issued = doc["issued"]
-            .as_u64()
-            .ok_or_else(|| invalid("issue time"))?;
-        let expires = doc["expires"]
-            .as_u64()
-            .ok_or_else(|| invalid("expiration"))?;
-        if !matches!(channel, "stable" | "beta")
-            || doc["format"] != "PreludeLanguages1"
-            || expires <= issued
-            || expires - issued > 366 * 86400
-            || expected.is_some_and(|(want, now)| {
-                want != channel || issued > now.saturating_add(86400) || expires <= now
-            })
-        {
-            return Err(invalid(
-                "wrong channel, incompatible format or expired catalog",
-            ));
-        }
+        #[cfg(not(target_os = "ios"))]
+        let mut languages = std::collections::BTreeMap::new();
         let mut codes = HashSet::new();
         let mut hashes = HashSet::new();
         let mut revoked = vec![];
@@ -149,6 +165,18 @@ impl Catalog {
             {
                 return Err(invalid("invalid, duplicate or withdrawn language resource"));
             }
+            #[cfg(not(target_os = "ios"))]
+            if code != "en" {
+                languages.insert(
+                    code.to_owned(),
+                    Offer {
+                        version,
+                        sha: sha.into(),
+                        size,
+                        minimum,
+                    },
+                );
+            }
             if code == "en" {
                 if version < 2 || minimum < 60 {
                     return Err(invalid("invalid PLE1 version"));
@@ -165,6 +193,8 @@ impl Catalog {
             channel: channel.into(),
             serial,
             revoked,
+            #[cfg(not(target_os = "ios"))]
+            languages,
             offer,
         })
     }

@@ -38,13 +38,20 @@ final class Skin {
 
     // 编号同时用于预设 id、默认方案和自定义方案，只在末尾新增。
     static final int CLASSIC = 4, FROSTED = 5, LIQUID = 6, MECHANICAL = 7, CONTRAST = 8;
+    static final int PORCELAIN = 9, LETTER = 10, BARE = 11, GRID = 12,
+            BONBON = 13, TYPEWRITER = 14, PIXEL = 15, NEON = 16;
+    static final String QUIET = "skin_quiet_details";
+    static final String REMEMBER = "skin_remember_palette";
+    private static final String PALETTE_FOR = "skin_palette_for_";
     static final String[] STYLES = {"标准", "扁平", "圆润", "小圆角", "经典",
-            "磨砂透明", "液态玻璃", "机械键帽", "高对比"};
+            "磨砂透明", "液态玻璃", "机械键帽", "高对比",
+            "青花瓷", "朱印信笺", "极简无框", "几何拼色", "奶油软糖", "复古打字机", "像素终端", "日落霓虹"};
     static boolean glass(int style) { return style == FROSTED || style == LIQUID; }
     static final String REDUCE_TRANSPARENCY = "skin_reduce_transparency";
 
-    // Shared with the four Linux materials. Only an explicit reset applies these colors.
+    // New styles keep the global color unless the user opts into per-style palettes.
     static int suggestedPalette(int style) {
+        if (style >= PORCELAIN && style <= NEON) return style - PORCELAIN + 8;
         switch (style) {
             case FROSTED: return 0;
             case LIQUID: return 2;
@@ -65,7 +72,7 @@ final class Skin {
 
     private static Profile preset(String id) {
         int style = -1, palette = -1;
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("preset_s(\\d)_p(\\d+)").matcher(id);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("preset_s(\\d{1,2})_p(\\d{1,2})").matcher(id);
         if (m.matches()) { style = Integer.parseInt(m.group(1)); palette = Integer.parseInt(m.group(2)); }
         else for (Object[] r : LEGACY) if ((PRESET + r[0]).equals(id)) { style = (Integer) r[1]; palette = (Integer) r[2]; }
         if (style < 0 || style >= STYLES.length || palette < 0 || palette >= PreludeUi.COLORS.length) return null;
@@ -88,7 +95,7 @@ final class Skin {
         return out;
     }
 
-    final boolean on, reduceTransparency;
+    final boolean on, reduceTransparency, quiet;
     final int version, keyAlpha, textColor, palette, style;
     final Bitmap[] img = new Bitmap[SLOTS.length];
     /** 图片亮度 0–1（-1 表示没有图）：lum[0] 背景整体，barLum 背景顶部候选栏那一条 */
@@ -113,7 +120,8 @@ final class Skin {
         return n == 0 ? -1 : (float) (sum / n);
     }
 
-    private Skin(boolean on, int version, Profile p, boolean reduce) {
+    private Skin(boolean on, int version, Profile p, boolean reduce, boolean quiet) {
+        this.quiet = quiet;
         reduceTransparency = reduce && glass(p.style);
         this.on = on; this.version = version;
         keyAlpha = p.keyAlpha; textColor = p.textColor; palette = p.palette; style = p.style;
@@ -129,12 +137,16 @@ final class Skin {
     static boolean has(Context c, String id, String slot) { return !DEFAULT.equals(id) && !id.startsWith(PRESET) && file(c, id, slot).exists(); }
 
     // —— 方案读写 ——
+    private static int styleId(int id) { return id >= 0 && id < STYLES.length ? id : 0; }
+    private static int paletteId(int id) { return id >= 0 && id < PreludeUi.COLORS.length ? id : 0; }
+
     static Profile get(Context c, String id) {
+        if (id == null) return null;
         Profile p = new Profile();
         p.id = id;
         if (DEFAULT.equals(id)) {
-            p.name = I18n.t("默认"); p.palette = prefs(c).getInt("default_palette", PreludeUi.paletteOf(c));
-            p.style = prefs(c).getInt("default_style", 0);
+            p.name = I18n.t("默认"); p.palette = paletteId(prefs(c).getInt("default_palette", PreludeUi.paletteOf(c)));
+            p.style = styleId(prefs(c).getInt("default_style", 0));
             return p;
         }
         if (id.startsWith(PRESET)) return preset(id);
@@ -143,10 +155,10 @@ final class Skin {
         Properties m = new Properties();
         try (InputStream in = new FileInputStream(f)) { m.load(new java.io.InputStreamReader(in, "UTF-8")); } catch (Exception e) { return null; }
         p.name = m.getProperty("name", I18n.t("未命名"));
-        p.palette = parse(m.getProperty("palette"), 0);
+        p.palette = paletteId(parse(m.getProperty("palette"), 0));
         p.keyAlpha = parse(m.getProperty("keyAlpha"), 80);
         p.textColor = parse(m.getProperty("textColor"), 0);
-        p.style = parse(m.getProperty("style"), 0);
+        p.style = styleId(parse(m.getProperty("style"), 0));
         p.created = parse(m.getProperty("created"), 0);
         return p;
     }
@@ -196,6 +208,23 @@ final class Skin {
         return DEFAULT.equals(id) || new File(new File(root(c), id), "meta.properties").exists() ? id : DEFAULT;
     }
 
+    /** The gallery and onboarding share the same color on both preview and click.
+     * Image-based user profiles own their colors and never overwrite the built-in presets. */
+    static int galleryPalette(Context c, int style, int current) {
+        SharedPreferences settings = prefs(c);
+        if (!settings.getBoolean(REMEMBER, false)) return current;
+        int suggested = suggestedPalette(style);
+        int color = settings.getInt(PALETTE_FOR + style, suggested);
+        return color >= 0 && color < PreludeUi.COLORS.length ? color : current;
+    }
+
+    static void rememberColors(Context c, boolean on) {
+        SharedPreferences.Editor edit = prefs(c).edit().putBoolean(REMEMBER, on);
+        Profile p = get(c, activeId(c));
+        if (on && p != null && p.builtin()) edit.putInt(PALETTE_FOR + p.style, p.palette);
+        edit.apply();
+    }
+
     /** 使用某套方案：配色同步到全局（设置页也跟着变） */
     static void activate(Context c, String id) {
         Profile p = get(c, id);
@@ -205,6 +234,8 @@ final class Skin {
         // 老版本未单独保存默认配色。首次切换前先记住它，之后可以原样切回。
         if (!settings.contains("default_palette"))
             editor.putInt("default_palette", PreludeUi.paletteOf(c));
+        if (p.builtin() && settings.getBoolean(REMEMBER, false))
+            editor.putInt(PALETTE_FOR + p.style, p.palette);
         editor.putString("skin_active", id).putInt("palette", p.palette).apply();
         bump(c);
     }
@@ -269,7 +300,8 @@ final class Skin {
 
     static Skin load(Context c, Profile p) {
         if (p == null) p = get(c, DEFAULT);
-        Skin s = new Skin(!p.builtin(), version(c), p, prefs(c).getBoolean(REDUCE_TRANSPARENCY, false));
+        Skin s = new Skin(!p.builtin(), version(c), p, prefs(c).getBoolean(REDUCE_TRANSPARENCY, false),
+                prefs(c).getBoolean(QUIET, false));
         if (!s.on) return s;
         for (int i = 0; i < SLOTS.length; i++) {
             File f = file(c, p.id, SLOTS[i]);

@@ -5,6 +5,7 @@
 #include <wrl/client.h>
 
 #include "prelude_platform.h"
+#include "card.h"
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -44,6 +45,13 @@ inline std::wstring wide(const char *s) {
     return result;
 }
 
+inline int uiLocale(int preference) {
+    if (preference != 9) return preference;
+    wchar_t name[LOCALE_NAME_MAX_LENGTH]{};
+    GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH);
+    return prelude_ui_locale(preference, utf8(name).c_str());
+}
+
 // A snapshot, never borrowed pointers into a session. Window messages can
 // re-enter TSF and a click may be processed after a later keystroke.
 struct Key {
@@ -60,17 +68,13 @@ class Panel {
     PanelHost &host;
     HWND window = nullptr;
     WNDPROC base = nullptr;
-    HFONT font = nullptr;
-    std::wstring title, rows[PRE_PAGE_SIZE];
-    int row = 0, active = 0, count = 0;
-    bool pages = false;
-    uint64_t revision = 0;
+    Card card;
     static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
     void paint();
 public:
     explicit Panel(PanelHost &h) : host(h) {}
     ~Panel();
     void hide();
-    bool show(const PreludeView &view, RECT anchor, bool modeChanged);
+    bool show(PreludeSession *, const PreludeView &view, RECT anchor, bool modeChanged);
 };
 } // namespace prelude

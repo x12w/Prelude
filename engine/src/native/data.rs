@@ -244,6 +244,8 @@ type Shortcuts = std::collections::HashMap<String, String>;
 /// Models are immutable. The optional, explicitly supplied phrase table is
 /// shared between sessions and replaced atomically on settings changes.
 pub struct Resources {
+    pub(super) desktop: std::sync::OnceLock<Box<dyn super::desktop::Desktop>>,
+    pub(super) assist: super::desktop::Assist,
     shortcuts: std::sync::OnceLock<std::sync::RwLock<Shortcuts>>,
     pub(super) english: super::english::EnglishSource,
     pub(super) exits: std::sync::OnceLock<Box<dyn Fn(bool) -> super::ExitAction + Send + Sync>>,
@@ -292,6 +294,8 @@ impl Resources {
         };
         Ok(Arc::new(Self {
             shortcuts: std::sync::OnceLock::new(),
+            desktop: std::sync::OnceLock::new(),
+            assist: super::desktop::Assist::load(dir),
             english: super::english::EnglishSource::new(dir),
             exits: std::sync::OnceLock::new(),
             undo_pick: std::sync::OnceLock::new(),

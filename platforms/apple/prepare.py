@@ -30,7 +30,7 @@ def main():
     if args.platform in ('all', 'ios'):
         sdks.append('iphoneos')
     (OUT / 'include').mkdir(parents=True, exist_ok=True)
-    for header in ('prelude.h', 'prelude_platform.h'):
+    for header in ('prelude.h', 'prelude_platform.h', 'prelude_colors.h', 'prelude_art.h', 'prelude_card.h'):
         shutil.copyfile(ROOT / 'engine/include' / header, OUT / 'include' / header)
     env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='12.0', IPHONEOS_DEPLOYMENT_TARGET='15.0')
     # The shared loader verifies local receipts. Build the library only,
@@ -53,12 +53,16 @@ def main():
         desktop = args.data / 'desktop.bin'
         if family == 'ios':
             cmd.append('--nine')
-        elif not args.light and desktop.exists():
+        else:
+            cmd.append('--utilities')
+        if family == 'macosx' and not args.light and desktop.exists():
             cmd += ['--desktop', desktop]
             if (args.data / 'spelling.bin').exists():
                 cmd += ['--spelling', args.data / 'spelling.bin']
         subprocess.run(cmd, check=True)
     if mac:
+        subprocess.run([sys.executable, HERE.parent / 'appearance.py', '--backdrops',
+                        OUT / 'macosx/data/preview'], check=True)
         shutil.copyfile(ROOT / 'android/res/mipmap-xxxhdpi/ic_launcher.png', OUT / 'Prelude.png')
 
 

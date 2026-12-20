@@ -38,9 +38,9 @@ public final class LookUiTest extends Instrumentation {
             Skin.Profile p=Skin.get(c,"preset_"+legacy[i]);
             check(p!=null && p.style==styles[i] && p.palette==colors[i],legacy[i]);
         }
-        for (int style=0;style<=Skin.CONTRAST;style++) {
+        for (int style=0;style<Skin.STYLES.length;style++) {
             List<Skin.Profile> row=Skin.presets(style);
-            check(row.size()==8,"palette count "+style);
+            check(row.size()==16,"palette count "+style);
             for (int i=0;i<row.size();i++) {
                 String id="preset_s"+style+"_p"+i;
                 check(id.equals(row.get(i).id) && row.get(i).builtin(),id);
@@ -50,6 +50,8 @@ public final class LookUiTest extends Instrumentation {
                         && skin.palette==i && PreludeUi.paletteOf(c)==i,"restore "+id);
             }
         }
+        check(Skin.get(c,"preset_s100_p1")==null && Skin.get(c,"preset_s16_p9999999999999")==null,
+                "malformed preset ids");
         Skin.activate(c,Skin.DEFAULT);
         check(PreludeUi.paletteOf(c)==1,"switching presets preserves the original default palette");
     }
@@ -64,18 +66,50 @@ public final class LookUiTest extends Instrumentation {
                 View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         gallery.layout(0,0,576,gallery.getMeasuredHeight());
         HashSet<Integer> found=new HashSet<>();
+        int colors=0;
         for (int i=1;i<gallery.getChildCount();i++) {
             ViewGroup group=(ViewGroup)gallery.getChildAt(i);
             for (int j=0;j<group.getChildCount();j++) {
                 View target=group.getChildAt(j);
-                check(target.getHeight()>0 && target.performClick(),"clickable style or palette");
+                if (target instanceof android.widget.Space) continue;
+                check(target.getWidth()>=64 && target.getHeight()>0 && target.performClick(),"clickable style or palette");
                 Skin.Profile p=clicked[0];
-                if (i==1) check(p.palette==j && p.style==Skin.LIQUID,"palette retains key shape");
+                if (i<=2) check(p.palette==colors++ && p.style==Skin.LIQUID,"palette retains key shape");
                 else check(p.palette==2 && found.add(p.style)
                         && target.isSelected()==(p.style==Skin.LIQUID),"style retains palette");
             }
         }
-        check(found.size()==Skin.STYLES.length,"complete style gallery");
+        check(colors==16 && found.size()==Skin.STYLES.length,"complete style gallery");
+    }
+
+    private void perStyle(Context c) {
+        Skin.activate(c,Skin.presetId(Skin.LIQUID,3));
+        check(Skin.galleryPalette(c,Skin.PIXEL,3)==3,"shared color by default");
+        Skin.rememberColors(c,true);
+        check(Skin.galleryPalette(c,Skin.PIXEL,3)==Skin.suggestedPalette(Skin.PIXEL),
+                "new style offers recommended color");
+        check(Skin.galleryPalette(c,Skin.LIQUID,0)==3,"enabling preserves current color");
+        Skin.activate(c,Skin.presetId(Skin.PIXEL,7));
+        Skin.Profile personal=Skin.create(c,"per-style test",null);
+        personal.palette=10;
+        personal.style=Skin.PIXEL;
+        Skin.save(c,personal);
+        Skin.activate(c,personal.id);
+        check(Skin.galleryPalette(c,Skin.PIXEL,10)==7,"custom profile cannot overwrite preset");
+        Skin.delete(c,personal.id);
+        Skin.activate(c,Skin.presetId(Skin.LIQUID,3));
+        ViewGroup gallery=LookPicker.styleCards(c,new PreludeUi(c),Skin.activeId(c),576,new LookPicker.OnPick() {
+            public void pick(Skin.Profile p) {
+                if(p.style==Skin.PIXEL) Skin.activate(c,p.id);
+            }
+        });
+        for(int i=3;i<gallery.getChildCount();++i) {
+            ViewGroup row=(ViewGroup)gallery.getChildAt(i);
+            for(int j=0;j<row.getChildCount();++j) row.getChildAt(j).performClick();
+        }
+        check(Skin.presetId(Skin.PIXEL,7).equals(Skin.activeId(c)),"gallery click restores saved palette");
+        Skin.rememberColors(c,false);
+        check(Skin.galleryPalette(c,Skin.LIQUID,7)==7,"switching back to shared color");
     }
 
     private void previews(Context c) {
@@ -83,7 +117,7 @@ public final class LookUiTest extends Instrumentation {
         int height=0;
         for (int mode=1;mode<=2;mode++) {
             c.getSharedPreferences("settings",0).edit().putInt("theme_mode",mode).apply();
-            for (int style=0;style<=Skin.CONTRAST;style++) {
+            for (int style=0;style<Skin.STYLES.length;style++) {
                 Skin.Profile p=Skin.get(c,Skin.presetId(style,0));
                 Bitmap b=LookPicker.thumbnail(c,p,720);
                 try {
@@ -98,6 +132,45 @@ public final class LookUiTest extends Instrumentation {
                 if (style>=Skin.FROSTED) split(LookPicker.preview(c,p));
             }
         }
+    }
+
+    private boolean capture;
+    private static double ratio(int ink, int background) {
+        double a=android.graphics.Color.luminance(ink), b=android.graphics.Color.luminance(background);
+        return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    }
+
+    private void edition(Context c) throws Exception {
+        SharedPreferences prefs=c.getSharedPreferences("settings",0);
+        for (int mode=1;mode<=2;mode++) for(int style=Skin.PORCELAIN;style<=Skin.NEON;style++) {
+            prefs.edit().putInt("theme_mode",mode).putBoolean(Skin.QUIET,false).apply();
+            check(Skin.suggestedPalette(style)==style-1,"recommended accent");
+            for(int i=0;i<16;i++) {
+                Skin.Profile p=Skin.get(c,Skin.presetId(style,i));
+                EditionMaterial look=KeyMaterial.create(new PreludeUi(c,i),Skin.load(c,p)).edition;
+                int key=look.surface(0,false,false,"A",false), enter=look.surface(0,true,true,"ENTER",false);
+                int func=look.surface(1,true,false,"DEL",false);
+                String label=style+"-"+mode+"-"+i;
+                check(ratio(look.foreground(false,false),key)>=4.5,"key contrast "+label);
+                check(ratio(look.foreground(true,true),enter)>=4.5,"enter contrast "+label);
+                check(ratio(look.foreground(true,false),func)>=4.5,"function contrast "+label);
+                check(ratio(look.chosen(),style==Skin.BARE?look.colors[EditionLooks.BASE]:enter)>=4.5,
+                        "candidate contrast "+label);
+            }
+            Skin.Profile p=Skin.get(c,Skin.presetId(style,Skin.suggestedPalette(style)));
+            Bitmap normal=LookPicker.thumbnail(c,p,720);
+            prefs.edit().putBoolean(Skin.QUIET,true).apply();
+            Bitmap quiet=LookPicker.thumbnail(c,p,720);
+            try {
+                check(normal.getHeight()==quiet.getHeight(),"decoration retains key geometry");
+                if (style!=Skin.GRID) check(!normal.sameAs(quiet),"simplified "+p.name);
+                if (capture) try (FileOutputStream stream=new FileOutputStream(
+                        new File(c.getExternalFilesDir(null),"look-"+style+"-"+mode+".png"))) {
+                    check(normal.compress(Bitmap.CompressFormat.PNG,100,stream),"save appearance fixture");
+                }
+            } finally { normal.recycle(); quiet.recycle(); }
+        }
+        prefs.edit().remove(Skin.QUIET).apply();
     }
 
     private void transparency(Context c) {
@@ -171,7 +244,11 @@ public final class LookUiTest extends Instrumentation {
         check(Skin.DEFAULT.equals(Skin.activeId(c)),"delete active copy");
     }
 
-    @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+    @Override public void onCreate(Bundle args) {
+        super.onCreate(args);
+        capture=args!=null && "yes".equals(args.getString("capture"));
+        start();
+    }
 
     @Override public void onStart() {
         Context target=getTargetContext();
@@ -193,7 +270,7 @@ public final class LookUiTest extends Instrumentation {
             presets(c);
             runOnMainSync(new Runnable() {
                 @Override public void run() {
-                    try { previews(c); picker(c); transparency(c); custom(c); }
+                    try { previews(c); picker(c); perStyle(c); transparency(c); custom(c); edition(c); }
                     catch (Throwable t) { failure=t; }
                 }
             });

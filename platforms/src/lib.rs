@@ -1,9 +1,36 @@
-//! Shared native loader and offline PLE1 verifier. The only network clients
-//! are the separate command-line utility and the iOS containing app.
+//! Shared native loader and offline package verifier. Only explicit actions
+//! in settings applications or the command-line utility supply a network reader.
+#[cfg(not(target_os = "ios"))]
+pub mod bundles;
 mod catalog;
+mod colors;
+#[cfg(not(target_os = "ios"))]
+mod commands;
 pub mod composition;
 mod file;
+#[cfg(not(target_os = "ios"))]
+mod interests;
+#[cfg(not(target_os = "ios"))]
+mod interface;
+#[cfg(not(target_os = "ios"))]
+mod international;
+#[cfg(not(target_os = "ios"))]
+mod multilingual;
+#[cfg(not(target_os = "ios"))]
+mod personal;
+#[cfg(not(target_os = "ios"))]
+mod preferences;
+#[cfg(not(target_os = "ios"))]
+mod profile;
+#[cfg(not(target_os = "ios"))]
+mod scripts;
 mod store;
+#[cfg(any(target_os = "ios", test))]
+mod touch;
+#[cfg(target_os = "ios")]
+use touch as preferences;
+#[cfg(not(target_os = "ios"))]
+mod word_pack;
 
 pub use catalog::{ARCHIVE, MANIFEST};
 use shurufa_engine::native::ffi::{prelude_load, Shared};
@@ -58,12 +85,38 @@ unsafe fn directory(path: *const c_char) -> Option<PathBuf> {
 }
 
 /// # Safety
+/// Each argument must be either NULL or a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_option(
+    user: *const c_char,
+    name: *const c_char,
+    value: i32,
+) -> i32 {
+    if name.is_null() || CStr::from_ptr(name).to_bytes().len() > 64 {
+        return -1;
+    }
+    catch_unwind(|| {
+        preferences::preference(
+            &directory(user)?,
+            CStr::from_ptr(name).to_str().ok()?,
+            value,
+        )
+        .ok()
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(-1)
+}
+
+/// # Safety
 /// dir and user must be UTF-8 C strings or NULL. Same ownership as prelude_load.
 #[no_mangle]
 pub unsafe extern "C" fn prelude_load_user(dir: *const c_char, user: *const c_char) -> *mut Shared {
     let resources = prelude_load(dir);
     if let Some(handle) = resources.as_ref() {
         if let Ok(Some(path)) = catch_unwind(|| directory(user)) {
+            #[cfg(not(target_os = "ios"))]
+            handle.configure_desktop(profile::Profile::new(path.clone(), handle));
             handle.configure_english(path.join(store::FILE), store::read_verified);
             let prefs = path.clone();
             handle.configure_undo_pick(move || composition::undo_pick(&prefs));

@@ -1,4 +1,9 @@
-use super::{decode::LIMIT, Choice, Resources};
+use super::{
+    calendar,
+    decode::LIMIT,
+    desktop::{self, Settings},
+    Choice, Resources,
+};
 use std::sync::Arc;
 
 pub const PAGE: usize = 9;
@@ -11,6 +16,41 @@ pub enum Mode {
     Wubi,
     T9,
     EnglishPredict,
+    Japanese,
+    Korean,
+    Spanish,
+    French,
+    German,
+    Portuguese,
+    Russian,
+}
+
+impl Mode {
+    pub const ALL: [Self; 12] = [
+        Self::Pinyin,
+        Self::English,
+        Self::Wubi,
+        Self::T9,
+        Self::EnglishPredict,
+        Self::Japanese,
+        Self::Korean,
+        Self::Spanish,
+        Self::French,
+        Self::German,
+        Self::Portuguese,
+        Self::Russian,
+    ];
+    pub fn code(self) -> &'static str {
+        [
+            "pinyin", "direct", "wubi", "t9", "en", "ja", "ko", "es", "fr", "de", "pt", "ru",
+        ][self as usize]
+    }
+    pub fn from_code(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.code() == s)
+    }
+    pub fn foreign(self) -> bool {
+        self as i32 >= Self::Japanese as i32
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -58,6 +98,11 @@ pub mod key {
     pub const SWITCH_OUT: u32 = 281;
     pub const ENGLISH_ERASED: u32 = 282;
     pub const ENGLISH_ERASED_BY_CLIENT: u32 = 283;
+    pub const NEXT_MODE: u32 = 284;
+    pub const EXPRESSIONS: u32 = 285;
+    pub const F9: u32 = 286;
+    pub const METHODS: u32 = 287;
+    pub const SET_MODE: u32 = 300;
 }
 
 pub(super) fn tail(s: &str) -> &str {
@@ -80,18 +125,42 @@ enum Action {
     Navigate(i32),
     Page(i32),
     Mode(Mode),
+    Methods,
+    MethodCursor(usize),
     Punctuation,
     Predict,
+    Expressions,
+    Search(char),
+    SearchBack,
+}
+
+// The input method menu is a view over a still-live composition. It never
+// overwrites the candidate vector, choice highlight, learning key or raw text.
+struct MethodMenu {
+    labels: Vec<Choice>,
+    selected: usize,
 }
 
 pub struct Session {
     data: Arc<Resources>,
     touch: bool,
+    options: Settings,
+    requested: Privacy,
+    trial: bool,
+    fallback_english: super::english::State,
+    methods: Option<MethodMenu>,
+    palette: Option<Vec<String>>,
+    search: Option<String>,
+    deferred_default: bool,
+    pending_learning: Option<(Mode, String, String)>,
     auto_next: bool,
     pub(super) passive: bool,
     width: usize,
     privacy: Privacy,
     chinese: Mode,
+    // Ctrl+Shift+E can be used from any enabled input method. It needs a
+    // different return target than Shift passthrough and the F12 scheme key.
+    before_english: Option<Mode>,
     resume: Mode,
     english: super::english::State,
     // These letters have already been committed. They are never preedit.
@@ -118,21 +187,46 @@ pub struct Session {
 
 impl Session {
     pub fn new(data: Arc<Resources>, touch: bool, light: bool) -> Self {
+        let options = if touch {
+            Settings::default()
+        } else {
+            data.desktop.get().map(|b| b.options()).unwrap_or_default()
+        };
+        let mode = options.default;
+        let privacy = if !touch && options.private {
+            Privacy::Private
+        } else {
+            Privacy::Normal
+        };
         Self {
             data,
             touch,
-            auto_next: false,
+            auto_next: !touch && options.auto_next,
+            requested: Privacy::Normal,
+            trial: false,
+            fallback_english: Default::default(),
+            pending_learning: None,
+            methods: None,
+            palette: None,
+            search: None,
+            deferred_default: false,
             passive: false,
             width: if light { 6 } else { 24 },
-            privacy: Privacy::Normal,
-            chinese: Mode::Pinyin,
-            resume: Mode::Pinyin,
+            privacy,
+            chinese: if matches!(mode, Mode::Wubi | Mode::T9) {
+                mode
+            } else {
+                Mode::Pinyin
+            },
+            before_english: None,
+            resume: mode,
             english: Default::default(),
             appended: String::new(),
             replace_english: false,
             english_pick: None,
-            mode: Mode::Pinyin,
-            punctuation: true,
+            mode,
+            punctuation: options.punctuation,
+            options,
             revision: 1,
             choices: vec![],
             selected: 0,
@@ -147,7 +241,9 @@ impl Session {
     }
 
     pub fn composing(&self) -> bool {
-        !self.input.is_empty() || !self.segments.is_empty()
+        !self.input.is_empty()
+            || !self.segments.is_empty()
+            || self.search.as_ref().is_some_and(|q| !q.is_empty())
     }
     fn prefix(&self) -> String {
         self.segments
@@ -155,32 +251,85 @@ impl Session {
             .map(|(_, word)| word.as_str())
             .collect()
     }
+    fn display(&self, keys: &str) -> String {
+        if self.mode.foreign() {
+            if let Some(adapter) = self.data.desktop.get() {
+                return adapter.display(self.mode, keys);
+            }
+        }
+        keys.into()
+    }
     pub fn preedit(&self) -> String {
-        self.prefix() + &self.input
+        if let Some(search) = &self.search {
+            return search.clone();
+        }
+        self.prefix() + &self.display(&self.input)
     }
     pub fn caret(&self) -> usize {
+        if let Some(search) = &self.search {
+            return search.len();
+        }
+        if self.mode.foreign() {
+            return self
+                .display(&self.input[..self.cursor])
+                .chars()
+                .count()
+                .min(self.preedit().chars().count());
+        }
         self.segments
             .iter()
             .map(|(_, w)| w.chars().count())
             .sum::<usize>()
             + self.cursor
     }
+    pub(super) fn ui_language(&self) -> i32 {
+        self.data
+            .desktop
+            .get()
+            .map(|host| host.ui_language())
+            .unwrap_or(0)
+    }
+    pub(super) fn appearance(&self) -> super::desktop::Appearance {
+        self.data
+            .desktop
+            .get()
+            .map(|d| d.appearance())
+            .unwrap_or_default()
+    }
+    pub(super) fn page_size(&self) -> usize {
+        self.options.page_size.clamp(3, PAGE)
+    }
+    pub(super) fn in_methods(&self) -> bool {
+        self.methods.is_some()
+    }
+    pub(super) fn displayed(&self) -> (&[Choice], usize) {
+        match &self.methods {
+            Some(m) => (&m.labels, m.selected),
+            None => (&self.choices, self.selected),
+        }
+    }
     fn page_start(&self) -> usize {
-        self.selected / PAGE * PAGE
+        self.displayed().1 / self.page_size() * self.page_size()
     }
     pub fn page(&self) -> &[Choice] {
         let start = self.page_start();
-        &self.choices[start..(start + PAGE).min(self.choices.len())]
+        let choices = self.displayed().0;
+        &choices[start..(start + self.page_size()).min(choices.len())]
     }
     fn begin(&mut self) {
         self.revision = self.revision.wrapping_add(1);
         self.commit.clear();
         self.english_pick = None;
+        self.pending_learning = None;
     }
     fn clear(&mut self) {
+        self.methods = None;
+        self.palette = None;
+        self.search = None;
         self.passive = false;
         self.predicted = None;
         self.english.reset();
+        self.fallback_english.reset();
         self.appended.clear();
         self.replace_english = false;
         self.input.clear();
@@ -197,10 +346,144 @@ impl Session {
         self.quote_open = [false; 2];
     }
     pub fn set_privacy(&mut self, privacy: Privacy) {
+        self.requested = privacy;
+        self.sync();
+    }
+    pub(super) fn as_trial(&mut self) {
+        self.trial = true;
+    }
+    /// Preferences are shared by the settings UI and the system IME. Never
+    /// flush a draft to another editor when a setting changes in the background.
+    pub(super) fn sync(&mut self) {
+        if !self.touch {
+            if let Some(source) = self.data.desktop.get() {
+                let next = source.options();
+                // This flag controls what happens *after* accepting a word.
+                // In particular, the first Linux appearance write may persist
+                // an existing per-client default. Keep a live click valid.
+                if next.auto_next != self.options.auto_next {
+                    self.set_auto_next(next.auto_next);
+                    self.options.auto_next = next.auto_next;
+                }
+                if next != self.options {
+                    // Stale pointer clicks must never select the method that
+                    // just moved into the old slot, or a word behind the menu.
+                    if self.methods.take().is_some() {
+                        self.begin();
+                    }
+                    self.deferred_default |= next.default != self.options.default
+                        || !next.enabled.contains(&self.resume);
+                    if next.punctuation != self.options.punctuation {
+                        self.punctuation = next.punctuation;
+                    }
+                    let clear_context = next.context != self.options.context
+                        || next.skip(self.mode).context != self.options.skip(self.mode).context;
+                    let hide_panel = self.palette.is_some()
+                        && if self.search.is_some() {
+                            !next.tools
+                        } else {
+                            !next.clipboard || next.otp != self.options.otp
+                        };
+                    let page_changed = next.page_size != self.options.page_size;
+                    // Merely editing the switch list must not change an active
+                    // selection or throw away its original keys.
+                    self.options.enabled.clone_from(&next.enabled);
+                    self.options.cycle.clone_from(&next.cycle);
+                    self.options.default = next.default;
+                    // A restriction for a different language must not steal
+                    // the user's current highlight or invalidate its click.
+                    let changed = next.skip(self.mode) != self.options.skip(self.mode);
+                    self.options.skip = next.skip;
+                    let refresh = changed || next != self.options;
+                    self.options = next;
+                    if clear_context {
+                        self.context.clear();
+                        self.predicted = None;
+                        self.replace_english = false;
+                        self.english.reset();
+                    }
+                    if hide_panel {
+                        self.begin();
+                        self.clear();
+                    } else if self.palette.is_some() {
+                        if page_changed {
+                            self.begin();
+                            self.selected = 0;
+                        }
+                    } else if refresh && self.composing() {
+                        self.begin();
+                        self.refresh();
+                    } else if refresh && !self.appended.is_empty() {
+                        self.begin();
+                        self.suggest_english();
+                    } else if refresh && !self.choices.is_empty() {
+                        self.begin();
+                        self.clear();
+                    }
+                }
+            }
+        }
+        let privacy = if self.requested == Privacy::Normal && self.options.private {
+            Privacy::Private
+        } else {
+            self.requested
+        };
         if self.privacy != privacy {
             self.reset();
             self.privacy = privacy;
         }
+        // Apply settings changes only between input transactions. A mode
+        // switch requested explicitly in this editor takes precedence.
+        if self.deferred_default
+            && !self.composing()
+            && self.appended.is_empty()
+            && self.palette.is_none()
+            && self.methods.is_none()
+        {
+            self.deferred_default = false;
+            self.resume = self.options.default;
+            self.before_english = None;
+            if self.mode != Mode::English {
+                self.mode = self.resume;
+            }
+            if matches!(self.resume, Mode::Pinyin | Mode::T9 | Mode::Wubi) {
+                self.chinese = self.resume;
+            }
+            self.reset();
+        }
+    }
+    fn special(&self) -> bool {
+        !self.touch
+            && self.options.tools
+            && self.mode == Mode::Pinyin
+            && self.segments.is_empty()
+            && self.input.starts_with(['v', 'u'])
+    }
+    fn normal_user(&self) -> bool {
+        !self.touch
+            && self.privacy == Privacy::Normal
+            && !crate::review::sensitive(&self.context)
+            && !self
+                .context
+                .contains(|c: char| c.is_ascii_digit() || c == '@')
+    }
+    /// Hosts acknowledge an explicit whole-word selection after the target
+    /// editor accepts it. Dropped edits and automatic boundaries never learn.
+    pub(super) fn acknowledge(&mut self, rev: u64) -> bool {
+        if rev != self.revision || self.trial || !self.options.learn || !self.normal_user() {
+            return false;
+        }
+        let Some((mode, raw, word)) = self.pending_learning.take() else {
+            return false;
+        };
+        if self.options.skip(mode).learn {
+            return false;
+        }
+        if let Some(d) = self.data.desktop.get() {
+            d.picked(mode, &raw, &word);
+            return true;
+        }
+        false
     }
     /// Desktop next-word previews are clickable, but must leave application
     /// navigation and literal keys alone until the user requests selection.
@@ -212,7 +495,11 @@ impl Session {
         }
     }
     pub fn set_context(&mut self, value: &str) {
-        if self.privacy != Privacy::Normal || self.composing() || !self.appended.is_empty() {
+        if !self.can_context()
+            || self.palette.is_some()
+            || self.composing()
+            || !self.appended.is_empty()
+        {
             return;
         }
         let value = tail(value);
@@ -226,8 +513,15 @@ impl Session {
         self.commit.push_str(text);
         self.remember(text);
     }
+    pub(super) fn can_context(&self) -> bool {
+        self.privacy == Privacy::Normal
+            && self.options.context
+            && !self.options.skip(self.mode).context
+            && self.palette.is_none()
+            && self.methods.is_none()
+    }
     fn remember(&mut self, text: &str) {
-        if self.privacy == Privacy::Normal {
+        if self.can_context() {
             self.context.push_str(text);
             self.context = tail(&self.context).into();
         }
@@ -235,8 +529,29 @@ impl Session {
     fn refresh(&mut self) {
         self.passive = false;
         self.selected = 0;
+        if self.special() {
+            self.choices = self.data.assist.special(
+                &self.input,
+                &self.options,
+                self.data.desktop.get().map(Box::as_ref),
+            );
+            return;
+        }
         self.choices = if self.input.is_empty() {
             vec![]
+        } else if self.mode.foreign() {
+            self.data
+                .desktop
+                .get()
+                .map(|d| {
+                    d.candidates(
+                        self.mode,
+                        &self.input,
+                        &self.context,
+                        self.privacy != Privacy::Normal,
+                    )
+                })
+                .unwrap_or_default()
         } else if self.mode == Mode::Wubi {
             self.data.wubi(&self.input)
         } else {
@@ -250,10 +565,51 @@ impl Session {
                 self.mode == Mode::T9,
                 self.width,
                 predicted,
-                self.privacy == Privacy::Normal && self.segments.is_empty(),
+                self.privacy == Privacy::Normal && self.segments.is_empty() && self.options.chat,
             )
         };
-        if self.mode == Mode::Pinyin && self.privacy == Privacy::Normal && self.segments.is_empty()
+        let n = self.input.len();
+        if !self.touch && n > 0 && self.segments.is_empty() {
+            if self.mode == Mode::Pinyin
+                && self.options.english
+                && n >= 3
+                && self.input.bytes().all(|c| c.is_ascii_alphabetic())
+            {
+                let hints =
+                    self.fallback_english
+                        .suggest(&self.data.english, "", &self.input, true, true);
+                if let Some(top) = hints.first() {
+                    desktop::insert(&mut self.choices, 4, &top.text, n);
+                }
+            }
+            if self.options.clock && matches!(self.mode, Mode::Pinyin | Mode::T9) {
+                if let Some(code) = calendar::named(&self.input, self.mode == Mode::T9) {
+                    if let Some(now) = self.data.desktop.get().and_then(|d| d.now()) {
+                        let mut values = vec![];
+                        calendar::named_values(code, now, &mut values);
+                        for (i, value) in values.iter().take(3).enumerate() {
+                            desktop::insert(&mut self.choices, 1 + 3 * i, value, n);
+                        }
+                    }
+                }
+            }
+            // An exact four-key Wubi match must retain its automatic or ambiguous state.
+            if !self.mode.foreign() && !(self.mode == Mode::Wubi && n == 4) {
+                self.data
+                    .assist
+                    .enrich(self.mode, &self.input, &self.options, &mut self.choices);
+            }
+            if self.normal_user() {
+                if let Some(d) = self.data.desktop.get() {
+                    d.promote(self.mode, &self.input, &self.context, &mut self.choices);
+                }
+            }
+        }
+        if self.mode == Mode::Pinyin
+            && self.privacy == Privacy::Normal
+            && self.segments.is_empty()
+            && self.options.phrases
+            && !self.options.skip(self.mode).phrases
         {
             if let Some(text) = self.data.shortcut(&self.input) {
                 self.choices.retain(|c| c.text != text);
@@ -275,8 +631,21 @@ impl Session {
                 self.english
                     .suggest(&self.data.english, &self.context, "", false, false)
             } else {
-                self.data.predict(&self.context)
+                if self.mode.foreign() {
+                    self.data
+                        .desktop
+                        .get()
+                        .map(|d| d.candidates(self.mode, "", &self.context, false))
+                        .unwrap_or_default()
+                } else {
+                    self.data.predict(&self.context)
+                }
             };
+            if self.normal_user() {
+                if let Some(d) = self.data.desktop.get() {
+                    d.promote(self.mode, "", &self.context, &mut self.choices);
+                }
+            }
         }
     }
     /// A touch client has already inserted the letters into its proxy.
@@ -325,6 +694,16 @@ impl Session {
             self.privacy == Privacy::Private,
             !self.replace_english,
         );
+        if !self.touch && self.replace_english && self.privacy == Privacy::Normal {
+            self.data
+                .assist
+                .enrich(self.mode, &self.appended, &self.options, &mut self.choices);
+            if self.normal_user() {
+                if let Some(d) = self.data.desktop.get() {
+                    d.promote(self.mode, &self.appended, &self.context, &mut self.choices);
+                }
+            }
+        }
     }
     pub(super) fn english_anchor(&mut self) {
         if !self.touch
@@ -342,7 +721,37 @@ impl Session {
         }
         self.english.key_prior(&self.appended)
     }
+    fn pick(&mut self, index: usize) {
+        if self.palette.is_none()
+            && self.options.learn
+            && !self.options.skip(self.mode).learn
+            && !self.trial
+            && self.normal_user()
+            && !self.special()
+            && self.segments.is_empty()
+        {
+            if let Some(c) = self.choices.get(index) {
+                let raw = if self.mode == Mode::EnglishPredict {
+                    &self.appended
+                } else {
+                    &self.input
+                };
+                if !raw.is_empty() && (self.mode == Mode::EnglishPredict || c.consumed == raw.len())
+                {
+                    self.pending_learning = Some((self.mode, raw.clone(), c.text.clone()));
+                }
+            }
+        }
+        self.accept(index);
+    }
     fn accept(&mut self, index: usize) {
+        if let Some(values) = &self.palette {
+            if let Some(v) = values.get(index) {
+                self.commit.push_str(v);
+                self.clear();
+            }
+            return;
+        }
         let Some(c) = self.choices.get(index).cloned() else {
             return;
         };
@@ -363,10 +772,22 @@ impl Session {
                 self.clear();
                 return;
             }
-            self.commit.push(' ');
+            let space = desktop::token(&c.text);
             self.remember(&c.text);
-            self.remember(" ");
+            if space {
+                self.commit.push(' ');
+                self.remember(" ");
+            }
             self.english_pick = Some((prefix, replace));
+            self.clear();
+            if space && self.auto_next && !self.options.skip(self.mode).next {
+                self.predict();
+                self.passive = !self.choices.is_empty();
+            }
+            return;
+        }
+        if c.consumed == 0 && !self.input.is_empty() || !self.input.is_char_boundary(c.consumed) {
+            self.emit(&(self.prefix() + &self.input));
             self.clear();
             return;
         }
@@ -374,7 +795,7 @@ impl Session {
         if rest.is_empty() {
             self.emit(&(self.prefix() + &c.text));
             self.clear();
-            if self.touch || self.auto_next {
+            if self.touch || self.auto_next && !self.options.skip(self.mode).next {
                 self.predict();
                 self.passive = self.auto_next && !self.choices.is_empty();
             }
@@ -388,15 +809,25 @@ impl Session {
         }
     }
     pub fn choose(&mut self, revision: u64, index: usize) -> bool {
+        self.sync();
         if revision != self.revision || index >= self.page().len() {
             return false;
         }
+        let slot = self.page_start() + index;
         self.begin();
-        self.accept(self.page_start() + index);
+        if self.methods.take().is_some() {
+            self.switch(self.options.enabled[slot]);
+        } else {
+            self.pick(slot);
+        }
         true
     }
 
     fn finish(&mut self, raw: bool) {
+        if self.palette.is_some() {
+            self.clear();
+            return;
+        }
         // A boundary commits the selected path once. Predictions must never
         // insert themselves on Space, Enter, mode changes or punctuation.
         if self.mode == Mode::EnglishPredict {
@@ -404,8 +835,8 @@ impl Session {
             self.remember(&word);
         }
         while self.composing() {
-            if raw || self.choices.is_empty() {
-                self.emit(&self.preedit());
+            if raw || self.choices.is_empty() || self.special() {
+                self.emit(&(self.prefix() + &self.input));
                 break;
             }
             self.accept(self.selected);
@@ -414,7 +845,7 @@ impl Session {
     }
 
     fn settle(&mut self, closing: bool) {
-        if !self.composing() {
+        if self.palette.is_some() || !self.composing() {
             self.clear();
             return;
         }
@@ -495,6 +926,19 @@ impl Session {
     }
 
     fn punctuation(&self, c: char) -> Option<&'static str> {
+        if self.mode.foreign() {
+            return if self.punctuation && self.mode == Mode::Japanese {
+                match c {
+                    ',' => Some("、"),
+                    '.' => Some("。"),
+                    '[' => Some("「"),
+                    ']' => Some("」"),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+        }
         if !self.punctuation || self.mode == Mode::EnglishPredict {
             return None;
         }
@@ -532,31 +976,133 @@ impl Session {
         })
     }
 
+    fn switch(&mut self, mode: Mode) {
+        if self.mode == mode {
+            return;
+        }
+        self.settle(false);
+        if mode != Mode::English {
+            self.deferred_default = false;
+            if mode == Mode::EnglishPredict && self.resume != Mode::EnglishPredict {
+                self.before_english = Some(self.resume);
+            }
+            self.resume = mode;
+            if mode != Mode::EnglishPredict && !mode.foreign() {
+                self.chinese = mode;
+            }
+        }
+        if mode != Mode::EnglishPredict {
+            self.english = Default::default();
+        }
+        self.mode = mode;
+        self.context.clear();
+    }
+
+    fn toggle_methods(&mut self) {
+        if self.methods.take().is_some() || self.options.enabled.is_empty() {
+            return;
+        }
+        let modes = &self.options.enabled;
+        // Endonyms keep the list usable even if the UI was set to a
+        // language the user doesn't yet understand.
+        const NAMES: [&str; Mode::ALL.len()] = [
+            "拼音 Pinyin",
+            "English",
+            "五笔 Wubi",
+            "九键 T9",
+            "English · Tab",
+            "日本語",
+            "한국어",
+            "Español",
+            "Français",
+            "Deutsch",
+            "Português",
+            "Русский",
+        ];
+        self.methods = Some(MethodMenu {
+            selected: modes.iter().position(|m| *m == self.mode).unwrap_or(0),
+            labels: modes
+                .iter()
+                .map(|m| desktop::item(NAMES[*m as usize], 0))
+                .collect(),
+        });
+    }
+
+    fn method_action(&self, key: u32, mods: u32) -> Option<Action> {
+        use key::*;
+        let menu = self.methods.as_ref()?;
+        let (i, n, size) = (menu.selected, menu.labels.len(), self.page_size());
+        let pick = |index: usize| Action::Mode(self.options.enabled[index]);
+        let position = match key {
+            ESCAPE | DELETE | BACKSPACE => return Some(Action::Methods),
+            RETURN | 32 => return Some(pick(i)),
+            49..=57 => {
+                let number = (key - 49) as usize;
+                if number < self.page().len() {
+                    return Some(pick(self.page_start() + number));
+                }
+                i
+            }
+            LEFT | UP | TAB if key != TAB || mods & 1 != 0 => (i + n - 1) % n,
+            RIGHT | DOWN | TAB => (i + 1) % n,
+            HOME => 0,
+            END => n - 1,
+            PAGE_UP | 45 => self.page_start().checked_sub(size).unwrap_or(i),
+            PAGE_DOWN | 61 if self.page_start() + size < n => self.page_start() + size,
+            PAGE_DOWN | 61 => i,
+            _ => return None,
+        };
+        Some(Action::MethodCursor(position))
+    }
+
     fn action(&self, key: u32, mods: u32) -> Option<Action> {
         use key::*;
         if self.privacy == Privacy::Secure {
             return None;
         }
+        if !self.touch && ((key == F9 && mods & !16 == 3) || (key == METHODS && mods == 0)) {
+            return Some(Action::Methods);
+        }
+        if self.methods.is_some() && mods & !17 == 0 {
+            if let Some(action) = self.method_action(key, mods) {
+                return Some(action);
+            }
+        }
         let active = self.composing();
         let visible = active || (!self.passive && !self.choices.is_empty());
         let typing = !self.appended.is_empty();
         // XKB, ToUnicodeEx and NSEvent have already resolved Caps Lock.
-        // Only predictive English accepts Caps-Lock printable input.
-        let mods = if self.mode == Mode::EnglishPredict && mods & 16 != 0 && mods & !17 == 0 {
-            0
-        } else {
-            mods
-        };
+        // Predictive alphabetic methods accept Caps-Lock printable input.
+        let mods =
+            if (self.mode == Mode::EnglishPredict || self.mode.foreign() || self.search.is_some())
+                && mods & 16 != 0
+                && mods & !17 == 0
+            {
+                0
+            } else {
+                mods
+            };
+        let switchable = |m| self.touch || m == Mode::English || self.options.enabled.contains(&m);
         let key = match (key, mods) {
-            (46, 2) => PUNCTUATION, // Ctrl+.
-            (59, 2) => PREDICT,     // Ctrl+;
-            (F12, 3) => SCHEME,     // Ctrl+Shift+F12
+            (71 | 103, 3) if !self.touch => NEXT_MODE, // Ctrl + Shift + G
+            (59 | 58, 3) if !self.touch => EXPRESSIONS, // Ctrl + Shift + ;
+            (46, 2) => PUNCTUATION,                    // Ctrl+.
+            (59, 2) => PREDICT,                        // Ctrl+;
+            (F12, 3) => SCHEME,                        // Ctrl+Shift+F12
             (69 | 101, 3) => {
-                return Some(Action::Mode(if self.mode == Mode::EnglishPredict {
-                    self.chinese
+                let target = if self.mode == Mode::EnglishPredict {
+                    self.before_english
+                        .filter(|&mode| switchable(mode))
+                        .or_else(|| {
+                            std::iter::once(self.options.default)
+                                .chain(self.options.enabled.iter().copied())
+                                .find(|&m| m != Mode::EnglishPredict)
+                        })
+                        .unwrap_or(Mode::English)
                 } else {
                     Mode::EnglishPredict
-                }))
+                };
+                return switchable(target).then_some(Action::Mode(target));
             }
             (_, 0 | 1) => key,
             _ => return None,
@@ -569,17 +1115,43 @@ impl Session {
                     Mode::English
                 }))
             }
-            SET_PINYIN => return Some(Action::Mode(Mode::Pinyin)),
-            SET_ENGLISH => return Some(Action::Mode(Mode::English)),
-            SET_ENGLISH_PREDICT => return Some(Action::Mode(Mode::EnglishPredict)),
-            SET_WUBI => return Some(Action::Mode(Mode::Wubi)),
-            SET_T9 if self.touch => return Some(Action::Mode(Mode::T9)),
-            SCHEME => {
-                return Some(Action::Mode(if self.chinese == Mode::Wubi {
-                    Mode::Pinyin
-                } else {
-                    Mode::Wubi
-                }))
+            NEXT_MODE if !self.touch => return Some(Action::Mode(self.options.next(self.mode))),
+            EXPRESSIONS if self.search.is_some() => return Some(Action::Cancel),
+            EXPRESSIONS
+                if !self.touch
+                    && self.options.tools
+                    && !active
+                    && !typing
+                    && self.mode != Mode::English =>
+            {
+                return Some(Action::Expressions)
+            }
+            SET_PINYIN
+            | SET_ENGLISH
+            | SET_ENGLISH_PREDICT
+            | SET_WUBI
+            | SET_T9
+            | SCHEME
+            | SET_MODE..=311 => {
+                let target = match key {
+                    SET_PINYIN => Mode::Pinyin,
+                    SET_ENGLISH => Mode::English,
+                    SET_ENGLISH_PREDICT => Mode::EnglishPredict,
+                    SET_WUBI => Mode::Wubi,
+                    SET_T9 => Mode::T9,
+                    SCHEME => {
+                        if self.chinese == Mode::Wubi {
+                            Mode::Pinyin
+                        } else {
+                            Mode::Wubi
+                        }
+                    }
+                    _ => *Mode::ALL.get((key - SET_MODE) as usize)?,
+                };
+                if self.touch && target.foreign() {
+                    return None;
+                }
+                return switchable(target).then_some(Action::Mode(target));
             }
             FINISH if visible || typing => return Some(Action::Finish),
             CLOSE | SWITCH_OUT if visible || typing => {
@@ -592,8 +1164,52 @@ impl Session {
         if self.mode == Mode::English {
             return None;
         }
+        if let Some(query) = &self.search {
+            // The panel owns its filter. It must never be learned, converted
+            // by the underlying language, or submitted on a focus change.
+            return Some(match key {
+                BACKSPACE if !query.is_empty() => Action::SearchBack,
+                ESCAPE | DELETE | BACKSPACE | PREDICT => Action::Cancel,
+                RETURN | 32 if !self.choices.is_empty() => Action::Accept(self.selected),
+                RETURN | 32 => Action::Cancel,
+                65..=90 | 97..=122 if self.mode == Mode::Korean && mods == 1 => {
+                    Action::Search((key as u8 as char).to_ascii_uppercase())
+                }
+                65..=90 | 97..=122 => Action::Search((key as u8 as char).to_ascii_lowercase()),
+                39 | 44 | 46 | 59 | 91 | 93 | 96 if self.mode == Mode::Russian => {
+                    Action::Search(key as u8 as char)
+                }
+                49..=57 if ((key - 49) as usize) < self.page().len() => {
+                    Action::Accept(self.page_start() + (key - 49) as usize)
+                }
+                LEFT | UP => Action::Navigate(-1),
+                RIGHT | DOWN => Action::Navigate(1),
+                TAB => Action::Navigate(if mods == 1 { -1 } else { 1 }),
+                PAGE_UP | 45 => Action::Page(-1),
+                PAGE_DOWN | 61 => Action::Page(1),
+                _ => return None,
+            });
+        }
         let letter = char::from_u32(key)?;
-        if self.mode == Mode::EnglishPredict {
+        if self.special()
+            && key < 128
+            && (letter.is_ascii_digit() && !self.input.starts_with("vv")
+                || "+-*/%().:=".contains(letter))
+        {
+            return Some(Action::Type(letter));
+        }
+        if self.mode.foreign()
+            && (letter.is_ascii_alphabetic()
+                || self.mode == Mode::Russian && "\x60[];',.".contains(letter)
+                || (active && matches!(letter, '\'' | '-')))
+        {
+            return Some(Action::Type(if mods == 1 {
+                letter.to_ascii_uppercase()
+            } else {
+                letter
+            }));
+        }
+        if self.mode == Mode::EnglishPredict && self.palette.is_none() {
             match key {
                 ENGLISH_ERASED | ENGLISH_ERASED_BY_CLIENT
                     if !self.touch
@@ -630,6 +1246,8 @@ impl Session {
             PUNCTUATION => Action::Punctuation,
             PREDICT if !active && !typing && self.privacy == Privacy::Normal => Action::Predict,
             ESCAPE if visible || self.passive => Action::Cancel,
+            BACKSPACE | DELETE if self.palette.is_some() => Action::Cancel,
+            RETURN if self.palette.is_some() => Action::Accept(self.selected),
             BACKSPACE if active => Action::Back,
             DELETE if active => Action::Delete,
             RETURN if active => Action::Raw,
@@ -650,9 +1268,9 @@ impl Session {
                 }
             }
             39 if active && self.mode != Mode::Wubi => Action::Separate,
-            50..=57 if self.mode == Mode::T9 => Action::Type(letter),
+            50..=57 if self.mode == Mode::T9 && (!visible || active) => Action::Type(letter),
             49 if self.mode == Mode::T9 && active => Action::Separate,
-            49..=57 if visible && !self.touch => {
+            49..=57 if visible && !self.touch && ((key - 49) as usize) < self.page().len() => {
                 Action::Accept(self.page_start() + (key - 49) as usize)
             }
             97..=122 if self.mode != Mode::T9 && mods != 1 => Action::Type(letter),
@@ -666,10 +1284,17 @@ impl Session {
     }
 
     pub fn key(&mut self, key: u32, mods: u32) -> bool {
+        self.sync();
         let Some(action) = self.action(key, mods) else {
             return false;
         };
         self.begin();
+        if !matches!(action, Action::Methods | Action::MethodCursor(_)) {
+            self.methods = None;
+        }
+        if self.palette.is_some() && matches!(action, Action::Type(_) | Action::Literal(_)) {
+            self.clear();
+        }
         match action {
             Action::Type(c) => self.type_char(c),
             Action::EnglishErased => {
@@ -696,7 +1321,10 @@ impl Session {
                 } else {
                     self.emit(&c.to_string());
                 }
-                if c == ' ' && self.mode == Mode::EnglishPredict {
+                if c == ' '
+                    && self.mode == Mode::EnglishPredict
+                    && !self.options.skip(self.mode).next
+                {
                     self.predict();
                 }
             }
@@ -709,7 +1337,20 @@ impl Session {
                     self.type_char('\'');
                 }
             }
-            Action::Accept(index) => self.accept(index),
+            Action::Accept(index) => {
+                let space = key == 32
+                    && self.mode.foreign()
+                    && self.mode != Mode::Japanese
+                    && self.palette.is_none()
+                    && self
+                        .choices
+                        .get(index)
+                        .is_some_and(|c| c.text.chars().any(char::is_alphabetic));
+                self.pick(index);
+                if space && !self.commit.is_empty() {
+                    self.emit(" ");
+                }
+            }
             Action::Finish => self.finish(false),
             Action::Boundary { closing } => self.settle(closing),
             Action::Raw => self.finish(true),
@@ -755,29 +1396,32 @@ impl Session {
                 }
             }
             Action::Page(by) => {
-                let new = self.page_start() as i32 + by * PAGE as i32;
+                let new = self.page_start() as i32 + by * self.page_size() as i32;
                 if (0..self.choices.len() as i32).contains(&new) {
                     self.selected = new as usize;
                 }
             }
-            Action::Mode(mode) => {
-                if self.mode == mode {
-                    return true;
+            Action::Mode(mode) => self.switch(mode),
+            Action::Methods => self.toggle_methods(),
+            Action::MethodCursor(i) => {
+                if let Some(menu) = &mut self.methods {
+                    menu.selected = i;
                 }
-                self.settle(false);
-                if mode != Mode::English {
-                    self.resume = mode;
-                    if mode != Mode::EnglishPredict {
-                        self.chinese = mode;
-                    }
-                }
-                if mode != Mode::EnglishPredict {
-                    self.english = Default::default();
-                }
-                self.mode = mode;
-                self.context.clear();
             }
             Action::Punctuation => self.punctuation ^= true,
+            Action::Expressions => self.filter(String::new()),
+            Action::Search(c) => {
+                let mut query = self.search.take().unwrap_or_default();
+                if query.len() < 48 {
+                    query.push(c);
+                }
+                self.filter(query);
+            }
+            Action::SearchBack => {
+                let mut query = self.search.take().unwrap_or_default();
+                query.pop();
+                self.filter(query);
+            }
             Action::Predict => {
                 if self.passive {
                     self.passive = false;
@@ -788,6 +1432,72 @@ impl Session {
                 }
             }
         }
+        true
+    }
+}
+
+impl Session {
+    fn filter(&mut self, query: String) {
+        let mut values = vec![];
+        if !query.is_empty() && self.mode.foreign() {
+            if let Some(d) = self.data.desktop.get() {
+                values = d.expressions(self.mode, &query);
+            }
+        }
+        let fallback = self.data.assist.lookup(&query);
+        if values.is_empty() {
+            values = fallback;
+        } else {
+            let mut seen: std::collections::HashSet<_> = values.iter().cloned().collect();
+            values.extend(fallback.into_iter().filter(|s| seen.insert(s.clone())));
+        }
+        self.panel(values);
+        self.search = Some(query);
+    }
+    fn panel(&mut self, values: Vec<String>) {
+        self.clear();
+        self.choices = values
+            .iter()
+            .map(|v| {
+                let mut label: String = v
+                    .chars()
+                    .take(64)
+                    .map(|c| if c.is_control() { ' ' } else { c })
+                    .collect();
+                if v.chars().nth(64).is_some() {
+                    label.push('…');
+                }
+                desktop::item(&label, 0)
+            })
+            .collect();
+        self.palette = Some(values);
+    }
+    pub(super) fn clipboard_enabled(&self) -> bool {
+        self.options.clipboard
+            && self.methods.is_none()
+            && !self.touch
+            && !self.trial
+            && self.privacy == Privacy::Normal
+            && self.mode != Mode::English
+            && !self.composing()
+            && self.appended.is_empty()
+    }
+    pub(super) fn clipboard(&mut self, text: &str) -> bool {
+        self.sync();
+        if !self.clipboard_enabled() || text.len() > 16384 || text.trim().is_empty() {
+            return false;
+        }
+        self.begin();
+        let mut values = Vec::new();
+        if self.options.otp {
+            if let Some(code) = desktop::otp(text) {
+                if code != text {
+                    values.push(code.into());
+                }
+            }
+        }
+        values.push(text.to_string());
+        self.panel(values);
         true
     }
 }

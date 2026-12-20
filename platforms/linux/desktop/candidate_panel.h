@@ -14,7 +14,7 @@ public:
     CandidatePanel(fcitx::Instance *instance, const Preferences &prefs);
     ~CandidatePanel();
     // Called immediately after InputPanel::reset(), before publishing a list.
-    void prepare(fcitx::InputContext *ic, bool candidates, bool passive);
+    void prepare(fcitx::InputContext *ic, bool candidates);
 
 private:
     struct Impl;

@@ -17,6 +17,8 @@
 #include "catalog.h"
 #include "desktop/candidate_panel.h"
 #include <fcitx-config/rawconfig.h>
+#endif
+#ifdef PRELUDE_GUI
 #include <fcitx-utils/misc.h>
 #include <fcitx/action.h>
 #include <fcitx/statusarea.h>
@@ -47,7 +49,7 @@ struct State final : InputContextProperty {
         privateMode = prefs.privateMode;
         vertical = prefs.vertical;
         prelude_auto_next(session, prefs.autoNext);
-        if (setScheme) {
+        if (setScheme && prelude_option(nullptr,"managed",-1)==0) {
             prelude_reset(session);
             prelude_key(session, prefs.wubi ? PRE_SET_WUBI : PRE_SET_PINYIN, 0);
         }
@@ -64,7 +66,7 @@ int privacyOf(InputContext *ic, const State *state) {
 }
 
 Surrounding readSurrounding(InputContext *ic, State *state) {
-    if (state->privacy != PRE_NORMAL ||
+    if (state->privacy != PRE_NORMAL || !prelude_can_context(state->session) ||
         !ic->capabilityFlags().test(CapabilityFlag::SurroundingText)) return {};
     const auto &surrounding = ic->surroundingText();
     if (!surrounding.isValid()) return {};
@@ -111,10 +113,10 @@ class Page final : public CommonCandidateList {
 public:
     Page(InputContext *ic, State *state, const PreludeView &v)
         : ic_(ic->watch()), state_(state), revision_(v.revision), page_(v.page),
-          pages_((v.total + PRE_PAGE_SIZE - 1) / PRE_PAGE_SIZE) {
-        setPageSize(PRE_PAGE_SIZE);
+          pages_((v.total + prelude_page_size(state->session) - 1) / prelude_page_size(state->session)) {
+        setPageSize(prelude_page_size(state->session));
         if (state->passive()) pages_ = 1;
-        if (v.mode == PRE_ENGLISH_PREDICT || state->passive())
+        if ((v.mode == PRE_ENGLISH_PREDICT && !prelude_choosing_method(state->session)) || state->passive())
             setLabels(std::vector<std::string>(PRE_PAGE_SIZE, ""));
         else
             setLabels({"1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. "});
@@ -157,9 +159,10 @@ void render(InputContext *ic, State *state, bool deliver) {
         ic->commitString(std::string(v.commit));
         if (!live.isValid() || ic->property("preludeSession") != state ||
             !prelude_view(state->session, &v) || v.revision != revision) return;
+        prelude_acknowledge(state->session, revision);
     }
 #ifdef PRELUDE_EMBEDDED
-    state->panel->prepare(ic, v.count != 0, state->passive());
+    state->panel->prepare(ic, v.count != 0);
 #endif
     if (v.composing) {
         Text preedit(v.preedit, TextFormatFlags(TextFormatFlag::Underline) | TextFormatFlag::DontCommit);
@@ -169,10 +172,11 @@ void render(InputContext *ic, State *state, bool deliver) {
     }
     if (v.count) {
         panel.setCandidateList(std::make_unique<Page>(ic, state, v));
-        if (state->passive()) panel.setAuxUp(Text("联想   Ctrl + ;  选词"));
-        else if (v.total > PRE_PAGE_SIZE)
+        if (prelude_choosing_method(state->session)) panel.setAuxUp(Text(panelLabel(state->session, "全部输入法")));
+        else if (state->passive()) panel.setAuxUp(Text(panelLabel(state->session, "联想   Ctrl + ;  选词")));
+        if (!state->passive() && v.total > prelude_page_size(state->session))
             panel.setAuxDown(Text(std::to_string(v.page + 1) + "/" +
-                                   std::to_string((v.total + PRE_PAGE_SIZE - 1) / PRE_PAGE_SIZE)));
+                                   std::to_string((v.total + prelude_page_size(state->session) - 1) / prelude_page_size(state->session))));
     }
     ic->updatePreedit();
     ic->updateUserInterface(UserInterfaceComponent::InputPanel);
@@ -186,6 +190,8 @@ class Engine final : public InputMethodEngine {
 #ifdef PRELUDE_EMBEDDED
     prelude::Preferences prefs_;
     prelude::CandidatePanel panel_{instance_, prefs_};
+#endif
+#ifdef PRELUDE_GUI
     SimpleAction settings_;
 #endif
 
@@ -249,11 +255,13 @@ public:
     Engine(Instance *instance, PreludeResources *data)
         : instance_(instance), data_(data, prelude_unload),
           factory_([this](InputContext &) { return makeState(); }) {
-#ifdef PRELUDE_EMBEDDED
-        settings_.setShortText("闻弦设置");
+#ifdef PRELUDE_GUI
+        settings_.setShortText("Prelude");
         settings_.setIcon("prelude");
         settings_.connect<SimpleAction::Activated>([](InputContext *) { startProcess({PRELUDE_GUI}); });
         instance_->userInterfaceManager().registerAction("prelude-settings", &settings_);
+#endif
+#ifdef PRELUDE_EMBEDDED
         reloadConfig();
 #endif
         instance_->inputContextManager().registerProperty("preludeSession", &factory_);
@@ -270,13 +278,17 @@ public:
                     observeEnglish(ic, ic->propertyFor(&factory_));
             });
     }
-#ifdef PRELUDE_EMBEDDED
+#ifdef PRELUDE_GUI
     void activate(const InputMethodEntry &, InputContextEvent &event) override {
         auto *ic = event.inputContext();
-        checkPrivacy(ic, ic->propertyFor(&factory_));
+        auto *state = ic->propertyFor(&factory_);
+        checkPrivacy(ic, state);
+        settings_.setShortText(panelLabel(state->session, "闻弦设置…"));
         ic->statusArea().addAction(StatusGroup::InputMethod, &settings_);
     }
 
+#endif
+#ifdef PRELUDE_EMBEDDED
     void reloadConfig() override {
         bool valid = false;
         auto next = prelude::Preferences::load(&valid);
@@ -329,8 +341,17 @@ public:
         auto *state = ic->propertyFor(&factory_);
         checkPrivacy(ic, state);
         if (state->privacy == PRE_SECURE) return;
+        prelude_privacy(state->session, state->privacy);
         if (state->pendingErase && !event.isRelease()) resetState(ic);
         const auto raw = event.rawKey();
+#ifdef PRELUDE_GUI
+        if (!event.isRelease() && raw.sym()==FcitxKey_F10 && (raw.states().toInteger() & ~0x12u)==5u) {
+            state->keys.shift=0;
+            event.filterAndAccept();
+            startProcess({PRELUDE_GUI});
+            return;
+        }
+#endif
         PreludeView before{};
         prelude_view(state->session, &before);
         bool typing = prelude_english_edit(state->session, nullptr) == PRE_EN_TYPING;
@@ -358,7 +379,10 @@ public:
                    !(raw.states().toInteger() & ~0x12u) && state->observed.valid &&
                    state->observedRevision == before.revision && ic->hasFocus()) {
             state->pendingErase = true;
-        } else if (!event.isRelease() && (before.count || typing) && !before.composing && !raw.isModifier()) {
+        } else if (!event.isRelease() && !before.composing && !raw.isModifier()) {
+            // The application may delete, replace or move away from our last
+            // commit without supplying new surrounding text (Qt, XIM).
+            // Do not let an old editor prefix keep reordering the next word.
             resetState(ic);
         }
     }
@@ -400,7 +424,7 @@ public:
     std::string subMode(const InputMethodEntry &, InputContext &ic) override {
         PreludeView v{};
         prelude_view(ic.propertyFor(&factory_)->session, &v);
-        return modeName(v);
+        return modeName(v, ic.propertyFor(&factory_)->session);
     }
 };
 

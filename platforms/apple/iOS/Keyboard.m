@@ -5,10 +5,25 @@
 #include <stdlib.h>
 #import "PREInput.h"
 #import "PREEnglishEdit.h"
+#import "PREMaterial.h"
 
 typedef NS_ENUM(NSInteger, Layer) { Letters, Numbers, Symbols };
 
+@interface PREKeyFace : UIView
+@property(nonatomic) PreArt art;
+@property(nonatomic) PREKeyParts parts;
+@property(nonatomic) NSInteger row;
+@property(nonatomic) BOOL pressed;
+@end
+@implementation PREKeyFace
+- (void)drawRect:(CGRect)dirty {
+    PREPaintKey(_art, self.bounds, _row, _parts, _pressed);
+}
+@end
+
 @interface PREKey : UIButton
+@property(nonatomic, strong) PREKeyFace *face;
+- (void)paint:(PreArt)art row:(NSInteger)row parts:(PREKeyParts)parts;
 @property(nonatomic, copy) NSString *value;
 @property(nonatomic) CGFloat weight;
 @property(nonatomic) uint64_t revision;
@@ -23,7 +38,36 @@ typedef NS_ENUM(NSInteger, Layer) { Letters, Numbers, Symbols };
 }
 - (void)setHighlighted:(BOOL)on {
     [super setHighlighted:on];
-    self.alpha = on ? 0.5 : 1;
+    if (!_face) { self.alpha = on ? 0.5 : 1; return; }
+    _face.pressed = on;
+    [_face setNeedsDisplay];
+}
+- (void)paint:(PreArt)art row:(NSInteger)row parts:(PREKeyParts)parts {
+    if (!art.style) return;
+    self.layer.shadowOpacity = 0;
+    self.backgroundColor = UIColor.clearColor;
+    self.tintColor = PREColor(PREInkColor(art, parts));
+    [self setTitleColor:self.tintColor forState:UIControlStateNormal];
+    self.titleLabel.font = PRETypeface(art,self.titleLabel.font.pointSize,parts & (PREFocus|PREEnter));
+    PREKeyFace *face = [[PREKeyFace alloc] initWithFrame:self.bounds];
+    face.backgroundColor = UIColor.clearColor;
+    face.opaque = NO;
+    face.userInteractionEnabled = NO;
+    face.contentMode = UIViewContentModeRedraw;
+    face.art=art; face.parts=parts; face.row=row;
+    [self insertSubview:face atIndex:0];
+    self.face = face;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    if (_face) {
+        CGRect r = self.bounds;
+        if (_face.art.style == PRE_GRID && !(_face.parts & PRECandidate)) {
+            CGFloat gap = self.superview.bounds.size.width < 350 ? 4 : 6;
+            r=CGRectInset(r,-gap/2,-3);
+        }
+        _face.frame=r;
+    }
 }
 @end
 
@@ -79,7 +123,9 @@ static NSString *returnTitle(UIReturnKeyType type) {
     UIKeyboardType _type;
     UIReturnKeyType _returnType;
     NSArray<NSArray<PREKey *> *> *_rows;
-    UIView *_keyboard;
+    UIView *_keyboard, *_strip;
+    PreArt _art;
+    NSString *_localStyle;
     PREKey *_mode, *_cancel, *_previous, *_next, *_return;
     UILabel *_marked;
     UIScrollView *_candidates;
@@ -100,6 +146,8 @@ static NSString *returnTitle(UIReturnKeyType type) {
     _keyboard = [UIView new];
     _keyboard.backgroundColor = UIColor.systemGray5Color;
     [self.view addSubview:_keyboard];
+    _strip = [UIView new]; _strip.userInteractionEnabled = NO;
+    [_keyboard addSubview:_strip];
     _mode = button(@"拼音 ▾", 14, NO);
     _mode.showsMenuAsPrimaryAction = YES;
     _marked = [UILabel new];
@@ -128,12 +176,14 @@ static NSString *returnTitle(UIReturnKeyType type) {
         }
         [_keyboard addSubview:v];
     }
+    [self loadMaterial];
     [self rebuild];
     [self refresh];
 }
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [self loadMaterial];
     if (!_height) {
         _height = [self.view.heightAnchor constraintEqualToConstant:274];
         _height.priority = UILayoutPriorityRequired - 1;
@@ -163,6 +213,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     CGFloat desired = compact ? 216 : w >= 700 ? 312 : 274;
     if (_height && _height.constant != desired) _height.constant = desired;
     CGFloat top = compact ? 26 : 31, strip = compact ? 35 : 42;
+    _strip.frame = CGRectMake(0, 0, w, top+strip);
     _mode.frame = CGRectMake(2, 0, 67, top);
     _cancel.frame = CGRectMake(w - 35, 0, 34, top);
     _marked.frame = CGRectMake(70, 0, MAX(0, w - 104), top);
@@ -355,6 +406,39 @@ static NSString *returnTitle(UIReturnKeyType type) {
     else [self refresh];
 }
 
+- (void)loadMaterial {
+    NSString *dir = PREEnglishDirectory();
+    _localStyle = dir.length ? nil : PRELocalMaterial();
+    _art = PREMaterial(dir.length ? dir : _localStyle, self.traitCollection);
+    _keyboard.backgroundColor = _art.style ? PREColor(_art.c.base) : UIColor.systemGray5Color;
+    self.view.backgroundColor = _art.style ? _keyboard.backgroundColor : UIColor.clearColor;
+    _strip.backgroundColor = _art.style ? PREColor(_art.c.deck) : UIColor.clearColor;
+    UIColor *fore = _art.style ? PREColor(_art.c.deckInk) : UIColor.labelColor;
+    for (PREKey *k in @[_mode,_cancel,_previous,_next]) [k setTitleColor:fore forState:UIControlStateNormal];
+    _marked.font = PRETypeface(_art,16,YES);
+}
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if (_marked && self.traitCollection.userInterfaceStyle!=previous.userInterfaceStyle) {
+        [self loadMaterial]; [self rebuild]; [self refresh];
+    }
+}
+- (UIMenu *)styleMenu:(NSString *)title setting:(NSString *)setting names:(NSArray<NSString *> *)names {
+    NSMutableArray *actions=[NSMutableArray array];
+    int current=PREVisualOption(_localStyle,setting);
+    __weak typeof(self) weak=self;
+    for (int i=0;i<(int)names.count;++i) {
+        UIAction *action=[UIAction actionWithTitle:names[i] image:nil identifier:nil handler:^(UIAction *a) {
+            typeof(self) owner=weak;
+            if (!owner || !owner->_localStyle) return;
+            if (prelude_option(owner->_localStyle.fileSystemRepresentation,setting.UTF8String,i)!=i) return;
+            [owner loadMaterial]; [owner rebuild]; [owner refresh];
+        }];
+        action.state=i==current ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [actions addObject:action];
+    }
+    return [UIMenu menuWithTitle:title children:actions];
+}
 - (void)menu {
     NSArray *names = @[@"拼音", @"直通", @"五笔", @"九键", @"英文"];
     unsigned keys[] = { PRE_SET_PINYIN, PRE_SET_ENGLISH, PRE_SET_WUBI, PRE_SET_T9, PRE_SET_ENGLISH_PREDICT };
@@ -369,6 +453,14 @@ static NSString *returnTitle(UIReturnKeyType type) {
         }];
         action.state = (int)i == _state.mode ? UIMenuElementStateOn : UIMenuElementStateOff;
         [actions addObject:action];
+    }
+    if (_localStyle) {
+        NSArray *settings = @[[self styleMenu:@"键盘样式" setting:@"touchLook" names:PREMaterialNames()],
+            [self styleMenu:@"明暗" setting:@"theme" names:@[@"系统",@"浅色",@"深色"]],
+            [self styleMenu:@"强调色" setting:@"accent" names:PREAccentNames()],
+            [self styleMenu:@"按样式记住颜色" setting:@"rememberAccent" names:@[@"关闭",@"开启"]],
+            [self styleMenu:@"装饰" setting:@"quiet" names:@[@"完整",@"简化"]]];
+        [actions addObject:[UIMenu menuWithTitle:@"外观" children:settings]];
     }
     [actions addObject:[UIAction actionWithTitle:@"收起键盘"
         image:[UIImage systemImageNamed:@"keyboard.chevron.compact.down"] identifier:nil
@@ -462,7 +554,15 @@ static NSString *returnTitle(UIReturnKeyType type) {
     NSMutableArray *rows = [NSMutableArray array];
     for (NSArray *values in [layout arrayByAddingObject:bottom]) {
         NSMutableArray *row = [NSMutableArray array];
-        for (NSString *v in values) [row addObject:[self makeKey:v]];
+        for (NSString *v in values) {
+            PREKey *key=[self makeKey:v];
+            PREKeyParts parts = v.length>1 && ![v containsString:@" "] ? PREFunction : 0;
+            if ([v isEqualToString:@"space"]) parts = PRESpace;
+            if ([v isEqualToString:@"del"] || [v isEqualToString:@"123"]) parts |= PREDelete;
+            if ([v isEqualToString:@"enter"] || ([v isEqualToString:@"shift"] && (_upper || _caps))) parts |= PREEnter;
+            [key paint:_art row:rows.count parts:parts];
+            [row addObject:key];
+        }
         [rows addObject:row];
     }
     _rows = rows;
@@ -482,6 +582,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
         _marked.text = _state.words.count ? @"联想" : _input ? @"闻弦" : @"词库未载入 · 英文键盘";
         _marked.textColor = UIColor.secondaryLabelColor;
     }
+    if (_art.style) _marked.textColor = PREColor(_art.c.deckInk);
     _cancel.hidden = !active && !_state.words.count;
     _next.hidden = _previous.hidden = _state.total <= PRE_PAGE_SIZE;
     _previous.enabled = _state.page > 0;
@@ -504,6 +605,9 @@ static NSString *returnTitle(UIReturnKeyType type) {
         choice.value = items[i];
         if (suggestions && choice.tag == _state.highlighted)
             [choice setTitleColor:UIColor.systemBlueColor forState:UIControlStateNormal];
+        BOOL focused = suggestions && choice.tag == _state.highlighted;
+        [choice paint:_art row:0 parts:PRECandidate|(focused ? PREFocus : 0)];
+        if (_art.style && !focused) [choice setTitleColor:PREColor(_art.c.deckInk) forState:UIControlStateNormal];
         [choice addTarget:self action:suggestions ? @selector(choose:) : @selector(press:)
          forControlEvents:UIControlEventTouchUpInside];
         [_candidates addSubview:choice];

@@ -13,7 +13,18 @@ void RibbonView::setSceneData(const QVariantMap &data) {
     const auto view = data.value("view").toMap();
     landscape_ = data.value("landscape").toBool();
     ribbon_.dark = data.value("dark").toBool();
+    ribbon_.quiet = options.value("quiet").toBool();
     ribbon_.style = std::clamp(options.value("style").toInt(), 0, int(looks::materials.size()) - 1);
+    if (landscape_) {
+        const int id = 2 * ribbon_.style + int(ribbon_.dark);
+        if (id != backdropId_) {
+            const auto name = ribbon_.style < 4 ?
+                (ribbon_.dark ? "night" : "day") :
+                QString::fromUtf8(looks::materials[ribbon_.style].id.data()) + (ribbon_.dark ? "-dark" : "-light");
+            backdrop_ = QImage(":/prelude/theme/" + name + ".jpg");
+            backdropId_ = id;
+        }
+    }
     ribbon_.accent = std::clamp(options.value("accent").toInt(), 0, int(looks::accents.size()) - 1);
     ribbon_.fontSize = std::clamp(options.value("fontSize").toInt(), 10, 22);
     ribbon_.vertical = options.value("vertical").toBool();
@@ -78,8 +89,7 @@ void RibbonView::feedback(int index, bool hover, bool down) {
 // Only the bundled artwork is sampled. No desktop screenshot or application
 // content is involved in previewing the two translucent materials.
 void RibbonView::paintLandscape(QPainter *painter, const QRectF &panel) const {
-    static const QImage day(":/prelude/theme/day.jpg"), night(":/prelude/theme/night.jpg");
-    const auto &image = ribbon_.dark ? night : day;
+    const auto &image = backdrop_;
     const auto &material = looks::materials[ribbon_.style];
     QPainterPath frame;
     frame.addRoundedRect(boundingRect(), 22, 22);
@@ -87,7 +97,7 @@ void RibbonView::paintLandscape(QPainter *painter, const QRectF &panel) const {
     painter->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     painter->setClipPath(frame);
     painter->fillRect(boundingRect(), ribbon_.dark ? QColor(44, 55, 94) : QColor(212, 228, 243));
-    if (!image.isNull()) {
+    if (!scene_.value("plain").toBool() && !image.isNull()) {
         const double scale = std::max(width() / image.width(), height() / image.height());
         const double w = width() / scale, h = height() / scale;
         const QRectF source((image.width() - w) * .5, (image.height() - h) * .27, w, h);

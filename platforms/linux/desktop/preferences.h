@@ -5,8 +5,8 @@
 
 namespace prelude {
 struct Preferences {
-    // Only explicit user settings and shortcuts live here. The input service
-    // never writes application text or a history of accepted candidates.
+    // Linux appearance and shortcuts. Shared options and any explicitly
+    // enabled choice learning are handled by the shared desktop profile.
     bool autoNext = true;
     bool privateMode = false;
     bool wubi = false;
@@ -14,7 +14,11 @@ struct Preferences {
     bool nativePanel = true;
     int theme = 0; // system, light, dark
     int style = 0, accent = 0; // catalogue indices, stored as stable identifiers
-    bool reduceTransparency = false;
+    bool reduceTransparency = false, quiet = false, rememberAccent = false;
+    std::map<std::string, std::string> savedAccents;
+    void setStyle(int index);
+    void setAccent(int index);
+    void setRememberAccent(bool enabled);
     int fontSize = 13; // points
     std::map<std::string, std::string> shortcuts;
 

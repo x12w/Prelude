@@ -37,9 +37,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 file(GLOB RUST_SOURCES CONFIGURE_DEPENDS "${ROOT}/engine/src/*.rs" "${ROOT}/engine/src/native/*.rs"
      "${ROOT}/platforms/src/*.rs")
 add_custom_command(OUTPUT "${RUST_LIB}" ${SETTINGS_CLI}
-  COMMAND "${CMAKE_COMMAND}" -E env --unset=MAKEFLAGS "${CARGO}" build --locked --release
+  COMMAND "${CMAKE_COMMAND}" -E env --unset=MAKEFLAGS --unset=MFLAGS "${CARGO}" build --locked --release
           --manifest-path "${ROOT}/platforms/Cargo.toml" --target-dir "${RUST_TARGET_DIR}" ${TRIPLE}
-  DEPENDS ${RUST_SOURCES} Cargo.toml Cargo.lock core/Cargo.toml
+  DEPENDS ${RUST_SOURCES} src/ui.tsv Cargo.toml Cargo.lock core/Cargo.toml
           "${ROOT}/android/models/en-slots.bin" "${ROOT}/prediction/exclusions.txt" "${ROOT}/prediction/syllables.txt"
           "${ROOT}/prediction/words.tsv" "${ROOT}/prediction/context.tsv"
   VERBATIM)
@@ -83,15 +83,26 @@ endif()
 file(GLOB NOTICES CONFIGURE_DEPENDS "${ROOT}/licenses/*.txt")
 set(RESOURCE_FILES "${ASSETS}/pinyin.bin" "${ASSETS}/sentence.bin" "${ASSETS}/wubi.tsv"
     "${ASSETS}/links.tsv" "${ASSETS}/rare.tsv" "${ASSETS}/english.bin" "${ASSETS}/dialogue-zh.bin"
-    "${ASSETS}/dialogue-next.bin")
+    "${ASSETS}/dialogue-next.bin" "${ASSETS}/shapes.tsv" "${ASSETS}/assist.tsv"
+    "${ASSETS}/ink.bin" "${ASSETS}/hand-readings.tsv" "${ASSETS}/nine-order.bin" "${ASSETS}/nine-initials.bin")
 if(MODEL_DEP)
   list(APPEND RESOURCE_FILES "${ASSETS}/words.bin" ${SPELLING_DEP})
 endif()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/model.txt" CONTENT "@PRELUDE_DATA@ @MODEL_DEP@")
 add_custom_command(OUTPUT ${RESOURCE_FILES}
   COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/prepare.py" "${ASSETS}"
-          --data "${PRELUDE_DATA}" ${MODEL_ARGS}
-  DEPENDS prepare.py words.py "${CMAKE_CURRENT_BINARY_DIR}/model.txt"
+          --data "${PRELUDE_DATA}" --utilities ${MODEL_ARGS}
+  DEPENDS prepare.py assist.py ink.py words.py
+          "${ROOT}/android/models/hwcnn.onnx" "${ROOT}/android/models/hwcnn_chars.txt"
+          "${ROOT}/android/emoji/emoji-catalog.tsv" "${ROOT}/android/emoji/emoji-readings.tsv"
+          "${ROOT}/android/emoji/emoji-en.tsv" "${ROOT}/android/emoji/emoji.tsv"
+          "${ROOT}/android/src/com/shurufa/ime/SymbolCandidates.java"
+          "${ROOT}/android/src/com/shurufa/ime/SymbolNames.java"
+          "${ROOT}/android/src/com/shurufa/ime/Kaomoji.java"
+          "${ROOT}/prediction/shapes.tsv" "${ROOT}/prediction/hand-readings.tsv"
+          "${ROOT}/prediction/nine-order.bin" "${ROOT}/prediction/nine-initials.bin"
+          "${ROOT}/prediction/aligned-zh.bin" "${ROOT}/prediction/dialogue-split.onnx"
+          "${CMAKE_CURRENT_BINARY_DIR}/model.txt"
           "${PRELUDE_DATA}/lexicon.tsv" "${PRELUDE_DATA}/bigram.tsv" "${PRELUDE_DATA}/wubi.tsv"
           "${ROOT}/android/models/prediction.sha256" "${ROOT}/prediction/sentence.bin"
           "${ROOT}/prediction/dialogue-zh.bin" "${ROOT}/prediction/dialogue-next.bin"
@@ -112,6 +123,11 @@ if(BUILD_TESTING)
   endif()
   target_link_libraries(session-test PRIVATE prelude_core)
   add_dependencies(session-test resources)
+  add_executable(features-test tests/features.cpp)
+  target_link_libraries(features-test PRIVATE prelude_core)
+  add_dependencies(features-test resources)
+  add_test(NAME desktop-features COMMAND features-test "${ASSETS}")
+  add_test(NAME desktop-labels COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/check-labels.py")
   add_test(NAME native-session COMMAND session-test "${ASSETS}")
 endif()
 if(WIN32)

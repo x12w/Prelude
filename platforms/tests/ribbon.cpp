@@ -2,6 +2,7 @@
 // No display server or live input method is needed for this test.
 #include "catalog.h"
 #include "ribbon.h"
+#include "prelude_art.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -25,7 +26,9 @@ double luminance(unsigned rgb) {
 
 void checkContrast(unsigned ink, unsigned background) {
     const auto a = luminance(ink), b = luminance(background);
-    CHECK((std::max(a, b) + .05) / (std::min(a, b) + .05) >= 4.5);
+    auto ratio = (std::max(a,b)+.05)/(std::min(a,b)+.05);
+    if (ratio < 4.5) std::fprintf(stderr, "Low contrast #%06X on #%06X is %.3f\n", ink, background, ratio);
+    CHECK(ratio >= 4.5);
 }
 
 void geometry(const Ribbon &r) {
@@ -75,7 +78,7 @@ int main(int argc, char **argv) {
     r.title = "wan'xia";
     for (const auto *word : {"晚霞", "晚夏", "晚", "玩", "万", "湾", "完", "碗", "弯"})
         r.items.push_back({std::to_string(r.items.size() + 1), word});
-    CHECK(looks::materials.size() == 4 && looks::accents.size() == 8);
+    CHECK(looks::materials.size() == 12 && looks::accents.size() == 16);
     r.pages = 3;
     for (r.style = 0; r.style < int(looks::materials.size()); ++r.style) {
         const auto &material = looks::materials[r.style];
@@ -101,12 +104,23 @@ int main(int argc, char **argv) {
                         const int w = r.width, h = r.height;
                         std::vector<uint32_t> pixel(w * h);
                         CHECK(frame.paint(pixel.data(), w, h, w * 4, 1.));
-                        CHECK(pixel[0] == 0);
+                        CHECK(!material.radius || pixel[0] == 0);
                         const auto alpha = pixel[4 * w + w / 2] >> 24;
                         CHECK(alpha >= 180 && (alpha < 255) == (r.translucent && material.blur > 0));
                         const auto &first = r.hits.front();
                         const auto inside = pixel[(first.y + first.height / 2) * w + first.x + 4];
-                        CHECK((inside & 0xffffff) == background);
+                        if (r.style < PRE_PORCELAIN) CHECK((inside & 0xffffff) == background);
+                        if (r.style >= PRE_PORCELAIN) {
+                            const auto art = pre_art(nullptr,nullptr,r.style,r.accent,dark,false);
+                            CHECK(art.accent == background && art.c.ink == p.ink);
+                            CHECK(inside >> 24 == 255);
+                            if (r.style == PRE_BARE || r.style == PRE_LETTER)
+                                checkContrast(art.text, r.style == PRE_LETTER ? pre_mix(p.base,background,12) : p.base);
+                            if (r.style == PRE_TYPEWRITER)
+                                checkContrast(art.c.deckInk, pre_mix(art.c.deck,background,32));
+                            if (r.style == PRE_BONBON)
+                                for (auto ink : {art.c.row0,art.c.row1,art.c.row2,art.c.row3}) checkContrast(p.ink,ink);
+                        }
                     }
                 }
             }

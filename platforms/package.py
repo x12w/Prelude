@@ -12,15 +12,32 @@ import re
 import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
+if __package__:
+    from .appearance import backdrop_files
+else:
+    from appearance import backdrop_files
+
 ROOT = Path(__file__).resolve().parents[1]
 APPLE = ROOT / 'platforms/apple'
 GUIDE = ROOT / 'docs/native-input.md'
-GUIDE_FILES = ('native-evaluation.tsv', 'english-resources.md', 'cold-initials.md',
+GUIDE_FILES = ('desktop.md', 'desktop-validation.md', 'keyboard-appearance.md', 'interest-dictionaries.md', 'word-pack-format.md',
+               'images/desktop-switcher.png', 'images/desktop-language.png',
+               'images/desktop-ubuntu.png', 'images/desktop-methods.png', 'images/desktop-ink.png',
+               'images/desktop-win.png', 'images/desktop-win-looks.png', 'images/desktop-win-large.png',
+               'images/desktop-linux-looks.png', 'images/appearance-picker.png', 'images/appearance-android-liquid.png',
+               'images/appearance-frosted-light.png', 'images/appearance-frosted-dark.png',
+               'images/appearance-contrast-light.png', 'images/appearance-contrast-dark.png',
+               'images/appearance-mechanical-light.png', 'images/appearance-mechanical-dark.png',
+               'images/appearance-liquid-light.png', 'images/appearance-liquid-dark.png',
+               'images/appearance-linux.png', 'images/appearance-linux-candidates.png',
+               'images/edition-porcelain.png', 'images/edition-neon.png', 'images/edition-typewriter.png',
+               'native-evaluation.tsv', 'english-resources.md', 'cold-initials.md',
                'common-frequency.md', 'common-frequency.tsv', 'handwriting-frequency.tsv',
                'dialogue-prediction.md', 'dialogue-prediction.tsv', 'dialogue-cases.sha256',
                'android-0.2.14-replay.tsv',
                'cold-native.tsv', 'cold-android.tsv',
                'nine-key-initials.md', 'nine-native.tsv', 'nine-android.tsv', 'nine-latency.tsv')
+EXAMPLES = ('v1.tsv', 'v1.txt', 'v2.tsv', 'v2.txt', 'Prelude.tsv')
 ASSETS = ('pinyin.bin', 'dialogue-zh.bin', 'dialogue-next.bin', 'dialogue-keys.bin', 'initials.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
                'iOS/*.h', 'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
@@ -40,7 +57,12 @@ def assets(base, desktop):
     for name in ASSETS:
         yield base / name
     if desktop:
-        for name in ('words.bin', 'spelling.bin'):
+        for src in backdrop_files():
+            dest = base / 'preview' / src.name
+            if dest.read_bytes() != src.read_bytes():
+                raise ValueError(f'Rebuild preview assets: {dest}')
+            yield dest
+        for name in ('words.bin', 'spelling.bin', 'assist.tsv', 'ink.bin', 'shapes.tsv', 'hand-readings.tsv', 'nine-initials.bin', 'nine-order.bin'):
             yield base / name
     else:
         yield base / 'nine-initials.bin'
@@ -63,13 +85,29 @@ def assets(base, desktop):
 def manual():
     yield GUIDE, 'README.md'
     yield from matches(GUIDE.parent, GUIDE_FILES)
+    for name in EXAMPLES:
+        yield ROOT / 'prediction/examples' / name, 'examples/' + name
 
 
 def windows(folder):
     yield from manual()
-    yield from matches(folder, ['Prelude.dll', 'Prelude32.dll', 'prelude-settings.exe', 'register.cmd', 'unregister.cmd'])
+    yield from matches(folder, ['Prelude.dll', 'Prelude32.dll', 'PreludeSettings.exe', 'prelude-settings.exe', 'register.cmd', 'unregister.cmd'])
     for p in assets(folder / 'data', True):
         yield p, p.relative_to(folder).as_posix()
+
+
+def macos(bundle):
+    """Include the IMK binary, icon and resource set, never user state."""
+    yield from manual()
+    contents = bundle / 'Contents'
+    dest = 'Prelude.app/Contents/'
+    for name in ('Info.plist', 'MacOS/Prelude', 'Resources/Prelude.png'):
+        yield contents / name, dest + name
+    for name in ('PkgInfo', '_CodeSignature/CodeResources'):
+        if (contents / name).exists():
+            yield contents / name, dest + name
+    for path in assets(contents / 'Resources/data', True):
+        yield path, dest + path.relative_to(contents).as_posix()
 
 
 def apple():
@@ -83,16 +121,15 @@ def apple():
     for sdk in ('macosx', 'ios'):
         for p in assets(built / sdk / 'data', sdk == 'macosx'):
             yield p, p.relative_to(APPLE).as_posix()
-    yield from matches(APPLE, ['Generated/Prelude.png', 'Generated/include/prelude.h', 'Generated/include/prelude_platform.h'])
+    yield from matches(APPLE, ['Generated/Prelude.png', 'Generated/include/prelude*.h'])
 
 
 def source():
     patterns = [
         'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/*.txt',
         'docs/native-input.md', 'docs/daily-prediction/streams.sha256',
-        'docs/images/appearance-linux.png', 'docs/images/appearance-linux-candidates.png',
-        'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude.h', 'engine/include/prelude_platform.h',
-        'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs',
+        'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude*.h',
+        'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs', 'platforms/src/ui.tsv',
         'engine/src/*.rs', 'engine/src/native/*.rs', 'engine/src/bin/*.rs', 'engine/tests/*.rs',
         'platforms/CMakeLists.txt', 'platforms/*.py', 'platforms/apple/prepare.py',
         'platforms/apple/.gitignore', 'platforms/linux/CMakeLists.txt', 'platforms/linux/*.conf',
@@ -102,26 +139,33 @@ def source():
         'platforms/linux/desktop/*.h', 'platforms/linux/desktop/*.qml',
         'platforms/linux/desktop/*.desktop.in', 'platforms/linux/desktop/theme/*.in',
         'platforms/linux/desktop/theme/catalog.cmake', 'platforms/linux/desktop/theme/catalog.json',
-        'platforms/linux/desktop/theme/day.jpg', 'platforms/linux/desktop/theme/night.jpg',
-        'platforms/tests/*.cpp', 'platforms/tests/*.m', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh',
-        'platforms/tests/wayland-test.sh',
+        'platforms/linux/desktop/theme/*.jpg',
+        'platforms/tests/check-labels.py', 'platforms/tests/*.cpp', 'platforms/tests/*.m', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh',
+        'platforms/tests/wayland-test.sh', 'platforms/tests/check-ink.sh', 'platforms/tests/check-networks.sh',
+        'platforms/tests/CheckInk.java', 'platforms/tests/CheckNetworks.java',
         'platforms/windows/CMakeLists.txt', 'platforms/windows/*.cpp', 'platforms/windows/*.h',
-        'platforms/windows/*.cmd', 'platforms/windows/*.def', 'platforms/windows/icon.py',
+        'platforms/windows/*.cmd', 'platforms/windows/*.manifest', 'platforms/windows/*.rc', 'platforms/windows/*.def', 'platforms/windows/icon.py',
         'training/desktop/*.py', 'training/desktop/*.rs',
         'android/models/prediction.sha256', 'data/lm/vocab.txt',
+        'android/emoji/*.tsv', 'prediction/shapes.tsv', 'prediction/hand-readings.tsv',
+        'android/src/com/shurufa/ime/Kaomoji.java', 'android/src/com/shurufa/ime/SymbolCandidates.java',
+        'android/src/com/shurufa/ime/SymbolNames.java', 'android/src/com/shurufa/ime/EditionLooks.java',
+        'android/src/com/shurufa/ime/HwCnn.java', 'android/src/com/shurufa/ime/LanguageNetwork.java',
+        'android/src/com/shurufa/ime/DailyCompact.java', 'android/src/com/shurufa/ime/RecurrentNetwork.java',
         'data/lexicon.tsv', 'data/bigram.tsv', 'data/wubi.tsv', 'data/desktop.bin', 'data/spelling.bin',
         'prediction/sentence.bin', 'prediction/daily-zh.bin', 'prediction/aligned-zh.bin',
         'prediction/nine-initials.bin', 'prediction/nine-order.bin', 'prediction/words.tsv',
         'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
         'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv',
         'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/dialogue-next.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
-        'training/usage.py', 'training/usage_eval.py', 'android/models/hwcnn_chars.txt',
+        'training/usage.py', 'training/usage_eval.py', 'android/models/hwcnn_chars.txt', 'android/models/hwcnn.onnx',
         'android/models/en-slots.bin', 'android/models/keys.onnx',
         'prediction/daily-en.bin', 'data/en_words.tsv', 'data/en_bigram.tsv', 'training/languages/english_pack.py',
         'training/daily/cold_cases.py', 'training/daily/overlap.rs', 'training/daily/spelling_prior.py',
         'training/daily/mandarin.py', 'training/daily/sources.py', 'training/daily/sources.tsv',
     ]
     patterns.extend('docs/' + name for name in GUIDE_FILES)
+    patterns.extend('prediction/examples/' + name for name in EXAMPLES)
     patterns.extend(f'android/res/mipmap-{size}/ic_launcher.png' for size in ('mdpi', 'xhdpi', 'xxxhdpi'))
     patterns.extend('platforms/apple/' + pattern for pattern in APPLE_FILES)
     yield from matches(ROOT, patterns)
@@ -130,21 +174,29 @@ def source():
 def portable_guide(file, relative, files):
     """Resolve included pages after relocation and label repo-only references."""
     def link(match):
-        title, url = match.groups()
+        image, title, url = match.groups()
         if url.startswith(('#', 'https://', 'http://')):
             return match[0]
         path, sep, anchor = url.partition('#')
         source = Path(posixpath.normpath((file.parent / path).as_posix()))
         if source in files:
             target = posixpath.relpath(files[source], posixpath.dirname(relative) or '.')
-            return f'[{title}]({target}{sep}{anchor})'
+            return f'{image}[{title}]({target}{sep}{anchor})'
         return f'{title}（完整仓库中的 {source.relative_to(ROOT).as_posix()}）'
-    return re.sub(r'\[([^]\n]+)\]\(([^)\n]+)\)', link, file.read_text(encoding='utf-8')).encode('utf-8')
+    return re.sub(r'(!?)\[([^]\n]+)\]\(([^)\n]+)\)', link, file.read_text(encoding='utf-8')).encode('utf-8')
 
 
 def archive(dest, name, entries):
     entries = list(entries)
     files = dict(entries)
+    if len(set(files.values())) != len(entries):
+        raise ValueError(f'Duplicate archive path in {name}')
+    if name == 'macOS':
+        # Dropping a file from a signed bundle would invalidate its seal.
+        contents = next(file.parent for file, rel in entries if rel == 'Prelude.app/Contents/Info.plist')
+        for path in contents.rglob('*'):
+            if path.is_symlink() or (path.is_file() and path not in files):
+                raise ValueError(f'Unexpected macOS bundle file: {path}')
     with tempfile.TemporaryDirectory(dir=dest) as tmp:
         path = Path(tmp) / f'Prelude-{name}.zip'
         with ZipFile(path, 'w') as out:
@@ -155,7 +207,8 @@ def archive(dest, name, entries):
                 entry.create_system = 3
                 # Nix hashes the executable bit. Preserve it for launchers and
                 # leave scripts invoked through bash in their original mode.
-                executable = relative.endswith('.sh') and file.stat().st_mode & 0o111
+                executable = (relative == 'Prelude.app/Contents/MacOS/Prelude'
+                              or relative.endswith('.sh') and file.stat().st_mode & 0o111)
                 entry.external_attr = (0o100755 if executable else 0o100644) << 16
                 if file == GUIDE or (file.parent == GUIDE.parent and file.suffix == '.md'):
                     data = portable_guide(file, relative, files)
@@ -177,14 +230,17 @@ if __name__ == '__main__':
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--dest', type=Path, default=ROOT / 'dist/native')
     cli.add_argument('--windows', type=Path, help='Combined x64 and x86 install folder')
+    cli.add_argument('--macos', type=Path, help='Built macOS input method .app with enhanced models')
     cli.add_argument('--apple', action='store_true', help='Include prepared SDK-specific Rust archives')
     cli.add_argument('--source', action='store_true', help='Portable build snapshot with local resources')
     args = cli.parse_args()
-    if not (args.windows or args.apple or args.source):
+    if not (args.windows or args.macos or args.apple or args.source):
         cli.error('Select one or more archive types')
     args.dest.mkdir(parents=True, exist_ok=True)
     if args.windows:
         archive(args.dest, 'Windows', windows(args.windows))
+    if args.macos:
+        archive(args.dest, 'macOS', macos(args.macos))
     if args.apple:
         archive(args.dest, 'Xcode', apple())
     if args.source:

@@ -13,7 +13,7 @@ struct Ribbon {
     std::vector<Item> items;
     int selected = 0, page = 0, pages = 1, fontSize = 13;
     int style = 0, accent = 0, maxWidth = 752;
-    bool dark = false, vertical = false, translucent = false;
+    bool dark = false, vertical = false, translucent = false, quiet = false;
 
     int width = 0, height = 0;
     std::vector<Hit> hits;

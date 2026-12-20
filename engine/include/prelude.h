@@ -1,6 +1,6 @@
 // Prelude native input session. All strings are UTF-8, all indexes zero based.
 // Model data is immutable and may be shared. A session is single-threaded
-// and belongs to exactly one input context. No clipboard, network or history.
+// and belongs to exactly one input context. The default session has no history.
 #ifndef PRELUDE_NATIVE_H
 #define PRELUDE_NATIVE_H
 #include <stdint.h>
@@ -11,8 +11,9 @@ extern "C" {
 typedef struct PreludeResources PreludeResources;
 typedef struct PreludeSession PreludeSession;
 // PRE_ENGLISH stays literal (solitary Shift). Prediction is opt-in.
-enum PreludeMode { PRE_PINYIN = 0, PRE_ENGLISH = 1, PRE_WUBI = 2, PRE_T9 = 3, PRE_ENGLISH_PREDICT = 4 };
-enum PreludeOptions { PRE_TOUCH = 1, PRE_LIGHT = 2 };
+enum PreludeMode { PRE_PINYIN = 0, PRE_ENGLISH = 1, PRE_WUBI = 2, PRE_T9 = 3, PRE_ENGLISH_PREDICT = 4,
+    PRE_JAPANESE, PRE_KOREAN, PRE_SPANISH, PRE_FRENCH, PRE_GERMAN, PRE_PORTUGUESE, PRE_RUSSIAN };
+enum PreludeOptions { PRE_TOUCH = 1, PRE_LIGHT = 2, PRE_TRIAL = 4 };
 enum PreludePrivacy { PRE_NORMAL = 0, PRE_PRIVATE = 1, PRE_SECURE = 2 };
 enum PreludeModifiers { PRE_SHIFT = 1, PRE_CTRL = 2, PRE_ALT = 4, PRE_META = 8, PRE_CAPS = 16 };
 // Send printable ASCII (including space) as its actual character. Send
@@ -28,7 +29,8 @@ enum PreludeKey {
     PRE_ENGLISH_ERASED,
     // The client already deleted the character and confirmed the new suffix,
     // but cannot guarantee another range edit. Offer append-only choices.
-    PRE_ENGLISH_ERASED_BY_CLIENT
+    PRE_ENGLISH_ERASED_BY_CLIENT, PRE_NEXT_MODE, PRE_EXPRESSIONS, PRE_F9, PRE_METHODS,
+    PRE_SET_MODE = 300 // add a PreludeMode to select a specific enabled layout
 };
 enum { PRE_PAGE_SIZE = 9 };
 typedef struct PreludeView {
@@ -44,6 +46,22 @@ PreludeResources *prelude_load(const char *dir);
 void prelude_unload(PreludeResources *data);
 PreludeSession *prelude_create(const PreludeResources *data, uint32_t options);
 void prelude_destroy(PreludeSession *s);
+// Notify optional, explicitly enabled personalization of a successfully
+// delivered candidate. Never call on failure, loss of focus or replay.
+int32_t prelude_acknowledge(PreludeSession *s, uint64_t revision);
+typedef struct PreludeAppearance {
+    int32_t look, accent, theme, fontSize, vertical, quiet, opaque;
+} PreludeAppearance;
+// Refresh the local settings before an OS key probe. Does not apply the key.
+void prelude_refresh(PreludeSession *s);
+PreludeAppearance prelude_appearance(const PreludeSession *s);
+int32_t prelude_ui_language(const PreludeSession *s);
+int32_t prelude_page_size(const PreludeSession *s);
+int32_t prelude_can_context(const PreludeSession *s);
+// No background polling. On an explicit paste shortcut, check privacy and
+// prelude_can_paste before obtaining any text, then present it for selection.
+int32_t prelude_can_paste(const PreludeSession *s);
+int32_t prelude_clipboard(PreludeSession *s, const char *text);
 // Reset cancels composition and drops all context. Privacy changes do likewise.
 // PRE_PRIVATE still converts, PRE_SECURE passes every event through.
 void prelude_reset(PreludeSession *s);
@@ -52,6 +70,8 @@ void prelude_privacy(PreludeSession *s, int32_t privacy);
 // enables normal numerical selection. Pass unhandled keys on and reset.
 void prelude_auto_next(PreludeSession *s, int32_t enabled);
 int32_t prelude_passive(const PreludeSession *s);
+// The visible choices are enabled methods, not text. Esc restores the draft.
+int32_t prelude_choosing_method(const PreludeSession *s);
 // Replace explicit pinyin shortcuts (lowercase key, TAB, single-line phrase).
 // Empty TSV clears the table. Returns 0 on invalid input. Never used in private
 // fields. A change takes effect on the next composition refresh.

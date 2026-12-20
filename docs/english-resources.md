@@ -24,7 +24,7 @@ Android 0.2.5 Beta（60）开始支持单独更新英文资源。首次安装和
 iOS 点选单词也会补一个空格。需要改写已有字母的纠错仅用于键盘刚刚输入且能核对的单词。光标前原有的英文只提供后缀补全。各端在无法确认待替换范围时保留原文，切换键盘或更新资源都不会自动接受候选。
 
 - Linux 安装 `prelude-ime-tools` 或使用 Nix 构建里的 `bin/prelude-settings`。Windows 打开解压目录，在 PowerShell 中把下列命令的程序名换成 `.\prelude-settings.exe`。以平时输入的用户运行。
-- macOS 在输入法菜单中选择「英文词库与模型…」。iOS 在闻弦宿主应用管理英文资源。两处按需检查稳定目录。宿主和键盘扩展需签入同一个 App Group。扩展只读取共享文件，不要求开启「允许完全访问」。未配置共享目录时保持离线内置版。参见 Apple 的[键盘扩展访问权限说明](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard)。
+- Linux、Windows、macOS 都可以在[图形设置](desktop.md)的「语言包与词库」检查英文资源，选择稳定或测试频道。macOS 在输入法菜单中选择「闻弦设置…」。iOS 在闻弦宿主应用管理英文资源，按需检查稳定目录。宿主和键盘扩展需签入同一个 App Group。扩展只读取共享文件，不要求开启「允许完全访问」。未配置共享目录时保持离线内置版。参见 Apple 的[键盘扩展访问权限说明](https://developer.apple.com/documentation/uikit/configuring-open-access-for-a-custom-keyboard)。
 
 | 命令 | 用途 |
 | --- | --- |

@@ -9,3 +9,7 @@
 @property(nonatomic, readonly) NSString *message;
 - (void)perform:(enum PreludeEnglishOperation)operation completion:(void (^)(void))completion;
 @end
+
+#if TARGET_OS_OSX
+size_t PREReadPackage(void *context, const char *path, uint8_t *dest, size_t cap);
+#endif

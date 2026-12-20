@@ -30,10 +30,11 @@ inline unsigned translate(WPARAM vk, LPARAM lp, unsigned mods) {
     case VK_DOWN: return PRE_DOWN;
     case VK_PRIOR: return PRE_PAGE_UP;
     case VK_NEXT: return PRE_PAGE_DOWN;
+    case VK_F9: return PRE_F9;
     case VK_F12: return PRE_F12;
-    case 'E': if (mods == (PRE_CTRL|PRE_SHIFT)) return 'E'; break;
+    case 'G': case 'E': if (mods == (PRE_CTRL|PRE_SHIFT)) return unsigned(vk); break;
     case VK_OEM_PERIOD: if (mods == PRE_CTRL) return '.'; break;
-    case VK_OEM_1: if (mods == PRE_CTRL) return ';'; break;
+    case VK_OEM_1: if ((mods & ~PRE_SHIFT) == PRE_CTRL) return ';'; break;
     }
     if (mods & ~(PRE_SHIFT|PRE_CAPS) || vk == VK_PACKET || vk == VK_PROCESSKEY) return 0;
     BYTE state[256]{};

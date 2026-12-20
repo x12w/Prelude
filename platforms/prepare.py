@@ -247,7 +247,7 @@ def build_supplement(out, phrases):
 
 
 def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=True, chat=True, nine=False,
-          frequency=True):
+          frequency=True, utilities=False):
     data, dest = data.resolve(), dest.resolve()
     if dest in (data, BASE, ROOT, ROOT / 'android/models'):
         raise ValueError('Choose a separate output directory, outside the source dictionaries')
@@ -264,8 +264,10 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         validate(BASE / 'dialogue-zh.bin', pins['dialogue-zh.bin'])
         validate(BASE / 'dialogue-next.bin', pins['dialogue-next.bin'])
     validate(BASE / 'rare.tsv', RARE_SHA)
-    if nine and (desktop or not transformer or not initials):
-        raise ValueError('--nine requires the mobile profile with initials enabled')
+    utilities = bool(utilities or desktop)
+    nine = bool(nine or utilities and transformer and initials)
+    if nine and (not transformer or not initials):
+        raise ValueError('--nine requires initials and transformer support')
     if nine:
         validate(BASE / 'nine-initials.bin', pins['nine-initials.bin'])
         validate(BASE / 'nine-order.bin', pins['nine-order.bin'])
@@ -291,6 +293,12 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
                 raise ValueError('Unexpected desktop spelling model')
     with tempfile.TemporaryDirectory(dir=dest) as directory:
         tmp = Path(directory)
+        if utilities:
+            if __package__:
+                from .assist import build
+            else:
+                from assist import build
+            build(ROOT, data, tmp)
         english(data, tmp / 'english.bin', pins)
         build_dictionary(data, tmp, chat, frequency)
         if chat:
@@ -354,11 +362,12 @@ if __name__ == '__main__':
     cli.add_argument('--data', type=Path, default=ROOT / 'data')
     cli.add_argument('--desktop', type=Path, help='WX05 model from training/desktop/train.py')
     cli.add_argument('--spelling', type=Path, help='PSP1 model from training/desktop/spelling.py')
-    cli.add_argument('--nine', action='store_true', help='Include the iOS nine-key initials model')
+    cli.add_argument('--nine', action='store_true', help='Include the nine-key initials model')
+    cli.add_argument('--utilities', action='store_true', help='Include desktop tables even with WX01')
     cli.add_argument('--no-transformer', action='store_true', help='Stage WX05 alone for comparison')
     cli.add_argument('--no-initials', action='store_true', help='Omit the aligned initials model (PIN1 or P9N1)')
     cli.add_argument('--no-chat-priors', action='store_true', help='Disable whole-spelling chat priors')
     cli.add_argument('--no-frequency', action='store_true', help='Compare with uncalibrated dictionary counts')
     args = cli.parse_args()
     stage(args.data, args.dest, args.desktop, not args.no_transformer, args.spelling,
-          not args.no_initials, not args.no_chat_priors, nine=args.nine, frequency=not args.no_frequency)
+          not args.no_initials, not args.no_chat_priors, nine=args.nine, frequency=not args.no_frequency, utilities=args.utilities)

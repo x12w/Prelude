@@ -1,5 +1,6 @@
 #include "ribbon.h"
 #include "catalog.h"
+#include "prelude_art.h"
 #include <pango/pangocairo.h>
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,10 @@ void color(cairo_t *c, unsigned rgb, double alpha = 1.) {
 }
 
 void pill(cairo_t *c, double x, double y, double w, double h, double radius) {
+    if (radius <= 0) {
+        cairo_rectangle(c, x, y, w, h);
+        return;
+    }
     radius = std::min({radius, w / 2, h / 2});
     constexpr auto quarter = std::numbers::pi / 2;
     cairo_new_sub_path(c);
@@ -20,6 +25,34 @@ void pill(cairo_t *c, double x, double y, double w, double h, double radius) {
     cairo_arc(c, x + radius, y + h - radius, radius, quarter, 2 * quarter);
     cairo_arc(c, x + radius, y + radius, radius, 2 * quarter, 3 * quarter);
     cairo_close_path(c);
+}
+
+void mark(void *ctx, PreMark m) {
+    auto *cr = static_cast<cairo_t *>(ctx);
+    if (m.dots) {
+        for (double y = m.y; y < m.y + m.h; y += PRE_DOT_PITCH)
+            for (double x = m.x; x < m.x + m.w; x += PRE_DOT_PITCH)
+                cairo_rectangle(cr, x, y, 1, 1);
+        color(cr, m.color);
+        cairo_fill(cr);
+        return;
+    }
+    pill(cr, m.x, m.y, m.w, m.h, m.r);
+    if (m.color != m.end) {
+        auto *g = cairo_pattern_create_linear(m.x, m.y, m.x + m.w, m.y);
+        auto stop = [g](double at, unsigned rgb) {
+            cairo_pattern_add_color_stop_rgb(g, at, (rgb >> 16) / 255., ((rgb >> 8) & 255) / 255., (rgb & 255) / 255.);
+        };
+        stop(0., m.color);
+        stop(.5, m.middle);
+        stop(1., m.end);
+        cairo_set_source(cr, g);
+        cairo_pattern_destroy(g);
+    } else color(cr, m.color);
+    if (m.stroke > 0) {
+        cairo_set_line_width(cr, m.stroke);
+        cairo_stroke(cr);
+    } else cairo_fill(cr);
 }
 
 // Confine highlights to the glass surface and leave the text untouched.
@@ -39,8 +72,11 @@ class Type {
     PangoLayout *layout_;
     PangoFontDescription *font_;
 public:
-    explicit Type(cairo_t *cr) : cr_(cr), layout_(pango_cairo_create_layout(cr)),
-                                font_(pango_font_description_from_string("Sans")) {
+    Type(cairo_t *cr, int style) : cr_(cr), layout_(pango_cairo_create_layout(cr)),
+                                font_(pango_font_description_from_string(
+                                    style == PRE_PIXEL ? "Monospace" :
+                                    style == PRE_LETTER || style == PRE_PORCELAIN || style == PRE_TYPEWRITER
+                                        ? "Serif" : "Sans")) {
         pango_layout_set_single_paragraph_mode(layout_, true);
         pango_layout_set_ellipsize(layout_, PANGO_ELLIPSIZE_END);
     }
@@ -113,8 +149,10 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     const int small = std::max(12, px * 3 / 4);
     const int line = std::max(36, px + 18), top = std::max(36, small + 20);
     const int pad = 8, limit = std::clamp(maxWidth, 236, vertical ? 408 : 752);
-    int inset = liquid ? 12 : 9;
-    Type text(cr);
+    int inset = liquid ? 12 : style == PRE_PIXEL ? 11 : 9;
+    const bool edition = style >= PRE_PORCELAIN;
+    const auto art = pre_art(cr, mark, style, accent, dark, quiet);
+    Type text(cr, style);
     hits.clear();
     const auto position = std::to_string(page + 1) + " / " + std::to_string(pages);
     const int navigation = pages > 1 ? 78 + text.prepare(position, 12, 78, contrast) : 0;
@@ -123,13 +161,13 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     const auto labelSize = [&](const Item &item) {
         if (item.label.empty()) return 0;
         const int number = text.prepare(item.label, small, 44, contrast);
-        return caps ? std::max(small + 7, number + 8) + 7 : number + 7;
+        return pre_badge(style) ? std::max(small + 7, number + 8) + 7 : number + 7;
     };
     const int available = limit - 2 * pad;
     const int count = int(items.size());
     int total = std::max(0, count - 1) * 2;
     for (const auto &item : items) {
-        const int natural = labelSize(item) + text.prepare(item.text, px, -1, contrast);
+        const int natural = labelSize(item) + text.prepare(item.text, px, -1, contrast || edition);
         hits.push_back({0, 0, natural, line, int(hits.size())});
         total += natural + 2 * inset;
     }
@@ -192,6 +230,13 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
         cairo_stroke(cr);
     }
 
+    if (edition) {
+        cairo_save(cr);
+        pill(cr, 1, 1, width - 2, height - 2, std::max(0, material.radius - 1));
+        cairo_clip(cr);
+        pre_backdrop(&art, width, height, top);
+        cairo_restore(cr);
+    }
     const int middle = top / 2 + 1;
     color(cr, selectedFill);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
@@ -214,6 +259,22 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
         const int shift = down && !contrast ? (caps ? 2 : 1) : 0;
         const int cy = r.y + line / 2 + shift;
         const int left = r.x + inset;
+        if (edition) {
+            const int label = labelSize(item);
+            const int diameter = label ? label - 7 : 0;
+            const int wordX = left + label;
+            const int maxText = std::max(1, r.width - label - 2 * inset);
+            const bool bold = chosen || style == PRE_GRID || style == PRE_PIXEL;
+            const int measured = text.prepare(item.text, px, maxText, bold);
+            auto ink = pre_cell(&art, r.index, chosen, over, down, r.x, r.y + shift, r.width, line - shift,
+                                left + diameter * .5, diameter, wordX, measured, vertical);
+            text.paint(wordX, cy, ink.word);
+            if (label) {
+                const int size = text.prepare(item.label, small, diameter, chosen || style == PRE_GRID);
+                text.paint(left + (diameter - size) / 2, cy, ink.label);
+            }
+            continue;
+        }
         if (chosen || over || down) {
             pill(cr, r.x, r.y + shift, r.width, line - shift, material.focus);
             if (chosen) color(cr, selectedFill);

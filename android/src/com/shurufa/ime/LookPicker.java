@@ -80,8 +80,9 @@ final class LookPicker {
     }
 
     // 展示顺序与保存的样式编号无关。选颜色保留当前键形，选键形保留当前颜色。
-    private static final int[] ORDER = {0, Skin.FROSTED, Skin.LIQUID,
-            Skin.MECHANICAL, Skin.CONTRAST, 1, 2, 3, Skin.CLASSIC};
+    private static final int[] ORDER = {Skin.PORCELAIN, Skin.LETTER, Skin.BARE, Skin.GRID,
+            Skin.BONBON, Skin.TYPEWRITER, Skin.PIXEL, Skin.NEON,
+            Skin.FROSTED, Skin.LIQUID, Skin.MECHANICAL, Skin.CONTRAST, 0, 1, 2, 3, Skin.CLASSIC};
 
     static LinearLayout styleCards(Context c, PreludeUi ui, String activeId, int width, final OnPick pick) {
         LinearLayout list = new LinearLayout(c);
@@ -91,12 +92,16 @@ final class LookPicker {
         int current = active.style >= 0 && active.style < Skin.STYLES.length ? active.style : 0;
         KeyboardView board = preview(c, active);
         list.addView(picture(ui, thumbnail(board, width), 16), new LinearLayout.LayoutParams(-1, -2));
-        list.addView(swatches(c, ui, current, active.builtin() ? ui.palette : -1, pick),
-                new LinearLayout.LayoutParams(-1, ui.px(48)));
+        int columns = width >= ui.px(292) ? 4 : 3;
+        int perLine = width >= ui.px(288) ? 8 : 6;
+        for (int start = 0; start < PreludeUi.COLORS.length; start += perLine) {
+            list.addView(swatches(c, ui, current, active.builtin() ? ui.palette : -1, pick, start, perLine),
+                    new LinearLayout.LayoutParams(-1, ui.px(43)));
+        }
 
         LinearLayout row = null;
         for (int i = 0; i < ORDER.length; i++) {
-            if (i % 3 == 0) {
+            if (i % columns == 0) {
                 row = new LinearLayout(c);
                 LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1, -2);
                 line.bottomMargin = ui.px(8);
@@ -104,7 +109,7 @@ final class LookPicker {
             }
             int style = ORDER[i];
             boolean selected = active.builtin() && style == current;
-            final Skin.Profile p = Skin.get(c, Skin.presetId(style, ui.palette));
+            final Skin.Profile p = Skin.get(c, Skin.presetId(style, Skin.galleryPalette(c, style, ui.palette)));
             LinearLayout card = new LinearLayout(c);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -126,16 +131,20 @@ final class LookPicker {
             ui.fitLines(label, 11, 14, 2);
             card.addView(label, new LinearLayout.LayoutParams(-1, -2, 1));
             LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
-            if (i % 3 != 2) cell.rightMargin = ui.px(8);
+            if (i % columns != columns-1) cell.rightMargin = ui.px(6);
             row.addView(card, cell);
+            if (i == ORDER.length-1 && i%columns < columns-1)
+                row.addView(new android.widget.Space(c), new LinearLayout.LayoutParams(0, 1, columns-1-i%columns));
         }
         return list;
     }
 
-    static LinearLayout swatches(Context c, PreludeUi ui, int style, int selected, final OnPick pick) {
+    private static LinearLayout swatches(Context c, PreludeUi ui, int style, int selected,
+                                          final OnPick pick, int start, int count) {
         LinearLayout dots = new LinearLayout(c);
         dots.setGravity(Gravity.CENTER_VERTICAL);
-        for (final Skin.Profile p : Skin.presets(style)) {
+        for (int i = start; i < Math.min(PreludeUi.COLORS.length, start+count); ++i) {
+            final Skin.Profile p = Skin.get(c, Skin.presetId(style, i));
             boolean sel = p.palette == selected;
             FrameLayout cell = new FrameLayout(c);
             FrameLayout swatch = new FrameLayout(c);
@@ -156,6 +165,8 @@ final class LookPicker {
             cell.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(p); } });
             dots.addView(cell, new LinearLayout.LayoutParams(0, ui.px(42), 1));
         }
+        if (start+count > PreludeUi.COLORS.length)
+            dots.addView(new android.widget.Space(c), new LinearLayout.LayoutParams(0, 1, start+count-PreludeUi.COLORS.length));
         return dots;
     }
 }

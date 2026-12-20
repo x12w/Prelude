@@ -515,6 +515,10 @@ public final class SettingsActivity extends Activity implements SharedPreference
         });
         switchRow(disp, R.drawable.ic_shield, I18n.t("减少透明度"),
                 I18n.t("磨砂和玻璃样式使用实色底，保留自选图片。"), Skin.REDUCE_TRANSPARENCY, false);
+        switchRow(disp, R.drawable.ic_tune, I18n.t("简化装饰"),
+                I18n.t("减少键盘上的纹样、光效和装饰线。"), Skin.QUIET, false);
+        switchRow(disp, R.drawable.ic_palette, I18n.t("按样式记住颜色"),
+                I18n.t("首次使用新样式时优先用推荐色，之后恢复上次选择的颜色。"), Skin.REMEMBER, false);
         page.addView(disp);
 
         String active = Skin.activeId(this);
@@ -2651,11 +2655,16 @@ public final class SettingsActivity extends Activity implements SharedPreference
         sw.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(CompoundButton b, boolean on) {
                 if (prefs.getBoolean(key, !on) == on) return;
+                if (Skin.REMEMBER.equals(key)) {
+                    Skin.rememberColors(SettingsActivity.this, on);
+                    refreshLook();
+                    return;
+                }
                 SharedPreferences.Editor edit = prefs.edit().putBoolean(key, on);
                 if (key.equals("clip_verification") || key.equals("privacy"))
                     edit.putLong("verification_after", System.currentTimeMillis());
                 edit.apply();
-                if (Skin.REDUCE_TRANSPARENCY.equals(key)) {
+                if (Skin.REDUCE_TRANSPARENCY.equals(key) || Skin.QUIET.equals(key)) {
                     Skin.bump(SettingsActivity.this);
                     refreshLook();
                     return;

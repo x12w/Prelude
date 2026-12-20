@@ -2,7 +2,35 @@
 #import "PREStorage.h"
 #import <dispatch/dispatch.h>
 
+#if TARGET_OS_OSX
+#import "prelude_card.h"
+#endif
+
 @implementation PREState
+#if TARGET_OS_OSX
++ (instancetype)sampleWithAppearance:(PreludeAppearance)appearance language:(int)language pageSize:(int)pageSize index:(int)index {
+    PREState *s = [self new];
+    s->_appearance = appearance;
+    s->_uiLanguage = language;
+    s->_pageSize = MAX(3, MIN(pageSize, PRE_PAGE_SIZE));
+    s->_preedit = @"wan'xia";
+    s->_caret = s->_preedit.length;
+    s->_composing = s->_punctuation = YES;
+    s->_commit = s->_englishPrefix = @"";
+    s->_total = PRE_SAMPLE_WORDS;
+    s->_page = index / s->_pageSize;
+    s->_highlighted = index % s->_pageSize;
+    NSMutableArray *words = [NSMutableArray array], *hints = [NSMutableArray array];
+    int start = s->_page * s->_pageSize;
+    for (int i = start; i < MIN(s->_total, start+s->_pageSize); ++i) {
+        [words addObject:@(pre_sample_word(i))];
+        [hints addObject:@""];
+    }
+    s->_words = words.copy;
+    s->_hints = hints.copy;
+    return s;
+}
+#endif
 - (instancetype)initWithSession:(PreludeSession *)session changed:(BOOL)changed {
     if (!(self = [super init])) return nil;
     PreludeView v = {0};
@@ -12,6 +40,11 @@
     _composing = v.composing;
     _punctuation = v.punctuation;
     _page = v.page;
+    _passive = prelude_passive(session);
+    _choosingMethod = prelude_choosing_method(session);
+    _pageSize = prelude_page_size(session);
+    _appearance = prelude_appearance(session);
+    _uiLanguage = prelude_ui_language(session);
     _total = v.total;
     _highlighted = v.highlighted;
     _preedit = @(v.preedit);
@@ -36,6 +69,7 @@
 
 @implementation PREInput {
     PreludeSession *_session;
+    PreludeResources *_data;
 }
 
 - (instancetype)initWithOptions:(unsigned)options {
@@ -46,6 +80,7 @@
         NSString *dir = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"data"];
         data = prelude_load_user(dir.fileSystemRepresentation, PREEnglishDirectory().fileSystemRepresentation);
     });
+    _data = data;
     _session = prelude_create(data, options);
     return _session ? self : nil;
 }
@@ -53,6 +88,31 @@
 - (void)dealloc { prelude_destroy(_session); }
 - (PREState *)state { return [[PREState alloc] initWithSession:_session changed:NO]; }
 - (void)reset { prelude_reset(_session); }
+- (BOOL)canUseContext { return prelude_can_context(_session); }
+#if TARGET_OS_OSX
+- (BOOL)canPaste { return prelude_can_paste(_session); }
+- (void)acknowledge:(uint64_t)revision { prelude_acknowledge(_session, revision); }
+
+- (PREState *)clipboard:(NSString *)text {
+    if (text.length > 16384 || ![self canPaste] || !prelude_clipboard(_session, text.UTF8String)) return nil;
+    return self.state;
+}
+- (NSString *)handwritten:(NSData *)sample {
+    if (!sample.length || sample.length % (3 * sizeof(float))) return nil;
+    char *result = prelude_handwriting(_data, sample.bytes, sample.length / (3 * sizeof(float)));
+    NSString *text = result ? @(result) : nil;
+    prelude_free_text(result);
+    return text;
+}
+
+- (NSArray<NSString *> *)assist:(NSString *)query {
+    char *result = prelude_assist(_data, query.UTF8String);
+    NSString *s = result ? @(result) : nil;
+    prelude_free_text(result);
+    return s.length ? [s componentsSeparatedByString:@"\n"] : @[];
+}
+
+#endif
 - (void)anchorEnglish { prelude_english_anchor(_session); }
 - (void)setPrivacy:(int)level { prelude_privacy(_session, level); }
 - (void)contextBefore:(NSString *)text {

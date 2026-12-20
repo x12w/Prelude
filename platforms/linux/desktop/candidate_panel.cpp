@@ -355,7 +355,7 @@ public:
         if (pending_) repaint();
         else if (!visible()) frame.reset();
     }
-    bool show(InputContext *ic, Instance *instance, const Preferences &prefs, bool passive, bool dark) {
+    bool show(InputContext *ic, Instance *instance, const Preferences &prefs, bool dark) {
         auto &input = ic->inputPanel();
         auto list = input.candidateList();
         if (!ready() || !list || list->empty() || !ic->hasFocus() ||
@@ -383,13 +383,14 @@ public:
         ribbon_.dark = prefs.theme == 2 || (prefs.theme == 0 && dark);
         ribbon_.vertical = prefs.vertical;
         ribbon_.style = prefs.style;
+        ribbon_.quiet = prefs.quiet;
         ribbon_.accent = prefs.accent;
         allowBlur_ = looks::materials[prefs.style].blur && !prefs.reduceTransparency && !prefs.privateMode &&
                      !ic->capabilityFlags().test(CapabilityFlag::Sensitive);
         ribbon_.fontSize = prefs.fontSize;
         ribbon_.selected = list->cursorIndex();
         ribbon_.title = input.preedit().empty() ? input.clientPreedit().toString() : input.preedit().toString();
-        if (passive) ribbon_.title = "联想   Ctrl + ;  选词";
+        if (!input.auxUp().empty()) ribbon_.title = input.auxUp().toString();
         else if (ribbon_.title.empty()) ribbon_.title = "English   Tab";
         if (const auto *pages = list->toPageable()) {
             ribbon_.page = pages->currentPage();
@@ -474,7 +475,7 @@ CandidatePanel::CandidatePanel(Instance *app, const Preferences &prefs)
     : impl_(std::make_unique<Impl>(app, prefs)) {}
 CandidatePanel::~CandidatePanel() = default;
 
-void CandidatePanel::prepare(InputContext *ic, bool candidates, bool passive) {
+void CandidatePanel::prepare(InputContext *ic, bool candidates) {
     if (ic->frontendName() != "wayland") return;
     auto it = impl_->displays.find(ic->display());
     if (it == impl_->displays.end()) return;
@@ -490,9 +491,9 @@ void CandidatePanel::prepare(InputContext *ic, bool candidates, bool passive) {
     // Retire a temporary mode indicator before acquiring the overlay role.
     if (!window->visible()) fallback->update(UserInterfaceComponent::InputPanel, ic);
     ic->inputPanel().setCustomInputPanelCallback(
-        [this, weak = std::weak_ptr(window), passive](InputContext *context) {
+        [this, weak = std::weak_ptr(window)](InputContext *context) {
             auto overlay = weak.lock();
-            if (overlay && overlay->show(context, impl_->instance, impl_->prefs, passive, impl_->dark)) return;
+            if (overlay && overlay->show(context, impl_->instance, impl_->prefs, impl_->dark)) return;
             if (overlay) overlay->hide();
             if (auto *ui = dynamic_cast<UserInterface *>(impl_->instance->addonManager().addon("classicui")))
                 ui->update(UserInterfaceComponent::InputPanel, context);

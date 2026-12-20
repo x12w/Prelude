@@ -50,6 +50,10 @@ public final class KeyboardView extends View {
     // —— 自定义皮肤 ——
     private Skin skin;
     private KeyMaterial material;
+    private EditionMaterial edition() { return material == null ? null : material.edition; }
+    private boolean themedBar() {
+        return edition() != null && skin.img[0] == null && skin.textColor == 0;
+    }
     private boolean liveBlur;
     private final Path keyClip = new Path();
     private final Paint iconPaintPlain = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -62,12 +66,13 @@ public final class KeyboardView extends View {
     private static int onLum(float l) { return l > 0.55f ? DARK_TEXT : LIGHT_TEXT; }
     /** 候选栏/工具栏这类没有按键底的文字：手动指定优先，否则有背景图时按顶部亮度自动选 */
     private int barFg() {
+        if (themedBar()) return edition().colors[EditionLooks.INK];
         if (skin == null || !skin.on) return theme.text;
         if (skin.textColor != 0) return skin.textColor == 1 ? LIGHT_TEXT : DARK_TEXT;
         if (skin.barLum >= 0) return onLum(skin.barLum);
         return theme.text;
     }
-    private int barDim() { return barFg() == theme.text ? theme.dim : (barFg() & 0x00FFFFFF) | 0xB0000000; }
+    private int barDim() { return themedBar() ? edition().colors[EditionLooks.MUTED] : barFg() == theme.text ? theme.dim : (barFg() & 0x00FFFFFF) | 0xB0000000; }
 
     /** 浅色/深色模式改了：重新取色 */
     public void reloadTheme() {
@@ -1529,6 +1534,7 @@ public final class KeyboardView extends View {
             if (panes!=null) {
                 clipPane(c,i,0,barH);
             } else if (barLeft>0) c.clipRect(0,0,getWidth(),barH);
+            if (edition()!=null && skin.img[0]==null) edition().bar(c,barWidth(),barH);
             if (barLeft>0) c.translate(0,barLeft*3*dp);
             if (bar) drawCandidates(c,now,i==1);
             else {
@@ -1995,7 +2001,10 @@ public final class KeyboardView extends View {
                 paint.setColor(first ? touching ? theme.accentPressed : theme.accent : theme.keyPressed);
                 if (material != null) {
                     candidateKey.set(cell.left, cy-halfH, cell.right, cy+halfH);
-                    material.key(c, candidateKey, paint.getColor(), false, first, touching, false);
+                    if (edition()!=null && skin.img[0]==null)
+                        edition().candidate(c,candidateKey,paint.getColor(),first,touching);
+                    else if (edition()!=null) c.drawRoundRect(candidateKey,halfH,halfH,paint);
+                    else material.key(c, candidateKey, paint.getColor(), false, first, touching, false);
                 } else c.drawRoundRect(cell.left,cy-halfH,cell.right,cy+halfH,halfH,halfH,paint);
             }
             c.save();
@@ -2029,12 +2038,13 @@ public final class KeyboardView extends View {
         }
         float start = x + (w - labelW - hintW) / 2;
         float base = cy - (textPaint.descent() + textPaint.ascent()) * .5f + dp;
-        textPaint.setColor(first ? theme.onAccent : barFg());
+        int selectedInk = edition()!=null && skin.img[0]==null ? edition().chosen() : theme.onAccent;
+        textPaint.setColor(first ? selectedInk : barFg());
         c.drawText(s, start, base, textPaint);
         if (!hint.isEmpty()) {
             textPaint.setTextSize(11 * dp);
             textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setColor(first ? theme.onAccent : barDim());
+            textPaint.setColor(first ? selectedInk : barDim());
             c.drawText(hint, start + labelW + 4 * dp, base, textPaint);
             textPaint.setTextSize(18 * dp);
         }
@@ -2098,7 +2108,16 @@ public final class KeyboardView extends View {
         }
         int fg = theme.text, fgDim = theme.dim;
         int iconColor = highlighted ? theme.onAccent : theme.onTonal;
-        if (keyStyle == Skin.CONTRAST) {
+        EditionMaterial look = edition();
+        if (look != null) {
+            float localY = k.rect.centerY();
+            if (panes!=null) localY -= panes.dy(k.rect.centerX() >= getWidth()*.5f);
+            int row = Math.max(0,(int)((localY-barH-pad)/Math.max(1,rowH)));
+            surface = look.surface(row, k.func, highlighted, k.code, isPressed);
+            fg = look.foreground(false, highlighted);
+            fgDim = look.colors[EditionLooks.MUTED];
+            iconColor = look.foreground(true, highlighted);
+        } else if (keyStyle == Skin.CONTRAST) {
             fg = fgDim = material.ink();
             if (!highlighted) iconColor = fg;
         } else if (Skin.glass(keyStyle)) {
@@ -2114,7 +2133,7 @@ public final class KeyboardView extends View {
             } else if (skin.img[0] != null && kimg == null && skin.keyAlpha < 100 && skin.lum[0] >= 0) {
                 // 半透明按键：按"按键底色 × 透明度 + 背景"混合后的亮度选字色
                 float a = skin.keyAlpha / 100f;
-                int sc = highlighted ? theme.accent : k.func ? theme.keyFunc : theme.key;
+                int sc = surface;
                 float keyL = (0.2126f * ((sc >> 16) & 255) + 0.7152f * ((sc >> 8) & 255) + 0.0722f * (sc & 255)) / 255f;
                 float mix = a * keyL + (1 - a) * skin.lum[0];
                 if (!highlighted || a < 0.5f) { fg = onLum(mix); auto = true; }
@@ -2133,6 +2152,10 @@ public final class KeyboardView extends View {
                     isPressed ? theme.keyPressed : theme.tonal;
             iconColor = isCapsLock() ? theme.onAccent : theme.onTonal;
         }
+        // 只缩短打字机的字母键帽。命中区域、弹出提示、编辑器与分体键盘仍共用原始键位。
+        boolean roundFace = look != null && keyStyle == Skin.TYPEWRITER && !k.func && !space
+                && k.sub == null && kimg == null && skin.img[0] == null && (surface >>> 24) == 255
+                && k.rect.width() >= 22 * dp && k.rect.height() > k.rect.width();
         if (kimg != null) {
             // 按键图片：铺满按键并裁成圆角，按下时盖一层按下色
             c.save();
@@ -2144,7 +2167,9 @@ public final class KeyboardView extends View {
             c.restore();
         } else if ((surface >>> 24) != 0) {
             if (material != null) {
-                material.key(c, k.rect, surface, k.func, highlighted, isPressed,
+                if (look!=null) look.key(c,k.rect,surface,k.func,highlighted,isPressed,
+                        skin.img[0]!=null || shiftKey && isShift(),space,pad,roundFace);
+                else material.key(c, k.rect, surface, k.func, highlighted, isPressed,
                         skin.img[0] != null || shiftKey && isShift());
             } else {
                 if (keyStyle == Skin.CLASSIC && !isPressed && (surface >>> 24) == 255) {
@@ -2230,9 +2255,11 @@ public final class KeyboardView extends View {
         }
         boolean mathSign = panel == PANEL_NUMBERS && k.func && k.label.length() == 1 && "+−×÷=:".contains(k.label);
         boolean small = !mathSign && (k.func || space);
+        if (roundFace) h = w;
         textPaint.setTextSize(small ? Math.min(14 * dp, h * .48f)
-                : Math.min(22 * dp, Math.min(h * .51f, w * .86f)));
-        textPaint.setTypeface(small || keyStyle == Skin.CONTRAST ? PreludeUi.MEDIUM : Typeface.DEFAULT);
+                : Math.min(22 * dp, Math.min(h * (roundFace && k.alt != null ? .45f : .51f), w * .86f)));
+        textPaint.setTypeface(look != null ? look.type(small) :
+                small || keyStyle == Skin.CONTRAST ? PreludeUi.MEDIUM : Typeface.DEFAULT);
         fitLabel(k.label, w - 3 * dp);
         if (!small && k.alt == null) {
             drawSymbol(c, k.label, k.rect.centerX(), k.rect.centerY());
@@ -2243,13 +2270,15 @@ public final class KeyboardView extends View {
         c.drawText(k.label, cx - tw / 2f, centerY(k.rect) + (k.alt != null ? Math.min(5 * dp, h * .13f) : 0), textPaint);
         if (k.alt != null) {
             textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(Math.min(10.5f * dp, h * .26f));
+            textPaint.setTextSize(roundFace ? Math.min(9 * dp, h * .24f)
+                    : Math.min(10.5f * dp, h * .26f));
             textPaint.setColor(fgDim);
             fitLabel(k.alt, w - 3 * dp);
             float hintX = cx;
             if (keyStyle == 3 && !small && k.alt.length() == 1 && w >= 24 * dp)
                 hintX = k.rect.right - Math.max(7 * dp, textPaint.measureText(k.alt) * .5f + 3 * dp);
-            drawSymbol(c, k.alt, hintX, k.rect.top + Math.min(9 * dp, h * .20f));
+            drawSymbol(c, k.alt, hintX, roundFace ? cy - h * .233f
+                    : k.rect.top + Math.min(9 * dp, h * .20f));
         }
     }
 
@@ -2264,8 +2293,11 @@ public final class KeyboardView extends View {
             float depth = k == pressed ? 1 : k == releasedKey ? release : 0;
             if (depth > 0 && !secure && animScale > 0 && editor == null) {
                 c.save();
-                float scale = 1 - .035f * depth;
-                c.scale(scale, scale, k.rect.centerX(), k.rect.centerY());
+                if (edition()!=null) edition().press(c,k.rect,depth);
+                else {
+                    float scale = 1 - .035f * depth;
+                    c.scale(scale, scale, k.rect.centerX(), k.rect.centerY());
+                }
                 drawKey(c, k, k == pressed);
                 c.restore();
             } else drawKey(c, k, k == pressed);

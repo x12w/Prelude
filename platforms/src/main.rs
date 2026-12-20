@@ -13,12 +13,14 @@ const HELP:&str="Usage: prelude-settings switch|close [first|raw|discard]\n\
   discard keeps only words already selected. With no value, show the current choice.\n\
   prelude-settings undo-pick [on|off] (Backspace undoes the last partial choice, on by default)\n\
   prelude-settings english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]\n\
+  prelude-settings languages|interests check|install ID [--channel stable|beta] [--catalog DIRECTORY]\n\
   status and restore are offline. check and install use the official HTTPS catalog\n\
   unless --catalog points to a local copy. All downloads require a signed receipt.";
 
 struct Source {
     folder: Option<PathBuf>,
     channel: String,
+    family: String,
 }
 
 fn limited(reader: impl Read, cap: usize) -> io::Result<Vec<u8>> {
@@ -36,8 +38,8 @@ impl Source {
             return limited(File::open(root.join(name))?, cap);
         }
         let url = format!(
-            "https://apps.x12w.com/prelude/languages/v1/{}/{name}",
-            self.channel
+            "https://apps.x12w.com/prelude/{}/v1/{}/{name}",
+            self.family, self.channel
         );
         let curl = option_env!("PRELUDE_CURL").unwrap_or(if cfg!(target_os = "macos") {
             "/usr/bin/curl"
@@ -72,7 +74,7 @@ impl Source {
         let bytes = data?;
         if !exit.success() {
             return Err(io::Error::other(
-                "could not retrieve the English catalog or archive",
+                "could not retrieve the catalog or archive",
             ));
         }
         Ok(bytes)
@@ -145,10 +147,24 @@ fn run() -> io::Result<()> {
         );
         return Ok(());
     }
-    if op == "english" {
+    let packs = match op.to_str() {
+        Some("languages" | "interests") => Some(op.to_string_lossy().into_owned()),
+        _ => None,
+    };
+    if op == "english" || packs.is_some() {
         op = args.next().unwrap_or_else(|| "status".into());
     }
+    let install = if packs.is_some() && op == "install" {
+        Some(
+            args.next()
+                .and_then(|s| s.into_string().ok())
+                .ok_or_else(|| io::Error::other(HELP))?,
+        )
+    } else {
+        None
+    };
     let mut source = Source {
+        family: packs.clone().unwrap_or_else(|| "languages".into()),
         folder: None,
         channel: "stable".into(),
     };
@@ -161,6 +177,20 @@ fn run() -> io::Result<()> {
         } else {
             return Err(io::Error::other(HELP));
         }
+    }
+    if let Some(family) = packs {
+        if op != "check" && op != "install" {
+            return Err(io::Error::other(HELP));
+        }
+        let result = prelude_platform::bundles::sync(
+            &dir,
+            &family,
+            &source.channel,
+            install.as_deref(),
+            |name, cap| source.read(name, cap),
+        )?;
+        println!("{family} {result}");
+        return Ok(());
     }
     let store = Store::new(&dir);
     match op.to_str() {

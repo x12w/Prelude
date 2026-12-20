@@ -4,7 +4,6 @@
 namespace prelude {
 Panel::~Panel() {
     if (window) DestroyWindow(window);
-    if (font) DeleteObject(font);
 }
 
 void Panel::hide() {
@@ -12,19 +11,17 @@ void Panel::hide() {
         KillTimer(window, 1);
         ShowWindow(window, SW_HIDE);
     }
-    count = 0;
-    title.clear();
-    for (auto &s : rows) s.clear();
+    card.clear();
 }
 
-bool Panel::show(const PreludeView &v, RECT anchor, bool modeChanged) {
+bool Panel::show(PreludeSession *s, const PreludeView &v, RECT anchor, bool modeChanged) {
     if (!v.composing && !v.count && !modeChanged) {
         hide();
         return true;
     }
     if (!window) {
         window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                                 L"STATIC", L"", WS_POPUP | WS_BORDER | SS_NOTIFY,
+                                 L"STATIC", L"", WS_POPUP | SS_NOTIFY,
                                  0, 0, 0, 0, nullptr, nullptr, module, nullptr);
         if (!window) return false;
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
@@ -36,84 +33,46 @@ bool Panel::show(const PreludeView &v, RECT anchor, bool modeChanged) {
         }
     }
     KillTimer(window, 1);
-    revision = v.revision;
-    count = v.count;
-    active = v.highlighted;
-    pages = v.total > PRE_PAGE_SIZE;
-    title = v.mode == PRE_ENGLISH ? L"英" : (v.mode == PRE_WUBI ? L"五笔" : L"拼");
-    if (v.mode == PRE_ENGLISH_PREDICT) title = L"EN · Tab";
-    else if (v.mode != PRE_ENGLISH) title += v.punctuation ? L"。" : L".";
-    if (v.composing) {
-        auto raw = wide(v.preedit);
-        size_t i = 0;
-        for (int n = 0; n < v.cursor && i < raw.size(); ++n)
-            i += IS_HIGH_SURROGATE(raw[i]) ? 2 : 1;
-        raw.insert(std::min(i, raw.size()), L"│");
-        title += L"  " + raw;
-    } else if (count) {
-        title += L"  联想";
-    }
-    for (int i = 0; i < count; ++i) {
-        rows[i] = v.mode == PRE_ENGLISH_PREDICT ? wide(v.words[i]) :
-                  std::to_wstring(i + 1) + L"   " + wide(v.words[i]);
-        if (*v.hints[i]) rows[i] += L"   " + wide(v.hints[i]);
-    }
     MONITORINFO screen{};
     screen.cbSize = sizeof screen;
     GetMonitorInfoW(MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST), &screen);
     auto area = screen.rcWork;
     int dpi = int(GetDpiForWindow(window));
-    row = MulDiv(30, dpi, 96);
-    if (font) DeleteObject(font);
-    font = CreateFontW(-MulDiv(17, dpi, 96), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                       CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
     HDC dc = GetDC(window);
-    HGDIOBJ original = SelectObject(dc, font);
-    auto measure = [dc](const std::wstring &s) {
-        SIZE size{};
-        GetTextExtentPoint32W(dc, s.data(), int(s.size()), &size);
-        return int(size.cx);
-    };
-    int width = std::max(7 * row, measure(title) + (pages ? 3 : 1) * row);
-    for (int i = 0; i < count; ++i) width = std::max(width, measure(rows[i]) + row);
-    SelectObject(dc, original);
+    // Limit the panel to the larger free side of the caret before laying
+    // out its rows. Repositioning a full-screen list can cover the editor.
+    const int available = std::max(anchor.top-area.top,area.bottom-anchor.bottom)-4;
+    const int limit = std::min<int>(area.bottom-area.top,std::max(available,MulDiv(165,dpi,96)));
+    card.update(dc, dpi, std::min(MulDiv(720, dpi, 96), int(area.right - area.left)),
+                limit, v, prelude_appearance(s), prelude_page_size(s), prelude_passive(s),
+                uiLocale(prelude_ui_language(s)), prelude_choosing_method(s));
     ReleaseDC(window, dc);
-    width = std::min({width, 24 * row, int(area.right - area.left)});
-    int height = (count + 1) * row + 2;
-    int x = std::clamp<int>(anchor.left, area.left, area.right - width);
+    const int width = card.width(), height = card.height(), d = 2 * card.corner();
+    HRGN region = d ? CreateRoundRectRgn(0, 0, width + 1, height + 1, d, d) : nullptr;
+    if (!SetWindowRgn(window, region, FALSE) && region) DeleteObject(region);
+    int x = std::clamp<int>(anchor.left, area.left, std::max<int>(area.left, area.right - width));
     int y = anchor.bottom + 3;
     if (y + height > area.bottom) y = std::max<int>(area.top, anchor.top - height - 3);
+    y = std::clamp<int>(y,area.top,std::max<int>(area.top,area.bottom-height));
     SetWindowPos(window, HWND_TOPMOST, x, y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(window, nullptr, FALSE);
-    if (!v.composing && !count) SetTimer(window, 1, 900, nullptr);
+    if (!v.composing && !v.count) SetTimer(window, 1, 900, nullptr);
     return true;
 }
 
 void Panel::paint() {
     PAINTSTRUCT ps{};
     auto dc = BeginPaint(window, &ps);
-    RECT bounds;
-    GetClientRect(window, &bounds);
-    auto original = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT);
-    for (int i = -1; i < count; ++i) {
-        bool selected = (i == active);
-        RECT r{0, (i + 1) * row, bounds.right, (i + 2) * row};
-        FillRect(dc, &r, GetSysColorBrush(selected ? COLOR_HIGHLIGHT : COLOR_WINDOW));
-        SetTextColor(dc, GetSysColor(selected ? COLOR_HIGHLIGHTTEXT : COLOR_WINDOWTEXT));
-        DWORD flags = DT_NOPREFIX | DT_SINGLELINE | DT_VCENTER;
-        if (i < 0 && pages) {
-            for (const auto *arrow : {L"›", L"‹"}) {
-                RECT button{r.right - row, r.top, r.right, r.bottom};
-                DrawTextW(dc, arrow, -1, &button, flags | DT_CENTER);
-                r.right -= row;
-            }
-        }
-        r.left += row / 3;
-        DrawTextW(dc, (i < 0 ? title : rows[i]).c_str(), -1, &r, flags | DT_END_ELLIPSIS);
-    }
-    SelectObject(dc, original);
+    auto memory = CreateCompatibleDC(dc);
+    auto image = CreateCompatibleBitmap(dc, card.width(), card.height());
+    auto previous = SelectObject(memory, image);
+    RECT rect{0, 0, card.width(), card.height()};
+    FillRect(memory, &rect, GetSysColorBrush(COLOR_WINDOW));
+    card.draw(memory);
+    BitBlt(dc, 0, 0, card.width(), card.height(), memory, 0, 0, SRCCOPY);
+    SelectObject(memory, previous);
+    DeleteObject(image);
+    DeleteDC(memory);
     EndPaint(window, &ps);
 }
 
@@ -124,17 +83,30 @@ LRESULT CALLBACK Panel::proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: p->paint(); return 0;
     case WM_TIMER: if (wp == 1) p->hide(); return 0;
+    case WM_MOUSEMOVE: {
+        auto &card = p->card;
+        const int i = card.hit(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (card.hovered != i) {
+            card.hovered = i;
+            TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&track);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        p->card.hovered = PRE_MISS;
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
     case WM_LBUTTONDOWN: {
-        int i = GET_Y_LPARAM(lp) / p->row - 1;
-        RECT r;
-        GetClientRect(hwnd, &r);
-        if (i >= 0 && i < p->count) p->host.clicked({0, 0, p->revision, i});
-        else if (i == -1 && p->pages && GET_X_LPARAM(lp) >= r.right - 2 * p->row)
-            p->host.clicked({GET_X_LPARAM(lp) < r.right - p->row ? PRE_PAGE_UP : PRE_PAGE_DOWN, 0, p->revision});
+        const int i = p->card.hit(GET_X_LPARAM(lp), GET_Y_LPARAM(lp));
+        if (i >= 0) p->host.clicked({0, 0, p->card.revision, i});
+        else if (i != PRE_MISS)
+            p->host.clicked({i == PRE_PREV_HIT ? PRE_PAGE_UP : PRE_PAGE_DOWN, 0, p->card.revision});
         return 0;
     }
     case WM_MOUSEWHEEL:
-        if (p->pages) p->host.clicked({GET_WHEEL_DELTA_WPARAM(wp) > 0 ? PRE_PAGE_UP : PRE_PAGE_DOWN, 0, p->revision});
+        if (p->card.pages()) p->host.clicked({GET_WHEEL_DELTA_WPARAM(wp) > 0 ? PRE_PAGE_UP : PRE_PAGE_DOWN, 0, p->card.revision});
         return 0;
     }
     return CallWindowProcW(p->base, hwnd, msg, wp, lp);

@@ -1,13 +1,17 @@
 //! Read-only native input method resources and per-client composition.
+mod calendar;
 mod continuations;
 mod correction;
 mod data;
 mod decode;
+pub mod desktop;
 mod dialogue;
 pub mod english;
 mod initials;
+mod ink;
 mod model;
 mod network;
+mod number;
 mod segments;
 mod spelling;
 mod words;

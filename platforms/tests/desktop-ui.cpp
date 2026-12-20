@@ -1,0 +1,127 @@
+// Load the real QML with a private profile. Change the display language
+// during composition, then lay out all ten pages at both ends of the rail.
+#include "controller.h"
+#include "ribbon_view.h"
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QElapsedTimer>
+#include <QSet>
+#include <cstdio>
+#include <cstdlib>
+
+#define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "FAILED %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
+
+static void settle(QQuickWindow *window) {
+    QElapsedTimer time;
+    time.start();
+    window->update();
+    do {
+        QCoreApplication::processEvents();
+        QThread::msleep(1);
+    } while (time.elapsed() < 23);
+}
+
+static int labels;
+static bool overflow;
+static void measure(QQuickItem *item, int section, int locale, int width, QSet<QString> &issues) {
+    if (!item->isVisible() || item->opacity() == 0 || (item->clip() && item->width() < 1)) return;
+    const auto text = item->property("text").toString();
+    if (!text.isEmpty() && item->property("truncated").isValid()) {
+        ++labels;
+        const auto origin = item->mapToScene(QPointF());
+        const bool outside = origin.x() < -1 || origin.x() + item->width() > width + 1;
+        overflow |= outside;
+        if (outside || item->property("truncated").toBool()) {
+            const auto tag = QString::number(section) + " " + text;
+            if (!issues.contains(tag)) {
+                std::fprintf(stderr, "%s %d %d %d x%.0f w%.0f (%.0f) %s\n",
+                    outside ? "outside" : "short", width, locale, section, origin.x(), item->width(),
+                    item->implicitWidth(), qPrintable(text.left(60)));
+                issues.insert(tag);
+            }
+        }
+    }
+    for (auto *child : item->childItems()) measure(child, section, locale, width, issues);
+}
+
+int main(int argc, char **argv) {
+    QTemporaryDir tmp;
+    CHECK(tmp.isValid());
+    const auto home = tmp.path().toUtf8();
+    qputenv("HOME", home);
+    qputenv("XDG_DATA_HOME", home + "/data");
+    qputenv("XDG_CONFIG_HOME", home + "/config");
+    qputenv("XDG_CACHE_HOME", home + "/cache");
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=" + home + "/no-bus");
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    qputenv("QT_QUICK_BACKEND", "software");
+    QGuiApplication app(argc, argv);
+    QQuickStyle::setStyle("Basic");
+    prelude::Controller model;
+    qmlRegisterType<prelude::RibbonView>("Prelude", 1, 0, "RibbonView");
+    QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("appModel", &model);
+    engine.load(QUrl("qrc:/prelude/Main.qml"));
+    CHECK(!engine.rootObjects().isEmpty());
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+    CHECK(window);
+    model.setWindow(window);
+    auto *picker = window->findChild<QObject *>("displayLanguage");
+    CHECK(picker);
+    const QString example = "nihao";
+    for (auto ch : example) CHECK(model.trial()->key(ch.toUpper().unicode(), QString(ch), 0, false, false));
+    const auto trial = model.trial()->view();
+    CHECK(trial["composing"].toBool() && trial["words"].toStringList().contains("你好"));
+    CHECK(model.trial()->key(Qt::Key_F9, {}, Qt::ControlModifier | Qt::ShiftModifier, false, false));
+    CHECK(model.trial()->view()["methods"].toBool());
+    CHECK(model.trial()->key(Qt::Key_Escape, {}, 0, false, false));
+    CHECK(!model.trial()->view()["methods"].toBool());
+    CHECK(model.trial()->view()["words"] == trial["words"]);
+    const auto previousRevision = model.trial()->view()["revision"];
+    CHECK(model.setOption("accent", 1) && model.setOption("rememberAccent", 1));
+    CHECK(model.setOption("style", 4) && model.options()["accent"].toInt() == 8);
+    CHECK(model.setOption("accent", 13));
+    CHECK(model.setOption("style", 0) && model.options()["accent"].toInt() == 1);
+    CHECK(model.setOption("style", 4) && model.options()["accent"].toInt() == 13);
+    CHECK(model.setOption("rememberAccent", 0) && model.setOption("style", 0));
+    CHECK(model.options()["accent"].toInt() == 13 && model.setOption("accent", 0));
+    CHECK(model.trial()->view()["revision"] == previousRevision && model.trial()->view()["words"] == trial["words"]);
+    QSet<QString> issues;
+    for (const auto size : {QSize(760, 580), QSize(960, 720)}) {
+        window->resize(size);
+        for (int locale = 0; locale < 9; ++locale) {
+            CHECK(model.setOption("uiLanguage", locale));
+            settle(window);
+            CHECK(picker->property("currentIndex").toInt() == locale);
+            CHECK(window->property("displayLanguage").toInt() == locale);
+            for (int section = 0; section < 10; ++section) {
+                CHECK(window->setProperty("section", section));
+                settle(window);
+                labels = 0;
+                measure(window->contentItem(), section, locale, window->width(), issues);
+                CHECK(labels > 12);
+                if (qEnvironmentVariableIsSet("PRELUDE_TEST_SHOTS") && (locale == 6 || locale == 8))
+                    CHECK(window->grabWindow().save(QString("%1/qt-%2-%3-%4.png")
+                        .arg(qEnvironmentVariable("PRELUDE_TEST_SHOTS")).arg(locale).arg(size.width()).arg(section)));
+            }
+            const auto current = model.trial()->view();
+            for (const auto *key : {"mode", "composing", "left", "right", "words", "selected"})
+                CHECK(trial[key] == current[key]);
+            CHECK(previousRevision == current["revision"]);
+        }
+    }
+    // Individual elision depends on system fonts. Geometry must still fit
+    // the window on every supported locale, including the narrow layout.
+    std::printf("%lld layout warnings\n", static_cast<long long>(issues.size()));
+    CHECK(!overflow);
+    const int greeting = trial["words"].toStringList().indexOf("你好");
+    model.trial()->choose(previousRevision.toULongLong(), greeting);
+    CHECK(model.trial()->view()["text"].toString() == "你好");
+    return 0;
+}

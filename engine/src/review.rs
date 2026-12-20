@@ -28,7 +28,7 @@ pub(crate) fn safe_han(text: &str, max_len: usize) -> bool {
 
 // Context can include punctuation and ASCII, while a stored phrase cannot.
 // Both paths use the same exclusions.
-pub(crate) fn sensitive(text: &str) -> bool {
+pub fn sensitive(text: &str) -> bool {
     if text.is_empty() {
         return false;
     }

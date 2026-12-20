@@ -6,7 +6,7 @@ use std::{
     path::Path,
 };
 
-pub fn lock(path: &Path) -> io::Result<File> {
+fn open_lock(path: &Path) -> io::Result<File> {
     fs::create_dir_all(path.parent().ok_or_else(|| invalid("missing directory"))?)?;
     let lock = OpenOptions::new()
         .create(true)
@@ -14,13 +14,34 @@ pub fn lock(path: &Path) -> io::Result<File> {
         .write(true)
         .truncate(false)
         .open(path.with_extension("lock"))?;
+    Ok(lock)
+}
+pub fn lock(path: &Path) -> io::Result<File> {
+    let lock = open_lock(path)?;
     lock.lock()?;
+    Ok(lock)
+}
+
+// A contended learning write may be skipped. Never stall the editor waiting
+// for an import, export or another process to finish.
+#[cfg(not(target_os = "ios"))]
+pub fn try_lock(path: &Path) -> io::Result<File> {
+    let lock = open_lock(path)?;
+    lock.try_lock().map_err(io::Error::from)?;
     Ok(lock)
 }
 
 /// Caller holds the file's writer lock until the rename is complete.
 pub fn replace(
     path: &Path,
+    write_contents: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    atomic(path, true, write_contents)
+}
+
+pub fn atomic(
+    path: &Path,
+    durable: bool,
     write_contents: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<()> {
     let tmp = path.with_extension("pending");
@@ -30,15 +51,25 @@ pub fn replace(
         Err(e) if e.kind() == io::ErrorKind::NotFound => (),
         Err(e) => return Err(e),
     }
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.write(true).create_new(true).open(&tmp)?;
     let write = || -> io::Result<()> {
         write_contents(&mut file)?;
-        file.sync_all()?;
+        if durable {
+            file.sync_all()?;
+        }
         drop(file);
         fs::rename(&tmp, path)?;
         #[cfg(unix)]
-        if let Some(parent) = path.parent() {
-            File::open(parent)?.sync_all()?;
+        if durable {
+            if let Some(parent) = path.parent() {
+                File::open(parent)?.sync_all()?;
+            }
         }
         Ok(())
     };

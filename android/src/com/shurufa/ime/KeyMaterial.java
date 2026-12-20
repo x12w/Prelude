@@ -19,6 +19,7 @@ final class KeyMaterial {
     private final int style;
     private final boolean reduced;
     final int baseColor;
+    final EditionMaterial edition;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF bounds = new RectF();
     private final Bitmap backdrop;
@@ -36,7 +37,8 @@ final class KeyMaterial {
         style = skin.style;
         // A custom photo and its hand-picked key alpha remain independent.
         reduced = skin.reduceTransparency && skin.img[0] == null;
-        baseColor = style == Skin.CONTRAST ? (ui.dark ? Color.BLACK : Color.WHITE)
+        edition = style >= Skin.PORCELAIN ? new EditionMaterial(ui,skin) : null;
+        baseColor = edition != null ? edition.deck() : style == Skin.CONTRAST ? (ui.dark ? Color.BLACK : Color.WHITE)
                 : style == Skin.MECHANICAL ? blend(ui.keyboard, ui.dim, .19f) : ui.keyboard;
         backdrop = Skin.glass(style) && !reduced && skin.img[0] == null ? waves() : null;
         boolean liquid = style == Skin.LIQUID;
@@ -133,6 +135,7 @@ final class KeyMaterial {
     }
 
     void background(Canvas c, int width, int height, boolean liveBlur) {
+        if (edition != null) { edition.background(c,width,height); return; }
         if (backdrop == null) {
             c.drawColor(baseColor);
             return;
@@ -151,6 +154,7 @@ final class KeyMaterial {
     }
 
     float radius(RectF r) {
+        if (edition != null) return edition.radius(r);
         float size = Math.min(r.width(), r.height());
         if (style == Skin.LIQUID) return Math.min(size * .48f, 22 * ui.dp);
         if (style == Skin.FROSTED) return Math.min(size * .32f, 13 * ui.dp);
@@ -163,7 +167,14 @@ final class KeyMaterial {
         if (r.isEmpty()) return;
         float radius = radius(r), dp = ui.dp;
         int alpha = Color.alpha(color);
-        if (style == Skin.CONTRAST) {
+        if (edition != null) {
+            // Symbol, handwriting and expanded panels use the standard
+            // label colors. Keep their fill legible on the matching deck.
+            if (!pressed && !preserveColor) color = edition.colors[EditionLooks.KEY];
+            fill(c, r, Math.min(radius, 12*dp), color);
+            if (!preserveColor && style != Skin.BARE)
+                outline(c, r, Math.min(radius, 12*dp), dp, edition.colors[EditionLooks.EDGE]);
+        } else if (style == Skin.CONTRAST) {
             if (!highlighted && !pressed && !preserveColor) color = function ? ui.tonal : (ui.dark ? Color.BLACK : Color.WHITE);
             fill(c, r, radius, color);
             outline(c, r, radius, 1.5f * dp, highlighted ? ui.accent : ink());

@@ -3,6 +3,8 @@
 #include <initguid.h>
 #include "win.h"
 #include <bit>
+#include <filesystem>
+#include <fstream>
 #include <cstdio>
 #include <cstdlib>
 using namespace prelude;
@@ -142,14 +144,15 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         if (eaten) CHECK(keys->OnKeyDown(this, k, 0, &eaten) == S_OK);
         return eaten;
     }
-    void predictEnglish() {
+    void chord(WPARAM k) {
         BYTE state[256]{};
         state[VK_CONTROL] = state[VK_SHIFT] = 0x80;
         CHECK(SetKeyboardState(state));
-        CHECK(key('E'));
+        CHECK(key(k));
         state[VK_CONTROL] = state[VK_SHIFT] = 0;
         CHECK(SetKeyboardState(state));
     }
+    void predictEnglish() { chord('E'); }
     void shift() {
         CHECK(!key(VK_SHIFT));
         BOOL eaten = FALSE;
@@ -164,7 +167,7 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         CHECK(panel && IsWindowVisible(panel) && (GetWindowLongPtrW(panel, GWL_EXSTYLE) & WS_EX_NOACTIVATE));
         RECT r{};
         GetClientRect(panel, &r);
-        SendMessageW(panel, WM_LBUTTONDOWN, 0, MAKELPARAM(8, r.bottom * 3 / 20));
+        SendMessageW(panel, WM_LBUTTONDOWN, 0, MAKELPARAM(MulDiv(24, GetDpiForWindow(panel), 96), MulDiv(52, GetDpiForWindow(panel), 96)));
         CHECK(pending);
     }
 
@@ -229,6 +232,12 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
 };
 
 int main(int argc, char **argv) {
+    namespace fs = std::filesystem;
+    // Tests must never consult or mutate the installed user's profile.
+    const auto dir = fs::temp_directory_path() /
+        (L"Prelude-test-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    CHECK(fs::create_directory(dir));
+    CHECK(SetEnvironmentVariableW(L"LOCALAPPDATA", dir.c_str()));
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
     HMODULE dll = LoadLibraryW(sizeof(void *) == 4 ? L"Prelude32.dll" : L"Prelude.dll");
     CHECK(dll);
@@ -246,6 +255,9 @@ int main(int argc, char **argv) {
     CHECK(service->Activate(&host, 17) == S_OK && host.keys);
     CHECK(!host.key(VK_SPACE));
     CHECK(host.key('N') && host.key('H') && host.writes == 0);
+    CHECK(!host.key(VK_F9));
+    host.chord(VK_F9);
+    CHECK(host.key(VK_RIGHT) && host.key(VK_ESCAPE) && host.writes == 0);
     CHECK(host.key(VK_SPACE) && host.text == L"你好" && host.writes == 1);
     CHECK(host.key('P') && host.key(VK_ESCAPE) && !host.key(VK_SPACE));
     CHECK(host.key('P') && host.key(VK_RETURN) && host.text == L"你好p");
@@ -303,6 +315,36 @@ int main(int argc, char **argv) {
     host.endEdit();
     CHECK(!host.key(VK_TAB) && host.text == L"different te");
     host.predictEnglish();
+    host.text.clear();
+    host.keys->OnSetFocus(FALSE);
+    fs::create_directories(dir / "Prelude");
+    const auto settings = dir / "Prelude" / "desktop-v1.json";
+    std::ofstream(settings) << R"({"version":1,"modes":["pinyin","t9"],"default":"pinyin",)"
+        R"("learn":1,"context":0,"look":4,"theme":2,"pageSize":4,"vertical":1})";
+    reads = host.reads;
+    host.chord('G');
+    host.chord(VK_F9);
+    CHECK(host.key('1') && host.text.empty());
+    host.chord(VK_F9);
+    CHECK(host.key('2') && host.text.empty());
+    for (char key : std::string("64426")) CHECK(host.key(key));
+    CHECK(host.key(VK_SPACE) && host.text == L"你好");
+    CHECK(host.reads == reads);
+    const auto history = dir / "Prelude" / "selections-v1.tsv";
+    std::ifstream file(history, std::ios::binary);
+    std::string saved;
+    CHECK(std::getline(file, saved) && saved.starts_with("t9\t64426\t你好\t1\t"));
+    file.close();
+    auto bytes = fs::file_size(history);
+    host.chord('G');
+    host.scope = IS_PRIVATE;
+    CHECK(host.key('N') && host.key('H') && host.key(VK_SPACE));
+    CHECK(fs::file_size(history) == bytes && host.reads == reads);
+    host.scope = IS_DEFAULT;
+    host.text.clear();
+    host.keys->OnSetFocus(FALSE);
+    CHECK(host.key('V') && host.key('1') && host.key('2') && host.key(VK_OEM_MINUS));
+    CHECK(host.key('3') && host.key(VK_SPACE) && host.text == L"9");
     host.readonly = true;
     CHECK(!host.key('C'));
     host.readonly = false;
@@ -320,5 +362,6 @@ int main(int argc, char **argv) {
     }
     FreeLibrary(dll);
     CoUninitialize();
+    fs::remove_all(dir);
     puts("Windows TSF service, edit locks, delayed clicks, privacy and unload OK");
 }

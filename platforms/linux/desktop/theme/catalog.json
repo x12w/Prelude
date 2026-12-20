@@ -1,19 +1,510 @@
 {
-  "onAccent": {"light": "#FFFFFF", "dark": "#101A27"},
+  "onAccent": {
+    "light": "#FFFFFF",
+    "dark": "#101A27"
+  },
   "styles": [
-    {"id": "frosted", "name": "磨砂透明", "accent": "ocean", "panel": 15, "focus": 9, "blur": 18, "light": {"ink": "#132637", "muted": "#354B63", "base": "#EAF1F8", "opacity": 0.77, "key": "#FFFFFF", "edge": "#98AEC8", "side": "#CADDEC"}, "dark": {"ink": "#F1F7FF", "muted": "#CDDBEE", "base": "#132236", "opacity": 0.85, "key": "#435A75", "edge": "#687F97", "side": "#263E56"}},
-    {"id": "liquid", "name": "液态玻璃", "accent": "violet", "panel": 22, "focus": 18, "blur": 7, "light": {"ink": "#191C39", "muted": "#363555", "base": "#F0EAFE", "opacity": 0.71, "key": "#FFF9FF", "edge": "#ADA5CA", "side": "#D7D0EF"}, "dark": {"ink": "#FBF6FF", "muted": "#E3DBF6", "base": "#1E173B", "opacity": 0.79, "key": "#4F466C", "edge": "#9185B1", "side": "#393257"}},
-    {"id": "mechanical", "name": "机械键帽", "accent": "bamboo", "panel": 11, "focus": 6, "blur": 0, "light": {"ink": "#182829", "muted": "#3C5051", "base": "#CFD8D5", "opacity": 1, "key": "#FCFAF3", "edge": "#9CA9A6", "side": "#82938F"}, "dark": {"ink": "#F4F8F6", "muted": "#CCD8DB", "base": "#242D30", "opacity": 1, "key": "#414E53", "edge": "#182123", "side": "#0D1417"}},
-    {"id": "contrast", "name": "高对比", "accent": "graphite", "panel": 8, "focus": 5, "blur": 0, "light": {"ink": "#000000", "muted": "#15191E", "base": "#FFFFFF", "opacity": 1, "key": "#FFFFFF", "edge": "#000000", "side": "#E4EAF0"}, "dark": {"ink": "#FFFFFF", "muted": "#F4F7FA", "base": "#000000", "opacity": 1, "key": "#000000", "edge": "#FFFFFF", "side": "#1F2933"}}
+    {
+      "id": "frosted",
+      "name": "磨砂透明",
+      "accent": "ocean",
+      "panel": 15,
+      "focus": 9,
+      "blur": 18,
+      "light": {
+        "ink": "#132637",
+        "muted": "#354B63",
+        "base": "#EAF1F8",
+        "opacity": 0.77,
+        "key": "#FFFFFF",
+        "edge": "#98AEC8",
+        "side": "#CADDEC"
+      },
+      "dark": {
+        "ink": "#F1F7FF",
+        "muted": "#CDDBEE",
+        "base": "#132236",
+        "opacity": 0.85,
+        "key": "#435A75",
+        "edge": "#687F97",
+        "side": "#263E56"
+      },
+      "en": "Frosted"
+    },
+    {
+      "id": "liquid",
+      "name": "液态玻璃",
+      "accent": "violet",
+      "panel": 22,
+      "focus": 18,
+      "blur": 7,
+      "light": {
+        "ink": "#191C39",
+        "muted": "#363555",
+        "base": "#F0EAFE",
+        "opacity": 0.71,
+        "key": "#FFF9FF",
+        "edge": "#ADA5CA",
+        "side": "#D7D0EF"
+      },
+      "dark": {
+        "ink": "#FBF6FF",
+        "muted": "#E3DBF6",
+        "base": "#1E173B",
+        "opacity": 0.79,
+        "key": "#4F466C",
+        "edge": "#9185B1",
+        "side": "#393257"
+      },
+      "en": "Liquid glass"
+    },
+    {
+      "id": "mechanical",
+      "name": "机械键帽",
+      "accent": "bamboo",
+      "panel": 11,
+      "focus": 6,
+      "blur": 0,
+      "light": {
+        "ink": "#182829",
+        "muted": "#3C5051",
+        "base": "#CFD8D5",
+        "opacity": 1,
+        "key": "#FCFAF3",
+        "edge": "#9CA9A6",
+        "side": "#82938F"
+      },
+      "dark": {
+        "ink": "#F4F8F6",
+        "muted": "#CCD8DB",
+        "base": "#242D30",
+        "opacity": 1,
+        "key": "#414E53",
+        "edge": "#182123",
+        "side": "#0D1417"
+      },
+      "en": "Mechanical"
+    },
+    {
+      "id": "contrast",
+      "name": "高对比",
+      "accent": "graphite",
+      "panel": 8,
+      "focus": 5,
+      "blur": 0,
+      "light": {
+        "ink": "#000000",
+        "muted": "#15191E",
+        "base": "#FFFFFF",
+        "opacity": 1,
+        "key": "#FFFFFF",
+        "edge": "#000000",
+        "side": "#E4EAF0"
+      },
+      "dark": {
+        "ink": "#FFFFFF",
+        "muted": "#F4F7FA",
+        "base": "#000000",
+        "opacity": 1,
+        "key": "#000000",
+        "edge": "#FFFFFF",
+        "side": "#1F2933"
+      },
+      "en": "High contrast"
+    },
+    {
+      "id": "porcelain",
+      "name": "青花瓷",
+      "en": "Blue porcelain",
+      "accent": "cobalt",
+      "panel": 16,
+      "focus": 8,
+      "blur": 0,
+      "keyRadius": 10,
+      "travel": 1,
+      "light": {
+        "ink": "#113464",
+        "base": "#DDEAF6",
+        "key": "#FAFCFF",
+        "mod": "#C2D8F0",
+        "edge": "#779ACB",
+        "side": "#95AFD1",
+        "muted": "#345587",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#EDF6FF",
+        "base": "#0D2247",
+        "key": "#1C3865",
+        "mod": "#2D4E81",
+        "edge": "#5072A0",
+        "side": "#071830",
+        "muted": "#C2DAF4",
+        "opacity": 1
+      }
+    },
+    {
+      "id": "letter",
+      "name": "朱印信笺",
+      "en": "Vermilion seal",
+      "accent": "cinnabar",
+      "panel": 6,
+      "focus": 4,
+      "blur": 0,
+      "keyRadius": 3,
+      "travel": 0.6,
+      "light": {
+        "ink": "#34271F",
+        "base": "#F6EDD9",
+        "key": "#FFF9EA",
+        "mod": "#EFDFC5",
+        "edge": "#BA9568",
+        "side": "#D2B890",
+        "muted": "#705745",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#FFF0D9",
+        "base": "#29211F",
+        "key": "#352B26",
+        "mod": "#49362C",
+        "edge": "#785A45",
+        "side": "#1E1713",
+        "muted": "#D6BD9C",
+        "opacity": 1
+      }
+    },
+    {
+      "id": "bare",
+      "name": "极简无框",
+      "en": "Open type",
+      "accent": "ink",
+      "panel": 19,
+      "focus": 0,
+      "blur": 0,
+      "keyRadius": 0,
+      "travel": 0,
+      "light": {
+        "ink": "#18252B",
+        "base": "#FAFAF7",
+        "key": "#FAFAF7",
+        "mod": "#E9EEEC",
+        "edge": "#DAE3E0",
+        "side": "#53655D",
+        "muted": "#495E63",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#E9F1EF",
+        "base": "#151D1F",
+        "key": "#151D1F",
+        "mod": "#263235",
+        "edge": "#3B4C4F",
+        "side": "#738181",
+        "muted": "#B7C6C4",
+        "opacity": 1
+      }
+    },
+    {
+      "id": "grid",
+      "name": "几何拼色",
+      "en": "Colour blocks",
+      "accent": "orange",
+      "panel": 4,
+      "focus": 0,
+      "blur": 0,
+      "keyRadius": 0,
+      "travel": 0,
+      "light": {
+        "ink": "#17212A",
+        "base": "#F4F0E7",
+        "key": "#FFFCF1",
+        "mod": "#AFCFEA",
+        "edge": "#40474E",
+        "side": "#FFCE54",
+        "muted": "#35404C",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#FBFBF5",
+        "base": "#182129",
+        "key": "#232E37",
+        "mod": "#21539D",
+        "edge": "#82909B",
+        "side": "#82530D",
+        "muted": "#C7D0DA",
+        "opacity": 1
+      }
+    },
+    {
+      "id": "bonbon",
+      "name": "奶油软糖",
+      "en": "Bonbon",
+      "accent": "berry",
+      "panel": 23,
+      "focus": 19,
+      "blur": 0,
+      "keyRadius": 17,
+      "travel": 1.6,
+      "light": {
+        "ink": "#48233B",
+        "base": "#FFF1F2",
+        "key": "#FFF8F0",
+        "mod": "#F5C6DC",
+        "edge": "#EFABB9",
+        "side": "#DBAABC",
+        "rows": [
+          "#FFE1BF",
+          "#BAECDC",
+          "#DDD8FF",
+          "#FFF8F2"
+        ],
+        "muted": "#684359",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#FFF3F7",
+        "base": "#321F37",
+        "key": "#503451",
+        "mod": "#7A3D61",
+        "edge": "#A66783",
+        "side": "#321B37",
+        "rows": [
+          "#714435",
+          "#1D5C57",
+          "#4C467C",
+          "#513951"
+        ],
+        "muted": "#F5D1DD",
+        "opacity": 1
+      }
+    },
+    {
+      "id": "typewriter",
+      "name": "复古打字机",
+      "en": "Typewriter",
+      "accent": "brass",
+      "panel": 13,
+      "focus": 14,
+      "blur": 0,
+      "keyRadius": 52,
+      "travel": 2.4,
+      "light": {
+        "ink": "#21362F",
+        "base": "#DFE7D5",
+        "key": "#FFF7E5",
+        "mod": "#355D54",
+        "edge": "#A37842",
+        "side": "#173934",
+        "deck": "#305B51",
+        "deckInk": "#FFFAE9",
+        "metal": "#E5BF7C",
+        "command": "#FFF3D9",
+        "muted": "#495B50",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#FFF0D1",
+        "base": "#162A29",
+        "key": "#253B37",
+        "mod": "#152B29",
+        "edge": "#A48351",
+        "side": "#071613",
+        "deck": "#102321",
+        "deckInk": "#FFF0D1",
+        "metal": "#CFAC6A",
+        "command": "#FFE8BD",
+        "muted": "#D8C8A6",
+        "opacity": 1
+      }
+    },
+    {
+      "id": "pixel",
+      "name": "像素终端",
+      "en": "Dot matrix",
+      "accent": "phosphor",
+      "panel": 0,
+      "focus": 0,
+      "blur": 0,
+      "keyRadius": 0,
+      "travel": 1,
+      "light": {
+        "ink": "#133424",
+        "base": "#CCE3AD",
+        "key": "#E0F2BF",
+        "mod": "#AED397",
+        "edge": "#527D55",
+        "side": "#619260",
+        "muted": "#34583E",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#B9FFD4",
+        "base": "#0A211C",
+        "key": "#12372B",
+        "mod": "#20503E",
+        "edge": "#327953",
+        "side": "#031710",
+        "muted": "#84DEAD",
+        "opacity": 1
+      }
+    },
+    {
+      "id": "neon",
+      "name": "日落霓虹",
+      "en": "Afterglow",
+      "accent": "orchid",
+      "panel": 13,
+      "focus": 7,
+      "blur": 0,
+      "keyRadius": 8,
+      "travel": 1.2,
+      "light": {
+        "ink": "#301742",
+        "base": "#FFF0EE",
+        "key": "#FFF8FC",
+        "mod": "#EDD9FE",
+        "edge": "#C06E9B",
+        "side": "#825CA5",
+        "band": [
+          "#FFDEC1",
+          "#FBBAD8",
+          "#B2A7FF"
+        ],
+        "ray": "#873880",
+        "muted": "#5B316F",
+        "opacity": 1
+      },
+      "dark": {
+        "ink": "#FFF0FF",
+        "base": "#221333",
+        "key": "#331F52",
+        "mod": "#51245E",
+        "edge": "#CA65B3",
+        "side": "#5B3F99",
+        "band": [
+          "#61284D",
+          "#441B59",
+          "#241445"
+        ],
+        "ray": "#FF9D5D",
+        "muted": "#FAC8EE",
+        "opacity": 1
+      }
+    }
   ],
   "accents": [
-    {"id": "ocean", "name": "海洋蓝", "light": "#195FA8", "dark": "#9BCCFF"},
-    {"id": "bamboo", "name": "青竹绿", "light": "#006B60", "dark": "#78DCC8"},
-    {"id": "violet", "name": "紫藤", "light": "#6850A5", "dark": "#CFB9FF"},
-    {"id": "coral", "name": "珊瑚橙", "light": "#A74725", "dark": "#FFB79C"},
-    {"id": "graphite", "name": "石墨灰", "light": "#4A5563", "dark": "#B9C3CF"},
-    {"id": "blossom", "name": "樱粉", "light": "#A8406A", "dark": "#FFB0CC"},
-    {"id": "amber", "name": "琥珀", "light": "#8A5A00", "dark": "#F5BF5A"},
-    {"id": "indigo", "name": "靛青", "light": "#3949AB", "dark": "#B8C3FF"}
-  ]
+    {
+      "id": "ocean",
+      "name": "海洋蓝",
+      "light": "#195FA8",
+      "dark": "#9BCCFF"
+    },
+    {
+      "id": "bamboo",
+      "name": "青竹绿",
+      "light": "#006B60",
+      "dark": "#78DCC8"
+    },
+    {
+      "id": "violet",
+      "name": "紫藤",
+      "light": "#6850A5",
+      "dark": "#CFB9FF"
+    },
+    {
+      "id": "coral",
+      "name": "珊瑚橙",
+      "light": "#A74725",
+      "dark": "#FFB79C"
+    },
+    {
+      "id": "graphite",
+      "name": "石墨灰",
+      "light": "#4A5563",
+      "dark": "#B9C3CF"
+    },
+    {
+      "id": "blossom",
+      "name": "樱粉",
+      "light": "#A8406A",
+      "dark": "#FFB0CC"
+    },
+    {
+      "id": "amber",
+      "name": "琥珀",
+      "light": "#8A5A00",
+      "dark": "#F5BF5A"
+    },
+    {
+      "id": "indigo",
+      "name": "靛青",
+      "light": "#3949AB",
+      "dark": "#B8C3FF"
+    },
+    {
+      "id": "cobalt",
+      "name": "钴蓝",
+      "light": "#214D9E",
+      "dark": "#A9CDFF"
+    },
+    {
+      "id": "cinnabar",
+      "name": "朱砂",
+      "light": "#AD3023",
+      "dark": "#FFA18B"
+    },
+    {
+      "id": "ink",
+      "name": "深青",
+      "light": "#006961",
+      "dark": "#79DCCA"
+    },
+    {
+      "id": "orange",
+      "name": "橘红",
+      "light": "#B53318",
+      "dark": "#FF9977"
+    },
+    {
+      "id": "berry",
+      "name": "覆盆子",
+      "light": "#A92864",
+      "dark": "#FFABD7"
+    },
+    {
+      "id": "brass",
+      "name": "黄铜",
+      "light": "#814F13",
+      "dark": "#F6CC7A"
+    },
+    {
+      "id": "phosphor",
+      "name": "荧光绿",
+      "light": "#0D5134",
+      "dark": "#75FFA9"
+    },
+    {
+      "id": "orchid",
+      "name": "兰紫",
+      "light": "#882987",
+      "dark": "#FF9FDB"
+    }
+  ],
+  "textOverrides": {
+    "letter": {
+      "light": {
+        "orange": "#982911"
+      }
+    },
+    "pixel": {
+      "light": {
+        "orange": "#982911"
+      }
+    }
+  },
+  "editionOnAccent": {
+    "light": "#FFFFFF",
+    "dark": "#111824"
+  }
 }

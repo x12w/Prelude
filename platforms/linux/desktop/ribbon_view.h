@@ -1,6 +1,7 @@
 #pragma once
 #include "ribbon.h"
 #include <QQuickPaintedItem>
+#include <QImage>
 #include <QVariantMap>
 
 namespace prelude {
@@ -33,6 +34,8 @@ private:
     Ribbon ribbon_;
     Ribbon::Recording recording_;
     QPoint origin_;
+    QImage backdrop_;
+    int backdropId_ = -1;
     bool landscape_ = false;
     int hover_ = Ribbon::None, pressed_ = Ribbon::None;
 };

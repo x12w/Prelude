@@ -10,6 +10,7 @@
 		49EA511B95A4B0C532BF0B04 /* PREUpdate.m in Sources */ = {isa = PBXBuildFile; fileRef = 49EA511B95A4B0C532BF0B00 /* PREUpdate.m */; };
 		49EA511B95A4B0C532BF0B05 /* PREUpdate.m in Sources */ = {isa = PBXBuildFile; fileRef = 49EA511B95A4B0C532BF0B00 /* PREUpdate.m */; };
 		030C988B8EB8065A4EA372BE /* PREPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = 65DFDD9A046513C17F509CFF /* PREPanel.m */; };
+		63FA519BCBEA008937DF3084 /* PRESettings.m in Sources */ = {isa = PBXBuildFile; fileRef = 30F5A5D92E3C77251D371734 /* PRESettings.m */; };
 		42B60ED5F5BD1493C57A7ED2 /* PREController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5B856A23F4271735D97F6161 /* PREController.m */; };
 		719DC1C98A6615B0900726A1 /* data in Resources */ = {isa = PBXBuildFile; fileRef = D3DF127F251B12CF5009CE8B /* data */; };
 		9F4F881245BD732244056F57 /* Prelude.png in Resources */ = {isa = PBXBuildFile; fileRef = 0621A2E7536C9AB691137A4B /* Prelude.png */; };
@@ -62,7 +63,9 @@
 		5B856A23F4271735D97F6161 /* PREController.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PREController.m; sourceTree = "<group>"; };
 		64970CFBF2A1237DB121922A /* Host.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = Host.m; sourceTree = "<group>"; };
 		65DFDD9A046513C17F509CFF /* PREPanel.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PREPanel.m; sourceTree = "<group>"; };
+		30F5A5D92E3C77251D371734 /* PRESettings.m */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.objc; path = PRESettings.m; sourceTree = "<group>"; };
 		70D771D2910E5EEE88FACE07 /* PREPanel.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = PREPanel.h; sourceTree = "<group>"; };
+		2CCD0C904E0B33CA1223F245 /* PREPreferences.h */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.c.h; path = PREPreferences.h; sourceTree = "<group>"; };
 		935CCFA55CFDE381BB0E477E /* data */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = data; path = macosx/data; sourceTree = "<group>"; };
 		9701718E16EFB27895F2477C /* PreludeKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PreludeKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		D3DF127F251B12CF5009CE8B /* data */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder; name = data; path = ios/data; sourceTree = "<group>"; };
@@ -112,7 +115,9 @@
 				28903B6337ED2A16CD734FE7 /* main.m */,
 				5B856A23F4271735D97F6161 /* PREController.m */,
 				65DFDD9A046513C17F509CFF /* PREPanel.m */,
+				30F5A5D92E3C77251D371734 /* PRESettings.m */,
 				70D771D2910E5EEE88FACE07 /* PREPanel.h */,
+				2CCD0C904E0B33CA1223F245 /* PREPreferences.h */,
 				E0DF205D2B248348B0566CAB /* Info.plist */,
 			);
 			name = macOS;
@@ -319,6 +324,7 @@
 				42B60ED5F5BD1493C57A7ED2 /* PREController.m in Sources */,
 				49EA511B95A4B0C532BF0B05 /* PREUpdate.m in Sources */,
 				030C988B8EB8065A4EA372BE /* PREPanel.m in Sources */,
+				63FA519BCBEA008937DF3084 /* PRESettings.m in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -367,6 +373,8 @@
 					InputMethodKit,
 					"-framework",
 					Carbon,
+					"-framework",
+					UniformTypeIdentifiers,
 					"-framework",
 					QuartzCore,
 				);
@@ -533,6 +541,8 @@
 					InputMethodKit,
 					"-framework",
 					Carbon,
+					"-framework",
+					UniformTypeIdentifiers,
 					"-framework",
 					QuartzCore,
 				);

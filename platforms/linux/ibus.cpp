@@ -33,7 +33,7 @@ State &get(IBusEngine *engine) {
 
 Surrounding surrounding(IBusEngine *engine) {
     auto &state = get(engine);
-    if (state.privacy != PRE_NORMAL || !(engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT)) return {};
+    if (state.privacy != PRE_NORMAL || !prelude_can_context(state.session) || !(engine->client_capabilities & IBUS_CAP_SURROUNDING_TEXT)) return {};
     IBusText *text = nullptr;
     guint cursor = 0, anchor = 0;
     ibus_engine_get_surrounding_text(engine, &text, &cursor, &anchor);
@@ -70,16 +70,18 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
         }
         ibus_engine_commit_text(engine, ibus_text_new_from_string(v.commit));
         if (!prelude_view(state.session, &v) || v.revision != revision) return;
+        prelude_acknowledge(state.session,revision);
     }
+    const int pageSize = prelude_page_size(state.session);
     auto *preedit = ibus_text_new_from_string(v.preedit);
     if (v.composing)
         ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, -1);
     ibus_engine_update_preedit_text_with_mode(engine, preedit, v.cursor, v.composing, IBUS_ENGINE_PREEDIT_CLEAR);
     if (v.count) {
-        auto *table = ibus_lookup_table_new(PRE_PAGE_SIZE, v.highlighted, TRUE, FALSE);
+        auto *table = ibus_lookup_table_new(pageSize, v.highlighted, TRUE, FALSE);
         ibus_lookup_table_set_orientation(table, IBUS_ORIENTATION_HORIZONTAL);
         for (int i = 0; i < v.count; ++i) {
-            if (v.mode == PRE_ENGLISH_PREDICT)
+            if ((v.mode == PRE_ENGLISH_PREDICT && !prelude_choosing_method(state.session)) || prelude_passive(state.session))
                 ibus_lookup_table_append_label(table, ibus_text_new_from_string(""));
             ibus_lookup_table_append_candidate(table, ibus_text_new_from_string(label(v, i).c_str()));
         }
@@ -87,12 +89,19 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
     } else {
         ibus_engine_hide_lookup_table(engine);
     }
-    if (v.total > PRE_PAGE_SIZE) {
+    if (prelude_choosing_method(state.session)) {
+        std::string title = panelLabel(state.session, "全部输入法");
+        if (v.total > pageSize) title += "  " + std::to_string(v.page+1) + "/" +
+            std::to_string((v.total+pageSize-1)/pageSize);
+        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(title.c_str()), TRUE);
+    } else if (prelude_passive(state.session)) {
+        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(panelLabel(state.session, "联想   Ctrl + ;  选词")), TRUE);
+    } else if (v.total > pageSize) {
         std::string page = std::to_string(v.page+1) + "/" +
-                           std::to_string((v.total+PRE_PAGE_SIZE-1)/PRE_PAGE_SIZE);
+                           std::to_string((v.total+pageSize-1)/pageSize);
         ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(page.c_str()), TRUE);
     } else if (modeChanged && !v.composing) {
-        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(modeName(v).c_str()), TRUE);
+        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(modeName(v, state.session).c_str()), TRUE);
         state.timeout = g_timeout_add(750, [](gpointer user) -> gboolean {
             auto *engine = IBUS_ENGINE(user);
             get(engine).timeout = 0;
@@ -128,7 +137,16 @@ void contentType(IBusEngine *engine, guint purpose, guint hints) {
 gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
     auto &state = get(engine);
     if (state.privacy == PRE_SECURE) return FALSE;
+    prelude_privacy(state.session,state.privacy);
     const bool release = mask & IBUS_RELEASE_MASK;
+#ifdef PRELUDE_GUI
+    if (!release && sym==IBUS_KEY_F10 && (mask & ~0x12u)==5u) {
+        state.keys.shift=0;
+        gchar path[]=PRELUDE_GUI;
+        gchar *args[]={path,nullptr};
+        return g_spawn_async(nullptr,args,nullptr,G_SPAWN_DEFAULT,nullptr,nullptr,nullptr,nullptr);
+    }
+#endif
     PreludeView before{};
     prelude_view(state.session, &before);
     bool typing = prelude_english_edit(state.session, nullptr) == PRE_EN_TYPING;
@@ -146,7 +164,7 @@ gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
             render(engine, false);
             return TRUE;
         }
-        if (!release && (before.count || typing) && !before.composing &&
+        if (!release && !before.composing &&
             !(sym >= IBUS_KEY_Shift_L && sym <= IBUS_KEY_Hyper_R)) reset(engine);
         return FALSE;
     }
@@ -171,7 +189,7 @@ void prelude_engine_class_init(PreludeEngineClass *cls) {
     base->process_key_event = keyEvent;
     base->set_content_type = contentType;
     base->enable = [](IBusEngine *engine) {
-        if (get(engine).privacy == PRE_NORMAL)
+        if (get(engine).privacy == PRE_NORMAL && prelude_can_context(get(engine).session))
             ibus_engine_get_surrounding_text(engine, nullptr, nullptr, nullptr);
     };
     base->disable = [](IBusEngine *engine) {

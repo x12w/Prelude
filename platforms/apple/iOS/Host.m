@@ -1,6 +1,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import "PREUpdate.h"
+#import "PREMaterial.h"
 
 static UILabel *label(NSString *text, UIFontTextStyle style) {
     UILabel *view = [UILabel new];
@@ -11,13 +12,152 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
     return view;
 }
 
+@interface PREKeyboardPreview : UIView
+@property(nonatomic) PreArt art;
+@end
+@implementation PREKeyboardPreview
+- (void)setArt:(PreArt)art { _art=art; [self setNeedsDisplay]; }
+- (void)drawRect:(CGRect)dirty {
+    const CGFloat width=CGRectGetWidth(self.bounds), height=CGRectGetHeight(self.bounds);
+    const CGFloat top=height*.2, rowHeight=(height-top)/4;
+    const BOOL native=!_art.style, grid=_art.style==PRE_GRID;
+    [(native ? UIColor.systemGray5Color : PREColor(_art.c.base)) setFill];
+    UIRectFill(self.bounds);
+    NSArray *rows = @[@"qwertyuiop", @"asdfghjkl", @"⇧zxcvbnm⌫", @"符中空。↵"];
+    NSMutableParagraphStyle *center = [NSMutableParagraphStyle new]; center.alignment=NSTextAlignmentCenter;
+    for (NSInteger row=0;row<4;row++) {
+        NSString *s=rows[row];
+        CGFloat unit=width/(row==3 ? 7 : 10), x=row==1 ? unit/2:0;
+        for (NSUInteger i=0;i<s.length;i++) {
+            NSString *letter=[s substringWithRange:NSMakeRange(i,1)];
+            BOOL edge=row==2 && (i==0 || i==s.length-1);
+            PREKeyParts parts=edge || row==3 ? PREFunction : 0;
+            if (row==3 && i==2) { parts=PRESpace; letter=@"空格"; }
+            if (row==3 && i==4) parts|=PREEnter;
+            if ((row==2 && i==s.length-1) || (row==3 && i==0)) parts|=PREDelete;
+            CGFloat w=unit*(edge ? 1.5 : (parts&PRESpace) ? 3 : 1);
+            CGRect face=CGRectInset(CGRectMake(x, top+row*rowHeight, w, rowHeight), grid ? 0:2,grid ? 0:2.5);
+            PREPaintKey(_art,face,row,parts,NO);
+            UIFont *font=PRETypeface(_art,MIN(rowHeight*.43,parts?14:18),NO);
+            UIColor *ink=native ? (parts&PREEnter ? UIColor.whiteColor : UIColor.labelColor) :
+                PREColor(PREInkColor(_art,parts));
+            CGRect label=CGRectMake(x,CGRectGetMidY(face)-font.lineHeight/2,w,font.lineHeight);
+            [letter drawInRect:label withAttributes:@{NSFontAttributeName:font,
+                NSForegroundColorAttributeName:ink,NSParagraphStyleAttributeName:center}];
+            x+=w;
+        }
+    }
+    [(native ? UIColor.systemGray5Color : PREColor(_art.c.deck)) setFill];
+    UIRectFill(CGRectMake(0,0,width,top));
+    NSArray *words=@[@"花开",@"花海",@"划开",@"化开",@"花"];
+    CGFloat w=MIN(88,(width-10)/words.count);
+    for (NSUInteger i=0;i<words.count;i++) {
+        CGRect r=CGRectMake(5+i*w,0,w,top);
+        PREKeyParts parts=PRECandidate|(i==0?PREFocus:0);
+        if (!native) PREPaintKey(_art,CGRectInset(r,2,4),0,parts,NO);
+        UIFont *font=PRETypeface(_art,MIN(16,top*.43),i==0);
+        UIColor *ink=native ? (i?UIColor.labelColor:UIColor.systemBlueColor) :
+            PREColor(i ? _art.c.deckInk : PREInkColor(_art,parts));
+        r.origin.y=(top-font.lineHeight)/2;
+        [words[i] drawInRect:r withAttributes:@{NSFontAttributeName:font,
+            NSForegroundColorAttributeName:ink, NSParagraphStyleAttributeName:center}];
+    }
+}
+@end
+
 @interface TryKeyboard : UIViewController
 @end
 
 @implementation TryKeyboard {
     PREUpdate *_updates;
+    PREKeyboardPreview *_preview;
+    UIButton *_material, *_tint;
+    UISegmentedControl *_theme;
+    UISwitch *_simple, *_remember;
     UILabel *_resource;
     UIButton *_check, *_install, *_restore;
+}
+
+- (void)saveLook:(NSString *)key value:(int)value {
+    NSString *dir=PREEnglishDirectory();
+    if (!dir.length || prelude_option(dir.fileSystemRepresentation,key.UTF8String,value)!=value) {
+        UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"外观未保存"
+            message:@"请检查共享存储是否可用。" preferredStyle:UIAlertControllerStyleAlert];
+        [alert addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
+        [self presentViewController:alert animated:YES completion:nil];
+    }
+    [self showLook];
+}
+- (void)choices:(UIButton *)button title:(NSString *)title names:(NSArray<NSString *> *)names setting:(NSString *)key {
+    int current=PREVisualOption(PREEnglishDirectory(),key);
+    if ((NSUInteger)current>=names.count) current=0;
+    NSMutableArray *options=[NSMutableArray array];
+    __weak typeof(self) weak=self;
+    for (int i=0; i<(int)names.count; ++i) {
+        UIAction *item=[UIAction actionWithTitle:names[i] image:nil identifier:nil handler:^(UIAction *action){
+            [weak saveLook:key value:i];
+        }];
+        item.state=i==current ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [options addObject:item];
+    }
+    [button setTitle:[NSString stringWithFormat:@"%@  ·  %@  ▾",title,names[current]] forState:UIControlStateNormal];
+    button.menu=[UIMenu menuWithTitle:title children:options];
+    button.showsMenuAsPrimaryAction=YES;
+}
+- (void)showLook {
+    NSString *dir=PREEnglishDirectory();
+    _preview.art=PREMaterial(dir,self.traitCollection);
+    [self choices:_material title:@"键盘样式" names:PREMaterialNames() setting:@"touchLook"];
+    [self choices:_tint title:@"强调色" names:PREAccentNames() setting:@"accent"];
+    _theme.selectedSegmentIndex=PREVisualOption(dir,@"theme");
+    _simple.on=_preview.art.quiet;
+    _remember.on=PREVisualOption(dir,@"rememberAccent");
+    _tint.enabled=_theme.enabled=_simple.enabled=_preview.art.style!=0;
+}
+- (void)changeTheme:(UISegmentedControl *)control { [self saveLook:@"theme" value:(int)control.selectedSegmentIndex]; }
+- (void)changeMemory:(UISwitch *)control { [self saveLook:@"rememberAccent" value:control.isOn]; }
+- (void)changeDetail:(UISwitch *)control { [self saveLook:@"quiet" value:control.isOn]; }
+- (void)traitCollectionDidChange:(UITraitCollection *)previous {
+    [super traitCollectionDidChange:previous];
+    if (_preview && self.traitCollection.userInterfaceStyle!=previous.userInterfaceStyle) [self showLook];
+}
+- (UIView *)appearances {
+    if (!PREEnglishDirectory().length)
+        return label(@"共享存储不可用。点键盘左上角的输入方式，在「外观」中直接更换样式。",UIFontTextStyleBody);
+    _preview=[[PREKeyboardPreview alloc] initWithFrame:CGRectZero];
+    _preview.contentMode=UIViewContentModeRedraw;
+    _preview.layer.cornerRadius=15;
+    _preview.clipsToBounds=YES;
+    _preview.isAccessibilityElement=YES; _preview.accessibilityLabel=@"键盘预览";
+    [_preview.heightAnchor constraintEqualToConstant:208].active=YES;
+    _material=[UIButton buttonWithType:UIButtonTypeSystem];
+    _tint=[UIButton buttonWithType:UIButtonTypeSystem];
+    for (UIButton *b in @[_material,_tint]) {
+        [b.heightAnchor constraintGreaterThanOrEqualToConstant:44].active=YES;
+        b.contentHorizontalAlignment=UIControlContentHorizontalAlignmentLeading;
+        b.titleLabel.font=[UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+        b.titleLabel.adjustsFontSizeToFitWidth=YES;
+    }
+    _theme=[[UISegmentedControl alloc] initWithItems:@[@"系统",@"浅色",@"深色"]];
+    [_theme addTarget:self action:@selector(changeTheme:) forControlEvents:UIControlEventValueChanged];
+    _simple=[UISwitch new];
+    _simple.accessibilityLabel=@"简化装饰";
+    [_simple addTarget:self action:@selector(changeDetail:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *details=[[UIStackView alloc] initWithArrangedSubviews:
+        @[label(@"简化装饰",UIFontTextStyleBody),_simple]];
+    details.alignment=UIStackViewAlignmentCenter;
+    _remember=[UISwitch new];
+    _remember.accessibilityLabel=@"按样式记住颜色";
+    [_remember addTarget:self action:@selector(changeMemory:) forControlEvents:UIControlEventValueChanged];
+    UIStackView *memory=[[UIStackView alloc] initWithArrangedSubviews:
+        @[label(@"按样式记住颜色",UIFontTextStyleBody),_remember]];
+    memory.alignment=UIStackViewAlignmentCenter;
+    UIStackView *stack=[[UIStackView alloc] initWithArrangedSubviews:@[_theme,_preview,_material,_tint,memory,details,
+        label(@"重新打开键盘即可使用。原生样式采用系统外观。", UIFontTextStyleFootnote)]];
+    stack.axis=UILayoutConstraintAxisVertical;
+    stack.spacing=10;
+    [self showLook];
+    return stack;
 }
 
 - (UIStackView *)undoPickOption {
@@ -139,6 +279,7 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
         label(@"点键盘左上角切换拼音、九键、五笔或英文。组词时点“原码”保留拼音，点 × 取消。左右滑动空格键可以移动光标。", UIFontTextStyleBody),
         label(@"英文会直接写入输入框。试试输入 good mor，再点 morning 补全并添加空格。选择“英文直通”可以关闭联想。", UIFontTextStyleBody),
         privacy,
+        label(@"键盘外观", UIFontTextStyleTitle2), [self appearances],
         label(@"未完成的输入", UIFontTextStyleTitle2),
         [self undoPickOption],
         label(@"拼音还没选完时，按删除键先撤销上一次选词，保留原始按键。", UIFontTextStyleFootnote),

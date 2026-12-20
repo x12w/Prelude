@@ -1,5 +1,6 @@
 #include "trial.h"
 #include <QTextBoundaryFinder>
+#include <vector>
 
 namespace prelude {
 namespace {
@@ -19,6 +20,7 @@ uint32_t symbol(int key, const QString &text) {
     case Qt::Key_End: return XKB_KEY_End;
     case Qt::Key_PageUp: return XKB_KEY_Page_Up;
     case Qt::Key_PageDown: return XKB_KEY_Page_Down;
+    case Qt::Key_F9: return XKB_KEY_F9;
     case Qt::Key_F12: return XKB_KEY_F12;
     }
     if (text.size() == 1 && text.front().isPrint()) return text.front().unicode();
@@ -28,11 +30,35 @@ uint32_t symbol(int key, const QString &text) {
 
 Trial::Trial(QObject *parent) : QObject(parent),
     data_(prelude_load_user(PRELUDE_DATA_DIR, nullptr), prelude_unload),
-    session_(prelude_create(data_.get(), 0), prelude_destroy) {}
+    session_(prelude_create(data_.get(), PRE_TRIAL), prelude_destroy) {
+    pen_.setMaxThreadCount(1);
+}
+
+Trial::~Trial() {
+    pen_.clear();
+    pen_.waitForDone();
+}
+
+void Trial::recognize(int generation, const QVariantList &strokes) {
+    pen_.clear();
+    if (strokes.isEmpty() || strokes.size() > 3 * 8192 || strokes.size() % 3 != 0) return;
+    std::vector<float> points;
+    points.reserve(strokes.size());
+    for (const auto &coord : strokes) points.push_back(coord.toFloat());
+    // Only immutable resource data crosses this boundary, never the trial session.
+    pen_.start([this, generation, points = std::move(points)] {
+        auto *result = prelude_handwriting(data_.get(), points.data(), points.size() / 3);
+        const auto candidates = QString::fromUtf8(result).split('\n', Qt::SkipEmptyParts);
+        prelude_free_text(result);
+        QMetaObject::invokeMethod(this, [this, generation, candidates] {
+            emit handwritten(generation, candidates);
+        }, Qt::QueuedConnection);
+    });
+}
 
 bool Trial::apply(const Preferences &prefs, bool resetScheme) {
     if (!session_ || !prelude_set_shortcuts(data_.get(), prefs.rows().c_str())) return false;
-    if (resetScheme) {
+    if (resetScheme && prelude_option(nullptr,"managed",-1)==0) {
         prelude_reset(session_.get());
         prelude_key(session_.get(), prefs.wubi ? PRE_SET_WUBI : PRE_SET_PINYIN, 0);
     }
@@ -50,15 +76,17 @@ QVariantMap Trial::view() const {
     QStringList words;
     for (int i = 0; i < v.count; ++i) words.append(QString::fromStdString(label(v, i)));
     const bool passive = prelude_passive(session_.get());
-    const auto title = passive ? QStringLiteral("联想   Ctrl + ;  选词")
-        : raw.empty() ? QStringLiteral("English   Tab") : QString::fromUtf8(v.preedit);
-    return {{"title", title}, {"numbered", !passive && v.mode != PRE_ENGLISH_PREDICT},
+    const bool methods = prelude_choosing_method(session_.get());
+    const auto title = methods ? QString::fromUtf8(panelLabel(session_.get(), "全部输入法"))
+        : passive ? QString::fromUtf8(panelLabel(session_.get(), "联想   Ctrl + ;  选词"))
+        : raw.empty() ? QString::fromStdString(modeName(v, session_.get())) : QString::fromUtf8(v.preedit);
+    return {{"title", title}, {"methods", methods}, {"numbered", methods || (!passive && v.mode != PRE_ENGLISH_PREDICT && v.mode != PRE_T9)},
             {"ready", true}, {"revision", QVariant::fromValue<qulonglong>(v.revision)},
             {"text", committed_}, {"left", QString::fromUcs4(raw.data(), cursor)},
             {"right", QString::fromUcs4(raw.data() + cursor, raw.size() - cursor)},
             {"mode", v.mode}, {"composing", bool(v.composing)}, {"words", words},
             {"passive", passive}, {"selected", v.highlighted},
-            {"page", v.page}, {"pages", passive ? 1 : (v.total + PRE_PAGE_SIZE - 1) / PRE_PAGE_SIZE}};
+            {"page", v.page}, {"pages", passive ? 1 : (v.total + prelude_page_size(session_.get()) - 1) / prelude_page_size(session_.get())}};
 }
 
 void Trial::deliver() {
@@ -120,6 +148,18 @@ bool Trial::key(int key, const QString &text, int modifiers, bool release, bool 
 void Trial::choose(qulonglong revision, int index) {
     if (prelude_choose(session_.get(), revision, index)) deliver();
 }
+void Trial::mode(int mode) {
+    const auto key = mode == -1 ? unsigned(PRE_NEXT_MODE) : unsigned(PRE_SET_MODE)+unsigned(mode);
+    if (prelude_key(session_.get(),key,0)) deliver();
+}
+
+QStringList Trial::expressions(const QString &query) {
+    auto *text=prelude_assist(data_.get(),query.toUtf8().constData());
+    const auto list=QString::fromUtf8(text).split('\n',Qt::SkipEmptyParts);
+    prelude_free_text(text);
+    return list;
+}
+
 void Trial::clear() {
     committed_.clear();
     cancel();

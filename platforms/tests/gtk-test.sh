@@ -63,6 +63,17 @@ if [[ $1 == desktop ]]; then
     timeout 4 prelude-service >"$HOME/duplicate" 2>&1 || rc=$?
     [[ $rc == 2 ]]
 fi
+# Qt can permanently fall back to direct input if its IBus client starts
+# before the isolated daemon has published its socket. A later engine query
+# only tells us what the daemon selected, not whether the widget connected.
+if [[ $1 == ibus ]]; then
+    for i in {1..100}; do
+        if [[ -s $IBUS_ADDRESS_FILE && -S $HOME/socket ]]; then break; fi
+        sleep .05
+    done
+    [[ -s $IBUS_ADDRESS_FILE && -S $HOME/socket ]]
+    ibus list-engine >/dev/null
+fi
 if [[ -n ${PRELUDE_QT_CLIENT:-} ]]; then
     QT_QPA_PLATFORM=xcb QT_IM_MODULE=$GTK_IM_MODULE "$PRELUDE_QT_CLIENT" "$HOME/result" &
 else
@@ -107,7 +118,6 @@ if [[ $1 != ibus ]]; then
         sleep .1
     done
 else
-    for i in {1..50}; do if [[ -s $IBUS_ADDRESS_FILE ]]; then break; fi; sleep .1; done
     # Some versions return nonzero even after switching. Verify active ID.
     ibus engine prelude || true
     active() { ibus engine; }
@@ -130,7 +140,32 @@ check() {
     xdotool key --delay 50 "$@"
     expect_text "$expected"
 }
-check '你好|' n i h a o space
+if [[ ${PRELUDE_TEST_PASTE:-0} == 1 ]]; then
+    # Use only this nested display and a synthetic text selection. The stock
+    # installation must not access it, even when the shortcut is pressed.
+    mkdir -p "$XDG_DATA_HOME/prelude"
+    printf '%s' '验证码 903126，请勿告知他人' | xclip -selection clipboard -in
+    check '1|' ctrl+shift+F11 1
+    printf '%s\n' '{"version":1,"modes":["pinyin","en","wubi","t9"],"default":"pinyin","clipboard":1,"otp":1}' \
+        >"$XDG_DATA_HOME/prelude/desktop-v1.json"
+    check '903126|' ctrl+a BackSpace ctrl+shift+F11 1
+    printf '%s' '[拥抱][拥抱][拥抱]' | xclip -selection clipboard -in
+    check '[拥抱][拥抱][拥抱]|' ctrl+a BackSpace ctrl+shift+F11 1
+    mv "$XDG_DATA_HOME/prelude/desktop-v1.json" "$HOME/test-paste"
+    check '1|' ctrl+a BackSpace ctrl+shift+F11 1
+    check '|' ctrl+a BackSpace
+fi
+# Temporary method selection must leave the draft untouched on cancel.
+check '你好|' n i ctrl+shift+F9 Right Escape h a o space
+check '你好|' ctrl+a BackSpace ctrl+shift+F9 4 6 4 4 2 6 space
+check '你好|' ctrl+a BackSpace ctrl+shift+F9 1 n i h a o space
+check '|' ctrl+a BackSpace
+# A panel filter belongs to the input method, never the application.
+check '🐖|' ctrl+shift+semicolon p i g 1
+check '明|' ctrl+a BackSpace u r i y u e space
+check '50|' ctrl+a BackSpace v 1 2 period 5 asterisk 4 space
+check '你好|' ctrl+a BackSpace ctrl+shift+g ctrl+shift+g ctrl+shift+g 6 4 4 2 6 space
+check '你好|' ctrl+shift+g ctrl+a BackSpace n i h a o space
 check '你好中国|' z h o n g u o space
 check '你好中国，|' comma
 check '你好中国，|' n i Escape
@@ -219,6 +254,29 @@ if command -v prelude-settings >/dev/null; then
         [[ $(active) == prelude ]]
     fi
     check '人工智能|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
+fi
+if [[ $1 != desktop ]]; then
+    # Older standalone users keep both privacy and their original shortcuts
+    # when switching to an IBus or Fcitx plugin.
+    mkdir -p "$XDG_CONFIG_HOME/prelude"
+    printf '%s\n' '{"autoNext":false,"shortcuts":{"wxsr":"自定义短语"}}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
+    check '自定义短语|' ctrl+a BackSpace w x s r space
+    printf '%s\n' '{"privateMode":true,"shortcuts":{"nh":"自定义短语"}}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
+    check '你好|' ctrl+a BackSpace n h space
+    printf '%s\n' '{"autoNext":false}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
+    check '人工智能|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
+fi
+if [[ ${PRELUDE_TEST_GUI:-0} == 1 ]]; then
+    # The launcher must work from an ordinary framework client with no
+    # PRELUDE service or user DBus session outside this temporary display.
+    xdotool key --delay 75 ctrl+shift+F10
+    settings=$(timeout 8 xdotool search --sync --onlyvisible --name '^闻弦输入法')
+    test -n "$settings"
+    busctl --user call org.wenxian.Prelude /Window org.wenxian.Prelude.Window Raise
+    xdotool windowfocus --sync "$window"
+    if [[ $1 != desktop ]]; then
+        ! busctl --user status org.wenxian.Prelude.Service >/dev/null 2>&1
+    fi
 fi
 check '人工智能|direct' Tab n i h a o
 client="GTK 3"

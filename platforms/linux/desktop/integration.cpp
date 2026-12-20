@@ -111,9 +111,9 @@ std::optional<QString> Integration::previous() const {
 }
 
 void Integration::refresh() {
-    active_ = registered(service);
+    active_ = PRELUDE_STANDALONE && registered(service);
     other_ = !active_ && registered(compat);
-    kwin_ = wayland_ && registered(kwin) && !QStandardPaths::findExecutable("kwriteconfig6").isEmpty()
+    kwin_ = PRELUDE_STANDALONE && wayland_ && registered(kwin) && !QStandardPaths::findExecutable("kwriteconfig6").isEmpty()
         && !QStandardPaths::findExecutable("kreadconfig6").isEmpty();
     auto current = kwin_ ? selected() : std::nullopt;
     kwin_ = kwin_ && current.has_value();
@@ -123,7 +123,7 @@ void Integration::refresh() {
 }
 
 QVariantMap Integration::status() const {
-    return {{"active", active_}, {"other", other_}, {"wayland", wayland_}, {"kwin", kwin_},
+    return {{"standalone", bool(PRELUDE_STANDALONE)}, {"active", active_}, {"other", other_}, {"wayland", wayland_}, {"kwin", kwin_},
             {"selected", chosen_}, {"pending", transition_.isActive()}, {"restorable", restorable_},
             {"entry", installedEntry()}, {"platform", kwin_ ? "KDE Plasma · Wayland" : wayland_ ? "Wayland" : "X11"}};
 }
@@ -141,6 +141,7 @@ void Integration::reload() {
 }
 
 void Integration::switchService() {
+    if (!PRELUDE_STANDALONE) return;
     if (transition_.isActive()) return;
     refresh();
     if (wayland_) {

@@ -1,5 +1,6 @@
 #include "input.h"
 #include <functional>
+#include <shellapi.h>
 #include <mutex>
 #include <string_view>
 
@@ -21,6 +22,29 @@ static std::shared_ptr<PreludeResources> resources() {
     return data;
 }
 
+namespace {
+constexpr unsigned OpenSettings = 1001, PasteMenu = 1002;
+bool openSettings() {
+    const auto dll = path();
+    const auto index = dll.rfind(L'\\');
+    if (index == std::wstring::npos) return false;
+    const auto program = dll.substr(0, index + 1) + L"PreludeSettings.exe";
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", program.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
+std::string clipboardText() {
+    if (!OpenClipboard(nullptr)) return {};
+    struct Close { ~Close() { CloseClipboard(); } } close;
+    auto handle = GetClipboardData(CF_UNICODETEXT);
+    if (!handle) return {};
+    const auto limit = std::min<size_t>(16385, GlobalSize(handle) / sizeof(wchar_t));
+    const auto *p = static_cast<const wchar_t *>(GlobalLock(handle));
+    if (!p) return {};
+    struct Unlock { HANDLE h; ~Unlock() { GlobalUnlock(h); } } unlock{handle};
+    const auto *end = std::find(p, p + limit, L'\0');
+    return end == p + limit ? std::string{} : utf8(std::wstring(p, end));
+}
+}
 struct Transaction;
 
 class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
@@ -83,7 +107,10 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
             return S_OK;
         } else {
             shift = false;
-            key = {translate(vk, lp, mods), mods};
+            if (mods == (PRE_CTRL | PRE_SHIFT) && (vk == VK_F10 || vk == VK_F11)) {
+                if (lp & (1L << 30)) return S_OK;
+                key.code = vk == VK_F10 ? OpenSettings : PasteMenu;
+            } else key = {translate(vk, lp, mods), mods};
             // A test may be repeated or not followed by KeyDown. This
             // only requests verification at the next real editor change.
             pendingBackspace = englishAnchored && key.code == PRE_BACKSPACE && !(mods & ~PRE_CAPS);
@@ -94,13 +121,17 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                 data = resources();
                 session.reset(prelude_create(data.get(), 0));
             }
-            if (prelude_test(session.get(), key.code, key.modifiers))
+            if (!session) return S_OK;
+            if (test) prelude_refresh(session.get());
+            if (key.code == OpenSettings || (key.code == PasteMenu && prelude_can_paste(session.get())) ||
+                prelude_test(session.get(), key.code, key.modifiers))
                 *eaten = test || process(key);
         } catch (...) { cancel(); }
         return S_OK;
     }
 
     bool wordAtCaret(TfEditCookie ec, ITfRange *selection, std::string_view prefix) const {
+        if (!prelude_can_context(session.get())) return false;
         BOOL empty = FALSE;
         if (FAILED(selection->IsEmpty(ec, &empty)) || !empty) return false;
         auto now = preceding(ec, selection);
@@ -123,11 +154,13 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
             fetched != 1 || !current.range) return false;
         ComPtr<ITfRange> range;
         range.Attach(current.range);
-        if (privacy(ctx, ec, range.Get()) != PRE_NORMAL || !wordAtCaret(ec, range.Get(), prefix)) return false;
+        if (privacy(ctx, ec, range.Get()) != PRE_NORMAL || s != session.get()) return false;
+        prelude_privacy(s, PRE_NORMAL);
+        if (!wordAtCaret(ec, range.Get(), prefix)) return false;
         auto point = caret(ctx, ec, range.Get());
         PreludeView after{};
         return context.Get() == ctx && s == session.get() && prelude_key(s, PRE_ENGLISH_ERASED, 0) &&
-               prelude_view(s, &after) && panel.show(after, point, false);
+               prelude_view(s, &after) && panel.show(s, after, point, false);
     }
 
     friend struct Transaction;
@@ -149,7 +182,14 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
             return S_FALSE;
         }
         auto *s = session.get();
+        if (key.code == OpenSettings) return openSettings() ? S_OK : S_FALSE;
         prelude_privacy(s, level);
+        std::string clip;
+        if (key.code == PasteMenu) {
+            if (!prelude_can_paste(s)) return S_FALSE;
+            clip = clipboardText();
+            if (clip.empty() || s != session.get() || ctx != context.Get()) return S_FALSE;
+        }
         PreludeView before{}, after{};
         prelude_view(s, &before);
         if (key.revision && key.revision != before.revision) return S_FALSE;
@@ -158,7 +198,7 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                      !(key.modifiers & PRE_CTRL) && ((key.code >= 'A' && key.code <= 'Z') ||
                                                    (key.code >= 'a' && key.code <= 'z'));
         if (start) englishAnchored = false;
-        if (!before.composing && (!before.count || start) && !typing && level == PRE_NORMAL &&
+        if (!before.composing && (!before.count || start) && !typing && prelude_can_context(s) &&
             before.mode != PRE_ENGLISH && key.pick < 0 && key.code <= '~') {
             bool readable = false;
             auto text = preceding(ec, range.Get(), &readable);
@@ -172,7 +212,8 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
         }
         auto point = caret(ctx, ec, range.Get());
         if (context.Get() != ctx || s != session.get()) return S_FALSE;
-        bool accepted = key.pick >= 0 ? prelude_choose(s, key.revision, key.pick)
+        bool accepted = key.code == PasteMenu ? prelude_clipboard(s, clip.c_str())
+                                      : key.pick >= 0 ? prelude_choose(s, key.revision, key.pick)
                                       : prelude_key(s, key.code, key.modifiers);
         if (!accepted || !prelude_view(s, &after)) return S_FALSE;
         // Pinyin remains local. English key commits are already in the
@@ -228,8 +269,9 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
             }
             if (ctx != context.Get() || !prelude_view(session.get(), &after) || after.revision != revision)
                 return S_OK;
+            prelude_acknowledge(s, revision);
         }
-        if (!panel.show(after, point, before.mode != after.mode || before.punctuation != after.punctuation)) {
+        if (!panel.show(s, after, point, before.mode != after.mode || before.punctuation != after.punctuation)) {
             cancel();
             if (!committing) return S_FALSE;
         }

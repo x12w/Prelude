@@ -33,7 +33,8 @@ int main(int argc, char **argv) {
                             R"({"privateMode":"on"})", R"({"fontSize":23})",
                             R"({"theme":4294967296})", R"({"fontSize":13.5})", R"({"version":1.5})",
                             R"({"style":"invalid"})", R"({"style":2})", R"({"accent":"#ff0000"})",
-                            R"({"reduceTransparency":1})",
+                            R"({"reduceTransparency":1})", R"({"rememberAccent":"on"})",
+                            R"({"savedAccents":{"liquid":"typo"}})", R"({"savedAccents":{"typo":"ocean"}})",
                             R"({"shortcuts":{"A":"invalid"}})", R"({"shortcuts":{"x":"a\u0000b"}})"}) {
         write(bad);
         Preferences::load(&valid);
@@ -48,12 +49,27 @@ int main(int argc, char **argv) {
     auto old = Preferences::load(&valid);
     CHECK(valid && old.wubi && old.vertical && old.privateMode && old.shortcuts.at("wx") == "闻弦");
     CHECK(old.style == 0 && old.accent == 0 && !old.reduceTransparency);
-    old.style = 1;
-    old.accent = 6;
+    old.setAccent(6);
+    old.setStyle(1);
+    CHECK(!old.rememberAccent && old.accent == 6 && old.savedAccents.empty());
     old.reduceTransparency = true;
     write(old.encode());
     CHECK(Preferences::load(&valid) == old && valid);
     CHECK(old.encode().find("liquid") != std::string::npos && old.encode().find("amber") != std::string::npos);
+    old.setRememberAccent(true);
+    old.setStyle(11);
+    CHECK(old.accent == 15);
+    old.setAccent(4);
+    old.setStyle(1);
+    CHECK(old.accent == 6);
+    write(old.encode());
+    auto restored = Preferences::load(&valid);
+    CHECK(valid && restored == old);
+    restored.setStyle(11);
+    CHECK(restored.accent == 4);
+    restored.setRememberAccent(false);
+    restored.setStyle(1);
+    CHECK(restored.accent == 4);
     Preferences settings;
     settings.vertical = true;
     settings.theme = 2;

@@ -2,6 +2,7 @@
 #import <InputMethodKit/InputMethodKit.h>
 #import "PREPanel.h"
 #import "prelude_platform.h"
+#import "PREPreferences.h"
 
 static const NSRange current = { NSNotFound, 0 };
 
@@ -26,7 +27,7 @@ static NSRect anchor(id<IMKTextInput> client) {
     return rect;
 }
 
-static unsigned code(NSEvent *event, unsigned mods) {
+unsigned PRECode(NSEvent *event, unsigned mods) {
     switch (event.keyCode) {
         case kVK_Escape: return PRE_ESCAPE;
         case kVK_Delete: return PRE_BACKSPACE;
@@ -41,6 +42,7 @@ static unsigned code(NSEvent *event, unsigned mods) {
         case kVK_PageUp: return PRE_PAGE_UP;
         case kVK_PageDown: return PRE_PAGE_DOWN;
         case kVK_Tab: return PRE_TAB;
+        case kVK_F9: return PRE_F9;
         case kVK_F12: return PRE_F12;
     }
     NSString *text = (mods & PRE_CTRL) ? event.charactersIgnoringModifiers : event.characters;
@@ -95,7 +97,7 @@ static unsigned code(NSEvent *event, unsigned mods) {
 }
 
 - (BOOL)matchesEnglish:(PREState *)s client:(id<IMKTextInput>)client {
-    if (_englishStart == NSNotFound || !s.englishPrefix.length) return NO;
+    if (!_input.canUseContext || _englishStart == NSNotFound || !s.englishPrefix.length) return NO;
     @try {
         NSRange word = NSMakeRange(_englishStart, s.englishPrefix.length);
         NSRange caret = [client selectedRange];
@@ -123,6 +125,7 @@ static unsigned code(NSEvent *event, unsigned mods) {
             }
             [client insertText:s.commit replacementRange:range];
             if (_input.state.revision != s.revision) return;
+            [_input acknowledge:s.revision];
         }
         if (s.composing || _marked) {
             _marked = s.composing;
@@ -140,6 +143,7 @@ static unsigned code(NSEvent *event, unsigned mods) {
 
 - (void)picked:(PREButton *)sender {
     if (IsSecureEventInputEnabled()) { [self cancelComposition]; return; }
+    [_input setPrivacy:PRE_NORMAL];
     if (sender.revision != _input.state.revision) return;
     PREState *s = sender.key ? [_input key:sender.key modifiers:0] :
                                [_input choose:sender.tag revision:sender.revision];
@@ -151,12 +155,8 @@ static unsigned code(NSEvent *event, unsigned mods) {
         [self cancelComposition];
         return NO;
     }
-    NSEventModifierFlags f = event.modifierFlags;
-    unsigned mods = ((f & NSEventModifierFlagShift) ? PRE_SHIFT : 0)
-                  | ((f & NSEventModifierFlagControl) ? PRE_CTRL : 0)
-                  | ((f & NSEventModifierFlagOption) ? PRE_ALT : 0)
-                  | ((f & NSEventModifierFlagCommand) ? PRE_META : 0)
-                  | ((f & NSEventModifierFlagCapsLock) ? PRE_CAPS : 0);
+    [_input setPrivacy:PRE_NORMAL];
+    unsigned mods = PREModifiers(event.modifierFlags);
     unsigned key;
     if (event.type == NSEventTypeFlagsChanged) {
         BOOL shift = event.keyCode == kVK_Shift || event.keyCode == kVK_RightShift;
@@ -171,8 +171,20 @@ static unsigned code(NSEvent *event, unsigned mods) {
             if (_input.state.mode == PRE_ENGLISH_PREDICT) [self cancelComposition];
             return NO;
         }
-        if ((mods & PRE_CAPS) && _input.state.mode != PRE_ENGLISH_PREDICT) return NO;
-        key = code(event, mods);
+        if (mods == (PRE_CTRL | PRE_SHIFT) && event.keyCode == kVK_F10) {
+            if (!event.isARepeat) [self settings:nil];
+            return YES;
+        }
+        if (mods == (PRE_CTRL | PRE_SHIFT) && event.keyCode == kVK_F11) {
+            if (!_input.canPaste || event.isARepeat) return NO;
+            NSString *text = [NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString];
+            PREState *paste = text.length ? [_input clipboard:text] : nil;
+            if (!paste) return NO;
+            [self render:paste client:client showMode:NO];
+            return YES;
+        }
+        if ((mods & PRE_CAPS) && _input.state.mode < PRE_ENGLISH_PREDICT) return NO;
+        key = PRECode(event, mods);
         if (!key) {
             if (_input.state.mode == PRE_ENGLISH_PREDICT) [self cancelComposition];
             return NO;
@@ -181,11 +193,11 @@ static unsigned code(NSEvent *event, unsigned mods) {
     PREState *before = _input.state;
     BOOL start = before.mode == PRE_ENGLISH_PREDICT && before.englishEdit != PRE_EN_TYPING &&
                  !(mods & PRE_CTRL) && ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'));
-    if (!before.composing && (!before.words.count || start) && before.englishEdit != PRE_EN_TYPING && before.mode != PRE_ENGLISH &&
+    if (_input.canUseContext && !before.composing && (!before.words.count || start) && before.englishEdit != PRE_EN_TYPING && before.mode != PRE_ENGLISH &&
         (!(mods & PRE_CTRL) || key == ';')) [_input contextBefore:context(client)];
     if (start) {
         _englishStart = NSNotFound;
-        @try {
+        if (_input.canUseContext) @try {
             NSRange selection = [client selectedRange];
             if (selection.location != NSNotFound && !selection.length) {
                 _englishStart = selection.location;
@@ -203,7 +215,7 @@ static unsigned code(NSEvent *event, unsigned mods) {
                 return NO; // Let the editor actually delete the letter.
             }
         }
-        if (before.mode == PRE_ENGLISH_PREDICT) [self cancelComposition];
+        if (before.mode == PRE_ENGLISH_PREDICT || before.passive) [self cancelComposition];
         return NO;
     }
     [self render:s client:client showMode:s.mode != before.mode || s.punctuation != before.punctuation];
@@ -232,25 +244,81 @@ static unsigned code(NSEvent *event, unsigned mods) {
     if (enabled < 0 || prelude_undo_pick(NULL, !enabled) != !enabled) NSBeep();
 }
 
+// IMK may replace a menu sender. Encode each selection in the selector
+// instead of reading a tag or relying on NSMenuItem.representedObject.
+- (void)appearance:(const char *)key value:(int)value {
+    if (prelude_option(NULL,key,value)!=value) { NSBeep(); return; }
+    if (IsSecureEventInputEnabled()) { [self cancelComposition]; return; }
+    [_input setPrivacy:PRE_NORMAL];
+    PREState *state = _input.state;
+    // Only redraw the panel. Replaying the host transaction can insert the
+    // previous commit again when changing themes after a selection.
+    if (state.composing || state.words.count)
+        [_panel present:state at:anchor(self.client) target:self action:@selector(picked:)];
+}
+#define LOOK(N) - (void)material##N:(id)sender { [self appearance:"look" value:N]; }
+LOOK(0) LOOK(1) LOOK(2) LOOK(3) LOOK(4) LOOK(5) LOOK(6) LOOK(7) LOOK(8) LOOK(9) LOOK(10) LOOK(11)
+#undef LOOK
+- (void)followTheme:(id)sender { [self appearance:"theme" value:0]; }
+- (void)lightTheme:(id)sender { [self appearance:"theme" value:1]; }
+- (void)darkTheme:(id)sender { [self appearance:"theme" value:2]; }
+- (void)toggleQuiet:(id)sender { [self appearance:"quiet" value:!prelude_option(NULL,"quiet",-1)]; }
+
+- (NSMenu *)appearanceMenu:(int)locale {
+    NSMenu *list = [[NSMenu alloc] initWithTitle:PREString(locale, @"外观样式")];
+    SEL looks[] = {@selector(material0:), @selector(material1:), @selector(material2:), @selector(material3:),
+                   @selector(material4:), @selector(material5:), @selector(material6:), @selector(material7:),
+                   @selector(material8:), @selector(material9:), @selector(material10:), @selector(material11:)};
+    SEL themes[] = {@selector(followTheme:), @selector(lightTheme:), @selector(darkTheme:)};
+    const PreludeAppearance prefs = _input.state.appearance;
+    for (int i=0; i<12; ++i) {
+        NSMenuItem *item = [list addItemWithTitle:PREString(locale, @(pre_looks[i].name)) action:looks[i] keyEquivalent:@""];
+        item.target = self;
+        item.state = i==prefs.look ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    [list addItem:NSMenuItem.separatorItem];
+    NSArray *names = @[PREString(locale, @"跟随系统"),PREString(locale, @"浅色"),PREString(locale, @"深色")];
+    for (int i=0; i<3; ++i) {
+        NSMenuItem *item = [list addItemWithTitle:names[i] action:themes[i] keyEquivalent:@""];
+        item.target = self;
+        item.state = i==prefs.theme ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    NSMenuItem *quiet = [list addItemWithTitle:PREString(locale, @"简化装饰") action:@selector(toggleQuiet:) keyEquivalent:@""];
+    quiet.target = self;
+    quiet.state = prefs.quiet ? NSControlStateValueOn : NSControlStateValueOff;
+    return list;
+}
+
 - (NSMenu *)menu {
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"闻弦"];
+    if (IsSecureEventInputEnabled()) [self cancelComposition];
+    else [_input setPrivacy:PRE_NORMAL];
     PREState *s = _input.state;
-    NSArray *titles = @[@"全拼与简拼", @"英文直通", @"英文预测", @"五笔 86"];
-    SEL actions[] = { @selector(pinyin:), @selector(english:), @selector(predictEnglish:), @selector(wubi:) };
-    int modes[] = { PRE_PINYIN, PRE_ENGLISH, PRE_ENGLISH_PREDICT, PRE_WUBI };
-    for (NSUInteger i = 0; i < titles.count; ++i) {
-        NSMenuItem *item = [menu addItemWithTitle:titles[i] action:actions[i] keyEquivalent:@""];
+    SEL actions[] = { @selector(pinyin:), @selector(english:), @selector(wubi:), @selector(t9:),
+        @selector(predictEnglish:), @selector(ja:), @selector(ko:), @selector(es:), @selector(fr:),
+        @selector(de:), @selector(pt:), @selector(ru:) };
+    NSDictionary *options = PREPreferences();
+    const int locale = PRELocale([options[@"uiLanguage"] intValue]);
+    NSMutableArray<NSNumber *> *modes = [PREModes(options, YES) mutableCopy];
+    if (!modes.count) [modes addObject:@(PRE_PINYIN)];
+    [modes addObject:@(PRE_ENGLISH)];
+    for (NSNumber *mode in modes) {
+        int m = mode.intValue;
+        NSString *title = m == PRE_ENGLISH_PREDICT ? PREString(locale, @"英文预测") : PREString(locale, @(pre_name(m)));
+        NSMenuItem *item = [menu addItemWithTitle:title action:actions[m] keyEquivalent:@""];
         item.target = self;
-        item.state = s.mode == modes[i] ? NSControlStateValueOn : NSControlStateValueOff;
+        item.state = s.mode == m ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [menu addItem:NSMenuItem.separatorItem];
+    NSMenuItem *look = [menu addItemWithTitle:PREString(locale, @"外观样式") action:NULL keyEquivalent:@""];
+    look.submenu = [self appearanceMenu:locale];
     int undoPick = prelude_undo_pick(NULL, -1);
-    NSMenuItem *undo = [menu addItemWithTitle:@"退格撤销选词" action:@selector(toggleUndoPick:) keyEquivalent:@""];
+    NSMenuItem *undo = [menu addItemWithTitle:PREString(locale, @"退格撤销选词") action:@selector(toggleUndoPick:) keyEquivalent:@""];
     undo.target = self;
     undo.enabled = undoPick >= 0;
     undo.state = undoPick ? NSControlStateValueOn : NSControlStateValueOff;
-    NSArray *events = @[@"切换输入方式时", @"结束组词时"];
-    NSArray *choices = @[@"选中首选项", @"输入原始文本", @"舍弃剩余输入"];
+    NSArray *events = @[PREString(locale, @"切换输入方式时"), PREString(locale, @"结束组词时")];
+    NSArray *choices = @[PREString(locale, @"选中首选项"), PREString(locale, @"输入原始文本"), PREString(locale, @"舍弃剩余输入")];
     SEL handlers[][3] = {
         { @selector(switchFirst:), @selector(switchRaw:), @selector(switchDiscard:) },
         { @selector(closeFirst:), @selector(closeRaw:), @selector(closeDiscard:) }
@@ -269,25 +337,34 @@ static unsigned code(NSEvent *event, unsigned mods) {
         heading.submenu = options;
     }
     [menu addItem:NSMenuItem.separatorItem];
-    NSMenuItem *resources = [menu addItemWithTitle:@"英文词库与模型…" action:@selector(manageEnglish:) keyEquivalent:@""];
+    NSMenuItem *resources = [menu addItemWithTitle:PREString(locale, @"闻弦设置…") action:@selector(settings:) keyEquivalent:@""];
     resources.target = self;
     return menu;
 }
 
-- (void)manageEnglish:(id)sender {
+- (void)settings:(id)sender {
     // A separate process with no IMKServer or document references.
     NSTask *task = [NSTask new];
     task.executableURL = NSBundle.mainBundle.executableURL;
-    task.arguments = @[@"--manage-english"];
+    task.arguments = @[@"--settings"];
     if (![task launchAndReturnError:NULL]) NSBeep();
 }
 
 - (void)useMode:(unsigned)key {
     if (IsSecureEventInputEnabled()) { [self cancelComposition]; return; }
+    [_input setPrivacy:PRE_NORMAL];
     [self render:[_input key:key modifiers:0] client:[self client] showMode:YES];
 }
 - (void)pinyin:(id)sender { [self useMode:PRE_SET_PINYIN]; }
 - (void)english:(id)sender { [self useMode:PRE_SET_ENGLISH]; }
 - (void)predictEnglish:(id)sender { [self useMode:PRE_SET_ENGLISH_PREDICT]; }
 - (void)wubi:(id)sender { [self useMode:PRE_SET_WUBI]; }
+- (void)t9:(id)sender { [self useMode:PRE_SET_MODE + PRE_T9]; }
+- (void)ja:(id)sender { [self useMode:PRE_SET_MODE + PRE_JAPANESE]; }
+- (void)ko:(id)sender { [self useMode:PRE_SET_MODE + PRE_KOREAN]; }
+- (void)es:(id)sender { [self useMode:PRE_SET_MODE + PRE_SPANISH]; }
+- (void)fr:(id)sender { [self useMode:PRE_SET_MODE + PRE_FRENCH]; }
+- (void)de:(id)sender { [self useMode:PRE_SET_MODE + PRE_GERMAN]; }
+- (void)pt:(id)sender { [self useMode:PRE_SET_MODE + PRE_PORTUGUESE]; }
+- (void)ru:(id)sender { [self useMode:PRE_SET_MODE + PRE_RUSSIAN]; }
 @end

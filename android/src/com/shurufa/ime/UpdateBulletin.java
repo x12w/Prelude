@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("拼音优先显示常用字词，试试用 wzaidtshang 输入“我在地铁上”。手写生僻字时可查看读音。「外观」新增四种按键样式，配色可单独选。");
+        return I18n.t("「外观」新增青花瓷、日落霓虹等八种按键样式。打开「按样式记住颜色」，切换时就能恢复各自的配色。想少些纹样和光效，可开启「简化装饰」。");
     }
 
     private UpdateBulletin() { }

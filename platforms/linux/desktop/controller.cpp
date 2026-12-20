@@ -2,13 +2,29 @@
 #include "catalog.h"
 #include <QColor>
 #include <QDir>
+#include <QLocale>
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
 
 namespace prelude {
 Controller::Controller() : prefs_(Preferences::load(&valid_)) {
+    // Plugin-only sessions use the shared defaults when there is no
+    // legacy desktop.json. Never show learning as active in a private profile.
+    const int privacy = prelude_option(nullptr,"private",-1);
+    if (privacy < 0) valid_ = false;
+    prefs_.privateMode |= privacy != 0;
+#if !PRELUDE_STANDALONE
+    if (!QFileInfo::exists(QString::fromStdString(Preferences::path().string())))
+        prefs_.autoNext = prelude_option(nullptr,"next",-1) == 1;
+#endif
     connect(&system_, &Integration::notice, this, &Controller::notice);
+    connect(&library_, &Library::notice, this, &Controller::notice);
+    connect(&library_, &Library::changed, this, [this] {
+        trial_.apply(prefs_, false);
+        emit optionsChanged();
+        system_.reload();
+    });
     if (!valid_ || !trial_.apply(prefs_, true)) {
         valid_ = false;
         prefs_ = {};
@@ -25,14 +41,28 @@ void Controller::Raise() {
     window_->requestActivate();
 }
 
+int Controller::uiLocale(int setting) const {
+    return prelude_ui_locale(setting, QLocale::system().name().toUtf8().constData());
+}
+
+QString Controller::uiText(int locale, const QString &label) const {
+    const auto key=label.toUtf8();
+    return QString::fromUtf8(prelude_ui_label(locale, key.constData()));
+}
+
 QVariantMap Controller::options() const {
-    return {{"valid", valid_}, {"autoNext", prefs_.autoNext}, {"privateMode", prefs_.privateMode},
+    QVariantMap result = {{"valid", valid_}, {"autoNext", prefs_.autoNext}, {"privateMode", prefs_.privateMode},
             {"wubi", prefs_.wubi}, {"vertical", prefs_.vertical}, {"theme", prefs_.theme}, {"nativePanel", prefs_.nativePanel},
-            {"style", prefs_.style}, {"accent", prefs_.accent}, {"reduceTransparency", prefs_.reduceTransparency},
+            {"rememberAccent", prefs_.rememberAccent}, {"quiet", prefs_.quiet}, {"style", prefs_.style}, {"accent", prefs_.accent}, {"reduceTransparency", prefs_.reduceTransparency},
             {"suggested", looks::materials[prefs_.style].suggested}, {"glass", looks::materials[prefs_.style].blur > 0},
             {"fontSize", prefs_.fontSize}, {"undoPick", prelude_undo_pick(nullptr, -1) != 0},
             {"onSwitch", prelude_composition_action(nullptr, PRE_ON_SWITCH, -1)},
             {"onClose", prelude_composition_action(nullptr, PRE_ON_CLOSE, -1)}};
+    auto current=Library::settings();
+    for (auto it=current.constBegin();it!=current.constEnd();++it)
+        if (!result.contains(it.key())) result.insert(it.key(),it.value());
+    if (prefs_.wubi && !result.value("managed").toBool()) result["default"]=PRE_WUBI;
+    return result;
 }
 
 QStringList Controller::styles() const {
@@ -71,6 +101,13 @@ bool Controller::save(const Preferences &prefs) {
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
         return reject("保存失败，请检查设置目录的写入权限");
+    // Linux also accepts a shared profile copied from another desktop. Its
+    // private flag is a second veto, cleared only by an explicit user action.
+    if (prefs_.privateMode && !prefs.privateMode && prelude_option(nullptr, "private", -1) != 0 &&
+        prelude_option(nullptr, "private", 0) != 0) {
+        // The shared flag still keeps every client private.
+        return reject("无法关闭隐私模式，请检查用户配置目录");
+    }
     const bool reset = prefs.wubi != prefs_.wubi || prefs.shortcuts != prefs_.shortcuts;
     const bool inputChanged = reset || prefs.privateMode != prefs_.privateMode || prefs.autoNext != prefs_.autoNext;
     prefs_ = prefs;
@@ -89,8 +126,10 @@ bool Controller::setOption(const QString &key, int value) {
     else if (key == "wubi") prefs.wubi = value;
     else if (key == "vertical") prefs.vertical = value;
     else if (key == "nativePanel") prefs.nativePanel = value;
-    else if (key == "style" && value >= 0 && value < int(looks::materials.size())) prefs.style = value;
-    else if (key == "accent" && value >= 0 && value < int(looks::accents.size())) prefs.accent = value;
+    else if (key == "style" && value >= 0 && value < int(looks::materials.size())) prefs.setStyle(value);
+    else if (key == "accent" && value >= 0 && value < int(looks::accents.size())) prefs.setAccent(value);
+    else if (key == "rememberAccent" && (value == 0 || value == 1)) prefs.setRememberAccent(value);
+    else if (key == "quiet") prefs.quiet = value;
     else if (key == "reduceTransparency") prefs.reduceTransparency = value;
     else if (key == "theme" && value >= 0 && value <= 2) prefs.theme = value;
     else if (key == "fontSize" && value >= 10 && value <= 22) prefs.fontSize = value;
@@ -100,7 +139,24 @@ bool Controller::setOption(const QString &key, int value) {
         if (result < 0) return reject("未能保存输入偏好");
         emit optionsChanged();
         return true;
-    } else return false;
+    } else {
+        if (!valid_) return reject("设置文件不可用");
+        if (prelude_option(nullptr,key.toUtf8().constData(),value)<0) {
+            if (key.startsWith("cycle.")) return reject("请在快捷切换中保留至少一种输入法");
+            if (key.startsWith("enable.")) return reject("请先下载语言包，并保留至少一种可用输入法");
+            return reject("未能保存这项设置");
+        }
+        library_.reload();
+        return true;
+    }
+    if (key == "privateMode" || key == "autoNext") {
+        const char *setting=key=="privateMode" ? "private" : "next";
+        const int old=prelude_option(nullptr,setting,-1);
+        if (old<0 || prelude_option(nullptr,setting,value)<0) return reject("共享设置无法保存");
+        if (save(prefs)) return true;
+        prelude_option(nullptr,setting,old);
+        return false;
+    }
     return save(prefs);
 }
 

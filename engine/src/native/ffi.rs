@@ -12,6 +12,23 @@ use std::{
 pub struct Shared(Arc<Resources>);
 
 impl Shared {
+    pub fn configure_desktop(&self, desktop: impl super::desktop::Desktop + 'static) {
+        let _ = self.0.desktop.set(Box::new(desktop));
+    }
+    pub fn symbol_names(&self, code: &str) -> impl Iterator<Item = (&str, &str)> {
+        self.0.assist.symbol_names(code)
+    }
+    pub fn expressions(&self, key: &str) -> Vec<String> {
+        self.0.assist.lookup(key)
+    }
+    pub fn reading(&self, word: &str) -> Option<&str> {
+        self.0.assist.reading(word)
+    }
+
+    pub fn handwritten(&self, points: &[f32]) -> Option<Vec<char>> {
+        self.0.assist.handwritten(points)
+    }
+
     pub fn configure_undo_pick(&self, enabled: impl Fn() -> bool + Send + Sync + 'static) {
         let _ = self.0.undo_pick.set(Box::new(enabled));
     }
@@ -134,8 +151,12 @@ pub unsafe extern "C" fn prelude_create(data: *const Shared, options: u32) -> *m
     let Some(data) = data.as_ref() else {
         return ptr::null_mut();
     };
+    let mut session = Session::new(data.0.clone(), options & 1 != 0, options & 2 != 0);
+    if options & 4 != 0 {
+        session.as_trial();
+    }
     Box::into_raw(Box::new(Handle {
-        session: Session::new(data.0.clone(), options & 1 != 0, options & 2 != 0),
+        session,
         preedit: CString::default(),
         commit: CString::default(),
         english_prefix: CString::default(),
@@ -212,7 +233,15 @@ pub unsafe extern "C" fn prelude_auto_next(s: *mut Handle, enabled: i32) {
 /// s is NULL or a live session.
 #[no_mangle]
 pub unsafe extern "C" fn prelude_passive(s: *const Handle) -> i32 {
-    s.as_ref().is_some_and(|h| h.session.passive) as i32
+    s.as_ref()
+        .is_some_and(|h| h.session.passive && !h.session.in_methods()) as i32
+}
+
+/// # Safety
+/// s is NULL or a live session.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_choosing_method(s: *const Handle) -> i32 {
+    s.as_ref().is_some_and(|h| h.session.in_methods()) as i32
 }
 
 /// # Safety
@@ -225,6 +254,17 @@ pub unsafe extern "C" fn prelude_reset(s: *mut Handle) {
             true
         });
     }
+}
+
+/// # Safety
+/// s is NULL or an exclusively owned session. Confirm only a successful
+/// client edit from the matching revision.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_acknowledge(s: *mut Handle, revision: u64) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        s.as_mut().is_some_and(|h| h.session.acknowledge(revision)) as i32
+    }))
+    .unwrap_or(0)
 }
 
 /// # Safety
@@ -343,15 +383,16 @@ pub unsafe extern "C" fn prelude_view(s: *const Handle, out: *mut View) -> i32 {
         return 0;
     };
     let sess = &h.session;
+    let (choices, selected) = sess.displayed();
     let mut v = View {
         revision: sess.revision,
         mode: sess.mode as i32,
         punctuation: sess.punctuation as i32,
         composing: sess.composing() as i32,
         cursor: sess.caret() as i32,
-        total: sess.choices.len() as i32,
-        page: (sess.selected / PAGE) as i32,
-        highlighted: (sess.selected % PAGE) as i32,
+        total: choices.len() as i32,
+        page: (selected / sess.page_size()) as i32,
+        highlighted: (selected % sess.page_size()) as i32,
         count: h.page.len() as i32,
         preedit: h.preedit.as_ptr(),
         commit: h.commit.as_ptr(),
@@ -364,4 +405,60 @@ pub unsafe extern "C" fn prelude_view(s: *const Handle, out: *mut View) -> i32 {
     }
     out.write(v);
     1
+}
+
+/// # Safety
+/// s must be NULL or a live handle. Refresh privacy before querying.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_can_context(s: *const Handle) -> i32 {
+    s.as_ref().is_some_and(|h| h.session.can_context()) as i32
+}
+/// # Safety
+/// s must be NULL or a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_page_size(s: *const Handle) -> i32 {
+    s.as_ref().map_or(PAGE, |h| h.session.page_size()) as i32
+}
+/// # Safety
+/// s must be NULL or a live handle. Query before touching the clipboard.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_can_paste(s: *const Handle) -> i32 {
+    s.as_ref().is_some_and(|h| h.session.clipboard_enabled()) as i32
+}
+/// # Safety
+/// s must be NULL or a live handle and text a UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_clipboard(s: *mut Handle, text: *const c_char) -> i32 {
+    let Some(h) = s.as_mut() else { return 0 };
+    if text.is_null() {
+        return 0;
+    }
+    h.update(|s| CStr::from_ptr(text).to_str().is_ok_and(|v| s.clipboard(v)))
+}
+
+/// # Safety
+/// s must be NULL or a live handle. This never commits text.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_refresh(s: *mut Handle) {
+    if let Some(h) = s.as_mut() {
+        h.update(|s| {
+            s.sync();
+            true
+        });
+    }
+}
+/// # Safety
+/// s must be NULL or a live handle. Refresh before reading.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_appearance(s: *const Handle) -> super::desktop::Appearance {
+    s.as_ref()
+        .map(|h| h.session.appearance())
+        .unwrap_or_default()
+}
+
+/// # Safety
+/// s must be NULL or a live handle. Refresh before reading.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_ui_language(s: *const Handle) -> i32 {
+    s.as_ref().map_or(0, |h| h.session.ui_language())
 }

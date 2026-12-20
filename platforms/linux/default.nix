@@ -1,9 +1,9 @@
 # pkgs.callPackage ./platforms/linux { }
 # Source allowlist excludes local training corpora, signing keys and build trees.
 { lib, stdenv, cmake, pkg-config, python3, rustc, cargo, rustPlatform, curl, fcitx5, ibus,
-  symlinkJoin, qt6, nlohmann_json, libxkbcommon, expat, xkeyboard_config, isocodes, librsvg,
+  symlinkJoin, wl-clipboard, xclip, qt6, nlohmann_json, libxkbcommon, expat, xkeyboard_config, isocodes, librsvg,
   wayland, wayland-protocols, wayland-scanner, pango, cairo, kdePackages,
-  withFcitx5 ? true, withIBus ? true, withDesktop ? false, compatAddons ? [ ],
+  withFcitx5 ? true, withIBus ? true, withDesktop ? false, withSettings ? true, compatAddons ? [ ],
   desktop ? builtins.pathExists ../../data/desktop.bin,
   spelling ? builtins.pathExists ../../data/spelling.bin }:
 
@@ -14,6 +14,7 @@ let
     name = "prelude-compat-${fcitx5.version}";
     paths = [ fcitx5 ] ++ compatAddons;
   };
+  gui = withDesktop || withSettings;
   extraLibraries = lib.concatMap (addon: addon.extraLdLibraries or [ ]) compatAddons;
 in
 stdenv.mkDerivation {
@@ -27,6 +28,20 @@ stdenv.mkDerivation {
       ../Cargo.lock
       ../src
       ../prepare.py
+      ../assist.py
+      ../ink.py
+      ../../android/models/hwcnn.onnx
+      ../../android/models/hwcnn_chars.txt
+      ../../android/emoji
+      ../../android/src/com/shurufa/ime/Kaomoji.java
+      ../../android/src/com/shurufa/ime/SymbolCandidates.java
+      ../../android/src/com/shurufa/ime/SymbolNames.java
+      ../../prediction/shapes.tsv
+      ../../prediction/hand-readings.tsv
+      ../../prediction/nine-order.bin
+      ../../prediction/nine-initials.bin
+      ../../prediction/aligned-zh.bin
+      ../../prediction/dialogue-split.onnx
       ../words.py
       ../tests
       ./.
@@ -60,32 +75,36 @@ stdenv.mkDerivation {
       ../../LICENSE
       ../../THIRD_PARTY_NOTICES.md
       ../../licenses
-    ] ++ lib.optional withDesktop ../../android/res/mipmap-xxxhdpi/ic_launcher.png
+    ] ++ lib.optional gui ../../android/res/mipmap-xxxhdpi/ic_launcher.png
       ++ lib.optionals desktop [ ../../data/desktop.bin ../../prediction/daily-zh.bin ]
-      ++ lib.optionals (desktop && spelling) [ ../../data/spelling.bin ../../prediction/aligned-zh.bin ../../prediction/dialogue-split.onnx ]);
+      ++ lib.optionals (desktop && spelling) [ ../../data/spelling.bin ]);
   };
   cmakeDir = "../platforms";
   nativeBuildInputs = [ cmake pkg-config python3 rustc cargo rustPlatform.cargoSetupHook ]
-    ++ lib.optionals withDesktop [ qt6.wrapQtAppsHook wayland-scanner ];
+    ++ lib.optional gui qt6.wrapQtAppsHook ++ lib.optional withDesktop wayland-scanner;
   cargoRoot = "platforms";
   cargoDeps = rustPlatform.importCargoLock { lockFile = ../Cargo.lock; };
   env.PRELUDE_CURL = "${lib.getExe curl}";
   buildInputs = lib.optional (withDesktop || withFcitx5) fcitx5 ++ lib.optional withIBus ibus
+    ++ lib.optionals gui [ qt6.qtbase qt6.qtdeclarative qt6.qtwayland nlohmann_json libxkbcommon pango cairo ]
     ++ lib.optionals withDesktop [
-      qt6.qtbase qt6.qtdeclarative qt6.qtwayland nlohmann_json libxkbcommon
-      expat xkeyboard_config isocodes librsvg wayland wayland-protocols pango cairo kdePackages.plasma-wayland-protocols
+      expat xkeyboard_config isocodes librsvg wayland wayland-protocols kdePackages.plasma-wayland-protocols
     ];
   dontWrapQtApps = true;
-  preFixup = lib.optionalString withDesktop ''
+  preFixup = lib.optionalString gui ''
     wrapQtApp "$out/bin/prelude"
+  '' + lib.optionalString withDesktop ''
     wrapProgram "$out/bin/prelude-service" \
       --set GDK_PIXBUF_MODULE_FILE "$GDK_PIXBUF_MODULE_FILE" \
       ${lib.optionalString (extraLibraries != [ ]) ''--suffix LD_LIBRARY_PATH : "${lib.makeLibraryPath extraLibraries}"''}
   '';
   cmakeFlags = [
+    (lib.cmakeFeature "PRELUDE_WL_PASTE" "${wl-clipboard}/bin/wl-paste")
+    (lib.cmakeFeature "PRELUDE_XCLIP" "${xclip}/bin/xclip")
     (lib.cmakeBool "PRELUDE_LIGHT" (!desktop))
     (lib.cmakeBool "PRELUDE_FCITX5" withFcitx5)
     (lib.cmakeBool "PRELUDE_IBUS" withIBus)
+    (lib.cmakeBool "PRELUDE_SETTINGS_GUI" gui)
     (lib.cmakeBool "PRELUDE_DESKTOP" withDesktop)
   ] ++ lib.optionals withDesktop [
     (lib.cmakeFeature "PRELUDE_FCITX_SOURCE" "${fcitx5.src}")

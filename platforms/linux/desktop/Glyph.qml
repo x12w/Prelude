@@ -33,6 +33,7 @@ Item {
         case "minus": return "M4 12h16"
         case "device": return "M4 4H20Q22 4 22 6V15Q22 17 20 17H4Q2 17 2 15V6Q2 4 4 4Z M12 17V21M8 21H16"
         case "arrow": return "M4 12H20 M14 6L20 12L14 18"
+        case "refresh": return "M20 11A8 8 0 1 0 18 17 M20 5V11H14"
         case "history": return "M3 11A9 9 0 1 1 5.6 18.4 M3 5V11H9 M12 7V12L16 14"
         default: return ""
         }

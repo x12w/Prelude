@@ -1,10 +1,15 @@
 #import "PREPanel.h"
+#import "PREPreferences.h"
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 
 @implementation PREButton
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)needsPanelToBecomeKey { return NO; }
+// The card paints all typography. Buttons keep native mouse tracking and
+// accessibility while their title is exposed only to VoiceOver.
+- (void)drawRect:(NSRect)dirtyRect { }
+- (void)resetCursorRects { [self addCursorRect:self.bounds cursor:NSCursor.pointingHandCursor]; }
 @end
 
 @implementation PREPanel
@@ -42,79 +47,192 @@
         if (NSPointInRect(caret.origin, s.frame)) { screen = s; break; }
     }
     NSRect area = screen.visibleFrame;
-    BOOL paging = state.total > PRE_PAGE_SIZE;
-    NSString *mode = state.mode == PRE_ENGLISH ? @"英" : state.mode == PRE_WUBI ? @"五笔" : @"拼音";
-    if (state.mode == PRE_ENGLISH_PREDICT) mode = @"EN · Tab";
-    else if (state.mode != PRE_ENGLISH) mode = [mode stringByAppendingString:state.punctuation ? @" 。" : @" ."];
-    NSString *head = [NSString stringWithFormat:@"%@   %@", mode, state.composing ? state.preedit :
-                      (state.words.count ? @"联想" : @"")];
-    NSFont *font = [NSFont systemFontOfSize:16];
-    CGFloat width = [head sizeWithAttributes:@{NSFontAttributeName:font}].width + (paging ? 128 : 30);
-    NSMutableArray<NSString *> *rows = [NSMutableArray array];
-    for (NSUInteger i = 0; i < state.words.count; i++) {
-        NSString *row = state.mode == PRE_ENGLISH_PREDICT ? state.words[i] :
-                        [NSString stringWithFormat:@"%lu    %@    %@", (unsigned long)i + 1,
-                         state.words[i], state.hints[i]];
-        [rows addObject:row];
-        width = MAX(width, [row sizeWithAttributes:@{NSFontAttributeName:font}].width + 40);
-    }
-    width = ceil(MIN(MAX(width, paging ? 236 : 100), MIN(630, area.size.width)));
-    CGFloat height = 38 + 30 * rows.count;
-    NSVisualEffectView *content = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, width, height)];
-    content.material = NSVisualEffectMaterialPopover;
-    content.state = NSVisualEffectStateActive;
-    content.wantsLayer = YES;
-    content.layer.cornerRadius = 10;
-    content.layer.masksToBounds = YES;
-    NSTextField *title = [NSTextField labelWithString:head];
-    title.frame = NSMakeRect(12, height - 28, width - (paging ? 118 : 22), 22);
-    title.font = [NSFont systemFontOfSize:14 weight:NSFontWeightMedium];
-    title.lineBreakMode = NSLineBreakByTruncatingHead;
-    [content addSubview:title];
-    if (paging) {
-        NSTextField *page = [NSTextField labelWithString:
-            [NSString stringWithFormat:@"%d/%d", state.page + 1, (state.total + PRE_PAGE_SIZE - 1) / PRE_PAGE_SIZE]];
-        page.frame = NSMakeRect(width - 109, height - 26, 48, 18);
-        page.textColor = NSColor.secondaryLabelColor;
-        page.alignment = NSTextAlignmentRight;
-        [content addSubview:page];
-        for (int i = 0; i < 2; ++i) {
-            PREButton *arrow = [[PREButton alloc] initWithFrame:NSMakeRect(width - 56 + 25 * i, height - 30, 24, 24)];
-            arrow.title = i ? @"›" : @"‹";
-            arrow.font = [NSFont systemFontOfSize:19];
-            arrow.bordered = NO;
-            arrow.target = target;
-            arrow.action = action;
-            arrow.revision = state.revision;
-            arrow.key = i ? PRE_PAGE_DOWN : PRE_PAGE_UP;
-            arrow.enabled = i ? (state.page + 1) * PRE_PAGE_SIZE < state.total : state.page > 0;
-            [content addSubview:arrow];
-        }
-    }
-    for (NSUInteger i = 0; i < rows.count; ++i) {
-        PREButton *b = [[PREButton alloc] initWithFrame:NSMakeRect(6, height - 34 - 30 * (i + 1), width - 12, 29)];
-        b.tag = (NSInteger)i;
-        b.revision = state.revision;
-        b.target = target;
-        b.action = action;
-        b.bordered = NO;
-        b.font = font;
-        b.alignment = NSTextAlignmentLeft;
-        b.title = [@"  " stringByAppendingString:rows[i]];
-        if (b.tag == state.highlighted) {
-            b.wantsLayer = YES;
-            b.layer.cornerRadius = 5;
-            b.layer.backgroundColor = [NSColor.controlAccentColor colorWithAlphaComponent:0.22].CGColor;
-        }
-        [content addSubview:b];
-    }
+    CGFloat freeSide = MAX(NSMinY(caret)-NSMinY(area), NSMaxY(area)-NSMaxY(caret))-4;
+    PRECardView *content = [[PRECardView alloc] initWithState:state width:MIN(720, area.size.width)
+        height:MIN(area.size.height,MAX(165,freeSide)) target:target action:action];
+    CGFloat width = content.frame.size.width, height = content.frame.size.height;
     CGFloat x = MIN(MAX(NSMinX(area), NSMinX(caret)), NSMaxX(area) - width);
     CGFloat y = NSMinY(caret) - height - 4;
     if (y < NSMinY(area)) y = MIN(NSMaxY(caret) + 4, NSMaxY(area) - height);
+    y = MIN(MAX(NSMinY(area),y), NSMaxY(area)-height);
     [self setFrame:NSMakeRect(x, y, width, height) display:NO];
     self.contentView = content;
     [self orderFrontRegardless];
-    if (!rows.count && !state.composing)
+    if (!state.words.count && !state.composing)
         [self performSelector:@selector(dismiss) withObject:nil afterDelay:0.9];
+}
+@end
+
+static NSColor *color(unsigned c) {
+    return [NSColor colorWithSRGBRed:(c >> 16) / 255.0 green:((c >> 8) & 255) / 255.0
+                                blue:(c & 255) / 255.0 alpha:1];
+}
+
+static void mark(void *context, PreMark m) {
+    if (m.dots) {
+        CGRect dots[128];
+        size_t count = 0;
+        CGContextRef cg = [NSGraphicsContext currentContext].CGContext;
+        [color(m.color) setFill];
+        for (double y = m.y; y < m.y + m.h; y += PRE_DOT_PITCH) {
+            for (double x = m.x; x < m.x + m.w; x += PRE_DOT_PITCH) {
+                dots[count++] = CGRectMake(x, y, 1, 1);
+                if (count == sizeof(dots) / sizeof(*dots)) {
+                    CGContextFillRects(cg, dots, count);
+                    count = 0;
+                }
+            }
+        }
+        if (count) CGContextFillRects(cg, dots, count);
+        return;
+    }
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSMakeRect(m.x, m.y, m.w, m.h)
+                                                         xRadius:m.r yRadius:m.r];
+    if (m.stroke) {
+        [color(m.color) setStroke];
+        path.lineWidth = m.stroke;
+        [path stroke];
+    } else if (m.color != m.end) {
+        NSGradient *band = [[NSGradient alloc] initWithColors:@[color(m.color), color(m.middle), color(m.end)]];
+        [band drawInBezierPath:path angle:0];
+    } else {
+        [color(m.color) setFill];
+        [path fill];
+    }
+}
+static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
+
+@implementation PRECardView {
+    PreCard _layout;
+    PREState *_state;
+    NSFont *_strong, *_normal, *_caption;
+    NSString *_title;
+    NSArray<NSString *> *_rows;
+    NSInteger _hover;
+    NSArray<PREButton *> *_arrows;
+}
+- (BOOL)isFlipped { return YES; }
+- (instancetype)initWithState:(PREState *)state width:(CGFloat)width height:(CGFloat)height
+                        target:(id)target action:(SEL)action {
+    if (!(self = [super initWithFrame:NSZeroRect])) return nil;
+    _state = state;
+    _hover = PRE_MISS;
+    const PreludeAppearance prefs = state.appearance;
+    CGFloat em = MAX(12, MIN(30, prefs.fontSize * 4. / 3.));
+    _strong = [NSFont systemFontOfSize:em weight:NSFontWeightSemibold];
+    _normal = [NSFont systemFontOfSize:em];
+    _caption = [NSFont systemFontOfSize:MAX(12, em * .76) weight:NSFontWeightMedium];
+    BOOL pages = state.total > state.pageSize;
+    const int locale = PRELocale(state.uiLanguage);
+    NSMutableString *head = [PREString(locale, state.choosingMethod ? @"全部输入法" : @(pre_name(state.mode))) mutableCopy];
+    if (!state.choosingMethod && state.mode == PRE_ENGLISH_PREDICT) [head appendString:@"  ·  Tab"];
+    if (!state.choosingMethod && (state.mode == PRE_PINYIN || state.mode == PRE_WUBI || state.mode == PRE_T9))
+        [head appendString:state.punctuation ? @"。" : @"."];
+    if (state.composing) {
+        NSMutableString *line = [state.preedit mutableCopy];
+        [line insertString:@"│" atIndex:MIN(line.length, state.caret)];
+        [head appendFormat:@"   %@", line];
+    } else if (state.passive) [head appendString:PREString(locale, @"   联想")];
+    if (pages) [head appendFormat:@"    %d / %d", state.page+1, (state.total+state.pageSize-1)/state.pageSize];
+    _title = head.copy;
+    double widths[PRE_PAGE_SIZE] = {0};
+    NSMutableArray *rows = [NSMutableArray array];
+    for (NSUInteger i = 0; i < state.words.count; i++) {
+        NSString *s = state.words[i];
+        if (state.hints[i].length) s = [s stringByAppendingFormat:@" · %@", state.hints[i]];
+        [rows addObject:s];
+        widths[i] = [s sizeWithAttributes:@{NSFontAttributeName:_strong}].width + 2;
+    }
+    _rows = rows.copy;
+    _layout = pre_layout(prefs, (int)_rows.count, state.passive ? -1 : state.highlighted, pages,
+        state.choosingMethod || (!state.passive && state.mode != PRE_ENGLISH_PREDICT && state.mode != PRE_T9), em,
+        [_title sizeWithAttributes:@{NSFontAttributeName:_caption}].width, widths, width, height);
+    self.frame = NSMakeRect(0, 0, _layout.w, _layout.h);
+    if (!target) return self;
+    for (int i = 0; i < _layout.count; i++) {
+        PREButton *button = [[PREButton alloc] initWithFrame:frame(_layout.tiles[i].box)];
+        button.bordered = NO;
+        button.title = _rows[i];
+        button.accessibilityLabel = _rows[i];
+        button.revision = state.revision;
+        button.tag = i;
+        button.target = target;
+        button.action = action;
+        [self addSubview:button];
+    }
+    if (pages) {
+        NSMutableArray *arrows = [NSMutableArray array];
+        for (int i = 0; i < 2; i++) {
+            PREButton *b = [[PREButton alloc] initWithFrame:frame(i ? _layout.next : _layout.previous)];
+            b.bordered = NO;
+            b.title = i ? PREString(locale, @"下一页") : PREString(locale, @"上一页");
+            b.accessibilityLabel = b.title;
+            b.revision = state.revision;
+            b.key = i ? PRE_PAGE_DOWN : PRE_PAGE_UP;
+            b.target = target;
+            b.action = action;
+            b.enabled = i ? (state.page + 1) * state.pageSize < state.total : state.page > 0;
+            [arrows addObject:b];
+            [self addSubview:b];
+        }
+        _arrows = arrows.copy;
+    }
+    [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:self.bounds
+        options:NSTrackingMouseMoved | NSTrackingMouseEnteredAndExited | NSTrackingActiveAlways
+        owner:self userInfo:nil]];
+    return self;
+}
+- (void)mouseMoved:(NSEvent *)event {
+    NSPoint point = [self convertPoint:event.locationInWindow fromView:nil];
+    NSInteger hit = pre_hit(&_layout, point.x, point.y);
+    if (_hover != hit) { _hover = hit; self.needsDisplay = YES; }
+}
+- (void)mouseExited:(NSEvent *)event { _hover = PRE_MISS; self.needsDisplay = YES; }
+- (void)scrollWheel:(NSEvent *)event {
+    if (_arrows.count && event.scrollingDeltaY != 0) {
+        if (event.momentumPhase == NSEventPhaseNone) [_arrows[event.scrollingDeltaY < 0] performClick:self];
+    } else [super scrollWheel:event];
+}
+- (void)drawString:(NSString *)s at:(NSRect)r font:(NSFont *)font color:(unsigned)ink center:(BOOL)center {
+    NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
+    style.alignment = center ? NSTextAlignmentCenter : NSTextAlignmentLeft;
+    style.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSDictionary *attrs = @{NSForegroundColorAttributeName:color(ink), NSFontAttributeName:font,
+                            NSParagraphStyleAttributeName:style};
+    CGFloat h = ceil([s sizeWithAttributes:attrs].height);
+    r.origin.y += floor((r.size.height - h) / 2);
+    r.size.height = h;
+    [s drawInRect:r withAttributes:attrs];
+}
+- (void)drawRect:(NSRect)dirty {
+    const PreludeAppearance prefs = _state.appearance;
+    NSAppearanceName style = [self.effectiveAppearance bestMatchFromAppearancesWithNames:
+        @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
+    BOOL dark = prefs.theme == 2 || (!prefs.theme && [style isEqualToString:NSAppearanceNameDarkAqua]);
+    const PreArt a = pre_art(NULL, mark, prefs.look, prefs.accent-1, dark, prefs.quiet);
+    [NSGraphicsContext saveGraphicsState];
+    NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:a.radius yRadius:a.radius];
+    [path addClip];
+    [color(a.c.base) setFill];
+    [path fill];
+    pre_backdrop(&a, _layout.w, _layout.h, _layout.bar);
+    [self drawString:_title at:frame(_layout.title) font:_caption color:a.text center:NO];
+    if (_layout.pages) {
+        [self drawString:@"‹" at:frame(_layout.previous) font:_strong color:_hover==PRE_PREV_HIT?a.text:a.c.ink center:YES];
+        [self drawString:@"›" at:frame(_layout.next) font:_strong color:_hover==PRE_NEXT_HIT?a.text:a.c.ink center:YES];
+    }
+    for (int i = 0; i < _layout.count; ++i) {
+        const PreTile tile = _layout.tiles[i];
+        const PreRect r = tile.box;
+        const PreTextInk ink = pre_paint_tile(&a, &_layout, i, (int)_hover, PRE_MISS);
+        if (_layout.diameter) {
+            NSRect box = NSMakeRect(tile.labelX-_layout.diameter/2, r.y, _layout.diameter, r.h);
+            [self drawString:@(i+1).stringValue at:box font:_caption color:ink.label center:YES];
+        }
+        [self drawString:_rows[i] at:NSMakeRect(tile.wordX, r.y, r.x+r.w-tile.wordX-5, r.h)
+                    font:ink.bold?_strong:_normal color:ink.word center:NO];
+    }
+    pre_shape(&a, .5, .5, _layout.w-1, _layout.h-1, a.radius, a.c.edge, 1);
+    [NSGraphicsContext restoreGraphicsState];
 }
 @end
