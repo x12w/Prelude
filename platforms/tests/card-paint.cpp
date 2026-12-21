@@ -38,7 +38,7 @@ int main() {
         for (int theme : {1, 2}) {
             PreludeAppearance appearance{PRE_PIXEL, 0, theme, 16, 1, 0, 0};
             auto paint = [&] {
-                card.update(dc, dpi, 712*dpi/96, 313*dpi/96, view, appearance, 9, false, 0, false);
+                card.update(dc, dpi, 712*dpi/96, 313*dpi/96, view, appearance, 9, 0, false);
                 CHECK(card.width()+32 < stride && card.height()+19 < height);
                 card.draw(dc, 32, 19);
                 GdiFlush();

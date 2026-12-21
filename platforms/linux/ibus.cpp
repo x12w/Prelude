@@ -81,7 +81,7 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
         auto *table = ibus_lookup_table_new(pageSize, v.highlighted, TRUE, FALSE);
         ibus_lookup_table_set_orientation(table, IBUS_ORIENTATION_HORIZONTAL);
         for (int i = 0; i < v.count; ++i) {
-            if ((v.mode == PRE_ENGLISH_PREDICT && !prelude_choosing_method(state.session)) || prelude_passive(state.session))
+            if (v.mode == PRE_ENGLISH_PREDICT && !prelude_choosing_method(state.session))
                 ibus_lookup_table_append_label(table, ibus_text_new_from_string(""));
             ibus_lookup_table_append_candidate(table, ibus_text_new_from_string(label(v, i).c_str()));
         }
@@ -94,8 +94,6 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
         if (v.total > pageSize) title += "  " + std::to_string(v.page+1) + "/" +
             std::to_string((v.total+pageSize-1)/pageSize);
         ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(title.c_str()), TRUE);
-    } else if (prelude_passive(state.session)) {
-        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(panelLabel(state.session, "联想   Ctrl + ;  选词")), TRUE);
     } else if (v.total > pageSize) {
         std::string page = std::to_string(v.page+1) + "/" +
                            std::to_string((v.total+pageSize-1)/pageSize);
@@ -153,7 +151,7 @@ gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
     if (needsContext(before, typing, sym, mask, release)) {
         auto text = surrounding(engine);
         if (text.available) prelude_context(state.session, text.before.c_str());
-        if (before.mode == PRE_ENGLISH_PREDICT && sym != ';') state.english.start(state.session, text);
+        if (before.mode == PRE_ENGLISH_PREDICT) state.english.start(state.session, text);
     }
     if (!state.keys.dispatch(state.session, sym, mask & ~IBUS_RELEASE_MASK, release)) {
         if (typing && !release && state.focused && sym == IBUS_KEY_BackSpace && !(mask & ~0x12u) &&

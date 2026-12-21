@@ -11,6 +11,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <string_view>
 #include <thread>
 
 namespace prelude::settings {
@@ -391,7 +392,7 @@ class Settings {
             }
         }
         card.update(dc, px(96), r.right - px(32), r.bottom - px(demo ? 26 : 78),
-                    v, prelude_appearance(trial.get()), size, !demo && prelude_passive(trial.get()),
+                    v, prelude_appearance(trial.get()), size,
                     displayLanguage, !demo && prelude_choosing_method(trial.get()));
         const int x = (r.right - card.width()) / 2;
         const int y = demo ? (r.bottom - card.height()) / 2 : px(61);
@@ -589,7 +590,7 @@ class Settings {
         PreludeView before{};
         prelude_view(s, &before);
         const bool typing = prelude_english_edit(s, nullptr) == PRE_EN_TYPING;
-        if (!typing && !before.composing && key < 127 && prelude_can_context(s)) {
+        if (!typing && !before.composing && key > 32 && key < 127 && !(mods & PRE_CTRL) && prelude_can_context(s)) {
             prelude_context(s, utf8(draft).c_str());
             if (before.mode == PRE_ENGLISH_PREDICT) prelude_english_anchor(s);
         }
@@ -621,7 +622,7 @@ class Settings {
     }
     void home() {
         if (news) {
-            label(Left+142,32,412,ui("试试中文场景词、续写和符号搜索"),0,true);
+            label(Left+142,32,412,ui("输入时显示候选，选完自动收起"),0,true);
             button(Left+558,29,166,ui("看看怎么用"),[this]{go(Guide);});
         }
         const auto mode = currentMode();
@@ -723,27 +724,26 @@ class Settings {
         label(Left, 171, Body, ui("默认沿用通用设置。打开下方开关可单独停用功能，不影响其他输入方式。"),0,true);
         label(Left, 231, Body, ui("在「")+method(restricted)+ui("」中停用"),2);
         const std::pair<const char *, const wchar_t *> flags[] = {
-            {"context",ui("不读取光标前的文字")}, {"next",ui("不自动联想下一词")},
+            {"context",ui("不读取光标前的文字")},
             {"learn",ui("不记录或使用选词习惯")}, {"phrases",ui("不使用个人短语")},
             {"emoji",ui("不推荐表情")}, {"symbols",ui("不推荐符号")},
             {"interests",ui("不使用兴趣词库")}, {"wordPack",ui("不使用个人词库")}};
         const std::string code = pre_code(restricted);
         int i = 0;
         for (auto &[key,title] : flags) {
-            if (i == 7 && restricted != PRE_PINYIN) break;
+            if (restricted != PRE_PINYIN && std::string_view(key) == "wordPack") continue;
             toggle(Left+(i%2)*368,280+(i/2)*61,356,title,"skip."+code+"."+key);
             ++i;
         }
         button(Left,553,198,ui("恢复通用设置"),[this,code]{
             if (ask(ui("仅清除此输入方式的限制，保留个人短语和选词记录。继续吗？"))) set("inherit."+code,1);
         });
-        label(Left,604,Body,ui("停用自动联想后，仍可按 Ctrl + ; 手动查看下一词。"),1,true);
     }
     void prediction() {
         if (section) { exclusions(); return; }
-        button(Left+568,554,155,ui("按输入方式"),[this]{ restricted = get("default"); go(Prediction, 1); });
+        button(Left,554,356,ui("按输入方式"),[this]{ restricted = get("default"); go(Prediction, 1); });
         const std::pair<const char *, const wchar_t *> flags[] = {
-            {"context", ui("参考光标前的文字")}, {"next", ui("上屏后显示联想")},
+            {"context", ui("参考光标前的文字")}, {"private", ui("全局隐私模式")},
             {"emoji", ui("Emoji 候选")}, {"symbols", ui("符号候选")},
             {"english", ui("中文输入中提示英文")}, {"readings", ui("显示生僻字读音")},
             {"chat", ui("口语与简拼增强")}, {"clock", ui("日期、时间候选")},
@@ -763,8 +763,7 @@ class Settings {
         auto at = std::find(hours.begin(), hours.end(), get("suggestHours"));
         picker(Left + 579, 490, 142, {ui("按频次"), ui("1 小时"), ui("6 小时"), ui("24 小时"), ui("7 天")},
                at == hours.end() ? 3 : int(at - hours.begin()), [this, hours](int i) { set("suggestHours", hours.at(i)); });
-        toggle(Left, 548, 356, ui("全局隐私模式"), "private");
-        button(Left + 368, 554, 188, ui("管理选词记录"), [this] { go(Words, 1); });
+        button(Left + 368, 554, 356, ui("管理选词记录"), [this] { go(Words, 1); });
         label(Left, 607, Body, ui("学习默认关闭。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。"), 1, true);
     }
 
@@ -1187,7 +1186,7 @@ class Settings {
             {L"Ctrl + Shift + F9", ui("全部输入法")},
             {L"Ctrl + Shift + E", ui("切换英文预测，Tab 确认补全，原始按键实时输入")},
             {L"Ctrl + .", ui("切换中英文标点")},
-            {L"Ctrl + ;", ui("主动联想，使用数字、空格或点击选词")},
+            {L"Ctrl + Shift + F12", ui("切换拼音和五笔")},
             {L"Ctrl + Shift + ;", ui("展开表情工具，输入拼音或英文关键词")},
             {L"Ctrl + Shift + F11", ui("显示本次剪贴板建议，需要先在输入设置中开启")},
             {L"Page Up / Page Down", ui("翻页。方向键移动，回车提交原始输入，Esc 取消")}
@@ -1201,12 +1200,12 @@ class Settings {
         button(Left+365,443,170,ui("查看兴趣词库"),[this]{go(Library,1);});
         button(Left+545,443,170,ui("试写三个「牛」"),[this]{go(Handwriting);});
         int i = 0;
-        for (auto v : {L"chanpinluxiantu", L"cplxt", L"muluyema", L"cifang",
+        for (auto v : {L"chanpinluxiantu", L"cplxt", L"jiagou", L"cifang",
                        L"v20240229", L"v12.5*4", L"uriyue", L"vvzhu"}) {
             button(Left + 180 * (i % 4), 496 + 49 * (i / 4), 170, v, [this,v]{ trySample(0, v); });
             ++i;
         }
-        label(Left, 596, Body, ui("全拼或简拼输入「产品路线图」。选「目录页码」后按 Ctrl + ; 看联想。输入 cifang 找 ^。"), 1, true);
+        label(Left, 596, Body, ui("全拼或简拼输入「产品路线图」。输入 jiagou 选「架构」，输入 cifang 找 ^。"), 1, true);
     }
 
     void build() {

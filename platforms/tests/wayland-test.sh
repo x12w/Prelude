@@ -85,5 +85,5 @@ for i in {1..25}; do
 done
 [[ $(cat "$HOME/result") == '你好人工1 |direct' ]]
 ! grep -q 'Input Method crashed' "$HOME/kwin.log" || exit 1
-echo "OK: KWin, live appearance reload, native Qt text input, prediction passthrough and password bypass"
+echo "OK: KWin, live appearance reload, native Qt text input, literal keys after selection and password bypass"
 TEST

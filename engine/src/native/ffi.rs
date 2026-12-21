@@ -220,21 +220,16 @@ pub unsafe extern "C" fn prelude_set_shortcuts(data: *const Shared, rows: *const
 /// # Safety
 /// s is NULL or an exclusively owned live session.
 #[no_mangle]
-pub unsafe extern "C" fn prelude_auto_next(s: *mut Handle, enabled: i32) {
-    if let Some(h) = s.as_mut() {
-        h.update(|s| {
-            s.set_auto_next(enabled != 0);
-            true
-        });
-    }
+pub unsafe extern "C" fn prelude_auto_next(_s: *mut Handle, _enabled: i32) {
+    // ABI compatibility for older desktop frontends. Do not mutate the
+    // session or invalidate a live selection when they reapply preferences.
 }
 
 /// # Safety
 /// s is NULL or a live session.
 #[no_mangle]
-pub unsafe extern "C" fn prelude_passive(s: *const Handle) -> i32 {
-    s.as_ref()
-        .is_some_and(|h| h.session.passive && !h.session.in_methods()) as i32
+pub unsafe extern "C" fn prelude_passive(_s: *const Handle) -> i32 {
+    0
 }
 
 /// # Safety

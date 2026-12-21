@@ -68,8 +68,8 @@ int32_t prelude_clipboard(PreludeSession *s, const char *text);
 // PRE_PRIVATE still converts, PRE_SECURE passes every event through.
 void prelude_reset(PreludeSession *s);
 void prelude_privacy(PreludeSession *s, int32_t privacy);
-// Opt-in desktop suggestions. When passive, selection is by click. Ctrl+;
-// enables normal numerical selection. Pass unhandled keys on and reset.
+// Retained for binary compatibility. Desktop predictions require input.
+// This setter is inert and the passive-state query always returns 0.
 void prelude_auto_next(PreludeSession *s, int32_t enabled);
 int32_t prelude_passive(const PreludeSession *s);
 // The visible choices are enabled methods, not text. Esc restores the draft.

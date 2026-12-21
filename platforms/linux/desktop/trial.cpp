@@ -63,7 +63,6 @@ bool Trial::apply(const Preferences &prefs, bool resetScheme) {
         prelude_key(session_.get(), prefs.wubi ? PRE_SET_WUBI : PRE_SET_PINYIN, 0);
     }
     prelude_privacy(session_.get(), prefs.privateMode ? PRE_PRIVATE : PRE_NORMAL);
-    prelude_auto_next(session_.get(), prefs.autoNext);
     emit changed();
     return true;
 }
@@ -75,18 +74,16 @@ QVariantMap Trial::view() const {
     const auto cursor = std::min<qsizetype>(raw.size(), v.cursor);
     QStringList words;
     for (int i = 0; i < v.count; ++i) words.append(QString::fromStdString(label(v, i)));
-    const bool passive = prelude_passive(session_.get());
     const bool methods = prelude_choosing_method(session_.get());
     const auto title = methods ? QString::fromUtf8(panelLabel(session_.get(), "全部输入法"))
-        : passive ? QString::fromUtf8(panelLabel(session_.get(), "联想   Ctrl + ;  选词"))
         : raw.empty() ? QString::fromStdString(modeName(v, session_.get())) : QString::fromUtf8(v.preedit);
-    return {{"title", title}, {"methods", methods}, {"numbered", methods || (!passive && v.mode != PRE_ENGLISH_PREDICT)},
+    return {{"title", title}, {"methods", methods}, {"numbered", methods || v.mode != PRE_ENGLISH_PREDICT},
             {"ready", true}, {"revision", QVariant::fromValue<qulonglong>(v.revision)},
             {"text", committed_}, {"left", QString::fromUcs4(raw.data(), cursor)},
             {"right", QString::fromUcs4(raw.data() + cursor, raw.size() - cursor)},
             {"mode", v.mode}, {"composing", bool(v.composing)}, {"words", words},
-            {"passive", passive}, {"selected", v.highlighted},
-            {"page", v.page}, {"pages", passive ? 1 : (v.total + prelude_page_size(session_.get()) - 1) / prelude_page_size(session_.get())}};
+            {"selected", v.highlighted},
+            {"page", v.page}, {"pages", (v.total + prelude_page_size(session_.get()) - 1) / prelude_page_size(session_.get())}};
 }
 
 void Trial::deliver() {
@@ -119,7 +116,7 @@ bool Trial::key(int key, const QString &text, int modifiers, bool release, bool 
     const bool typing = prelude_english_edit(session_.get(), nullptr) == PRE_EN_TYPING;
     if (needsContext(v, typing, sym, mask, release)) {
         prelude_context(session_.get(), committed_.toUtf8().constData());
-        if (v.mode == PRE_ENGLISH_PREDICT && sym != ';') prelude_english_anchor(session_.get());
+        if (v.mode == PRE_ENGLISH_PREDICT) prelude_english_anchor(session_.get());
     }
     if (keys_.dispatch(session_.get(), sym, mask, release)) {
         deliver();

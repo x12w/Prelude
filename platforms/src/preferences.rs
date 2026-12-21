@@ -17,7 +17,6 @@ const OPTIONS: &[(&str, i32, i32, i32)] = &[
     // Id, lower/upper bounds, default. Boolean defaults deliberately opt out
     // of personalization and of reading data outside the active editor.
     ("private", 0, 1, 0),
-    ("next", 0, 1, 0),
     ("emoji", 0, 1, 1),
     ("symbols", 0, 1, 1),
     ("tools", 0, 1, 1),
@@ -51,7 +50,6 @@ const OPTIONS: &[(&str, i32, i32, i32)] = &[
 
 const LIMITS: &[&str] = &[
     "context",
-    "next",
     "learn",
     "phrases",
     "interests",
@@ -114,7 +112,13 @@ impl Preferences {
         let fields = doc
             .as_object_mut()
             .ok_or_else(|| invalid("invalid settings"))?;
-        fields.retain(|k, _| k != "cycle.t9" && !k.starts_with("skip.t9."));
+        // Ignore retired idle prediction flags without losing other settings.
+        fields.retain(|k, _| {
+            k != "cycle.t9"
+                && !k.starts_with("skip.t9.")
+                && k != "next"
+                && !(k.starts_with("skip.") && k.ends_with(".next"))
+        });
         let modes = doc["modes"]
             .as_array_mut()
             .ok_or_else(|| invalid("mode list"))?;
@@ -239,7 +243,6 @@ impl Preferences {
                 let skip = |feature| self.flag(&format!("skip.{}.{feature}", m.code()));
                 Skip {
                     context: skip("context"),
-                    next: skip("next"),
                     learn: skip("learn"),
                     phrases: skip("phrases"),
                     interests: skip("interests"),
@@ -253,7 +256,6 @@ impl Preferences {
             cycle,
             default,
             private: self.flag("private"),
-            auto_next: self.flag("next"),
             emoji: self.flag("emoji"),
             symbols: self.flag("symbols"),
             tools: self.flag("tools"),

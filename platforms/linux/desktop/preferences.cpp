@@ -53,7 +53,6 @@ Preferences Preferences::load(bool *valid) {
         };
         if (!json.is_object() || !inRange("version", 1, 1) || !inRange("theme", 0, 2) ||
             !inRange("fontSize", 10, 22)) return {};
-        p.autoNext = json.value("autoNext", p.autoNext);
         p.privateMode = json.value("privateMode", p.privateMode);
         p.wubi = json.value("wubi", p.wubi);
         p.vertical = json.value("vertical", p.vertical);
@@ -105,7 +104,7 @@ void Preferences::setRememberAccent(bool enabled) {
 }
 
 std::string Preferences::encode() const {
-    return Json{{"version", 1}, {"autoNext", autoNext}, {"privateMode", privateMode},
+    return Json{{"version", 1}, {"privateMode", privateMode},
                 {"wubi", wubi}, {"vertical", vertical}, {"theme", theme},
                 {"style", looks::materials.at(style).id}, {"accent", looks::accents.at(accent).id},
                 {"rememberAccent", rememberAccent}, {"savedAccents", savedAccents},

@@ -54,8 +54,9 @@ int main(int argc, char **argv) {
     CHECK(!valid);
     // An existing v1 profile (including private phrases) is upgraded only
     // after an edit. Changing material must never choose a new accent.
-    write(R"({"version":1,"wubi":true,"vertical":true,"privateMode":true,"shortcuts":{"wx":"闻弦"}})");
+    write(R"({"version":1,"autoNext":true,"wubi":true,"vertical":true,"privateMode":true,"shortcuts":{"wx":"闻弦"}})");
     auto old = Preferences::load(&valid);
+    CHECK(old.encode().find("autoNext")==std::string::npos);
     CHECK(valid && old.wubi && old.vertical && old.privateMode && old.shortcuts.at("wx") == "闻弦");
     CHECK(old.style == 0 && old.accent == 0 && !old.reduceTransparency && old.fontSize == 13);
     old.setAccent(6);
@@ -108,13 +109,13 @@ int main(int argc, char **argv) {
     trial.choose(previous["revision"].toULongLong(), 0);
     CHECK(trial.view()["text"].toString().isEmpty());
     type(" ");
-    CHECK(trial.view()["text"] == "你好" && !trial.view()["passive"].toBool());
+    CHECK(trial.view()["text"] == "你好" && trial.view()["words"].toStringList().isEmpty());
     trial.clear();
     settings.privateMode = false;
     CHECK(trial.apply(settings, false));
     type("rengong ");
-    CHECK(trial.view()["passive"].toBool());
-    CHECK(!trial.view()["numbered"].toBool() && trial.view()["pages"].toInt() == 1);
+    CHECK(trial.view()["words"].toStringList().isEmpty() && trial.view()["pages"].toInt() == 0);
+    CHECK(!trial.view()["composing"].toBool());
     type("1 ");
     CHECK(trial.view()["text"] == "人工1 ");
     trial.clear();

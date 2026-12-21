@@ -44,7 +44,7 @@ bool Panel::show(PreludeSession *s, const PreludeView &v, RECT anchor, bool mode
     const int available = std::max(anchor.top-area.top,area.bottom-anchor.bottom)-4;
     const int limit = std::min<int>(area.bottom-area.top,std::max(available,MulDiv(165,dpi,96)));
     card.update(dc, dpi, std::min(MulDiv(720, dpi, 96), int(area.right - area.left)),
-                limit, v, prelude_appearance(s), prelude_page_size(s), prelude_passive(s),
+                limit, v, prelude_appearance(s), prelude_page_size(s),
                 uiLocale(prelude_ui_language(s)), prelude_choosing_method(s));
     ReleaseDC(window, dc);
     const int width = card.width(), height = card.height(), d = 2 * card.corner();

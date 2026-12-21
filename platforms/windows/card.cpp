@@ -237,7 +237,7 @@ void Card::clear() {
 }
 
 void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeView &v,
-                  PreludeAppearance prefs, int size, bool passive, int language, bool methods) {
+                  PreludeAppearance prefs, int size, int language, bool methods) {
     // The first call happens outside DllMain. Release the matching token
     // when TSF releases the input service, before the module is unloaded.
     if (!token) {
@@ -267,7 +267,7 @@ void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeVie
             i += IS_HIGH_SURROGATE(raw[i]) ? 2 : 1;
         raw.insert(std::min(i, raw.size()), L"│");
         title += L"   " + raw;
-    } else if (passive) title += L"   " + wide(prelude_ui_label(language,"联想"));
+    }
     const bool pages = v.total > size;
     if (pages) title += L"    " + std::to_wstring(v.page + 1) + L" / " + std::to_wstring((v.total + size - 1) / size);
     auto original = SelectObject(dc, caption);
@@ -284,8 +284,8 @@ void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeVie
         widths[i] = measure(rows[i]);
     }
     SelectObject(dc, original);
-    layout = pre_layout(prefs, v.count, passive ? -1 : v.highlighted, pages,
-        methods || (!passive && v.mode != PRE_ENGLISH_PREDICT), em / scale,
+    layout = pre_layout(prefs, v.count, v.highlighted, pages,
+        methods || v.mode != PRE_ENGLISH_PREDICT, em / scale,
         titleWidth, widths, maxWidth / scale, maxHeight / scale);
 }
 

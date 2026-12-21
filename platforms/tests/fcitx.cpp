@@ -100,7 +100,9 @@ int main(int argc, char **argv) {
     CHECK(client.send(FcitxKey_space) && client.commit == saved + "你好");
     client.setCapabilityFlags(CapabilityFlag::SurroundingText);
     client.surroundingText().setText("我想喝",3,3);
-    CHECK(client.send(FcitxKey_semicolon,KeyState::Ctrl));
+    CHECK(!client.send(FcitxKey_semicolon,KeyState::Ctrl));
+    CHECK(!panel.candidateList());
+    client.type("kafei");
     CHECK(panel.candidateList() && panel.candidateList()->candidate(0).text().toString()=="咖啡");
     client.send(FcitxKey_Escape);
     client.send(FcitxKey_Shift_L);

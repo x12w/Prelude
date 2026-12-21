@@ -53,11 +53,10 @@ inline bool needsContext(const PreludeView &before, bool typing, uint32_t sym, u
     mask &= ~0x10u;
     if (before.mode == PRE_ENGLISH_PREDICT) {
         mask &= ~2u;
-        return (!(mask & ~1u) && ((sym >= 'A' && sym <= 'Z') || (sym >= 'a' && sym <= 'z'))) ||
-               (!before.count && sym == ';' && mask == 4);
+        return !(mask & ~1u) && ((sym >= 'A' && sym <= 'Z') || (sym >= 'a' && sym <= 'z'));
     }
     if (before.count) return false;
-    return (sym >= 33 && sym <= 126 && !(mask & ~1u)) || (sym == ';' && mask == 4);
+    return sym >= 33 && sym <= 126 && !(mask & ~1u);
 }
 
 // Fcitx and IBus both carry XKB keysyms and the X modifier mask. Only the

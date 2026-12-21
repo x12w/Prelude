@@ -160,7 +160,7 @@ fn supplementary_words_require_exact_spelling_and_boundaries() {
 
 #[test]
 fn stale_events_and_private_context() {
-    let mut s = Session::new(fixture(), false, false);
+    let mut s = Session::new(fixture(), true, false);
     s.set_context("你");
     assert!(s.key(key::PREDICT, 0));
     let stale = s.revision;
@@ -546,52 +546,58 @@ fn event_sequences_preserve_session_bounds() {
 }
 
 #[test]
-fn desktop_suggestions_leave_document_keys_alone() {
+fn desktop_suggestions_require_input() {
     let mut s = Session::new(fixture(), false, false);
-    type_text(&mut s, "ni ");
-    assert!(s.choices.is_empty());
-    s.reset();
-    s.set_auto_next(true);
+    for private in [Privacy::Normal, Privacy::Private] {
+        s.set_privacy(private);
+        s.reset();
+        s.set_context("你");
+        assert!(!s.key(key::PREDICT, 0) && !s.key(b';' as u32, 2));
+        assert!(s.choices.is_empty());
+        type_text(&mut s, "ni");
+        let revision = s.revision;
+        assert!(!s.choices.is_empty());
+        assert!(s.key(32, 0));
+        assert_eq!(s.commit, "你");
+        assert!(s.choices.is_empty() && !s.composing());
+        assert!(!s.choose(revision, 0));
+        assert!(!s.choose(s.revision, 0));
+        for k in [
+            b'1' as u32,
+            32,
+            key::TAB,
+            key::UP,
+            key::DOWN,
+            key::RETURN,
+            key::BACKSPACE,
+            key::PAGE_DOWN,
+            key::ESCAPE,
+            45,
+            61,
+            key::PREDICT,
+        ] {
+            assert!(!s.test(k, 0));
+        }
+        assert!(!s.key(b';' as u32, 2));
+        type_text(&mut s, "hao");
+        assert!(s.composing());
+        assert_eq!(s.preedit(), "hao");
+        assert_eq!(s.page()[0].text, "好");
+        assert!(s.choose(s.revision, 0));
+        assert_eq!(s.commit, "好");
+        assert!(s.page().is_empty());
+    }
+}
+
+#[test]
+fn touch_retains_idle_predictions() {
+    let mut s = Session::new(fixture(), true, true);
     type_text(&mut s, "ni ");
     assert_eq!(s.commit, "你");
-    assert!(s.passive && !s.composing());
+    assert!(!s.composing());
     assert_eq!(s.page()[0].text, "好");
-    for k in [
-        b'1' as u32,
-        32,
-        key::TAB,
-        key::UP,
-        key::DOWN,
-        key::RETURN,
-        key::BACKSPACE,
-        key::PAGE_DOWN,
-        45,
-        61,
-    ] {
-        assert!(!s.test(k, 0));
-    }
-    let revision = s.revision;
-    assert!(s.key(b';' as u32, 2));
-    assert!(!s.passive && !s.choose(revision, 0));
-    type_text(&mut s, "1");
-    assert_eq!(s.commit, "好");
-    s.reset();
-    type_text(&mut s, "ni ");
     assert!(s.choose(s.revision, 0));
     assert_eq!(s.commit, "好");
-    s.reset();
-    type_text(&mut s, "ni hao");
-    assert!(!s.passive && s.composing());
-    assert_eq!(s.preedit(), "hao");
-    s.reset();
-    type_text(&mut s, "ni ");
-    s.set_auto_next(false);
-    assert!(!s.passive && s.choices.is_empty() && s.commit.is_empty());
-    s.set_auto_next(true);
-    s.set_privacy(Privacy::Private);
-    type_text(&mut s, "ni ");
-    assert_eq!(s.commit, "你");
-    assert!(s.choices.is_empty());
 }
 
 #[test]

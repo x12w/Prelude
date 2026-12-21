@@ -9,15 +9,10 @@
 
 namespace prelude {
 Controller::Controller() : prefs_(Preferences::load(&valid_)) {
-    // Plugin-only sessions use the shared defaults when there is no
-    // legacy desktop.json. Never show learning as active in a private profile.
+    // Never show learning as active in a private profile.
     const int privacy = prelude_option(nullptr,"private",-1);
     if (privacy < 0) valid_ = false;
     prefs_.privateMode |= privacy != 0;
-#if !PRELUDE_STANDALONE
-    if (!QFileInfo::exists(QString::fromStdString(Preferences::path().string())))
-        prefs_.autoNext = prelude_option(nullptr,"next",-1) == 1;
-#endif
     connect(&system_, &Integration::notice, this, &Controller::notice);
     connect(&library_, &Library::notice, this, &Controller::notice);
     connect(&library_, &Library::changed, this, [this] {
@@ -51,7 +46,7 @@ QString Controller::uiText(int locale, const QString &label) const {
 }
 
 QVariantMap Controller::options() const {
-    QVariantMap result = {{"valid", valid_}, {"autoNext", prefs_.autoNext}, {"privateMode", prefs_.privateMode},
+    QVariantMap result = {{"valid", valid_}, {"privateMode", prefs_.privateMode},
             {"wubi", prefs_.wubi}, {"vertical", prefs_.vertical}, {"theme", prefs_.theme}, {"nativePanel", prefs_.nativePanel},
             {"rememberAccent", prefs_.rememberAccent}, {"quiet", prefs_.quiet}, {"style", prefs_.style}, {"accent", prefs_.accent}, {"reduceTransparency", prefs_.reduceTransparency},
             {"suggested", looks::materials[prefs_.style].suggested}, {"glass", looks::materials[prefs_.style].blur > 0},
@@ -109,7 +104,7 @@ bool Controller::save(const Preferences &prefs) {
         return reject("无法关闭隐私模式，请检查用户配置目录");
     }
     const bool reset = prefs.wubi != prefs_.wubi || prefs.shortcuts != prefs_.shortcuts;
-    const bool inputChanged = reset || prefs.privateMode != prefs_.privateMode || prefs.autoNext != prefs_.autoNext;
+    const bool inputChanged = reset || prefs.privateMode != prefs_.privateMode;
     prefs_ = prefs;
     // Restyling a live trial should not rebuild the phrase table or issue a
     // second candidate update. The view observes optionsChanged directly.
@@ -121,8 +116,7 @@ bool Controller::save(const Preferences &prefs) {
 
 bool Controller::setOption(const QString &key, int value) {
     auto prefs = prefs_;
-    if (key == "autoNext") prefs.autoNext = value;
-    else if (key == "privateMode") prefs.privateMode = value;
+    if (key == "privateMode") prefs.privateMode = value;
     else if (key == "wubi") prefs.wubi = value;
     else if (key == "vertical") prefs.vertical = value;
     else if (key == "nativePanel") prefs.nativePanel = value;
@@ -149,8 +143,8 @@ bool Controller::setOption(const QString &key, int value) {
         library_.reload();
         return true;
     }
-    if (key == "privateMode" || key == "autoNext") {
-        const char *setting=key=="privateMode" ? "private" : "next";
+    if (key == "privateMode") {
+        const char *setting="private";
         const int old=prelude_option(nullptr,setting,-1);
         if (old<0 || prelude_option(nullptr,setting,value)<0) return reject("共享设置无法保存");
         if (save(prefs)) return true;

@@ -504,7 +504,6 @@ ApplicationWindow {
                       win.trial.methods ? win.ui("方向键移动，空格切换输入法，Esc 返回") :
                       win.trial.mode === 1 ? win.ui("单按 Shift 返回原输入法") :
                       win.trial.mode === 4 ? win.ui("按 Tab 接受英文补全") :
-                      win.trial.passive ? win.ui("点击联想词，或按 Ctrl + ; 用数字选词") :
                       win.trial.composing ? win.ui("空格确认首选，数字键选词") :
                       win.ui("试试 ") + win.methodAt(win.trial.mode)[2] + win.ui("，按空格确认 · 试打不记录")
             }
@@ -618,7 +617,7 @@ ApplicationWindow {
                 id: updatePanel; y:14
                 Setting {
                     title:win.ui("闻弦桌面版更新"); glyph:"spark"
-                    description:win.ui("试试中文场景词、续写和符号搜索")
+                    description:win.ui("输入时显示候选，选完自动收起")
                     NavAction { text:win.ui("看看怎么用"); onClicked:{ news.visible=false; win.navigate(8) } }
                     IconAction { glyph:"close"; text:win.ui("收起更新提示"); onClicked:news.visible=false }
                 }
@@ -626,12 +625,6 @@ ApplicationWindow {
         }
         Title { text: win.ui("智能输入") }
         Group {
-            Setting {
-                glyph: "spark"; title: win.ui("自动联想")
-                description: win.settings.privateMode ? win.ui("隐私模式下暂停联想") : win.ui("中文上屏后，根据上文推荐下一个词")
-                Toggle { text: win.ui("自动联想"); option: "autoNext"; enabled: !win.settings.privateMode }
-            }
-            Divider {}
             Setting {
                 glyph: "shield"; title: win.ui("隐私模式")
                 description: win.ui("不读取光标前的文字，不使用个人短语")
@@ -1097,8 +1090,6 @@ ApplicationWindow {
             Group {
                 SwitchRow { name: restrictions.prefix+"context"; glyph: "text"; title: win.ui("不读取光标前的文字") }
                 Divider {}
-                SwitchRow { name: restrictions.prefix+"next"; glyph: "spark"; title: win.ui("不自动联想下一词"); description: win.ui("仍可按 Ctrl + ; 手动查看联想") }
-                Divider {}
                 SwitchRow { name: restrictions.prefix+"learn"; glyph: "history"; title: win.ui("不记录或使用选词习惯") }
                 Divider {}
                 SwitchRow { name: restrictions.prefix+"phrases"; title: win.ui("不使用个人短语") }
@@ -1121,8 +1112,6 @@ ApplicationWindow {
             Title { text: win.ui("候选与上下文") }
             Group {
                 SwitchRow { glyph: "text"; name: "context"; title: win.ui("使用光标前的文字"); available: !win.settings.privateMode; description: win.ui("仅在本机使用当前编辑框的上文") }
-                Divider {}
-                SwitchRow { glyph: "spark"; name: "autoNext"; title: win.ui("上屏后自动联想"); available: !win.settings.privateMode; description: win.ui("按 Ctrl + ; 进入选词，关闭后也可手动调用") }
                 Divider {}
                 SwitchRow { name: "chat"; title: win.ui("中文对话预测"); description: win.ui("用随包模型补全口语、简拼和接续短句") }
                 Divider {}
@@ -1882,10 +1871,9 @@ ApplicationWindow {
         LessonGroup {
             samples: [[win.ui("场景词"),"chanpinluxiantu",0,"产品路线图"],
                       [win.ui("缺省输入"),"cplxt",0,"产品路线图"],
-                      [win.ui("续写"),"muluyema",0,"目录页码 → 再对一遍"],
+                      [win.ui("分段选词"),"jintianwanshangchishenme",0,"今天 → 晚上 → 吃什么"],
                       [win.ui("符号候选"),"cifang",0,"^"]]
         }
-        Note { text: win.ui("仍可按 Ctrl + ; 手动查看联想"); visible: !win.settings.autoNext && !win.settings.privateMode; topPadding:8 }
         Title { text: win.ui("常用功能") }
         Group {
             Setting {
@@ -1910,8 +1898,7 @@ ApplicationWindow {
         }
         Title { text:win.ui("点选示例进入试打，空格确认首选") }
         LessonGroup {
-            samples: [[win.ui("全键拼音"),"nihao",0],[win.ui("缺省输入"),"jtwsgsm",0],[win.ui("分段选词"),"jintianwanshangchishenme",0],
-                      [win.ui("五笔 86"),"wqvb",2],[win.ui("英文补全 · 按 Tab"),"hel",4],
+            samples: [[win.ui("全键拼音"),"nihao",0],[win.ui("缺省输入"),"jtwsgsm",0],[win.ui("五笔 86"),"wqvb",2],[win.ui("英文补全 · 按 Tab"),"hel",4],
                       [win.ui("算式"),"v12.5*4",0],[win.ui("日期"),"v20240229",0],[win.ui("字形拼接"),"uriyue",0],
                       [win.ui("表情检索"),"vvzhu",0],[win.ui("查字音"),"u+4e0c",0]]
         }
@@ -1983,7 +1970,6 @@ ApplicationWindow {
                     [win.ui("切换拼音和五笔"), "Ctrl + Shift + F12"],
                     [win.ui("切换英文预测"), "Ctrl + Shift + E"],
                     [win.ui("接受英文补全"), "Tab"],
-                    [win.ui("选择下一个词"), "Ctrl + ;"],
                     [win.ui("切换中英文标点"), "Ctrl + ."],
                     [win.ui("候选翻页"), "PgUp / PgDn"]
                 ]

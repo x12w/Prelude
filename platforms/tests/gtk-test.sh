@@ -92,6 +92,15 @@ box.add(text)
 box.add(password)
 path = os.path.join(os.environ['HOME'], 'result')
 
+# GTK binds Ctrl+; to its emoji picker. Record delivery to the application
+# but keep the popup from grabbing the next test keystroke.
+def insert_emoji(entry):
+    entry.stop_emission_by_name('insert-emoji')
+    with open(path + '.emoji', 'w') as out:
+        out.write('application')
+
+text.connect('insert-emoji', insert_emoji)
+
 def snapshot():
     with open(path + '.tmp', 'w') as out:
         out.write(text.get_text() + ('|direct' if password.get_text() == 'nihao' else '|'))
@@ -179,7 +188,8 @@ check 'abc|' ctrl+shift+F12 ctrl+a BackSpace Shift_L a b c
 check 'abc北京|' Shift_L b e i j i n g 1
 check 't|' ctrl+a BackSpace ctrl+shift+e t
 check 'thank|' h a n k
-check 'thank you |' space Tab
+check 'thank |' space
+check 'thank you |' y o Tab
 check 'thank you!|' BackSpace Shift_L exclam Shift_L
 check 'good mor|' ctrl+a BackSpace g o o d space m o r
 check 'good morx|' x
@@ -232,7 +242,13 @@ if [[ $1 == desktop ]]; then
     config '{}'
     check '人工|' ctrl+a BackSpace r e n g o n g space
 fi
-check '人工智能|' ctrl+semicolon 1
+# Test passthrough and typed context separately. After an application-side
+# deletion Qt may stop offering its surrounding text to the input method.
+check '人工1|' ctrl+semicolon 1
+if [[ -z ${PRELUDE_QT_CLIENT:-} ]]; then
+    [[ $(cat "$HOME/result.emoji") == application ]]
+fi
+check '人工智能|' ctrl+a BackSpace r e n g o n g space z h i n e n g space
 if command -v prelude-settings >/dev/null; then
     [[ $(prelude-settings undo-pick) == 'undo-pick on' ]]
     prelude-settings undo-pick off
@@ -257,7 +273,8 @@ if command -v prelude-settings >/dev/null; then
         for i in {1..50}; do if [[ $(active) == prelude ]]; then break; fi; sleep .1; done
         [[ $(active) == prelude ]]
     fi
-    check '人工智能|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
+    check '人工1|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
+    check '人工智能|' ctrl+a BackSpace r e n g o n g space z h i n e n g space
 fi
 if [[ $1 != desktop ]]; then
     # Older standalone users keep both privacy and their original shortcuts
@@ -267,8 +284,9 @@ if [[ $1 != desktop ]]; then
     check '自定义短语|' ctrl+a BackSpace w x s r space
     printf '%s\n' '{"privateMode":true,"shortcuts":{"nh":"自定义短语"}}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
     check '你好|' ctrl+a BackSpace n h space
-    printf '%s\n' '{"autoNext":false}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
-    check '人工智能|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
+    printf '%s\n' '{"autoNext":true}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
+    check '人工1|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
+    check '人工智能|' ctrl+a BackSpace r e n g o n g space z h i n e n g space
 fi
 if [[ ${PRELUDE_TEST_GUI:-0} == 1 ]]; then
     # The launcher must work from an ordinary framework client with no

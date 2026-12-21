@@ -93,8 +93,10 @@ static void english(PreludeResources *data) {
     };
     direct(desk,"thank");
     auto v=desk.key(' ');
-    CHECK(std::string(v.commit)==" " && v.count>0 && std::string(v.words[0])=="you");
-    CHECK(std::string(desk.key(PRE_TAB).commit)=="you ");
+    CHECK(std::string(v.commit)==" " && !v.count);
+    desk.pass(PRE_TAB); desk.pass(' '); desk.pass(';',PRE_CTRL);
+    direct(desk,"yo");
+    CHECK(std::string(desk.key(PRE_TAB).commit)=="u " && !desk.view().count);
     direct(desk,"teh");
     CHECK(std::string(desk.key('.').commit)==".");
     direct(desk,"iPh");
@@ -289,7 +291,9 @@ int main(int argc, char **argv) {
         CHECK(std::string(dialogue.view().commit)=="我在地铁上");
         prelude_reset(dialogue.s);
         prelude_context(dialogue.s,"今天晚上");
-        dialogue.key(';',PRE_CTRL);
+        dialogue.pass(';',PRE_CTRL);
+        CHECK(!dialogue.view().count);
+        dialogue.type("chishenme");
         dialogue.select("吃什么");
         CHECK(std::string(dialogue.view().commit)=="吃什么");
     }
@@ -305,8 +309,10 @@ int main(int argc, char **argv) {
         CHECK(prelude_set_shortcuts(data,""));
         prelude_auto_next(preview.s,1);
         preview.expect("rengong","人工");
-        CHECK(prelude_passive(preview.s));
+        CHECK(!prelude_passive(preview.s) && !preview.view().count);
         preview.pass('1'); preview.pass(' '); preview.pass(PRE_TAB);
+        preview.pass(';',PRE_CTRL); preview.pass(PRE_PREDICT);
+        preview.type("zhineng");
         preview.select("智能");
         CHECK(std::string(preview.view().commit)=="智能");
         prelude_auto_next(preview.s,0);
@@ -408,7 +414,9 @@ int main(int argc, char **argv) {
     a.key('.',PRE_CTRL);
     prelude_context(a.s,"3"); a.pass('.');
     prelude_context(a.s,"人工");
-    CHECK(std::string(a.key(';',PRE_CTRL).words[0])=="智能");
+    a.pass(';',PRE_CTRL); a.pass(PRE_PREDICT);
+    CHECK(!a.view().count);
+    a.type("zhineng");
     a.select("智能"); CHECK(std::string(a.view().commit)=="智能");
     a.type("nihao");
     auto rev=a.view().revision;

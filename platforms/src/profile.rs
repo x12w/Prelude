@@ -21,7 +21,7 @@ pub fn stamp(path: &Path) -> Stamp {
     let meta = path.metadata().ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
-// Older Linux releases store auto-next, privacy, Wubi and a short list of
+// Older Linux releases store privacy, Wubi and a short list of
 // personal abbreviations alongside the appearance. An IBus or Fcitx client
 // must honor those settings even before the first settings-window launch.
 #[cfg(target_os = "linux")]
@@ -73,7 +73,6 @@ impl Legacy {
             })
         };
         options.private |= flag("privateMode", false)?;
-        options.auto_next = flag("autoNext", true)?;
         if !managed && flag("wubi", false)? && options.enabled.contains(&Mode::Wubi) {
             options.default = Mode::Wubi;
         }
@@ -356,8 +355,7 @@ impl Desktop for Profile {
     }
     fn picked(&self, m: Mode, raw: &str, word: &str) {
         // A transient disk error must never disrupt input.
-        // A just-acknowledged pick does not invalidate the newly displayed
-        // next-word preview. The next composition still sees the new ranking.
+        // Apply the new ranking on the next composition.
         if let Ok(mut cache) = self.cache.lock() {
             cache.refresh(&self.dir);
             if !cache.options.private

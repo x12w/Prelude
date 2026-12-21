@@ -40,7 +40,6 @@
     _composing = v.composing;
     _punctuation = v.punctuation;
     _page = v.page;
-    _passive = prelude_passive(session);
     _choosingMethod = prelude_choosing_method(session);
     _pageSize = prelude_page_size(session);
     _appearance = prelude_appearance(session);

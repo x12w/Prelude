@@ -199,7 +199,8 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                                                    (key.code >= 'a' && key.code <= 'z'));
         if (start) englishAnchored = false;
         if (!before.composing && (!before.count || start) && !typing && prelude_can_context(s) &&
-            before.mode != PRE_ENGLISH && key.pick < 0 && key.code <= '~') {
+            before.mode != PRE_ENGLISH && key.pick < 0 && !(key.modifiers & PRE_CTRL) &&
+            key.code > ' ' && key.code <= '~') {
             bool readable = false;
             auto text = preceding(ec, range.Get(), &readable);
             if (context.Get() != ctx || s != session.get()) return S_FALSE;

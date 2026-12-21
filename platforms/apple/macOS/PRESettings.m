@@ -78,7 +78,7 @@ static NSArray<NSString *> *samples(void) {
     [_input setPrivacy:PRE_NORMAL];
     PREState *before = _input.state;
     BOOL typing = before.englishEdit == PRE_EN_TYPING;
-    if (!before.composing && !typing && key < 127 && _input.canUseContext) {
+    if (!before.composing && !typing && key > 32 && key < 127 && !(mods & PRE_CTRL) && _input.canUseContext) {
         [_input contextBefore:_document];
         if (before.mode == PRE_ENGLISH_PREDICT) [_input anchorEnglish];
     }
@@ -552,7 +552,7 @@ static NSString *modeName(NSString *code) {
 }
 - (void)home {
     if (_news) {
-        [self label:PRELabel(@"试试中文场景词、续写和符号搜索") x:Left+139 y:36 w:371 size:14];
+        [self label:PRELabel(@"输入时显示候选，选完自动收起") x:Left+139 y:36 w:371 size:14];
         [self button:PRELabel(@"看看怎么用") x:Left+531 y:27 w:173 primary:NO action:^(NSControl *b){ [self go:Guide tab:0]; }];
         if ([self get:@"seen"] < 2) prelude_option(NULL,"seen",2);
     }
@@ -648,12 +648,12 @@ static NSString *modeName(NSString *code) {
     [self label:PRELabel(@"默认沿用通用设置。打开下方开关可单独停用功能，不影响其他输入方式。")
               x:Left y:170 w:Body size:14];
     [self label:[NSString stringWithFormat:PRELabel(@"在「%@」中停用"), PRELabel(@(pre_name((int)_restricted)))] x:Left y:219 w:Body size:18];
-    NSArray *keys = @[@"context", @"next", @"learn", @"phrases", @"emoji", @"symbols", @"interests", @"wordPack"];
-    NSArray *namesForKeys = @[PRELabel(@"不读取光标前的文字"), PRELabel(@"不自动联想下一词"), PRELabel(@"不记录或使用选词习惯"),
+    NSArray *keys = @[@"context", @"learn", @"phrases", @"emoji", @"symbols", @"interests", @"wordPack"];
+    NSArray *namesForKeys = @[PRELabel(@"不读取光标前的文字"), PRELabel(@"不记录或使用选词习惯"),
         PRELabel(@"不使用个人短语"), PRELabel(@"不推荐表情"), PRELabel(@"不推荐符号"), PRELabel(@"不使用兴趣词库"), PRELabel(@"不使用个人词库")];
     NSString *code = @(pre_code((int)_restricted));
-    for (int i=0;i<8;i++) {
-        if (i==7 && _restricted!=PRE_PINYIN) break;
+    for (NSUInteger i=0;i<keys.count;i++) {
+        if (_restricted!=PRE_PINYIN && [keys[i] isEqualToString:@"wordPack"]) continue;
         NSString *key = [NSString stringWithFormat:@"skip.%@.%@", code, keys[i]];
         [self toggle:namesForKeys[i] key:key x:Left+365*(i%2) y:275+58*(i/2)];
     }
@@ -661,19 +661,18 @@ static NSString *modeName(NSString *code) {
         if ([self confirm:PRELabel(@"仅清除此输入方式的限制，保留个人短语和选词记录。继续吗？")])
             [self set:[@"inherit." stringByAppendingString:code] value:1];
     }];
-    [self label:PRELabel(@"停用自动联想后，仍可按 ⌃ ; 手动查看下一词。") x:Left y:586 w:Body size:13];
 }
 - (void)prediction {
     if (_tab) { [self exclusions]; return; }
-    [self button:PRELabel(@"按输入方式") x:Left+564 y:516 w:136 primary:NO action:^(NSControl *b) {
+    [self button:PRELabel(@"按输入方式") x:Left y:516 w:339 primary:NO action:^(NSControl *b) {
         self->_restricted = [self get:@"default"]; [self go:Prediction tab:1];
     }];
-    NSArray *keys = @[@"context", @"next", @"emoji", @"symbols", @"english", @"readings",
+    NSArray *keys = @[@"context", @"private", @"emoji", @"symbols", @"english", @"readings",
                       @"chat", @"clock", @"tools", @"interests", @"phrases", @"learn"];
-    NSArray *labels = @[PRELabel(@"参考光标前的文字"), PRELabel(@"上屏后显示联想"), PRELabel(@"Emoji 候选"), PRELabel(@"符号候选"),
+    NSArray *labels = @[PRELabel(@"参考光标前的文字"), PRELabel(@"全局隐私模式"), PRELabel(@"Emoji 候选"), PRELabel(@"符号候选"),
         PRELabel(@"中文输入中提示英文"), PRELabel(@"显示生僻字读音"), PRELabel(@"口语与简拼增强"), PRELabel(@"日期、时间候选"),
         PRELabel(@"v / u 工具与表情检索"), PRELabel(@"使用兴趣词库"), PRELabel(@"使用自定义短语"), PRELabel(@"学习已确认的选词")];
-    for (int i = 0; i < 12; ++i)
+    for (NSUInteger i = 0; i < keys.count; ++i)
         [self toggle:labels[i] key:keys[i] x:Left+365*(i%2) y:121+54*(i/2)];
     [self label:PRELabel(@"每页候选") x:Left y:460 w:116 size:14];
     [self picker:@[@"3",@"4",@"5",@"6",@"7",@"8",@"9"] index:[self get:@"pageSize"]-3 x:Left+130 y:455 w:131
@@ -683,8 +682,7 @@ static NSString *modeName(NSString *code) {
     [self picker:@[PRELabel(@"按频次"),PRELabel(@"1 小时"),PRELabel(@"6 小时"),PRELabel(@"24 小时"),PRELabel(@"7 天")]
           index:[hours indexOfObject:_prefs[@"suggestHours"]] x:Left+510 y:455 w:164
           action:^(NSInteger i) { [self set:@"suggestHours" value:hours[i].integerValue]; }];
-    [self toggle:PRELabel(@"全局隐私模式") key:@"private" x:Left y:521];
-    [self button:PRELabel(@"管理选词记录") x:Left+365 y:516 w:192 primary:NO action:^(NSControl *b) { [self go:Words tab:1]; }];
+    [self button:PRELabel(@"管理选词记录") x:Left+365 y:516 w:339 primary:NO action:^(NSControl *b) { [self go:Words tab:1]; }];
     [self label:PRELabel(@"默认不记录选词。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。")
               x:Left y:583 w:Body size:13];
 }
@@ -1186,9 +1184,9 @@ static NSString *modeName(NSString *code) {
     [self button:PRELabel(@"快捷键和教程") x:Left+193 y:549 w:175 primary:NO action:^(NSControl *b) { [self go:Guide tab:0]; }];
 }
 - (void)guide {
-    NSArray *keys = @[@"Shift", @"⌃ ⇧ G", @"⌃ ⇧ F9", @"⌃ ⇧ E", @"⌃ .", @"⌃ ;", @"⌃ ⇧ ;", @"⌃ ⇧ F11", @"Page Up / Page Down"];
+    NSArray *keys = @[@"Shift", @"⌃ ⇧ G", @"⌃ ⇧ F9", @"⌃ ⇧ E", @"⌃ .", @"⌃ ⇧ F12", @"⌃ ⇧ ;", @"⌃ ⇧ F11", @"Page Up / Page Down"];
     NSArray *actions = @[PRELabel(@"临时切换英文直通，再按一次返回原输入法"), PRELabel(@"切换快捷列表中的输入方式"), PRELabel(@"全部输入法"),
-        PRELabel(@"切换英文预测，Tab 主动补全，输入的原文实时上屏"), PRELabel(@"切换中英文标点"), PRELabel(@"主动联想，用数字、空格或点击选词"),
+        PRELabel(@"切换英文预测，Tab 主动补全，输入的原文实时上屏"), PRELabel(@"切换中英文标点"), PRELabel(@"切换拼音和五笔"),
         PRELabel(@"表情检索，继续输入拼音或英文关键词"), PRELabel(@"显示剪贴板建议，需要在输入设置中开启"),
         PRELabel(@"翻页。方向键移动，回车提交原文，Esc 取消")];
     for (NSUInteger i=0; i<keys.count; i++) {
@@ -1198,11 +1196,11 @@ static NSString *modeName(NSString *code) {
     [self label:PRELabel(@"在全拼中试用") x:Left y:445 w:335 size:16];
     [self button:PRELabel(@"查看兴趣词库") x:Left+354 y:434 w:170 primary:NO action:^(NSControl *b){ [self go:Library tab:1]; }];
     [self button:PRELabel(@"试写三个「牛」") x:Left+531 y:434 w:170 primary:NO action:^(NSControl *b){ [self go:Handwriting tab:0]; }];
-    NSArray *examples = @[@"chanpinluxiantu", @"cplxt", @"muluyema", @"cifang",
+    NSArray *examples = @[@"chanpinluxiantu", @"cplxt", @"jiagou", @"cifang",
                           @"v20240229", @"v12.5*4", @"uriyue", @"vvzhu"];
     for (NSUInteger i=0;i<examples.count;i++) [self button:examples[i] x:Left+177*(i%4) y:484+47*(i/4) w:170 primary:NO
         action:^(NSControl *b){ [self sample:examples[i] mode:0]; }];
-    [self label:PRELabel(@"全拼或简拼输入「产品路线图」。选「目录页码」后按 ⌃ ; 看联想。输入 cifang 找 ^。")
+    [self label:PRELabel(@"全拼或简拼输入「产品路线图」。输入 jiagou 选「架构」，输入 cifang 找 ^。")
               x:Left y:584 w:Body size:13];
 }
 - (void)build {

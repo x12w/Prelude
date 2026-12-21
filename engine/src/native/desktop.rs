@@ -13,7 +13,6 @@ use std::{
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Skip {
     pub context: bool,
-    pub next: bool,
     pub learn: bool,
     pub phrases: bool,
     pub interests: bool,
@@ -32,7 +31,6 @@ pub struct Settings {
     pub cycle: Vec<Mode>,
     pub default: Mode,
     pub private: bool,
-    pub auto_next: bool,
     pub emoji: bool,
     pub symbols: bool,
     pub tools: bool,
@@ -59,7 +57,6 @@ impl Default for Settings {
             enabled,
             default: Mode::Pinyin,
             private: false,
-            auto_next: false,
             emoji: true,
             symbols: true,
             tools: true,

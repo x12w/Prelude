@@ -99,16 +99,19 @@ static void checkLegacySettings(const fs::path &path){
     const auto settings = path / "desktop-v1.json";
     // Upgrade a real v1 layout without resetting unrelated preferences.
     std::ofstream(settings) << R"({"version":1,"modes":["t9","wubi","pinyin"],"default":"t9",)"
-        R"("cycle.t9":true,"cycle.wubi":false,"cycle.pinyin":false,"skip.t9.context":1,"theme":2})";
+        R"("next":1,"skip.en.next":1,"skip.wubi.emoji":1,"cycle.t9":true,"cycle.wubi":false,"cycle.pinyin":false,"skip.t9.context":1,"theme":2})";
     CHECK(prelude_option(profile,"default",-1)==PRE_WUBI);
     CHECK(prelude_option(profile,"cycle.wubi",-1)==1);
     CHECK(prelude_option(profile,"cycle.pinyin",-1)==0);
     CHECK(prelude_option(profile,"theme",-1)==2);
+    CHECK(prelude_option(profile,"skip.wubi.emoji",-1)==1);
+    CHECK(prelude_option(profile,"next",-1)<0 && prelude_option(profile,"skip.en.next",-1)<0);
     CHECK(prelude_option(profile,"theme",1)==1);
     {
         std::ifstream saved(settings);
         std::string contents((std::istreambuf_iterator<char>(saved)), {});
         CHECK(!contents.empty() && contents.find("t9")==std::string::npos);
+        CHECK(contents.find("next")==std::string::npos);
     }
     std::ofstream(settings) << R"({"version":1,"modes":["t9"],"default":"t9","cycle.pinyin":false})";
     CHECK(prelude_option(profile,"default",-1)==PRE_PINYIN);
@@ -153,9 +156,10 @@ int main(int argc,char **argv){
             CHECK(ime.view().revision==editing);
             ime.top("你好");
         }
-        opt("next",1);prelude_refresh(ime.s);
-        CHECK(ime.view().revision==editing);
-        opt("next",0);prelude_refresh(ime.s);
+        CHECK(prelude_option(profile,"next",1)<0);
+        CHECK(prelude_option(profile,"skip.en.next",1)<0);
+        prelude_auto_next(ime.s,1);
+        prelude_refresh(ime.s);
         CHECK(ime.view().revision==editing);
         CHECK(prelude_option(profile,"rememberAccent",-1)==0);
         opt("accent",7);opt("look",4);
@@ -258,17 +262,19 @@ int main(int argc,char **argv){
         ime.key(PRE_EXPRESSIONS);ime.type("pig");
         CHECK(!*ime.view().commit && std::string(ime.choose("🐖").commit)=="🐖");
         CHECK(prelude_english_edit(ime.s,nullptr)==PRE_EN_IDLE);
-        ime.reset(); opt("next",1);
+        ime.reset();
         prelude_privacy(ime.s,PRE_NORMAL);
         prelude_english_anchor(ime.s);
-        ime.type("than");ime.choose("thank");ime.top("you");CHECK(prelude_passive(ime.s));
-        CHECK(std::string(ime.key(PRE_TAB).commit)=="you ");
-        // Method restrictions narrow global permissions. Manual expression
-        // search and active Ctrl+; are independent of unsolicited suggestions.
-        ime.reset(); opt("skip.en.next",1);
-        prelude_refresh(ime.s); prelude_english_anchor(ime.s);
-        ime.type("than");ime.choose("thank");
+        ime.type("than");
+        CHECK(std::string(ime.choose("thank").commit)=="k ");
         CHECK(!prelude_passive(ime.s) && !ime.view().count);
+        CHECK(!prelude_test(ime.s,PRE_TAB,0) && !prelude_test(ime.s,' ',0));
+        CHECK(!prelude_test(ime.s,';',PRE_CTRL));
+        // A typed prefix still gets contextual completion.
+        prelude_english_anchor(ime.s);
+        ime.type("yo");ime.top("you");
+        CHECK(std::string(ime.key(PRE_TAB).commit)=="u " && !ime.view().count);
+        // Explicit expression search remains independent of emoji suggestions.
         ime.reset(); opt("skip.en.emoji",1); prelude_refresh(ime.s);
         prelude_english_anchor(ime.s);ime.type("pig");CHECK(ime.find("🐖",false)<0);
         CHECK(!prelude_test(ime.s, PRE_EXPRESSIONS, 0)); // finish typing before opening tools
@@ -290,7 +296,7 @@ int main(int argc,char **argv){
         opt("inherit.pinyin",1);prelude_refresh(ime.s);CHECK(ime.find("🐖")>=0);
         CHECK(prelude_option(profile,"skip.en.context",-1)==1);
         opt("inherit.en",1);opt("inherit.wubi",1);
-        ime.reset(); opt("next",0);
+        ime.reset();
         ime.key(PRE_SET_PINYIN);ime.type("nihao");ime.top("你好");
         auto revision=ime.view().revision;
         opt("default",PRE_WUBI);prelude_refresh(ime.s);

@@ -42,13 +42,11 @@ struct State final : InputContextProperty {
     int privacy = PRE_NORMAL;
     bool privateMode = false;
     bool vertical = false;
-    bool passive() const { return prelude_passive(session); }
 #ifdef PRELUDE_EMBEDDED
     prelude::CandidatePanel *panel = nullptr;
     void configure(const prelude::Preferences &prefs, bool setScheme) {
         privateMode = prefs.privateMode;
         vertical = prefs.vertical;
-        prelude_auto_next(session, prefs.autoNext);
         if (setScheme && prelude_option(nullptr,"managed",-1)==0) {
             prelude_reset(session);
             prelude_key(session, prefs.wubi ? PRE_SET_WUBI : PRE_SET_PINYIN, 0);
@@ -115,8 +113,7 @@ public:
         : ic_(ic->watch()), state_(state), revision_(v.revision), page_(v.page),
           pages_((v.total + prelude_page_size(state->session) - 1) / prelude_page_size(state->session)) {
         setPageSize(prelude_page_size(state->session));
-        if (state->passive()) pages_ = 1;
-        if ((v.mode == PRE_ENGLISH_PREDICT && !prelude_choosing_method(state->session)) || state->passive())
+        if (v.mode == PRE_ENGLISH_PREDICT && !prelude_choosing_method(state->session))
             setLabels(std::vector<std::string>(PRE_PAGE_SIZE, ""));
         else
             setLabels({"1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. "});
@@ -173,8 +170,7 @@ void render(InputContext *ic, State *state, bool deliver) {
     if (v.count) {
         panel.setCandidateList(std::make_unique<Page>(ic, state, v));
         if (prelude_choosing_method(state->session)) panel.setAuxUp(Text(panelLabel(state->session, "全部输入法")));
-        else if (state->passive()) panel.setAuxUp(Text(panelLabel(state->session, "联想   Ctrl + ;  选词")));
-        if (!state->passive() && v.total > prelude_page_size(state->session))
+        if (v.total > prelude_page_size(state->session))
             panel.setAuxDown(Text(std::to_string(v.page + 1) + "/" +
                                    std::to_string((v.total + prelude_page_size(state->session) - 1) / prelude_page_size(state->session))));
     }
@@ -358,7 +354,7 @@ public:
         if (needsContext(before, typing, raw.sym(), raw.states().toInteger(), event.isRelease())) {
             auto text = readSurrounding(ic, state);
             if (text.available) prelude_context(state->session, text.before.c_str());
-            if (before.mode == PRE_ENGLISH_PREDICT && raw.sym() != ';') state->english.start(state->session, text);
+            if (before.mode == PRE_ENGLISH_PREDICT) state->english.start(state->session, text);
         }
         if (state->keys.dispatch(state->session, raw.sym(), raw.states().toInteger(), event.isRelease())) {
             event.filterAndAccept();

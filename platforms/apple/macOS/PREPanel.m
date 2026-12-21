@@ -132,7 +132,7 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
         NSMutableString *line = [state.preedit mutableCopy];
         [line insertString:@"│" atIndex:MIN(line.length, state.caret)];
         [head appendFormat:@"   %@", line];
-    } else if (state.passive) [head appendString:PREString(locale, @"   联想")];
+    }
     if (pages) [head appendFormat:@"    %d / %d", state.page+1, (state.total+state.pageSize-1)/state.pageSize];
     _title = head.copy;
     double widths[PRE_PAGE_SIZE] = {0};
@@ -144,8 +144,8 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
         widths[i] = [s sizeWithAttributes:@{NSFontAttributeName:_strong}].width + 2;
     }
     _rows = rows.copy;
-    _layout = pre_layout(prefs, (int)_rows.count, state.passive ? -1 : state.highlighted, pages,
-        state.choosingMethod || (!state.passive && state.mode != PRE_ENGLISH_PREDICT), em,
+    _layout = pre_layout(prefs, (int)_rows.count, state.highlighted, pages,
+        state.choosingMethod || state.mode != PRE_ENGLISH_PREDICT, em,
         [_title sizeWithAttributes:@{NSFontAttributeName:_caption}].width, widths, width, height);
     self.frame = NSMakeRect(0, 0, _layout.w, _layout.h);
     if (!target) return self;

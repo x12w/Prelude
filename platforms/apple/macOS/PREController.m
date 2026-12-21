@@ -194,7 +194,7 @@ unsigned PRECode(NSEvent *event, unsigned mods) {
     BOOL start = before.mode == PRE_ENGLISH_PREDICT && before.englishEdit != PRE_EN_TYPING &&
                  !(mods & PRE_CTRL) && ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'));
     if (_input.canUseContext && !before.composing && (!before.words.count || start) && before.englishEdit != PRE_EN_TYPING && before.mode != PRE_ENGLISH &&
-        (!(mods & PRE_CTRL) || key == ';')) [_input contextBefore:context(client)];
+        !(mods & PRE_CTRL) && key > 32 && key < 127) [_input contextBefore:context(client)];
     if (start) {
         _englishStart = NSNotFound;
         if (_input.canUseContext) @try {
@@ -215,7 +215,7 @@ unsigned PRECode(NSEvent *event, unsigned mods) {
                 return NO; // Let the editor actually delete the letter.
             }
         }
-        if (before.mode == PRE_ENGLISH_PREDICT || before.passive) [self cancelComposition];
+        if (before.mode == PRE_ENGLISH_PREDICT) [self cancelComposition];
         return NO;
     }
     [self render:s client:client showMode:s.mode != before.mode || s.punctuation != before.punctuation];

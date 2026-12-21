@@ -160,8 +160,6 @@ pub struct Session {
     search: Option<String>,
     deferred_default: bool,
     pending_learning: Option<(Mode, String, String)>,
-    auto_next: bool,
-    pub(super) passive: bool,
     width: usize,
     privacy: Privacy,
     chinese: Mode,
@@ -209,7 +207,6 @@ impl Session {
         Self {
             data,
             touch,
-            auto_next: !touch && options.auto_next,
             requested: Privacy::Normal,
             trial: false,
             fallback_english: Default::default(),
@@ -218,7 +215,6 @@ impl Session {
             palette: None,
             search: None,
             deferred_default: false,
-            passive: false,
             width: if light { 6 } else { 24 },
             privacy,
             chinese: if matches!(mode, Mode::Wubi | Mode::T9) {
@@ -335,7 +331,6 @@ impl Session {
         self.methods = None;
         self.palette = None;
         self.search = None;
-        self.passive = false;
         self.predicted = None;
         self.english.reset();
         self.fallback_english.reset();
@@ -368,13 +363,6 @@ impl Session {
         if !self.touch {
             if let Some(source) = self.data.desktop.get() {
                 let next = source.options();
-                // This flag controls what happens *after* accepting a word.
-                // In particular, the first Linux appearance write may persist
-                // an existing per-client default. Keep a live click valid.
-                if next.auto_next != self.options.auto_next {
-                    self.set_auto_next(next.auto_next);
-                    self.options.auto_next = next.auto_next;
-                }
                 if next != self.options {
                     // Stale pointer clicks must never select the method that
                     // just moved into the old slot, or a word behind the menu.
@@ -495,15 +483,6 @@ impl Session {
         }
         false
     }
-    /// Desktop next-word previews are clickable, but must leave application
-    /// navigation and literal keys alone until the user requests selection.
-    pub fn set_auto_next(&mut self, enabled: bool) {
-        self.auto_next = enabled && !self.touch;
-        if !self.auto_next && self.passive {
-            self.begin();
-            self.clear();
-        }
-    }
     pub fn set_context(&mut self, value: &str) {
         if !self.can_context()
             || self.palette.is_some()
@@ -537,7 +516,6 @@ impl Session {
         }
     }
     fn refresh(&mut self) {
-        self.passive = false;
         self.selected = 0;
         self.spelling = None;
         if self.special() {
@@ -645,8 +623,14 @@ impl Session {
             }
         }
     }
-    fn predict(&mut self) {
-        if self.privacy == Privacy::Normal && self.mode != Mode::English && !self.composing() {
+    /// Only touch keyboards have a persistent strip for predictions between words.
+    /// Desktop uses the same context when ranking the next non-empty input.
+    fn predict_touch(&mut self) {
+        if self.touch
+            && self.privacy == Privacy::Normal
+            && self.mode != Mode::English
+            && !self.composing()
+        {
             self.selected = 0;
             self.choices = if self.mode == Mode::EnglishPredict {
                 self.english
@@ -802,10 +786,6 @@ impl Session {
             }
             self.english_pick = Some((prefix, replace));
             self.clear();
-            if space && self.auto_next && !self.options.skip(self.mode).next {
-                self.predict();
-                self.passive = !self.choices.is_empty();
-            }
             return;
         }
         if c.consumed == 0 && !self.input.is_empty() || !self.input.is_char_boundary(c.consumed) {
@@ -817,9 +797,8 @@ impl Session {
         if rest.is_empty() {
             self.emit(&(self.prefix() + &c.text));
             self.clear();
-            if self.touch || self.auto_next && !self.options.skip(self.mode).next {
-                self.predict();
-                self.passive = self.auto_next && !self.choices.is_empty();
+            if self.touch {
+                self.predict_touch();
             }
         } else {
             self.predicted = None;
@@ -1103,7 +1082,7 @@ impl Session {
             }
         }
         let active = self.composing();
-        let visible = active || (!self.passive && !self.choices.is_empty());
+        let visible = active || !self.choices.is_empty();
         let typing = !self.appended.is_empty();
         // XKB, ToUnicodeEx and NSEvent have already resolved Caps Lock.
         // Predictive alphabetic methods accept Caps-Lock printable input.
@@ -1123,8 +1102,8 @@ impl Session {
             (71 | 103, 3) if !self.touch => NEXT_MODE, // Ctrl + Shift + G
             (59 | 58, 3) if !self.touch => EXPRESSIONS, // Ctrl + Shift + ;
             (46, 2) => PUNCTUATION,                    // Ctrl+.
-            (59, 2) => PREDICT,                        // Ctrl+;
-            (F12, 3) => SCHEME,                        // Ctrl+Shift+F12
+            (59, 2) if self.touch => PREDICT,
+            (F12, 3) => SCHEME, // Ctrl+Shift+F12
             (69 | 101, 3) => {
                 let target = if self.mode == Mode::EnglishPredict {
                     self.before_english
@@ -1140,6 +1119,7 @@ impl Session {
                 };
                 return switchable(target).then_some(Action::Mode(target));
             }
+            (PREDICT, _) if !self.touch => return None,
             (_, 0 | 1) => key,
             _ => return None,
         };
@@ -1266,7 +1246,11 @@ impl Session {
                 39 if typing && !self.appended.ends_with('\'') => return Some(Action::Type('\'')),
                 // Digits and punctuation are literal in English. Selection
                 // is always explicit (click or Tab), even with a visible list.
-                32..=126 if typing || visible || key == 32 && self.privacy == Privacy::Normal => {
+                32..=126
+                    if typing
+                        || visible
+                        || self.touch && key == 32 && self.privacy == Privacy::Normal =>
+                {
                     return Some(Action::Literal(letter))
                 }
                 ESCAPE if typing => return Some(Action::Cancel),
@@ -1281,7 +1265,7 @@ impl Session {
         Some(match key {
             PUNCTUATION => Action::Punctuation,
             PREDICT if !active && !typing && self.privacy == Privacy::Normal => Action::Predict,
-            ESCAPE if visible || self.passive => Action::Cancel,
+            ESCAPE if visible => Action::Cancel,
             BACKSPACE | DELETE if self.palette.is_some() => Action::Cancel,
             RETURN if self.palette.is_some() => Action::Accept(self.selected),
             BACKSPACE if active => Action::Back,
@@ -1357,11 +1341,8 @@ impl Session {
                 } else {
                     self.emit(&c.to_string());
                 }
-                if c == ' '
-                    && self.mode == Mode::EnglishPredict
-                    && !self.options.skip(self.mode).next
-                {
-                    self.predict();
+                if self.touch && c == ' ' && self.mode == Mode::EnglishPredict {
+                    self.predict_touch();
                 }
             }
             Action::Separate => {
@@ -1459,10 +1440,8 @@ impl Session {
                 self.filter(query);
             }
             Action::Predict => {
-                if self.passive {
-                    self.passive = false;
-                } else if self.choices.is_empty() {
-                    self.predict()
+                if self.choices.is_empty() {
+                    self.predict_touch();
                 } else {
                     self.clear()
                 }

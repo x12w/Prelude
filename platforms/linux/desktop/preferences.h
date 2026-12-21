@@ -7,7 +7,6 @@ namespace prelude {
 struct Preferences {
     // Linux appearance and shortcuts. Shared options and any explicitly
     // enabled choice learning are handled by the shared desktop profile.
-    bool autoNext = true;
     bool privateMode = false;
     bool wubi = false;
     bool vertical = false;
