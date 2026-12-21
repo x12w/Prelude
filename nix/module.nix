@@ -88,8 +88,18 @@ let
       )
     );
 
+  basePackage = cfg.package.unwrapped or cfg.package;
   package = packages.prelude-with-addons.override {
-    prelude = cfg.package.unwrapped or cfg.package;
+    # Force both models so an incomplete snapshot cannot fall back to WX01.
+    prelude =
+      if cfg.desktopData == null then
+        basePackage
+      else
+        basePackage.override {
+          dataDir = cfg.desktopData;
+          desktop = true;
+          spelling = true;
+        };
     inherit (cfg) ignoreUserConfig;
     addons = (cfg.package.addons or [ ]) ++ cfg.addons ++ phraseAddons;
   };
@@ -114,6 +124,17 @@ in
         default = packages.prelude;
         defaultText = lib.literalExpression "prelude.packages.\${pkgs.stdenv.hostPlatform.system}.prelude";
         description = "Standalone Prelude base package with support for overriding compatAddons.";
+      };
+      desktopData = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        example = lib.literalExpression "inputs.preludeData.outPath";
+        description = ''
+          Directory containing desktop.bin, spelling.bin, lexicon.tsv, bigram.tsv,
+          wubi.tsv, en_words.tsv and en_bigram.tsv. Set this to require the full
+          desktop and spelling models independently of the source flake.
+          By default the package chooses the models included with its source.
+        '';
       };
       addons = mkOption {
         type = types.listOf types.package;

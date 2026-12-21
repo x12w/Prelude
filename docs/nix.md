@@ -45,11 +45,11 @@ ctest --test-dir build/prelude --output-on-failure
 
 ## 接入 NixOS
 
-把闻弦作为已有系统 flake 的一个输入。把示例路径改为本机解压后的**干净源码目录**。跟随系统的 nixpkgs 可确保服务与插件使用同一版 Fcitx 5。
+在系统的 `flake.nix` 中引用 [GitHub 主分支](https://github.com/x12w/Prelude/tree/main)，并让闻弦与主机共用 nixpkgs。`flake.lock` 会固定通过验证的提交。使用本地完整模型时，另见[单独锁定桌面模型](#单独锁定桌面模型)。
 
 ```nix
 inputs.prelude = {
-  url = "path:/home/USER/Prelude-Native-Source";
+  url = "github:x12w/Prelude/main";
   inputs.nixpkgs.follows = "nixpkgs";
 };
 ```
@@ -144,18 +144,46 @@ programs.plasma.configFile."kwinrc"."Wayland" = {
 
 换用 IBus 时改为 `type = "ibus";` 和 `ibus.engines = [ pkgs.ibus-prelude ];`。安装后在所选框架里添加闻弦。直接引用包也支持 `pkgs.prelude-with-addons.override { addons = [ pkgs.fcitx5-rime ]; }`。
 
+## 单独锁定桌面模型
+
+可以从 GitHub 更新代码并保留本机的 WX05 五元模型、拼写模型和五份词表。从完整源码包的根目录执行以下命令，把七个文件放到单独的目录里。请使用空目录，确保 Nix 只导入指定资源。
+
+```sh
+dest="$HOME/.local/share/prelude/desktop-data"
+mkdir -p "$dest"
+cp data/desktop.bin data/spelling.bin data/lexicon.tsv data/bigram.tsv \
+  data/wubi.tsv data/en_words.tsv data/en_bigram.tsv "$dest/"
+```
+
+在系统的 `flake.nix` 中保留 `inputs.prelude`，并添加资源输入。把 `USER` 换成实际用户名。其他需要重建这份系统配置的主机也需要能访问相同资源。
+
+```nix
+inputs.preludeData = {
+  url = "path:/home/USER/.local/share/prelude/desktop-data";
+  flake = false;
+};
+```
+
+在上面的主机模块中添加这一项。该模块需要通过 `specialArgs` 接收 `inputs`。
+
+```nix
+i18n.inputMethod.prelude.desktopData = inputs.preludeData.outPath;
+```
+
+指定 `desktopData` 后会要求两份模型和五份词表齐全。缺文件时构建会失败，避免意外退回 WX01。只更新代码时运行 `nix flake update prelude`。有意替换资源后再执行 `nix flake update preludeData`，检查锁文件和构建结果。此配置只影响所选主机，在项目目录中直接执行 `nix build` 仍使用项目自身的资源。
+
 ## 资源、更新与验证
 
 - Git 仓库不跟踪 `data/`。干净检出默认使用 WX01 轻量模型。Nix 按 SHA-256 固定闻弦 0.2.0 稳定包，仅提取五份中英文词表，构建不会运行 APK。首次下载需要网络或已有的固定输出缓存。
 - 要用完整桌面模型，在具备资源的开发目录执行 `python3 platforms/package.py --source`，把生成的 `dist/native/Prelude-Native-Source.zip` 解压到独立目录。源码包提供本地词表、`desktop.bin` 和 `spelling.bin`，无需下载 APK。Nix 依赖仍需预先缓存或联网获取。
 - 对没有 Git 元数据且混有训练集、签名材料的工作区，请先导出上述源码包。不要直接对这个目录运行 `nix build .` 或创建 `path:` 输入，Nix 会先把整个目录复制到 store。
-- 更新时使用带有 `flake.nix` 的新源码目录，或将输入改为已发布该文件的仓库版本，如 `github:x12w/Prelude/<revision>`。只更新 `prelude` 输入并检查 `flake.lock` 的差异。完整模型依赖源码包中的本地数据。
+- 也可把 `inputs.prelude.url` 设为解压后的 `path:/home/USER/Prelude-Native-Source`。源码包自带完整资源，此时可省略 `preludeData` 和 `desktopData`。
 
 在系统配置目录中先锁定，再构建整台主机。将 `HOST` 替换为 `nixosConfigurations` 中的主机名。以下命令不会切换当前系统。
 
 ```sh
 nix flake lock
-# 替换同一路径下的源码后，定向刷新锁定值
+# 后续只更新闻弦源码时执行
 nix flake update prelude
 nix build --no-link --no-write-lock-file --print-out-paths .#nixosConfigurations.HOST.config.system.build.toplevel
 ```

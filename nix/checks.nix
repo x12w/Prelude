@@ -56,6 +56,8 @@ let
       };
     }
   );
+  desktopPackage =
+    dir: (host (standalone // { prelude.desktopData = dir; })).i18n.inputMethod.package;
   badName = host (
     standalone
     // {
@@ -82,6 +84,12 @@ in
     assert packages.fcitx5-prelude.withFcitx5 && !packages.fcitx5-prelude.withIBus;
     assert packages.ibus-prelude.withIBus && !packages.ibus-prelude.withFcitx5;
     assert base.i18n.inputMethod.package.drvPath == packages.default.drvPath;
+    # Missing files must be rejected at evaluation. The offline export
+    # includes both models, so selecting it explicitly must give the same build.
+    assert !(builtins.tryEval (desktopPackage ./.).drvPath).success;
+    assert
+      (builtins.pathExists ../data/desktop.bin && builtins.pathExists ../data/spelling.bin)
+      -> (desktopPackage (toString ../data)).drvPath == packages.default.drvPath;
     assert base.environment.variables.GTK_IM_MODULE == "fcitx";
     assert base.environment.variables.QT_IM_MODULE == "fcitx";
     assert base.environment.etc ? ${startup};

@@ -49,25 +49,32 @@ assert lib.assertMsg (
 let
   # An offline source export includes the larger models. A Git checkout
   # instead builds the compact model with pinned, public dictionaries.
+  dataFiles = [
+    "lexicon.tsv"
+    "bigram.tsv"
+    "wubi.tsv"
+    "en_words.tsv"
+    "en_bigram.tsv"
+  ]
+  ++ lib.optional desktop "desktop.bin"
+  ++ lib.optional (desktop && spelling) "spelling.bin";
   dictionaries =
     if dataDir == null then
       callPackage ../../nix/dictionaries.nix { }
     else
-      lib.fileset.toSource {
-        root = dataDir;
-        fileset = lib.fileset.unions (
-          map (file: dataDir + "/${file}") (
-            [
-              "lexicon.tsv"
-              "bigram.tsv"
-              "wubi.tsv"
-              "en_words.tsv"
-              "en_bigram.tsv"
-            ]
-            ++ lib.optional desktop "desktop.bin"
-            ++ lib.optional (desktop && spelling) "spelling.bin"
-          )
-        );
+      let
+        files = builtins.readDir dataDir;
+        missing = lib.filter (file: (files.${file} or null) != "regular") dataFiles;
+      in
+      assert lib.assertMsg (
+        missing == [ ]
+      ) "Prelude needs regular files in dataDir. Missing: ${lib.concatStringsSep ", " missing}";
+      # Accept both a source subdirectory and a locked non-flake input's
+      # store path. The filter never descends into training directories.
+      builtins.path {
+        name = "source";
+        path = dataDir;
+        filter = file: type: type == "regular" && builtins.elem (baseNameOf file) dataFiles;
       };
   # Never include the legacy Prelude addon in the independent runtime.
   runtime = symlinkJoin {
