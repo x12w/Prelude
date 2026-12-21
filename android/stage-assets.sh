@@ -21,7 +21,7 @@ stage_prelude_assets() {
   cp ../prediction/frequency-zh.bin ../prediction/hand-readings.tsv "$dest/"
   cp models/en-slots.bin "$dest/"
   cp ../prediction/shapes.tsv ../prediction/classics.bin ../prediction/sentence.bin "$dest/"
-  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,dialogue-zh,dialogue-next,chat-spellings,aligned-zh,nine-initials,nine-order}.bin "$dest/"
+  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,dialogue-zh,fields-zh,dialogue-next,chat-spellings,aligned-zh,nine-initials,nine-order}.bin "$dest/"
   # Keep attribution and license terms alongside the resources in both APKs.
   mkdir -p "$dest/licenses"
   cp ../licenses/{daily-en,FlagEmbedding-MIT}.txt "$dest/licenses/"

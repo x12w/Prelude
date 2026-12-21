@@ -659,7 +659,8 @@ impl Session {
                         .map(|d| d.candidates(self.mode, "", &self.context, false))
                         .unwrap_or_default()
                 } else {
-                    self.data.predict(&self.context)
+                    self.data
+                        .predict_with_chat(&self.context, self.options.chat)
                 }
             };
             if self.normal_user() {

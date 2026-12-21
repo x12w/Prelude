@@ -80,7 +80,7 @@ class Settings {
     std::string selected, termPack;
     Text termTitle, termQuery, pendingCode, pendingPhrase;
     int termKind = 0, restricted = PRE_PINYIN;
-    COLORREF fg = 0, muted = 0, bg = 0, tile = 0, tint = 0, line = 0, accent = 0, onAccent = 0;
+    COLORREF fg = 0, muted = 0, bg = 0, tile = 0, tint = 0, line = 0, accent = 0, onAccent = 0, brand = 0;
     int px(int x) const { return int(std::round(x * scale)); }
     int dx(int x) const { return offsetX + px(x); }
     int dy(int y) const { return offsetY + px(y); }
@@ -151,14 +151,18 @@ class Settings {
         auto style = pre_art(nullptr, nullptr, get("look"), get("accent") - 1,
                              get("theme") == 2 || (get("theme") == 0 && systemDark()), get("quiet"));
         dark = style.dark;
-        fg = rgb(dark ? 0xf0f2fa : 0x1b2639);
-        muted = rgb(dark ? 0xb9c3d4 : 0x57667c);
-        bg = rgb(dark ? 0x141922 : 0xf5f7fb);
-        tile = rgb(dark ? 0x202837 : 0xffffff);
-        line = rgb(dark ? 0x343f54 : 0xdce3ee);
-        accent = rgb(style.text);
-        onAccent = rgb(style.c.onAccent);
-        tint = rgb(pre_mix(dark ? 0x202837 : 0xf5f7fb, style.text, dark ? 17 : 11));
+        // Brand palette shared with Linux and Android: neutral greys in the
+        // dark theme, Prelude blue for selection and primary actions. The
+        // candidate accent stays in the candidate window and its preview.
+        fg = rgb(dark ? 0xf2f2f7 : 0x13213f);
+        muted = rgb(dark ? 0xa1a1a8 : 0x5b6880);
+        bg = rgb(dark ? 0x1c1c1e : 0xf5f7fa);
+        tile = rgb(dark ? 0x2c2c2e : 0xffffff);
+        line = rgb(dark ? 0x3a3a3c : 0xe1e6ee);
+        accent = rgb(dark ? 0x7fb2ff : 0x1f4fd1);
+        onAccent = rgb(0xffffff);
+        brand = rgb(0x2f6bff);
+        tint = rgb(dark ? 0x2a3550 : 0xe8efff);
         if (paper) DeleteObject(paper);
         if (surface) DeleteObject(surface);
         paper = CreateSolidBrush(bg);
@@ -523,8 +527,8 @@ class Settings {
         } else if (w.kind == Trial || w.kind == Preview) {
             showCard(dc, r, w.kind == Preview, focused);
         } else {
-            COLORREF fill = primary ? accent : pressed || selected ? tint : tile;
-            COLORREF edge = primary || (selected && !nav) ? accent : nav ? fill : line;
+            COLORREF fill = primary ? brand : pressed || selected ? tint : tile;
+            COLORREF edge = primary ? brand : selected && !nav ? accent : nav ? fill : line;
             box(dc, r, fill, edge);
             RECT caption = r;
             caption.left += px(left ? 15 : 4); caption.right -= px(4);
@@ -535,10 +539,10 @@ class Settings {
             }
             if (w.kind == Toggle) {
                 const auto right = r.right - px(14), mid = r.bottom / 2;
-                auto color = disabled ? line : w.selected ? accent : muted;
+                auto color = disabled ? line : w.selected ? brand : rgb(dark ? 0x48484a : 0xd3dbe7);
                 box(dc, {right - px(38), mid - px(11), right, mid + px(11)}, color, color, 11);
                 auto c = right - px(w.selected ? 11 : 27);
-                auto knob = w.selected ? onAccent : tile;
+                auto knob = rgb(0xffffff);
                 box(dc, {c - px(8), mid - px(8), c + px(8), mid + px(8)}, knob, knob, 8);
                 caption.right -= px(60);
             }
@@ -617,7 +621,7 @@ class Settings {
     }
     void home() {
         if (news) {
-            label(Left+142,32,412,ui("新增手写识字、按需词库和八款外观"),0,true);
+            label(Left+142,32,412,ui("试试中文场景词、续写和符号搜索"),0,true);
             button(Left+558,29,166,ui("看看怎么用"),[this]{go(Guide);});
         }
         const auto mode = currentMode();
@@ -1191,15 +1195,18 @@ class Settings {
         int y = 117;
         for (auto &[key, action] : rows) {
             label(Left, y, 211, key); label(Left + 222, y, 498, action, 0, true);
-            y += 39;
+            y += 35;
         }
-        label(Left, 488, 346, ui("在全拼中试用"), 2);
-        button(Left+365,483,170,ui("查看兴趣词库"),[this]{go(Library,1);});
-        button(Left+545,483,170,ui("试写三个「牛」"),[this]{go(Handwriting);});
+        label(Left, 448, 346, ui("在全拼中试用"), 2);
+        button(Left+365,443,170,ui("查看兴趣词库"),[this]{go(Library,1);});
+        button(Left+545,443,170,ui("试写三个「牛」"),[this]{go(Handwriting);});
         int i = 0;
-        for (auto &v : {L"v20240229", L"v12.5*4", L"uriyue", L"vvzhu"})
-            button(Left + 180 * i++, 541, 170, v, [this,v]{ trySample(0, v); });
-        label(Left, 592, Body, ui("依次尝试日期、算式、字形拼接和表情检索。选择后可试按退格、翻页或点选候选。"), 1, true);
+        for (auto v : {L"chanpinluxiantu", L"cplxt", L"muluyema", L"cifang",
+                       L"v20240229", L"v12.5*4", L"uriyue", L"vvzhu"}) {
+            button(Left + 180 * (i % 4), 496 + 49 * (i / 4), 170, v, [this,v]{ trySample(0, v); });
+            ++i;
+        }
+        label(Left, 596, Body, ui("全拼或简拼输入「产品路线图」。选「目录页码」后按 Ctrl + ; 看联想。输入 cifang 找 ^。"), 1, true);
     }
 
     void build() {
@@ -1448,10 +1455,10 @@ public:
         if (!CreateWindowExW(WS_EX_CONTROLPARENT, wc.lpszClassName, L"闻弦  ·  Prelude", style,
                 (work.right + work.left - w) / 2, (work.top + work.bottom - h) / 2, w, h,
                 nullptr, nullptr, instance, this)) return 2;
-        news = prelude_option(nullptr,"announce",-1)==1 && prelude_option(nullptr,"seen",-1)==0;
+        news = prelude_option(nullptr,"announce",-1)==1 && prelude_option(nullptr,"seen",-1)<2;
         ShowWindow(window, show);
         build();
-        if (news) prelude_option(nullptr,"seen",1);
+        if (news) prelude_option(nullptr,"seen",2);
         MSG msg{};
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
             if (msg.message == Rebuild && !rebuild) continue;

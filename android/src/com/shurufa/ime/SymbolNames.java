@@ -57,6 +57,9 @@ final class SymbolNames {
         add("/","斜杠 正斜杠","slash forwardslash","すらっしゅ","슬래시","barra","barre slash","schrägstrich slash","barra","слеш слэш");
         add("\\","反斜杠","backslash","ばっくすらっしゅ","역슬래시","barrainversa","antislash","backslash","barrainvertida","обратныйслеш");
         add("_","下划线","underscore","あんだーばー","밑줄 언더바","guionbajo","souligné underscore","unterstrich","sublinhado","подчёркивание");
+        add("^","次方 次方号 幂运算 幂号 幂符号 插入号 插入符 插入符号 脱字符 尖角号","caret circumflex exponent","きゃれっと はっと","캐럿 삿갓표","circunflejo","circonflexe","zirkumflex","circunflexo","циркумфлекс");
+        add("|","竖线 竖杠 管道符","pipe verticalbar","たてぼう","세로줄","barravertical","barreverticale","senkrechtstrich","barravertical","вертикальнаячерта");
+        add("`","反引号 重音符","backtick graveaccent","ばっくくぉーと","백틱","acentograve","accentgrave","gravis","acentograve","гравис");
         add("~","波浪号","tilde","ちるだ","물결표","tilde","tilde","tilde","til","тильда");
         add(",","逗号","comma","かんま","쉼표","coma","virgule","komma","vírgula","запятая");
         add(".","句号","period dot fullstop","ぴりおど どっと","마침표","punto","point","punkt","ponto","точка");

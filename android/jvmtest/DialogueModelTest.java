@@ -73,6 +73,23 @@ public final class DialogueModelTest {
             }
             reject(e::loadDialogue,changed);
         }
+        byte[] fields=Files.readAllBytes(models.resolve("fields-zh.bin"));
+        reject(e::loadDialogue,fields);
+        reject(e::loadFields,p);
+        reject(e::loadFields,Arrays.copyOf(fields,fields.length-1));
+        reject(e::loadFields,Arrays.copyOf(fields,fields.length+1));
+        int rows=20;
+        for (int i=java.nio.ByteBuffer.wrap(fields).getInt(8);i>0;i--) rows+=7+(fields[rows+6]&255);
+        for (int offset:new int[]{0,4,8,12,16,20,24,26,27,rows,rows+12,fields.length-2}) {
+            byte[] changed=fields.clone();
+            changed[offset]=(byte)0xff;
+            if (offset>=20) {
+                CRC32 crc=new CRC32();
+                crc.update(changed,20,changed.length-20);
+                java.nio.ByteBuffer.wrap(changed).putInt(16,(int)crc.getValue());
+            }
+            reject(e::loadFields,changed);
+        }
         reject(e::loadContinuations,Arrays.copyOf(next,next.length-1));
         reject(e::loadContinuations,Arrays.copyOf(next,next.length+1));
         for (int offset:new int[]{0,4,8,12,next.length-1}) {
@@ -357,6 +374,64 @@ public final class DialogueModelTest {
         e.t9=false;
     }
 
+    private static void fieldTerms(Engine e,Path models) throws IOException {
+        for (boolean nine:new boolean[]{false,true}) {
+            for (String py:new String[]{"chanpinluxiantu","cplxt","chanplxt"}) {
+                if (nine && py.equals("chanplxt")) continue;
+                e.resetSession("example.chat");
+                e.t9=nine;
+                String raw=nine ? Engine.toT9(py) : py;
+                Engine.Candidate term=find(ranked(e,raw),"产品路线图",py.equals("chanpinluxiantu") ? 1 : 5);
+                check(!term.completion && !term.corrected && term.consumed==raw.length(),"field alignment "+raw);
+                check("chan'pin'lu'xian'tu".equals(e.pinyinOf(term)),"field reading");
+                Engine.SelectResult result=e.selectDeferred(raw,term,false);
+                check("产品路线图".equals(result.commit) && result.remaining.isEmpty(),"field commit "+raw);
+            }
+        }
+        e.t9=false;
+        e.resetSession("example.chat");
+        find(ranked(e,"jiagou"),"架构",1);
+        find(ranked(e,"muluyema"),"目录页码",1);
+        for (String[] pair:new String[][]{{"目录页码","再对一遍"},{"产品路线","图"},{"你开心","就好"},{"汇率","是多少"}}) {
+            e.resetSession("example.chat");
+            e.setContext(pair[0]);
+            Engine.Candidate result=find(e.predictNext(12),pair[1],5);
+            check(result.prediction && result.consumed==0,"field continuation");
+            e.setContext(pair[0]+"。");
+            check(!e.current(result) && e.selectDeferred("",result,false).commit==null,"obsolete field continuation");
+        }
+        e.resetSession("example.chat");
+        e.setContext("目录页码");
+        Engine.Candidate tail=find(ranked(e,"zdyb"),"再对一遍",5);
+        check(tail.consumed==4 && "再对一遍".equals(e.selectDeferred("zdyb",tail,false).commit),"field suffix only");
+        e.resetSession("example.chat");
+        Engine.Candidate stale=find(ranked(e,"cplxt"),"产品路线图",5);
+        e.loadFields(null);
+        check(!e.current(stale) && e.selectDeferred("cplxt",stale,false).commit==null,"field replacement invalidation");
+        check(!snapshot(ranked(e,"cplxt")).contains("产品路线图/"),"optional adapter");
+        try (InputStream in=Files.newInputStream(models.resolve("fields-zh.bin"))) { e.loadFields(in); }
+        e.setContext("取件码目录页码");
+        check(!snapshot(e.predictNext(12)).contains("再对一遍/"),"sensitive input");
+        e.resetSession("example.chat");
+        e.offerStarters=false;
+        String starters=snapshot(ranked(e,"cplxt"));
+        e.loadFields(null);
+        check(starters.equals(snapshot(ranked(e,"cplxt"))),"starters disabled");
+        try (InputStream in=Files.newInputStream(models.resolve("fields-zh.bin"))) { e.loadFields(in); }
+        e.offerStarters=true;
+        e.offerNext=false;
+        e.setContext("目录页码");
+        // A typed code still has context-independent conversions, even
+        // with next-word suggestions disabled. Only forbid the extra tail.
+        boolean before=snapshot(ranked(e,"zdyb")).contains("再对一遍/");
+        e.loadFields(null);
+        check(before==snapshot(ranked(e,"zdyb")).contains("再对一遍/"),"context-only conversion after opt-out");
+        try (InputStream in=Files.newInputStream(models.resolve("fields-zh.bin"))) { e.loadFields(in); }
+        check(e.predictNext(12).isEmpty(),"next disabled");
+        e.offerNext=true;
+        e.resetSession("example.chat");
+    }
+
     private static void switches(Engine e,Path models) throws IOException {
         e.resetSession("example.chat");
         e.setContext("我想");
@@ -379,15 +454,17 @@ public final class DialogueModelTest {
         for (boolean privacy:new boolean[]{false,true}) {
             e.privacy=privacy;
             e.preferChat=privacy;
-            String[] samples={"wzaidtshang","wozaiditie","hbl","dwyh","ddw","zh","sh","ch","baifenbi"};
+            String[] samples={"wzaidtshang","wozaiditie","cplxt","muluyema","hbl","dwyh","ddw","zh","sh","ch","baifenbi"};
             String[] before=new String[samples.length];
             for (int i=0;i<samples.length;i++) before[i]=snapshot(ranked(e,samples[i]));
             e.loadDialogue(null);
+            e.loadFields(null);
             e.loadSegments(null);
             e.loadContinuations(null);
             for (int i=0;i<samples.length;i++)
                 check(before[i].equals(snapshot(ranked(e,samples[i]))),"bypass "+samples[i]);
             try (InputStream in=Files.newInputStream(models.resolve("dialogue-zh.bin"))) { e.loadDialogue(in); }
+            try (InputStream in=Files.newInputStream(models.resolve("fields-zh.bin"))) { e.loadFields(in); }
             try (InputStream in=Files.newInputStream(models.resolve("dialogue-split.onnx"))) { e.loadSegments(in); }
             try (InputStream in=Files.newInputStream(models.resolve("dialogue-next.bin"))) { e.loadContinuations(in); }
         }
@@ -414,6 +491,7 @@ public final class DialogueModelTest {
             prefixChoices(e);
             completions(e);
             brief(e);
+            fieldTerms(e,dir);
             switches(e,dir);
         } finally { e.loadDaily(null); e.neural.close(); }
         System.out.println("DialogueModelTest passed "+checks+" checks");

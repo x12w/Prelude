@@ -77,6 +77,8 @@ final class SwitchList extends LinearLayout {
                 else save(on ? null : order);
             }
         });
+        host.switchRow(controls,R.drawable.ic_keyboard,I18n.t("滑动切换输入法"),
+                I18n.t("在切换菜单上下左右滑动，松手切换到相邻键盘。"),ModeSwipe.ENABLED,false);
         addView(controls);
 
         TextView tip=ui.label(I18n.t("点按切换键按顺序轮换，长按可选全部已启用的键盘。"),14,ui.dim,false);

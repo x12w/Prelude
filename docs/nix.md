@@ -2,6 +2,20 @@
 
 独立版使用 `i18n.inputMethod.type = "prelude"`。切换到已有 Fcitx 5 或 IBus 时，可以只加载对应的闻弦插件。三种模式选一种。
 
+## 本地开发与完整模型
+
+在有训练数据、构建产物或没有 Git 元数据的工作目录中，优先从项目根目录运行下面的命令。需要支持 `nix-command` 和 `flakes` 的 Nix。
+
+```sh
+nix develop -f nix/local.nix devShell
+# 或在普通终端直接构建
+nix build -f nix/local.nix default --no-link --print-out-paths
+```
+
+`-f` 直接读取本地表达式，使用 `flake.lock` 固定的 nixpkgs。源码只选取构建文件。完整的 `data/` 只会提供五份词表、`desktop.bin` 和 `spelling.bin`。可用 `bash nix/check-local.sh` 在无 Git 的临时目录里检查模拟签名文件、构建目录和符号链接不会改变输入。
+
+**不要把混合工作目录作为 `path:` 输入。** 没有 Git 元数据时，直接执行 `nix develop`、`nix build .` 或 `nix flake check` 也可能把整个目录传给 Nix。此时 `.gitignore` 不生效，包内的文件过滤发生得太晚。普通 Git 检出使用 Git 索引，执行前可用 `git ls-files` 检查。签名材料应放在项目外，避免进入[本机用户可读的 Nix store](https://nix.dev/manual/nix/stable/store/secrets)。
+
 ## 先试用，不切换系统
 
 Nix 需要 `nix-command` 和 `flakes`。在已经支持 flakes 的 NixOS 配置里可以持久启用它们。
@@ -32,10 +46,10 @@ nix run .#settings -- undo-pick
 
 ## 开发环境
 
-`nix develop` 提供 CMake、Rust、Qt、Fcitx 5 和 IBus 构建依赖，并导出与运行库版本一致的 `FCITX_SOURCE` 和选定的词表目录 `PRELUDE_DATA`。在干净的源码目录运行以下命令即可编译独立版。直接运行 Cargo 的首次构建还需要访问依赖源或已有本机缓存。
+开发环境提供 CMake、Rust、Qt、Fcitx 5 和 IBus 构建依赖，并导出与运行库版本一致的 `FCITX_SOURCE` 和选定的词表目录 `PRELUDE_DATA`。直接运行 Cargo 的首次构建还需要访问依赖源或已有本机缓存。
 
 ```sh
-nix develop
+nix develop -f nix/local.nix devShell
 cmake -S platforms -B build/prelude -DCMAKE_BUILD_TYPE=Release \
   -DPRELUDE_DESKTOP=ON -DPRELUDE_FCITX5=OFF -DPRELUDE_IBUS=OFF \
   -DPRELUDE_FCITX_SOURCE="$FCITX_SOURCE" -DPRELUDE_DATA="$PRELUDE_DATA"
@@ -214,7 +228,7 @@ i18n.inputMethod.prelude.desktopData = inputs.preludeData.outPath;
 
 - Git 仓库不跟踪 `data/`。干净检出默认使用 WX01 轻量模型。Nix 按 SHA-256 固定闻弦 0.2.0 稳定包，仅提取五份中英文词表，构建不会运行 APK。首次下载需要网络或已有的固定输出缓存。
 - 要用完整桌面模型，在具备资源的开发目录执行 `python3 platforms/package.py --source`，把生成的 `dist/native/Prelude-Native-Source.zip` 解压到独立目录。源码包提供本地词表、`desktop.bin` 和 `spelling.bin`，无需下载 APK。Nix 依赖仍需预先缓存或联网获取。
-- 对没有 Git 元数据且混有训练集、签名材料的工作区，请先导出上述源码包。不要直接对这个目录运行 `nix build .` 或创建 `path:` 输入，Nix 会先把整个目录复制到 store。
+- 本地编译使用上面的 `-f nix/local.nix` 入口即可。若要把工作区提供给另一个 flake，请导出上述源码包并解压到单独的空目录。
 - 也可把 `inputs.prelude.url` 设为解压后的 `path:/home/USER/Prelude-Native-Source`。源码包自带完整资源，此时可省略 `preludeData` 和 `desktopData`。
 
 在系统配置目录中先锁定，再构建整台主机。将 `HOST` 替换为 `nixosConfigurations` 中的主机名。以下命令不会切换当前系统。

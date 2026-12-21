@@ -289,17 +289,7 @@ public final class KeyboardView extends View {
     private static final String[] WUBI_ROOT = "工 子 又 大 月 土 王 目 水 日 口 田 山 已 火 之 金 白 木 禾 立 女 人 纟 言 ？".split(" ");
     private final String[] t9Punct = new String[10];
     private static final String[] SYM_ICONS = {"!?", "123", "。，", ".,", "±", "①", "→", "😀"};
-    private static final String[] LATIN_COMMON = ", . ? ! : ; ' \" @ # $ % & * / \\ ( ) - _ + = [ ]".split(" ");
     private static final String[] SYM_TABS = {"常用", "数字", "中文", "英文", "数学", "序号", "箭头", "😀"};   // 最后一个切到表情面板
-    private static final String[][] SYMS = {
-            "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 《 》 … — ～ · @ # % & * + - = / \\ ¥".split(" "),
-            "1 2 3 4 5 6 7 8 9 0 . , : / + - × ÷ = % ( ) ° ¥ $ € # @ * ~".split(" "),
-            "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 【 】 《 》 〈 〉 「 」 『 』 … — ～ · ￥ 〔 〕 ﹏".split(" "),
-            ", . ? ! : ; ' \" ( ) [ ] { } < > @ # $ % ^ & * _ - + = / \\ | ` ~".split(" "),
-            "+ − × ÷ = ≠ ≈ ± < > ≤ ≥ ∞ √ ∑ ∏ ∫ π ° ‰ % ∈ ∪ ∩ ∵ ∴ ∠ ⊥ ∥ ≡".split(" "),
-            "① ② ③ ④ ⑤ ⑥ ⑦ ⑧ ⑨ ⑩ Ⅰ Ⅱ Ⅲ Ⅳ Ⅴ Ⅵ Ⅶ Ⅷ Ⅸ Ⅹ ⑴ ⑵ ⑶ ⑷ ⑸ ⅰ ⅱ ⅲ ⅳ ⅴ".split(" "),
-            "← → ↑ ↓ ↖ ↗ ↘ ↙ ⇐ ⇒ ★ ☆ ● ○ ■ □ ▲ △ ◆ ◇ ✓ ✗ ♥ ♡ ♪ ※ § № ℃ ™".split(" "),
-    };
     private KeyboardLayout keyboard;
     private boolean standard;
     private KeyboardSplit split, projected;
@@ -340,7 +330,11 @@ public final class KeyboardView extends View {
     private final ArrayList<RectF> modeRects = new ArrayList<>();
     private final RectF languageAction = new RectF();
     private final RectF previousLanguages = new RectF(), nextLanguages = new RectF();
-    private int languagePage, languagePages;
+    private int languagePage, languagePages, languageCols, languageCapacity;
+    private final ModeSwipe modeSwipe = new ModeSwipe();
+    private final RectF languageGrid = new RectF();
+    private List<String> languageModes = java.util.Collections.emptyList();
+    private boolean swipeEnabled;
     private final ArrayList<String> languageItems = new ArrayList<>();
     private final RectF modeBack = new RectF();
     private final ArrayList<RectF> candRects = new ArrayList<>();
@@ -803,6 +797,8 @@ public final class KeyboardView extends View {
     }
 
     public void showModes() {
+        modeSwipe.cancel();
+        languageGrid.setEmpty();
         panel=PANEL_MODE;
         languagePage=-1; // locate the active keyboard after measuring the menu
         invalidate();
@@ -1033,6 +1029,7 @@ public final class KeyboardView extends View {
         if (isFullHand() || useSplit()) shapeChanged();
     }
     public void hidePanel() {
+        modeSwipe.cancel();
         boolean was = panel != PANEL_KEYS;
         if (isEmoji()) expressions.cancel();
         if (isMore()) {
@@ -1198,7 +1195,11 @@ public final class KeyboardView extends View {
             c.drawText(tip, start + (w - start - textPaint.measureText(tip)) / 2, 60 * dp, textPaint);
         }
         c.restore();
-        if ((panes==null || right) && panelContentH > viewport && viewport > 0) {
+        if (panes==null || right) drawPanelScrollBar(c, w, top, viewport);
+    }
+
+    private void drawPanelScrollBar(Canvas c, float w, float top, float viewport) {
+        if (panelContentH > viewport + .5f && viewport > 0) {
             float thumb = Math.min(viewport, Math.max(18 * dp, viewport * viewport / panelContentH));
             float y0 = top + panelScroll * (viewport - thumb) / (panelContentH - viewport);
             paint.setColor(barDim());
@@ -1306,7 +1307,14 @@ public final class KeyboardView extends View {
     }
 
     @Override
-    protected void onSizeChanged(int w, int h, int ow, int oh) { layout(w); }
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        if (panel==PANEL_MODE) {
+            cancelTouch();
+            languageGrid.setEmpty();
+            languagePage=-1;
+        }
+        layout(w);
+    }
 
     private void cellRect(KeyboardLayout.Box b, RectF r, int width) {
         float ux = (width - 2 * pad) / KeyboardLayout.WIDTH, uy = rowH / KeyboardLayout.ROW;
@@ -2488,6 +2496,12 @@ public final class KeyboardView extends View {
         c.drawText(title, 40 * dp, centerY(back), textPaint);
     }
 
+    private String activeLanguage() { return chinese ? mode : "english"; }
+
+    private android.content.SharedPreferences menuPrefs() {
+        return getContext().getSharedPreferences("settings",Context.MODE_PRIVATE);
+    }
+
     private void drawLanguages(Canvas c) {
         drawPanelHeader(c,modeBack,I18n.t("键盘语言"),40*dp);
         String manage=I18n.t("管理");
@@ -2498,16 +2512,25 @@ public final class KeyboardView extends View {
         languageAction.set(getWidth()-button,barH,getWidth(),barH+40*dp);
         c.drawText(manage,languageAction.centerX()-textPaint.measureText(manage)/2,centerY(languageAction),textPaint);
         modeRects.clear(); languageItems.clear();
-        List<String> all=java.util.Arrays.asList(InputChoices.modes(getContext().getSharedPreferences("settings",Context.MODE_PRIVATE)));
-        if (all.isEmpty()) return;
+        android.content.SharedPreferences prefs=menuPrefs();
+        List<String> all=languageModes=java.util.Arrays.asList(InputChoices.modes(prefs));
+        swipeEnabled=prefs.getBoolean(ModeSwipe.ENABLED,false);
+        languageGrid.setEmpty();
+        if (all.isEmpty()) {
+            modeSwipe.cancel();
+            languagePages=0;
+            return;
+        }
         float left=9*dp,gap=6*dp,top=barH+43*dp;
         float available=Math.max(0,getHeight()-top-8*dp);
-        int cols=all.size()<=4 ? Math.min(2,all.size()) : 3;
-        int capacity=available<150*dp ? 6 : 9;
+        int cols=languageCols=ModeSwipe.columns(all.size(),swipeEnabled);
+        int capacity=languageCapacity=available<150*dp ? 6 : 9;
         languagePages=(all.size()+capacity-1)/capacity;
-        if (languagePage<0) languagePage=Math.max(0,all.indexOf(chinese ? mode : "english"))/capacity;
+        if (languagePage<0) languagePage=Math.max(0,all.indexOf(activeLanguage()))/capacity;
         languagePage=Math.min(languagePage,languagePages-1);
-        int start=languagePage*capacity;
+        if (!swipeEnabled || !modeSwipe.valid(all,activeLanguage(),cols,capacity,languagePage)) modeSwipe.cancel();
+        int visiblePage=modeSwipe.page(languagePage);
+        int start=visiblePage*capacity;
         languageItems.addAll(all.subList(start,Math.min(start+capacity,all.size())));
         int rows=languagePages==1 ? (languageItems.size()+cols-1)/cols : capacity/cols;
         if (languagePages>1) {
@@ -2519,21 +2542,28 @@ public final class KeyboardView extends View {
             c.drawText("›",nextLanguages.centerX()-textPaint.measureText("›")/2,centerY(nextLanguages),textPaint);
             textPaint.setTextSize(12*dp);
             textPaint.setColor(theme.dim);
-            String count=(languagePage+1)+" / "+languagePages;
+            String count=(visiblePage+1)+" / "+languagePages;
             c.drawText(count,(getWidth()-textPaint.measureText(count))/2,centerY(nextLanguages),textPaint);
             available-=rail;
         } else { previousLanguages.setEmpty(); nextLanguages.setEmpty(); }
+        languageGrid.set(0,top,getWidth(),top+available);
         float w=(getWidth()-2*left-(cols-1)*gap)/cols;
         float h=Math.max(1,(available-(rows-1)*gap)/rows);
         for (int i=0;i<languageItems.size();i++) {
             String id=languageItems.get(i);
             String code=InputChoices.owner(id);
-            boolean selected=id.equals(chinese ? mode : "english");
+            boolean preview=id.equals(modeSwipe.preview());
+            boolean selected=preview || id.equals(activeLanguage());
             float x=left+(w+gap)*(i%cols),y=top+(h+gap)*(i/cols);
             RectF rect=new RectF(x,y,x+w,y+h);
             modeRects.add(rect);
             paint.setColor(selected ? theme.tonal : theme.key);
             c.drawRoundRect(rect,14*dp,14*dp,paint);
+            if (preview) {
+                stroke.setColor(theme.accent);
+                stroke.setStrokeWidth(2*dp);
+                c.drawRoundRect(rect,14*dp,14*dp,stroke);
+            }
             boolean detail=h>=42*dp;
             String name=detail ? I18n.name(code) :
                     code.toUpperCase(java.util.Locale.ROOT)+" · "+SettingsActivity.methodName(id);
@@ -2553,14 +2583,29 @@ public final class KeyboardView extends View {
         textPaint.setTypeface(Typeface.DEFAULT);
     }
 
+    private void finishModeSwipe(float x,float y) {
+        modeSwipe.move((x-downX)/dp,(y-downY)/dp);
+        String target=modeSwipe.preview();
+        if (target!=null) {
+            android.content.SharedPreferences prefs=menuPrefs();
+            if (!prefs.getBoolean(ModeSwipe.ENABLED,false)
+                    || !modeSwipe.valid(java.util.Arrays.asList(InputChoices.modes(prefs)),
+                            activeLanguage(),languageCols,languageCapacity,languagePage)) target=null;
+        }
+        modeSwipe.cancel();
+        if (target!=null) {
+            feedback(null);
+            listener.onTool("mode:"+target);
+        }
+    }
+
     private void chooseLanguage(int index) {
         if (index<0 || index>=languageItems.size()) return;
         listener.onTool("mode:"+languageItems.get(index));
     }
 
     private String[] panelSymbols() {
-        if (symTab==0 && keyboard!=null && keyboard.symbols.latinCommon()) return LATIN_COMMON;
-        return SYMS[symTab];
+        return SymbolPalette.page(symTab, keyboard!=null && keyboard.symbols.latinCommon());
     }
 
     private void drawSymbols(Canvas c) {
@@ -2593,19 +2638,28 @@ public final class KeyboardView extends View {
         symRects.clear();
         String[] syms = panelSymbols();
         int cols = symTab == 1 ? 10 : 8;
-        float cw = (w - 12 * dp) / cols, ch = Math.max(29 * dp, (gridBottom - gridTop) / 3);
+        float viewport = Math.max(0, gridBottom - gridTop);
+        int rows = (syms.length + cols - 1) / cols;
+        float cw = (w - 12 * dp) / cols;
+        // Show more rows where they fit. In a short/landscape keyboard the
+        // scrollbar and part of the following row signal more symbols below.
+        float ch = Math.max(32 * dp, viewport / Math.min(rows, viewport >= 160 * dp ? 5
+                : viewport >= 128 * dp ? 4 : 3.25f));
+        panelContentH = rows * ch;
+        panelScroll = Math.min(panelScroll, Math.max(0, panelContentH - viewport));
         textPaint.setTypeface(Typeface.DEFAULT);
         textPaint.setTextSize(19 * dp);
         for (int i = 0; i < syms.length; i++) {
             float x = 6 * dp + (i % cols) * cw, y = gridTop + (i / cols) * ch - panelScroll;
+            // Include key padding in the hit box, but never the header or the action row.
+            symRects.add(new RectF(x, Math.max(gridTop, y), x + cw, Math.min(gridBottom, y + ch)));
             RectF r = new RectF(x + 3 * dp, y + 3 * dp, x + cw - 3 * dp, y + ch - 3 * dp);
-            symRects.add(r);
             drawPanelKey(c, r, 12, false, i == pressedSym, 255);
             textPaint.setColor(theme.text);
             drawSymbol(c, syms[i], r.centerX(), r.centerY());
         }
-        panelContentH = ((syms.length + cols - 1) / cols) * ch;
         c.restore();
+        drawPanelScrollBar(c, w, gridTop, viewport);
         for (Key k : symBottom) drawKey(c, k, k == pressed);
     }
 
@@ -2927,6 +2981,7 @@ public final class KeyboardView extends View {
     }
 
     void cancelTouch() {
+        modeSwipe.cancel();
         cancelDelete();
         cursorSwipe.cancel();
         handler.removeCallbacks(showFlick);
@@ -2969,7 +3024,7 @@ public final class KeyboardView extends View {
         if (isEmoji()) return expressions.touch(e);
         int am = e.getActionMasked();
         if (am == MotionEvent.ACTION_POINTER_DOWN) {
-            if (cursorSwipe.active()) { cancelTouch(); invalidate(); return true; }
+            if (panel==PANEL_MODE || cursorSwipe.active()) { cancelTouch(); invalidate(); return true; }
             int pi = e.getActionIndex();
             float nx = e.getX(pi), ny = e.getY(pi);
             if (inKeyArea(nx, ny)) {
@@ -3039,6 +3094,10 @@ public final class KeyboardView extends View {
                     pressedPaste = pressedTool==PASTE_NOW || pressedTool==PASTE_CLOSE ? pasteOffer : null;
                 } else if (touchArea == 2) {
                     pressKey(x, y);
+                } else if (touchArea == 3 && panel == PANEL_MODE) {
+                    modeSwipe.cancel();
+                    if (swipeEnabled && languageGrid.contains(x,y))
+                        modeSwipe.start(languageModes,activeLanguage(),languageCols,languageCapacity,languagePage);
                 } else if (touchArea == 3 && panel == PANEL_MORE) {
                     if (moreDel.contains(x,y)) {
                         feedback("DEL");
@@ -3075,6 +3134,8 @@ public final class KeyboardView extends View {
                     } else {
                         panelScroll = Math.max(0, Math.min(panelScroll - (y - lastY), Math.max(0, panelContentH - moreViewport())));
                     }
+                } else if (touchArea == 3 && panel == PANEL_MODE) {
+                    modeSwipe.move((x-downX)/dp,(y-downY)/dp);
                 } else if (touchArea == 3 && dragging && pressed == null) {
                     pressedSym = -1;
                     float view = gridPanel() ? pad + rowH * (keyRows() - 1) - 40 * dp : getHeight() - barH - 40 * dp;
@@ -3128,8 +3189,9 @@ public final class KeyboardView extends View {
                         }
                     }
                     pressedMore = -1;
-                } else if (touchArea == 3 && panel == PANEL_MODE && !dragging) {
-                    if (languageAction.contains(x,y)) listener.onTool("languages");
+                } else if (touchArea == 3 && panel == PANEL_MODE) {
+                    if (dragging || Math.abs(x-downX)>8*dp || Math.abs(y-downY)>8*dp) finishModeSwipe(x,y);
+                    else if (languageAction.contains(x,y)) listener.onTool("languages");
                     else if (languagePages>1
                             && (previousLanguages.contains(x,y) || nextLanguages.contains(x,y))) {
                         feedback(null);
@@ -3199,11 +3261,14 @@ public final class KeyboardView extends View {
                     } else if (!dragging) {
                         for (int i = 0; i < symTabRects.size(); i++) if (symTabRects.get(i).contains(x, y)) {
                             if (i == SYM_TABS.length - 1) { listener.onTool("emoji"); break; }
-                            else symTab = i;
+                            symTab = i;
+                            pressedSym = -1;
+                            symRects.clear();
                             panelScroll = 0;
+                            break;
                         }
                         String[] items = panelSymbols();
-                        if (pressedSym >= 0 && pressedSym < items.length && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
+                        if (pressedSym >= 0 && pressedSym < items.length && pressedSym < symRects.size() && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
                             feedback(null);
                             // Only Chinese treats a bare apostrophe as a pinyin
                             // separator. Keep it inside English contractions.
@@ -3214,6 +3279,7 @@ public final class KeyboardView extends View {
                 } else if (touchArea == 2 && pressed != null) {
                     releaseKey();
                 }
+                modeSwipe.cancel();
                 activePointer = -1;
                 candidatePress = null;
                 pressed = null;

@@ -3,6 +3,7 @@ from collections import defaultdict
 import json
 import re
 import shutil
+import string
 
 LANGS = 'zh en ja ko es fr de pt ru'.split()
 FACES = 'kaixin xihuan weiqu haixiu shengqi jingya daqi richang'.split()
@@ -39,6 +40,11 @@ def build(root, data, tmp):
             key = spelling.replace(' ', '')
             record('symbol', key, spelling + '|' + symbol)
         record('menu', 'fh', symbol)
+    # Keep literal ASCII punctuation available in the expression panel
+    # even when its ordinary name inserts a localized Chinese mark.
+    for char in string.punctuation:
+        record('menu', 'fh', char)
+        record('menu', char, char)
     for symbol, *names in calls((java / 'SymbolNames.java').read_text('utf-8'), 'add'):
         if len(names) != len(LANGS):
             raise ValueError('missing local symbol readings')

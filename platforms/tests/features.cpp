@@ -399,6 +399,17 @@ int main(int argc,char **argv){
     prelude_free_text(hand);
     CHECK(!prelude_handwriting(data,nullptr,4));
     CHECK(!prelude_handwriting(data,pen,8193));
+    auto *symbols=prelude_assist(data,"fh");
+    CHECK(symbols);
+    const auto menu="\n"+std::string(symbols)+"\n";
+    prelude_free_text(symbols);
+    for (char ch:std::string(R"punct(!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~)punct"))
+        CHECK(menu.find(std::string("\n")+ch+"\n")!=std::string::npos);
+    for (const char *name:{"caret","次方","^"}) {
+        auto *literal=prelude_assist(data,name);
+        CHECK(literal && std::string(literal)=="^");
+        prelude_free_text(literal);
+    }
     auto *hint=prelude_assist(data,"reading:龘");
     CHECK(hint && std::string(hint)=="dá");
     prelude_free_text(hint);

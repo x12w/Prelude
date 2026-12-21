@@ -478,6 +478,7 @@ public final class DeviceBenchmark extends Instrumentation {
         optional(a,e,"daily-zh-links.bin","loadDailyLinks");
         optional(a,e,"spoken.bin","loadSpoken");
         optional(a,e,"dialogue-zh.bin","loadDialogue");
+        optional(a,e,"fields-zh.bin","loadFields");
         optional(a,e,"dialogue-next.bin","loadContinuations");
         optional(a,e,"chat-spellings.bin","loadChatSpellings");
         optional(a,e,"aligned-zh.bin","loadAligned");

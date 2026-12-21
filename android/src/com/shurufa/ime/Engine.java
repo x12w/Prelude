@@ -184,7 +184,12 @@ public final class Engine {
     volatile boolean enhanceIncomplete = true, preferChat = true;
     IncompleteRanker incompleteRanker;
     private ChatPrior chat = ChatPrior.EMPTY;
-    private DialogueModel phrases;
+    private DialogueModel phrases, fields;
+    void loadFields(InputStream in) throws IOException {
+        fields=in==null ? null : new DialogueModel(in,words,baseEntries,syls,sylNames,true);
+        installRevision++;
+    }
+
     void loadDialogue(InputStream in) throws IOException {
         phrases=in==null ? null : new DialogueModel(in,words,baseEntries,syls,sylNames);
         installRevision++;
@@ -2293,18 +2298,20 @@ public final class Engine {
     }
 
     private void dialogueChoices(List<Candidate> out,String code,Origin origin,boolean reranked) {
-        if (phrases==null || privacy || !preferChat || !pending.isEmpty() || code.length()<2
-                || code.length()>60 || repetition(code)
+        if (phrases==null && fields==null || privacy || !preferChat || !pending.isEmpty() || code.length()<2
+                || code.length()>72 || repetition(code)
                 || code.equals("zh") || code.equals("ch") || code.equals("sh")) return;
         String left=fullContext();
         boolean opening=PredictionModel.atStart(left);
         if (opening && !offerStarters || code.length()==2 && !opening && (t9 || !offerNext)
                 || ReviewHistory.sensitive(left)) return;
         boolean abbreviate=smartInput() && (t9 || mayBeIncomplete(code));
-        List<DialogueModel.Match> choices=phrases.lookup(code,t9,abbreviate,offerNext && !opening ? left : "");
+        String context=offerNext && !opening ? left : "";
+        List<DialogueModel.Match> choices=phrases==null ? Collections.emptyList()
+                : phrases.lookup(code,t9,abbreviate,context);
         int next=0;
         for (DialogueModel.Match m:choices) {
-            if (WordPack.suppressedWords.contains(m.phrase) || WordPack.suppressedWords.contains(m.text)) continue;
+            if (blockedPhrase(m)) continue;
             boolean full=m.omitted==0, tail=m.skip>0, edited=m.kind>=3;
             if (!tail && !full && insideShortReading(code,opening)) continue;
             boolean brief=!tail && (code.length()==2 || !full && m.text.length()==2);
@@ -2352,43 +2359,100 @@ public final class Engine {
                     if (frequency(m.text)+votes*(1.5+m.confidence/64.)<frequency(last.text)) continue;
                 }
             }
-            int existing=-1;
-            for (int i=0;i<out.size();i++) if (out.get(i).text.equals(m.text)) { existing=i; break; }
-            Candidate c=existing<0 ? null : out.get(existing);
-            if (c!=null && !c.completion && !c.corrected && c.consumed==code.length()) {
-                if (existing<=target) {
-                    next=Math.max(next,existing+1);
-                    continue;
-                }
-                // Promotion keeps an existing official or personal entry's
-                // reading. Never replace it with a generated decomposition.
-                if (c.entered==null && !c.classic && !c.rare) {
-                    out.remove(existing);
-                    if (t9 && !reranked) c=copyPath(c);
-                    out.add(target,c);
-                    c.chatRank=true;
-                    c.phraseInput=code;
-                }
-            } else {
-                if (c!=null && (c.extra!=null || c.entered!=null || c.classic || protectChoice(c))) continue;
-                int[] path=alignedEntries(m.text,code,m.reading(),false);
-                if (path==null) continue;
-                if (existing>=0) out.remove(existing);
-                int at=Math.min(out.size(),target);
-                double score=out.isEmpty() ? -12 : out.get(Math.max(0,at-1)).score+(at==0 ? .01 : -.01);
-                c=new Candidate(m.text,m.text,code.length(),score,path,score,false);
-                c.omitted=m.omitted;
-                c.phraseInput=code;
-                c.origin=origin;
-                c.generatedReply=c.chatRank=true;
-                out.add(at,c);
-            }
-            next=target+1;
+            next=Math.max(next,placePhrase(out,m,code,origin,reranked,target));
         }
         if (reranked && !t9 && abbreviate && !choices.isEmpty()
                 && (opening || offerNext && followsHan(left)))
             preferCommonReply(out,choices.get(0),code,opening);
-        if (offerCompletions && !out.isEmpty()) dialogueCompletion(out,code,abbreviate,origin,reranked);
+        if (phrases!=null && offerCompletions && !out.isEmpty()) dialogueCompletion(out,code,abbreviate,origin,reranked);
+        if (fields==null || code.length()<3 && context.isEmpty()) return;
+        // The field adapter may contribute one aligned conversion. Never
+        // displace a personalized result or the last exact numeric character.
+        for (DialogueModel.Match m:fields.lookup(code,t9,abbreviate,context)) {
+            if (blockedPhrase(m)) continue;
+            int slot=m.fieldSlot(t9,code.length(),context.length());
+            if (slot<0 || m.skip==0 && m.omitted>0 && insideShortReading(code,opening)) continue;
+            if (!out.isEmpty() && m.skip==0 && m.text.length()>=(t9 ? 5 : 4)) {
+                Candidate head=out.get(0);
+                // A long, distinctive alphabetic shortcut may outrank a
+                // guessed string of initials, never a whole spelled word.
+                boolean strong=m.omitted==0 ? !t9 || code.length()>=13
+                        : !t9 && opening && head.omitted>0 && m.text.length()>=5
+                        && m.confidence>=(m.pure ? 150 : 96);
+                boolean assembly=!head.chatRank || m.omitted>0 && head.score<-11
+                        && !head.generatedReply && head.phraseInput==null;
+                if (strong && assembly && !head.classic && !head.finalInitial
+                        && !head.corrected && !head.completion && !protectChoice(head)
+                        && head.entries.length>1 && frequency(head.text)==0) slot=0;
+            }
+            slot=reservePersonal(out,slot,m.text);
+            if (slot>=5 || t9 && out.size()>=5 && exactNineCharacter(out.get(4),code)) continue;
+            Candidate fifth=out.size()<5 ? null : out.get(4);
+            if (placePhrase(out,m,code,origin,reranked,slot)==0) continue;
+            if (fifth!=null && out.size()>5 && out.get(5)==fifth && attested(fifth,code)) {
+                // Keep confirmed readings on the first row. Prefer moving
+                // an unsupported assembly to the next row. In an all-word
+                // tie the new field suggestion itself is the sixth choice.
+                int drop=4;
+                while (drop>slot && attested(out.get(drop),code)) drop--;
+                out.add(5,out.remove(drop));
+            }
+            break;
+        }
+    }
+
+    private boolean attested(Candidate c,String code) {
+        return c.classic || protectChoice(c) || c.consumed==code.length() && !c.corrected
+                && (frequency(c.text)>0 || !c.completion
+                && (c.chatRank && c.omitted==0 || c.entries.length==1));
+    }
+
+    private static boolean blockedPhrase(DialogueModel.Match m) {
+        return WordPack.suppressedWords.contains(m.phrase) || WordPack.suppressedWords.contains(m.text);
+    }
+
+    private int reservePersonal(List<Candidate> out,int slot,String text) {
+        for (int i=slot;i<Math.min(5,out.size());i++) {
+            Candidate c=out.get(i);
+            if (c.text.equals(text)) break;
+            if (c.classic || protectChoice(c)) slot=i+1;
+        }
+        return slot;
+    }
+
+    private int placePhrase(List<Candidate> out,DialogueModel.Match m,String code,Origin origin,
+                            boolean reranked,int target) {
+        int existing=-1;
+        for (int i=0;i<out.size();i++) if (out.get(i).text.equals(m.text)) { existing=i; break; }
+        Candidate c=existing<0 ? null : out.get(existing);
+        if (c!=null && !c.completion && !c.corrected && c.consumed==code.length()) {
+            if (existing<=target) {
+                return existing+1;
+            }
+            // Promotion keeps an existing official or personal entry's
+            // reading. Never replace it with a generated decomposition.
+            if (c.entered==null && !c.classic && !c.rare) {
+                out.remove(existing);
+                if (t9 && !reranked) c=copyPath(c);
+                out.add(target,c);
+                c.chatRank=true;
+                c.phraseInput=code;
+            }
+        } else {
+            if (c!=null && (c.extra!=null || c.entered!=null || c.classic || protectChoice(c))) return 0;
+            int[] path=alignedEntries(m.text,code,m.reading(),false);
+            if (path==null) return 0;
+            if (existing>=0) out.remove(existing);
+            int at=Math.min(out.size(),target);
+            double score=out.isEmpty() ? -12 : out.get(Math.max(0,at-1)).score+(at==0 ? .01 : -.01);
+            c=new Candidate(m.text,m.text,code.length(),score,path,score,false);
+            c.omitted=m.omitted;
+            c.phraseInput=code;
+            c.origin=origin;
+            c.generatedReply=c.chatRank=true;
+            out.add(at,c);
+        }
+        return target+1;
     }
 
     private static boolean followsHan(String left) {
@@ -2524,6 +2588,44 @@ public final class Engine {
             c.chatRank=true;
             out.add(at,c);
             break;
+        }
+    }
+
+    private void fieldNext(List<Candidate> out) {
+        if (fields==null || privacy || !preferChat || !offerNext) return;
+        String left=fullContext();
+        if (left.length()<2 || ReviewHistory.sensitive(left)) return;
+        int placed=0;
+        for (DialogueModel.Match m:fields.lookup("",false,false,left)) {
+            if (blockedPhrase(m)) continue;
+            int slot=m.fieldSlot(false,0,left.length());
+            boolean pair=m.kind==3 || m.kind==4;
+            if (slot<0 || placed>0 && (!pair || m.ending<100)) continue;
+            // A two-character suffix often carries a different meaning in
+            // a longer sentence. Let the contextual model corroborate it.
+            boolean extension=left.length()>m.skip;
+            if (m.kind==5 || m.kind==0 && m.ending<120 || extension && m.skip<5 && m.text.length()>1) {
+                int limit=m.kind==5 ? 3 : extension ? 1 : 2;
+                boolean supported=false;
+                for (int i=0;i<Math.min(limit,out.size());i++)
+                    if (m.text.startsWith(out.get(i).text)) { supported=true; break; }
+                if (!supported || placed>0) continue;
+            }
+            if (m.skip==2 && out.size()>=5 && out.get(4).score>-1.2
+                    && !m.text.startsWith(out.get(0).text)) continue;
+            slot=reservePersonal(out,Math.max(slot,placed),m.text);
+            if (slot>=5) continue;
+            int existing=-1;
+            for (int i=0;i<out.size();i++) if (out.get(i).text.equals(m.text)) { existing=i; break; }
+            if (existing<0 || existing>slot) {
+                int at=Math.min(slot,out.size());
+                double score=at==0 ? -12 : out.get(at-1).score-.01;
+                Candidate c=existing<0 ? new Candidate(m.text,m.text,0,score,new int[0],score,true) : out.remove(existing);
+                c.chatRank=true;
+                out.add(at,c);
+            }
+            if (placed>0 || !pair) break;
+            placed=slot+1;
         }
     }
 
@@ -5401,6 +5503,7 @@ public final class Engine {
         preferChoices(5, 0, out, scores!=null && scores.length>4);
         spokenNext(out);
         dialogueNext(out);
+        fieldNext(out);
         demoteSuppressed(out);
         return stamp(out.subList(0, Math.min(out.size(), k)),null,null,null,false,
                 scores==null ? null : scores.keyMass(this,"",t9),null);

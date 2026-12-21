@@ -385,7 +385,7 @@ static NSString *modeName(NSString *code) {
     _trial = [[PRETrial alloc] initWithFrame:NSMakeRect(Left, 161, Body, 370)];
     __weak PRESettings *s = self;
     _trial.modeChanged = ^{ [s update]; };
-    _news = prelude_option(NULL,"announce",-1)==1 && prelude_option(NULL,"seen",-1)==0;
+    _news = prelude_option(NULL,"announce",-1)==1 && prelude_option(NULL,"seen",-1)<2;
     return self;
 }
 - (void)windowWillClose:(NSNotification *)note { [NSApp terminate:self]; }
@@ -552,9 +552,9 @@ static NSString *modeName(NSString *code) {
 }
 - (void)home {
     if (_news) {
-        [self label:PRELabel(@"新增手写识字、按需词库和八款外观") x:Left+139 y:36 w:371 size:14];
+        [self label:PRELabel(@"试试中文场景词、续写和符号搜索") x:Left+139 y:36 w:371 size:14];
         [self button:PRELabel(@"看看怎么用") x:Left+531 y:27 w:173 primary:NO action:^(NSControl *b){ [self go:Guide tab:0]; }];
-        if (![self get:@"seen"]) prelude_option(NULL,"seen",1);
+        if ([self get:@"seen"] < 2) prelude_option(NULL,"seen",2);
     }
     [_trial.input setPrivacy:PRE_NORMAL];
     NSMutableArray *enabled = [PREModes(_prefs, YES) mutableCopy];
@@ -1192,17 +1192,18 @@ static NSString *modeName(NSString *code) {
         PRELabel(@"表情检索，继续输入拼音或英文关键词"), PRELabel(@"显示剪贴板建议，需要在输入设置中开启"),
         PRELabel(@"翻页。方向键移动，回车提交原文，Esc 取消")];
     for (NSUInteger i=0; i<keys.count; i++) {
-        [self label:keys[i] x:Left y:119+38*i w:218 size:14];
-        [self label:actions[i] x:Left+227 y:119+38*i w:477 size:14];
+        [self label:keys[i] x:Left y:119+34*i w:218 size:14];
+        [self label:actions[i] x:Left+227 y:119+34*i w:477 size:14];
     }
-    [self label:PRELabel(@"在全拼中试用") x:Left y:481 w:335 size:16];
-    [self button:PRELabel(@"查看兴趣词库") x:Left+354 y:470 w:170 primary:NO action:^(NSControl *b){ [self go:Library tab:1]; }];
-    [self button:PRELabel(@"试写三个「牛」") x:Left+531 y:470 w:170 primary:NO action:^(NSControl *b){ [self go:Handwriting tab:0]; }];
-    NSArray *examples = @[@"v20240229", @"v12.5*4", @"uriyue", @"vvzhu"];
-    for (int i=0;i<4;i++) [self button:examples[i] x:Left+177*i y:520 w:170 primary:NO
+    [self label:PRELabel(@"在全拼中试用") x:Left y:445 w:335 size:16];
+    [self button:PRELabel(@"查看兴趣词库") x:Left+354 y:434 w:170 primary:NO action:^(NSControl *b){ [self go:Library tab:1]; }];
+    [self button:PRELabel(@"试写三个「牛」") x:Left+531 y:434 w:170 primary:NO action:^(NSControl *b){ [self go:Handwriting tab:0]; }];
+    NSArray *examples = @[@"chanpinluxiantu", @"cplxt", @"muluyema", @"cifang",
+                          @"v20240229", @"v12.5*4", @"uriyue", @"vvzhu"];
+    for (NSUInteger i=0;i<examples.count;i++) [self button:examples[i] x:Left+177*(i%4) y:484+47*(i/4) w:170 primary:NO
         action:^(NSControl *b){ [self sample:examples[i] mode:0]; }];
-    [self label:PRELabel(@"依次尝试日期、算式、字形拼接和表情检索。选择后可试按退格、翻页或点击候选。")
-              x:Left y:575 w:Body size:13];
+    [self label:PRELabel(@"全拼或简拼输入「产品路线图」。选「目录页码」后按 ⌃ ; 看联想。输入 cifang 找 ^。")
+              x:Left y:584 w:Body size:13];
 }
 - (void)build {
     [_trial.input setPrivacy:PRE_NORMAL];

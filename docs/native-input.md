@@ -124,6 +124,8 @@ sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./
 
 ### NixOS
 
+含训练集或没有 Git 元数据的工作目录请使用 `nix develop -f nix/local.nix devShell` 或 `nix build -f nix/local.nix default`，避免 Nix 整体导入目录。
+
 使用 flakes 时，请看[闻弦的 Nix 与 NixOS 配置](nix.md)。系统模块在 `i18n.inputMethod.prelude` 下配置兼容插件、快捷短语、外观、启动和 Wayland 前端。也可以在干净的 Git 检出或解压后的源码包中执行 `nix run .` 打开设置试打。
 
 #### 不使用 flakes 的旧版构建方式

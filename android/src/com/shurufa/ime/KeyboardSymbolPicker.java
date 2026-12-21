@@ -18,8 +18,8 @@ final class KeyboardSymbolPicker {
     private static final String[] TABS = {"中文", "半角", "数字", "更多"};
     private static final String[] SETS = {
             "，。？！、：；…—～·￥“”‘’（）【】《》「」『』〈〉〔〕﹏※",
-            "!@#$%^&*()-_=+[]{};:'\",.<>/?\\|~" + (char) 96,
-            "1234567890+-×÷=％①②③④⑤⑥⑦⑧⑨⑩°℃¥$€£",
+            SymbolPalette.ASCII.replace(" ", ""),
+            "1234567890+-×÷=^%％①②③④⑤⑥⑦⑧⑨⑩°℃¥$€£",
             "←→↑↓↖↗↘↙≤≥≠≈±∞π√✓✗★☆●○◆◇♥♡♪♫🔥👍✨💡"
     };
 

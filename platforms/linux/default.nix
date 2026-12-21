@@ -1,5 +1,6 @@
 # pkgs.callPackage ./platforms/linux { }
-# Source allowlist excludes local training corpora, signing keys and build trees.
+# For a non-Git working directory, use nix build -f nix/local.nix default.
+# A path: flake is copied before any package source filters run.
 {
   lib,
   stdenv,
@@ -83,6 +84,16 @@ let
   };
   gui = withDesktop || withSettings;
   extraLibraries = lib.concatMap (addon: addon.extraLdLibraries or [ ]) compatAddons;
+  # Keep file selection shallow even when a developer puts a build tree
+  # under a source directory. Do not import symlinks or arbitrary sidecars.
+  sourceFiles =
+    dir: suffixes:
+    let
+      selected = lib.filterAttrs (
+        name: type: type == "regular" && lib.any (suffix: lib.hasSuffix suffix name) suffixes
+      ) (builtins.readDir dir);
+    in
+    lib.fileset.unions (map (name: dir + "/${name}") (builtins.attrNames selected));
 in
 stdenv.mkDerivation {
   pname = "prelude-input-method";
@@ -94,13 +105,14 @@ stdenv.mkDerivation {
         ../CMakeLists.txt
         ../Cargo.toml
         ../Cargo.lock
-        ../src
+        (sourceFiles ../src [ ".rs" ])
+        ../src/ui.tsv
         ../prepare.py
         ../assist.py
         ../ink.py
         ../../android/models/hwcnn.onnx
         ../../android/models/hwcnn_chars.txt
-        ../../android/emoji
+        (sourceFiles ../../android/emoji [ ".tsv" ])
         ../../android/src/com/shurufa/ime/Kaomoji.java
         ../../android/src/com/shurufa/ime/SymbolCandidates.java
         ../../android/src/com/shurufa/ime/SymbolNames.java
@@ -109,11 +121,39 @@ stdenv.mkDerivation {
         ../../prediction/aligned-zh.bin
         ../../prediction/dialogue-split.onnx
         ../words.py
-        ../tests
-        (lib.fileset.difference ./. ./default.nix)
-        ../../engine/include
+        (sourceFiles ../tests [
+          ".cpp"
+          ".java"
+          ".m"
+          ".py"
+          ".sh"
+        ])
+        ./CMakeLists.txt
+        ./desktop/CMakeLists.txt
+        ./desktop/theme/catalog.json
+        ./desktop/theme/catalog.cmake
+        (sourceFiles ./. [
+          ".cpp"
+          ".h"
+          ".in"
+          ".conf"
+          ".sh"
+        ])
+        (sourceFiles ./desktop [
+          ".cpp"
+          ".h"
+          ".in"
+          ".qml"
+        ])
+        (sourceFiles ./desktop/theme [
+          ".in"
+          ".jpg"
+        ])
+        (sourceFiles ../../engine/include [ ".h" ])
         ../core/Cargo.toml
-        ../../engine/src
+        (sourceFiles ../../engine/src [ ".rs" ])
+        (sourceFiles ../../engine/src/native [ ".rs" ])
+        (sourceFiles ../../engine/src/bin [ ".rs" ])
         ../../training/languages/english_pack.py
         ../../android/models/en-slots.bin
         ../../android/models/keys.onnx
@@ -124,6 +164,7 @@ stdenv.mkDerivation {
         ../../prediction/context.tsv
         ../../prediction/chat-spellings.bin
         ../../prediction/dialogue-zh.bin
+        ../../prediction/fields-zh.bin
         ../../prediction/dialogue-next.bin
         ../../prediction/frequency-zh.bin
         ../../prediction/exclusions.txt
@@ -135,7 +176,7 @@ stdenv.mkDerivation {
         ../../prediction/words.tsv
         ../../LICENSE
         ../../THIRD_PARTY_NOTICES.md
-        ../../licenses
+        (sourceFiles ../../licenses [ ".txt" ])
       ]
       ++ lib.optional gui ../../android/res/mipmap-xxxhdpi/ic_launcher.png
       ++ lib.optional desktop ../../prediction/daily-zh.bin

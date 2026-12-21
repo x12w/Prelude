@@ -107,6 +107,11 @@ public final class PredictionEval {
             if (!Boolean.getBoolean("noDialogue") && Files.isRegularFile(phrases)) try (InputStream in=Files.newInputStream(phrases)) {
                 Engine.class.getDeclaredMethod("loadDialogue",InputStream.class).invoke(e,in);
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+            Path fields=Paths.get(args[2],"fields-zh.bin");
+            if (!Boolean.getBoolean("noDialogue") && !Boolean.getBoolean("noFields") && Files.isRegularFile(fields))
+                try (InputStream in=Files.newInputStream(fields)) {
+                    Engine.class.getDeclaredMethod("loadFields",InputStream.class).invoke(e,in);
+                } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path spellingPrior=Paths.get(args[2],"chat-spellings.bin");
             if (Files.isRegularFile(spellingPrior)) try (InputStream in=Files.newInputStream(spellingPrior)) {
                 Engine.class.getDeclaredMethod("loadChatSpellings",InputStream.class).invoke(e,in);

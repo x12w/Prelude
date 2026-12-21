@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("长句可以分段选词了。试试先选「今天」，再选「晚上」「吃什么」。中文键盘默认使用中文标点，横屏时轻点预览文字即可移动光标。");
+        return I18n.t("常用符号第二行能找到 ^。中文新增行业词和日常续写。在「输入法 → 切换列表」可开启滑动切换，默认关闭。");
     }
 
     private UpdateBulletin() { }

@@ -22,18 +22,23 @@ ApplicationWindow {
     readonly property bool platformDark: Qt.styleHints && Qt.styleHints.colorScheme !== undefined
         ? Qt.styleHints.colorScheme === Qt.Dark : systemPalette.window.hslLightness < .5
     readonly property bool dark: settings.theme === 2 || (settings.theme === 0 && platformDark)
-    readonly property color paper: dark ? "#12161d" : "#f7f9fd"
-    readonly property color surface: dark ? "#202731" : "#ffffff"
-    readonly property color rail: dark ? "#171d27" : "#edf2f9"
-    readonly property color rowFill: dark ? "#222b37" : "#ebf0f7"
-    readonly property color ink: dark ? "#e4ecfa" : "#182539"
-    readonly property color muted: dark ? "#a3b4ca" : "#52647a"
+    // Brand palette, shared with the Android settings: neutral greys in the
+    // dark theme, a light blue-grey in the light theme, Prelude blue only
+    // for focus, selection and primary actions. The candidate accent picked
+    // under Appearance colours the candidate window and its previews only.
+    readonly property color paper: dark ? "#1c1c1e" : "#f5f7fa"
+    readonly property color rail: dark ? "#161618" : "#eceff4"
+    readonly property color surface: dark ? "#2c2c2e" : "#ffffff"
+    readonly property color rowFill: surface
+    readonly property color control: dark ? "#3a3a3c" : "#eef1f6"
+    readonly property color ink: dark ? "#f2f2f7" : "#13213f"
+    readonly property color muted: dark ? "#a1a1a8" : "#5b6880"
     readonly property var accents: appModel.accents
-    readonly property color accent: dark ? accents[settings.accent].dark : accents[settings.accent].light
-    readonly property color accentText: dark ? "#101a27" : "#ffffff"
-    readonly property color tint: Qt.tint(surface, Qt.rgba(accent.r, accent.g, accent.b, dark ? .22 : .15))
-    readonly property color accentInk: Qt.tint(accent, Qt.rgba(ink.r, ink.g, ink.b, .32))
-    readonly property color outline: dark ? "#354355" : "#d7e1ee"
+    readonly property color accent: "#2f6bff"
+    readonly property color accentText: "#ffffff"
+    readonly property color tint: dark ? "#2a3550" : "#e8efff"
+    readonly property color accentInk: dark ? "#7fb2ff" : "#1f4fd1"
+    readonly property color outline: dark ? "#3a3a3c" : "#e1e6ee"
     property int section: 0
     property bool plainSample: false
     color: paper
@@ -101,7 +106,7 @@ ApplicationWindow {
         modal: true
         padding: 24
         header: Copy { text: warning.title; topPadding: 20; leftPadding: 24; font.pixelSize: 20; font.bold: true }
-        background: Rectangle { radius: 20; color: win.surface; border.width: 1; border.color: win.outline }
+        background: Rectangle { radius: 16; color: win.surface; border.width: 1; border.color: win.outline }
         contentItem: Column {
             spacing: 22
             Note { text: warning.message; font.pixelSize: 15 }
@@ -122,12 +127,17 @@ ApplicationWindow {
         noticeText.text = message
         noticeTimer.restart()
     }
+    function focusTrial() {
+        if (section === 0 && !glossary.visible) typingPage.focusInput()
+    }
     function navigate(index) {
         if ((section === 0 || section === 2) && index !== 0 && index !== 2) appModel.trial.cancel()
         section = index
         predictionMode = -1
         scroll.contentY = 0
-        body.forceActiveFocus()
+        // Land in the typing box when returning to the trial page.
+        if (index === 0) Qt.callLater(win.focusTrial)
+        else body.forceActiveFocus()
         if (index === 3) appModel.system.refresh()
         if (index === 6) library.reload()
     }
@@ -150,20 +160,21 @@ ApplicationWindow {
         property bool filled: false
         property bool reserveGlyph: false
         property bool subtle: false
-        readonly property color foreground: filled ? win.accentText : win.accent
-        implicitHeight: 38
-        implicitWidth: buttonLabel.implicitWidth + (glyph || reserveGlyph ? 56 : 34)
-        opacity: enabled ? 1 : 0.55
+        // Primary: filled blue. Secondary: outlined. Subtle: text only.
+        readonly property color foreground: filled ? win.accentText : subtle ? win.accentInk : win.ink
+        implicitHeight: 36
+        implicitWidth: buttonLabel.implicitWidth + (glyph || reserveGlyph ? 50 : 30)
+        opacity: enabled ? 1 : 0.45
         hoverEnabled: true
         background: Rectangle {
-            radius: height / 2
-            color: button.filled ? win.accent : button.subtle ? "transparent" : win.tint
-            border.width: button.visualFocus ? 2 : 0
-            border.color: win.accentInk
+            radius: 10
+            color: button.filled ? win.accent : button.subtle ? "transparent" : win.surface
+            border.width: button.visualFocus ? 2 : button.filled || button.subtle ? 0 : 1
+            border.color: button.visualFocus ? win.accentInk : win.outline
             Rectangle {
                 anchors.fill: parent; radius: parent.radius
-                color: button.foreground
-                opacity: button.down ? 0.17 : button.hovered ? 0.09 : 0
+                color: button.filled ? "#000000" : win.ink
+                opacity: button.down ? 0.12 : button.hovered ? 0.06 : 0
             }
         }
         contentItem: Item {
@@ -194,10 +205,10 @@ ApplicationWindow {
         ToolTip.delay: 600
         opacity: enabled ? 1 : 0.35
         background: Rectangle {
-            radius: 20
-            color: iconAction.down ? win.tint : iconAction.hovered || iconAction.visualFocus ? win.rail : "transparent"
+            radius: 10
+            color: iconAction.down ? win.tint : iconAction.hovered || iconAction.visualFocus ? win.control : "transparent"
             border.width: iconAction.visualFocus ? 1 : 0
-            border.color: win.accent
+            border.color: win.accentInk
         }
         contentItem: Item {
             Glyph { anchors.centerIn: parent; width: 19; height: 19; name: iconAction.glyph; ink: iconAction.glyphColor }
@@ -207,9 +218,9 @@ ApplicationWindow {
         width: parent.width
         leftPadding: 6
         bottomPadding: 9
-        topPadding: 21
-        color: win.accent
-        font.pixelSize: 14
+        topPadding: 22
+        color: win.muted
+        font.pixelSize: 13
         font.weight: Font.Medium
     }
     component Note: Copy {
@@ -223,15 +234,17 @@ ApplicationWindow {
         default property alias rows: groupContent.data
         width: parent.width
         implicitHeight: groupContent.height
-        radius: 19
-        color: win.rowFill
+        radius: 14
+        color: win.surface
+        border.width: 1
+        border.color: win.outline
         Column {
             id: groupContent
             width: parent.width
         }
     }
     component Divider: Rectangle {
-        x: 57; width: parent.width - x - 20; height: 1; color: win.outline
+        x: 56; width: parent.width - x - 18; height: 1; color: win.outline
     }
     component Setting: Item {
         id: setting
@@ -240,9 +253,9 @@ ApplicationWindow {
         property string glyph
         default property alias controls: endContent.data
         width: parent.width
-        implicitHeight: Math.max(68, captions.height + 20, endContent.height + 16)
+        implicitHeight: Math.max(64, captions.height + 22, endContent.height + 16)
         Glyph {
-            x: 18; anchors.verticalCenter: parent.verticalCenter; name: setting.glyph; ink: win.accent
+            x: 18; anchors.verticalCenter: parent.verticalCenter; name: setting.glyph; ink: win.muted
         }
         Column {
             id: captions
@@ -271,21 +284,20 @@ ApplicationWindow {
         opacity: enabled ? 1 : 0.5
         onClicked: appModel.setOption(option, enabledValue ? 0 : 1)
         background: Rectangle {
-            color: "transparent"; radius: 20
-            border.width: toggle.visualFocus ? 1 : 0; border.color: win.accent
+            color: "transparent"; radius: 17
+            border.width: toggle.visualFocus ? 2 : 0; border.color: win.accentInk
             Rectangle {
                 anchors.centerIn: parent
-                width: 47; height: 27; radius: height / 2
-                color: toggle.enabledValue ? win.accent : win.rail
-                border.color: toggle.enabledValue ? win.accent : win.muted
-                border.width: 1.5
+                width: 44; height: 26; radius: height / 2
+                color: toggle.enabledValue ? win.accent : win.dark ? "#48484a" : "#d3dbe7"
+                Behavior on color { ColorAnimation { duration: 120 } }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
-                    x: (toggle.enabledValue ? 33 : 14) - width / 2
-                    width: toggle.down ? 23 : toggle.enabledValue || toggle.hovered ? 20 : 15
-                    height: width; radius: width / 2
-                    color: toggle.enabledValue ? win.accentText : win.muted
-                    Behavior on x { NumberAnimation { duration: 125; easing.type: Easing.OutCubic } }
+                    x: toggle.enabledValue ? parent.width - width - 3 : 3
+                    width: 20; height: 20; radius: 10
+                    color: "#ffffff"
+                    scale: toggle.down ? .9 : 1
+                    Behavior on x { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
                 }
             }
         }
@@ -296,9 +308,9 @@ ApplicationWindow {
         required property string option
         property int buttonWidth: 68
         implicitWidth: choices.width + 6
-        implicitHeight: 38
-        color: win.surface
-        radius: 13
+        implicitHeight: 36
+        color: win.control
+        radius: 10
         Row {
             id: choices
             x: 3; y: 3; spacing: 2
@@ -308,7 +320,7 @@ ApplicationWindow {
                     id: choice
                     required property int index
                     required property string modelData
-                    width: segments.buttonWidth; height: 32
+                    width: segments.buttonWidth; height: 30
                     text: modelData
                     hoverEnabled: true
                     readonly property bool selected: Number(win.settings[segments.option]) === index
@@ -316,15 +328,64 @@ ApplicationWindow {
                     Accessible.checked: selected
                     onClicked: appModel.setOption(segments.option, index)
                     background: Rectangle {
-                        radius: 10
-                        color: choice.selected ? win.tint : choice.hovered ? win.rowFill : "transparent"
-                        border.width: choice.visualFocus ? 1 : 0; border.color: win.accent
+                        radius: 8
+                        color: choice.selected ? (win.dark ? "#636366" : win.surface) : "transparent"
+                        border.width: choice.visualFocus ? 2 : choice.selected && !win.dark ? 1 : 0
+                        border.color: choice.visualFocus ? win.accentInk : win.outline
                     }
                     contentItem: Copy {
                         text: choice.text; font.pixelSize: 13
                         font.weight: choice.selected ? Font.Medium : Font.Normal
                         horizontalAlignment: Text.AlignHCenter
-                        color: choice.selected ? win.accentInk : win.muted
+                        color: choice.selected || choice.hovered ? win.ink : win.muted
+                    }
+                }
+            }
+        }
+    }
+
+    // Switches views within a page. Looks like the option segments, so a
+    // view switch is never mistaken for an action button beside it.
+    component Tabs: Rectangle {
+        id: tabs
+        required property var items
+        property int current: 0
+        property bool locked: false
+        signal picked(int index)
+        implicitWidth: tabRow.width + 6
+        implicitHeight: 38
+        color: win.control
+        radius: 11
+        Row {
+            id: tabRow
+            x: 3; y: 3; spacing: 2
+            Repeater {
+                model: tabs.items
+                delegate: AbstractButton {
+                    id: tab
+                    required property int index
+                    required property string modelData
+                    readonly property bool selected: tabs.current === index
+                    width: tabLabel.implicitWidth + 30; height: 32
+                    text: modelData
+                    hoverEnabled: true
+                    enabled: !tabs.locked
+                    Accessible.role: Accessible.PageTab
+                    Accessible.selected: selected
+                    onClicked: if (!selected) tabs.picked(index)
+                    background: Rectangle {
+                        radius: 8
+                        color: tab.selected ? (win.dark ? "#636366" : win.surface) : "transparent"
+                        border.width: tab.visualFocus ? 2 : tab.selected && !win.dark ? 1 : 0
+                        border.color: tab.visualFocus ? win.accentInk : win.outline
+                    }
+                    contentItem: Copy {
+                        id: tabLabel
+                        text: tab.text; font.pixelSize: 14
+                        font.weight: tab.selected ? Font.Medium : Font.Normal
+                        horizontalAlignment: Text.AlignHCenter
+                        color: tab.selected || tab.hovered ? win.ink : win.muted
+                        opacity: tab.enabled ? 1 : .5
                     }
                 }
             }
@@ -409,7 +470,8 @@ ApplicationWindow {
         function focusInput() { input.forceActiveFocus() }
         width: parent.width
         implicitHeight: hasChoices ? trialViewport.y + trialViewport.height + 16 : 172
-        color: win.tint; radius: 24
+        color: win.surface; radius: 16
+        border.width: 1; border.color: win.outline
         readonly property bool hasChoices: win.trial.ready && win.trial.words.length > 0
         readonly property bool empty: !win.trial.text && !win.trial.composing
 
@@ -418,13 +480,13 @@ ApplicationWindow {
             x: 24; y: 14; spacing: 8
             Copy {
                 text: win.methodAt(win.trial.mode)[1]
-                font.pixelSize: 23
-                font.weight: Font.Medium
-                color: win.accentInk
+                font.pixelSize: 22
+                font.weight: Font.DemiBold
+                color: win.ink
             }
             IconAction {
                 glyph: "switch_ime"
-                glyphColor: win.accentInk
+                glyphColor: win.muted
                 text: win.ui("试打下一种输入方式")
                 onClicked: { appModel.trial.mode(-1); input.forceActiveFocus() }
             }
@@ -433,10 +495,10 @@ ApplicationWindow {
             x: 25; y: 57; spacing: 6
             Glyph {
                 name: win.settings.privateMode ? "shield" : "active"
-                ink: win.accentInk; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter
+                ink: win.muted; width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter
             }
             Copy {
-                color: win.accentInk; font.pixelSize: 13
+                color: win.muted; font.pixelSize: 13
                 text: !win.trial.ready ? win.ui("无法加载本地模型") :
                       win.settings.privateMode ? win.ui("隐私模式已开启") :
                       win.trial.methods ? win.ui("方向键移动，空格切换输入法，Esc 返回") :
@@ -449,10 +511,10 @@ ApplicationWindow {
         }
         Rectangle {
             id: trialBox
-            x: 16; y: 96; width: parent.width - 32; height: 60
-            color: win.surface; radius: 16
-            border.width: input.activeFocus ? 2 : 0; border.color: win.accent
-            Glyph { x: 18; anchors.verticalCenter: parent.verticalCenter; name: "edit"; ink: win.accent }
+            x: 16; y: 96; width: parent.width - 32; height: 56
+            color: win.paper; radius: 12
+            border.width: input.activeFocus ? 2 : 1; border.color: input.activeFocus ? win.accent : win.outline
+            Glyph { x: 18; anchors.verticalCenter: parent.verticalCenter; name: "edit"; ink: win.muted }
             Item {
                 id: input
                 objectName: "trialInput"
@@ -478,13 +540,13 @@ ApplicationWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     x: Math.min(0, parent.width - cursor.x - 6)
                     Copy { text: win.trial.text || ""; font.pixelSize: 19 }
-                    Copy { text: win.trial.left || ""; font.pixelSize: 19; color: win.accent; font.underline: true }
+                    Copy { text: win.trial.left || ""; font.pixelSize: 19; color: win.accentInk; font.underline: true }
                     Rectangle {
                         id: cursor
                         anchors.verticalCenter: parent.verticalCenter
                         color: win.accent; width: 2; height: 23; opacity: input.activeFocus ? 1 : 0
                     }
-                    Copy { text: win.trial.right || ""; font.pixelSize: 19; color: win.accent; font.underline: true }
+                    Copy { text: win.trial.right || ""; font.pixelSize: 19; color: win.accentInk; font.underline: true }
                 }
             }
             MouseArea {
@@ -547,16 +609,16 @@ ApplicationWindow {
             id: news
             width: parent.width; height: updatePanel.height+14; visible:false
             Component.onCompleted: Qt.callLater(function(){
-                if (win.section===0 && win.settings.announce && win.settings.seen<1 && win.settings.valid) {
+                if (win.section===0 && win.settings.announce && win.settings.seen<2 && win.settings.valid) {
                     news.visible=true
-                    appModel.setOption("seen",1)
+                    appModel.setOption("seen",2)
                 }
             })
             Group {
                 id: updatePanel; y:14
                 Setting {
                     title:win.ui("闻弦桌面版更新"); glyph:"spark"
-                    description:win.ui("新增手写识字、按需词库和八款外观")
+                    description:win.ui("试试中文场景词、续写和符号搜索")
                     NavAction { text:win.ui("看看怎么用"); onClicked:{ news.visible=false; win.navigate(8) } }
                     IconAction { glyph:"close"; text:win.ui("收起更新提示"); onClicked:news.visible=false }
                 }
@@ -597,15 +659,15 @@ ApplicationWindow {
     }
     component Field: TextField {
         id: field
-        implicitHeight: 46
-        leftPadding: 13; rightPadding: 13
+        implicitHeight: 40
+        leftPadding: 12; rightPadding: 12
         font: win.font
         color: win.ink
         placeholderTextColor: win.muted
         selectedTextColor: win.accentText
         selectionColor: win.accent
         background: Rectangle {
-            color: win.surface; radius: 12
+            color: win.surface; radius: 10
             border.width: field.activeFocus ? 2 : 1
             border.color: field.activeFocus ? win.accent : win.outline
         }
@@ -625,13 +687,14 @@ ApplicationWindow {
             win.flash(win.ui("已保存短语"))
         }
         Rectangle {
-            width: parent.width; height: phraseEditor.height + 44; radius: 22; color: win.tint
+            width: parent.width; height: phraseEditor.height + 44; radius: 16; color: win.surface
+            border.width: 1; border.color: win.outline
             Column {
                 id: phraseEditor
                 width: parent.width - 44; x: 22; y: 20
                 spacing: 10
-                Copy { text: win.ui("添加常用短语"); color: win.accentInk; font.pixelSize: 19; font.weight: Font.Medium }
-                Note { text: win.ui("在全键拼音中输入简码，短语会排在第一位。"); color: win.accentInk }
+                Copy { text: win.ui("添加常用短语"); font.pixelSize: 18; font.weight: Font.DemiBold }
+                Note { text: win.ui("在全键拼音中输入简码，短语会排在第一位。") }
                 RowLayout {
                     width: parent.width; spacing: 10
                     Field {
@@ -666,7 +729,7 @@ ApplicationWindow {
             visible: phrasePage.entries.length === 0
             Column {
                 width: parent.width; topPadding: 32; bottomPadding: 32; spacing: 9
-                Glyph { anchors.horizontalCenter: parent.horizontalCenter; name: "book"; width: 37; height: 37; ink: win.accent }
+                Glyph { anchors.horizontalCenter: parent.horizontalCenter; name: "book"; width: 37; height: 37; ink: win.muted }
                 Copy { anchors.horizontalCenter: parent.horizontalCenter; text: win.ui("还没有保存短语"); font.pixelSize: 17; font.weight: Font.Medium }
                 Note { text: win.ui("这里只显示你主动添加的内容，保存在本机。"); horizontalAlignment: Text.AlignHCenter }
             }
@@ -684,11 +747,12 @@ ApplicationWindow {
                 id: phraseLine
                 required property var modelData
                 width: ListView.view.width
-                height: 60; radius: 14
-                color: win.rowFill
+                height: 56; radius: 12
+                color: win.surface
+                border.width: 1; border.color: win.outline
                 RowLayout {
                     anchors.fill: parent; anchors.leftMargin: 18; anchors.rightMargin: 16; spacing: 8
-                    Copy { text: phraseLine.modelData.key; color: win.accent; font.weight: Font.Medium; Layout.preferredWidth: 100 }
+                    Copy { text: phraseLine.modelData.key; color: win.accentInk; font.weight: Font.Medium; Layout.preferredWidth: 100 }
                     Copy { text: phraseLine.modelData.word; Layout.fillWidth: true }
                     IconAction {
                         text: win.ui("编辑短语"); glyph: "edit"
@@ -770,7 +834,7 @@ ApplicationWindow {
                             required property string modelData
                             objectName: "style"+index
                             width: Math.floor((looksGrid.width+7)/looksGrid.columns)-7
-                            height: 44
+                            height: 40
                             readonly property bool active: win.settings.style === index
                             hoverEnabled: true
                             text: win.ui(modelData)
@@ -778,15 +842,15 @@ ApplicationWindow {
                             Accessible.checked: active
                             onClicked: appModel.setOption("style",index)
                             background: Rectangle {
-                                radius: 12
-                                color: styleButton.active ? win.tint : styleButton.hovered ? win.paper : win.surface
-                                border.width: styleButton.active || styleButton.visualFocus ? 1.5 : 0
-                                border.color: win.accent
+                                radius: 10
+                                color: styleButton.active ? win.tint : styleButton.hovered ? win.control : win.surface
+                                border.width: styleButton.active || styleButton.visualFocus ? 2 : 1
+                                border.color: styleButton.active || styleButton.visualFocus ? win.accent : win.outline
                             }
                             contentItem: Copy {
                                 text: styleButton.text
                                 color: styleButton.active ? win.accentInk : win.ink
-                                font.pixelSize: 14; font.bold: styleButton.active
+                                font.pixelSize: 14; font.weight: styleButton.active ? Font.Medium : Font.Normal
                                 horizontalAlignment: Text.AlignHCenter
                             }
                         }
@@ -999,13 +1063,10 @@ ApplicationWindow {
 
     component PredictionPage: Column {
         width: parent.width
-        Row {
-            spacing: 8
-            NavAction { text: win.ui("通用设置"); filled: win.predictionMode < 0; onClicked: win.restrictMode(-1) }
-            NavAction {
-                text: win.ui("按输入方式"); filled: win.predictionMode >= 0
-                onClicked: win.restrictMode(win.predictionMode >= 0 ? win.predictionMode : (win.settings.default || 0))
-            }
+        Tabs {
+            items: [win.ui("通用设置"), win.ui("按输入方式")]
+            current: win.predictionMode < 0 ? 0 : 1
+            onPicked: index => win.restrictMode(index ? (win.settings.default || 0) : -1)
         }
         Column {
             width: parent.width
@@ -1102,7 +1163,7 @@ ApplicationWindow {
 
     component Picker: ComboBox {
         id: pick
-        height: 39
+        implicitHeight: 40
         font: win.font
         opacity: enabled ? 1 : .55
         palette.window: win.surface
@@ -1113,7 +1174,21 @@ ApplicationWindow {
         palette.base: win.surface
         palette.highlight: win.tint
         palette.highlightedText: win.accentInk
-        background: Rectangle { radius: 10; color: win.surface; border.color: pick.activeFocus ? win.accent : win.outline }
+        // Basic's default arrow can keep the system palette when the app
+        // switches independently to dark mode.
+        indicator: Glyph {
+            name: "next"
+            width: 18; height: 18
+            x: pick.mirrored ? 9 : pick.width - width - 9
+            y: (pick.height - height) / 2
+            rotation: pick.popup.visible ? -90 : 90
+            ink: pick.visualFocus || pick.popup.visible ? win.accentInk : win.muted
+        }
+        background: Rectangle {
+            radius: 10; color: pick.hovered ? win.control : win.surface
+            border.width: pick.visualFocus ? 2 : 1
+            border.color: pick.visualFocus ? win.accentInk : win.outline
+        }
     }
 
     component Pager: Row {
@@ -1152,7 +1227,7 @@ ApplicationWindow {
         padding: 24
         onOpened: termSearch.forceActiveFocus()
         onClosed: entries = []
-        background: Rectangle { radius: 20; color: win.surface; border.width: 1; border.color: win.outline }
+        background: Rectangle { radius: 16; color: win.surface; border.width: 1; border.color: win.outline }
         contentItem: ColumnLayout {
             spacing: 12
             RowLayout {
@@ -1185,7 +1260,7 @@ ApplicationWindow {
                 delegate: Rectangle {
                     id: term
                     required property var modelData
-                    width: ListView.view.width-10; height: termRow.implicitHeight; radius: 14; color: win.rowFill
+                    width: ListView.view.width-10; height: termRow.implicitHeight; radius: 12; color: win.paper
                     RowLayout {
                         id: termRow
                         width: parent.width; spacing: 12
@@ -1193,7 +1268,7 @@ ApplicationWindow {
                             Layout.fillWidth: true; Layout.leftMargin: 16; topPadding: 14; bottomPadding: 14; spacing: 3
                             Copy { text: term.modelData[1]; width: parent.width; wrapMode: Text.Wrap; elide: Text.ElideNone; font.weight: Font.Medium }
                             Note {
-                                color: win.accent
+                                color: win.accentInk
                                 text: [term.modelData[0]==="word" ? win.ui("词语") : term.modelData[0]==="phrase" ? win.ui("短语") : win.ui("特殊写法"),
                                        term.modelData[2]].filter(Boolean).join("   ")
                             }
@@ -1280,13 +1355,11 @@ ApplicationWindow {
         }
         RowLayout {
             width: parent.width
-            NavAction {
-                text: win.ui("语言包"); filled: resource.languages; enabled: !win.library.busy
-                onClicked: { win.packView="languages"; win.packFilter=""; resource.resetFilter() }
-            }
-            NavAction {
-                text: win.ui("兴趣词库"); filled: !resource.languages; enabled: !win.library.busy
-                onClicked: { win.packView="interests"; win.packFilter=""; resource.resetFilter() }
+            Tabs {
+                items: [win.ui("语言包"), win.ui("兴趣词库")]
+                current: resource.languages ? 0 : 1
+                locked: win.library.busy
+                onPicked: index => { win.packView=index ? "interests" : "languages"; win.packFilter=""; resource.resetFilter() }
             }
             Item { Layout.fillWidth: true }
             NavAction {
@@ -1444,9 +1517,11 @@ ApplicationWindow {
         }
         RowLayout {
             width: parent.width
-            NavAction { text: win.ui("个人短语"); filled: !personal.history && !personal.vocabulary; onClicked: personal.change(false) }
-            NavAction { text: win.ui("选词记录"); filled: personal.history; onClicked: personal.change(true) }
-            NavAction { text: win.ui("个人词库"); filled: personal.vocabulary; onClicked: personal.change(false,true) }
+            Tabs {
+                items: [win.ui("个人短语"), win.ui("选词记录"), win.ui("个人词库")]
+                current: personal.vocabulary ? 2 : personal.history ? 1 : 0
+                onPicked: index => personal.change(index === 1, index === 2)
+            }
             Item { Layout.fillWidth: true }
             NavAction { text: win.ui("导入"); onClicked: personal.chooseFile(false) }
             NavAction { text: win.ui("导出"); enabled: personal.vocabulary ? personal.loaded : personal.entries.length>0; onClicked: personal.chooseFile(true) }
@@ -1487,7 +1562,8 @@ ApplicationWindow {
             }
             Rectangle {
                 visible: !personal.history
-                width: parent.width; radius: 18; color: win.rowFill; height: form.height+32
+                width: parent.width; radius: 14; color: win.surface; height: form.height+32
+                border.width: 1; border.color: win.outline
                 Column {
                     id: form; x: 16; y: 16; width: parent.width-32; spacing: 10
                     RowLayout {
@@ -1585,7 +1661,7 @@ ApplicationWindow {
                     id: literal; required property string modelData
                     width: Math.max(48,label.implicitWidth+18); height: 45; hoverEnabled: true; text:modelData
                     onClicked: win.library.copy(modelData)
-                    background: Rectangle { radius:10; color: literal.hovered||literal.visualFocus ? win.tint : win.rowFill }
+                    background: Rectangle { radius:10; color: literal.hovered||literal.visualFocus ? win.tint : win.surface; border.width: 1; border.color: win.outline }
                     contentItem: Copy { id:label; font.pixelSize: literal.modelData.length>6?15:22; text:literal.text; horizontalAlignment:Text.AlignHCenter }
                 }
             }
@@ -1767,9 +1843,50 @@ ApplicationWindow {
         }
     }
 
+    component LessonGroup: Group {
+        id: lessons
+        required property var samples
+        Repeater {
+            model: lessons.samples
+            delegate: Setting {
+                id: lesson
+                required property var modelData
+                readonly property bool needsTools: modelData[1][0]==="v" || modelData[1][0]==="u"
+                glyph:"keyboard"; title:modelData[0]; description:modelData[1] + (modelData[3] ? "  ·  " + modelData[3] : "")
+                NavAction {
+                    text:win.ui("试一试")
+                    onClicked: {
+                        const m=lesson.modelData[2]
+                        if (!win.settings["enable."+win.methods[m][0]]) {
+                            win.navigate(1); win.flash(win.ui("请先启用")+win.methods[m][1]); return
+                        }
+                        if (lesson.needsTools && !win.settings.tools) {
+                            win.navigate(7); win.flash(win.ui("请先启用拼音扩展与表情面板")); return
+                        }
+                        appModel.trial.clear()
+                        win.tryMode(m)
+                        for (const c of lesson.modelData[1]) {
+                            const k=c.toUpperCase().charCodeAt(0)
+                            appModel.trial.key(k,c,0,false,false)
+                            appModel.trial.key(k,c,0,true,false)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     component GuidePage: Column {
         width: parent.width
         Title { text: win.ui("本次更新") }
+        LessonGroup {
+            samples: [[win.ui("场景词"),"chanpinluxiantu",0,"产品路线图"],
+                      [win.ui("缺省输入"),"cplxt",0,"产品路线图"],
+                      [win.ui("续写"),"muluyema",0,"目录页码 → 再对一遍"],
+                      [win.ui("符号候选"),"cifang",0,"^"]]
+        }
+        Note { text: win.ui("仍可按 Ctrl + ; 手动查看联想"); visible: !win.settings.autoNext && !win.settings.privateMode; topPadding:8 }
+        Title { text: win.ui("常用功能") }
         Group {
             Setting {
                 glyph:"edit"; title:win.ui("手写识字与生僻字注音")
@@ -1784,7 +1901,7 @@ ApplicationWindow {
             }
             Divider {}
             Setting {
-                glyph:"palette"; title:win.ui("新增八款候选窗")
+                glyph:"palette"; title:win.ui("键盘外观")
                 description:win.ui("选择材质后，还可以单独调整强调色、文字大小和装饰细节。")
                 NavAction { text:win.ui("选外观"); onClicked:win.navigate(2) }
             }
@@ -1792,38 +1909,11 @@ ApplicationWindow {
             SwitchRow { name: "announce"; glyph:"about"; title:win.ui("首次打开新版本时显示提示"); description:win.ui("随时可从使用指南再次查看") }
         }
         Title { text:win.ui("点选示例进入试打，空格确认首选") }
-        Group {
-            Repeater {
-                model: [[win.ui("全键拼音"),"nihao",0],[win.ui("缺省输入"),"jtwsgsm",0],[win.ui("分段选词"),"jintianwanshangchishenme",0],
-                        [win.ui("五笔 86"),"wqvb",2],[win.ui("英文补全 · 按 Tab"),"hel",4],
-                        [win.ui("算式"),"v12.5*4",0],[win.ui("日期"),"v20240229",0],[win.ui("字形拼接"),"uriyue",0],
-                        [win.ui("表情检索"),"vvzhu",0],[win.ui("查字音"),"u+4e0c",0]]
-                delegate: Setting {
-                    id: lesson
-                    required property var modelData
-                    readonly property bool needsTools: modelData[1][0]==="v" || modelData[1][0]==="u"
-                    glyph:"keyboard"; title:modelData[0]; description:modelData[1]
-                    NavAction {
-                        text:win.ui("试一试")
-                        onClicked: {
-                            const m=lesson.modelData[2]
-                            if (!win.settings["enable."+win.methods[m][0]]) {
-                                win.navigate(1); win.flash(win.ui("请先启用")+win.methods[m][1]); return
-                            }
-                            if (lesson.needsTools && !win.settings.tools) {
-                                win.navigate(7); win.flash(win.ui("请先启用拼音扩展与表情面板")); return
-                            }
-                            appModel.trial.clear()
-                            win.tryMode(m)
-                            for (const c of lesson.modelData[1]) {
-                                const k=c.toUpperCase().charCodeAt(0)
-                                appModel.trial.key(k,c,0,false,false)
-                                appModel.trial.key(k,c,0,true,false)
-                            }
-                        }
-                    }
-                }
-            }
+        LessonGroup {
+            samples: [[win.ui("全键拼音"),"nihao",0],[win.ui("缺省输入"),"jtwsgsm",0],[win.ui("分段选词"),"jintianwanshangchishenme",0],
+                      [win.ui("五笔 86"),"wqvb",2],[win.ui("英文补全 · 按 Tab"),"hel",4],
+                      [win.ui("算式"),"v12.5*4",0],[win.ui("日期"),"v20240229",0],[win.ui("字形拼接"),"uriyue",0],
+                      [win.ui("表情检索"),"vvzhu",0],[win.ui("查字音"),"u+4e0c",0]]
         }
     }
 
@@ -1831,7 +1921,8 @@ ApplicationWindow {
         width: parent.width
         Rectangle {
             width: parent.width; height: systemGroup.height + 42
-            radius: 22; color: win.tint
+            radius: 16; color: win.surface
+            border.width: 1; border.color: win.outline
             Column {
                 id: systemGroup
                 x: 22; y: 20; width: parent.width - 44; spacing: 10
@@ -1839,13 +1930,12 @@ ApplicationWindow {
                     width: parent.width
                     Column {
                         Layout.fillWidth: true; spacing: 4
-                        Copy { text: win.serviceTitle; color: win.accentInk; font.pixelSize: 20; font.weight: Font.Medium }
-                        Copy { text: win.status.platform; color: win.accentInk; font.pixelSize: 13 }
+                        Copy { text: win.serviceTitle; font.pixelSize: 20; font.weight: Font.DemiBold }
+                        Copy { text: win.status.platform; color: win.muted; font.pixelSize: 13 }
                     }
                     ServiceButton { visible: win.status.standalone && (win.status.kwin || !win.status.wayland) }
                 }
                 Note {
-                    color: win.accentInk
                     text: !win.status.standalone ? win.ui("请在 Fcitx 5 或 IBus 的输入法列表中添加「闻弦」。可按 Ctrl + Shift + F10 打开设置。") : win.status.kwin ?
                         (win.status.selected ? (win.status.restorable ?
                             win.ui("KWin 已选择闻弦。恢复时，会切回上次备份的输入法。") :
@@ -1906,8 +1996,9 @@ ApplicationWindow {
                     Rectangle {
                         width: kbd.width + 20; height: 29
                         anchors.right: parent.right; anchors.rightMargin: 18; anchors.verticalCenter: parent.verticalCenter
-                        color: win.surface; radius: 8
-                        Copy { id: kbd; anchors.centerIn: parent; text: modelData[1]; font.pixelSize: 13; color: win.accentInk }
+                        color: win.control; radius: 7
+                        border.width: 1; border.color: win.outline
+                        Copy { id: kbd; anchors.centerIn: parent; text: modelData[1]; font.pixelSize: 13; color: win.ink }
                     }
                 }
             }
@@ -1953,7 +2044,7 @@ ApplicationWindow {
                     id: navigation
                     required property int modelData
                     readonly property int index: modelData
-                    width: parent.width; height: Math.min(48,Math.floor((win.height-247)/10))
+                    width: parent.width; height: Math.min(42,Math.floor((win.height-247)/10))
                     hoverEnabled: true
                     text: win.pages[index]
                     readonly property bool current: win.section === index
@@ -1961,13 +2052,13 @@ ApplicationWindow {
                     Accessible.selected: current
                     onClicked: win.navigate(index)
                     background: Rectangle {
-                        radius: 24
-                        color: navigation.current ? win.tint : navigation.hovered ? win.paper : "transparent"
-                        border.color: win.accent; border.width: navigation.visualFocus ? 1 : 0
+                        radius: 10
+                        color: navigation.current ? win.tint : navigation.hovered ? win.control : "transparent"
+                        border.color: win.accentInk; border.width: navigation.visualFocus ? 2 : 0
                     }
                     contentItem: Item {
                         Glyph {
-                            x: 17; name: win.icons[navigation.index]; ink: navigation.current ? win.accent : win.muted
+                            x: 17; name: win.icons[navigation.index]; ink: navigation.current ? win.accentInk : win.muted
                             anchors.verticalCenter: parent.verticalCenter
                         }
                         Copy {
@@ -2001,8 +2092,8 @@ ApplicationWindow {
             text: win.serviceTitle
             onClicked: win.navigate(3)
             background: Rectangle {
-                color: serviceState.hovered || serviceState.visualFocus ? win.paper : "transparent"
-                radius: 15
+                color: serviceState.hovered || serviceState.visualFocus ? win.control : "transparent"
+                radius: 10
             }
             contentItem: Item {
                 Rectangle {
@@ -2070,7 +2161,7 @@ ApplicationWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 Note {
                     visible: !win.settings.valid
-                    bottomPadding: 12; color: win.accent
+                    bottomPadding: 12; color: win.accentInk
                     text: win.ui("无法读取设置或模型文件，已保留原文件。")
                 }
                 InputPage { id: typingPage; visible: win.section === 0 }
@@ -2086,15 +2177,16 @@ ApplicationWindow {
             }
         }
     }
+    Component.onCompleted: Qt.callLater(win.focusTrial)
     Timer { id: noticeTimer; interval: 3300 }
     Rectangle {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 22
         anchors.horizontalCenter: body.horizontalCenter
-        color: win.ink
-        radius: 15; width: noticeText.implicitWidth + 40; height: 46
+        color: win.dark ? "#3a3a3c" : "#13213f"
+        radius: 12; width: noticeText.implicitWidth + 40; height: 44
         opacity: noticeTimer.running ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: 120 } }
-        Copy { id: noticeText; anchors.centerIn: parent; color: win.paper; font.pixelSize: 14 }
+        Copy { id: noticeText; anchors.centerIn: parent; color: "#ffffff"; font.pixelSize: 14 }
     }
 }

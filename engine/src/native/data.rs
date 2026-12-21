@@ -263,6 +263,7 @@ pub struct Resources {
     pub(super) keys: super::segments::KeySource,
     pub(super) continuations: super::continuations::Source,
     pub(super) dialogue: Option<super::dialogue::Dialogue>,
+    pub(super) fields: Option<super::dialogue::Dialogue>,
 }
 
 impl Resources {
@@ -303,7 +304,9 @@ impl Resources {
             // A missing or invalid optional phrase table must not disable typing.
             keys: super::segments::KeySource::new(dir),
             continuations: super::continuations::Source::new(dir),
-            dialogue: super::dialogue::Dialogue::load(&dir.join("dialogue-zh.bin"), &trie).ok(),
+            dialogue: super::dialogue::Dialogue::load(&dir.join("dialogue-zh.bin"), &trie, false)
+                .ok(),
+            fields: super::dialogue::Dialogue::load(&dir.join("fields-zh.bin"), &trie, true).ok(),
             trie,
             model,
             words,

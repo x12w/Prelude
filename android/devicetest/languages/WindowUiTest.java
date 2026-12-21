@@ -223,6 +223,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             board.draw(c);
             panelKey(0,",");
             panelKey(6,"'");
+            panelKey(12,"^");
             RectF latin=(RectF)((List<?>)get(board,"symTabRects")).get(3);
             tap(latin.centerX(),latin.centerY());
             check((Integer)get(board,"symTab")==3,"explicit English symbols available");
@@ -233,6 +234,20 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             check((Integer)get(board,"symTab")==0,"Chinese keyboard does not inherit English tab");
             panelKey(0,"，");
             panelKey(4,"、");
+            panelKey(12,"^");
+            for (int tab:new int[]{4,1,3}) {
+                RectF button=(RectF)((List<?>)get(board,"symTabRects")).get(tab);
+                tap(button.centerX(),button.centerY());
+                board.draw(c);
+                panelKey(tab==1 ? 18 : tab==4 ? 5 : 12,"^");
+            }
+            RectF start=(RectF)((List<?>)get(board,"symRects")).get(9);
+            event(MotionEvent.ACTION_DOWN,start.centerX(),start.centerY());
+            event(MotionEvent.ACTION_MOVE,start.centerX(),start.centerY()-h);
+            event(MotionEvent.ACTION_UP,start.centerX(),start.centerY()-h);
+            board.draw(c);
+            panelKey(30,"`");
+            panelKey(31,"~");
             tap(latin.centerX(),latin.centerY());
             board.draw(c);
             panelKey(0,",");
@@ -243,6 +258,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             board.showCommonSymbols();
             board.draw(c);
             panelKey(0,",");
+            panelKey(12,"^");
             RectF cn=(RectF)((List<?>)get(board,"symTabRects")).get(2);
             tap(cn.centerX(),cn.centerY());
             board.draw(c);

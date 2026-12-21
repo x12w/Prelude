@@ -596,6 +596,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             catch (java.io.IOException ignored) { } // 可选口语模型与旧版词典不匹配时沿用原解码。
             try (InputStream data=getAssets().open("dialogue-zh.bin")) { e.loadDialogue(data); }
             catch (java.io.IOException ignored) { } // 保留通用排序和原有口语候选。
+            try (InputStream data=getAssets().open("fields-zh.bin")) { e.loadFields(data); }
+            catch (java.io.IOException ignored) { } // 场景增量可独立回退到原有对话模型。
             try (InputStream data=getAssets().open("chat-spellings.bin")) { e.loadChatSpellings(data); }
             catch (java.io.IOException ignored) { } // 主词典的九键、纠错仍可用。
             try (InputStream pairs = this.getAssets().open("chat-links.tsv")) { e.loadLinks(pairs); }

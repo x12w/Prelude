@@ -9,11 +9,13 @@ import java.util.List;
 import java.util.zip.CRC32;
 import java.util.zip.CheckedInputStream;
 
-/** PDL1. All words and pronunciations must be present in the pinned base dictionary.
+/** PDL1 / PFL1. Every character and reading must be in the pinned base dictionary.
  * A query narrows by three keystrokes, then verifies every syllable. This keeps
  * arbitrary mixtures of whole syllables and initials linear in storage. */
 final class DialogueModel {
-    private static final int MAX=10, ALPHA=26*26*26, LIMIT=4;
+    private static final int ALPHA=26*26*26, LIMIT=4;
+    private final boolean fields;
+    private final int maxLength, width;
     private final String[] words, sounds, digits;
     private final char[] alternate;
     private final char[] symbols, postings;
@@ -22,8 +24,16 @@ final class DialogueModel {
 
     DialogueModel(InputStream data,List<String> base,int count,List<short[]> readings,List<String> names)
             throws IOException {
+        this(data,base,count,readings,names,false);
+    }
+
+    DialogueModel(InputStream data,List<String> base,int count,List<short[]> readings,List<String> names,
+                  boolean fields) throws IOException {
+        this.fields=fields;
+        maxLength=fields ? 12 : 10;
+        width=fields ? 12 : 8;
         DataInputStream header=new DataInputStream(new BufferedInputStream(data,32768));
-        if (header.readInt()!=0x50444c31 || header.readInt()!=count)
+        if (header.readInt()!=(fields ? 0x50464c31 : 0x50444c31) || header.readInt()!=count)
             throw new IOException("对话模型与词典不匹配");
         int alphabet=header.readInt(), n=header.readInt(), sum=header.readInt();
         if (alphabet<1 || alphabet>8192 || n<1 || n>65535)
@@ -53,21 +63,23 @@ final class DialogueModel {
             if (py.equals("nve") || py.equals("lve")) alternate[i]='u';
         }
         words=new String[n];
-        symbols=new char[MAX*n];
-        meta=new byte[8*n];
-        char[] text=new char[MAX];
+        symbols=new char[maxLength*n];
+        meta=new byte[width*n];
+        char[] text=new char[maxLength];
         for (int row=0;row<n;row++) {
-            in.readFully(meta,row*8,8);
+            in.readFully(meta,row*width,width);
             int len=value(row,0)&15;
-            if (len<2 || len>MAX || (value(row,0)>>4)>5 || value(row,1)==0 || value(row,3)>value(row,2))
+            if (len<(fields ? 3 : 2) || len>maxLength || (value(row,0)>>4)>5
+                    || value(row,1)==0 || value(row,3)>value(row,2)
+                    || fields && value(row,4)!=0 && (len<4 || (value(row,0)>>4)!=1 && (value(row,0)>>4)!=2))
                 throw new IOException("对话分数错误");
-            for (int size=1;size<=4;size++)
+            for (int size=1;size<=width-4;size++)
                 if (value(row,3+size)>0 && (len-size<2 || len-size>8))
                     throw new IOException("对话续写长度错误");
             for (int j=0;j<len;j++) {
                 char id=in.readChar();
                 if (id>=alphabet) throw new IOException("对话读音越界");
-                symbols[MAX*row+j]=id;
+                symbols[maxLength*row+j]=id;
                 text[j]=han[id];
             }
             String word=words[row]=new String(text,0,len);
@@ -86,7 +98,7 @@ final class DialogueModel {
         }
     }
 
-    private int value(int row,int field) { return meta[8*row+field]&255; }
+    private int value(int row,int field) { return meta[width*row+field]&255; }
 
     private static int key(char a,char b,char c,boolean nine) {
         if (nine) return ALPHA+((a-'2')*8+b-'2')*8+c-'2';
@@ -98,8 +110,12 @@ final class DialogueModel {
     }
 
     private void index(int row,boolean nine,char[] out) {
+        // Backoff and learned endings are context-only. Keep them out of
+        // the typing index even if they have an unambiguous pronunciation.
+        int kind=value(row,0)>>4;
+        if (fields && (kind==0 || kind==5)) return;
         String[] table=nine ? digits : sounds;
-        int start=MAX*row, end=start+words[row].length()-1;
+        int start=maxLength*row, end=start+words[row].length()-1;
         String first=table[symbols[start]], last=table[symbols[end]];
         char a=first.charAt(0), b=table[symbols[start+1]].charAt(0);
         char c=last.charAt(0), d=last.charAt(last.length()-1);
@@ -129,7 +145,7 @@ final class DialogueModel {
         int remaining=end-at, keys=input.length()-pos;
         if (keys<remaining || keys>6*remaining) return 99;
         if (remaining==0) return 0;
-        int id=symbols[MAX*row+at];
+        int id=symbols[maxLength*row+at];
         String py=nine ? digits[id] : sounds[id];
         if (input.charAt(pos)!=py.charAt(0)) return 99;
         boolean full=input.startsWith(py,pos);
@@ -158,8 +174,12 @@ final class DialogueModel {
             pure=length==text.length() && missing>0;
             confidence=value(r,nine ? 3 : 2);
             ending=skip>0 ? value(r,3+text.length()) : 0;
-            recentTail=length==0 && kind>=4 && text.length()>=2 && recent(text);
-            if (length==0)
+            recentTail=!fields && length==0 && kind>=4 && text.length()>=2 && recent(text);
+            if (fields) {
+                strength=(length==0 ? ending + frequency/4 : frequency
+                        + (missing==0 ? 180 : pure ? confidence/3 : 56-3*missing) + ending/2)
+                        + 24*prefix + (kind==3 || kind==4 ? 32 : 0);
+            } else if (length==0)
                 strength=ending+frequency/2+18*skip-(text.length()==1 ? 48 : 0)+(recentTail ? 158 : 0)
                         +(kind>=3 ? 32 : 0)-(kind==0 ? 12 : 0);
             else
@@ -168,9 +188,31 @@ final class DialogueModel {
                         +(nine && pure && kind>=3 && length>3 ? 12 : 0);
         }
 
+        // Only verified full readings or sufficiently distinct shortcuts.
+        // Positions are zero-based. The engine can move a reliable term
+        // above a head assembled from several unsupported pieces.
+        int fieldSlot(boolean nine,int length,int context) {
+            if (length==0) {
+                if (text.length()==1) return context==skip || skip>=4 ? 2 : -1;
+                if (kind==5) return 3;
+                if (skip<4 && context!=skip && (kind!=0 || ending<120)) return -1;
+                if (kind==0 && ending<76) return -1;
+                if (context!=skip) return 3;
+                return ending>=120 && skip>=3 ? 1 : ending>=90 ? 2 : 3;
+            }
+            if (omitted==0) return 1;
+            if (skip>0) return length>=3 && ending>=90 ? 1 : 3;
+            if (nine) {
+                if (length<5 || pure && confidence<(length==5 ? 36 : 8)) return -1;
+                return pure ? 4 : 3;
+            }
+            if (pure && confidence<(length==3 ? 96 : length==4 ? 32 : 6)) return -1;
+            return length==3 ? 4 : 3;
+        }
+
         String[] reading() {
             String[] py=new String[text.length()];
-            for (int i=0;i<py.length;i++) py[i]=sounds[symbols[MAX*row+skip+i]];
+            for (int i=0;i<py.length;i++) py[i]=sounds[symbols[maxLength*row+skip+i]];
             return py;
         }
     }
@@ -203,7 +245,7 @@ final class DialogueModel {
             if (tail<1 || tail>3 || value(r,3+tail)<(tail==1 ? 125 : 75)
                     || value(r,0)>>4<3 && value(r,1)<48) continue;
             int missing=match(r,0,prefix.length(),code,0,nine,abbreviate);
-            if (missing>MAX) continue;
+            if (missing>maxLength) continue;
             Match m=new Match(r,prefix.length(),missing,0,nine);
             if (best==null || m.strength>best.strength) best=m;
         }
@@ -228,18 +270,18 @@ final class DialogueModel {
     List<Match> lookup(String code,boolean nine,boolean abbreviate,String left) {
         int n=code.length();
         List<Match> out=new ArrayList<>(LIMIT+1);
-        if (n>MAX*6 || n==1) return out;
+        if (n>maxLength*6 || n==1) return out;
         for (int i=0;i<n;i++) {
             char c=code.charAt(i);
             if (nine ? c<'2' || c>'9' : c<'a' || c>'z') return out;
         }
-        if (n>=3 || n==2 && abbreviate && left.isEmpty()) {
+        if (n>=3 || !fields && n==2 && abbreviate && left.isEmpty()) {
             int k=key(code.charAt(0),code.charAt(1),code.charAt(n-1),nine);
             Match brief=null;
             for (int i=index[k];i<index[k+1];i++) {
                 int row=postings[i];
                 int missing=match(row,0,code,0,nine,abbreviate);
-                if (missing>MAX) continue;
+                if (missing>maxLength) continue;
                 if (missing>0 && words[row].length()==2 && n>2) {
                     if (missing==1 && !nine && left.isEmpty() && value(row,1)>=70) {
                         Match m=new Match(row,0,missing,n,nine);
@@ -247,7 +289,8 @@ final class DialogueModel {
                     }
                     continue;
                 }
-                offer(out,new Match(row,0,missing,n,nine));
+                Match candidate=new Match(row,0,missing,n,nine);
+                if (!fields || candidate.fieldSlot(nine,n,left.length())>=0) offer(out,candidate);
             }
             if (out.isEmpty() && brief!=null) out.add(brief);
         }
@@ -257,9 +300,12 @@ final class DialogueModel {
             String prefix=left.substring(left.length()-size);
             for (int r=first(prefix);r<words.length && words[r].startsWith(prefix);r++) {
                 int tail=words[r].length()-size;
-                if (tail<1 || tail>4 || value(r,3+tail)==0) continue;
+                if (tail<1 || tail>width-4 || value(r,3+tail)==0) continue;
+                if (fields && n>0 && value(r,0)>>4==5) continue;
                 int missing=n==0 ? 0 : match(r,size,code,0,nine,abbreviate);
-                if (missing<=MAX) offer(out,new Match(r,size,missing,n,nine));
+                if (missing>maxLength) continue;
+                Match candidate=new Match(r,size,missing,n,nine);
+                if (!fields || candidate.fieldSlot(nine,n,left.length())>=0) offer(out,candidate);
             }
         }
         return out;

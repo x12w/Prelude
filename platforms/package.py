@@ -34,11 +34,12 @@ GUIDE_FILES = ('desktop.md', 'desktop-validation.md', 'keyboard-appearance.md', 
                'native-evaluation.tsv', 'english-resources.md', 'cold-initials.md',
                'common-frequency.md', 'common-frequency.tsv', 'handwriting-frequency.tsv',
                'dialogue-prediction.md', 'dialogue-prediction.tsv', 'dialogue-cases.sha256',
+               'fields-prediction.md', 'fields-prediction.tsv', 'fields-cases.sha256',
                'android-0.2.14-replay.tsv',
                'cold-native.tsv', 'cold-android.tsv',
                'nine-key-initials.md', 'nine-native.tsv', 'nine-android.tsv', 'nine-latency.tsv')
 EXAMPLES = ('v1.tsv', 'v1.txt', 'v2.tsv', 'v2.txt', 'Prelude.tsv')
-ASSETS = ('pinyin.bin', 'dialogue-zh.bin', 'dialogue-next.bin', 'dialogue-keys.bin', 'initials.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+ASSETS = ('pinyin.bin', 'dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin', 'dialogue-keys.bin', 'initials.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
                'iOS/*.h', 'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
                'Prelude.xcodeproj/xcshareddata/xcschemes/*.xcscheme')
@@ -75,7 +76,7 @@ def assets(base, desktop):
     expected = ROOT / ('data/desktop.bin' if desktop else 'prediction/sentence.bin')
     if (base / 'sentence.bin').read_bytes() != expected.read_bytes():
         raise ValueError(f'Unexpected character model: {base}')
-    for name in ('dialogue-zh.bin', 'dialogue-next.bin'):
+    for name in ('dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin'):
         if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
             raise ValueError(f'Unexpected dialogue model: {base / name}')
     if desktop and (base / 'spelling.bin').read_bytes() != (ROOT / 'data/spelling.bin').read_bytes():
@@ -127,7 +128,7 @@ def apple():
 def source():
     patterns = [
         'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/*.txt',
-        'flake.nix', 'flake.lock', 'nix/*.nix', 'docs/nix.md',
+        'flake.nix', 'flake.lock', 'nix/*.nix', 'nix/check-local.sh', 'docs/nix.md',
         'docs/native-input.md', 'docs/daily-prediction/streams.sha256',
         'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude*.h',
         'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs', 'platforms/src/ui.tsv',
@@ -158,7 +159,7 @@ def source():
         'prediction/nine-initials.bin', 'prediction/nine-order.bin', 'prediction/words.tsv',
         'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
         'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv',
-        'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/dialogue-next.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
+        'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/fields-zh.bin', 'prediction/dialogue-next.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
         'training/usage.py', 'training/usage_eval.py', 'android/models/hwcnn_chars.txt', 'android/models/hwcnn.onnx',
         'android/models/en-slots.bin', 'android/models/keys.onnx',
         'prediction/daily-en.bin', 'data/en_words.tsv', 'data/en_bigram.tsv', 'training/languages/english_pack.py',

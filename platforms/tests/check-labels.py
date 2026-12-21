@@ -25,6 +25,7 @@ LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
 HAN = re.compile(r"[\u3400-\u9fff]")
 # Product names, language endonyms and the actual preview candidates are data.
 VERBATIM = {"闻弦", "闻弦  ·  Prelude", "简体中文", "日本語",
+            "产品路线图", "目录页码 → 再对一遍",
             "晚霞", "晚夏", *"晚玩万湾完碗弯挽丸腕宛顽婉豌皖蜿"}
 FORMAT = re.compile(r"%(@|lu)")
 

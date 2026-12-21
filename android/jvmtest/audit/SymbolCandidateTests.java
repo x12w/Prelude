@@ -24,8 +24,30 @@ final class SymbolCandidateTests {
     }
 
     private static void mapping(Engine e) throws Exception {
+        java.util.List<String> ascii=Arrays.asList(SymbolPalette.page(3,false));
+        for (char ch=33;ch<127;ch++) if (!Character.isLetterOrDigit(ch))
+            check(ascii.contains(String.valueOf(ch)), "ASCII symbol "+ch);
+        check(Arrays.asList(SymbolPalette.page(6,false)).contains("§"),"section sign retained");
+        for (boolean latin:new boolean[]{false,true}) {
+            for (int tab=0;tab<7;tab++) {
+                List<String> values=Arrays.asList(SymbolPalette.page(tab,latin));
+                check(!values.contains("") && new java.util.HashSet<>(values).size()==values.size(),
+                        "unique symbols "+tab);
+                if (tab==0 || tab==1 || tab==3 || tab==4) {
+                    int caret=values.indexOf("^");
+                    check(caret>=0 && caret<(tab==1 ? 20 : 16),"caret first two rows "+tab);
+                }
+            }
+        }
+        check("^".equals(SymbolNames.find("en","caret")) && "^".equals(SymbolNames.find("zh","次方")),
+                "localized caret names");
+        for (String[] lang:new String[][]{{"en","caret"},{"ja","kyaretto"},{"ko","zofjt"},
+                {"es","circunflejo"},{"fr","circonflexe"},{"de","zirkumflex"},{"pt","circunflexo"},
+                {"ru","циркумфлекс"}})
+            check("^".equals(SymbolNames.find(lang[0],lang[1])),"caret name "+lang[0]);
         for (String[] pair : new String[][] {
                 {"jia","+"}, {"jian","-"}, {"dengyu","="}, {"baifenbi","%"},
+                {"cifang","^"}, {"cifanghao","^"}, {"miyunsuan","^"}, {"charuhao","^"}, {"charufu","^"}, {"tuozifu","^"}, {"fanyinhao","`"}, {"shugang","|"},
                 {"jiahao","+"}, {"jianhao","-"}, {"denghao","="}, {"baifenzhi","%"},
                 {"baifenhao","%"}, {"cheng","×"}, {"chuyi","÷"}, {"budengyu","≠"},
                 {"dayudengyu","≥"}, {"xiaoyu","<"}, {"tanhao","！"}, {"wenhao","？"},

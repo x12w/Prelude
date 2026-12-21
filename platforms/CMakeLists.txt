@@ -83,7 +83,7 @@ endif()
 file(GLOB NOTICES CONFIGURE_DEPENDS "${ROOT}/licenses/*.txt")
 set(RESOURCE_FILES "${ASSETS}/pinyin.bin" "${ASSETS}/sentence.bin" "${ASSETS}/wubi.tsv"
     "${ASSETS}/links.tsv" "${ASSETS}/rare.tsv" "${ASSETS}/english.bin" "${ASSETS}/dialogue-zh.bin"
-    "${ASSETS}/dialogue-next.bin" "${ASSETS}/shapes.tsv" "${ASSETS}/assist.tsv"
+    "${ASSETS}/fields-zh.bin" "${ASSETS}/dialogue-next.bin" "${ASSETS}/shapes.tsv" "${ASSETS}/assist.tsv"
     "${ASSETS}/ink.bin" "${ASSETS}/hand-readings.tsv")
 if(MODEL_DEP)
   list(APPEND RESOURCE_FILES "${ASSETS}/words.bin" ${SPELLING_DEP})
@@ -104,7 +104,7 @@ add_custom_command(OUTPUT ${RESOURCE_FILES}
           "${CMAKE_CURRENT_BINARY_DIR}/model.txt"
           "${PRELUDE_DATA}/lexicon.tsv" "${PRELUDE_DATA}/bigram.tsv" "${PRELUDE_DATA}/wubi.tsv"
           "${ROOT}/android/models/prediction.sha256" "${ROOT}/prediction/sentence.bin"
-          "${ROOT}/prediction/dialogue-zh.bin" "${ROOT}/prediction/dialogue-next.bin"
+          "${ROOT}/prediction/dialogue-zh.bin" "${ROOT}/prediction/fields-zh.bin" "${ROOT}/prediction/dialogue-next.bin"
           "${ROOT}/prediction/chat-spellings.bin" "${ROOT}/prediction/frequency-zh.bin"
           "${ROOT}/prediction/daily-en.bin" "${ROOT}/android/models/keys.onnx"
           "${ROOT}/android/models/en-slots.bin" "${ROOT}/training/languages/english_pack.py"

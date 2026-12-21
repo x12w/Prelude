@@ -1,6 +1,6 @@
 //! Bounded search for system keyboards. Words and hypotheses borrow the
 //! read-only trie. Only the short list survives a keystroke.
-use super::{data::Trie, model::History, Resources};
+use super::{data::Trie, dialogue::Reading, model::History, Resources};
 use crate::pinyin::INITIALS;
 
 pub const LIMIT: usize = 64;
@@ -598,15 +598,24 @@ impl Resources {
     }
 
     pub fn predict(&self, context: &str) -> Vec<Choice> {
+        self.predict_with_chat(context, true)
+    }
+
+    pub(super) fn predict_with_chat(&self, context: &str, chat: bool) -> Vec<Choice> {
         let ctx = super::session::tail(context).trim_end();
         let mut choices = self.base_predictions(ctx);
-        if let Some(phrases) = self
-            .dialogue
-            .as_ref()
-            .filter(|_| !crate::review::sensitive(ctx))
-        {
-            phrases.suggest(&self.trie, "", ctx, false, false, &mut choices);
-            choices.truncate(18);
+        if chat && !crate::review::sensitive(ctx) {
+            for table in [&self.dialogue, &self.fields].into_iter().flatten() {
+                table.suggest(
+                    &self.trie,
+                    "",
+                    ctx,
+                    false,
+                    Reading::Unconfirmed,
+                    &mut choices,
+                );
+                choices.truncate(18);
+            }
         }
         choices
     }
@@ -790,7 +799,7 @@ impl Resources {
     ) -> (Vec<Choice>, Option<Spelling>) {
         let n = input.len();
         let dialogue = matches!(source, Source::Dialogue)
-            && self.dialogue.is_some()
+            && (self.dialogue.is_some() || self.fields.is_some())
             && !crate::review::sensitive(context);
         if n == 0
             || n > LIMIT
@@ -865,6 +874,7 @@ impl Resources {
             ..Path::default()
         });
         let mut partial = Vec::new();
+        let mut whole_readings = Vec::new();
         for start in 0..n {
             if beams[start].is_empty() {
                 continue;
@@ -872,6 +882,11 @@ impl Resources {
             search.start = start;
             search.edges.clear();
             search.visit(0, start, 0, 0.);
+            // A word can also be assembled from individual syllables. Keep
+            // its lexical evidence before beam pruning removes that path.
+            if start == 0 && n >= 3 && dialogue && self.fields.is_some() {
+                whole_readings.extend(search.edges.iter().filter(|e| e.end == n).map(|e| e.word));
+            }
             // Keep the context model influential after a preceding word.
             // Numeric and abbreviated paths have separate calibrated priors.
             let trust = if t9 || initials_only {
@@ -1213,7 +1228,12 @@ impl Resources {
             encoded = self
                 .keys
                 .supplement(self, input, context, t9, exact, &mut choices);
-            phrases.suggest(&self.trie, input, context, t9, exact, &mut choices);
+            let reading = if exact {
+                Reading::Exact
+            } else {
+                Reading::Unconfirmed
+            };
+            phrases.suggest(&self.trie, input, context, t9, reading, &mut choices);
             // Inside a clause only use attested phrase extensions, never
             // splice a speculative ending onto a partially committed word.
             let aligned_initials = !t9
@@ -1230,6 +1250,48 @@ impl Resources {
                 && !input.contains('\'')
             {
                 self.complete_phrase(input, t9, &mut choices);
+            }
+            choices.truncate(RANKED);
+        }
+        if let Some(fields) = self.fields.as_ref().filter(|_| dialogue) {
+            let attested = |c: &Choice| {
+                c.consumed == n
+                    && (!c.hint.is_empty()
+                        || whole_readings.contains(&c.text.as_str())
+                        || self
+                            .words
+                            .as_ref()
+                            .is_some_and(|w| !w.spelling(&c.text).is_empty()))
+            };
+            let reading = match beams[n].first() {
+                Some(p)
+                    if p.prev > 0
+                        && n >= 4
+                        && choices.first().is_some_and(|head| {
+                            head.consumed == n && !attested(head) && head.text == p.text(&beams)
+                        }) =>
+                {
+                    if p.exact {
+                        Reading::Assembled
+                    } else {
+                        Reading::Guessed
+                    }
+                }
+                Some(p) if p.exact => Reading::Exact,
+                _ => Reading::Unconfirmed,
+            };
+            // Retain a fifth lexical choice if a generated alternative can move down.
+            let fifth = choices
+                .get(4)
+                .filter(|c| attested(c))
+                .map(|c| c.text.clone());
+            fields.suggest(&self.trie, input, context, t9, reading, &mut choices);
+            if let (Some(text), Some(sixth)) = (fifth, choices.get(5)) {
+                if sixth.text == text {
+                    if let Some(drop) = (3..5).rev().find(|&i| !attested(&choices[i])) {
+                        choices[drop..=5].rotate_left(1);
+                    }
+                }
             }
             choices.truncate(RANKED);
         }

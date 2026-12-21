@@ -274,6 +274,7 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
     if chat:
         validate(BASE / 'chat-spellings.bin', pins['chat-spellings.bin'])
         validate(BASE / 'dialogue-zh.bin', pins['dialogue-zh.bin'])
+        validate(BASE / 'fields-zh.bin', pins['fields-zh.bin'])
         validate(BASE / 'dialogue-next.bin', pins['dialogue-next.bin'])
     validate(BASE / 'rare.tsv', RARE_SHA)
     utilities = bool(utilities or desktop)
@@ -314,6 +315,7 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         build_dictionary(data, tmp, chat, frequency)
         if chat:
             shutil.copyfile(BASE / 'dialogue-zh.bin', tmp / 'dialogue-zh.bin')
+            shutil.copyfile(BASE / 'fields-zh.bin', tmp / 'fields-zh.bin')
             shutil.copyfile(BASE / 'dialogue-next.bin', tmp / 'dialogue-next.bin')
         build_tables(data, tmp)
         build_supplement(tmp, desktop is not None)
@@ -341,6 +343,7 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
                 os.replace(file, path)
         for name, magic, enabled in [('words.bin', b'PWW1', desktop and transformer),
                                      ('dialogue-zh.bin', b'PDL1', chat),
+                                     ('fields-zh.bin', b'PFL1', chat),
                                      ('dialogue-next.bin', b'PDC1', chat),
                                      ('spelling.bin', b'PSP1', spelling),
                                      ('initials.bin', b'PIN1', letters),
@@ -363,7 +366,7 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
     if nine:
         model += ' + nine-key initials'
     if chat:
-        model += ' + dialogue' + (' + mixed keys' if keys else '')
+        model += ' + dialogue + fields' + (' + mixed keys' if keys else '')
     print(f'{dest} ({model})')
 
 

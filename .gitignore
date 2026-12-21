@@ -1,4 +1,8 @@
 /data/
+/.parts/
+/output/
+/shurufa-data.tar.gz
+/shurufa.bundle
 target/
 __pycache__/
 /android/build/
@@ -9,10 +13,14 @@ __pycache__/
 /android/icon_preview.png
 /server/
 /release-signing/
+/prelude-keys/
 /signing-tools/
 *.jks
 *.keystore
 *.pem
+*.key
+*.p12
+*.pfx
 *.apk
 /android/endpoints.properties
 /dist/

@@ -44,6 +44,8 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 
 [中文对话候选](docs/dialogue-prediction.md)的 `dialogue-zh.bin`、`dialogue-next.bin`、`dialogue-split.onnx` 和 `aligned-zh.bin` 复用下表中 LCCC-base、CC0 中文句子、MASSIVE 和 CrossWOZ 的训练分区。桌面及 iOS 资源中的 `dialogue-keys.bin` 和 `initials.bin` 由对应模型转换。沿用这些来源的使用限制，LCCC 原始对话的商业使用权限仍未明确。应用只带预测所需的词条、量化统计及模型参数。CS-Dialogue、ASCEND 和 [CPED 测试分区](https://github.com/scutcyr/CPED/tree/1e4b81c28a123f22387e06664f37e5dc9322380f)在本轮仅作离线对照。
 
+[中文场景与续写](docs/fields-prediction.md)的 `fields-zh.bin` 复用本节的四路训练分区、已校读的对话短语和基础词典，增加项目整理的行业与日常写法、自编场景训练样例及训练分区内的相邻搭配。模型保留词形、读音映射和量化统计，沿用对应来源的署名与使用限制。资料中的外部专业术语表、公开引文和广告表没有作为新增词表导入。详见[训练范围和复核方法](training/fields/README.md)。
+
 短语表另参考 amzxyz 及万象词库贡献者的[万象词库](https://github.com/amzxyz/rime-wanxiang-data/tree/aea2b289f60833f1a34c75a4cf16ecb42062802e/dicts)同一快照中的 `abbrev.dict.yaml` 和 `t9_abbrev.dict.yaml`，依 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 使用，许可原文见 `licenses/CC-BY-4.0.txt`。提取词形后去重，以训练集频次筛选，用本地基准词典重新校读和评分，不采用上游快捷码和原次序。另用项目内编选的中文对话词表、语法模板和自编短语。[文件校验、流行词核对来源和生成方式](training/dialogue/README.md)。
 
 [常用字词调频和手写注音](docs/common-frequency.md)使用下述 LCCC-base 与 CC0 中文句子的训练分区，统计字词出现的分句数。Android 的 `frequency-zh.bin` 和桌面、iOS 的 `pinyin.bin` 使用这些聚合统计调整内置词条分数。手写提示还根据字频筛选需要标注的字。沿用下文的数据使用范围和限制。

@@ -264,6 +264,60 @@ public final class SwitchUiTest extends Instrumentation {
         ready(first);
     }
 
+    private void swipeMenu(final String[] ids) {
+        final float step=34*keyboard.getResources().getDisplayMetrics().density;
+        final List<String> shortcuts=InputChoices.quick(prefs);
+        for (int run=0;run<=4;run++) {
+            final int attempt=run;
+            final int source=run<=1 ? 0 : run==2 ? 3 : run==3 ? 4 : 1;
+            final int goal=run==1 ? 3 : run==2 ? 4 : run==3 ? 1 : 0;
+            ui(new Runnable() { public void run() {
+                check(ids[source].equals(mode()),"swipe source");
+                if (attempt==1) prefs.edit().putBoolean(ModeSwipe.ENABLED,true).apply();
+                if (attempt!=1) ((KeyboardView)keyboard).showModes();
+                else keyboard.invalidate();
+            }});
+            SystemClock.sleep(120);
+            waitForIdleSync();
+            ui(new Runnable() { public void run() {
+                RectF tile=(RectF)((List<?>)get(keyboard,"modeRects")).get(1);
+                float x=tile.centerX(),y=tile.centerY();
+                float dx=attempt==2 ? step : attempt==4 ? -step : 0;
+                float dy=attempt<=1 ? step : attempt==3 ? -step : 0;
+                if (attempt==1) {
+                    event(MotionEvent.ACTION_DOWN,x,y);
+                    event(MotionEvent.ACTION_MOVE,x,y+step);
+                    check(ids[source].equals(mode()) && ids[3].equals(((ModeSwipe)get(keyboard,"modeSwipe")).preview()),
+                            "preview without switching");
+                    event(MotionEvent.ACTION_MOVE,x,y);
+                    event(MotionEvent.ACTION_UP,x,y);
+                    event(MotionEvent.ACTION_DOWN,x,y);
+                    event(MotionEvent.ACTION_MOVE,x+step,y);
+                    event(MotionEvent.ACTION_CANCEL,x+step,y);
+                    event(MotionEvent.ACTION_DOWN,x,y);
+                    event(MotionEvent.ACTION_MOVE,x+step,y+step);
+                    event(MotionEvent.ACTION_UP,x+step,y+step);
+                    check(ids[source].equals(mode()) && ((KeyboardView)keyboard).isModes(),"return, cancel, diagonal");
+                    event(MotionEvent.ACTION_DOWN,x,y);
+                    event(MotionEvent.ACTION_MOVE,x,y+step);
+                    prefs.edit().putBoolean(ModeSwipe.ENABLED,false).apply();
+                    event(MotionEvent.ACTION_UP,x,y+step);
+                    check(ids[source].equals(mode()) && ((KeyboardView)keyboard).isModes(),"opt out before release");
+                    prefs.edit().putBoolean(ModeSwipe.ENABLED,true).apply();
+                }
+                event(MotionEvent.ACTION_DOWN,x,y);
+                // A fast swipe can be delivered without an intermediate MOVE.
+                if (attempt!=4) event(MotionEvent.ACTION_MOVE,x+dx,y+dy);
+                event(MotionEvent.ACTION_UP,x+dx,y+dy);
+                check(ids[goal].equals(mode()),"menu direction "+attempt);
+                check(((KeyboardView)keyboard).isModes()==(attempt==0),"close on successful swipe only");
+            }});
+            if (run!=0) ready(ids[goal]);
+        }
+        check(shortcuts.equals(InputChoices.quick(prefs)),"menu swipes never edit quick list");
+        prefs.edit().remove(ModeSwipe.ENABLED).apply();
+    }
+
     private String metric(List<Long> samples) {
         Collections.sort(samples);
         int n=samples.size();
@@ -631,6 +685,7 @@ public final class SwitchUiTest extends Instrumentation {
                 } finally { select(ids[0]); }
                 check(InputChoices.setQuick(prefs,Collections.singletonList(ids[0])),"single shortcut");
                 menu(ids[ids.length-1],ids[0]);
+                swipeMenu(ids);
                 check(InputChoices.setQuick(prefs,Collections.<String>emptyList()),"menu only");
                 ui(new Runnable() { public void run() { tap(languageKey()); } });
                 waitForIdleSync();

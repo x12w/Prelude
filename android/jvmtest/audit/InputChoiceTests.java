@@ -299,7 +299,42 @@ public final class InputChoiceTests {
         System.out.println("PASS "+checks+" explicit input setup and isolated asset checks");
     }
 
+    private static void swipeTests() {
+        java.util.List<String> grid=Arrays.asList("a","b","c","d","e","f","g","h","i","j","k");
+        ModeSwipe swipe=new ModeSwipe();
+        check(ModeSwipe.columns(2,false)==2 && ModeSwipe.columns(2,true)==1,"vertical bilingual swipe");
+        swipe.start(grid,"e",3,9,0);
+        int[][] moves={{0,30},{0,-30},{-40,4},{40,0},{15,15},{24,-24},{3,7}};
+        String[] expected={"h","b","d","f",null,null,null};
+        for (int i=0;i<moves.length;i++) {
+            swipe.move(moves[i][0],moves[i][1]);
+            check(java.util.Objects.equals(expected[i],swipe.preview()),"physical direction "+i);
+        }
+        swipe.start(grid,"i",3,9,0);
+        swipe.move(90,0);
+        check(swipe.preview()==null,"no row wrap");
+        swipe.move(0,100);
+        check(swipe.preview()==null,"no empty cells");
+        swipe.start(grid,"g",3,9,0);
+        swipe.move(0,50);
+        check("j".equals(swipe.preview()) && swipe.page(0)==1,"cross page");
+        check(!swipe.valid(grid.subList(0,10),"g",3,9,0) && !swipe.valid(grid,"g",3,6,0)
+                && !swipe.valid(grid,"h",3,9,0),"stale grid");
+        swipe.move(0,0);
+        check(swipe.preview()==null && swipe.page(0)==0,"return to cancel");
+        swipe.start(grid,"k",3,9,0);
+        swipe.move(0,-40);
+        check(swipe.preview()==null,"off the active page");
+        swipe.start(grid,"k",3,9,1);
+        swipe.move(0,-42);
+        check("h".equals(swipe.preview()),"up from last page");
+        swipe.cancel();
+        swipe.move(33,0);
+        check(swipe.preview()==null,"cancel");
+    }
+
     private static void shortcutTests() {
+        swipeTests();
         SharedPreferences p=new SharedPreferences();
         InputChoices.bootstrap(p);
         check(InputChoices.automatic(p) && InputChoices.quick(p).isEmpty(),"no choices before setup");

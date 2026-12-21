@@ -57,6 +57,7 @@ final class SymbolCandidates {
         put("÷", "chu", "chu yi", "chu hao");
         put("=", "deng yu", "deng hao", "deng yu hao");
         put("%", "bai fen bi", "bai fen hao", "bai fen zhi");
+        put("^", "ci fang", "ci fang hao", "mi yun suan", "cha ru hao", "mi hao", "mi fu hao", "cha ru fu", "cha ru fu hao", "tuo zi fu", "jian jiao hao");
         put("‰", "qian fen bi", "qian fen hao", "qian fen zhi");
         put("±", "zheng fu", "zheng fu hao", "jia jian hao");
         put("≠", "bu deng yu", "bu deng hao");
@@ -85,6 +86,8 @@ final class SymbolCandidates {
         put("/", "xie gang", "zheng xie gang");
         put("\\", "fan xie gang");
         put("_", "xia hua xian");
+        put("|", "shu xian", "shu gang", "guan dao fu");
+        put("`", "fan yin hao", "chong yin fu");
         put("~", "bo lang hao", "bo lang xian");
         put("，", "dou hao");
         put("。", "ju hao");

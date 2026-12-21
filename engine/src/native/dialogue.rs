@@ -7,7 +7,17 @@ use super::{
 use std::{io, path::Path};
 
 const ALPHA: usize = 26 * 26 * 26;
-const MAX: usize = 10;
+const MAX: usize = 12;
+
+/// A fully spelled beam assembled from several words is weaker evidence
+/// than a known whole word. Only the former can yield the first position.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Reading {
+    Unconfirmed,
+    Exact,
+    Assembled,
+    Guessed,
+}
 
 struct Sound {
     spelling: usize,
@@ -18,10 +28,11 @@ struct Sound {
 struct Row {
     text: Box<str>,
     symbols: [u16; MAX],
-    meta: [u8; 8],
+    meta: [u8; 12],
 }
 
 pub(super) struct Dialogue {
+    fields: bool,
     sounds: Vec<Sound>,
     rows: Vec<Row>,
     buckets: Vec<Vec<u16>>,
@@ -61,7 +72,7 @@ fn take<const N: usize>(raw: &mut &[u8]) -> io::Result<[u8; N]> {
 }
 
 impl Dialogue {
-    pub(super) fn load(path: &Path, trie: &Trie) -> io::Result<Self> {
+    pub(super) fn load(path: &Path, trie: &Trie, fields: bool) -> io::Result<Self> {
         let bytes = read_blob(path, 2 << 20)?;
         let data = &mut bytes.as_slice();
         let magic = take::<4>(data)?;
@@ -69,7 +80,8 @@ impl Dialogue {
         let alphabet = u32::from_be_bytes(take(data)?) as usize;
         let n = u32::from_be_bytes(take(data)?) as usize;
         let checksum = u32::from_be_bytes(take(data)?);
-        if &magic != b"PDL1"
+        let expected = if fields { b"PFL1" } else { b"PDL1" };
+        if &magic != expected
             || !(1..=1_000_000).contains(&base)
             || !(1..=8192).contains(&alphabet)
             || !(1..=65535).contains(&n)
@@ -117,13 +129,19 @@ impl Dialogue {
         let mut rows: Vec<Row> = Vec::with_capacity(n);
         let mut buckets = vec![Vec::new(); ALPHA + 512];
         for i in 0..n {
-            let meta = take::<8>(data)?;
+            let mut meta = [0; 12];
+            meta[..8].copy_from_slice(&take::<8>(data)?);
+            if fields {
+                meta[8..].copy_from_slice(&take::<4>(data)?);
+            }
             let len = (meta[0] & 15) as usize;
-            if !(2..=MAX).contains(&len)
+            let lengths = if fields { 3..=MAX } else { 2..=10 };
+            if !lengths.contains(&len)
                 || meta[0] >> 4 > 5
                 || meta[1] == 0
                 || meta[3] > meta[2]
-                || (1..=4)
+                || fields && meta[4] != 0 && (len < 4 || !matches!(meta[0] >> 4, 1 | 2))
+                || (1..=8)
                     .any(|size| meta[3 + size] != 0 && !(2..=8).contains(&len.saturating_sub(size)))
             {
                 return Err(invalid("invalid PDL1 row"));
@@ -144,7 +162,12 @@ impl Dialogue {
             {
                 return Err(invalid("invalid dialogue phrase"));
             }
+            // Context-only backoff and learned endings have no cold-input
+            // posting. Suffix lookup uses the sorted array.
             for nine in [false, true] {
+                if fields && matches!(meta[0] >> 4, 0 | 5) {
+                    break;
+                }
                 let table = if nine { &trie.digits } else { &trie.syllables };
                 let spelling = |at: usize| table[sounds[symbols[at] as usize].spelling].as_bytes();
                 let first = spelling(0);
@@ -180,6 +203,7 @@ impl Dialogue {
             return Err(invalid("trailing PDL1 data"));
         }
         Ok(Self {
+            fields,
             sounds,
             rows,
             buckets,
@@ -292,11 +316,12 @@ impl Dialogue {
         code: &str,
         left: &str,
         nine: bool,
-        exact: bool,
+        reading: Reading,
         out: &mut Vec<Choice>,
     ) {
         let input = code.as_bytes();
         let n = input.len();
+        let exact = matches!(reading, Reading::Exact | Reading::Assembled);
         if n > 0
             && (!(2..=6 * MAX).contains(&n)
                 || input.iter().all(|b| *b == input[0])
@@ -322,25 +347,116 @@ impl Dialogue {
                 && c.text.chars().count() <= if nine { 3 } else { 2 }
         });
         let stem = compact && !nine && (4..=6).contains(&n);
-        let mut best: Vec<(i32, &str, usize)> = Vec::with_capacity(5);
+        let context_len = left.chars().count();
+        let mut best: Vec<(i32, &str, usize, bool)> = Vec::with_capacity(5);
         let mut consider = |r: &'a Row, skip: usize| {
             let len = (r.meta[0] & 15) as usize;
             let kind = r.meta[0] >> 4;
-            let edited = kind >= 3;
+            let edited = kind >= 3 && (!self.fields || kind != 5);
             let freq = r.meta[1] as i32;
             let confidence = r.meta[if nine { 3 } else { 2 }] as i32;
             let tail = len - skip;
             let ending = if skip == 0 {
                 0
-            } else if !(1..=4).contains(&tail) {
+            } else if !(1..=8).contains(&tail) || self.fields && r.meta[3 + tail] == 0 {
                 return;
             } else {
                 r.meta[3 + tail] as i32
             };
             // All accepted characters are in the three-byte Han range.
             let text = &r.text[skip * 3..];
-            let (score, slot) = if n == 0 {
-                let left_len = left.chars().count();
+            let (score, slot) = if self.fields {
+                // PFL1 uses separate evidence for alphabetic and numeric
+                // abbreviations. Weak suffixes need corroborating context.
+                let extra = 24 * skip as i32 + if edited { 32 } else { 0 };
+                if n == 0 {
+                    if kind != 5 && skip < 4 && context_len != skip && (kind != 0 || ending < 120)
+                        || kind == 0 && ending < 76
+                    {
+                        return;
+                    }
+                    let longer = context_len != skip;
+                    if kind == 5 || kind == 0 && ending < 120 || longer && skip < 5 && tail > 1 {
+                        let limit = if kind == 5 {
+                            3
+                        } else if longer {
+                            1
+                        } else {
+                            2
+                        };
+                        if !out.iter().take(limit).any(|c| text.starts_with(&c.text)) {
+                            return;
+                        }
+                    }
+                    let slot = if tail == 1 {
+                        2
+                    } else if kind == 5 || longer {
+                        3
+                    } else if ending >= 120 && skip >= 3 {
+                        1
+                    } else if ending >= 90 {
+                        2
+                    } else {
+                        3
+                    };
+                    (ending + freq / 4 + extra, slot)
+                } else {
+                    if kind == 5 {
+                        return;
+                    }
+                    let missing = self.omissions(trie, &r.symbols[skip..len], input, nine) as i32;
+                    if missing > MAX as i32 || !nine && exact && missing > 0 {
+                        return;
+                    }
+                    let pure = missing > 0 && n == tail;
+                    let slot = if missing == 0 {
+                        let lead = reading == Reading::Assembled
+                            && skip == 0
+                            && len >= if nine { 5 } else { 4 }
+                            && (!nine || n >= 13);
+                        usize::from(!lead)
+                    } else if skip > 0 {
+                        if n >= 3 && ending >= 90 {
+                            1
+                        } else {
+                            3
+                        }
+                    } else {
+                        let threshold = match (nine, n) {
+                            (true, 0..=4) => return,
+                            (false, 3) => 96,
+                            (true, 5) => 36,
+                            (true, _) => 8,
+                            (false, 4) => 32,
+                            _ => 6,
+                        };
+                        if pure && confidence < threshold {
+                            return;
+                        }
+                        if !nine
+                            && opening
+                            && reading == Reading::Guessed
+                            && len >= 5
+                            && confidence >= if pure { 150 } else { 96 }
+                        {
+                            0
+                        } else if nine && pure || n == 3 {
+                            4
+                        } else {
+                            3
+                        }
+                    };
+                    let weight = if missing == 0 {
+                        180
+                    } else if pure {
+                        confidence / 3
+                    } else {
+                        56 - 3 * missing
+                    };
+                    (freq + weight + ending / 2 + extra, slot)
+                }
+            } else if n == 0 {
+                let left_len = context_len;
                 let recent = kind >= 4 && tail >= 2 && self.recent(text);
                 if skip == 2 && left_len > 2
                     || skip < 4 && left_len > skip + 2
@@ -459,11 +575,19 @@ impl Dialogue {
             }
             let i = best.partition_point(|item| item.0 >= score);
             if i < 4 {
-                best.insert(i, (score, text, slot));
+                best.insert(
+                    i,
+                    (
+                        score,
+                        text,
+                        slot,
+                        self.fields && n == 0 && edited && ending >= 100,
+                    ),
+                );
                 best.truncate(4);
             }
         };
-        if n >= 3 || brief {
+        if n >= 3 || !self.fields && brief {
             for &id in &self.buckets[key(input[0], input[1], input[n - 1], nine)] {
                 consider(&self.rows[id as usize], 0);
             }
@@ -479,28 +603,41 @@ impl Dialogue {
             }
         }
         let mut next = 0;
-        for (_, text, pos) in best {
+        for (_, text, pos, more) in best {
+            if self.fields && next != 0 && !more {
+                continue;
+            }
             let slot = pos.max(next);
             if slot >= 5 || Choice::protect_single(out, n) {
                 break;
             }
+            // At most one typed conversion or two explicit continuations.
+            let stop = if self.fields {
+                next > 0 || !more
+            } else {
+                n == 0
+            };
             if let Some(i) = out.iter().position(|v| v.text == text) {
                 if i <= slot && out[i].consumed == n && out[i].hint.is_empty() {
-                    if n == 0 {
+                    if stop {
                         break;
                     }
-                    next = next.max(i + 1);
+                    next = if self.fields {
+                        slot + 1
+                    } else {
+                        next.max(i + 1)
+                    };
                     continue;
                 }
                 out.remove(i);
             }
             out.insert(slot.min(out.len()), Choice::new(text, n));
-            if n == 0 {
+            if stop {
                 break;
             }
             next = slot + 1;
         }
-        if n >= 4 {
+        if !self.fields && n >= 4 {
             self.completion(trie, input, nine, out);
         }
     }

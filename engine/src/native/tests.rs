@@ -637,6 +637,121 @@ fn dialogue_fixture() -> Vec<u8> {
     out
 }
 
+fn field_fixture(kind: u8) -> Vec<u8> {
+    let mut bytes = dialogue_fixture();
+    bytes[..4].copy_from_slice(b"PFL1");
+    // Two labels followed by one row for 你好你好. Only 你好 is a valid tail.
+    bytes[39] = kind << 4 | 4;
+    bytes[43] = 0;
+    bytes.splice(47..47, [0u8; 4]);
+    let crc = dialogue::crc32(&bytes[20..]);
+    bytes[16..20].copy_from_slice(&crc.to_be_bytes());
+    bytes
+}
+
+#[test]
+fn field_adapter_obeys_context_and_reads_only_verified_syllables() {
+    use dialogue::Reading::Unconfirmed;
+    let f = Fixture::new();
+    let path = f.0.join("fields-zh.bin");
+    fs::write(&path, field_fixture(4)).unwrap();
+    let data = Resources::load(&f.0).unwrap();
+    let fields = data.fields.as_ref().unwrap();
+    assert!(data.dialogue.is_none());
+    for (code, nine) in [
+        ("nihaonihao", false),
+        ("nhnh", false),
+        ("nihaonh", false),
+        ("6442664426", true),
+    ] {
+        let mut out = Vec::new();
+        fields.suggest(&data.trie, code, "", nine, Unconfirmed, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!((&*out[0].text, out[0].consumed), ("你好你好", code.len()));
+    }
+    for code in ["nhn", "nhnx", "nihaonihaox", "nh'nh", "6464"] {
+        let mut out = Vec::new();
+        fields.suggest(
+            &data.trie,
+            code,
+            "",
+            code.starts_with('6'),
+            Unconfirmed,
+            &mut out,
+        );
+        assert!(out.is_empty(), "{code}");
+    }
+    for code in ["", "nh", "nihao"] {
+        let mut out = Vec::new();
+        fields.suggest(&data.trie, code, "你好", false, Unconfirmed, &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!((&*out[0].text, out[0].consumed), ("你好", code.len()));
+    }
+    let has_tail = |ctx: &str, chat| {
+        data.predict_with_chat(ctx, chat)
+            .iter()
+            .any(|c| c.text == "你好")
+    };
+    assert!(has_tail("你好", true));
+    assert!(!has_tail("你好", false));
+    // 你好 is also a default greeting after punctuation.
+    for ctx in ["你好。", "取件码你好"] {
+        let list = |chat| {
+            data.predict_with_chat(ctx, chat)
+                .into_iter()
+                .map(|c| c.text)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(list(true), list(false), "{ctx}");
+    }
+    for kind in [0, 5] {
+        fs::write(&path, field_fixture(kind)).unwrap();
+        let r = Resources::load(&f.0).unwrap();
+        let table = r.fields.as_ref().unwrap();
+        let mut empty = Vec::new();
+        table.suggest(&r.trie, "nihaonihao", "", false, Unconfirmed, &mut empty);
+        assert!(empty.is_empty());
+        if kind == 5 {
+            table.suggest(&r.trie, "", "你好", false, Unconfirmed, &mut empty);
+            assert!(empty.is_empty(), "weakly supported ending");
+            table.suggest(&r.trie, "nihao", "你好", false, Unconfirmed, &mut empty);
+            assert!(empty.is_empty());
+        }
+        let mut out = vec![Choice::new("你", 0)];
+        table.suggest(&r.trie, "", "你好", false, Unconfirmed, &mut out);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[1].text, "你好");
+    }
+}
+
+#[test]
+fn damaged_field_adapter_is_optional() {
+    let f = Fixture::new();
+    let path = f.0.join("fields-zh.bin");
+    let raw = field_fixture(1);
+    let mut broken = vec![
+        raw[..19].to_vec(),
+        raw[..raw.len() - 1].to_vec(),
+        dialogue_fixture(),
+        field_fixture(6),
+    ];
+    for i in [0, 4, 8, 12, 16, 20, 25, 27, 39, 42, 46, 51, 57] {
+        let mut changed = raw.clone();
+        changed[i] = 0xff;
+        if i >= 20 {
+            let crc = dialogue::crc32(&changed[20..]);
+            changed[16..20].copy_from_slice(&crc.to_be_bytes());
+        }
+        broken.push(changed);
+    }
+    for (i, bytes) in broken.iter().enumerate() {
+        fs::write(&path, bytes).unwrap();
+        let r = Resources::load(&f.0).unwrap();
+        assert!(r.fields.is_none(), "damaged PFL1 accepted at {i}");
+        assert_eq!(r.query("nihao", "", false, 6)[0].text, "你好");
+    }
+}
+
 #[test]
 fn dialogue_obeys_keys_context_and_privacy() {
     let f = Fixture::new();
@@ -651,7 +766,14 @@ fn dialogue_obeys_keys_context_and_privacy() {
         ("6464", true),
     ] {
         let mut out = Vec::new();
-        model.suggest(&data.trie, code, "", nine, false, &mut out);
+        model.suggest(
+            &data.trie,
+            code,
+            "",
+            nine,
+            dialogue::Reading::Unconfirmed,
+            &mut out,
+        );
         assert_eq!(out.len(), 1);
         assert_eq!(
             (&*out[0].text, out[0].consumed, &*out[0].hint),
@@ -667,7 +789,14 @@ fn dialogue_obeys_keys_context_and_privacy() {
         "你好",
     ] {
         let mut out = Vec::new();
-        model.suggest(&data.trie, bad, "", bad.starts_with('6'), false, &mut out);
+        model.suggest(
+            &data.trie,
+            bad,
+            "",
+            bad.starts_with('6'),
+            dialogue::Reading::Unconfirmed,
+            &mut out,
+        );
         assert!(out.is_empty(), "{bad}");
     }
     let suffix = data.predict("你好");
@@ -678,7 +807,7 @@ fn dialogue_obeys_keys_context_and_privacy() {
         "",
         "你好。",
         false,
-        false,
+        dialogue::Reading::Unconfirmed,
         &mut after_punctuation,
     );
     assert!(after_punctuation.is_empty());
@@ -753,6 +882,29 @@ fn packaged_dialogue() {
         .supplement(&r, "wzaidtshang", "", false, false, &mut mixed);
     assert!(!mixed.is_empty(), "missing or incompatible PDK1");
     let width = if r.has_word_model() { 24 } else { 6 };
+    if dir.join("fields-zh.bin").is_file() {
+        assert!(r.fields.is_some(), "packaged PFL1 was not loaded");
+        for (code, word, limit) in [
+            ("chanpinluxiantu", "产品路线图", 1),
+            ("cplxt", "产品路线图", 5),
+            ("muluyema", "目录页码", 5),
+        ] {
+            assert!(r
+                .query(code, "", false, width)
+                .iter()
+                .take(limit)
+                .any(|c| c.text == word && c.consumed == code.len() && c.hint.is_empty()));
+        }
+        assert!(r
+            .predict("目录页码")
+            .iter()
+            .take(5)
+            .any(|c| c.text == "再对一遍" && c.consumed == 0));
+        assert!(!r
+            .predict_with_chat("目录页码", false)
+            .iter()
+            .any(|c| c.text == "再对一遍"));
+    }
     if !r.has_word_model() && dir.join("nine-initials.bin").is_file() {
         // A second spelling hypothesis must not overwrite the shortlist
         // already produced by the dedicated long-initials encoder.
