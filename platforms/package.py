@@ -127,6 +127,7 @@ def apple():
 def source():
     patterns = [
         'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/*.txt',
+        'flake.nix', 'flake.lock', 'nix/*.nix', 'docs/nix.md',
         'docs/native-input.md', 'docs/daily-prediction/streams.sha256',
         'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude*.h',
         'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs', 'platforms/src/ui.tsv',

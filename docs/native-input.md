@@ -13,7 +13,7 @@
 | 平台 | 从哪里开始 | 验证范围 |
 | --- | --- | --- |
 | Linux / Ubuntu 24.04 amd64 | `deb/` 中的数据、设置工具和一个框架包 | 在独立的 Ubuntu 24.04 环境安装 DEB，Fcitx 5、IBus 分别通过 GTK 3 和 Qt 6 输入实测 |
-| Linux / NixOS | 在 `platforms/linux/default.nix` 启用 `withDesktop` | 独立版在虚拟 KWin 6.8 会话和 Xvfb 中实测 GTK 3、Qt 6、Chrome，以及 xterm 的 XIM 输入 |
+| Linux / NixOS | [导入闻弦模块](nix.md)，选择 `type = "prelude"` | 独立版在虚拟 KWin 6.8 会话和 Xvfb 中实测 GTK 3、Qt 6、Chrome，以及 xterm 的 XIM 输入 |
 | Windows x64、x86 | `Prelude-Windows.zip` | 在 Wine WoW64 下用 COM 测试宿主分别加载两种位数的 DLL。未在原生 Windows 桌面实测 |
 | macOS 12 及以上 | `Prelude-macOS.zip` 或 `Prelude-Xcode.zip` 中的 `PreludeMac` 方案 | macOS SDK 交叉编译并链接 Intel 和 Apple 芯片双架构，尚无 macOS 实机输入测试 |
 | iOS / iPadOS 15 及以上 | Xcode 工程的 `Prelude` 方案 | arm64 真机、arm64 和 x86_64 模拟器核心静态库。UIKit 代码用 Mac Catalyst SDK 编译检查，仍需 Xcode 签名与设备测试 |
@@ -125,6 +125,10 @@ sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./
 
 ### NixOS
 
+使用 flakes 时，请看[闻弦的 Nix 与 NixOS 配置](nix.md)。系统模块在 `i18n.inputMethod.prelude` 下配置兼容插件、快捷短语、外观、启动和 Wayland 前端。也可以在干净的 Git 检出或解压后的源码包中执行 `nix run .` 打开设置试打。
+
+#### 不使用 flakes 的旧版构建方式
+
 Nix 的插件版默认启用图形设置。按需设置 `withSettings = false` 可构建无界面的插件。独立版始终包含图形界面。
 
 在完整源码目录里构建只含独立版的包。保留生成的链接以便下次登录时 KWin 仍能找到它。
@@ -154,7 +158,7 @@ nix-build -o result-prelude -E 'let pkgs = import <nixpkgs> {}; in
 }
 ```
 
-`compatAddons` 可选，用来保留已有的其他输入引擎。只构建 Fcitx 5 插件时传 `{ withIBus = false; }`。使用 IBus 时将包加入 `i18n.inputMethod.ibus.engines`，参数改为 `{ withFcitx5 = false; }`。使用 flake 时，确保传入的目录包含 `data/` 中的资源。若 plasma-manager 固定了 `kwinrc` 的 `Wayland.InputMethod`，请将该键设为 `{ persistent = true; }`，让手动切换的选择在系统重建后保留。
+`compatAddons` 可选，用来保留已有的其他输入引擎。只构建 Fcitx 5 插件时传 `{ withIBus = false; }`。使用 IBus 时将包加入 `i18n.inputMethod.ibus.engines`，参数改为 `{ withFcitx5 = false; }`。若 plasma-manager 固定了 `kwinrc` 的 `Wayland.InputMethod`，请将该键设为 `{ persistent = true; }`，让手动切换的选择在系统重建后保留。
 
 ## Windows
 

@@ -1,0 +1,163 @@
+# 闻弦的 Nix 与 NixOS 配置
+
+独立版使用 `i18n.inputMethod.type = "prelude"`。切换到已有 Fcitx 5 或 IBus 时，可以只加载对应的闻弦插件。三种模式选一种。
+
+## 先试用，不切换系统
+
+Nix 需要 `nix-command` 和 `flakes`。在已经支持 flakes 的 NixOS 配置里可以持久启用它们。
+
+```nix
+nix.settings.experimental-features = [ "nix-command" "flakes" ];
+```
+
+在干净的 Git 检出目录或解压后的 `Prelude-Native-Source` 目录执行以下命令。若机器尚未启用 flakes，给每条命令的 `nix` 加上 `--extra-experimental-features 'nix-command flakes'`。
+
+```sh
+nix flake show
+nix flake check
+nix build --no-link --print-out-paths
+nix run .
+nix run .#settings -- undo-pick
+```
+
+`nix run .` 打开图形设置和试打。只试用时无需启用输入服务。`nix build` 只生成包，`nix flake check` 检查模块及三种安装布局。支持 `x86_64-linux` 和 `aarch64-linux`，检查会在本机架构上构建。
+
+| 输出 | 用途 |
+| --- | --- |
+| `packages.<system>.default`、`prelude-with-addons` | 独立版、GTK、Qt 5/6 客户端模块和 `fcitx5-remote` |
+| `prelude` | 独立服务和设置程序，作为模块的基础包 |
+| `fcitx5-prelude`、`ibus-prelude` | 由框架加载的单一插件和设置程序 |
+| `nixosModules.default`、`nixosModules.prelude` | 为系统的 `i18n.inputMethod` 增加闻弦 |
+| `overlays.default` | 在 `pkgs` 中提供以上四个具名包，无需安装即可引用 |
+
+## 开发环境
+
+`nix develop` 提供 CMake、Rust、Qt、Fcitx 5 和 IBus 构建依赖，并导出与运行库版本一致的 `FCITX_SOURCE` 和选定的词表目录 `PRELUDE_DATA`。在干净的源码目录运行以下命令即可编译独立版。直接运行 Cargo 的首次构建还需要访问依赖源或已有本机缓存。
+
+```sh
+nix develop
+cmake -S platforms -B build/prelude -DCMAKE_BUILD_TYPE=Release \
+  -DPRELUDE_DESKTOP=ON -DPRELUDE_FCITX5=OFF -DPRELUDE_IBUS=OFF \
+  -DPRELUDE_FCITX_SOURCE="$FCITX_SOURCE" -DPRELUDE_DATA="$PRELUDE_DATA"
+cmake --build build/prelude --parallel 4
+ctest --test-dir build/prelude --output-on-failure
+```
+
+## 接入 NixOS
+
+把闻弦作为已有系统 flake 的一个输入。把示例路径改为本机解压后的**干净源码目录**。跟随系统的 nixpkgs 可确保服务与插件使用同一版 Fcitx 5。
+
+```nix
+inputs.prelude = {
+  url = "path:/home/USER/Prelude-Native-Source";
+  inputs.nixpkgs.follows = "nixpkgs";
+};
+```
+
+把 `inputs.prelude.nixosModules.default` 加到目标主机的 `nixosSystem.modules`。如果系统使用 `specialArgs = { inherit inputs; };`，也可以直接在主机模块里导入。
+
+```nix
+{ inputs, pkgs, ... }:
+{
+  imports = [ inputs.prelude.nixosModules.default ];
+
+  i18n.inputMethod = {
+    enable = true;
+    type = "prelude";
+    prelude = {
+      addons = with pkgs; [
+        qt6Packages.fcitx5-chinese-addons
+        fcitx5-rime
+        fcitx5-lua
+      ];
+      # 由 KWin 等合成器负责启动时开启。X11 常规使用可省略。
+      waylandFrontend = true;
+    };
+  };
+}
+```
+
+独立版已经内置闻弦引擎。`addons` 只需列出额外的兼容插件。请移除手工安装的旧闻弦包、第二个 Fcitx 登录项以及用户层强制设置的 `GTK_IM_MODULE` 和 `QT_IM_MODULE`。模块会按前端设置这两个变量，始终保留 XIM 和 Qt 插件搜索路径。其他输入法继续使用 NixOS 原有模块。
+
+### KDE Plasma 6 与 Wayland
+
+在系统设置的「虚拟键盘」中选择「闻弦输入法」，让 KWin 交付 Wayland 套接字。使用 Home Manager 的 plasma-manager 时，也可以声明以下配置。固定此配置后，系统重建会恢复这里的选择。
+
+```nix
+programs.plasma.configFile."kwinrc"."Wayland" = {
+  InputMethod = "/run/current-system/sw/share/applications/org.wenxian.Prelude.InputMethod.desktop";
+  VirtualKeyboard = "org.wenxian.Prelude.InputMethod";
+  VirtualKeyboardEnabled = true;
+};
+```
+
+`autoStart` 默认开启，提供 XDG 登录启动项。`waylandFrontend = true` 时，KDE Wayland 会话由 KWin 启动，X11 和其他使用 XDG 自动启动的桌面仍走登录项。完全自行管理启动时设 `autoStart = false`。
+
+### 可选设置
+
+下面的片段放入 `i18n.inputMethod.prelude`。颜色名称来自桌面外观目录。快捷短语通过 Fcitx 的 Quick Phrase 模块使用。
+
+```nix
+{
+  quickPhrase.wx = "闻弦";
+  # quickPhraseFiles.team = ./team.mb;
+  settings = {
+    desktop = {
+      theme = "system"; # system、light、dark
+      style = "frosted";
+      accent = "ocean";
+      fontSize = 14; # 10 到 22
+      vertical = false;
+    };
+    globalOptions.Behavior.ShareInputState = "No";
+    addons.pinyin.globalSection.EmojiEnabled = true;
+    inputMethod = {
+      "Groups/0" = { Name = "Default"; "Default Layout" = "us"; DefaultIM = "prelude"; };
+      "Groups/0/Items/0".Name = "keyboard-us";
+      "Groups/0/Items/1".Name = "prelude";
+      "GroupOrder"."0" = "Default";
+    };
+  };
+}
+```
+
+- `settings.desktop` 写入 `/etc/xdg/prelude/desktop.json`。已有的 `~/.config/prelude/desktop.json` 优先，图形设置只写用户文件。
+- `settings.globalOptions`、`settings.inputMethod`、`settings.addons` 分别生成 `/etc/xdg/prelude/compat/` 中的 `config`、`profile` 和 `conf/<名称>.conf`。插件支持 `globalSection` 和 `sections`。每份文件依次查找用户的闻弦配置、系统的闻弦配置和原 Fcitx 5 配置。当前组里缺少闻弦时会自动补到末尾，保留已声明的默认项。
+- `ignoreUserConfig = true` 仅限制独立服务的兼容运行时。它会跳过用户 Fcitx 配置和用户词典，无法保存对应的学习结果。默认关闭。闻弦本身的隐私、学习和历史设置仍由用户管理。
+- `quickPhrase` 和 `quickPhraseFiles` 的内容以及系统配置会进入其他本机用户可读的 Nix store。个人短语、密钥、聊天和输入记录请留在用户目录。
+
+## 保留原框架
+
+可以仅使用 overlay，无需导入闻弦模块。下面是 Fcitx 5 的写法。
+
+```nix
+{ inputs, pkgs, ... }:
+{
+  nixpkgs.overlays = [ inputs.prelude.overlays.default ];
+  i18n.inputMethod = {
+    enable = true;
+    type = "fcitx5";
+    fcitx5.addons = [ pkgs.fcitx5-prelude ];
+  };
+}
+```
+
+换用 IBus 时改为 `type = "ibus";` 和 `ibus.engines = [ pkgs.ibus-prelude ];`。安装后在所选框架里添加闻弦。直接引用包也支持 `pkgs.prelude-with-addons.override { addons = [ pkgs.fcitx5-rime ]; }`。
+
+## 资源、更新与验证
+
+- Git 仓库不跟踪 `data/`。干净检出默认使用 WX01 轻量模型。Nix 按 SHA-256 固定闻弦 0.2.0 稳定包，仅提取五份中英文词表，构建不会运行 APK。首次下载需要网络或已有的固定输出缓存。
+- 要用完整桌面模型，在具备资源的开发目录执行 `python3 platforms/package.py --source`，把生成的 `dist/native/Prelude-Native-Source.zip` 解压到独立目录。源码包提供本地词表、`desktop.bin` 和 `spelling.bin`，无需下载 APK。Nix 依赖仍需预先缓存或联网获取。
+- 对没有 Git 元数据且混有训练集、签名材料的工作区，请先导出上述源码包。不要直接对这个目录运行 `nix build .` 或创建 `path:` 输入，Nix 会先把整个目录复制到 store。
+- 更新时使用带有 `flake.nix` 的新源码目录，或将输入改为已发布该文件的仓库版本，如 `github:x12w/Prelude/<revision>`。只更新 `prelude` 输入并检查 `flake.lock` 的差异。完整模型依赖源码包中的本地数据。
+
+在系统配置目录中先锁定，再构建整台主机。将 `HOST` 替换为 `nixosConfigurations` 中的主机名。以下命令不会切换当前系统。
+
+```sh
+nix flake lock
+# 替换同一路径下的源码后，定向刷新锁定值
+nix flake update prelude
+nix build --no-link --no-write-lock-file --print-out-paths .#nixosConfigurations.HOST.config.system.build.toplevel
+```
+
+旧的 `pkgs.callPackage ./platforms/linux { ... }` 仍然可用。参见[各平台构建说明](native-input.md#nixos)。

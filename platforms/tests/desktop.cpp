@@ -18,11 +18,20 @@ int main(int argc, char **argv) {
     qputenv("HOME", tmp.path().toUtf8());
     qputenv("XDG_DATA_HOME", (tmp.path() + "/data").toUtf8());
     qputenv("XDG_CONFIG_HOME", (tmp.path() + "/config").toUtf8());
+    qputenv("XDG_CONFIG_DIRS", ("relative::" + tmp.path() + "/empty:" + tmp.path() + "/system").toUtf8());
     using prelude::Preferences;
     bool valid;
     CHECK(Preferences::load(&valid) == Preferences{} && valid);
     const auto path = QString::fromStdString(Preferences::path().string());
     CHECK(path == tmp.path() + "/config/prelude/desktop.json");
+    CHECK(QDir().mkpath(tmp.path() + "/system/prelude"));
+    QFile defaults(tmp.path() + "/system/prelude/desktop.json");
+    CHECK(defaults.open(QIODevice::WriteOnly));
+    CHECK(defaults.write(R"({"style":"grid","fontSize":18})") > 0);
+    defaults.close();
+    const auto system = Preferences::load(&valid);
+    CHECK(valid && system.fontSize == 18 && system.encode().find("grid") != std::string::npos);
+    CHECK(!QFile::exists(path));
     CHECK(QDir().mkpath(tmp.path() + "/config/prelude"));
     const auto write = [&](const std::string &bytes) {
         QFile file(path);
@@ -48,7 +57,7 @@ int main(int argc, char **argv) {
     write(R"({"version":1,"wubi":true,"vertical":true,"privateMode":true,"shortcuts":{"wx":"闻弦"}})");
     auto old = Preferences::load(&valid);
     CHECK(valid && old.wubi && old.vertical && old.privateMode && old.shortcuts.at("wx") == "闻弦");
-    CHECK(old.style == 0 && old.accent == 0 && !old.reduceTransparency);
+    CHECK(old.style == 0 && old.accent == 0 && !old.reduceTransparency && old.fontSize == 13);
     old.setAccent(6);
     old.setStyle(1);
     CHECK(!old.rememberAccent && old.accent == 6 && old.savedAccents.empty());

@@ -1,5 +1,6 @@
 // The application owns its event loop, keyboard and engine. Only the protocol
 // frontends and system integration modules are loaded from the runtime.
+#include "configdirs.h"
 #include <fcitx-utils/dbus/bus.h>
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/standardpaths.h>
@@ -47,10 +48,28 @@ bool preparePaths() {
     const auto config = xdg("XDG_CONFIG_HOME", home / ".config");
     const auto data = xdg("XDG_DATA_HOME", home / ".local/share");
     const auto settings = config / "prelude/compat";
-    // Fcitx only writes to the two HOME directories. Reuse hotkeys, layouts
-    // and module preferences from the existing profile as read-only defaults.
+    // Prefer an explicit Prelude profile over the legacy Fcitx fallback.
+    // Keep the system profile's chosen default on first login, too.
+    const auto skip = env("SKIP_FCITX_USER_PATH", "");
+    const bool user = skip != "1" && skip != "true" && skip != "True";
+    const auto hasProfile = [](const fs::path &dir) {
+        std::error_code error;
+        return fs::is_regular_file(dir / "profile", error);
+    };
+    bool firstRun = !user || !hasProfile(settings);
+    std::string defaults;
+    for (const auto &root : prelude::systemConfigDirs()) {
+        const auto dir = root / "compat";
+        if (!defaults.empty()) defaults += ':';
+        defaults += dir.string();
+        if (hasProfile(dir)) firstRun = false;
+    }
+    if (user) {
+        if (!defaults.empty()) defaults += ':';
+        defaults += (config / "fcitx5").string();
+    }
     setenv("FCITX_CONFIG_HOME", settings.c_str(), 1);
-    setenv("FCITX_CONFIG_DIRS", (config / "fcitx5").c_str(), 1);
+    setenv("FCITX_CONFIG_DIRS", defaults.c_str(), 1);
     setenv("FCITX_DATA_HOME", (data / "prelude/compat").c_str(), 1);
     std::string dirs = PRELUDE_DATA_DIR "/compat:" PRELUDE_SHARE ":";
     if (std::string_view(PRELUDE_COMPAT).size()) {
@@ -62,7 +81,7 @@ bool preparePaths() {
     dirs += env("XDG_DATA_DIRS", "/usr/local/share:/usr/share");
     setenv("XDG_DATA_DIRS", dirs.c_str(), 1);
     unsetenv("FCITX_DATA_DIRS");
-    return !fs::exists(settings / "profile");
+    return firstRun;
 }
 
 volatile std::sig_atomic_t signalFd = -1;
@@ -101,7 +120,8 @@ void configureProfile(Instance &instance, bool firstRun) {
     });
     if (missing) items.emplace_back("prelude");
     if (firstRun || missing) {
-        group.setDefaultInputMethod("prelude");
+        // Appending our built-in engine must not change a declared default.
+        if (firstRun) group.setDefaultInputMethod("prelude");
         manager.setGroup(std::move(group));
         manager.save();
     }

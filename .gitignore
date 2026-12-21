@@ -16,3 +16,6 @@ __pycache__/
 *.apk
 /android/endpoints.properties
 /dist/
+/build/prelude/
+/result
+/result-*

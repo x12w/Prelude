@@ -1,4 +1,5 @@
 #include "preferences.h"
+#include "configdirs.h"
 #include "catalog.h"
 #include <nlohmann/json.hpp>
 #include <cstdlib>
@@ -24,9 +25,16 @@ std::filesystem::path Preferences::path() {
 Preferences Preferences::load(bool *valid) {
     if (valid) *valid = false;
     std::error_code ec;
-    const auto file = path();
+    auto file = path();
     if (file.empty()) return {};
-    const auto size = std::filesystem::file_size(file, ec);
+    auto size = std::filesystem::file_size(file, ec);
+    if (ec == std::errc::no_such_file_or_directory) {
+        for (const auto &root : systemConfigDirs()) {
+            file = root / "desktop.json";
+            size = std::filesystem::file_size(file, ec);
+            if (ec != std::errc::no_such_file_or_directory) break;
+        }
+    }
     if (ec == std::errc::no_such_file_or_directory) {
         if (valid) *valid = true;
         return {};

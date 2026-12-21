@@ -1,14 +1,74 @@
 # pkgs.callPackage ./platforms/linux { }
 # Source allowlist excludes local training corpora, signing keys and build trees.
-{ lib, stdenv, cmake, pkg-config, python3, rustc, cargo, rustPlatform, curl, fcitx5, ibus,
-  symlinkJoin, wl-clipboard, xclip, qt6, nlohmann_json, libxkbcommon, expat, xkeyboard_config, isocodes, librsvg,
-  wayland, wayland-protocols, wayland-scanner, pango, cairo, kdePackages,
-  withFcitx5 ? true, withIBus ? true, withDesktop ? false, withSettings ? true, compatAddons ? [ ],
-  desktop ? builtins.pathExists ../../data/desktop.bin,
-  spelling ? builtins.pathExists ../../data/spelling.bin }:
+{
+  lib,
+  stdenv,
+  callPackage,
+  cmake,
+  pkg-config,
+  python3,
+  rustc,
+  cargo,
+  rustPlatform,
+  curl,
+  fcitx5,
+  ibus,
+  symlinkJoin,
+  wl-clipboard,
+  xclip,
+  qt6,
+  nlohmann_json,
+  libxkbcommon,
+  expat,
+  xkeyboard_config,
+  isocodes,
+  librsvg,
+  wayland,
+  wayland-protocols,
+  wayland-scanner,
+  pango,
+  fribidi,
+  cairo,
+  kdePackages,
+  libsysprof-capture ? null,
+  withFcitx5 ? true,
+  withIBus ? true,
+  withDesktop ? false,
+  withSettings ? true,
+  compatAddons ? [ ],
+  dataDir ? if builtins.pathExists ../../data/lexicon.tsv then ../../data else null,
+  desktop ? dataDir != null && builtins.pathExists (dataDir + "/desktop.bin"),
+  spelling ? desktop && dataDir != null && builtins.pathExists (dataDir + "/spelling.bin"),
+  ignoreUserConfig ? false,
+}:
 
 assert withFcitx5 || withIBus || withDesktop;
+assert lib.assertMsg (
+  !desktop || dataDir != null
+) "The WX05 desktop model requires a source export or an explicit dataDir.";
 let
+  # An offline source export includes the larger models. A Git checkout
+  # instead builds the compact model with pinned, public dictionaries.
+  dictionaries =
+    if dataDir == null then
+      callPackage ../../nix/dictionaries.nix { }
+    else
+      lib.fileset.toSource {
+        root = dataDir;
+        fileset = lib.fileset.unions (
+          map (file: dataDir + "/${file}") (
+            [
+              "lexicon.tsv"
+              "bigram.tsv"
+              "wubi.tsv"
+              "en_words.tsv"
+              "en_bigram.tsv"
+            ]
+            ++ lib.optional desktop "desktop.bin"
+            ++ lib.optional (desktop && spelling) "spelling.bin"
+          )
+        );
+      };
   # Never include the legacy Prelude addon in the independent runtime.
   runtime = symlinkJoin {
     name = "prelude-compat-${fcitx5.version}";
@@ -22,97 +82,139 @@ stdenv.mkDerivation {
   version = "0.1.0";
   src = lib.fileset.toSource {
     root = ../..;
-    fileset = lib.fileset.unions ([
-      ../CMakeLists.txt
-      ../Cargo.toml
-      ../Cargo.lock
-      ../src
-      ../prepare.py
-      ../assist.py
-      ../ink.py
-      ../../android/models/hwcnn.onnx
-      ../../android/models/hwcnn_chars.txt
-      ../../android/emoji
-      ../../android/src/com/shurufa/ime/Kaomoji.java
-      ../../android/src/com/shurufa/ime/SymbolCandidates.java
-      ../../android/src/com/shurufa/ime/SymbolNames.java
-      ../../prediction/shapes.tsv
-      ../../prediction/hand-readings.tsv
-      ../../prediction/nine-order.bin
-      ../../prediction/nine-initials.bin
-      ../../prediction/aligned-zh.bin
-      ../../prediction/dialogue-split.onnx
-      ../words.py
-      ../tests
-      ./.
-      ../../engine/include
-      ../core/Cargo.toml
-      ../../engine/src
-      ../../training/languages/english_pack.py
-      ../../data/en_words.tsv
-      ../../data/en_bigram.tsv
-      ../../android/models/en-slots.bin
-      ../../android/models/keys.onnx
-      ../../prediction/daily-en.bin
-      ../../data/lexicon.tsv
-      ../../data/bigram.tsv
-      ../../data/wubi.tsv
-      ../../android/models/prediction.sha256
-      ../../android/res/mipmap-mdpi/ic_launcher.png
-      ../../android/res/mipmap-xhdpi/ic_launcher.png
-      ../../prediction/context.tsv
-      ../../prediction/chat-spellings.bin
-      ../../prediction/dialogue-zh.bin
-      ../../prediction/dialogue-next.bin
-      ../../prediction/frequency-zh.bin
-      ../../prediction/exclusions.txt
-      ../../prediction/official.tsv
-      ../../prediction/rare.tsv
-      ../../prediction/sentence.bin
-      ../../prediction/spellings.tsv
-      ../../prediction/syllables.txt
-      ../../prediction/words.tsv
-      ../../LICENSE
-      ../../THIRD_PARTY_NOTICES.md
-      ../../licenses
-    ] ++ lib.optional gui ../../android/res/mipmap-xxxhdpi/ic_launcher.png
-      ++ lib.optionals desktop [ ../../data/desktop.bin ../../prediction/daily-zh.bin ]
-      ++ lib.optionals (desktop && spelling) [ ../../data/spelling.bin ]);
+    fileset = lib.fileset.unions (
+      [
+        ../CMakeLists.txt
+        ../Cargo.toml
+        ../Cargo.lock
+        ../src
+        ../prepare.py
+        ../assist.py
+        ../ink.py
+        ../../android/models/hwcnn.onnx
+        ../../android/models/hwcnn_chars.txt
+        ../../android/emoji
+        ../../android/src/com/shurufa/ime/Kaomoji.java
+        ../../android/src/com/shurufa/ime/SymbolCandidates.java
+        ../../android/src/com/shurufa/ime/SymbolNames.java
+        ../../prediction/shapes.tsv
+        ../../prediction/hand-readings.tsv
+        ../../prediction/nine-order.bin
+        ../../prediction/nine-initials.bin
+        ../../prediction/aligned-zh.bin
+        ../../prediction/dialogue-split.onnx
+        ../words.py
+        ../tests
+        (lib.fileset.difference ./. ./default.nix)
+        ../../engine/include
+        ../core/Cargo.toml
+        ../../engine/src
+        ../../training/languages/english_pack.py
+        ../../android/models/en-slots.bin
+        ../../android/models/keys.onnx
+        ../../prediction/daily-en.bin
+        ../../android/models/prediction.sha256
+        ../../android/res/mipmap-mdpi/ic_launcher.png
+        ../../android/res/mipmap-xhdpi/ic_launcher.png
+        ../../prediction/context.tsv
+        ../../prediction/chat-spellings.bin
+        ../../prediction/dialogue-zh.bin
+        ../../prediction/dialogue-next.bin
+        ../../prediction/frequency-zh.bin
+        ../../prediction/exclusions.txt
+        ../../prediction/official.tsv
+        ../../prediction/rare.tsv
+        ../../prediction/sentence.bin
+        ../../prediction/spellings.tsv
+        ../../prediction/syllables.txt
+        ../../prediction/words.tsv
+        ../../LICENSE
+        ../../THIRD_PARTY_NOTICES.md
+        ../../licenses
+      ]
+      ++ lib.optional gui ../../android/res/mipmap-xxxhdpi/ic_launcher.png
+      ++ lib.optional desktop ../../prediction/daily-zh.bin
+    );
   };
   cmakeDir = "../platforms";
-  nativeBuildInputs = [ cmake pkg-config python3 rustc cargo rustPlatform.cargoSetupHook ]
-    ++ lib.optional gui qt6.wrapQtAppsHook ++ lib.optional withDesktop wayland-scanner;
+  nativeBuildInputs = [
+    cmake
+    pkg-config
+    python3
+    rustc
+    cargo
+    rustPlatform.cargoSetupHook
+  ]
+  ++ lib.optional gui qt6.wrapQtAppsHook
+  ++ lib.optional withDesktop wayland-scanner;
   cargoRoot = "platforms";
   cargoDeps = rustPlatform.importCargoLock { lockFile = ../Cargo.lock; };
   env.PRELUDE_CURL = "${lib.getExe curl}";
-  buildInputs = lib.optional (withDesktop || withFcitx5) fcitx5 ++ lib.optional withIBus ibus
-    ++ lib.optionals gui [ qt6.qtbase qt6.qtdeclarative qt6.qtwayland nlohmann_json libxkbcommon pango cairo ]
+  buildInputs =
+    lib.optional (withDesktop || withFcitx5) fcitx5
+    ++ lib.optional withIBus ibus
+    ++ lib.optionals gui [
+      qt6.qtbase
+      qt6.qtdeclarative
+      qt6.qtwayland
+      nlohmann_json
+      libxkbcommon
+      pango
+      cairo
+      # CMake also asks pkg-config for the private Pango and GLib dependencies.
+      fribidi
+    ]
+    ++ lib.optional (gui && libsysprof-capture != null) libsysprof-capture
     ++ lib.optionals withDesktop [
-      expat xkeyboard_config isocodes librsvg wayland wayland-protocols kdePackages.plasma-wayland-protocols
+      expat
+      xkeyboard_config
+      isocodes
+      librsvg
+      wayland
+      wayland-protocols
+      kdePackages.plasma-wayland-protocols
     ];
   dontWrapQtApps = true;
-  preFixup = lib.optionalString gui ''
-    wrapQtApp "$out/bin/prelude"
-  '' + lib.optionalString withDesktop ''
-    wrapProgram "$out/bin/prelude-service" \
-      --set GDK_PIXBUF_MODULE_FILE "$GDK_PIXBUF_MODULE_FILE" \
-      ${lib.optionalString (extraLibraries != [ ]) ''--suffix LD_LIBRARY_PATH : "${lib.makeLibraryPath extraLibraries}"''}
-  '';
+  preFixup =
+    lib.optionalString gui ''
+      wrapQtApp "$out/bin/prelude"
+    ''
+    + lib.optionalString withDesktop ''
+      wrapProgram "$out/bin/prelude-service" \
+        ${lib.optionalString ignoreUserConfig "--set SKIP_FCITX_USER_PATH 1"} \
+        --set GDK_PIXBUF_MODULE_FILE "$GDK_PIXBUF_MODULE_FILE" \
+        ${lib.optionalString (
+          extraLibraries != [ ]
+        ) ''--suffix LD_LIBRARY_PATH : "${lib.makeLibraryPath extraLibraries}"''}
+    '';
   cmakeFlags = [
     (lib.cmakeFeature "PRELUDE_WL_PASTE" "${wl-clipboard}/bin/wl-paste")
     (lib.cmakeFeature "PRELUDE_XCLIP" "${xclip}/bin/xclip")
+    (lib.cmakeFeature "PRELUDE_DATA" (toString dictionaries))
+    (lib.cmakeBool "PRELUDE_SPELLING" spelling)
     (lib.cmakeBool "PRELUDE_LIGHT" (!desktop))
     (lib.cmakeBool "PRELUDE_FCITX5" withFcitx5)
     (lib.cmakeBool "PRELUDE_IBUS" withIBus)
     (lib.cmakeBool "PRELUDE_SETTINGS_GUI" gui)
     (lib.cmakeBool "PRELUDE_DESKTOP" withDesktop)
-  ] ++ lib.optionals withDesktop [
+  ]
+  ++ lib.optionals withDesktop [
     (lib.cmakeFeature "PRELUDE_FCITX_SOURCE" "${fcitx5.src}")
     (lib.cmakeFeature "PRELUDE_COMPAT_PREFIX" "${runtime}")
   ];
   doCheck = true;
+  passthru = {
+    inherit
+      dictionaries
+      withDesktop
+      withIBus
+      withFcitx5
+      ;
+  };
   meta = {
     description = "Prelude offline Chinese input method, desktop app and Linux adapters";
+    mainProgram = if gui then "prelude" else "prelude-settings";
+    isIbusEngine = withIBus;
     platforms = lib.platforms.linux;
   };
 }
