@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("「外观」新增青花瓷、日落霓虹等八种按键样式。打开「按样式记住颜色」，切换时就能恢复各自的配色。想少些纹样和光效，可开启「简化装饰」。");
+        return I18n.t("长句可以分段选词了。试试先选「今天」，再选「晚上」「吃什么」。中文键盘默认使用中文标点，横屏时轻点预览文字即可移动光标。");
     }
 
     private UpdateBulletin() { }

@@ -36,7 +36,7 @@ final class KeyboardKeyPreview extends View {
             String key = sample.at(x, sample.height() - 1);
             KeyboardLayout.Box box = sample.cells.get(key);
             String label = key.equals("LANG") ? (sample.profile!=null ? sample.profile.tag() :
-                    "english".equals(sample.mode) ? "EN" : "中") : key.equals("NUM") ? "123" : key.equals("SYM") ? "?!"
+                    "english".equals(sample.mode) ? "EN" : "中") : key.equals("NUM") ? "123" : key.equals("SYM") ? sample.symbols.symbolIcon("?!")
                     : key.equals("SPACE") ? "␣" : (key.equals("COMMA") || key.equals("DOT")) ? sample.symbols.get(key,KeyboardSymbols.TAP)
                     : key.equals("EMOJI") ? "☺\uFE0E" : key.equals("SEP") ? "ʼ"
                     : key.equals("DEL") ? "⌫" : key.equals("CLEAR") ? "×" : "↵";
@@ -72,7 +72,7 @@ final class KeyboardKeyPreview extends View {
             p.setColor(changed ? ui.accent : PreludeUi.blend(ui.dim,ui.card,.55f));
             float x=dx+right*b.x,y=dy+row*b.y,width=right*b.w,h=row*b.h;
             canvas.drawRoundRect(x+gap,y+gap,x+width-gap,y+h-gap,2*gap,2*gap,p);
-            String glyph=id.equals("LANG") ? "◎" : id.equals("SYM") ? "?!" : id.equals("NUM") ? "123"
+            String glyph=id.equals("LANG") ? "◎" : id.equals("SYM") ? current.symbols.symbolIcon("?!") : id.equals("NUM") ? "123"
                     : id.equals("DEL") ? "⌫" : id.equals("ENTER") ? "↵" : id.equals("SHIFT") ? "⇧"
                     : (id.equals("COMMA") || id.equals("DOT")) ? current.symbols.get(id,KeyboardSymbols.TAP)
                     : id.equals("CLEAR") ? "×" : id.equals("SPACE") ? "␣" : id.equals("EMOJI") ? "☺\uFE0E" : id.equals("SEP") ? "ʼ" : "";

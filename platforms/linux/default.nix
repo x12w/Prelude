@@ -106,8 +106,6 @@ stdenv.mkDerivation {
         ../../android/src/com/shurufa/ime/SymbolNames.java
         ../../prediction/shapes.tsv
         ../../prediction/hand-readings.tsv
-        ../../prediction/nine-order.bin
-        ../../prediction/nine-initials.bin
         ../../prediction/aligned-zh.bin
         ../../prediction/dialogue-split.onnx
         ../words.py

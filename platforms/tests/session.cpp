@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #expr); std::exit(1); } } while (0)
 
 struct Client {
@@ -241,6 +242,35 @@ int main(int argc, char **argv) {
     auto *data=prelude_load_user(argv[1],""); // do not access a user's updates
     CHECK(data);
     english(data);
+    {
+        Client desk(data);
+        for (auto [keys,word] : {std::pair{"jiagou","架构"}, {"jia'gou","架构"},
+                {"xitongjiagou","系统架构"}, {"shurufajiagou","输入法架构"},
+                {"weixin","微信"}, {"shipin","视频"}, {"dazi","打字"}, {"danren","担任"},
+                {"huancheng","换成"}, {"liantiao","链条"}})
+            desk.expect(keys,word);
+        // A single long dictionary entry may have no short word boundary.
+        prelude_reset(desk.s);
+        desk.type("gongbaojiding");
+        desk.select("宫保");
+        CHECK(!*desk.view().commit && std::string(desk.view().preedit)=="宫保jiding");
+        CHECK(std::string(desk.key(' ').commit)=="宫保鸡丁");
+        for (bool phone : {false,true}) {
+            Client phrase(data,phone ? PRE_TOUCH | PRE_LIGHT : 0);
+            if(phone) phrase.key(PRE_SET_T9);
+            const char *raw=phone ? "546842692674264244743663" : "jintianwanshangchishenme";
+            phrase.type(raw);
+            phrase.select("今天晚上");
+            CHECK(!*phrase.view().commit);
+            CHECK(std::string(phrase.view().preedit)==(phone ? "今天晚上244743663" : "今天晚上chishenme"));
+            CHECK(std::string(phrase.key(PRE_BACKSPACE).preedit)==raw);
+            phrase.select("今天");
+            CHECK(std::string(phrase.view().preedit)==(phone ? "今天92674264244743663" : "今天wanshangchishenme"));
+            phrase.select("晚上");
+            CHECK(!*phrase.view().commit);
+            CHECK(std::string(phrase.key(' ').commit)=="今天晚上吃什么");
+        }
+    }
     if (std::filesystem::is_regular_file(std::filesystem::path(argv[1])/"dialogue-keys.bin")) {
         Client dialogue(data);
         dialogue.type("wzaidtshang");
@@ -287,6 +317,7 @@ int main(int argc, char **argv) {
     a.pass(' '); a.pass(PRE_BACKSPACE); a.pass(PRE_RETURN); a.pass(PRE_LEFT);
     a.pass('v',PRE_CTRL); a.pass('s',PRE_META); a.pass('Q',PRE_SHIFT); a.pass('x',PRE_ALT);
     a.pass('n',PRE_CAPS); a.pass('5');
+    a.pass(PRE_SET_T9); a.pass(int(PRE_SET_MODE) + PRE_T9);
     for (auto raw:{"nihao","nh","nih","niha","nhao","nihoa","nihap","nihso"}) a.expect(raw,"你好");
     a.expect("zhonguo","中国");
     a.expect("zaijain","再见");
@@ -366,7 +397,15 @@ int main(int argc, char **argv) {
     CHECK(a.view().highlighted==1 && alt==a.key(' ').commit);
     a.type("nihao"); CHECK(std::string(a.key(',').commit)=="你好，");
     a.type("wo"); CHECK(std::string(a.key('A',PRE_SHIFT).commit)=="我A");
-    a.key('.',PRE_CTRL); a.pass('.'); a.key('.',PRE_CTRL);
+    for (const auto &pair : {std::pair<char,const char*>{'?', "？"}, {'!', "！"}, {':', "："}, {';', "；"},
+             {'(', "（"}, {')', "）"}, {'[', "【"}, {']', "】"}, {'{', "｛"}, {'}', "｝"},
+             {'<', "《"}, {'>', "》"}, {'\\', "、"}, {'`', "·"}, {'~', "～"}}) {
+        CHECK(std::string(a.key(pair.first).commit)==pair.second);
+    }
+    for (char key : std::string("@#%&*+-/=")) a.pass(key);
+    a.key('.',PRE_CTRL);
+    for (char key : std::string(".,!?()[]{}`~")) a.pass(key);
+    a.key('.',PRE_CTRL);
     prelude_context(a.s,"3"); a.pass('.');
     prelude_context(a.s,"人工");
     CHECK(std::string(a.key(';',PRE_CTRL).words[0])=="智能");

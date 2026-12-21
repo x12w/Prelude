@@ -38,12 +38,12 @@ static inline int pre_sample_move(int index, int pageSize, int hit) {
 }
 
 static inline const char *pre_name(int mode) {
-    static const char *const names[]={"全拼","英文直通","五笔","九键","English","日本語","한국어",
+    static const char *const names[]={"全拼","英文直通","五笔","Prelude","English","日本語","한국어",
         "Español","Français","Deutsch","Português","Русский"};
     return mode>=PRE_PINYIN&&mode<=PRE_RUSSIAN?names[mode]:"Prelude";
 }
 static inline const char *pre_code(int mode){
-    static const char *const codes[]={"pinyin","","wubi","t9","en","ja","ko","es","fr","de","pt","ru"};
+    static const char *const codes[]={"pinyin","","wubi","","en","ja","ko","es","fr","de","pt","ru"};
     return mode>=PRE_PINYIN&&mode<=PRE_RUSSIAN?codes[mode]:"";
 }
 static inline int pre_contains(PreRect r, double x, double y) {

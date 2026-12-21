@@ -32,8 +32,8 @@ const char *const subtitles[] = {
     "选择切换、收起和退格的行为，管理剪贴板访问权限。",
     "选择一个示例，进入试打区继续输入。可随时清空并重试。"
 };
-const int modeIds[] = {0, 4, 2, 3, 5, 6, 7, 8, 9, 10, 11};
-const Text examples[] = {L"nihao", L"hello", L"wqiy", L"64426", L"konnichiha", L"dkssudgktpdy",
+const int modeIds[] = {0, 4, 2, 5, 6, 7, 8, 9, 10, 11};
+const Text examples[] = {L"nihao", L"hello", L"wqiy", L"konnichiha", L"dkssudgktpdy",
                          L"hola", L"bonjour", L"hallo", L"ola", L"ghbdtn"};
 enum Kind { Plain, Primary, Nav, Toggle, Field, Combo, Grid, Trial, Preview, Choice, Chip, InkCell };
 struct Widget {
@@ -367,7 +367,6 @@ class Settings {
                 }
                 Text help = v.mode==PRE_ENGLISH ? ui("输入的内容会原样保留，单按 Shift 可返回上一种输入法") :
                     v.mode==PRE_ENGLISH_PREDICT ? ui("按 Tab 采用候选词，按空格保留原文") :
-                    v.mode==PRE_T9 ? ui("用 2 到 9 输入拼音，按空格选择首项，或点击候选词") :
                     ui("按空格选首项，按回车保留原文，按 Esc 取消");
                 text(dc,{0,y+px(32),r.right,y+px(62)},help,muted,0,DT_CENTER);
                 return;
@@ -651,8 +650,9 @@ class Settings {
             }
         }
         int n = 0;
-        if (mode != PRE_ENGLISH && mode >= 0 && mode < 12) {
-            int i = int(std::find(std::begin(modeIds), std::end(modeIds), mode) - modeIds);
+        const auto methodIt = std::find(std::begin(modeIds), std::end(modeIds), mode);
+        if (methodIt != std::end(modeIds)) {
+            int i = int(methodIt - modeIds);
             button(Left, examplesTop+41, 173, examples[i], [this, mode, i] { trySample(mode, examples[i]); }, true);
             ++n;
         }
@@ -694,7 +694,7 @@ class Settings {
                 else note(ui("已在列表边界，或无法保存顺序。"), true);
             }, action == 0);
         }
-        label(Left, 565, Body, ui("九键用 2–9 输入，1 分词。日文用罗马字，韩文用两套式，俄文用 ЙЦУКЕН 键位。"), 1, true);
+        label(Left, 565, Body, ui("日文用罗马字，韩文用两套式，俄文用 ЙЦУКЕН 键位。"), 1, true);
         button(Left, 601, 180, ui("管理语言资源"), [this] { go(Library); });
         button(Left+192, 601, 221, ui("加入或移出快捷切换"), [this] {
             int m = current(); if (m < 0) return;
@@ -726,7 +726,7 @@ class Settings {
         const std::string code = pre_code(restricted);
         int i = 0;
         for (auto &[key,title] : flags) {
-            if (i == 7 && restricted != PRE_PINYIN && restricted != PRE_T9) break;
+            if (i == 7 && restricted != PRE_PINYIN) break;
             toggle(Left+(i%2)*368,280+(i/2)*61,356,title,"skip."+code+"."+key);
             ++i;
         }
@@ -1021,7 +1021,7 @@ class Settings {
             button(Left + 618, 168, 106, ui("添加"), [this] {
                 selected = utf8(value(code));
                 if (!request("phrases.add", pre_code(modeIds[activePhrase]), selected, utf8(value(phrase)))) {
-                    note(ui("请检查编码和短语。拼音请使用小写字母，九键使用 2–9。"), true);
+                    note(ui("请检查编码和短语。拼音请使用小写字母。"), true);
                     return;
                 }
                 pendingCode.clear(); pendingPhrase.clear();

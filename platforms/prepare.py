@@ -159,11 +159,23 @@ def build_dictionary(data, out, chat=True, frequency=True):
                 boosts[key][word] = max(boosts[key].get(word, 0), delta)
         del lexicon
 
-    # Keep the same prior as the Rust prototype for the shared word list.
+    # The two recommendation lists overlap. Bound their combined prior if
+    # an established two-syllable homophone dominates the base dictionary
+    # (e.g. 打字 vs 搭子). Use the original counts regardless of row order.
+    overlay = defaultdict(int)
     for name in ['words.tsv', 'official.tsv']:
         for w, py, weight, *_ in rows(BASE / name, 1):
             prior = math.exp(-10.0 - 1.75 * (len(w) - 2))
-            add(w, py, max(1, round(total * prior * float(weight) / 30)))
+            overlay[w, py] += max(1, round(total * prior * float(weight) / 30))
+    for (w, py), value in overlay.items():
+        known = entries.get(tuple(py.split()), {})
+        if len(w) == 2:
+            common = max(known.values(), default=0)
+            current = known.get(w, 0)
+            if common >= max(2, total * math.exp(-12.7)) and current * 3 < common:
+                overlay[w, py] = min(value, common // 2 - current)
+    for (w, py), value in overlay.items():
+        add(w, py, value)
     for w, py, alternative, _, _ in rows(BASE / 'spellings.tsv', 1):
         normal = entries.get(tuple(py.split()), {}).get(w, 0)
         if normal:
@@ -265,7 +277,6 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         validate(BASE / 'dialogue-next.bin', pins['dialogue-next.bin'])
     validate(BASE / 'rare.tsv', RARE_SHA)
     utilities = bool(utilities or desktop)
-    nine = bool(nine or utilities and transformer and initials)
     if nine and (not transformer or not initials):
         raise ValueError('--nine requires initials and transformer support')
     if nine:
@@ -275,7 +286,7 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         validate(desktop, DESKTOP_SHA)
         if transformer:
             validate(BASE / 'daily-zh.bin', pins['daily-zh.bin'])
-    keys = chat and initials and (spelling or nine)
+    keys = chat and initials and (spelling or nine or (utilities and transformer))
     letters = initials and (spelling or keys)
     if letters:
         validate(BASE / 'aligned-zh.bin', pins['aligned-zh.bin'])

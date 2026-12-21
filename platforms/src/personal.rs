@@ -276,7 +276,7 @@ pub fn command(
         "import" if !a.trim().is_empty() => t.parse(a, history)?,
         "add" if !history => {
             let mode = Mode::from_code(a).ok_or_else(|| invalid("invalid mode"))?;
-            if !valid(mode, b, c, false) {
+            if mode == Mode::T9 || !valid(mode, b, c, false) {
                 return Err(invalid("invalid code or word"));
             }
             t.rows

@@ -146,7 +146,7 @@ if [[ ${PRELUDE_TEST_PASTE:-0} == 1 ]]; then
     mkdir -p "$XDG_DATA_HOME/prelude"
     printf '%s' '验证码 903126，请勿告知他人' | xclip -selection clipboard -in
     check '1|' ctrl+shift+F11 1
-    printf '%s\n' '{"version":1,"modes":["pinyin","en","wubi","t9"],"default":"pinyin","clipboard":1,"otp":1}' \
+    printf '%s\n' '{"version":1,"modes":["pinyin","en","wubi"],"default":"pinyin","clipboard":1,"otp":1}' \
         >"$XDG_DATA_HOME/prelude/desktop-v1.json"
     check '903126|' ctrl+a BackSpace ctrl+shift+F11 1
     printf '%s' '[拥抱][拥抱][拥抱]' | xclip -selection clipboard -in
@@ -157,14 +157,18 @@ if [[ ${PRELUDE_TEST_PASTE:-0} == 1 ]]; then
 fi
 # Temporary method selection must leave the draft untouched on cancel.
 check '你好|' n i ctrl+shift+F9 Right Escape h a o space
-check '你好|' ctrl+a BackSpace ctrl+shift+F9 4 6 4 4 2 6 space
+check '你|' ctrl+a BackSpace ctrl+shift+F9 3 w q space
 check '你好|' ctrl+a BackSpace ctrl+shift+F9 1 n i h a o space
+check '架构|' ctrl+a BackSpace j i a g o u space
+# Select a prefix inside the long phrase, undo the selection, then
+# convert a shorter prefix and finish the remaining composition.
+check '今天晚上吃什么|' ctrl+a BackSpace j i n t i a n w a n s h a n g c h i s h e n m e 4 BackSpace 7 space
 check '|' ctrl+a BackSpace
 # A panel filter belongs to the input method, never the application.
 check '🐖|' ctrl+shift+semicolon p i g 1
 check '明|' ctrl+a BackSpace u r i y u e space
 check '50|' ctrl+a BackSpace v 1 2 period 5 asterisk 4 space
-check '你好|' ctrl+a BackSpace ctrl+shift+g ctrl+shift+g ctrl+shift+g 6 4 4 2 6 space
+check '你|' ctrl+a BackSpace ctrl+shift+g ctrl+shift+g w q space
 check '你好|' ctrl+shift+g ctrl+a BackSpace n i h a o space
 check '你好中国|' z h o n g u o space
 check '你好中国，|' comma

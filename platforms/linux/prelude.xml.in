@@ -11,7 +11,7 @@
     <engine>
       <name>prelude</name>
       <longname>闻弦 · Prelude</longname>
-      <description>拼音、九键、五笔、英文和可选语言包</description>
+      <description>拼音、五笔、英文和可选语言包</description>
       @IBUS_SETUP@
       <language>zh_CN</language>
       <license>Apache-2.0</license>

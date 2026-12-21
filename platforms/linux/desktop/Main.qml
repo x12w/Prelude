@@ -45,7 +45,7 @@ ApplicationWindow {
     readonly property var icons: ["keyboard", "switch_ime", "palette", "device", "spark", "book", "history", "tune", "about", "edit"]
     readonly property var methods: [
         ["pinyin", win.ui("全键拼音"), "nihao", win.ui("中文")], ["direct", win.ui("英文直通"), "", "Shift"],
-        ["wubi", win.ui("五笔 86"), "wqvb", win.ui("中文")], ["t9", win.ui("九键拼音"), "64426", win.ui("中文")],
+        ["wubi", win.ui("五笔 86"), "wqvb", win.ui("中文")], null, // ABI slot 3 is touch-only
         ["en", win.ui("英文预测"), "hel", "English"], ["ja", "日本語", "konnichiha", win.ui("日语 · 罗马字")],
         ["ko", "한국어", "dkssudgktpdy", win.ui("韩语 · 两套式")], ["es", "Español", "hola", win.ui("西班牙语")],
         ["fr", "Français", "bonjour", win.ui("法语")], ["de", "Deutsch", "hallo", win.ui("德语")],
@@ -54,7 +54,7 @@ ApplicationWindow {
     readonly property var order: {
         const sequence = []
         for (let i=0; i<methods.length; i++) {
-            if (i!==1) sequence.push(i)
+            if (i!==1 && methods[i]) sequence.push(i)
         }
         return sequence.sort((i,j) => {
             const left = settings["order."+methods[i][0]] || 20+i
@@ -70,7 +70,8 @@ ApplicationWindow {
         navigate(4)
         predictionMode = mode
     }
-    function methodIndex(code) { return methods.findIndex(row => row[0] === code) }
+    function methodIndex(code) { return methods.findIndex(row => row && row[0] === code) }
+    function methodAt(index) { return methods[index] || methods[0] }
     function methodName(code) {
         const i=methodIndex(code)
         return i<0 ? code : methods[i][1]
@@ -416,7 +417,7 @@ ApplicationWindow {
         Row {
             x: 24; y: 14; spacing: 8
             Copy {
-                text: win.methods[win.trial.mode||0][1]
+                text: win.methodAt(win.trial.mode)[1]
                 font.pixelSize: 23
                 font.weight: Font.Medium
                 color: win.accentInk
@@ -442,9 +443,8 @@ ApplicationWindow {
                       win.trial.mode === 1 ? win.ui("单按 Shift 返回原输入法") :
                       win.trial.mode === 4 ? win.ui("按 Tab 接受英文补全") :
                       win.trial.passive ? win.ui("点击联想词，或按 Ctrl + ; 用数字选词") :
-                      win.trial.composing && win.trial.mode !== 3 ? win.ui("空格确认首选，数字键选词") :
-                      win.trial.mode === 3 ? win.ui("试试 64426，用方向键选词、空格确认") :
-                      win.ui("试试 ") + win.methods[win.trial.mode||0][2] + win.ui("，按空格确认 · 试打不记录")
+                      win.trial.composing ? win.ui("空格确认首选，数字键选词") :
+                      win.ui("试试 ") + win.methodAt(win.trial.mode)[2] + win.ui("，按空格确认 · 试打不记录")
             }
         }
         Rectangle {
@@ -1010,7 +1010,7 @@ ApplicationWindow {
         Column {
             width: parent.width
             visible: win.predictionMode >= 0
-            readonly property string code: win.methods[Math.max(0,win.predictionMode)][0]
+            readonly property string code: win.methodAt(win.predictionMode)[0]
             readonly property string prefix: "skip."+code+"."
             id: restrictions
             Title { text: win.ui("选择输入方式") }
@@ -1046,7 +1046,7 @@ ApplicationWindow {
                 Divider { visible: personalLimit.visible }
                 SwitchRow {
                     id: personalLimit; name: restrictions.prefix+"wordPack"; title: win.ui("不使用个人词库")
-                    visible: restrictions.code==="pinyin" || restrictions.code==="t9"
+                    visible: restrictions.code==="pinyin"
                 }
                 Divider {}
                 SwitchRow { name: restrictions.prefix+"emoji"; title: win.ui("不推荐表情") }
@@ -1454,7 +1454,7 @@ ApplicationWindow {
         Column {
             visible: personal.vocabulary
             width: parent.width; spacing: 12
-            Note { text: win.ui("可导入与 Android 通用的 PreludeWords1 文件。全键和九键都支持全拼和简拼。最多 5,000 词、512 KB。") }
+            Note { text: win.ui("可导入与 Android 通用的 PreludeWords1 文件。支持全拼和简拼。最多 5,000 词、512 KB。") }
             Group {
                 Setting {
                     glyph: "book"
@@ -1794,7 +1794,7 @@ ApplicationWindow {
         Title { text:win.ui("点选示例进入试打，空格确认首选") }
         Group {
             Repeater {
-                model: [[win.ui("全键拼音"),"nihao",0],[win.ui("缺省输入"),"jtwsgsm",0],[win.ui("九键拼音"),"64426",3],
+                model: [[win.ui("全键拼音"),"nihao",0],[win.ui("缺省输入"),"jtwsgsm",0],[win.ui("分段选词"),"jintianwanshangchishenme",0],
                         [win.ui("五笔 86"),"wqvb",2],[win.ui("英文补全 · 按 Tab"),"hel",4],
                         [win.ui("算式"),"v12.5*4",0],[win.ui("日期"),"v20240229",0],[win.ui("字形拼接"),"uriyue",0],
                         [win.ui("表情检索"),"vvzhu",0],[win.ui("查字音"),"u+4e0c",0]]

@@ -5,11 +5,35 @@ final class FloatingText {
     static final int BEFORE=160, AFTER=80, SELECTION=80;
     final String text;
     final int start, end;
+    // The displayed selection may be a single ellipsis. Keep both actual
+    // endpoints instead of treating the visible text as the whole document.
+    private final int left, right;
 
     private FloatingText(String text, int start, int end) {
+        this(text,start,end,-1,-1);
+    }
+
+    private FloatingText(String text, int start, int end, int left, int right) {
         this.text=text;
         this.start=start;
         this.end=end;
+        this.left=left;
+        this.right=right;
+    }
+
+    FloatingText anchored(int first,int last) {
+        return new FloatingText(text,start,end,Math.min(first,last),Math.max(first,last));
+    }
+
+    /** Translate a boundary in the rendered slice into an absolute editor
+     * position. Nothing should move when the host supplied inconsistent data. */
+    int editorOffset(int at) {
+        int lo=Math.min(start,end), hi=Math.max(start,end);
+        if (at<0 || at>text.length() || left<lo || right>Integer.MAX_VALUE-(text.length()-hi)) return -1;
+        if (right-left!=hi-lo && !(hi==lo+1 && text.charAt(lo)=='…' && right>left)) return -1;
+        if (at<=lo) return left-(lo-at);
+        if (at>=hi) return right+(at-hi);
+        return left+(at-lo);
     }
 
     static FloatingText surrounding(CharSequence text, int start, int end) {
@@ -47,6 +71,7 @@ final class FloatingText {
     }
 
     boolean same(FloatingText other) {
-        return other!=null && start==other.start && end==other.end && text.equals(other.text);
+        return other!=null && start==other.start && end==other.end && left==other.left
+                && right==other.right && text.equals(other.text);
     }
 }

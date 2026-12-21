@@ -39,7 +39,7 @@ static inline NSString *PREModeKey(NSString *prefix, NSInteger mode) {
 
 static inline NSArray<NSNumber *> *PREModes(NSDictionary<NSString *, NSNumber *> *prefs, BOOL filter) {
     NSMutableArray *result = [NSMutableArray array];
-    for (NSNumber *number in @[@0, @4, @2, @3, @5, @6, @7, @8, @9, @10, @11]) {
+    for (NSNumber *number in @[@0, @4, @2, @5, @6, @7, @8, @9, @10, @11]) {
         int m = number.intValue;
         if (filter && (!prefs[PREModeKey(@"enable.", m)].boolValue ||
                        !prefs[PREModeKey(@"installed.", m)].boolValue)) continue;

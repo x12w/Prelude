@@ -18,11 +18,24 @@ final class WindowTests {
     private static void preview() throws Exception {
         FloatingText f=FloatingText.surrounding("早上\n好🐖吗",6,4);
         check(f.text.equals("早上↵好🐖吗") && f.start==6 && f.end==4,"selection and emoji offsets");
+        FloatingText mapped=f.anchored(206,204);
+        check(mapped.editorOffset(0)==200 && mapped.editorOffset(3)==203
+                && mapped.editorOffset(4)==204 && mapped.editorOffset(6)==206
+                && mapped.editorOffset(7)==207,"nonzero window offset, reversed selection and newline");
+        check(mapped.editorOffset(-1)==-1 && mapped.editorOffset(8)==-1
+                && f.editorOffset(0)==-1 && f.anchored(1,3).editorOffset(0)==-1
+                && f.anchored(4,5).editorOffset(0)==-1,"unknown, stale and invalid ranges cannot move the cursor");
+        check(!mapped.same(f.anchored(306,304)),"identical slices at different locations are not interchangeable");
         check(FloatingText.surrounding("abc",1,4)==null && FloatingText.parts(null,null,null,false)==null,"invalid editor");
         char[] longText=new char[3000];
         Arrays.fill(longText,'语');
         String text=new String(longText);
         f=FloatingText.surrounding(text,980,1737);
+        mapped=f.anchored(980,1737);
+        check(mapped.editorOffset(0)==820 && mapped.editorOffset(f.start)==980
+                && mapped.editorOffset(f.end)==1737 && mapped.editorOffset(f.end+5)==1742,
+                "ellipsis spans the entire selection, even after clipping");
+        check(f.anchored(1737,980).editorOffset(f.end+5)==1742,"reversed long range");
         check(f.start==FloatingText.BEFORE && f.end==f.start+1 && f.text.length()==f.end+FloatingText.AFTER,
                 "bounded context, oversized selection");
         f=FloatingText.parts("🐖"+text.substring(0,159),null,text.substring(0,79)+"🌸",false);

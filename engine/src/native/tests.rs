@@ -251,6 +251,91 @@ fn backspace_restores_only_the_last_partial_choice() {
 }
 
 #[test]
+fn long_prefixes_consume_the_selected_keys_only() {
+    for (input, split, tail, touch, nine) in [
+        ("nihaonihao", 5, "nihao", false, false),
+        ("ni'hao'ni'hao", 7, "ni'hao", true, false),
+        ("nhnh", 2, "nh", false, false),
+        ("6442664426", 5, "64426", true, true),
+        ("64'426'64'426", 7, "64'426", true, true),
+    ] {
+        let mut s = Session::new(fixture(), touch, touch);
+        if nine {
+            assert!(s.key(key::SET_T9, 0));
+        }
+        type_text(&mut s, input);
+        assert_eq!(s.page()[0].text, "你好你好", "{input}");
+        for (word, keys) in [
+            ("你好", split),
+            (
+                "你",
+                if input.starts_with("nh") {
+                    1
+                } else if input.contains('\'') {
+                    3
+                } else {
+                    2
+                },
+            ),
+        ] {
+            let matches: Vec<_> = s.choices.iter().filter(|c| c.text == word).collect();
+            assert_eq!(matches.len(), 1, "{input}");
+            assert_eq!(matches[0].consumed, keys);
+            assert!(matches[0].hint.is_empty());
+        }
+        let index = s.page().iter().position(|c| c.text == "你好").unwrap();
+        let old = s.revision;
+        assert!(s.choose(old, index));
+        assert!(s.commit.is_empty());
+        assert_eq!(s.preedit(), format!("你好{tail}"));
+        assert_eq!(s.page()[0].text, "你好");
+        assert!(s
+            .page()
+            .iter()
+            .any(|c| c.text == "你" && c.consumed < tail.len()));
+        assert!(!s.choose(old, index));
+        assert!(s.key(key::BACKSPACE, 0));
+        assert_eq!(s.preedit(), input);
+        assert!(s.choose(s.revision, index));
+        assert!(s.choose(s.revision, 0));
+        assert_eq!(s.commit, "你好你好");
+    }
+}
+
+#[test]
+fn numeric_remainder_can_be_resolved_one_initial_at_a_time() {
+    // Only ni (64) and hao (426) exist in this tiny dictionary.
+    let mut s = Session::new(fixture(), true, true);
+    assert!(s.key(key::SET_T9, 0));
+    type_text(&mut s, "64666");
+    for rest in ["你666", "你你66", "你你你6"] {
+        let i = s.page().iter().position(|c| c.text == "你").unwrap();
+        assert!(s.choose(s.revision, i));
+        assert_eq!(s.preedit(), rest);
+        assert!(s.commit.is_empty());
+    }
+    assert!(s.choose(s.revision, 0));
+    assert_eq!(s.commit, "你你你你");
+}
+
+#[test]
+fn desktop_reserves_digits_for_selection_and_never_enters_the_touch_keypad() {
+    let mut s = Session::new(fixture(), false, false);
+    for code in [key::SET_T9, key::SET_MODE + Mode::T9 as u32, b'6' as u32] {
+        assert!(!s.test(code, 0));
+        assert!(!s.key(code, 0));
+    }
+    for _ in 0..6 {
+        assert!(s.key(key::NEXT_MODE, 0));
+        assert_ne!(s.mode, Mode::T9);
+    }
+    assert_eq!(s.mode, Mode::Pinyin);
+    type_text(&mut s, "nihao");
+    assert!(s.key(b'1' as u32, 0));
+    assert_eq!(s.commit, "你好");
+}
+
+#[test]
 fn backspace_uses_original_t9_keys_and_respects_opt_out() {
     for enabled in [true, false] {
         let data = fixture();
@@ -683,6 +768,72 @@ fn packaged_dialogue() {
                 .count()
                 >= 3
         );
+        // 96 can be "wo" or the two initials "w m". Follow the
+        // model's sentence and leave the second initial for the user.
+        let mut s = Session::new(r.clone(), true, true);
+        assert!(s.key(key::SET_T9, 0));
+        type_text(&mut s, "96977232");
+        let sentence = s
+            .page()
+            .iter()
+            .find(|c| {
+                c.consumed == 8 && c.text.starts_with("我们一起") && c.text.chars().count() == 8
+            })
+            .unwrap()
+            .text
+            .clone();
+        for (word, suffix) in [("我", "6977232"), ("我们", "977232"), ("我们一起", "7232")] {
+            let i = s.page().iter().position(|c| c.text == word).unwrap();
+            assert!(s.choose(s.revision, i));
+            assert_eq!(s.preedit(), format!("{word}{suffix}"));
+            assert_eq!(s.page()[0].text, sentence.strip_prefix(word).unwrap());
+            assert_eq!(s.page()[0].consumed, suffix.len());
+            assert!(s.key(key::BACKSPACE, 0));
+            assert_eq!(s.preedit(), "96977232");
+        }
+        for (word, suffix) in [("我们", "977232"), ("一起", "7232")] {
+            let i = s.page().iter().position(|c| c.text == word).unwrap();
+            assert!(s.choose(s.revision, i));
+            assert!(s.commit.is_empty());
+            assert!(s.preedit().ends_with(suffix));
+        }
+        let last = &sentence["我们一起".len()..];
+        assert_eq!(s.page()[0].text, last);
+        assert!(s.key(key::BACKSPACE, 0));
+        assert_eq!(s.page()[0].text, &sentence["我们".len()..]);
+        let i = s.page().iter().position(|c| c.text == "一起").unwrap();
+        assert!(s.choose(s.revision, i));
+        let before_change = s.revision;
+        type_text(&mut s, "8");
+        assert!(!s.choose(before_change, 0));
+        assert_ne!(s.page().first().map(|c| c.text.as_str()), Some(last));
+        assert!(s.key(key::BACKSPACE, 0));
+        assert_eq!(s.preedit(), "我们9772328");
+        s.reset();
+        type_text(&mut s, "96977232");
+        for word in ["我们", "一起", last] {
+            let i = s.page().iter().position(|c| c.text == word).unwrap();
+            assert!(s.choose(s.revision, i));
+        }
+        assert_eq!(s.commit, sentence);
+        assert!(!s.composing());
+        // Choosing 也 (ye) consumes the same two digits as 我都 (w d).
+        // Keep only the remaining syllables if there is no fresh path.
+        s.reset();
+        type_text(&mut s, "9359276593345");
+        let i = s.page().iter().position(|c| c.text == "也").unwrap();
+        let original = s.page()[0].text.clone();
+        assert!(s.choose(s.revision, i));
+        assert_eq!(s.preedit(), "也59276593345");
+        assert_eq!(
+            s.page()[0].text,
+            original.chars().skip(2).collect::<String>()
+        );
+        let mixed = r.query("976347443532", "", true, width);
+        assert!(mixed
+            .iter()
+            .take(10)
+            .any(|c| c.text == "我是没事" && c.consumed == 8));
     }
     for (code, nine, word) in [
         ("shen", false, "深"),

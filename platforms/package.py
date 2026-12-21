@@ -62,7 +62,7 @@ def assets(base, desktop):
             if dest.read_bytes() != src.read_bytes():
                 raise ValueError(f'Rebuild preview assets: {dest}')
             yield dest
-        for name in ('words.bin', 'spelling.bin', 'assist.tsv', 'ink.bin', 'shapes.tsv', 'hand-readings.tsv', 'nine-initials.bin', 'nine-order.bin'):
+        for name in ('words.bin', 'spelling.bin', 'assist.tsv', 'ink.bin', 'shapes.tsv', 'hand-readings.tsv'):
             yield base / name
     else:
         yield base / 'nine-initials.bin'

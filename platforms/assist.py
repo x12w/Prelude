@@ -6,7 +6,6 @@ import shutil
 
 LANGS = 'zh en ja ko es fr de pt ru'.split()
 FACES = 'kaixin xihuan weiqu haixiu shengqi jingya daqi richang'.split()
-DIGITS = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
 
 
 def table(path):
@@ -38,8 +37,7 @@ def build(root, data, tmp):
     for symbol, *names in calls((java / 'SymbolCandidates.java').read_text('utf-8'), 'put'):
         for spelling in names:
             key = spelling.replace(' ', '')
-            for name in [key, key.translate(DIGITS)]:
-                record('symbol', name, spelling + '|' + symbol)
+            record('symbol', key, spelling + '|' + symbol)
         record('menu', 'fh', symbol)
     for symbol, *names in calls((java / 'SymbolNames.java').read_text('utf-8'), 'add'):
         if len(names) != len(LANGS):
@@ -92,9 +90,6 @@ def build(root, data, tmp):
         if kind == 'catalog':
             for glyph in glyphs:
                 record('py', key, glyph)
-        elif kind == 'py' and key.isascii() and key.isalpha():
-            for glyph in list(glyphs)[:4]:
-                record('digits', key.translate(DIGITS), glyph)
 
     with (tmp / 'assist.tsv').open('w', encoding='utf-8', newline='\n') as out:
         out.write('PreludeAssist1\n')

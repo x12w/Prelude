@@ -126,7 +126,7 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
     const int locale = PRELocale(state.uiLanguage);
     NSMutableString *head = [PREString(locale, state.choosingMethod ? @"全部输入法" : @(pre_name(state.mode))) mutableCopy];
     if (!state.choosingMethod && state.mode == PRE_ENGLISH_PREDICT) [head appendString:@"  ·  Tab"];
-    if (!state.choosingMethod && (state.mode == PRE_PINYIN || state.mode == PRE_WUBI || state.mode == PRE_T9))
+    if (!state.choosingMethod && (state.mode == PRE_PINYIN || state.mode == PRE_WUBI))
         [head appendString:state.punctuation ? @"。" : @"."];
     if (state.composing) {
         NSMutableString *line = [state.preedit mutableCopy];
@@ -145,7 +145,7 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
     }
     _rows = rows.copy;
     _layout = pre_layout(prefs, (int)_rows.count, state.passive ? -1 : state.highlighted, pages,
-        state.choosingMethod || (!state.passive && state.mode != PRE_ENGLISH_PREDICT && state.mode != PRE_T9), em,
+        state.choosingMethod || (!state.passive && state.mode != PRE_ENGLISH_PREDICT), em,
         [_title sizeWithAttributes:@{NSFontAttributeName:_caption}].width, widths, width, height);
     self.frame = NSMakeRect(0, 0, _layout.w, _layout.h);
     if (!target) return self;

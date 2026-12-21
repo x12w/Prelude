@@ -166,6 +166,113 @@ public final class DialogueModelTest {
         find(ranked(e,"khz"),"开会中",5);
     }
 
+    private static void prefixChoices(Engine e) {
+        check(Arrays.equals(WordPack.syllableEnds("xi'anrenm",new String[]{"xi","an","ren","min"},false),
+                new int[]{3,5,8,9}),"explicit split with final initial");
+        check(Arrays.equals(WordPack.syllableEnds("ni'426744543",new String[]{"ni","hao","shi","jie"},true),
+                new int[]{3,6,9,12}),"locked nine-key syllable");
+        check(Arrays.equals(WordPack.syllableEnds("nuexinjiag",new String[]{"nve","xin","jia","gou"},false),
+                new int[]{3,6,9,10}),"ue aliases");
+        check(Arrays.equals(WordPack.syllableEnds("976347443532",
+                new String[]{"wan","shang","mei","shi","er","le","a"},true),
+                new int[]{1,2,5,8,9,11,12}),"mixed T9 with a vowel initial");
+        check(Arrays.equals(WordPack.literalPrefixEnds("jintianwagnshang",
+                new String[]{"jin","tian","wan","shang"},false),new int[]{3,7,0,0}),
+                "a later typo does not change a verified opening");
+        check(WordPack.syllableEnds("x'ianren",new String[]{"xian","ren"},false)==null,
+                "never cross an explicit boundary");
+        for (boolean nine : new boolean[]{false,true}) {
+            e.t9=nine;
+            for (String[] test : new String[][]{
+                    {"jintianwanshangchishenme","今天晚上吃什么","今天晚上","chishenme","今天","wanshangchishenme"},
+                    {"zhonghuarenmingongheguo","中华人民共和国","中华人民","gongheguo","中华","renmingongheguo"},
+                    {"gongbaojiding","宫保鸡丁","宫保","jiding","宫","baojiding"},
+                    {"wmyqqcfb","我们一起去吃饭吧","我们一起","qcfb","我们","yqqcfb","我","myqqcfb"},
+                    {"jtwscsm","今天晚上吃什么","今天晚上","csm","今天","wscsm"},
+                    {"ni'hao'shi'jie","你好世界","你好","shi'jie","你","hao'shi'jie"}}) {
+                e.resetSession("example.chat");
+                String code=nine ? Engine.toT9(test[0]) : test[0];
+                List<Engine.Candidate> out=ranked(e,code);
+                find(out,test[1],3);
+                for (int i=2;i<test.length;i+=2) {
+                    Engine.Candidate c=find(out,test[i],12);
+                    check(!c.completion && !c.isSymbol() && !c.prediction && c.entries.length>0,
+                            "prefix must be a real selectable path");
+                    int count=0;
+                    for (Engine.Candidate v:out) if (v.text.equals(c.text)) count++;
+                    check(count==1 && c.consumed<code.length(),"ambiguous prefix "+c.text);
+                    Engine.SelectResult part=e.selectDeferred(code,c,false);
+                    String tail=nine ? Engine.toT9(test[i+1]) : test[i+1];
+                    check(part.commit==null && part.remaining.equals(tail) && e.pendingText().equals(test[i]),
+                            "incorrect raw remainder "+test[0]+" / "+test[i]+" / "+part.remaining);
+                    Engine.Candidate follow=find(ranked(e,tail),test[1].substring(test[i].length()),5);
+                    check(follow.consumed==tail.length() && !follow.completion,"unselectable sentence suffix");
+                    e.undoPendingPick();
+                    check(e.pendingText().isEmpty(),"one undo for multi-entry prefix");
+                }
+            }
+            for (boolean deferred : new boolean[]{false,true}) {
+                e.resetSession("example.chat");
+                String raw=nine ? Engine.toT9("jintianwanshangchishenme") : "jintianwanshangchishenme";
+                for (String word : new String[]{"今天","晚上","吃什么"}) {
+                    List<Engine.Candidate> row=deferred ? e.query(raw,false) : e.query(raw);
+                    Engine.Candidate part=find(row,word,12);
+                    Engine.SelectResult r=e.selectDeferred(raw,part,false);
+                    raw=r.remaining;
+                    if (word.equals("吃什么"))
+                        check(raw.isEmpty() && "今天晚上吃什么".equals(r.commit),"segmented commit");
+                    else check(!raw.isEmpty() && r.commit==null,"premature commit");
+                }
+            }
+        }
+        e.t9=true;
+        e.resetSession("example.chat");
+        String digits="96977232";
+        Engine.Candidate we=find(ranked(e,digits),"我们",10);
+        e.selectDeferred(digits,we,false);
+        // Change the last key. A new whole reading is not always available.
+        // Keep the independently valid opening without reusing the old tail.
+        List<Engine.Candidate> edited=ranked(e,"977233");
+        for (Engine.Candidate c:edited) check(!"一起去吃饭吧".equals(c.text),"stale unedited sentence");
+        Engine.Candidate fresh=find(edited,"一起",10);
+        check(fresh.consumed==2 && e.selectDeferred("977233",fresh,false).remaining.equals("7233"),
+                "prefix recovery on an edited T9 suffix");
+        e.undoPendingPick();
+        Engine.Candidate together=find(ranked(e,"977232"),"一起",10);
+        Engine.Pending saved=new Engine.Pending();
+        e.savePending(saved);
+        e.cancelPending();
+        check(!e.current(together),"a previous composition cannot own a new row");
+        e.restorePending(saved);
+        check(e.current(together),"preview cancelled a valid suffix");
+        check(e.selectDeferred("977232",together,false).remaining.equals("7232"),"wrong second cut");
+        Engine.Candidate eat=find(ranked(e,"7232"),"去吃饭吧",1);
+        check(e.selectDeferred("7233",eat,false).commit==null && e.pendingText().equals("我们一起"),
+                "stale carried text consumed edited digits");
+        for (Engine.Candidate c:e.query("7233")) check(!c.text.equals("去吃饭吧"),"carried over changed input");
+        e.undoPendingPick();
+        check(!e.current(eat) && e.pendingText().equals("我们"),"stale suffix after undo");
+        find(e.query("977232",false),"一起去吃饭吧",1);
+        e.selectDeferred("977232",together,false);
+        String keys="7232";
+        for (String word:new String[]{"去","吃","饭","吧"}) {
+            Engine.Candidate item=find(ranked(e,keys),word,12);
+            Engine.SelectResult r=e.selectDeferred(keys,item,false);
+            keys=r.remaining;
+            if (keys.isEmpty()) check("我们一起去吃饭吧".equals(r.commit),"unexpected commit "+r.commit+" from "+word+" at "+item.consumed+" keys");
+            else check(r.commit==null && item.consumed==1,"wrong single initial");
+        }
+        check(keys.isEmpty() && e.pendingText().isEmpty(),"residual after last word");
+        e.t9=false;
+        e.resetSession("example.chat");
+        String raw="nvshengdanshigeirendeganjuejiushi";
+        Engine.Candidate opening=find(e.query(raw),"女生",10);
+        check(opening.consumed==7,"dictionary nu with typed nv");
+        Engine.SelectResult stale=e.selectDeferred("lv"+raw.substring(2),opening,false);
+        check(stale.commit==null && e.pendingText().isEmpty(),"direct prefix cannot consume changed spelling");
+        e.resetSession("example.chat");
+    }
+
     private static void completions(Engine e) {
         for (String[] p:new String[][]{{"wozaiditie","我在地铁","我在地铁上"},
                 {"jintianwanshangchi","今天晚上吃","今天晚上吃什么"},{"jtwsc","今天晚上吃","今天晚上吃什么"}}) {
@@ -304,6 +411,7 @@ public final class DialogueModelTest {
             corrupt(e,dir);
             conversions(e);
             inContext(e);
+            prefixChoices(e);
             completions(e);
             brief(e);
             switches(e,dir);

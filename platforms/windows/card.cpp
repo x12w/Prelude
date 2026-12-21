@@ -259,7 +259,7 @@ void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeVie
     revision = v.revision;
     title = wide(prelude_ui_label(language,methods ? "全部输入法" : pre_name(v.mode)));
     if (!methods && v.mode == PRE_ENGLISH_PREDICT) title += L"  ·  Tab";
-    if (!methods && (v.mode == PRE_PINYIN || v.mode == PRE_WUBI || v.mode == PRE_T9)) title += v.punctuation ? L"。" : L".";
+    if (!methods && (v.mode == PRE_PINYIN || v.mode == PRE_WUBI)) title += v.punctuation ? L"。" : L".";
     if (v.composing) {
         auto raw = wide(v.preedit);
         size_t i = 0;
@@ -285,7 +285,7 @@ void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeVie
     }
     SelectObject(dc, original);
     layout = pre_layout(prefs, v.count, passive ? -1 : v.highlighted, pages,
-        methods || (!passive && v.mode != PRE_ENGLISH_PREDICT && v.mode != PRE_T9), em / scale,
+        methods || (!passive && v.mode != PRE_ENGLISH_PREDICT), em / scale,
         titleWidth, widths, maxWidth / scale, maxHeight / scale);
 }
 

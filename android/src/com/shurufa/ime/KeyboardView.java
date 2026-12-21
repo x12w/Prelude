@@ -289,6 +289,7 @@ public final class KeyboardView extends View {
     private static final String[] WUBI_ROOT = "工 子 又 大 月 土 王 目 水 日 口 田 山 已 火 之 金 白 木 禾 立 女 人 纟 言 ？".split(" ");
     private final String[] t9Punct = new String[10];
     private static final String[] SYM_ICONS = {"!?", "123", "。，", ".,", "±", "①", "→", "😀"};
+    private static final String[] LATIN_COMMON = ", . ? ! : ; ' \" @ # $ % & * / \\ ( ) - _ + = [ ]".split(" ");
     private static final String[] SYM_TABS = {"常用", "数字", "中文", "英文", "数学", "序号", "箭头", "😀"};   // 最后一个切到表情面板
     private static final String[][] SYMS = {
             "， 。 ？ ！ 、 ： ； “ ” ‘ ’ （ ） 《 》 … — ～ · @ # % & * + - = / \\ ¥".split(" "),
@@ -354,6 +355,7 @@ public final class KeyboardView extends View {
     private final RectF clipBack = new RectF(), clipClear = new RectF();
     private float panelScroll = 0, panelContentH = 0;
     private int symTab = 0;
+    private String symbolLanguage;
     private final ArrayList<RectF> symTabRects = new ArrayList<>();
     private final ArrayList<RectF> symRects = new ArrayList<>();
     private final ArrayList<Key> symBottom = new ArrayList<>();
@@ -611,6 +613,12 @@ public final class KeyboardView extends View {
 
     private void buildRows() {
         String active = chinese ? mode : "english";
+        String owner = InputChoices.owner(active);
+        if (!owner.equals(symbolLanguage)) {
+            // Don't carry a manually selected symbol tab across languages.
+            symbolLanguage=owner;
+            symTab=0;
+        }
         if (keyboard == null || !keyboard.mode.equals(active)) {
             android.content.SharedPreferences prefs=getContext().getSharedPreferences("settings",Context.MODE_PRIVATE);
             KeyboardLayout target = KeyboardLayout.read(prefs,active);
@@ -690,7 +698,8 @@ public final class KeyboardView extends View {
             case "LEFT": label = "←"; break;
             case "RIGHT": label = "→"; break;
             case "SEP": label = I18n.current().equals("zh") ? "分词" : "ʼ"; break;
-            case "SYM": label = I18n.current().equals("zh") ? I18n.t("符号") : I18n.t("符号键"); break;
+            case "SYM": label = I18n.current().equals("zh") ? I18n.t("符号")
+                    : keyboard.symbols.symbolIcon(I18n.t("符号键")); break;
             case "NUM": label = "123"; break;
             case "BACK": label = I18n.t("返回"); break;
             default: label = I18n.t(keyboard.label(id));
@@ -2549,6 +2558,11 @@ public final class KeyboardView extends View {
         listener.onTool("mode:"+languageItems.get(index));
     }
 
+    private String[] panelSymbols() {
+        if (symTab==0 && keyboard!=null && keyboard.symbols.latinCommon()) return LATIN_COMMON;
+        return SYMS[symTab];
+    }
+
     private void drawSymbols(Canvas c) {
         float w = getWidth(), top = barH, tabH = 40 * dp;
         // 分类标签（胶囊）
@@ -2567,16 +2581,17 @@ public final class KeyboardView extends View {
             textPaint.setColor(i == curTab ? theme.accent : barDim());
             textPaint.setTypeface(i == curTab ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             textPaint.setTextSize(13.5f * dp);
-            fitLabel(tabs[i],r.width()-4*dp);
-            float tw = textPaint.measureText(tabs[i]);
-            c.drawText(tabs[i], r.centerX() - tw / 2, centerY(r), textPaint);
+            String title=i==0 && tabs==SYM_ICONS && keyboard!=null ? keyboard.symbols.symbolIcon(tabs[i]) : tabs[i];
+            fitLabel(title,r.width()-4*dp);
+            float tw = textPaint.measureText(title);
+            c.drawText(title, r.centerX() - tw / 2, centerY(r), textPaint);
         }
         // 符号网格
         float gridTop = top + tabH, gridBottom = barH + pad + rowH * (keyRows() - 1);
         c.save();
         c.clipRect(0, gridTop, w, gridBottom);
         symRects.clear();
-        String[] syms = SYMS[symTab];
+        String[] syms = panelSymbols();
         int cols = symTab == 1 ? 10 : 8;
         float cw = (w - 12 * dp) / cols, ch = Math.max(29 * dp, (gridBottom - gridTop) / 3);
         textPaint.setTypeface(Typeface.DEFAULT);
@@ -3187,10 +3202,13 @@ public final class KeyboardView extends View {
                             else symTab = i;
                             panelScroll = 0;
                         }
-                        String[] items = SYMS[symTab];
+                        String[] items = panelSymbols();
                         if (pressedSym >= 0 && pressedSym < items.length && symRects.get(pressedSym).contains(x, y) && y > barH + 40 * dp) {
                             feedback(null);
-                            listener.onKey(items[pressedSym]);
+                            // Only Chinese treats a bare apostrophe as a pinyin
+                            // separator. Keep it inside English contractions.
+                            String value=items[pressedSym];
+                            listener.onKey("zh".equals(symbolLanguage) ? KeyboardSymbols.literal(value) : value);
                         }
                     }
                 } else if (touchArea == 2 && pressed != null) {

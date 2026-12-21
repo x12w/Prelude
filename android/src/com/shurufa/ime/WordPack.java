@@ -176,15 +176,48 @@ final class WordPack {
     }
 
     static int initialCount(String code, String[] syllables, boolean allowTail, boolean nine) {
+        return initialCount(code, syllables, allowTail, nine, null);
+    }
+
+    // Follow the same minimum-omission path as the decoder. A greedy prefix
+    // length breaks mixed initials, explicit separators and locked T9 syllables.
+    static int[] syllableEnds(String code, String[] syllables, boolean nine) {
+        if (code.length() > 160) return null;
+        int[] ends = new int[syllables.length];
+        return initialCount(code, syllables, true, nine, ends) < 0 ? null : ends;
+    }
+
+    // A correction in a later word must not prevent selection of an
+    // unambiguous, fully typed opening. Never consume an edited syllable.
+    static int[] literalPrefixEnds(String code, String[] syllables, boolean nine) {
+        int[] ends = new int[syllables.length];
+        int at = 0;
+        for (int i = 0; i < syllables.length - 1 && at < code.length(); i++) {
+            String s = syllables[i];
+            if (nine && Character.isDigit(code.charAt(at))) s = Engine.toT9(s);
+            if (s.isEmpty() || !code.startsWith(s, at) && !matchesUe(code, at, s)) break;
+            at += s.length();
+            if (at < code.length() && (code.charAt(at) == '\'' || nine && code.charAt(at) == '1')) at++;
+            ends[i] = at;
+        }
+        return ends;
+    }
+
+    private static int initialCount(String code, String[] syllables, boolean allowTail, boolean nine,
+                                    int[] ends) {
         int n = code.length();
         if (syllables.length == 0 || n < syllables.length || n > 7 * syllables.length) return -1;
         int[] reach = new int[n+1];
+        byte[] steps = ends == null ? null : new byte[syllables.length * (n+1)];
         reach[0] = 1; // 0 不可达，其他值为最少省略数加一
         int hi = 0;
         for (int k = 0; k < syllables.length; k++) {
             String s = syllables[k];
             if (s.isEmpty()) return -1;
-            boolean initial = s.length()>1 && "bpmfdtnlgkhjqxzcsrwy".indexOf(s.charAt(0))>=0;
+            // Sentence models also accept the leading vowel of a
+            // zero-initial syllable (e.g. a for ai), even in mixed input.
+            boolean initial = s.length()>1 && ("bpmfdtnlgkhjqxzcsrwy".indexOf(s.charAt(0))>=0
+                    || ends != null && "aoe".indexOf(s.charAt(0))>=0);
             boolean retroflex = s.startsWith("zh") || s.startsWith("ch") || s.startsWith("sh");
             int next = -1;
             for (int i = hi; i >= k; i--) {
@@ -204,12 +237,22 @@ final class WordPack {
                     int end = i + len;
                     if (end < n && (code.charAt(end) == '\'' || nine && code.charAt(end) == '1')) end++;
                     int v = full ? value : value + 1;
-                    if (reach[end] == 0 || v < reach[end]) reach[end] = v;
+                    if (reach[end] == 0 || v < reach[end]) {
+                        reach[end] = v;
+                        if (steps != null) steps[k * (n+1) + end] = (byte)(end - i);
+                    }
                     next = Math.max(next, end);
                 }
             }
             if (next < 0) return -1;
             hi = next;
+        }
+        if (steps != null && reach[n] > 0) {
+            int end = n;
+            for (int k = syllables.length-1; k >= 0; k--) {
+                ends[k] = end;
+                end -= steps[k * (n+1) + end];
+            }
         }
         return reach[n]-1;
     }

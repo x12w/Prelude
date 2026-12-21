@@ -59,7 +59,8 @@ final class KeyboardLayoutTests {
             check(!s.set("DEL", UP, "!") && !s.set("SHIFT", HOLD, "$") && !s.set("a", TAP, "7"),
                     "dedicated functions and primary letters protected");
             if (alphabetic(page.mode))
-                check(s.get("q", UP).equals("1") && s.get("q", HOLD).equals(preset == SPLIT ? "!" : "1"),
+                check(s.get("q", UP).equals("1") && s.get("q", HOLD).equals(preset != SPLIT ? "1"
+                                : page.mode.equals("english") ? "!" : "！"),
                         "preset digits/shift for Q");
             if (page.mode.equals("t9"))
                 check(s.get("T1", UP).equals("1") && s.set("R9", TAP, "￥"), "T9 numbers and rail");
@@ -235,7 +236,7 @@ final class KeyboardLayoutTests {
         wx.symbols.apply(WECHAT);
         q.edit(wx);
         check(q.page.cells.equals(initial.cells) && q.page.symbols.get("a",UP).equals("-")
-                && q.page.symbols.get("s",UP).equals("/") && q.page.symbols.get("d",UP).equals(":")
+                && q.page.symbols.get("s",UP).equals("/") && q.page.symbols.get("d",UP).equals("：")
                 && q.page.symbols.get("z",HOLD).equals("@"), "WeChat-inspired mapping keeps geometry");
         q.page.size = new KeyboardSize(58, 94, 12, 0);
         q.step(false);
@@ -266,6 +267,42 @@ final class KeyboardLayoutTests {
             for (int i = 0; i < LETTERS.length(); i++)
                 check(valid(sg.get(LETTERS.substring(i, i+1),UP)), "valid letter in every scheme");
         }
+    }
+
+    private static void chineseSymbols() {
+        for (String mode:MODES) {
+            if (mode.equals("english")) continue;
+            KeyboardSymbols s=new KeyboardSymbols(mode);
+            for (int preset=0;preset<KeyboardSymbols.NAMES.length;preset++) {
+                s.apply(preset);
+                if (preset==LATIN) {
+                    check(s.get("COMMA",TAP).equals(",") && s.get("DOT",TAP).equals("."),
+                            "explicit English preset stays literal");
+                    continue;
+                }
+                check(s.get("COMMA",TAP).equals("，") && s.get("DOT",TAP).equals("。"),mode+" Chinese bottom row");
+                for (String id:("COMMA DOT D1 D9 D0 R0 R1 R2 R3 R4 R5 R6 R7 R8 R9 T1 T2 T3 T4 T5 T6 T7 T8 T9 "+
+                        "K1 K2 K3 K4 K5 K6 K7 K8 q w e r t y u i o p a s d f g h j k l z x c v b n m").split(" ")) {
+                    for (int g=TAP;g<=UP;g++) {
+                        String value=s.get(id,g);
+                        check(value.isEmpty() || !",.?!:;()[]{}<>\"'\\`~".contains(value),
+                                mode+" preset "+preset+" id "+id+" gesture "+g+": "+value);
+                    }
+                }
+            }
+            s.apply(GBOARD);
+            check(s.set("DOT",TAP,".") && s.set("COMMA",UP,"?"),"choose literal English punctuation");
+            KeyboardSymbols saved=new KeyboardSymbols(mode);
+            saved.decode(s.encode());
+            check(saved.get("DOT",TAP).equals(".") && saved.get("COMMA",UP).equals("?"),
+                    "manual mapping wins after reload");
+            saved.reset("DOT");
+            check(saved.get("DOT",TAP).equals("。"),"reset restores localized punctuation");
+            if (mode.equals("t9")) check(s.description(GBOARD).contains("，。？！"),"rail example matches keys");
+        }
+        KeyboardSymbols en=new KeyboardSymbols("english");
+        check(en.get("COMMA",TAP).equals(",") && en.get("DOT",TAP).equals(".")
+                && en.get("D1",UP).equals("!"),"English unchanged");
     }
 
     private static void classic() {
@@ -299,7 +336,7 @@ final class KeyboardLayoutTests {
                             && layout.symbols.get("T"+i, HOLD).equals("" + i), "nine key shortcuts");
             } else if (alphabetic(mode)) {
                 check(layout.at(55, 350).equals("NUM") && layout.at(828, 350).equals("SYM"), "full keyboard bottom");
-                String expected = "1234567890~@#$%&*()'/-_:;、";
+                String expected = mode.equals("english") ? "1234567890~@#$%&*()'/-_:;、" : "1234567890～@#$%&*（）‘/-_：；、";
                 for (int i = 0; i < LETTERS.length(); ++i) for (int gesture : new int[]{HOLD, UP}) {
                     check(layout.symbols.get(LETTERS.substring(i,i+1), gesture).equals(expected.substring(i,i+1)),
                             "classic alternate key " + i);
@@ -814,7 +851,7 @@ final class KeyboardLayoutTests {
 
     static void run() throws Exception {
         int before = PredictionProbe.checks;
-        presetGroups(); consistency(); shift(); input(); invalid(); migration(); separators(); drafts(); schemes(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
+        presetGroups(); consistency(); shift(); input(); invalid(); migration(); separators(); drafts(); schemes(); chineseSymbols(); classic(); independentPresets(); languagePositions(); motion(); touch(); guide();
         for (String mode : MODES) {
             KeyboardLayout page = new KeyboardLayout(mode);
             sanity(page);

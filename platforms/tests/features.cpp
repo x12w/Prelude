@@ -92,6 +92,31 @@ static void panelGeometry(){
         }
     }
 }
+static void checkLegacySettings(const fs::path &path){
+    CHECK(fs::create_directory(path));
+    const std::string dir = path.string();
+    const char *profile = dir.c_str();
+    const auto settings = path / "desktop-v1.json";
+    // Upgrade a real v1 layout without resetting unrelated preferences.
+    std::ofstream(settings) << R"({"version":1,"modes":["t9","wubi","pinyin"],"default":"t9",)"
+        R"("cycle.t9":true,"cycle.wubi":false,"cycle.pinyin":false,"skip.t9.context":1,"theme":2})";
+    CHECK(prelude_option(profile,"default",-1)==PRE_WUBI);
+    CHECK(prelude_option(profile,"cycle.wubi",-1)==1);
+    CHECK(prelude_option(profile,"cycle.pinyin",-1)==0);
+    CHECK(prelude_option(profile,"theme",-1)==2);
+    CHECK(prelude_option(profile,"theme",1)==1);
+    {
+        std::ifstream saved(settings);
+        std::string contents((std::istreambuf_iterator<char>(saved)), {});
+        CHECK(!contents.empty() && contents.find("t9")==std::string::npos);
+    }
+    std::ofstream(settings) << R"({"version":1,"modes":["t9"],"default":"t9","cycle.pinyin":false})";
+    CHECK(prelude_option(profile,"default",-1)==PRE_PINYIN);
+    CHECK(prelude_option(profile,"enable.pinyin",-1)==1);
+    CHECK(prelude_option(profile,"cycle.pinyin",-1)==1);
+    fs::remove_all(path);
+}
+
 int main(int argc,char **argv){
     panelGeometry();
     CHECK(argc==2||argc==3);
@@ -99,6 +124,7 @@ int main(int argc,char **argv){
     CHECK(fs::create_directory(path));
     const std::string dir=path.string();
     const char *profile=dir.c_str();
+    checkLegacySettings(path / "upgrade");
     auto *data=prelude_load_user(argv[1],profile);
     CHECK(data);
     auto cmd=[&](const char *op,const char *a="",const char *b="",const char *c=""){
@@ -156,23 +182,30 @@ int main(int argc,char **argv){
         ime.key(PRE_F9,PRE_CTRL | PRE_SHIFT);
         CHECK(prelude_choosing_method(ime.s));
         const auto menuRev = ime.key(PRE_RIGHT).revision;
-        CHECK(ime.view().total>=4 && !*ime.view().commit);
+        CHECK(ime.view().total==3 && !*ime.view().commit);
         ime.key(PRE_ESCAPE);
         CHECK(!prelude_choosing_method(ime.s));
         CHECK(ime.view().highlighted == highlighted && current == ime.view().words[highlighted]);
         CHECK(!prelude_choose(ime.s,menuRev,0));
         ime.reset();
-        opt("cycle.t9",0); opt("pageSize",3);
+        CHECK(prelude_option(profile,"cycle.t9",0)<0);
+        CHECK(prelude_option(profile,"enable.t9",1)<0);
+        CHECK(prelude_option(profile,"default",PRE_T9)<0);
+        CHECK(prelude_option(profile,"skip.t9.context",1)<0);
+        CHECK(!prelude_test(ime.s,PRE_SET_T9,0));
+        CHECK(!prelude_test(ime.s,int(PRE_SET_MODE)+PRE_T9,0));
+        CHECK(cmd("settings").find(".t9")==std::string::npos);
+        opt("cycle.wubi",0); opt("pageSize",3);
         prelude_refresh(ime.s);
         ime.key(PRE_METHODS); ime.key(PRE_END);
-        CHECK(ime.view().page==1 && ime.find("九键 T9")>=0);
-        CHECK(ime.choose("九键 T9").mode==PRE_T9);
+        CHECK(ime.view().page==0 && ime.find("五笔 Wubi")>=0);
+        CHECK(ime.choose("五笔 Wubi").mode==PRE_WUBI);
         CHECK(!*ime.view().commit);
         ime.key(PRE_METHODS); ime.key(PRE_HOME); ime.key(PRE_RETURN);
         CHECK(ime.view().mode==PRE_PINYIN && !*ime.view().commit);
         ime.type("nihao");
         auto oldMenu = ime.key(PRE_METHODS).revision;
-        opt("cycle.t9",1);
+        opt("cycle.wubi",1);
         CHECK(!prelude_choose(ime.s,oldMenu,1));
         CHECK(!prelude_choosing_method(ime.s));
         ime.top("你好");
@@ -249,19 +282,19 @@ int main(int argc,char **argv){
         ime.key(PRE_SET_PINYIN);CHECK(prelude_can_context(ime.s));
         ime.type("zhu");CHECK(ime.find("🐖")>=0);
         const auto oldClick=ime.view().revision;
-        opt("skip.t9.context",1);opt("theme",2);prelude_refresh(ime.s);
+        opt("skip.wubi.context",1);opt("theme",2);prelude_refresh(ime.s);
         CHECK(ime.view().revision==oldClick);
         opt("skip.pinyin.emoji",1);prelude_refresh(ime.s);
         CHECK(ime.view().revision!=oldClick && ime.find("🐖",false)<0);
         CHECK(!prelude_choose(ime.s,oldClick,0));
         opt("inherit.pinyin",1);prelude_refresh(ime.s);CHECK(ime.find("🐖")>=0);
         CHECK(prelude_option(profile,"skip.en.context",-1)==1);
-        opt("inherit.en",1);opt("inherit.t9",1);
+        opt("inherit.en",1);opt("inherit.wubi",1);
         ime.reset(); opt("next",0);
-        ime.key(PRE_SET_T9);ime.type("64426");ime.top("你好");
+        ime.key(PRE_SET_PINYIN);ime.type("nihao");ime.top("你好");
         auto revision=ime.view().revision;
         opt("default",PRE_WUBI);prelude_refresh(ime.s);
-        CHECK(ime.view().mode==PRE_T9 && revision==ime.view().revision);
+        CHECK(ime.view().mode==PRE_PINYIN && revision==ime.view().revision);
         CHECK(std::string(ime.key(' ').commit)=="你好");
         prelude_refresh(ime.s);CHECK(ime.view().mode==PRE_WUBI && !*ime.view().commit);
         opt("default",PRE_PINYIN);prelude_refresh(ime.s);
@@ -270,10 +303,9 @@ int main(int argc,char **argv){
         CHECK(std::string(ime.key(PRE_RETURN).commit)=="nihao");
         prelude_refresh(ime.s);CHECK(ime.view().mode!=PRE_PINYIN);
         opt("enable.pinyin",1);opt("default",PRE_PINYIN);
-        cmd("move","pinyin","up");cmd("move","pinyin","up");cmd("move","pinyin","up");
+        cmd("move","pinyin","up");cmd("move","pinyin","up");
         prelude_refresh(ime.s);
-        ime.key(PRE_SET_T9);
-        ime.reset();ime.type("6767445");CHECK(ime.find("你什么时候回来")>=0);
+        ime.reset();ime.type("nsmshhl");CHECK(ime.find("你什么时候回来")>=0);
         ime.reset();ime.key(PRE_SET_PINYIN);
         opt("pageSize",5);ime.type("ni");CHECK(ime.view().count==5);
         auto old=ime.view().revision;ime.key(PRE_PAGE_DOWN);
@@ -290,7 +322,6 @@ int main(int argc,char **argv){
         CHECK(ime.find("语音画布",false)<0 && std::string(ime.view().preedit)=="yuyinhuabu");
         opt("inherit.pinyin",1);prelude_refresh(ime.s);ime.top("语音画布");
         ime.reset();ime.type("yyhb");CHECK(ime.find("语音画布")>=0);
-        ime.reset();ime.key(PRE_SET_T9);ime.type("9942");CHECK(ime.find("语音画布")>=0);
         ime.reset();ime.key(PRE_SET_PINYIN);opt("wordPack",0);
         ime.type("yuyinhuabu");CHECK(ime.find("语音画布",false)==-1);
         ime.reset();opt("wordPack",1);cmd("words.clear");
@@ -340,15 +371,15 @@ int main(int argc,char **argv){
         cmd("history.clear");CHECK(cmd("history.list").empty());cmd("history.import",tsv.c_str());
         CHECK(cmd("history.list")==tsv);
         // A method can remain available in the menu but be skipped by Ctrl+Shift+G.
-        CHECK(ime.key(PRE_SET_T9).mode==PRE_T9);
+        CHECK(ime.key(PRE_SET_WUBI).mode==PRE_WUBI);
         CHECK(ime.key('e',PRE_CTRL|PRE_SHIFT).mode==PRE_ENGLISH_PREDICT);
         CHECK(ime.key(PRE_TOGGLE).mode==PRE_ENGLISH);
         CHECK(ime.key(PRE_TOGGLE).mode==PRE_ENGLISH_PREDICT);
-        CHECK(ime.key('E',PRE_CTRL|PRE_SHIFT).mode==PRE_T9);
+        CHECK(ime.key('E',PRE_CTRL|PRE_SHIFT).mode==PRE_WUBI);
         ime.key('E',PRE_CTRL|PRE_SHIFT);
-        opt("enable.t9",0); prelude_refresh(ime.s);
+        opt("enable.wubi",0); prelude_refresh(ime.s);
         CHECK(ime.key('E',PRE_CTRL|PRE_SHIFT).mode==PRE_PINYIN);
-        opt("enable.t9",1);
+        opt("enable.wubi",1);
         opt("cycle.en",0);
         CHECK(ime.key(PRE_NEXT_MODE).mode==PRE_WUBI);
         CHECK(ime.key(PRE_SET_ENGLISH_PREDICT).mode==PRE_ENGLISH_PREDICT);
@@ -356,8 +387,8 @@ int main(int argc,char **argv){
         opt("cycle.en",1);
         opt("enable.en",0);CHECK(!prelude_key(ime.s,PRE_SET_ENGLISH_PREDICT,0));
         CHECK(ime.key(PRE_NEXT_MODE).mode==PRE_WUBI);
-        opt("default",PRE_T9);prelude_privacy(ime.s,PRE_NORMAL);CHECK(ime.view().mode==PRE_T9);
-        opt("enable.t9",0);opt("enable.wubi",0);CHECK(prelude_option(profile,"enable.pinyin",0)<0);
+        opt("default",PRE_WUBI);prelude_privacy(ime.s,PRE_NORMAL);CHECK(ime.view().mode==PRE_WUBI);
+        opt("enable.wubi",0);CHECK(prelude_option(profile,"enable.pinyin",0)<0);
         CHECK(prelude_option(profile,"cycle.pinyin",0)<0);
         CHECK(cmd("settings").find("cycle.pinyin\t1\n")!=std::string::npos);
         CHECK(cmd("settings").find("enable.pinyin\t1\n")!=std::string::npos);

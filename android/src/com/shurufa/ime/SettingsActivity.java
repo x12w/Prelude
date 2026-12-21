@@ -1439,7 +1439,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         switchRow(fl, R.drawable.ic_window_float, I18n.t("悬浮键盘"), I18n.t("拖动顶部横条移动，拖动斜箭头调整大小，双击箭头还原"), "float_on", false);
         switchRow(fl, R.drawable.ic_keyboard, I18n.t("横屏时自动悬浮"), I18n.t("竖屏时保持常规布局"), "float_landscape", false);
         switchRow(fl, R.drawable.ic_window_preview, I18n.t("输入预览"),
-                I18n.t("在悬浮或横屏键盘上方显示光标附近的文字，隐私模式下隐藏"), "float_preview", true);
+                I18n.t("轻点悬浮或横屏键盘上方的预览文字可移动光标。隐私模式下隐藏预览"), "float_preview", true);
         valueRow(fl, R.drawable.ic_palette, I18n.t("不透明度"), null,
                 new String[]{"100%", "90%", "80%", "70%", "60%", "50%"}, new int[]{100, 90, 80, 70, 60, 50}, "float_alpha", 1);
         page.addView(fl);

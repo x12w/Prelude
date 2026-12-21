@@ -10,6 +10,7 @@ import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.StaticLayout;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -162,6 +163,101 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
 
     private RectF key(String id) {
         return (RectF)get(((Map<?,?>)get(board,"keys")).get(id),"rect");
+    }
+
+    private void symbolKey(String id,int gesture,String expected) {
+        RectF r=key(id);
+        float x=r.centerX(), y=r.centerY();
+        emitted.clear();
+        event(MotionEvent.ACTION_DOWN,x,y);
+        if (gesture==KeyboardSymbols.UP) {
+            y-=r.height()*.85f;
+            event(MotionEvent.ACTION_MOVE,x,y);
+        } else if (gesture==KeyboardSymbols.HOLD) {
+            Runnable press=(Runnable)get(board,"longPress");
+            ((android.os.Handler)get(board,"handler")).removeCallbacks(press);
+            press.run();
+        }
+        event(MotionEvent.ACTION_UP,x,y);
+        check(emitted.equals(Collections.singletonList(expected)),id+" gesture "+gesture+" expected "+expected+" got "+emitted);
+    }
+
+    private void panelKey(int index,String expected) {
+        RectF cell=(RectF)((List<?>)get(board,"symRects")).get(index);
+        emitted.clear();
+        tap(cell.centerX(),cell.centerY());
+        check(emitted.equals(Collections.singletonList(expected)),"symbol panel "+index+" expected "+expected+" got "+emitted);
+    }
+
+    private void symbols() {
+        board=new KeyboardView(getTargetContext(),this);
+        board.setTrial();
+        board.setFeedback(0,0,false);
+        KeyboardLayout zh=new KeyboardLayout("qwerty");
+        zh.symbols.apply(KeyboardSymbols.WECHAT);
+        board.showDraft(zh);
+        int w=780,h=board.heightFor(52*board.getResources().getDisplayMetrics().density);
+        Bitmap image=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        try {
+            Canvas c=new Canvas(image);
+            board.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.EXACTLY));
+            board.layout(0,0,w,h);
+            board.draw(c);
+            symbolKey("d",KeyboardSymbols.UP,"：");
+            symbolKey("g",KeyboardSymbols.HOLD,"（");
+            symbolKey("z",KeyboardSymbols.UP,"@");
+            zh.symbols.apply(KeyboardSymbols.GBOARD);
+            board.showDraft(zh);
+            symbolKey("COMMA",KeyboardSymbols.TAP,"，");
+            symbolKey("DOT",KeyboardSymbols.TAP,"。");
+            symbolKey("n",KeyboardSymbols.HOLD,"！");
+            symbolKey("m",KeyboardSymbols.UP,"？");
+            zh.symbols.set("DOT",KeyboardSymbols.TAP,".");
+            board.showDraft(zh);
+            symbolKey("DOT",KeyboardSymbols.TAP,".");
+            board.switchTo("english");
+            symbolKey("COMMA",KeyboardSymbols.TAP,",");
+            symbolKey("DOT",KeyboardSymbols.TAP,".");
+            board.showSymbols();
+            board.draw(c);
+            panelKey(0,",");
+            panelKey(6,"'");
+            RectF latin=(RectF)((List<?>)get(board,"symTabRects")).get(3);
+            tap(latin.centerX(),latin.centerY());
+            check((Integer)get(board,"symTab")==3,"explicit English symbols available");
+            board.hidePanel();
+            board.switchTo("qwerty");
+            board.showSymbols();
+            board.draw(c);
+            check((Integer)get(board,"symTab")==0,"Chinese keyboard does not inherit English tab");
+            panelKey(0,"，");
+            panelKey(4,"、");
+            tap(latin.centerX(),latin.centerY());
+            board.draw(c);
+            panelKey(0,",");
+            panelKey(6,"LIT:'");
+            board.hidePanel();
+            zh.symbols.apply(KeyboardSymbols.LATIN);
+            board.showDraft(zh);
+            board.showCommonSymbols();
+            board.draw(c);
+            panelKey(0,",");
+            RectF cn=(RectF)((List<?>)get(board,"symTabRects")).get(2);
+            tap(cn.centerX(),cn.centerY());
+            board.draw(c);
+            panelKey(0,"，");
+            board.hidePanel();
+            board.switchTo("english");
+            board.showSymbols();
+            board.draw(c);
+            check((Integer)get(board,"symTab")==0,"English keyboard does not inherit Chinese tab");
+            panelKey(0,",");
+        } finally {
+            board.cancelTouch();
+            emitted.clear();
+            image.recycle();
+        }
     }
 
     private void deleteGestures(float x,float y,String label) {
@@ -474,6 +570,8 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
     private final class Editor extends BaseInputConnection {
         final CountDownLatch started=new CountDownLatch(1), done;
         volatile String value;
+        int base, cursor=-1;
+        boolean reject;
         final boolean legacy;
         Editor(String text,boolean delay,boolean legacy) {
             super(preview,true);
@@ -487,7 +585,13 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             try { done.await(3,TimeUnit.SECONDS); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             String text=value;
-            return text==null ? null : new SurroundingText(text,text.length(),text.length(),0);
+            return text==null ? null : new SurroundingText(text,text.length(),text.length(),base);
+        }
+        @Override public boolean setSelection(int start,int end) {
+            check(start==end,"preview requests only a caret");
+            if (reject) throw new UnsupportedOperationException();
+            cursor=start;
+            return true;
         }
         @Override public CharSequence getTextBeforeCursor(int n,int flags) { return legacy ? "左" : null; }
         @Override public CharSequence getTextAfterCursor(int n,int flags) { return legacy ? "右" : null; }
@@ -497,7 +601,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
     private void bind(final Editor editor,final int length) {
         ui(new Runnable() {
             @Override public void run() {
-                preview.bind(editor,length);
+                preview.bind(editor,1,1+length);
                 check(get(preview,"content")==null,"clear old contents before new read");
             }
         });
@@ -514,6 +618,78 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             SystemClock.sleep(25);
         }
         throw new AssertionError("preview did not match synthetic editor");
+    }
+
+    private void previewEvent(int action,float x) {
+        long now=SystemClock.uptimeMillis();
+        MotionEvent e=MotionEvent.obtain(now,now,action,x,preview.getHeight()*.5f,0);
+        try { check(preview.dispatchTouchEvent(e),"preview consumes its own gestures"); }
+        finally { e.recycle(); }
+    }
+
+    private void previewTap(float x) {
+        previewEvent(MotionEvent.ACTION_DOWN,x);
+        previewEvent(MotionEvent.ACTION_UP,x);
+    }
+
+    private StaticLayout renderPreview() {
+        Bitmap bitmap=Bitmap.createBitmap(preview.getWidth(),preview.getHeight(),Bitmap.Config.ARGB_8888);
+        try { preview.draw(new Canvas(bitmap)); }
+        finally { bitmap.recycle(); }
+        return (StaticLayout)get(preview,"line");
+    }
+
+    private void previewTaps() {
+        final Editor local=new Editor("甲乙🐖丙",false,false);
+        local.base=1300;
+        bind(local,0);
+        waitFor(local.value);
+        ui(new Runnable() { public void run() {
+            StaticLayout l=renderPreview();
+            float x=19*preview.getResources().getDisplayMetrics().density+l.getPrimaryHorizontal(2);
+            previewEvent(MotionEvent.ACTION_DOWN,x);
+            previewEvent(MotionEvent.ACTION_MOVE,x+180);
+            previewEvent(MotionEvent.ACTION_UP,x);
+            previewEvent(MotionEvent.ACTION_DOWN,x);
+            previewEvent(MotionEvent.ACTION_CANCEL,x);
+            check(local.cursor<0,"drag and cancel leave the host selection alone");
+            previewTap(x);
+            check(local.cursor==1302 && !preview.hasFocus(),"hit test includes the editor's document offset");
+        }});
+        char[] chars=new char[240];
+        java.util.Arrays.fill(chars,'语');
+        final Editor longLine=new Editor(new String(chars),false,false);
+        longLine.base=4000;
+        bind(longLine,0);
+        waitFor(longLine.value.substring(chars.length-FloatingText.BEFORE));
+        ui(new Runnable() { public void run() {
+            StaticLayout l=renderPreview();
+            float right=preview.getWidth()-19*preview.getResources().getDisplayMetrics().density;
+            previewTap(right-l.getWidth()+l.getPrimaryHorizontal(FloatingText.BEFORE-2));
+            check(longLine.cursor==4238,"scroll and clipped prefix use the painted origin");
+        }});
+        final Editor legacy=new Editor("",false,true);
+        bind(legacy,2);
+        waitFor("左🤗右");
+        ui(new Runnable() { public void run() {
+            StaticLayout l=renderPreview();
+            previewTap(19*preview.getResources().getDisplayMetrics().density+l.getPrimaryHorizontal(3));
+            check(legacy.cursor==3,"legacy editor uses reported selection bounds");
+        }});
+        final Editor other=new Editor("已切换",false,false);
+        bind(other,0);
+        waitFor(other.value);
+        ui(new Runnable() { public void run() {
+            renderPreview();
+            other.reject=true;
+            previewTap(40);
+            check(other.cursor<0,"host rejects selection without any fallback edit");
+            other.reject=false;
+            previewEvent(MotionEvent.ACTION_DOWN,40);
+            preview.bind(local,1305,1305);
+            previewEvent(MotionEvent.ACTION_UP,40);
+            check(other.cursor<0 && local.cursor==1302,"finger up cannot follow an editor change");
+        }});
     }
 
     private void preview() throws Exception {
@@ -541,6 +717,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         bind(legacy,2);
         FloatingText selected=waitFor("左🤗右");
         check(selected.start==1 && selected.end==3,"legacy selection offsets");
+        previewTaps();
         final Editor refused=new Editor(null,false,false);
         bind(refused,0);
         check(refused.started.await(3,TimeUnit.SECONDS),"no text supplied");
@@ -574,7 +751,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
             I18n.load(getTargetContext());
             languages();
             result.putInt("layouts",KeyboardLayout.modes().length);
-            ui(new Runnable() { @Override public void run() { boards(); portraitDeletion(); } });
+            ui(new Runnable() { @Override public void run() { boards(); portraitDeletion(); symbols(); } });
             preview();
             result.putString("result","ok");
             status=Activity.RESULT_OK;
@@ -583,7 +760,7 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         } finally {
             if (activity!=null) runOnMainSync(new Runnable() {
                 public void run() {
-                    if (preview!=null) preview.bind(null,0);
+                    if (preview!=null) preview.bind(null,-1,-1);
                     activity.finish();
                 }
             });

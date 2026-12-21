@@ -723,7 +723,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
 
     @Override
     public View onCreateInputView() {
-        if (fullHand!=null) fullHand.showPreview(null,0);
+        if (fullHand!=null) fullHand.showPreview(null,-1,-1);
         clearInline();
         view = new KeyboardView(this, this);
         view.setPaste(freshPaste);
@@ -745,12 +745,12 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     private FullHand fullHand;
 
     private boolean previewReady;
-    private int previewSelection;
+    private int previewStart=-1, previewEnd=-1;
 
     private void clearPreview() {
         previewReady=false;
-        previewSelection=0;
-        if (fullHand!=null) fullHand.showPreview(null,0);
+        previewStart=previewEnd=-1;
+        if (fullHand!=null) fullHand.showPreview(null,-1,-1);
     }
 
     private void syncPreview() {
@@ -760,7 +760,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 && configured && sameEditor(ic) && assistEditor.inputType!=InputType.TYPE_NULL
                 && !secureField && !assistBlocked && !verificationHint && !inlineOffered && !privacyActive()
                 && getSharedPreferences("settings",MODE_PRIVATE).getBoolean("float_preview",true);
-        fullHand.showPreview(allow ? ic : null,previewSelection);
+        fullHand.showPreview(allow ? ic : null,previewStart,previewEnd);
     }
 
     private void updateOverlay() { if (fullHand != null) fullHand.update(secureField); }
@@ -1012,7 +1012,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             view.showToolsNow();
             if (cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE) view.showNumbers();
         }
-        previewSelection=info.initialSelEnd-info.initialSelStart;
+        previewStart=info.initialSelStart; previewEnd=info.initialSelEnd;
         previewReady=true;
         applyFloating();
         simple = new ArrayList<>();
@@ -3835,8 +3835,8 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             InputConnection ic=getCurrentInputConnection();
             if (!sameEditor(ic) || !recoveryAllowed() || !guard.matches(EditorDeletion.local(ic))) forgetDeleted();
         }
-        previewSelection=newSelEnd-newSelStart;
-        if (fullHand!=null) fullHand.previewSelection(previewSelection);
+        previewStart=newSelStart; previewEnd=newSelEnd;
+        if (fullHand!=null) fullHand.previewSelection(previewStart,previewEnd);
         assistAtStart=newSelStart==0 && newSelEnd==0;
         if (freshPaste!=null && freshPaste.verification && (hasSelection || newSelStart>0)) hidePaste(false);
         if (!enWord.isEmpty() && !movingDraft && !flushing && outQ.isEmpty()) {

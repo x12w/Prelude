@@ -122,6 +122,8 @@ struct Edge {
     entry: u32,
     n_abbrev: u8,
     tail: bool,
+    // 前四个音节的实际结束位置（含其间的分隔符），仅用于分段选词。
+    cuts: u32,
 }
 
 pub struct SelectResult {
@@ -365,6 +367,16 @@ impl Engine {
                 .iter()
                 .filter(|(end, s)| matches!(s, Seg::Prefix(_)) && !(*end == n))
                 .count() as u8;
+            let cuts = segs.iter().take(4).fold(
+                0,
+                |mask, &(end, _)| {
+                    if end < 32 {
+                        mask | (1 << end)
+                    } else {
+                        mask
+                    }
+                },
+            );
             for (id, ent) in self.lex.lookup(&only) {
                 if self.hidden(ent) {
                     continue;
@@ -374,6 +386,7 @@ impl Engine {
                     entry: id,
                     n_abbrev,
                     tail,
+                    cuts,
                 });
             }
             if *j < n {
@@ -389,7 +402,8 @@ impl Engine {
             return self.predict_next(self.config.max_candidates.min(12));
         }
         let input = normalize(raw);
-        let mut cands = self.query_core(&input);
+        let mut prefixes = Vec::new();
+        let mut cands = self.query_core(&input, Some(&mut prefixes));
         if input.is_empty() {
             return cands;
         }
@@ -398,7 +412,7 @@ impl Engine {
                 cands.drain(..).map(|c| (c.text.clone(), c)).collect();
             for (var, cost) in self.correction_variants(&input) {
                 for c in self
-                    .query_core(&var)
+                    .query_core(&var, None)
                     .into_iter()
                     .filter(|c| c.consumed == var.len())
                     .take(4)
@@ -430,6 +444,18 @@ impl Engine {
         self.rerank(&mut cands);
         if self.config.offer_completions && !self.config.privacy && !cands.is_empty() {
             self.complete(&input, &hints, &mut cands);
+        }
+        // 只改变展示位置，不让短路径的分数挤掉整句或纠错结果。
+        let mut slot = 5;
+        for prefix in prefixes {
+            if let Some(i) = cands.iter().position(|c| c.text == prefix.text) {
+                if i < slot || cands[i].consumed == input.len() {
+                    continue;
+                }
+                cands.remove(i);
+            }
+            cands.insert(slot.min(cands.len()), prefix);
+            slot += 2;
         }
         cands.truncate(self.config.max_candidates);
         cands
@@ -504,7 +530,7 @@ impl Engine {
         }
     }
 
-    fn query_core(&self, input: &str) -> Vec<Candidate> {
+    fn query_core(&self, input: &str, prefixes: Option<&mut Vec<Candidate>>) -> Vec<Candidate> {
         let input = input.to_string();
         let n = input.len();
         if n == 0 {
@@ -537,6 +563,7 @@ impl Engine {
             lm: f64,
             back: Option<(usize, usize)>,
             entry: Option<u32>,
+            cuts: u32,
         }
         let prev0 = self.prev_word();
         let mut dp: Vec<Vec<St>> = vec![Vec::new(); n + 1];
@@ -545,6 +572,7 @@ impl Engine {
             lm: 0.0,
             back: None,
             entry: None,
+            cuts: 0,
         });
         for i in 0..n {
             if dp[i].is_empty() {
@@ -592,6 +620,7 @@ impl Engine {
                         lm: st.lm + lm,
                         back: Some((i, k)),
                         entry: Some(e.entry),
+                        cuts: st.cuts | e.cuts,
                     };
                     dp[e.end].push(ns);
                 }
@@ -599,11 +628,7 @@ impl Engine {
         }
         dp[n].sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap());
 
-        // N-best 整句：回溯 dp[n] 中所有状态，按文本去重；同时记下每个首词的最佳整句
-        let mut cands: Vec<Candidate> = Vec::new();
-        let mut best_by_first: HashMap<u32, (f64, String, f64)> = HashMap::new();
-        let mut seen_sent = std::collections::HashSet::new();
-        for st in &dp[n] {
+        let recover = |st: &St| {
             let mut entries = Vec::new();
             let mut cur = st.clone();
             loop {
@@ -616,13 +641,60 @@ impl Engine {
                 }
             }
             entries.reverse();
-            let Some(&first) = entries.first() else {
-                continue;
-            };
             let text: String = entries
                 .iter()
                 .map(|&id| self.lex.entries[id as usize].word.as_str())
                 .collect();
+            (entries, text)
+        };
+        // 在最佳切分的音节边界复用已有的前向解码，避免再次查询或截断汉字。
+        if let (Some(out), Some(top)) = (prefixes, dp[n].first()) {
+            let mut cuts = top.cuts;
+            let mut ends = [0; 4];
+            for end in &mut ends {
+                if cuts == 0 {
+                    break;
+                }
+                *end = cuts.trailing_zeros() as usize;
+                cuts &= cuts - 1;
+            }
+            for i in [1, 3, 0, 2] {
+                let end = ends[i];
+                if end == 0 || ends[2] == 0 || input[end..].trim_start_matches('\'').is_empty() {
+                    continue;
+                }
+                let mask = u32::MAX >> (31 - end);
+                let Some(st) = dp[end].iter().find(|s| s.cuts == top.cuts & mask) else {
+                    continue;
+                };
+                let (entries, text) = recover(st);
+                out.push(Candidate {
+                    revision: self.revision,
+                    corrected: false,
+                    eval_text: text.clone(),
+                    text,
+                    consumed: end,
+                    score: st.score + suf[end] - self.config.partial_penalty,
+                    source: if entries.len() > 1 {
+                        Source::Sentence
+                    } else {
+                        Source::Word
+                    },
+                    entries,
+                    lm_part: st.lm,
+                });
+            }
+        }
+
+        // N-best 整句：回溯 dp[n] 中所有状态，按文本去重；同时记下每个首词的最佳整句
+        let mut cands: Vec<Candidate> = Vec::new();
+        let mut best_by_first: HashMap<u32, (f64, String, f64)> = HashMap::new();
+        let mut seen_sent = std::collections::HashSet::new();
+        for st in &dp[n] {
+            let (entries, text) = recover(st);
+            let Some(&first) = entries.first() else {
+                continue;
+            };
             best_by_first
                 .entry(first)
                 .or_insert((st.score, text.clone(), st.lm));

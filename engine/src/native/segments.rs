@@ -40,6 +40,9 @@ struct Keys {
 }
 
 struct Split {
+    // Absolute key offsets. Mixed initials cannot be recovered by
+    // counting characters in the displayed prediction.
+    starts: u64,
     tokens: Vec<usize>,
     legal: Vec<usize>,
     kind: usize,
@@ -265,12 +268,14 @@ impl Keys {
             return None;
         }
         let (mut tokens, mut legal) = (Vec::new(), Vec::new());
+        let mut starts = 0u64;
         let (mut i, mut abbreviated, mut last) = (0, 0, false);
         while i < n {
             let (end, token, allowed, short) = steps[i];
             if end <= i || tokens.len() == 12 {
                 return None;
             }
+            starts |= 1 << i;
             tokens.push(token);
             legal.push(allowed);
             i = end;
@@ -299,6 +304,7 @@ impl Keys {
             return None;
         }
         Some(Split {
+            starts,
             tokens,
             legal,
             kind,
@@ -316,6 +322,8 @@ impl KeySource {
         }
     }
 
+    /// Return the leading inserted sentence with its raw syllable offsets.
+    /// A later dialogue pass may move it, so a list index is not sufficient.
     pub(super) fn supplement(
         &self,
         res: &Resources,
@@ -324,13 +332,13 @@ impl KeySource {
         nine: bool,
         exact: bool,
         out: &mut Vec<Choice>,
-    ) {
+    ) -> Option<(String, u64)> {
         let n = keys.len();
         if !(3..=40).contains(&n)
             || keys.contains('\'')
             || keys.bytes().all(|b| b == keys.as_bytes()[0])
         {
-            return;
+            return None;
         }
         // The mobile digit-only encoder has already ranked one character
         // per key. Do not fill the same slots again with a second encoder.
@@ -344,20 +352,17 @@ impl KeySource {
         let letters = !nine && !keys.contains(['a', 'e', 'i', 'o', 'u', 'v']);
         let short = initials::short(keys);
         if letters && (res.initials.is_some() || !short && !initials::accepts(keys)) {
-            return;
+            return None;
         }
-        let Some(model) = self
+        let model = self
             .model
             .get_or_init(|| Keys::load(&self.path, &res.trie, res.initials.as_ref()).ok())
-        else {
-            return;
-        };
-        let Some(encoder) = res.initials.as_ref().or(model.mobile.as_ref()) else {
-            return;
-        };
+            .as_ref()?;
+        let encoder = res.initials.as_ref().or(model.mobile.as_ref())?;
         let split = if letters {
             let tokens: Vec<_> = keys.bytes().map(|b| (b - b'a') as usize).collect();
             Split {
+                starts: (1 << n) - 1,
                 legal: tokens.clone(),
                 tokens,
                 kind: 1,
@@ -365,24 +370,22 @@ impl KeySource {
                 confidence: 0.,
             }
         } else {
-            let Some(s) = model.split(keys, nine) else {
-                return;
-            };
+            let s = model.split(keys, nine)?;
             if s.probability < 0.25 || s.confidence < -0.7 {
-                return;
+                return None;
             }
             if s.kind == 1 && (!nine || aligned) {
-                return;
+                return None;
             }
             if aligned && n >= 7 && (s.probability < 0.78 || s.confidence < -0.24) {
-                return;
+                return None;
             }
             if s.kind == 0 || s.kind == 2 {
                 if n <= 6 || s.probability < 0.55 || s.confidence < -0.30 {
-                    return;
+                    return None;
                 }
             } else if nine && (n <= 6 && s.probability < 0.85 || exact && s.probability < 0.46) {
-                return;
+                return None;
             }
             s
         };
@@ -408,7 +411,7 @@ impl KeySource {
             .map(|&id| model.allowed[id].as_slice())
             .collect::<Vec<_>>();
         if allowed.iter().any(|v| v.is_empty()) {
-            return;
+            return None;
         }
         let extra = split
             .tokens
@@ -437,6 +440,7 @@ impl KeySource {
             2 => 3,
             _ => 5,
         };
+        let mut opening = None;
         for (_, text) in scores.into_iter().take(limit) {
             if slot >= 5 || Choice::protect_single(out, n) {
                 break;
@@ -450,7 +454,11 @@ impl KeySource {
             }
             let at = slot.min(out.len());
             out.insert(at, Choice::new(&text, n));
+            if opening.is_none() {
+                opening = Some((text, split.starts));
+            }
             slot = at + 1;
         }
+        opening
     }
 }

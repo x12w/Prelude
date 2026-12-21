@@ -61,10 +61,13 @@ public final class Engine {
         final String pending;
         final float[] keyMass;
         final List<Candidate> direct;
+        final PendingPick picked;
+        Prefixes prefixes;
         final boolean enhanced, chatEnabled, corrections, completions, classics, nine, next, starters, paths;
         Origin(Engine e, IncompleteRanker.Input incomplete, String pending, LastInitial last,
                boolean paths, float[] keys, List<Candidate> direct) {
             this.direct=direct;
+            picked = e.pendingPick;
             keyMass=keys;
             this.paths = paths;
             this.last = last;
@@ -90,7 +93,9 @@ public final class Engine {
 
     boolean current(Candidate c) {
         Origin o = c.origin;
-        return sameSource(o) && (!c.chatRank || o.context==contextRevision && o.nine==t9
+        return sameSource(o) && (!(c.partialPick || c.continued)
+                || o.context == contextRevision && o.nine == t9 && o.picked == pendingPick)
+                && (!c.chatRank || o.context==contextRevision && o.nine==t9
                 && o.chatEnabled==preferChat && o.enhanced==enhanceIncomplete
                 && o.next==offerNext && o.starters==offerStarters) && (!c.classic || offerClassics) && (!c.prediction || o.classics == offerClassics)
                 && (!c.completion || offerCompletions && o.context==contextRevision && o.nine==t9
@@ -339,6 +344,8 @@ public final class Engine {
         // Only generated replies are removed and regenerated during the second
         // pass. Existing words promoted by the chat model remain ordinary paths.
         private boolean generatedReply, chatRank;
+        private boolean partialPick, continued;
+        private Sentence sentence;
         private String nineInput, phraseInput;
         int omitted; // 正数为省略的韵母数，-1 仅表示未输完的尾音，0 不参与专用排序。
         public boolean completion = false;
@@ -503,8 +510,38 @@ public final class Engine {
     private static boolean learnable(String w) { return w != null && !ReviewHistory.sensitive(w); }
     private String scene = "";
     private final ArrayList<Integer> pending = new ArrayList<>();
-    // A single displayed choice can contribute several dictionary entries.
-    private final ArrayList<Integer> pendingStarts = new ArrayList<>();
+    // Local to this composition. Never retain the candidate row (or its
+    // neural scores) just to follow a sentence after choosing its first word.
+    private static final class Sentence {
+        final String text;
+        final String[] syllables, entered;
+        Sentence(String text, String[] syllables, String[] entered) {
+            this.text = text;
+            this.syllables = syllables;
+            this.entered = entered;
+        }
+    }
+    // One selection can contribute several dictionary entries. Keep its
+    // undo boundary and its verified suffix together, including in previews.
+    private static final class PendingPick {
+        final PendingPick previous;
+        final int start, size;
+        final String remaining;
+        final Sentence sentence;
+        final boolean nine, privacy;
+        final long revision;
+        PendingPick(Engine e, int start, Candidate c, String remaining) {
+            previous = e.pendingPick;
+            this.start = start;
+            this.remaining = remaining;
+            size = c.text.length();
+            sentence = c.sentence;
+            nine = e.t9;
+            privacy = e.privacy;
+            revision = e.installRevision;
+        }
+    }
+    private volatile PendingPick pendingPick;
 
     // ================= 加载 =================
 
@@ -1433,6 +1470,158 @@ public final class Engine {
 
     // ================= 主查询 =================
 
+    // Keep only short, selectable paths. The lattice and its backpointers
+    // are local to queryCore and must never escape to a view or worker.
+    private static final class Prefixes {
+        final String code;
+        final Candidate[] best;
+        List<Candidate> first, original;
+        Prefixes(String code) {
+            this.code = code;
+            best = new Candidate[Math.min(code.length(), 5 * 7 + 1)];
+        }
+    }
+
+    private void collectPrefixes(ArrayList<St>[] dp, Prefixes prefixes) {
+        int[] reverse = new int[5];
+        for (int end = 1; end < prefixes.best.length; end++) {
+            if (dp[end].isEmpty()) continue;
+            St top = dp[end].get(0);
+            int count = 0, size = 0;
+            for (St p = top; p.bi >= 0; p = dp[p.bi].get(p.bk)) {
+                Edge e = p.via;
+                if (e == null) continue; // explicit separator
+                // Overlay and repair edges are only valid as complete paths.
+                if (count == reverse.length || e.entry < 0 || e.alternate != null || e.tail || e.cost > 0
+                        || (size += syls.get(e.entry).length) > 5) {
+                    count = 0;
+                    break;
+                }
+                reverse[count++] = e.entry;
+            }
+            if (count == 0) continue;
+            int[] ids = new int[count];
+            StringBuilder text = new StringBuilder();
+            for (int i = 0; i < count; i++) {
+                ids[i] = reverse[count - 1 - i];
+                text.append(words.get(ids[i]));
+            }
+            String word = text.toString();
+            prefixes.best[end] = new Candidate(word, word, end, top.score, ids, top.lm, false);
+        }
+    }
+
+    private List<Candidate> prefixPicks(List<Candidate> row, Prefixes decoded) {
+        String in = decoded.code;
+        ArrayList<Candidate> picks = new ArrayList<>(), alternatives = new ArrayList<>();
+        for (int rank = 0; rank < Math.min(4, row.size()); rank++) {
+            Candidate head = row.get(rank);
+            if (head.isSymbol() || head.prediction || head.completion || head.consumed != in.length()) continue;
+            if (head.text.length() < (head.continued ? 2 : 3)) break;
+            String reading = pinyinOf(head);
+            String[] syllables = reading.split("'");
+            if (syllables.length != head.text.length()) continue;
+            String surface = head.entered != null ? head.entered : alignLegacyReading(reading, head.text, in);
+            String[] entered = surface.equals(reading) ? syllables : surface.split("'");
+            if (entered.length != syllables.length) continue;
+            int[] ends = WordPack.syllableEnds(in, entered, t9);
+            Sentence sentence = ends == null ? null : new Sentence(head.text, syllables, entered);
+            if (ends == null) {
+                ends = WordPack.literalPrefixEnds(in, entered, t9);
+                if (ends[0] == 0) continue;
+            }
+            int length = syllables.length;
+            boolean[] boundary = new boolean[length+1];
+            int at = 0;
+            for (int id : head.entries) {
+                at += syls.get(id).length;
+                if (at <= length) boundary[at] = true;
+            }
+            int first = head.entries.length == 0 ? 0 : syls.get(head.entries[0]).length;
+            int word = first >= 2 && first <= 5 && first < length ? first : 2;
+            int middle = length >= 6 ? 4 : 3;
+            int used = 0;
+            for (int size : new int[]{word, 2, middle, 1, 3, 5}) {
+                if (size >= length || (used & 1 << size) != 0) continue;
+                if (size == 5 && !boundary[size]) continue;
+                used |= 1 << size;
+                int end = ends[size-1];
+                if (end <= 0 || end >= in.length() || end >= decoded.best.length) continue;
+                Candidate independent = decoded.best[end];
+                if (independent != null && independent.text.length() != size) independent = null;
+                String text = head.text.substring(0, size);
+                int[] ids = alignedEntries(text, "", syllables, false);
+                // Avoid cutting into the next word just to fill a slot.
+                if (size > 1 && !boundary[size] && (ids == null || ids.length > 1
+                        && syls.get(ids[ids.length - 1]).length < 2)
+                        && (independent == null || independent.entries.length > 1)
+                        && !(size == 2 && first != 1)) continue;
+                if (ids != null && !WordPack.suppressedWords.contains(text)) {
+                    Candidate item = new Candidate(text, text, end, head.score, ids, head.lmPart, false);
+                    item.sentence = sentence;
+                    if (entered != syllables) item.entered = String.join("'", java.util.Arrays.copyOf(entered,size));
+                    picks.add(item);
+                }
+                if (independent != null && (ids == null || !independent.text.equals(text))
+                        && !WordPack.suppressedWords.contains(independent.text))
+                    alternatives.add(independent);
+                if (picks.size() >= 4) break;
+            }
+            break;
+        }
+        picks.addAll(alternatives);
+        return picks;
+    }
+
+    private List<Candidate> mixPrefixes(List<Candidate> row, List<Candidate> picks, Origin origin, String code) {
+        if (picks.isEmpty() || row.isEmpty()) return row;
+        int length = code.length();
+        // Keep all five leading choices, including tap-only continuations.
+        // Interleave distinct cuts instead of grouping every short homophone.
+        int extra = 0;
+        for (Candidate c : row) if (c.isSymbol()) { extra = 1; break; }
+        int slot = 5 + extra;
+        int limit = maxCandidates + extra;
+        ArrayList<Candidate> out = new ArrayList<>(row);
+        for (Candidate c : picks) {
+            int old = -1;
+            for (int i = 0; i < out.size(); i++) {
+                if (out.get(i).text.equals(c.text)) { old = i; break; }
+            }
+            // A full reading (or a tap-only completion) keeps its own
+            // consumption. After a pick, a truncated final syllable can
+            // compete with the next initial (饭 = fa... vs 饭吧 = f b).
+            if (old >= 0) {
+                Candidate existing = out.get(old);
+                if (existing.completion || existing.isSymbol()
+                        || existing.consumed == length && (!row.get(0).continued || c.sentence == null
+                        || WordPack.initialCount(code, pinyinOf(existing).split("'"), false, t9) == 0)
+                        || old < slot && existing.consumed == c.consumed && c.sentence == null) continue;
+                out.remove(old);
+            } else if (out.size() >= limit) {
+                int drop = Math.min(limit, out.size()) - 1;
+                while (drop >= slot && (out.get(drop).completion || out.get(drop).isSymbol()
+                        || out.get(drop).consumed == length && out.get(drop).text.length() == 1)) drop--;
+                if (drop < slot) continue;
+                out.remove(drop);
+            }
+            Candidate pick = copyPath(c);
+            pick.origin = origin;
+            pick.phraseInput = code;
+            pick.partialPick = true;
+            pick.alternative = old != 0;
+            // An earlier short spelling can have the same surface form but
+            // consume a different number of digits (e.g. 我 = 9 or 96).
+            if (old >= 0 && old < slot) {
+                out.add(old, pick);
+                continue;
+            }
+            out.add(Math.min(slot, out.size()), pick);
+            slot += 2;
+        }
+        return out;
+    }
+
     // Ordinary paths can be rescored or promoted independently of the first frame.
     private static Candidate copyPath(Candidate c) {
         Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
@@ -1440,6 +1629,7 @@ public final class Engine {
         d.omitted = c.omitted; d.finalInitial = c.finalInitial; d.classic = c.classic; d.rare = c.rare;
         d.reserveThird = c.reserveThird; d.generatedReply=c.generatedReply; d.chatRank=c.chatRank;
         d.nineInput=c.nineInput; d.phraseInput=c.phraseInput;
+        d.partialPick=c.partialPick; d.continued=c.continued; d.sentence=c.sentence;
         return d;
     }
 
@@ -1462,8 +1652,10 @@ public final class Engine {
                 && origin.nine==t9 && current(src.get(0));
         // Only an otherwise empty first frame runs the cold-start encoder.
         // In that case there is no general beam left to rerank.
-        if (refresh && src.get(0).nineInput!=null) return null;
-        List<Candidate> beam=refresh && origin.direct!=null ? origin.direct : src;
+        if (src.get(0).continued || refresh && src.get(0).nineInput!=null) return null;
+        Prefixes prefixes = origin == null ? null : origin.prefixes;
+        List<Candidate> original = prefixes != null && prefixes.original != null ? prefixes.original : src;
+        List<Candidate> beam=refresh && origin.direct!=null ? origin.direct : original;
         int symbolIndex = 0;
         for (Candidate c : beam) {
             // A model-only path is reinserted once after the background pass.
@@ -1509,8 +1701,8 @@ public final class Engine {
             // A newly inserted prediction can shift the last exact character
             // beyond the first frame's length. Trim guesses, not homophones.
             trimCandidates(out, norm(origin.pending));
-        } else if (alignedResult || origin != null && origin.last != null || out.size()>src.size()-(symbol==null ? 0 : 1)) {
-            int keep=Math.max(maxCandidates,src.size()-(symbol==null ? 0 : 1));
+        } else if (alignedResult || origin != null && origin.last != null || out.size()>original.size()-(symbol==null ? 0 : 1)) {
+            int keep=Math.max(maxCandidates,original.size()-(symbol==null ? 0 : 1));
             if (out.size()>keep) out.subList(keep,out.size()).clear();
         }
         demoteSuppressed(out);
@@ -1528,7 +1720,56 @@ public final class Engine {
             out.add(Math.min(symbolIndex, out.size()), symbol);
         }
         for (Candidate c : out) if (!c.isSymbol() && !c.completion) c.alternative = c != out.get(0);
+        if (prefixes != null && currentContext && origin.nine == t9 && current(src.get(0))) {
+            List<Candidate> picks = refresh ? prefixPicks(out, prefixes) : prefixes.first;
+            return mixPrefixes(out, picks, origin, prefixes.code);
+        }
         return out;
+    }
+
+    // The cold-start sentence encoder is intentionally disabled with pending
+    // text. On T9 the remaining digits can then have no lexical path at all.
+    // Carry only a still-aligned suffix, resolving its real dictionary IDs
+    // again so a hidden word or a changed reading cannot be committed.
+    private Candidate pendingSuffix(String code) {
+        PendingPick pick = pendingPick;
+        if (pick == null || pick.sentence == null || pick.nine != t9 || pick.privacy != privacy
+                || pick.revision != installRevision || !pick.remaining.equals(code)) return null;
+        Sentence s = pick.sentence;
+        String text = s.text.substring(pick.size);
+        if (text.isEmpty() || WordPack.suppressedWords.contains(text)) return null;
+        String[] reading = java.util.Arrays.copyOfRange(s.syllables, pick.size, s.syllables.length);
+        int[] ids = alignedEntries(text, "", reading, false);
+        if (ids == null) return null;
+        Candidate c = new Candidate(text, text, code.length(), 0, ids, 0, false);
+        if (s.entered != s.syllables)
+            c.entered = String.join("'", java.util.Arrays.copyOfRange(s.entered, pick.size, s.entered.length));
+        c.continued = true;
+        c.phraseInput = code;
+        return c;
+    }
+
+    // An edited numeric remainder can have no complete path. The opening
+    // model is off once a word is pending. Offer a word or a character
+    // using only the first two keys, without guessing the rest of the text.
+    private void pendingNinePrefixes(String code, List<Candidate> row) {
+        for (int i = 0; i < code.length(); i++)
+            if (code.charAt(i) < '2' || code.charAt(i) > '9') return;
+        HashSet<String> seen = new HashSet<>();
+        for (int size = Math.min(2, code.length() - 1); size > 0; size--) {
+            String part = code.substring(0, size);
+            List<Candidate> words = queryCore(part, null, null, null, false, null);
+            recallNine(part, words);
+            int count = 0;
+            for (Candidate word : words) {
+                if (word.consumed != size || word.extra != null || word.entries.length == 0
+                        || WordPack.suppressedWords.contains(word.text) || !seen.add(word.text)) continue;
+                word.phraseInput = code;
+                word.partialPick = true;
+                row.add(word);
+                if (++count >= 5) break;
+            }
+        }
     }
 
     public List<Candidate> query(String raw, boolean doRerank) {
@@ -1545,7 +1786,10 @@ public final class Engine {
         String spelling = indexedSpelling(in);
         WordRepair.Query edits=correction && fuzzyLattice && repairs!=null && assistTyping()
                 && in.length()>=3 && in.length()<=WordRepair.MAX_LENGTH ? repairs.new Query(spelling) : null;
-        ArrayList<Candidate> result = queryCore(in, last, scores, edits, abbreviatedOpening);
+        Candidate suffix = in.length() == raw.length() ? pendingSuffix(in) : null;
+        Prefixes prefixes = in.length() >= (suffix == null ? 3 : 2) && in.length() == raw.length()
+                ? new Prefixes(in) : null;
+        ArrayList<Candidate> result = queryCore(in, last, scores, edits, abbreviatedOpening, prefixes);
         if (in.isEmpty()) return result;
         if (correction && !t9 && !fuzzyLattice) {
             HashMap<String, Candidate> best = new HashMap<>();
@@ -1554,7 +1798,7 @@ public final class Engine {
                 String var = v[0];
                 double cost = Double.parseDouble(v[1]);
                 int taken = 0;
-                for (Candidate c : queryCore(var, null, scores, null, false)) {
+                for (Candidate c : queryCore(var, null, scores, null, false, null)) {
                     if (c.consumed != var.length()) continue; // 只要覆盖整段输入的候选
                     Candidate cc = new Candidate(c.text, c.evalText, in.length(), c.score - editPenalty * cost, c.entries, c.lmPart, false);
                     cc.corrected = true; cc.extra = c.extra;
@@ -1631,12 +1875,29 @@ public final class Engine {
             if (offerSymbols) SymbolCandidates.insert(direct,in,true);
         }
         if (in.equals(raw)) dialogueChoices(result,in,null,doRerank);
+        if (suffix != null) {
+            for (int i = result.size() - 1; i >= 0; i--)
+                if (result.get(i).text.equals(suffix.text)) result.remove(i);
+            result.add(0, suffix);
+        } else if (t9 && result.isEmpty() && !pending.isEmpty() && in.equals(raw))
+            pendingNinePrefixes(in, result);
         trimCandidates(result, in);
         if (!t9) appendExact(result, in);
         demoteSuppressed(result);
         if (offerSymbols && in.length() == raw.length()) SymbolCandidates.insert(result, in, t9);
-        return stamp(result, profile, doRerank || privacy ? null : raw, last, paths,
+        stamp(result, profile, doRerank || privacy ? null : raw, last, paths,
                 scores==null ? null : scores.keyMass(this,in,t9),direct);
+        if (prefixes == null || result.isEmpty()) return result;
+        Origin origin = result.get(0).origin;
+        prefixes.first = prefixPicks(result, prefixes);
+        List<Candidate> shown = mixPrefixes(result, prefixes.first, origin, in);
+        if (!doRerank && neural != null && alpha > 0) {
+            // Keep the exact old shortlist for neural reranking. The extra
+            // display slots must not compete with sentences for model scores.
+            if (shown != result) prefixes.original = result;
+            origin.prefixes = prefixes;
+        }
+        return shown;
     }
 
     // Interior initials have no edges in the ordinary T9 word lattice.
@@ -3602,7 +3863,7 @@ public final class Engine {
     }
 
     private ArrayList<Candidate> queryCore(String in, LastInitial last, DailyWords.Scores scores,
-                                           WordRepair.Query edits, boolean abbreviatedOpening) {
+                                           WordRepair.Query edits, boolean abbreviatedOpening, Prefixes prefixes) {
         int n = in.length();
         boolean parsable = fullParse(in, true);
         curFuzzyPenalty = parsable ? fuzzyPenaltyParsable : fuzzyPenaltyBroken;
@@ -3760,6 +4021,7 @@ public final class Engine {
             if (last.retro != null) anchor(last.retro, dp);
         }
         Collections.sort(dp[n], BY_ST);
+        if (prefixes != null) collectPrefixes(dp, prefixes);
 
         ArrayList<Candidate> cands = new ArrayList<>();
         // 相同词可能由不同长度的按键匹配（例如 shenm 的末尾简拼和 shenmo 的完整口语拼写）。
@@ -4755,7 +5017,8 @@ public final class Engine {
             setContext(context + c.text);
             return result;
         }
-        if (in.isEmpty() || (c.completion || c.chatRank) && !current(c)
+        if (in.isEmpty() || (c.completion || c.chatRank || c.partialPick || c.continued) && !current(c)
+                || c.partialPick && c.consumed >= in.length()
                 || c.nineInput!=null && !raw.equals(c.nineInput)
                 || c.phraseInput!=null && (!in.equals(c.phraseInput) || raw.length()!=in.length()))
             return new SelectResult(null, in);
@@ -4768,10 +5031,12 @@ public final class Engine {
             if ((c.extra != null || c.completion) && c.consumed != in.length()) return new SelectResult(null, in);
             for (int id : c.entries) pending.add(id);
         }
-        pendingStarts.add(start);
         String remaining = in.substring(Math.min(c.consumed, in.length()));
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
-        if (!remaining.isEmpty()) return new SelectResult(null, remaining);
+        if (!remaining.isEmpty()) {
+            pendingPick = new PendingPick(this, start, c, remaining);
+            return new SelectResult(null, remaining);
+        }
         StringBuilder text = new StringBuilder(), reading = new StringBuilder();
         List<String> selected = new ArrayList<>();
         for (int id : pending) {
@@ -4786,7 +5051,7 @@ public final class Engine {
             if (reading.length() > 0) reading.append('/');
             reading.append(c.extra);
         }
-        boolean phrase = pendingStarts.size() > 1 && selected.size() > 1 && text.length() <= 8;
+        boolean phrase = pendingPick != null && selected.size() > 1 && text.length() <= 8;
         cancelPending();
         SelectResult result = new SelectResult(text.toString(), "");
         if (learn && !privacy && !selected.isEmpty())
@@ -4942,28 +5207,29 @@ public final class Engine {
     /** Snapshot only the local decoder's pending choices, never editor text. */
     static final class Pending {
         private final ArrayList<Integer> entries=new ArrayList<>();
-        private final ArrayList<Integer> starts=new ArrayList<>();
+        private PendingPick picked;
         private long revision;
     }
     void savePending(Pending saved) {
         saved.entries.addAll(pending);
-        saved.starts.addAll(pendingStarts);
+        saved.picked = pendingPick;
         saved.revision=installRevision;
     }
     void restorePending(Pending saved) {
         cancelPending();
         if (installRevision!=saved.revision) return;
         pending.addAll(saved.entries);
-        pendingStarts.addAll(saved.starts);
+        pendingPick = saved.picked;
     }
 
     void undoPendingPick() {
-        if (pendingStarts.isEmpty()) return;
-        int from=pendingStarts.remove(pendingStarts.size()-1);
-        pending.subList(from,pending.size()).clear();
+        PendingPick pick = pendingPick;
+        if (pick == null) return;
+        pending.subList(pick.start, pending.size()).clear();
+        pendingPick = pick.previous;
     }
 
-    public void cancelPending() { pending.clear(); pendingStarts.clear(); }
+    public void cancelPending() { pending.clear(); pendingPick = null; }
 
     public void commitText(String text) {
         commitText(text, !privacy);

@@ -80,7 +80,7 @@ QVariantMap Trial::view() const {
     const auto title = methods ? QString::fromUtf8(panelLabel(session_.get(), "全部输入法"))
         : passive ? QString::fromUtf8(panelLabel(session_.get(), "联想   Ctrl + ;  选词"))
         : raw.empty() ? QString::fromStdString(modeName(v, session_.get())) : QString::fromUtf8(v.preedit);
-    return {{"title", title}, {"methods", methods}, {"numbered", methods || (!passive && v.mode != PRE_ENGLISH_PREDICT && v.mode != PRE_T9)},
+    return {{"title", title}, {"methods", methods}, {"numbered", methods || (!passive && v.mode != PRE_ENGLISH_PREDICT)},
             {"ready", true}, {"revision", QVariant::fromValue<qulonglong>(v.revision)},
             {"text", committed_}, {"left", QString::fromUcs4(raw.data(), cursor)},
             {"right", QString::fromUcs4(raw.data() + cursor, raw.size() - cursor)},

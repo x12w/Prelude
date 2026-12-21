@@ -191,7 +191,7 @@ impl Cached {
         if raw.is_empty() {
             return;
         }
-        if !skip.word_pack && matches!(m, Mode::Pinyin | Mode::T9) && self.prefs.flag("wordPack") {
+        if !skip.word_pack && m == Mode::Pinyin && self.prefs.flag("wordPack") {
             let stamp = stamp(&dir.join(crate::word_pack::NAME));
             if stamp != self.dictionary {
                 self.personal_terms = crate::word_pack::index(dir).unwrap_or_default();

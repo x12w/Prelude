@@ -11,6 +11,8 @@ extern "C" {
 typedef struct PreludeResources PreludeResources;
 typedef struct PreludeSession PreludeSession;
 // PRE_ENGLISH stays literal (solitary Shift). Prediction is opt-in.
+// PRE_T9 is reserved for PRE_TOUCH sessions. Desktop digits select
+// candidates and do not change the active input method.
 enum PreludeMode { PRE_PINYIN = 0, PRE_ENGLISH = 1, PRE_WUBI = 2, PRE_T9 = 3, PRE_ENGLISH_PREDICT = 4,
     PRE_JAPANESE, PRE_KOREAN, PRE_SPANISH, PRE_FRENCH, PRE_GERMAN, PRE_PORTUGUESE, PRE_RUSSIAN };
 enum PreludeOptions { PRE_TOUCH = 1, PRE_LIGHT = 2, PRE_TRIAL = 4 };

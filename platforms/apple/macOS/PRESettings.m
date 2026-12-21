@@ -27,7 +27,7 @@ typedef NSArray<NSArray<NSString *> *> *PRETable;
 enum { Start, Methods, Prediction, Library, Words, Looks, Tools, Handwriting, System, Guide };
 enum { Sidebar = 184, Left = Sidebar + 32, Body = 704, Width = Left + Body + 32, Height = 682 };
 static NSArray<NSString *> *samples(void) {
-    return @[@"nihao", @"", @"wqiy", @"64426", @"hello", @"konnichiha", @"dkssudgktpdy",
+    return @[@"nihao", @"", @"wqiy", @"", @"hello", @"konnichiha", @"dkssudgktpdy",
              @"hola", @"bonjour", @"hallo", @"ola", @"ghbdtn"];
 }
 
@@ -152,7 +152,6 @@ static NSArray<NSString *> *samples(void) {
             [NSString stringWithFormat:PRELabel(@"输入 %@ 试一试"), samples()[m]];
         NSString *help = m == PRE_ENGLISH ? PRELabel(@"输入的内容会原样保留，单按 Shift 返回上一种输入法") :
             m == PRE_ENGLISH_PREDICT ? PRELabel(@"按 Tab 采用候选词，按空格保留原文") :
-            m == PRE_T9 ? PRELabel(@"用 2 到 9 输入拼音，按空格选首项，或点击候选词") :
             PRELabel(@"按空格选首项，按回车保留原文，按 Esc 取消");
         CGFloat mid = NSMidY(self.bounds);
         NSMutableParagraphStyle *center = [NSMutableParagraphStyle new];
@@ -620,7 +619,7 @@ static NSString *modeName(NSString *code) {
             else [self note:PRELabel(@"无法更改顺序。")];
         }];
     }
-    [self label:PRELabel(@"九键用 2–9 输入、1 分词。日文用罗马字，韩文用两套式，俄文用 ЙЦУКЕН 键位。")
+    [self label:PRELabel(@"日文用罗马字，韩文用两套式，俄文用 ЙЦУКЕН 键位。")
               x:Left y:546 w:Body size:13];
     [self button:PRELabel(@"加入或移出快捷切换") x:Left+184 y:583 w:190 primary:NO action:^(NSControl *b) {
         PRERow row = [self selectedRow]; if (!row) return;
@@ -654,7 +653,7 @@ static NSString *modeName(NSString *code) {
         PRELabel(@"不使用个人短语"), PRELabel(@"不推荐表情"), PRELabel(@"不推荐符号"), PRELabel(@"不使用兴趣词库"), PRELabel(@"不使用个人词库")];
     NSString *code = @(pre_code((int)_restricted));
     for (int i=0;i<8;i++) {
-        if (i==7 && _restricted!=PRE_PINYIN && _restricted!=PRE_T9) break;
+        if (i==7 && _restricted!=PRE_PINYIN) break;
         NSString *key = [NSString stringWithFormat:@"skip.%@.%@", code, keys[i]];
         [self toggle:namesForKeys[i] key:key x:Left+365*(i%2) y:275+58*(i/2)];
     }
@@ -968,7 +967,7 @@ static NSString *modeName(NSString *code) {
         [self button:PRELabel(@"添加") x:Left+596 y:160 w:105 primary:YES action:^(NSControl *b){
             NSString *code = @(pre_code(self->_modes[self->_phraseMode].intValue));
             if (!PRECommand(@"phrases.add", code, self->_code.stringValue, self->_word.stringValue)) {
-                [self note:PRELabel(@"请检查编码与短语。拼音用小写字母，九键用数字 2–9。")]; return;
+                [self note:PRELabel(@"请检查编码和短语。拼音请使用小写字母。")]; return;
             }
             self->_selected = self->_code.stringValue;
             self->_language = 0; self->_filter = @"";

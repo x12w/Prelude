@@ -66,7 +66,7 @@ Architecture: $architecture
 Maintainer: Prelude local build <root@localhost>
 Installed-Size: $(du -sk "$name/usr" | cut -f1)
 Description: $description
- Offline Pinyin, T9, Wubi and English with optional language packs.
+ Offline Pinyin, Wubi and English with optional language packs.
 EOF
     if [[ -n "$depends" ]]; then printf 'Depends: %s\n' "$depends" >> "$name/DEBIAN/control"; fi
     if [[ "$name" == "$fcitx" || "$name" == "$ibus" ]]; then

@@ -32,13 +32,17 @@ final class KeyboardSymbols {
     private static final String[] BOTTOM_UP = {"", "、…", "@/", "_-", "、…", "：；", "@/", "！？"};
 
     final String mode;
+    private final boolean chinese;
     private int preset, gestures = BOTH;
     private final TreeMap<String, String> overrides = new TreeMap<>();
 
-    KeyboardSymbols(String mode) { this.mode = mode; }
+    KeyboardSymbols(String mode) {
+        this.mode = mode;
+        chinese = "zh".equals(InputChoices.owner(mode));
+    }
 
     KeyboardSymbols(KeyboardSymbols source) {
-        mode = source.mode;
+        this(source.mode);
         preset = source.preset;
         gestures = source.gestures;
         overrides.putAll(source.overrides);
@@ -81,7 +85,7 @@ final class KeyboardSymbols {
             ids = new String[]{line.substring(0,1),line.substring(1,2),line.substring(2,3)};
             keys = profile.label(ids[0],false)+" "+profile.label(ids[1],false)+" "+profile.label(ids[2],false);
         }
-        String base = t9 ? "左栏 " + RAIL[index].substring(0,6) : !letters ?
+        String base = t9 ? "左栏 " + sample.localize(RAIL[index].substring(0,6)) : !letters ?
                 "轻点 " + sample.examples(ids, TAP) : "";
         if (gestures == 0) return letters ? keys + " 预设 " + sample.examples(ids, HOLD) : base;
         String hold = sample.examples(ids, HOLD), up = sample.examples(ids, UP);
@@ -127,7 +131,34 @@ final class KeyboardSymbols {
 
     private static String at(String s, int i) { return s.isEmpty() ? "" : s.substring(i, i + 1); }
 
+    // Localize only the preset. An explicit English preset or a literal override
+    // must survive a save/load and must not affect the pinyin separator command.
+    private static final String ASCII_PUNCT = ",.?!:;()[]{}<>\"'\\`~";
+    private static final String ZH_PUNCT    = "，。？！：；（）【】｛｝《》“‘、·～";
+
+    private boolean chinesePunctuation() { return chinese && preset!=LATIN; }
+    String symbolIcon(String fallback) { return chinesePunctuation() ? "？！" : fallback; }
+    boolean latinCommon() {
+        return preset==LATIN || "english".equals(mode) && (preset==DEFAULT || preset==SPLIT || preset==GBOARD);
+    }
+
+    private String localize(String text) {
+        if (text.isEmpty() || !chinesePunctuation()) return text;
+        StringBuilder out=null;
+        for (int i=0;i<text.length();i++) {
+            int k=ASCII_PUNCT.indexOf(text.charAt(i));
+            if (k<0) continue;
+            if (out==null) out=new StringBuilder(text);
+            out.setCharAt(i,ZH_PUNCT.charAt(k));
+        }
+        return out==null ? text : out.toString();
+    }
+
     private String original(String id, int gesture) {
+        return localize(presetValue(id,gesture));
+    }
+
+    private String presetValue(String id, int gesture) {
         LanguageProfile p = LanguageProfile.get(mode);
         boolean en = (mode.equals("english") || p != null) && preset == DEFAULT;
         if (rail(id)) return at(RAIL[preset], id.charAt(1) - '0');

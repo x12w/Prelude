@@ -1,6 +1,6 @@
 use super::{
     calendar,
-    decode::LIMIT,
+    decode::{Remainder, Source, Spelling, LIMIT},
     desktop::{self, Settings},
     Choice, Resources,
 };
@@ -14,7 +14,7 @@ pub enum Mode {
     Pinyin,
     English,
     Wubi,
-    T9,
+    T9, // Touch only. Keep ABI slot 3 stable for iOS and saved mode IDs.
     EnglishPredict,
     Japanese,
     Korean,
@@ -141,6 +141,13 @@ struct MethodMenu {
     selected: usize,
 }
 
+struct Segment {
+    raw: String,
+    word: String,
+    // Reuse the rest of a sentence only while those exact keys remain.
+    remainder: Option<Remainder>,
+}
+
 pub struct Session {
     data: Arc<Resources>,
     touch: bool,
@@ -179,7 +186,8 @@ pub struct Session {
     predicted: Option<Vec<(String, f32)>>,
     // Converted segments stay provisional until all the input is consumed.
     // Preserve exactly the keys they replaced so Backspace can undo a pick.
-    segments: Vec<(String, String)>,
+    segments: Vec<Segment>,
+    spelling: Option<Spelling>,
     input: String,
     cursor: usize,
     quote_open: [bool; 2],
@@ -234,6 +242,7 @@ impl Session {
             context: String::new(),
             predicted: None,
             segments: vec![],
+            spelling: None,
             input: String::new(),
             cursor: 0,
             quote_open: [false; 2],
@@ -248,7 +257,7 @@ impl Session {
     fn prefix(&self) -> String {
         self.segments
             .iter()
-            .map(|(_, word)| word.as_str())
+            .map(|segment| segment.word.as_str())
             .collect()
     }
     fn display(&self, keys: &str) -> String {
@@ -278,7 +287,7 @@ impl Session {
         }
         self.segments
             .iter()
-            .map(|(_, w)| w.chars().count())
+            .map(|segment| segment.word.chars().count())
             .sum::<usize>()
             + self.cursor
     }
@@ -334,6 +343,7 @@ impl Session {
         self.replace_english = false;
         self.input.clear();
         self.segments.clear();
+        self.spelling = None;
         self.cursor = 0;
         self.selected = 0;
         self.choices.clear();
@@ -529,6 +539,7 @@ impl Session {
     fn refresh(&mut self) {
         self.passive = false;
         self.selected = 0;
+        self.spelling = None;
         if self.special() {
             self.choices = self.data.assist.special(
                 &self.input,
@@ -559,14 +570,24 @@ impl Session {
             let predicted = self
                 .predicted
                 .get_or_insert_with(|| self.data.next_words(&ctx));
-            self.data.decode(
+            let source = match self.segments.last() {
+                Some(Segment {
+                    remainder: Some(suffix),
+                    ..
+                }) if suffix.keys == self.input => Source::Remainder(suffix),
+                None if self.privacy == Privacy::Normal && self.options.chat => Source::Dialogue,
+                _ => Source::Lexicon,
+            };
+            let (choices, spelling) = self.data.decode(
                 &self.input,
                 &ctx,
                 self.mode == Mode::T9,
                 self.width,
                 predicted,
-                self.privacy == Privacy::Normal && self.segments.is_empty() && self.options.chat,
-            )
+                source,
+            );
+            self.spelling = spelling;
+            choices
         };
         let n = self.input.len();
         if !self.touch && n > 0 && self.segments.is_empty() {
@@ -801,8 +822,16 @@ impl Session {
             }
         } else {
             self.predicted = None;
-            self.segments
-                .push((self.input[..self.input.len() - rest.len()].into(), c.text));
+            let cut = self.input.len() - rest.len();
+            let remainder = self
+                .spelling
+                .as_ref()
+                .and_then(|s| s.after(&c.text, cut, rest));
+            self.segments.push(Segment {
+                raw: self.input[..cut].into(),
+                word: c.text,
+                remainder,
+            });
             self.input = rest.into();
             self.cursor = self.input.len();
             self.refresh();
@@ -895,7 +924,7 @@ impl Session {
         {
             self.finish(false);
         }
-        let length = self.input.len() + self.segments.iter().map(|(k, _)| k.len()).sum::<usize>();
+        let length = self.input.len() + self.segments.iter().map(|s| s.raw.len()).sum::<usize>();
         if length >= LIMIT {
             if c == '\'' {
                 return;
@@ -918,7 +947,7 @@ impl Session {
     }
 
     fn undo_word(&mut self) {
-        if let Some((raw, _)) = self.segments.pop() {
+        if let Some(Segment { raw, .. }) = self.segments.pop() {
             self.predicted = None;
             self.input.insert_str(0, &raw);
             self.cursor += raw.len();
@@ -955,9 +984,13 @@ impl Session {
             ')' => "）",
             '[' => "【",
             ']' => "】",
+            '{' => "｛",
+            '}' => "｝",
             '<' => "《",
             '>' => "》",
             '\\' => "、",
+            '`' => "·",
+            '~' => "～",
             '"' => {
                 if self.quote_open[0] {
                     "”"
@@ -1009,7 +1042,7 @@ impl Session {
             "拼音 Pinyin",
             "English",
             "五笔 Wubi",
-            "九键 T9",
+            "", // reserved for touch
             "English · Tab",
             "日本語",
             "한국어",
@@ -1082,7 +1115,9 @@ impl Session {
             } else {
                 mods
             };
-        let switchable = |m| self.touch || m == Mode::English || self.options.enabled.contains(&m);
+        let switchable = |m| {
+            self.touch || m == Mode::English || (m != Mode::T9 && self.options.enabled.contains(&m))
+        };
         let key = match (key, mods) {
             (71 | 103, 3) if !self.touch => NEXT_MODE, // Ctrl + Shift + G
             (59 | 58, 3) if !self.touch => EXPRESSIONS, // Ctrl + Shift + ;

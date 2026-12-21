@@ -84,7 +84,7 @@ file(GLOB NOTICES CONFIGURE_DEPENDS "${ROOT}/licenses/*.txt")
 set(RESOURCE_FILES "${ASSETS}/pinyin.bin" "${ASSETS}/sentence.bin" "${ASSETS}/wubi.tsv"
     "${ASSETS}/links.tsv" "${ASSETS}/rare.tsv" "${ASSETS}/english.bin" "${ASSETS}/dialogue-zh.bin"
     "${ASSETS}/dialogue-next.bin" "${ASSETS}/shapes.tsv" "${ASSETS}/assist.tsv"
-    "${ASSETS}/ink.bin" "${ASSETS}/hand-readings.tsv" "${ASSETS}/nine-order.bin" "${ASSETS}/nine-initials.bin")
+    "${ASSETS}/ink.bin" "${ASSETS}/hand-readings.tsv")
 if(MODEL_DEP)
   list(APPEND RESOURCE_FILES "${ASSETS}/words.bin" ${SPELLING_DEP})
 endif()
@@ -100,7 +100,6 @@ add_custom_command(OUTPUT ${RESOURCE_FILES}
           "${ROOT}/android/src/com/shurufa/ime/SymbolNames.java"
           "${ROOT}/android/src/com/shurufa/ime/Kaomoji.java"
           "${ROOT}/prediction/shapes.tsv" "${ROOT}/prediction/hand-readings.tsv"
-          "${ROOT}/prediction/nine-order.bin" "${ROOT}/prediction/nine-initials.bin"
           "${ROOT}/prediction/aligned-zh.bin" "${ROOT}/prediction/dialogue-split.onnx"
           "${CMAKE_CURRENT_BINARY_DIR}/model.txt"
           "${PRELUDE_DATA}/lexicon.tsv" "${PRELUDE_DATA}/bigram.tsv" "${PRELUDE_DATA}/wubi.tsv"

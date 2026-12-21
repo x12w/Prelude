@@ -51,7 +51,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        let enabled = vec![Mode::Pinyin, Mode::EnglishPredict, Mode::Wubi, Mode::T9];
+        let enabled = vec![Mode::Pinyin, Mode::EnglishPredict, Mode::Wubi];
         Self {
             skip: Default::default(),
             sources: 0,
@@ -476,21 +476,19 @@ impl Assist {
         if raw.is_empty() || !use_symbols && !use_emoji {
             return;
         }
-        let nine = mode == Mode::T9;
         let key = raw.replace('\'', "").to_lowercase();
         let mut suggestions = Vec::new();
         let mut symbol = None;
-        if mode == Mode::Pinyin || nine {
+        if mode == Mode::Pinyin {
             if use_symbols {
                 for rule in self.get("symbol", &key) {
                     if let Some((reading, text)) = rule.split_once('|') {
                         let mut offset = 0;
                         if reading.split(' ').all(|part| {
-                            let part = if nine { data::t9(part) } else { part.into() };
                             if offset > 0 && raw.as_bytes().get(offset) == Some(&b'\'') {
                                 offset += 1;
                             }
-                            if !raw[offset..].starts_with(&part) {
+                            if !raw[offset..].starts_with(part) {
                                 return false;
                             }
                             offset += part.len();
@@ -504,11 +502,7 @@ impl Assist {
                 }
             }
             if use_emoji {
-                suggestions.extend(
-                    self.get(if nine { "digits" } else { "py" }, &key)
-                        .iter()
-                        .take(12),
-                );
+                suggestions.extend(self.get("py", &key).iter().take(12));
             }
         } else if mode == Mode::EnglishPredict {
             if use_emoji {

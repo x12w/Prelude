@@ -125,7 +125,7 @@ inline const char *panelLabel(const PreludeSession *session, const char *label) 
 inline std::string modeName(const PreludeView &v, const PreludeSession *session) {
     if (v.mode == PRE_ENGLISH) return "English";
     if (v.mode == PRE_ENGLISH_PREDICT) return "English · Tab";
-    static const char *names[]={"拼音","English","五笔","九键","English","日本語","한국어","Español","Français","Deutsch","Português","Русский"};
+    static const char *names[]={"拼音","English","五笔","Prelude","English","日本語","한국어","Español","Français","Deutsch","Português","Русский"};
     std::string mode=v.mode>=0 && v.mode<=PRE_RUSSIAN ? panelLabel(session, names[v.mode]) : "闻弦";
     return v.mode>PRE_ENGLISH_PREDICT ? mode : mode + (v.punctuation ? " 。" : " .");
 }

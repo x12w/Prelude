@@ -319,7 +319,7 @@ int main(int argc, char **argv) {
     host.keys->OnSetFocus(FALSE);
     fs::create_directories(dir / "Prelude");
     const auto settings = dir / "Prelude" / "desktop-v1.json";
-    std::ofstream(settings) << R"({"version":1,"modes":["pinyin","t9"],"default":"pinyin",)"
+    std::ofstream(settings) << R"({"version":1,"modes":["pinyin","wubi"],"default":"pinyin",)"
         R"("learn":1,"context":0,"look":4,"theme":2,"pageSize":4,"vertical":1})";
     reads = host.reads;
     host.chord('G');
@@ -327,13 +327,13 @@ int main(int argc, char **argv) {
     CHECK(host.key('1') && host.text.empty());
     host.chord(VK_F9);
     CHECK(host.key('2') && host.text.empty());
-    for (char key : std::string("64426")) CHECK(host.key(key));
-    CHECK(host.key(VK_SPACE) && host.text == L"你好");
+    for (char key : std::string("WQ")) CHECK(host.key(key));
+    CHECK(host.key(VK_SPACE) && host.text == L"你");
     CHECK(host.reads == reads);
     const auto history = dir / "Prelude" / "selections-v1.tsv";
     std::ifstream file(history, std::ios::binary);
     std::string saved;
-    CHECK(std::getline(file, saved) && saved.starts_with("t9\t64426\t你好\t1\t"));
+    CHECK(std::getline(file, saved) && saved.starts_with("wubi\twq\t你\t1\t"));
     file.close();
     auto bytes = fs::file_size(history);
     host.chord('G');

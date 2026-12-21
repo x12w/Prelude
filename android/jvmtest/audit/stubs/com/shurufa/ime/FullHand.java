@@ -10,9 +10,9 @@ final class FullHand {
     android.view.inputmethod.InputConnection preview;
     void setFloating(boolean on){floating=on;}
     boolean isFloating(){return floating;}
-    void showPreview(android.view.inputmethod.InputConnection editor,int selectionLength){preview=editor;}
+    void showPreview(android.view.inputmethod.InputConnection editor,int start,int end){preview=editor;}
     void previewEdit(){}
-    void previewSelection(int length){}
+    void previewSelection(int start,int end){}
     void previewTheme(){}
     void applyAlpha(){}
     void refreshSize(){}

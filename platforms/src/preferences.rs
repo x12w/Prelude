@@ -63,9 +63,7 @@ const LIMITS: &[&str] = &[
 fn option(key: &str) -> io::Result<(i32, i32, i32)> {
     if let Some((code, feature)) = key.strip_prefix("skip.").and_then(|s| s.split_once('.')) {
         let m = mode(code)?;
-        if LIMITS.contains(&feature)
-            && (feature != "wordPack" || matches!(m, Mode::Pinyin | Mode::T9))
-        {
+        if LIMITS.contains(&feature) && (feature != "wordPack" || m == Mode::Pinyin) {
             return Ok((0, 1, 0));
         }
     }
@@ -75,9 +73,14 @@ fn option(key: &str) -> io::Result<(i32, i32, i32)> {
         .map(|&(_, lo, hi, default)| (lo, hi, default))
         .ok_or_else(|| invalid("unknown option"))
 }
+fn methods() -> impl Iterator<Item = Mode> {
+    Mode::ALL
+        .into_iter()
+        .filter(|m| !matches!(m, Mode::English | Mode::T9))
+}
 fn mode(code: &str) -> io::Result<Mode> {
-    Mode::from_code(code)
-        .filter(|&m| m != Mode::English)
+    methods()
+        .find(|m| m.code() == code)
         .ok_or_else(|| invalid("unknown input method"))
 }
 fn installed(dir: &Path, m: Mode) -> bool {
@@ -87,7 +90,7 @@ fn installed(dir: &Path, m: Mode) -> bool {
 pub struct Preferences(Value);
 impl Default for Preferences {
     fn default() -> Self {
-        Self(json!({"version":1,"modes":["pinyin","en","wubi","t9"],"default":"pinyin"}))
+        Self(json!({"version":1,"modes":["pinyin","en","wubi"],"default":"pinyin"}))
     }
 }
 impl Preferences {
@@ -102,9 +105,29 @@ impl Preferences {
         if data.len() > 16384 {
             return Err(invalid("settings too large"));
         }
-        let doc: Value = serde_json::from_slice(&data)?;
+        let mut doc: Value = serde_json::from_slice(&data)?;
         if doc["version"] != 1 {
             return Err(invalid("unknown settings format"));
+        }
+        // Desktop v1 advertised the touch keypad. Migrate on read, persisting
+        // only with the next settings write. Leave personal data untouched.
+        let fields = doc
+            .as_object_mut()
+            .ok_or_else(|| invalid("invalid settings"))?;
+        fields.retain(|k, _| k != "cycle.t9" && !k.starts_with("skip.t9."));
+        let modes = doc["modes"]
+            .as_array_mut()
+            .ok_or_else(|| invalid("mode list"))?;
+        let had_keypad = modes.iter().any(|s| s == "t9");
+        if had_keypad {
+            modes.retain(|s| s != "t9");
+            if !modes
+                .iter()
+                .filter_map(|s| mode(s.as_str()?).ok())
+                .any(|m| installed(dir, m))
+            {
+                modes.push(json!("pinyin"));
+            }
         }
         for (name, value) in doc.as_object().ok_or_else(|| invalid("invalid settings"))? {
             if name.starts_with("skip.") {
@@ -114,10 +137,23 @@ impl Preferences {
                 }
             }
         }
-        let prefs = Self(doc);
+        let mut prefs = Self(doc);
         let list = prefs.modes()?;
-        for m in Mode::ALL.into_iter().filter(|m| *m != Mode::English) {
+        for m in methods() {
             prefs.in_cycle(m)?;
+        }
+        if had_keypad {
+            let available = prefs.settings(|m| installed(dir, m));
+            if prefs.0["default"] == "t9" {
+                prefs.0["default"] = json!(available.default.code());
+            }
+            if !available
+                .enabled
+                .iter()
+                .any(|&m| prefs.in_cycle(m).unwrap_or(false))
+            {
+                prefs.0[format!("cycle.{}", available.default.code())] = json!(true);
+            }
         }
         if !list.contains(&prefs.start()?) {
             return Err(invalid("disabled default"));
@@ -316,7 +352,7 @@ impl Preferences {
             rows += &format!("{key}\t{}\n", self.value(dir, key)?);
         }
         let list = self.modes()?;
-        for mode in Mode::ALL.into_iter().filter(|&m| m != Mode::English) {
+        for mode in methods() {
             let code = mode.code();
             for feature in LIMITS {
                 let key = format!("skip.{code}.{feature}");

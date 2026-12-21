@@ -294,7 +294,7 @@ LOOK(0) LOOK(1) LOOK(2) LOOK(3) LOOK(4) LOOK(5) LOOK(6) LOOK(7) LOOK(8) LOOK(9) 
     if (IsSecureEventInputEnabled()) [self cancelComposition];
     else [_input setPrivacy:PRE_NORMAL];
     PREState *s = _input.state;
-    SEL actions[] = { @selector(pinyin:), @selector(english:), @selector(wubi:), @selector(t9:),
+    SEL actions[] = { @selector(pinyin:), @selector(english:), @selector(wubi:), NULL,
         @selector(predictEnglish:), @selector(ja:), @selector(ko:), @selector(es:), @selector(fr:),
         @selector(de:), @selector(pt:), @selector(ru:) };
     NSDictionary *options = PREPreferences();
@@ -304,6 +304,7 @@ LOOK(0) LOOK(1) LOOK(2) LOOK(3) LOOK(4) LOOK(5) LOOK(6) LOOK(7) LOOK(8) LOOK(9) 
     [modes addObject:@(PRE_ENGLISH)];
     for (NSNumber *mode in modes) {
         int m = mode.intValue;
+        if (!actions[m]) continue;
         NSString *title = m == PRE_ENGLISH_PREDICT ? PREString(locale, @"英文预测") : PREString(locale, @(pre_name(m)));
         NSMenuItem *item = [menu addItemWithTitle:title action:actions[m] keyEquivalent:@""];
         item.target = self;
@@ -359,7 +360,6 @@ LOOK(0) LOOK(1) LOOK(2) LOOK(3) LOOK(4) LOOK(5) LOOK(6) LOOK(7) LOOK(8) LOOK(9) 
 - (void)english:(id)sender { [self useMode:PRE_SET_ENGLISH]; }
 - (void)predictEnglish:(id)sender { [self useMode:PRE_SET_ENGLISH_PREDICT]; }
 - (void)wubi:(id)sender { [self useMode:PRE_SET_WUBI]; }
-- (void)t9:(id)sender { [self useMode:PRE_SET_MODE + PRE_T9]; }
 - (void)ja:(id)sender { [self useMode:PRE_SET_MODE + PRE_JAPANESE]; }
 - (void)ko:(id)sender { [self useMode:PRE_SET_MODE + PRE_KOREAN]; }
 - (void)es:(id)sender { [self useMode:PRE_SET_MODE + PRE_SPANISH]; }

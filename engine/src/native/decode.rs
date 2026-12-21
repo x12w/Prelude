@@ -44,6 +44,27 @@ struct Edge<'a> {
     starts: u64,
 }
 
+impl Edge<'_> {
+    // A character LM may strongly prefer a sequence of individually common
+    // characters to a much more frequent word with the same spelling.
+    // Interpolate towards the word prior only for well-attested, fully
+    // spelled words. Longer entries have naturally lower corpus frequencies.
+    fn word_confidence(&self, start: usize, n: usize) -> f32 {
+        let syllables = self.starts.count_ones();
+        if syllables < 2 || self.penalty != 0. {
+            return 0.;
+        }
+        let threshold = -14.4 - 1.1 * (syllables - 2) as f32;
+        // The more surrounding keys we have, the more informative the
+        // sentence model becomes. Avoid accumulating a bonus at every
+        // interior word boundary in long sentences.
+        let other = start + (n - self.end);
+        let local = (18usize.saturating_sub(other) as f32 / 11.).min(1.);
+        let scale = if start > 0 && self.end < n { 0.5 } else { 1. };
+        ((self.lexical - threshold) / 1.7).clamp(0., 1.) * local * scale
+    }
+}
+
 struct Search<'a> {
     input: &'a str,
     trie: &'a Trie,
@@ -165,12 +186,15 @@ struct Path<'a> {
     history: History,
     score: f32,
     adjustment: f32,
+    deferred_prior: f32,
     exact: bool,
     prev: usize,
     rank: usize,
     word: &'a str,
     first: &'a str,
     first_end: usize,
+    // Absolute raw-key offsets. Includes syllables inside a single word.
+    starts: u64,
     hash: u64,
 }
 
@@ -208,6 +232,271 @@ fn add(choices: &mut Vec<Choice>, text: &str, end: usize) {
     if choices.len() < RANKED && !choices.iter().any(|item| item.text == text) {
         choices.push(Choice::new(text, end));
     }
+}
+
+fn text_hash(seed: u64, word: &str) -> u64 {
+    word.bytes()
+        .fold(seed, |h, b| h.wrapping_mul(257).wrapping_add(b as u64))
+}
+
+// Only the matched text and its syllable boundaries survive a keystroke.
+// Do not retain a search beam, a user's context, or a second prediction.
+pub(super) struct Spelling {
+    text: String,
+    starts: u64,
+}
+
+pub(super) struct Remainder {
+    pub(super) keys: String,
+    spelling: Spelling,
+    fallback: bool,
+}
+
+impl Spelling {
+    pub(super) fn after(&self, word: &str, cut: usize, rest: &str) -> Option<Remainder> {
+        let starts = self.starts.checked_shr(cut as u32)?;
+        if starts & 1 == 0 {
+            return None;
+        }
+        // One numeric syllable can replace two initials (93 = ye or w d).
+        // Locate the suffix by the original key boundary. When the chosen
+        // word differs, prefer a fresh decoding with that word as context.
+        let consumed = self.starts.count_ones() - starts.count_ones();
+        let (boundary, _) = self.text.char_indices().nth(consumed as usize)?;
+        Some(Remainder {
+            keys: rest.into(),
+            spelling: Self {
+                text: self.text[boundary..].into(),
+                starts,
+            },
+            fallback: &self.text[..boundary] != word,
+        })
+    }
+}
+
+pub(super) enum Source<'a> {
+    Lexicon,
+    Dialogue,
+    Remainder(&'a Remainder),
+}
+
+// Surface independently decoded prefixes as well as complete sentences.
+// A final beam can contain only variants of one long phrase. Its first edge
+// alone then offers no way to select a shorter word and fix the rest.
+fn mix_prefixes(
+    choices: &mut Vec<Choice>,
+    input: &str,
+    beams: &[Vec<Path<'_>>],
+    encoded: Option<(String, u64)>,
+    following: bool,
+) -> Option<Spelling> {
+    let n = input.len();
+    let first_choice = choices.first()?;
+    if n < 2 || !following && (n < 3 || Choice::protect_single(choices, n)) {
+        return None;
+    }
+    let end = beams.iter().rposition(|b| !b.is_empty())?;
+    let linear = |c: &Choice| {
+        c.consumed >= 3
+            && c.hint.is_empty()
+            && !input.contains('\'')
+            && c.text.chars().count() == c.consumed
+    };
+    let model_starts = |c: &Choice| {
+        encoded
+            .as_ref()
+            .filter(|(text, _)| c.text == *text && c.consumed == n && c.hint.is_empty())
+            .map(|(_, starts)| *starts)
+    };
+    // On an incomplete numeric lattice the first lexical item itself
+    // can be a short prefix, followed by the aligned sentence.
+    let top = if first_choice.consumed < n {
+        choices
+            .iter()
+            .find(|c| model_starts(c).is_some() || linear(c))
+            .unwrap_or(first_choice)
+    } else {
+        first_choice
+    };
+    let hash = text_hash(0, &top.text);
+    let best = beams[end]
+        .iter()
+        .find(|p| p.hash == hash)
+        .unwrap_or(&beams[end][0]);
+    // The aligned initials and numeric models may supersede the lexical
+    // beam. In a one-key-per-character result the offsets are unambiguous.
+    let from_model = model_starts(top);
+    let aligned = linear(top) || from_model.is_some();
+    let starts = from_model.unwrap_or_else(|| {
+        if aligned {
+            u64::MAX >> (LIMIT - top.consumed)
+        } else {
+            best.starts
+        }
+    });
+    // The numeric encoder can supply a complete, aligned sentence when
+    // the full-spelling lattice stops at the very first digit. In that
+    // case none of the lattice's word breaks belong to this sentence.
+    let model_only = aligned && (end != top.consumed || best.starts != starts);
+    let count = starts.count_ones() as usize;
+    if count < 2 || !following && count < 3 {
+        return None;
+    }
+    let mut cuts = [0usize; LIMIT];
+    let mut bits = starts;
+    for cut in &mut cuts[..count] {
+        *cut = bits.trailing_zeros() as usize;
+        bits &= bits - 1;
+    }
+    let text = if aligned {
+        top.text.clone()
+    } else {
+        best.text(beams)
+    };
+    let verified = top.consumed == n
+        && top.hint.is_empty()
+        && top.text == text
+        && (aligned || end == n)
+        && text.chars().count() == count;
+    let mut breaks = 0u64;
+    let mut step = best;
+    while !model_only && step.prev > 0 {
+        breaks |= 1u64 << step.prev;
+        step = &beams[step.prev][step.rank];
+    }
+    let mut primary = Vec::new();
+    let mut variants = Vec::new();
+    // Prefer the leading word boundary, a different two/three/four-syllable
+    // cut and a single character. A longer natural break is useful too.
+    let word = cuts[..count]
+        .iter()
+        .position(|&i| !model_only && i == best.first_end)
+        .filter(|&i| (2..=5).contains(&i))
+        .unwrap_or(2);
+    let middle = if count >= 6 { 4 } else { 3 };
+    let last = cuts[..count]
+        .iter()
+        .position(|&i| !model_only && i == best.prev)
+        .unwrap_or(0);
+    for size in [word, 2, middle, 1, 3, last] {
+        if size == 0 || size >= count {
+            continue;
+        }
+        let cut = cuts[size];
+        if cut == 0
+            || (!aligned && cut >= end)
+            || primary.iter().any(|c: &Choice| c.consumed == cut)
+        {
+            continue;
+        }
+        // A boundary may span an apostrophe or lie inside a multi-character
+        // dictionary entry. Never estimate key counts from the display text.
+        let mask = 1u64 << cut;
+        let prefix = starts & (mask - 1);
+        let Some((i, _)) = text.char_indices().nth(size) else {
+            continue;
+        };
+        let mut head = &text[..i];
+        // A contextual model may choose a different homophone from the
+        // lexical beam. Accept that prefix only at a verified boundary.
+        if top.text != text {
+            if let Some((j, _)) = top.text.char_indices().nth(size) {
+                let key = text_hash(0, &top.text[..j]);
+                if beams[cut]
+                    .iter()
+                    .any(|p| p.starts == prefix && p.hash == key)
+                {
+                    head = &top.text[..j];
+                }
+            }
+        }
+        let key = text_hash(0, head);
+        let independent = beams[cut].iter().filter(|p| p.starts == prefix);
+        let meaningful = independent
+            .clone()
+            .any(|p| p.hash == key && (p.prev == 0 || p.word.chars().count() > 1));
+        // A long word may occupy one trie edge, leaving no internal word
+        // boundary at all (e.g. 宫保鸡丁). Keep its verified two-character
+        // opening in addition to the single character.
+        let opening = size == 2 && (count == 3 || best.prev == 0);
+        if size > 1 && !model_only && breaks & mask == 0 && !meaningful && !opening {
+            continue;
+        }
+        add(&mut primary, head, cut);
+        // Don't promote a second assembly of unrelated one-character
+        // homophones just because it has a different first character.
+        if let Some(p) = independent.take(2).find(|p| p.prev == 0 && p.hash != key) {
+            add(&mut variants, &p.text(beams), cut);
+        }
+        if primary.len() == 4 {
+            break;
+        }
+    }
+    // Preserve the leading results (including hints and corrections) and
+    // reclaim slots occupied by multiple weak variants of the same cut.
+    let first = (3..choices.len().min(5))
+        .find(|&i| choices[i].consumed < n)
+        .unwrap_or(5);
+    // A lexical prefix may already be visible, with the same spelling
+    // but a different boundary. Align it to the chosen sentence without
+    // moving it, and never shorten an exact full-span reading.
+    // An incomplete final syllable might be the first of two remaining
+    // initials. Exact readings are protected by append_homophones below.
+    let leading = if following { choices.len() } else { 3 };
+    for c in choices
+        .iter_mut()
+        .take(leading)
+        .filter(|c| c.consumed < n || following && c.hint.is_empty())
+    {
+        if let Some(matched) = primary.iter().find(|p| p.text == c.text) {
+            c.consumed = matched.consumed;
+        }
+    }
+    let mut later = Vec::new();
+    let mut alternate = Vec::new();
+    for i in (3..choices.len()).rev() {
+        if choices[i].consumed < n {
+            let c = choices.remove(i);
+            // Retain competing first words from the original shortlist
+            // (e.g. 他 / 她), but only at a compatible syllable boundary.
+            if i < 10
+                && cuts[..count].contains(&c.consumed)
+                && !primary.iter().any(|v| v.text == c.text)
+            {
+                alternate.push(c);
+            } else {
+                later.push(c);
+            }
+        }
+    }
+    let mut heads = primary.into_iter();
+    let leading = [
+        heads.next(),
+        heads.next(),
+        heads.next(),
+        alternate.pop(),
+        alternate.pop(),
+    ];
+    for (slot, pick) in [first, 6, 7, 8, 9].into_iter().zip(leading) {
+        if let Some(c) = pick {
+            if !choices.iter().any(|v| v.text == c.text) {
+                choices.insert(slot.min(choices.len()), c);
+            }
+        }
+    }
+    let mut slot = 11;
+    for c in heads.chain(variants).chain(alternate.into_iter().rev()) {
+        if choices.iter().any(|v| v.text == c.text) {
+            continue;
+        }
+        choices.insert(slot.min(choices.len()), c);
+        slot += 2;
+    }
+    for c in later.into_iter().rev() {
+        add(choices, &c.text, c.consumed);
+    }
+    choices.truncate(RANKED);
+    verified.then_some(Spelling { text, starts })
 }
 
 // A partial pick can also be the exact reading of a polyphone.
@@ -479,7 +768,15 @@ impl Resources {
 
     pub fn query(&self, input: &str, context: &str, t9: bool, width: usize) -> Vec<Choice> {
         let context = super::session::tail(context);
-        self.decode(input, context, t9, width, &self.next_words(context), true)
+        self.decode(
+            input,
+            context,
+            t9,
+            width,
+            &self.next_words(context),
+            Source::Dialogue,
+        )
+        .0
     }
 
     pub(super) fn decode(
@@ -489,10 +786,12 @@ impl Resources {
         t9: bool,
         width: usize,
         predicted: &[(String, f32)],
-        dialogue: bool,
-    ) -> Vec<Choice> {
+        source: Source<'_>,
+    ) -> (Vec<Choice>, Option<Spelling>) {
         let n = input.len();
-        let dialogue = dialogue && self.dialogue.is_some() && !crate::review::sensitive(context);
+        let dialogue = matches!(source, Source::Dialogue)
+            && self.dialogue.is_some()
+            && !crate::review::sensitive(context);
         if n == 0
             || n > LIMIT
             || input.starts_with('\'')
@@ -506,7 +805,7 @@ impl Resources {
                     }
             })
         {
-            return Vec::new();
+            return (Vec::new(), None);
         }
         let width = width.clamp(2, 64);
         // Short numeric strings benefit from intact words. Once there is
@@ -542,6 +841,9 @@ impl Resources {
         let hints = self.hints(context);
         let plain = !t9 && !initials_only && !input.contains('\'');
         let allow_tail = plain && !self.repairs.contains(input.as_bytes());
+        // A matching context may already have disambiguated mixed initials
+        // from a shorter, fully spelled homophone. Keep that search intact.
+        let defer_prior = allow_tail || !context.is_empty();
         let mut search = Search {
             input,
             t9,
@@ -570,6 +872,15 @@ impl Resources {
             search.start = start;
             search.edges.clear();
             search.visit(0, start, 0, 0.);
+            // Keep the context model influential after a preceding word.
+            // Numeric and abbreviated paths have separate calibrated priors.
+            let trust = if t9 || initials_only {
+                0.
+            } else if start == 0 && context.is_empty() {
+                1.
+            } else {
+                0.85
+            };
             // Prune each spelling separately. A common short spelling must
             // not evict every longer one, especially for initials and T9.
             let cap = if start == 0 { 120 } else { 12 + width };
@@ -598,6 +909,11 @@ impl Resources {
                     group[..keep].sort_unstable_by(order);
                 }
                 for &edge in &group[..keep] {
+                    let confidence = if trust > 0. {
+                        trust * edge.word_confidence(start, n)
+                    } else {
+                        0.
+                    };
                     let mut lexical = weight * edge.lexical - edge.penalty;
                     if word_bias > 0. {
                         let chars = edge.word.chars().count() as f32;
@@ -637,19 +953,30 @@ impl Resources {
                     let limit = if edge.end == n { RANKED } else { width };
                     for (rank, path) in left[start].iter().enumerate() {
                         let (history, lm) = self.model.score(path.history, edge.word);
-                        let score = path.score + lexical + (1. - weight) * lm + adjustment;
-                        let hash = edge
-                            .word
-                            .bytes()
-                            .fold(path.hash, |h, b| h.wrapping_mul(257).wrapping_add(b as u64));
+                        let mut score = path.score + lexical + (1. - weight) * lm + adjustment;
+                        let mut deferred_prior = path.deferred_prior;
+                        if confidence > 0. {
+                            // Limit the LM discount, without amplifying any
+                            // personalization, completion or spelling bonuses.
+                            let prior =
+                                confidence * (0.68 * (edge.lexical - lm - 0.35).max(0.) + 0.25);
+                            if defer_prior {
+                                deferred_prior += prior;
+                            } else {
+                                score += prior;
+                            }
+                        }
+                        let hash = text_hash(path.hash, edge.word);
                         let next = Path {
                             history,
                             score,
+                            deferred_prior,
                             adjustment: path.adjustment + adjustment,
                             exact: path.exact && edge.penalty == 0.,
                             prev: start,
                             rank,
                             word: edge.word,
+                            starts: path.starts | edge.starts,
                             hash,
                             first: if start == 0 { edge.word } else { path.first },
                             first_end: if start == 0 { edge.end } else { path.first_end },
@@ -664,13 +991,50 @@ impl Resources {
         }
         let mut choices = Vec::new();
 
-        // Compare both readings before the neural adjustment. A model that
-        // saw the original keystrokes cannot also score edited keystrokes.
-        if allow_tail && n >= 4 && !beams[n].first().is_some_and(|p| p.prev == 0 && p.exact) {
-            let natural = beams[n]
+        // Decide whether and how strongly to repair the spelling on the
+        // untouched beam. A common prefix alone cannot rule out a typo.
+        let compare =
+            allow_tail && n >= 4 && !beams[n].first().is_some_and(|p| p.prev == 0 && p.exact);
+        let natural = compare.then(|| {
+            beams[n]
                 .iter()
                 .map(|p| p.score - p.adjustment)
-                .fold(f32::NEG_INFINITY, f32::max);
+                .fold(f32::NEG_INFINITY, f32::max)
+        });
+        if defer_prior
+            && beams[n].first().is_some_and(|p| p.exact)
+            && beams[n].iter().any(|p| p.exact && p.deferred_prior > 0.)
+        {
+            // Preserve a reading which is substantially more likely with
+            // this context than on its own (e.g. a familiar collocation).
+            let contextual = !context.is_empty() && {
+                let best = beams[n][0].text(&beams);
+                self.model.score(hist, &best).1 - self.model.score(History::default(), &best).1
+                    > 1.5
+            };
+            if !contextual {
+                // Keep the best complete interpretation and promote genuine
+                // dictionary entries. Repeating the same suffix bonus on
+                // every near-identical assembly crowds out typo alternatives.
+                let mut winner = 0;
+                let mut best = f32::NEG_INFINITY;
+                for (i, path) in beams[n].iter_mut().enumerate() {
+                    if path.exact {
+                        let adjusted = path.score + path.deferred_prior;
+                        if adjusted > best {
+                            best = adjusted;
+                            winner = i;
+                        }
+                        if path.prev == 0 {
+                            path.score = adjusted;
+                        }
+                    }
+                }
+                beams[n][winner].score = best;
+                beams[n].sort_by(|a, b| b.score.total_cmp(&a.score));
+            }
+        }
+        if let Some(natural) = natural {
             let mut guesses = Vec::new();
             for (start, paths) in beams[..=n - 4]
                 .iter()
@@ -843,9 +1207,11 @@ impl Resources {
                 choices.truncate(RANKED);
             }
         }
+        let mut encoded = None;
         if let Some(phrases) = self.dialogue.as_ref().filter(|_| dialogue) {
             let exact = beams[n].first().is_some_and(|p| p.exact);
-            self.keys
+            encoded = self
+                .keys
                 .supplement(self, input, context, t9, exact, &mut choices);
             phrases.suggest(&self.trie, input, context, t9, exact, &mut choices);
             // Inside a clause only use attested phrase extensions, never
@@ -867,8 +1233,69 @@ impl Resources {
             }
             choices.truncate(RANKED);
         }
+        // A long run of ambiguous digits may be neither a complete
+        // spelling nor a confident sentence. Try one short aligned opening
+        // only if neither decoder provided a usable full path.
+        if t9
+            && n > 6
+            && context.is_empty()
+            && !input.contains('\'')
+            && beams[n].is_empty()
+            && !choices.iter().any(|c| c.consumed == n)
+        {
+            for cut in (3..=6).rev() {
+                if let Some((_, words)) =
+                    self.nine
+                        .predict(&self.trie, &self.model, &input[..cut], None)
+                {
+                    for word in words.into_iter().take(2) {
+                        add(&mut choices, &word, cut);
+                    }
+                    break;
+                }
+            }
+        }
+        // A cold-start numeric sentence can have no independent lexical
+        // path for the remaining digits. Keep the original suffix selectable
+        // alongside alternatives derived from the new context.
+        let following = match source {
+            Source::Remainder(part) if !part.fallback || choices.is_empty() => Some(&part.spelling),
+            _ => None,
+        };
+        if let Some(s) = following {
+            choices.retain(|c| c.text != s.text);
+            choices.insert(0, Choice::new(&s.text, n));
+            choices.truncate(RANKED);
+            encoded = Some((s.text.clone(), s.starts));
+        }
+        // An alternate T9 word can end inside the previous reading. If the
+        // remaining digits form no lexical path, let the user resolve the
+        // first initial by hand instead of leaving an empty candidate bar.
+        if t9 && n > 1 && choices.is_empty() {
+            let first = &input[..1];
+            let mut singles: Vec<_> = self
+                .trie
+                .children(0)
+                .filter(|&(_, id)| self.trie.digits[id as usize].starts_with(first))
+                .flat_map(|(node, _)| self.trie.readings(node, false).take(6))
+                .map(|(word, prior)| {
+                    (
+                        word,
+                        weight * prior + (1. - weight) * self.model.score(hist, word).1,
+                    )
+                })
+                .collect();
+            singles.sort_by(|a, b| b.1.total_cmp(&a.1));
+            for (word, _) in singles {
+                add(&mut choices, word, 1);
+                if choices.len() == RANKED {
+                    break;
+                }
+            }
+        }
+        let spelling = mix_prefixes(&mut choices, input, &beams, encoded, following.is_some());
         self.trie.append_homophones(&mut choices, input, t9);
         self.supplement(&mut choices, input);
-        choices
+        (choices, spelling)
     }
 }

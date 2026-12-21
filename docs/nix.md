@@ -93,6 +93,44 @@ programs.plasma.configFile."kwinrc"."Wayland" = {
 
 `autoStart` 默认开启，提供 XDG 登录启动项。`waylandFrontend = true` 时，KDE Wayland 会话由 KWin 启动，X11 和其他使用 XDG 自动启动的桌面仍走登录项。完全自行管理启动时设 `autoStart = false`。
 
+### 从手动安装迁移到系统包
+
+如果启动菜单和终端打开了不同版本，先比较实际路径。两份包可能显示相同的版本号。
+
+```bash
+type -a prelude prelude-service
+readlink -f /run/current-system/sw/bin/prelude
+readlink -f /run/current-system/sw/bin/prelude-service
+for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" /run/current-system/sw/share; do
+  for entry in "$dir"/applications/org.wenxian.Prelude*.desktop; do
+    if test -f "$entry"; then
+      printf '%s\n' "$entry"
+      grep '^Exec=' "$entry"
+    fi
+  done
+done
+```
+
+Plasma 优先使用用户目录中的同名启动项。确认旧的 `org.wenxian.Prelude.desktop` 和 `org.wenxian.Prelude.InputMethod.desktop` 来自手动安装后，将它们备份到 `applications` 目录之外。同时检查 `~/.local/bin/prelude` 是否仍链接旧包。保留个人配置、词库和模型目录。运行 `kbuildsycoca6 --noincremental` 刷新菜单缓存。
+
+菜单更新后，KWin 中已经启动的服务可能仍是旧进程。可查询当前运行的文件。
+
+```bash
+pid=$(qdbus org.freedesktop.DBus /org/freedesktop/DBus \
+  org.freedesktop.DBus.GetConnectionUnixProcessID org.wenxian.Prelude.Service)
+if test -n "$pid"; then readlink -f "/proc/$pid/exe"; fi
+```
+
+在 Plasma 6.8 Wayland 会话中，先确认 `kwinrc` 的 `Wayland/InputMethod` 指向上面的系统入口。下次登录会使用新服务。若需要立即生效，先完成尚未上屏的输入，再通知 KWin 重读这一项。服务切换期间输入会短暂中断。
+
+```bash
+# KConfig 用字节数组传递变更的键名。
+key=$(printf %s InputMethod | od -An -tu1 | xargs | tr ' ' ',')
+gdbus emit --session --object-path /kwinrc \
+  --signal org.kde.kconfig.notify.ConfigChanged \
+  "{'Wayland': [[byte $key]]}"
+```
+
 ### 可选设置
 
 下面的片段放入 `i18n.inputMethod.prelude`。颜色名称来自桌面外观目录。快捷短语通过 Fcitx 的 Quick Phrase 模块使用。

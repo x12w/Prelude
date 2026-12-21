@@ -13,12 +13,6 @@ pub struct Interests {
     entries: BTreeMap<String, Vec<(u32, String)>>,
     pairs: BTreeMap<String, Vec<(u32, String)>>,
 }
-fn digit_key(s: &str) -> String {
-    s.bytes()
-        .filter(|b| b.is_ascii_lowercase())
-        .map(|b| b"22233344455566677778889999"[(b - b'a') as usize] as char)
-        .collect()
-}
 fn clean(s: &str) -> bool {
     !s.is_empty() && s.len() <= 320 && !s.chars().any(char::is_control)
 }
@@ -258,10 +252,9 @@ impl Interests {
                 continue;
             }
             add(&mut self.entries, "pinyin", q, word, score);
-            add(&mut self.entries, "t9", &digit_key(q), word, score);
         }
         // ü may be typed as u after n/l in üe. Apply only at syllable
-        // boundaries (nue and nve already coincide on a nine-key layout).
+        // boundaries.
         if reading.split(' ').any(|s| matches!(s, "nve" | "lve")) {
             let alt: String = reading
                 .split(' ')
@@ -323,7 +316,7 @@ impl Interests {
             return;
         }
         let code = m.code();
-        let q = if matches!(m, Mode::T9 | Mode::Pinyin) {
+        let q = if m == Mode::Pinyin {
             raw.replace('\'', "")
         } else {
             scripts::key(code, raw)
@@ -340,7 +333,7 @@ impl Interests {
             if let Some(exact) = self.entries.get(&start) {
                 top.extend(exact.iter().take(3).map(|(w, t)| (*w, t.as_str(), true)));
             }
-            if top.is_empty() && q.len() >= 3 && !matches!(m, Mode::T9 | Mode::Pinyin) {
+            if top.is_empty() && q.len() >= 3 && m != Mode::Pinyin {
                 for (_, hits) in self
                     .entries
                     .range(start.clone()..)
@@ -355,8 +348,8 @@ impl Interests {
         for (i, (weight, word, exact)) in top.into_iter().take(3).enumerate() {
             let word = scripts::case(code, raw, word);
             // A strongly weighted, fully entered desktop personal term may
-            // outrank an assembled phrase. Keep ambiguous initials, nine-key
-            // codes and downloaded interests behind the original first choice.
+            // outrank an assembled phrase. Keep ambiguous initials
+            // and downloaded interests behind the original first choice.
             let rank = if !exact {
                 3
             } else if weight < 10000 || q.len() <= 2 {

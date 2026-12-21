@@ -59,6 +59,28 @@ fn full_ue_spelling_is_not_a_correction() {
 }
 
 #[test]
+fn sentence_prefixes_leave_exact_keystrokes_for_next_selection() {
+    let data = Data::new();
+    for (code, rest) in [
+        ("beijingrengongzhineng", "zhineng"),
+        ("bei'jing'ren'gong'zhi'neng", "zhi'neng"),
+        ("bjrgzn", "zn"),
+    ] {
+        let mut e = data.engine();
+        e.config.correction = false;
+        let row = e.query(code);
+        assert_eq!(row[0].text, "北京人工智能");
+        let c = row.iter().take(10).find(|c| c.text == "北京人工").unwrap();
+        let step = e.select(code, c);
+        assert!(step.commit.is_none());
+        assert_eq!(step.remaining, rest);
+        let end = e.query(rest);
+        let result = e.select(rest, &end[0]);
+        assert_eq!(result.commit.as_deref(), Some("北京人工智能"));
+    }
+}
+
+#[test]
 fn complete_and_predict() {
     let data = Data::new();
     let mut e = data.engine();

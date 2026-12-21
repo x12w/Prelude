@@ -142,7 +142,7 @@ final class FullHand {
     void configured(boolean ready) {
         root.setVisibility(ready ? View.VISIBLE : View.GONE);
         if (!ready) {
-            showPreview(null,0);
+            showPreview(null,-1,-1);
             clearInline();
             if (setup==null) {
                 PreludeUi ui=new PreludeUi(ims);
@@ -191,14 +191,14 @@ final class FullHand {
     }
     boolean isFloating() { return floating; }
 
-    void showPreview(android.view.inputmethod.InputConnection editor,int selectionLength) {
+    void showPreview(android.view.inputmethod.InputConnection editor,int start,int end) {
         boolean was=preview.enabled();
-        preview.bind(floating || landscape() && !kb.isFullHand() ? editor : null,selectionLength);
+        preview.bind(floating || landscape() && !kb.isFullHand() ? editor : null,start,end);
         if (was!=preview.enabled()) update(lastSecure);
     }
 
     void previewEdit() { preview.changed(); }
-    void previewSelection(int length) { preview.selected(length); }
+    void previewSelection(int start,int end) { preview.selected(start,end); }
     void previewTheme() { handle.invalidate(); secondHandle.invalidate(); preview.reloadTheme(); }
 
     private float density() { return ims.getResources().getDisplayMetrics().density; }
@@ -219,7 +219,7 @@ final class FullHand {
         }
         floating = on;
         cancelGesture();
-        preview.bind(null,0);
+        preview.bind(null,-1,-1);
         if (!on) {
             floatBox.removeView(preview);
             dock.attachPreview(preview);

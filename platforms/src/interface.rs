@@ -86,7 +86,10 @@ mod tests {
             TABLE.lines().next(),
             Some(format!("# {}", TAGS.join("\t")).as_str())
         );
-        assert!(catalog().len() >= 772);
+        for label in ["分段选词", "五笔 86", "全键拼音", "英文预测", "键盘外观"] {
+            assert!(catalog().contains_key(label), "missing {label}");
+        }
+        assert!(!catalog().keys().any(|key| key.contains("九键")));
         assert_eq!(catalog().len() + 1, TABLE.lines().count());
         for (key, entries) in catalog() {
             assert!(!key.is_empty());
