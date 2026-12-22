@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <utility>
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #expr); std::exit(1); } } while (0)
 
@@ -324,11 +325,48 @@ int main(int argc, char **argv) {
     a.pass('v',PRE_CTRL); a.pass('s',PRE_META); a.pass('Q',PRE_SHIFT); a.pass('x',PRE_ALT);
     a.pass('n',PRE_CAPS); a.pass('5');
     a.pass(PRE_SET_T9); a.pass(int(PRE_SET_MODE) + PRE_T9);
+    for (auto [keys,word] : {std::pair{"f","发"}, {"fou","否"}, {"bu","不"}, {"en","嗯"},
+            {"fd","反对"}, {"fs","方式"}, {"fl","分类"}, {"aq","安全"}})
+        a.expect(keys,word);
+    // Do not borrow the frequency of bu for f, even after a strong cue.
+    for (auto left : {"我","我们","从来","你怎么","为什么","并","还真"}) {
+        prelude_reset(a.s);
+        prelude_context(a.s,left);
+        a.type("f");
+        CHECK(a.view().count && std::string(a.view().words[0])!="不");
+        a.type("ou");
+        CHECK(std::string(a.key(' ').commit)=="否");
+    }
+    // A word crossing the cursor can legitimately change the reading.
+    for (auto [left,keys,word] : {std::tuple{"首","du","都"}, {"成","du","都"},
+            {"目","di","的"}, {"音","yue","乐"}}) {
+        prelude_reset(a.s);
+        prelude_context(a.s,left);
+        a.type(keys);
+        CHECK(std::string(a.key(' ').commit)==word);
+    }
+    for (auto [keys,word] : {std::pair{"zh","之后"}, {"sh","生活"}, {"tam","天安门"},
+            {"fou","不"}, {"fs","发生"}, {"xhs","小红书"}, {"jsq","计算器"}}) {
+        prelude_reset(a.s);
+        a.type(keys);
+        a.select(word);
+        CHECK(!a.view().composing && std::string(a.view().commit)==word);
+    }
+    prelude_reset(a.s);
+    a.type("zfb");
+    a.select("支付");
+    CHECK(std::string(a.view().preedit)=="支付b");
+    CHECK(std::string(a.key(PRE_BACKSPACE).preedit)=="zfb");
+    a.select("支付");
+    CHECK(std::string(a.key(' ').commit)=="支付宝");
+    a.laterPage("js","接收");
     for (auto raw:{"nihao","nh","nih","niha","nhao","nihoa","nihap","nihso"}) a.expect(raw,"你好");
     a.expect("zhonguo","中国");
     a.expect("zaijain","再见");
     a.expect("shennme","什么");
 #ifdef PRELUDE_TEST_INITIALS
+    a.expect("hzxx","还在学校");
+    a.expect("hlw","互联网");
     a.expect("mmingtian","明天");
     a.expect("njtwscsm","你今天晚上吃什么");
     a.expect("wmyqqcfb","我们一起去吃饭吧");

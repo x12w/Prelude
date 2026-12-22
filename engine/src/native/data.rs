@@ -8,7 +8,7 @@ use std::{
     fs,
     io::{self, Read},
     path::Path,
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 pub(super) fn invalid(s: &'static str) -> io::Error {
@@ -42,6 +42,8 @@ pub(super) struct Trie {
     nodes: Vec<Node>,
     pool: Vec<u8>,
     layered: bool,
+    // Only the desktop decoder needs the dominant reading of each character.
+    primary: OnceLock<Vec<(f32, u32)>>,
 }
 
 pub(super) fn t9(s: &str) -> String {
@@ -138,7 +140,71 @@ impl Trie {
             nodes,
             pool: data,
             layered,
+            primary: OnceLock::new(),
         })
+    }
+
+    // Index by the same CJK range as the character model. Each entry stores
+    // the highest log frequency and the syllable node it belongs to.
+    fn primary_readings(&self) -> Vec<(f32, u32)> {
+        let mut primary = vec![(f32::NEG_INFINITY, 0); 0xa000 - 0x4e00];
+        for (node, _) in self.children(0) {
+            for (word, prior) in self.readings(node, false) {
+                if let Some(slot) = Self::single(word).and_then(|c| primary.get_mut(Self::index(c)))
+                {
+                    if prior > slot.0 {
+                        *slot = (prior, node as u32);
+                    }
+                }
+            }
+        }
+        primary
+    }
+
+    fn index(c: char) -> usize {
+        (c as usize).wrapping_sub(0x4e00)
+    }
+
+    fn single(word: &str) -> Option<char> {
+        let ch = word.chars().next()?;
+        (ch.len_utf8() == word.len()).then_some(ch)
+    }
+
+    /// How much of the character-only score should yield to the actual
+    /// pronunciation? Leave ordinary variants and aliases within 10x alone.
+    /// At 1000x (e.g. 不/fou) use the reading frequency on its own.
+    pub(super) fn reading_discount(
+        &self,
+        word: &str,
+        prior: f32,
+        keys: &str,
+        previous: Option<char>,
+    ) -> f32 {
+        let primary = self.primary.get_or_init(|| self.primary_readings());
+        let Some((best, _)) = Self::single(word).and_then(|c| primary.get(Self::index(c))) else {
+            return 0.;
+        };
+        let discount = ((best - prior) / std::f32::consts::LN_10 - 1.) * 0.5;
+        if discount <= 0. {
+            return 0.;
+        }
+        // A word spanning the cursor can confirm a less common pronunciation,
+        // e.g. 首 + du should still give 都 while 我 + di should not give 的.
+        if let Some(prev) = previous {
+            let node = primary.get(Self::index(prev)).map_or(0, |&(_, id)| id);
+            let prefix = keys.trim_end_matches('\'');
+            if node != 0
+                && self.children(node as usize).any(|(child, id)| {
+                    self.syllables[id as usize].starts_with(prefix)
+                        && self
+                            .readings(child, false)
+                            .any(|(w, _)| w.strip_prefix(prev) == Some(word))
+                })
+            {
+                return 0.;
+            }
+        }
+        discount.min(1.)
     }
 
     pub fn children(&self, id: usize) -> impl Iterator<Item = (usize, u16)> + '_ {

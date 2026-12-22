@@ -509,10 +509,14 @@ impl Assist {
                 symbol = self.get("sym-en", &key).first().map(|s| (1, s.as_str()));
             }
         }
-        if mode != Mode::EnglishPredict {
+        // An initial can stand for hundreds of characters. A distant reading
+        // such as 饭 for "f" is not enough evidence to suggest a rice bowl.
+        // Explicit pinyin names (e.g. zhu) retain both spaced emoji slots.
+        let inferred = mode == Mode::Pinyin && suggestions.is_empty();
+        if mode != Mode::EnglishPredict && (!inferred || key.len() > 1) {
             for c in out
                 .iter()
-                .take(18)
+                .take(if inferred { 3 } else { 18 })
                 .filter(|v| v.consumed == raw.len() && v.hint.is_empty())
             {
                 if use_emoji {
@@ -529,17 +533,24 @@ impl Assist {
         }
         // Keep the first four conversion shortcuts stable (including partial
         // syllable picks such as ni'hao -> 4 你). English uses Tab/click.
-        let mut position = if mode == Mode::EnglishPredict { 2 } else { 4 };
+        let mut position = if mode == Mode::EnglishPredict {
+            2
+        } else if inferred {
+            7
+        } else {
+            4
+        };
         if let Some((where_, text)) = symbol {
             insert(out, where_, text, raw.len());
             position = where_ + 3;
         }
+        let max_icons = if inferred { 1 } else { 2 };
         let mut count = 0;
         for icon in suggestions {
             if out.iter().any(|s| s.text == *icon) {
                 continue;
             }
-            if count >= 2
+            if count >= max_icons
                 || count > 0 && position > out.len()
                 || symbol.is_some() && out.len() < position
             {

@@ -1,6 +1,6 @@
 use super::{
     calendar,
-    decode::{Remainder, Source, Spelling, LIMIT},
+    decode::{Keyboard, Remainder, Source, Spelling, LIMIT},
     desktop::{self, Settings},
     Choice, Resources,
 };
@@ -556,14 +556,16 @@ impl Session {
                 None if self.privacy == Privacy::Normal && self.options.chat => Source::Dialogue,
                 _ => Source::Lexicon,
             };
-            let (choices, spelling) = self.data.decode(
-                &self.input,
-                &ctx,
-                self.mode == Mode::T9,
-                self.width,
-                predicted,
-                source,
-            );
+            let keyboard = if self.mode == Mode::T9 {
+                Keyboard::Nine
+            } else if self.touch {
+                Keyboard::Touch
+            } else {
+                Keyboard::Desktop
+            };
+            let (choices, spelling) =
+                self.data
+                    .decode(&self.input, &ctx, keyboard, self.width, predicted, source);
             self.spelling = spelling;
             choices
         };

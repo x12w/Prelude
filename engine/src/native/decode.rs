@@ -1,10 +1,19 @@
 //! Bounded search for system keyboards. Words and hypotheses borrow the
 //! read-only trie. Only the short list survives a keystroke.
-use super::{data::Trie, dialogue::Reading, model::History, Resources};
+use super::{
+    data::Trie,
+    dialogue::Reading,
+    model::{History, Model},
+    Resources,
+};
 use crate::pinyin::INITIALS;
 
 pub const LIMIT: usize = 64;
 const RANKED: usize = 45;
+// Base log-frequency range for a two-character dictionary entry.
+const WORD_FLOOR: f32 = -14.4;
+const WORD_RANGE: f32 = 1.7;
+const COMMON_WORD: f32 = WORD_FLOOR + WORD_RANGE;
 // Preserve exact single characters even when the sentence beam is full.
 // The largest T9 syllable group in the pinned dictionary has 419 readings.
 const EXACT_LIMIT: usize = 512;
@@ -45,6 +54,36 @@ struct Edge<'a> {
 }
 
 impl Edge<'_> {
+    fn frequency_confidence(&self) -> f32 {
+        let threshold = WORD_FLOOR - 1.1 * (self.starts.count_ones() as f32 - 2.);
+        ((self.lexical - threshold) / WORD_RANGE).clamp(0., 1.)
+    }
+
+    // A pair of common characters (e.g. 方的) is not necessarily as likely
+    // as an attested word (反对) for the same initials. The shorter the
+    // input, the less reliable the character model is on its own.
+    fn abbreviation_bonus(&self, model: &Model, lm: f32, cold: bool) -> f32 {
+        let confidence = self.frequency_confidence();
+        if confidence == 0. || self.end > 6 {
+            return 0.;
+        }
+        // Do not subtract a positive contribution from the preceding text.
+        let (prior, scale) = if cold {
+            (lm, 1.)
+        } else {
+            (lm.min(model.score(History::default(), self.word).1), 0.8)
+        };
+        let (bonus, weight) = if self.end == 2 {
+            (1.8, 0.56)
+        } else {
+            (1.3, 0.52)
+        };
+        // At four or more keys a conversational clause often has the
+        // same initials as a fixed expression. Keep its model score.
+        let scale = if self.end >= 4 { scale * 0.25 } else { scale };
+        scale * confidence * (bonus + weight * (self.lexical - prior))
+    }
+
     // A character LM may strongly prefer a sequence of individually common
     // characters to a much more frequent word with the same spelling.
     // Interpolate towards the word prior only for well-attested, fully
@@ -54,14 +93,13 @@ impl Edge<'_> {
         if syllables < 2 || self.penalty != 0. {
             return 0.;
         }
-        let threshold = -14.4 - 1.1 * (syllables - 2) as f32;
         // The more surrounding keys we have, the more informative the
         // sentence model becomes. Avoid accumulating a bonus at every
         // interior word boundary in long sentences.
         let other = start + (n - self.end);
         let local = (18usize.saturating_sub(other) as f32 / 11.).min(1.);
         let scale = if start > 0 && self.end < n { 0.5 } else { 1. };
-        ((self.lexical - threshold) / 1.7).clamp(0., 1.) * local * scale
+        self.frequency_confidence() * local * scale
     }
 }
 
@@ -278,6 +316,13 @@ pub(super) enum Source<'a> {
     Lexicon,
     Dialogue,
     Remainder(&'a Remainder),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Keyboard {
+    Desktop,
+    Touch,
+    Nine,
 }
 
 // Surface independently decoded prefixes as well as complete sentences.
@@ -522,7 +567,96 @@ fn append_exact<'a>(
     }
 }
 
+// Ensure a direct reading is available by this position without displacing
+// a better-ranked copy, or presenting two shortcuts for the same word.
+fn promote(choices: &mut Vec<Choice>, word: &str, end: usize, position: usize) -> bool {
+    if choices.iter().take(position + 1).any(|c| c.text == word) {
+        return false;
+    }
+    choices.retain(|c| c.text != word);
+    choices.insert(position.min(choices.len()), Choice::new(word, end));
+    true
+}
+
 impl Trie {
+    // Match exactly one initial per syllable using the general (non-chat)
+    // dictionary. This path also covers vowel initials (安 in 安全) and
+    // ambiguous digraphs (zh in 之后) without changing normal segmentation.
+    fn initial_words(&self, input: &str) -> Vec<(&str, f32)> {
+        let mut nodes = vec![0];
+        for first in input.bytes() {
+            nodes = nodes
+                .into_iter()
+                .flat_map(|node| self.children(node))
+                .filter(|&(_, id)| self.syllables[id as usize].as_bytes()[0] == first)
+                .map(|(node, _)| node)
+                .take(EXACT_LIMIT)
+                .collect();
+            if nodes.is_empty() {
+                return Vec::new();
+            }
+        }
+        let mut words: Vec<_> = nodes
+            .into_iter()
+            .flat_map(|node| self.readings(node, false).take(32))
+            .take(4096)
+            .filter(|(word, _)| word.chars().count() == input.len())
+            .collect();
+        words.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+        words.truncate(EXACT_LIMIT);
+        words
+    }
+
+    fn include_initials(
+        &self,
+        input: &str,
+        choices: &mut Vec<Choice>,
+        exact: bool,
+        cold: bool,
+    ) -> Vec<(&str, f32)> {
+        let n = input.len();
+        if !(2..=6).contains(&n) || input.contains(['i', 'u', 'v', '\'']) {
+            return Vec::new();
+        }
+        let digraph = matches!(input, "zh" | "ch" | "sh");
+        let plain_initials = !digraph && !input.contains(['a', 'e', 'o']);
+        // Ordinary consonant pairs already have a dedicated lexical pass.
+        if n == 2 && plain_initials {
+            return Vec::new();
+        }
+        let words = self.initial_words(input);
+        let Some(&(_, best)) = words.first() else {
+            return words;
+        };
+        let vowel_initial = input.starts_with(['a', 'e', 'o'])
+            && !self.syllables.iter().any(|sy| sy.starts_with(&input[..2]));
+        // Only let a dominant direct match replace a generated sentence
+        // when neither a full spelling nor context supports that sentence.
+        let dominant = plain_initials
+            && best >= COMMON_WORD
+            && words.get(1).is_none_or(|p| best - p.1 >= 5f32.ln());
+        let first = if cold && !exact && (vowel_initial || dominant) {
+            0
+        } else if cold && !exact && plain_initials {
+            1
+        } else if digraph || !exact && n >= 3 {
+            3
+        } else {
+            6
+        };
+        let floor = if plain_initials {
+            WORD_FLOOR
+        } else {
+            COMMON_WORD
+        };
+        for (i, &(word, score)) in words.iter().take(2).enumerate() {
+            if score >= floor {
+                promote(choices, word, n, first + 3 * i);
+            }
+        }
+        words
+    }
+
     fn append_homophones(&self, choices: &mut Vec<Choice>, input: &str, t9: bool) {
         let key = input.strip_suffix('\'').unwrap_or(input);
         if key.len() > 8 || key.contains('\'') {
@@ -780,7 +914,11 @@ impl Resources {
         self.decode(
             input,
             context,
-            t9,
+            if t9 {
+                Keyboard::Nine
+            } else {
+                Keyboard::Desktop
+            },
             width,
             &self.next_words(context),
             Source::Dialogue,
@@ -792,11 +930,13 @@ impl Resources {
         &self,
         input: &str,
         context: &str,
-        t9: bool,
+        keyboard: Keyboard,
         width: usize,
         predicted: &[(String, f32)],
         source: Source<'_>,
     ) -> (Vec<Choice>, Option<Spelling>) {
+        let t9 = keyboard == Keyboard::Nine;
+        let desktop = keyboard == Keyboard::Desktop;
         let n = input.len();
         let dialogue = matches!(source, Source::Dialogue)
             && (self.dialogue.is_some() || self.fields.is_some())
@@ -829,7 +969,9 @@ impl Resources {
         } else {
             (0.30 + 0.10 * short, 1. - long, short)
         };
-        let initials_only = !t9 && n >= 3 && !input.contains(['a', 'e', 'i', 'o', 'u', 'v', '\'']);
+        let consonants = !t9 && !input.contains(['a', 'e', 'i', 'o', 'u', 'v', '\'']);
+        let initials_only = n >= 3 && consonants;
+        let pair = desktop && n == 2 && consonants;
         // PIN1 supplies an independent beam and reranks up to four paths
         // from this one. Spend less work on the competing character LM
         // only for unambiguous long abbreviations with the model present.
@@ -847,6 +989,7 @@ impl Resources {
             .filter(|_| !t9 && n >= 8 && !initials_only && !input.contains('\''))
             .map(|m| m.scores(context, input));
         let hist = self.model.history(context);
+        let previous = context.chars().next_back();
         let hints = self.hints(context);
         let plain = !t9 && !initials_only && !input.contains('\'');
         let allow_tail = plain && !self.repairs.contains(input.as_bytes());
@@ -858,7 +1001,8 @@ impl Resources {
             t9,
             // With only a trigram of history the chat prior can displace
             // a good continuation. Keep the general readings in that case.
-            chat: (initials_only && (context.is_empty() || self.order() >= 5))
+            chat: (pair && dialogue && !context.is_empty())
+                || (initials_only && (context.is_empty() || self.order() >= 5))
                 || (t9 && word_bias > 0.),
             initials_only,
             allow_tail,
@@ -875,6 +1019,7 @@ impl Resources {
         });
         let mut partial = Vec::new();
         let mut whole_readings = Vec::new();
+        let mut whole_words = Vec::new();
         for start in 0..n {
             if beams[start].is_empty() {
                 continue;
@@ -924,12 +1069,37 @@ impl Resources {
                     group[..keep].sort_unstable_by(order);
                 }
                 for &edge in &group[..keep] {
+                    let syllables = edge.starts.count_ones() as usize;
+                    let whole_word = desktop && start == 0 && edge.end == n && syllables >= 2;
+                    let abbreviated = whole_word && consonants && syllables == n;
+                    if whole_word && (edge.penalty == 0. || abbreviated) {
+                        whole_words.push(edge.word);
+                    }
                     let confidence = if trust > 0. {
                         trust * edge.word_confidence(start, n)
                     } else {
                         0.
                     };
-                    let mut lexical = weight * edge.lexical - edge.penalty;
+                    let discount = if desktop && syllables == 1 {
+                        let penalty = self.trie.reading_discount(
+                            edge.word,
+                            edge.lexical,
+                            &input[start..edge.end],
+                            if start == 0 { previous } else { None },
+                        );
+                        // A completed syllable inside a phrase has more
+                        // evidence to come. Leave room for the next words
+                        // to disambiguate it, except for the rarest aliases.
+                        if edge.penalty == 0. && edge.end < n && penalty < 1. {
+                            penalty * 0.5
+                        } else {
+                            penalty
+                        }
+                    } else {
+                        0.
+                    };
+                    let lexical_weight = weight + (1. - weight) * discount;
+                    let mut lexical = lexical_weight * edge.lexical - edge.penalty;
                     if word_bias > 0. {
                         let chars = edge.word.chars().count() as f32;
                         // Avoid splitting a common word into isolated
@@ -950,7 +1120,14 @@ impl Resources {
                     if start == 0 {
                         let before_context = lexical;
                         if let Some((_, p)) = predicted.iter().find(|(w, _)| w == edge.word) {
-                            lexical += (1. + 200. * p).ln();
+                            lexical += if pair && syllables == 2 {
+                                // A word predicted from context already matches
+                                // both keys. Give it more weight than a matching
+                                // first character with an unrelated continuation.
+                                (1. + 6000. * p).ln() * 1.4
+                            } else {
+                                (1. + 200. * p).ln()
+                            };
                         }
                         lexical += hints
                             .iter()
@@ -963,12 +1140,28 @@ impl Resources {
                         if context_bias > 0. {
                             lexical += (lexical - before_context) * 0.35 * context_bias;
                         }
+                        // Context predictions have no pronunciation labels either.
+                        lexical -= (lexical - before_context) * discount;
                     }
                     let (left, right) = beams.split_at_mut(edge.end);
                     let limit = if edge.end == n { RANKED } else { width };
                     for (rank, path) in left[start].iter().enumerate() {
-                        let (history, lm) = self.model.score(path.history, edge.word);
-                        let mut score = path.score + lexical + (1. - weight) * lm + adjustment;
+                        let (history, mut lm) = self.model.score(path.history, edge.word);
+                        if desktop
+                            && start == 0
+                            && edge.end == n
+                            && syllables == 1
+                            && edge.penalty == 0.
+                        {
+                            // An unseen transition must not bury a well-supported
+                            // complete reading under a rare homophone.
+                            lm = lm.max(edge.lexical - 1.5);
+                        }
+                        let mut score =
+                            path.score + lexical + (1. - lexical_weight) * lm + adjustment;
+                        if abbreviated {
+                            score += edge.abbreviation_bonus(&self.model, lm, context.is_empty());
+                        }
                         let mut deferred_prior = path.deferred_prior;
                         if confidence > 0. {
                             // Limit the LM discount, without amplifying any
@@ -1102,7 +1295,7 @@ impl Resources {
             add(&mut choices, &path.text(&beams), n);
             // Keep whole-sentence choices accessible and make the matching
             // first word selectable without confirming the entire sentence.
-            if i == 2 || i == 5 || i == 8 {
+            if !pair && (i == 2 || i == 5 || i == 8) {
                 for route in beams[n].iter().take(i + 1) {
                     if route.first_end < n {
                         add(&mut choices, route.first, route.first_end);
@@ -1185,12 +1378,27 @@ impl Resources {
                     .is_some_and(|c| c.consumed == n && c.text.chars().count() * 2 <= n))
         {
             if let (Some(model), Some(spelling)) = (&self.initials, &self.spelling) {
-                let sentences = model.predict(spelling, &self.model, context, input, &choices);
+                let prefixes = if desktop && short && !context.is_empty() {
+                    predicted
+                } else {
+                    &[]
+                };
+                let sentences =
+                    model.predict(spelling, &self.model, context, input, &choices, prefixes);
                 let mut pos = usize::from(
                     short
                         && (n == 3 || beams[n].first().is_some_and(|p| p.prev == 0))
                         && !choices.is_empty(),
                 );
+                if desktop && short && beams[n].first().is_some_and(|p| p.prev == 0) {
+                    // Keep a second attested reading ahead of generated alternatives.
+                    if choices
+                        .get(1)
+                        .is_some_and(|c| whole_words.contains(&c.text.as_str()))
+                    {
+                        pos = 2;
+                    }
+                }
                 for text in sentences {
                     if choices.iter().take(pos).any(|c| c.text == text) {
                         continue;
@@ -1355,8 +1563,38 @@ impl Resources {
                 }
             }
         }
+        let cold = context.is_empty() && following.is_none();
+        let alternate = if desktop {
+            self.trie.include_initials(
+                input,
+                &mut choices,
+                beams[n].first().is_some_and(|p| p.exact),
+                cold,
+            )
+        } else {
+            Vec::new()
+        };
+        if pair && cold && alternate.is_empty() {
+            // For ambiguous pairs reserve at most one early slot for a
+            // high-frequency alternative the character model ranked lower.
+            for word in whole_words.iter().take(4) {
+                if promote(&mut choices, word, n, 4) {
+                    break;
+                }
+            }
+        }
         let spelling = mix_prefixes(&mut choices, input, &beams, encoded, following.is_some());
         self.trie.append_homophones(&mut choices, input, t9);
+        // The sentence beam can fill up before a less likely dictionary
+        // word is reached. It should still be selectable on later pages.
+        append_exact(
+            &mut choices,
+            n,
+            alternate
+                .iter()
+                .map(|p| p.0)
+                .chain(whole_words.iter().copied()),
+        );
         self.supplement(&mut choices, input);
         (choices, spelling)
     }

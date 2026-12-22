@@ -43,19 +43,8 @@ impl Fixture {
             trie.push(word.len() as u8);
             trie.extend(word.as_bytes());
         }
-        let mut model = b"WX01".to_vec();
-        for n in [2u32, 1, 1] {
-            model.extend(n.to_be_bytes());
-        }
-        for (id, children) in [('你' as u16, 1u16), ('好' as u16, 0), (2, 1)] {
-            model.extend(id.to_be_bytes());
-            model.push(16);
-            model.extend(children.to_be_bytes());
-            model.push(0);
-        }
-        model.extend([0, 1, 16]);
         fs::write(path.join("pinyin.bin"), trie).unwrap();
-        fs::write(path.join("sentence.bin"), model).unwrap();
+        fs::write(path.join("sentence.bin"), Self::model('你', '好', 16)).unwrap();
         fs::write(path.join("links.tsv"), "*\t你好\t2\n你\t好\t1\n").unwrap();
         fs::write(
             path.join("wubi.tsv"),
@@ -63,6 +52,25 @@ impl Fixture {
         )
         .unwrap();
         Self(path)
+    }
+
+    fn model(first: char, second: char, second_cost: u8) -> Vec<u8> {
+        let mut model = b"WX01".to_vec();
+        for n in [2u32, 1, 1] {
+            model.extend(n.to_be_bytes());
+        }
+        for (id, children, cost) in [
+            (first as u16, 1u16, 16),
+            (second as u16, 0, second_cost),
+            (2, 1, 16),
+        ] {
+            model.extend(id.to_be_bytes());
+            model.push(cost);
+            model.extend(children.to_be_bytes());
+            model.push(0);
+        }
+        model.extend([0, 1, 16]);
+        model
     }
 }
 fn fixture() -> Arc<Resources> {
@@ -75,6 +83,53 @@ fn type_text(s: &mut Session, text: &str) {
         assert!(s.test(c as u32, 0));
         assert_eq!(s.revision, rev);
         assert!(s.key(c as u32, 0));
+    }
+}
+
+#[test]
+fn desktop_scores_the_typed_reading_not_just_the_character() {
+    // 不 is much more frequent than 发 in this character model, but only
+    // the bu reading is frequent. 否 is missing from the model entirely.
+    let f = Fixture::new();
+    let mut trie = b"PYP1".to_vec();
+    let syllables = b"bu fa fou";
+    trie.extend((syllables.len() as u32).to_le_bytes());
+    trie.extend(4u32.to_le_bytes());
+    trie.extend(syllables);
+    for (id, child, offset) in [
+        (0u16, 1u32, 0u32),
+        (0, 4, 0),
+        (1, 4, 8),
+        (2, 4, 16),
+        (0, 4, 32),
+    ] {
+        trie.extend(id.to_le_bytes());
+        trie.extend(child.to_le_bytes());
+        trie.extend(offset.to_le_bytes());
+    }
+    for (word, prior) in [("不", -3f32), ("发", -6.), ("否", -8.), ("不", -12.)] {
+        trie.extend(prior.to_le_bytes());
+        trie.push(word.len() as u8);
+        trie.extend(word.as_bytes());
+    }
+    fs::write(f.0.join("pinyin.bin"), trie).unwrap();
+    fs::write(f.0.join("sentence.bin"), Fixture::model('不', '发', 96)).unwrap();
+    fs::write(f.0.join("links.tsv"), "从来\t不\t10000\n").unwrap();
+    let data = Resources::load(&f.0).unwrap();
+    let mut s = Session::new(data, false, false);
+    for ctx in ["", "从来"] {
+        s.reset();
+        s.set_context(ctx);
+        type_text(&mut s, "f");
+        assert_eq!(s.page()[0].text, "发");
+        type_text(&mut s, "ou");
+        assert_eq!(s.page()[0].text, "否");
+        let rare = s.page().iter().position(|c| c.text == "不").unwrap();
+        assert!(s.choose(s.revision, rare));
+        assert_eq!(s.commit, "不");
+        assert!(!s.composing());
+        type_text(&mut s, "bu");
+        assert_eq!(s.page()[0].text, "不");
     }
 }
 

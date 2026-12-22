@@ -229,6 +229,8 @@ int main(int argc,char **argv){
         ime.reset();ime.type("ni'hao"); CHECK(ime.find("你")==3);
         ime.key('4'); CHECK(std::string(ime.view().preedit)=="你hao");
         ime.key(PRE_BACKSPACE); CHECK(std::string(ime.view().preedit)=="ni'hao");
+        ime.reset();ime.type("f");ime.top("发");
+        CHECK(ime.find("🍚")<0 && ime.find("🍛")<0);
         ime.reset();ime.type("jia");CHECK(ime.find("+")>=1);
         ime.reset();ime.type("zhu");CHECK(ime.find("㊗️")>=1&&ime.find("🐖")>=1);
         ime.reset();ime.type("nue");CHECK(ime.find("虐")>=0);

@@ -95,6 +95,7 @@ impl Initials {
         context: &str,
         keys: &str,
         existing: &[Choice],
+        prefixes: &[(String, f32)],
     ) -> Vec<String> {
         if !accepts(keys) && !short(keys) {
             return vec![];
@@ -135,13 +136,28 @@ impl Initials {
             }
         }
         let predictions = self.search(&ids, &allowed, seeds, BEAM, None);
-        let mut pool = self.score(
-            predictions,
-            n,
-            lm,
-            context,
-            if n <= 6 { 0.32 } else { 0.65 },
-        );
+        // A short prefix in isolation has little history to disambiguate
+        // it. With preceding text, use the full desktop sentence model.
+        let weight = if n <= 6 && prefixes.is_empty() {
+            0.32
+        } else {
+            0.65
+        };
+        let mut pool = self.score(predictions, n, lm, context, weight);
+        // A generated clause can start with a likely next word even if
+        // the lexical beam used a different segmentation. Reuse the word
+        // predictions cached for this composition. Overlapping prefixes
+        // describe the same evidence, so count only the strongest one.
+        if n >= 4 && !prefixes.is_empty() {
+            for (score, text) in &mut pool {
+                let support = prefixes
+                    .iter()
+                    .filter(|(word, _)| text.starts_with(word))
+                    .map(|(word, p)| (1. + 1000. * p).ln() * word.chars().count() as f32)
+                    .fold(0f32, f32::max);
+                *score += 1.2 * support;
+            }
+        }
         pool.sort_by(|a, b| b.0.total_cmp(&a.0));
         pool.truncate(if n <= 6 { 5 } else { 3 });
         pool.into_iter().map(|(_, word)| word).collect()
