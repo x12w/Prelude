@@ -7,6 +7,7 @@ import java.util.List;
  * layout, page or enabled-keyboard change. Distances passed here are in dp. */
 final class ModeSwipe {
     static final String ENABLED = "input_switch_swipe";
+    static final String QUICK = "input_switch_hold_swipe";
     private List<String> items;
     private int origin, columns, capacity;
     private int target = -1;
@@ -32,10 +33,15 @@ final class ModeSwipe {
     }
 
     void move(float dx, float dy) {
+        move(dx,dy,false);
+    }
+
+    void move(float dx, float dy, boolean held) {
         target = -1;
         if (items == null) return;
         float x = Math.abs(dx), y = Math.abs(dy);
-        if (Math.max(x, y) < 24 || Math.min(x, y) > .7f * Math.max(x, y)) return;
+        // The switch key is usually on the bottom row, close to the navigation bar.
+        if (Math.max(x, y) < (held ? 16 : 24) || Math.min(x, y) > .7f * Math.max(x, y)) return;
         int next;
         if (y > x) next = origin + (dy > 0 ? columns : -columns);
         else {

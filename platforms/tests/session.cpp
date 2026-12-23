@@ -258,6 +258,24 @@ int main(int argc, char **argv) {
         desk.select("宫保");
         CHECK(!*desk.view().commit && std::string(desk.view().preedit)=="宫保jiding");
         CHECK(std::string(desk.key(' ').commit)=="宫保鸡丁");
+        // A common homophone must be selectable even when the best whole
+        // sentence starts differently. Undo restores the exact keystrokes.
+        prelude_reset(desk.s);
+        desk.type("shijianshang");
+        desk.select("是");
+        CHECK(!*desk.view().commit && std::string(desk.view().preedit)=="是jianshang");
+        CHECK(std::string(desk.key(PRE_BACKSPACE).preedit)=="shijianshang");
+        desk.select("事件");
+        CHECK(!*desk.view().commit && std::string(desk.view().preedit)=="事件shang");
+        CHECK(std::string(desk.key(' ').commit)=="事件上");
+        prelude_reset(desk.s);
+        desk.type("wjdn");
+        auto list=desk.view();
+        for (int i=0;i<list.count && std::strcmp(list.words[i],"我觉得");i++)
+            CHECK(std::strcmp(list.words[i],"我觉"));
+        desk.select("我觉得");
+        CHECK(std::string(desk.view().preedit)=="我觉得n");
+        CHECK(std::string(desk.key(PRE_BACKSPACE).preedit)=="wjdn");
         for (bool phone : {false,true}) {
             Client phrase(data,phone ? PRE_TOUCH | PRE_LIGHT : 0);
             if(phone) phrase.key(PRE_SET_T9);

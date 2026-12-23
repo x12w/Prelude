@@ -446,7 +446,10 @@ impl Engine {
             self.complete(&input, &hints, &mut cands);
         }
         // 只改变展示位置，不让短路径的分数挤掉整句或纠错结果。
-        let mut slot = 5;
+        let pair = cands.first().is_some_and(|c| {
+            c.consumed == input.len() && !c.corrected && c.text.chars().count() == 2
+        });
+        let mut slot = if pair { 9 } else { 5 };
         for prefix in prefixes {
             if let Some(i) = cands.iter().position(|c| c.text == prefix.text) {
                 if i < slot || cands[i].consumed == input.len() {
@@ -658,32 +661,54 @@ impl Engine {
                 *end = cuts.trailing_zeros() as usize;
                 cuts &= cuts - 1;
             }
-            for i in [1, 3, 0, 2] {
+            let mut alternatives = Vec::new();
+            for i in [1, 0, 3, 2] {
                 let end = ends[i];
-                if end == 0 || ends[2] == 0 || input[end..].trim_start_matches('\'').is_empty() {
+                if end == 0 || ends[1] == 0 || input[end..].trim_start_matches('\'').is_empty() {
                     continue;
                 }
                 let mask = u32::MAX >> (31 - end);
-                let Some(st) = dp[end].iter().find(|s| s.cuts == top.cuts & mask) else {
+                let mut aligned = dp[end].iter().filter(|s| s.cuts == top.cuts & mask);
+                let Some(st) = aligned.next() else {
                     continue;
                 };
-                let (entries, text) = recover(st);
-                out.push(Candidate {
-                    revision: self.revision,
-                    corrected: false,
-                    eval_text: text.clone(),
-                    text,
-                    consumed: end,
-                    score: st.score + suf[end] - self.config.partial_penalty,
-                    source: if entries.len() > 1 {
-                        Source::Sentence
-                    } else {
-                        Source::Word
-                    },
-                    entries,
-                    lm_part: st.lm,
-                });
+                let candidate = |st: &St| {
+                    let (entries, text) = recover(st);
+                    Candidate {
+                        revision: self.revision,
+                        corrected: false,
+                        eval_text: text.clone(),
+                        text,
+                        consumed: end,
+                        score: st.score + suf[end] - self.config.partial_penalty,
+                        source: if entries.len() > 1 {
+                            Source::Sentence
+                        } else {
+                            Source::Word
+                        },
+                        entries,
+                        lm_part: st.lm,
+                    }
+                };
+                out.push(candidate(st));
+                if i < 2 {
+                    // 单字和短词使用独立的读音词频，避免把整句中同一组生僻字重复拆出。
+                    let mut words: Vec<_> = aligned
+                        .filter_map(|path| {
+                            let entry = &self.lex.entries[path.entry? as usize];
+                            if entry.syllables.len() != i + 1 {
+                                return None;
+                            }
+                            let prior =
+                                (entry.freq as f64 / self.lex.total_freq.max(1) as f64).ln();
+                            Some((prior + 0.35 * (path.score - prior), path))
+                        })
+                        .collect();
+                    words.sort_by(|a, b| b.0.total_cmp(&a.0));
+                    alternatives.extend(words.into_iter().take(3).map(|(_, path)| candidate(path)));
+                }
             }
+            out.extend(alternatives);
         }
 
         // N-best 整句：回溯 dp[n] 中所有状态，按文本去重；同时记下每个首词的最佳整句

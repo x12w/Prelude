@@ -351,12 +351,19 @@ public final class InputSetupTest extends Instrumentation {
         check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9,"automatic grouping");
         presets();
         tap("switch.list");
-        check(!prefs.getBoolean(ModeSwipe.ENABLED,false),"menu swipe off by default");
+        check(!prefs.getBoolean(ModeSwipe.ENABLED,false) && !prefs.getBoolean(ModeSwipe.QUICK,false),
+                "menu and held swipes off by default");
         tap("preference."+ModeSwipe.ENABLED);
         recreate();
         check(prefs.getBoolean(ModeSwipe.ENABLED,false) && InputChoices.automatic(prefs),"swipe independent of shortcuts");
         tap("preference."+ModeSwipe.ENABLED);
         check(!prefs.getBoolean(ModeSwipe.ENABLED,false),"disable menu swipe");
+        tap("preference."+ModeSwipe.QUICK);
+        recreate();
+        check(prefs.getBoolean(ModeSwipe.QUICK,false) && !prefs.getBoolean(ModeSwipe.ENABLED,false)
+                && InputChoices.automatic(prefs),"held swipe is independent of menu swipes and shortcuts");
+        tap("preference."+ModeSwipe.QUICK);
+        check(!prefs.getBoolean(ModeSwipe.QUICK,false),"disable held swipe");
         tap("switch.menu");
         check(InputChoices.quick(prefs).isEmpty() && !InputChoices.automatic(prefs),"tap for menu");
         for (String mode:new String[]{"english","qwerty","t9"}) tap("switch.toggle."+mode);

@@ -129,7 +129,8 @@ final class ChatPrior {
     boolean contains(String word) { return bins.containsKey(word); }
 
     // 将分档计数换算成相对于原语言模型的增量。已有强上文时，同样的词频只贡献很小一部分。
-    private static final double CAP = 3.5, SCALE = .8, MASS = 130_000_000;
+    static final double CAP = 3.5;
+    private static final double SCALE = .8, MASS = 130_000_000;
     double bonus(String word, double lm, boolean start) {
         Integer code = bins.get(word);
         if (code == null) return 0;

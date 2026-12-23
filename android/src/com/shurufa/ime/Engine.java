@@ -1480,10 +1480,226 @@ public final class Engine {
     private static final class Prefixes {
         final String code;
         final Candidate[] best;
-        List<Candidate> first, original;
+        PrefixOrder first;
+        List<Candidate> original;
+        Openings openings;
         Prefixes(String code) {
             this.code = code;
             best = new Candidate[Math.min(code.length(), 5 * 7 + 1)];
+        }
+    }
+
+    // A sentence can be wrong from its very first character. Rank a small
+    // set of real dictionary entries without the score of its guessed tail.
+    // Reuse this shortlist on the deferred pass only while the cuts agree.
+    private static final class Openings {
+        static final int KEEP=6;
+        static final double MIN_SCORE=-13.2, CHAT_WEIGHT=.65;
+        final int[] ends;
+        final ArrayList<Candidate> singles=new ArrayList<>(), words=new ArrayList<>();
+
+        Openings(int[] cuts) {
+            ends=java.util.Arrays.copyOf(cuts,Math.min(3,cuts.length-1));
+        }
+
+        boolean matches(int[] cuts) {
+            if (ends.length!=Math.min(3,cuts.length-1)) return false;
+            for (int i=0;i<ends.length;i++) if (ends[i]!=cuts[i]) return false;
+            return true;
+        }
+
+        void offer(String text,int end,int id,double score,double lm) {
+            ArrayList<Candidate> bucket=text.length()==1 ? singles : words;
+            int at=0;
+            while (at<bucket.size() && bucket.get(at).score>=score) at++;
+            if (at>=KEEP) return;
+            for (int j=0;j<bucket.size();j++) if (text.equals(bucket.get(j).text)) {
+                if (j<at) return;
+                bucket.remove(j);
+                break;
+            }
+            bucket.add(at,new Candidate(text,text,end,score,new int[]{id},lm,false));
+            if (bucket.size()>KEEP) bucket.remove(KEEP);
+        }
+    }
+
+    private Openings commonOpenings(Prefixes decoded,int[] cuts) {
+        if (decoded.openings!=null && decoded.openings.matches(cuts)) return decoded.openings;
+        Openings hits=decoded.openings=new Openings(cuts);
+        String in=decoded.code;
+        String[] parts=new String[hits.ends.length];
+        StringBuilder key=new StringBuilder();
+        StringBuilder digits=t9 ? new StringBuilder() : null;
+        boolean full=true, initials=true;
+        int hash=1;
+        boolean opening=queryPrevious==null && offerStarters;
+        double maxBonus=preferChat ? Openings.CHAT_WEIGHT*ChatPrior.CAP : 0;
+        Left left=new Left();
+        left.reset(queryPrevious);
+        long now=System.currentTimeMillis()/1000;
+        ensureCaches();
+        for (int k=0,from=0;k<hits.ends.length;k++) {
+            int end=hits.ends[k];
+            if (end<=from || end>=in.length()) break;
+            int last=in.charAt(end-1)=='\'' ? end-1 : end;
+            if (last<=from) break;
+            String piece=parts[k]=dictionaryReading(in.substring(from,last));
+            char first=piece.charAt(0);
+            key.append(t9 ? t9Digit(first) : first);
+            initials &= piece.length()==1 && (!t9 || isDigit(first));
+            from=end;
+            // Narrow a full spelling before consulting personal counts.
+            // A two-digit T9 segment may still stand for zh/ch/sh.
+            if (full && t9) {
+                full=piece.length()>2;
+                if (k>0) digits.append('\'');
+                digits.append(isDigit(first) ? piece : toT9(piece));
+            } else if (full) {
+                Short id=sylId.get(piece);
+                full=id!=null && piece.length()>1 && !INITIALS.contains(piece);
+                if (full) hash=hash*521+id;
+            }
+            int[] ids=full ? (t9 ? byCodeT9.get(digits.toString()) : byFull()[fullSlot(hash)])
+                    : (t9 ? byInitT9 : byInit).get(key.toString());
+            if (ids==null) continue;
+            List<Candidate> bucket=k==0 ? hits.singles : hits.words;
+            HashSet<String> known=hasLiveCounts && !privacy ? user.knownAmong(ids,words) : null;
+            next: for (int id:ids) {
+                short[] sy=syls.get(id);
+                if (sy.length!=k+1) continue;
+                for (int i=0;!initials && i<=k;i++) {
+                    String part=parts[i];
+                    String py=sylNames.get(sy[i]);
+                    String code=t9 && isDigit(part.charAt(0)) ? sylDigits.get(sy[i]) : py;
+                    // A locked letter on T9 still denotes that letter, not
+                    // every initial on its numeric key.
+                    if (!code.equals(part) && !(code.startsWith(part) && (part.length()==1
+                            || part.length()==2 && py.length()>2 && py.charAt(1)=='h'
+                            && "zcs".indexOf(py.charAt(0))>=0))) continue next;
+                }
+                String word=words.get(id);
+                if (word.length()!=sy.length || hidden(id) || rareHidden(id)) continue;
+                // readCache applies the frequency of this reading, so e.g. fou
+                // cannot borrow the much higher frequency of 不 pronounced bu.
+                double base=uniCache[id]+defaultGain(id);
+                double lm=left.score(word,base);
+                double score=base+readCache[id]+.35*(lm-base)+.5*contextBonus(word,lm);
+                if (known!=null && known.contains(word)) score+=userGain(queryPrevious,word,lm,now);
+                score+=.6*k;
+                // T9 initials may match thousands of entries. Skip the
+                // logarithmic chat score only when it cannot change the top.
+                double floor=bucket.size()<Openings.KEEP ? Openings.MIN_SCORE : bucket.get(Openings.KEEP-1).score;
+                if (score+maxBonus<floor) continue;
+                if (preferChat) score+=Openings.CHAT_WEIGHT*chat.bonus(word,base,opening);
+                if (score>=floor && !WordPack.suppressedWords.contains(word))
+                    hits.offer(word,end,id,score,lm);
+            }
+        }
+        return hits;
+    }
+
+    // Separate slot allocation from ranking. Keep verified sentence paths
+    // (including their continuation) when the same word is found twice.
+    private static final class PrefixOrder {
+        final List<Candidate> paths;
+        final int cuts;
+        final Openings hits;
+        final boolean pair, longInitials;
+        final ArrayList<Candidate> priority=new ArrayList<>();
+
+        PrefixOrder(List<Candidate> row,List<Candidate> sentence,List<Candidate> alternatives,Openings hits,
+                    Candidate head,Candidate fragment) {
+            this.hits=hits;
+            pair=head.text.length()==2 && !head.continued;
+            longInitials=!head.continued && head.consumed>=10 && head.text.length()==head.consumed
+                    && (head.nineInput!=null || head.omitted==head.consumed);
+            Candidate shortWord=null;
+            for (Candidate part:sentence) if (part!=fragment && part.text.length()>=2) {
+                if (shortWord==null || part.text.length()<shortWord.text.length()) shortWord=part;
+            }
+            // When both 我觉 and 我觉得 are entries, use their reading
+            // scores instead of unconditionally preferring the shorter cut.
+            for (Candidate word:hits.words) if (head.text.startsWith(word.text)) {
+                shortWord=word;
+                break;
+            }
+            if (shortWord==null && !hits.words.isEmpty()) shortWord=hits.words.get(0);
+            if (shortWord!=null) priority.add(shortWord);
+            // After an explicit pick, keep the user's chosen sentence easy
+            // to finish one syllable at a time, even for ambiguous T9 keys.
+            if (head.continued) priority.addAll(sentence);
+            if (!hits.singles.isEmpty()) priority.add(hits.singles.get(0));
+            // A competing decode may already have found a strong word
+            // (e.g. 但是 vs 都是 on T9). Keep one before a longer cut.
+            for (int i=0;i<Math.min(9,row.size());i++) {
+                Candidate c=row.get(i);
+                if (c.consumed<head.consumed && c.entries.length==1 && c.text.length()>=2
+                        && c.text.length()<=3 && !c.corrected && !c.completion && c.extra==null
+                        && !head.text.startsWith(c.text) && !WordPack.suppressedWords.contains(c.text)) {
+                    priority.add(c);
+                    break;
+                }
+            }
+            // Long sentences can fill most of the row with variants of one
+            // opening. Offer a common alternative before cutting further in.
+            if (head.text.length()>=10) {
+                for (Candidate word:hits.words) if (!head.text.startsWith(word.text)) {
+                    priority.add(word);
+                    break;
+                }
+            }
+            for (Candidate part:sentence) if (part.text.length()==4) priority.add(part);
+            // A different opening also supported by a competing whole
+            // reading is useful even when it was pruned from the word beam.
+            other: for (int i=1;i<Math.min(5,row.size());i++) {
+                Candidate c=row.get(i);
+                if (c.completion || c.corrected || c.isSymbol() || c.consumed!=head.consumed) continue;
+                for (Candidate word:hits.words) if (c.text.startsWith(word.text)
+                        && !head.text.startsWith(word.text)) {
+                    priority.add(word);
+                    break other;
+                }
+            }
+            for (Candidate part:hits.words) if (shortWord==null || !part.text.equals(shortWord.text)) {
+                priority.add(part);
+                break;
+            }
+            for (Candidate part:sentence) if (part.text.length()==1) priority.add(part);
+            for (Candidate part:sentence) if (part!=fragment) priority.add(part);
+            paths=sentence;
+            paths.addAll(alternatives);
+            cuts=paths.size();
+            paths.addAll(hits.words);
+            paths.addAll(hits.singles);
+        }
+
+        void rank(List<Candidate> row,int from,int length) {
+            int rest=Math.max(9,promote(row,from,length,priority,false));
+            // A run of homophones must not evict multi-character choices.
+            promote(row,rest,length,hits.words,true);
+            promote(row,rest,length,hits.singles,true);
+        }
+
+        private static int promote(List<Candidate> row,int from,int length,List<Candidate> order,
+                                   boolean sameGroup) {
+            // Swap only partial choices. Exact readings, completions and
+            // symbols keep their slots, even if a whole word also matches.
+            for (Candidate wanted:order) {
+                while (from<row.size()) {
+                    Candidate c=row.get(from);
+                    if (c.consumed<length && !c.completion && !c.isSymbol() && !c.prediction
+                            && (!sameGroup || (c.text.length()==1)==(wanted.text.length()==1))) break;
+                    from++;
+                }
+                if (from>=row.size()) break;
+                for (int i=from;i<row.size();i++) {
+                    Candidate item=row.get(i);
+                    if (item.consumed!=wanted.consumed || !item.text.equals(wanted.text)) continue;
+                    Collections.swap(row,from++,i);
+                    break;
+                }
+            }
+            return from;
         }
     }
 
@@ -1516,13 +1732,24 @@ public final class Engine {
         }
     }
 
-    private List<Candidate> prefixPicks(List<Candidate> row, Prefixes decoded) {
+    private PrefixOrder prefixPicks(List<Candidate> row, Prefixes decoded) {
         String in = decoded.code;
         ArrayList<Candidate> picks = new ArrayList<>(), alternatives = new ArrayList<>();
-        for (int rank = 0; rank < Math.min(4, row.size()); rank++) {
+        // A contextual nine-key reply can follow a shorter mixed reading.
+        // Take its one-key-per-character cuts without changing the Space key.
+        int start=0;
+        if (t9 && !context.isEmpty()) {
+            for (int i=0;i<Math.min(5,row.size());i++) if (row.get(i).nineInput!=null) {
+                start=i;
+                break;
+            }
+        }
+        for (int rank = start; rank < Math.min(start+4, row.size()); rank++) {
             Candidate head = row.get(rank);
             if (head.isSymbol() || head.prediction || head.completion || head.consumed != in.length()) continue;
-            if (head.text.length() < (head.continued ? 2 : 3)) break;
+            if (head.text.length()<2) break;
+            boolean pair=head.text.length()==2 && !head.continued;
+            if (pair && (rank!=0 || head.corrected || (t9 ? hasExactNineReading(in) : sylId.containsKey(in)))) break;
             String reading = pinyinOf(head);
             String[] syllables = reading.split("'");
             if (syllables.length != head.text.length()) continue;
@@ -1532,6 +1759,7 @@ public final class Engine {
             int[] ends = WordPack.syllableEnds(in, entered, t9);
             Sentence sentence = ends == null ? null : new Sentence(head.text, syllables, entered);
             if (ends == null) {
+                if (pair) break;
                 ends = WordPack.literalPrefixEnds(in, entered, t9);
                 if (ends[0] == 0) continue;
             }
@@ -1546,6 +1774,7 @@ public final class Engine {
             int word = first >= 2 && first <= 5 && first < length ? first : 2;
             int middle = length >= 6 ? 4 : 3;
             int used = 0;
+            Candidate fragment = null;
             for (int size : new int[]{word, 2, middle, 1, 3, 5}) {
                 if (size >= length || (used & 1 << size) != 0) continue;
                 if (size == 5 && !boundary[size]) continue;
@@ -1557,14 +1786,18 @@ public final class Engine {
                 String text = head.text.substring(0, size);
                 int[] ids = alignedEntries(text, "", syllables, false);
                 // Avoid cutting into the next word just to fill a slot.
-                if (size > 1 && !boundary[size] && (ids == null || ids.length > 1
-                        && syls.get(ids[ids.length - 1]).length < 2)
+                boolean inside = size > 1 && !boundary[size] && (ids == null || ids.length > 1
+                        && syls.get(ids[ids.length - 1]).length < 2);
+                if (inside
                         && (independent == null || independent.entries.length > 1)
-                        && !(size == 2 && first != 1)) continue;
+                        && !(size == 2 && first!=1)) continue;
                 if (ids != null && !WordPack.suppressedWords.contains(text)) {
                     Candidate item = new Candidate(text, text, end, head.score, ids, head.lmPart, false);
                     item.sentence = sentence;
                     if (entered != syllables) item.entered = String.join("'", java.util.Arrays.copyOf(entered,size));
+                    // A different independent word can validate the same cut,
+                    // but does not make 为什 in 为什么 a strong two-letter word.
+                    if (inside && size==2 && (first!=length || length==3)) fragment=item;
                     picks.add(item);
                 }
                 if (independent != null && (ids == null || !independent.text.equals(text))
@@ -1572,23 +1805,28 @@ public final class Engine {
                     alternatives.add(independent);
                 if (picks.size() >= 4) break;
             }
-            break;
+            return new PrefixOrder(row,picks,alternatives,commonOpenings(decoded,ends),head,fragment);
         }
-        picks.addAll(alternatives);
-        return picks;
+        return null;
     }
 
-    private List<Candidate> mixPrefixes(List<Candidate> row, List<Candidate> picks, Origin origin, String code) {
-        if (picks.isEmpty() || row.isEmpty()) return row;
+    private List<Candidate> mixPrefixes(List<Candidate> row, PrefixOrder picks, Origin origin, String code) {
+        if (picks==null || picks.paths.isEmpty() || row.isEmpty()) return row;
         int length = code.length();
         // Keep all five leading choices, including tap-only continuations.
         // Interleave distinct cuts instead of grouping every short homophone.
         int extra = 0;
         for (Candidate c : row) if (c.isSymbol()) { extra = 1; break; }
-        int slot = 5 + extra;
+        // Two-syllable spellings often have many genuine homophones.
+        // Start their extra single characters after the first nine.
+        int slot = (picks.pair ? 20 : 5) + extra;
         int limit = maxCandidates + extra;
         ArrayList<Candidate> out = new ArrayList<>(row);
-        for (Candidate c : picks) {
+        for (int rank=0;rank<picks.paths.size();rank++) {
+            Candidate c=picks.paths.get(rank);
+            // New homophones compete for existing partial positions. Avoid
+            // pushing whole phrases down just to expand the shortlist.
+            if (rank==picks.cuts) slot=Math.max(slot,20+extra);
             int old = -1;
             for (int i = 0; i < out.size(); i++) {
                 if (out.get(i).text.equals(c.text)) { old = i; break; }
@@ -1598,7 +1836,7 @@ public final class Engine {
             // compete with the next initial (饭 = fa... vs 饭吧 = f b).
             if (old >= 0) {
                 Candidate existing = out.get(old);
-                if (existing.completion || existing.isSymbol()
+                if (rank>=picks.cuts || existing.completion || existing.isSymbol()
                         || existing.consumed == length && (!row.get(0).continued || c.sentence == null
                         || WordPack.initialCount(code, pinyinOf(existing).split("'"), false, t9) == 0)
                         || old < slot && existing.consumed == c.consumed && c.sentence == null) continue;
@@ -1624,6 +1862,18 @@ public final class Engine {
             out.add(Math.min(slot, out.size()), pick);
             slot += 2;
         }
+        // At the page boundary only, trade a shorter mixed guess for
+        // the adjacent selectable cut of a one-key-per-character sentence.
+        // Keep dictionary entries, chosen terms and tap-only actions in place.
+        if (picks.longInitials && extra==0 && out.size()>9) {
+            Candidate mixed=out.get(8), next=out.get(9);
+            if (mixed.consumed==length && mixed.text.length()<length && mixed.entries.length>1
+                    && !mixed.completion && !mixed.corrected && !mixed.classic && !mixed.prediction
+                    && mixed.extra==null && !protectChoice(mixed)
+                    && next.consumed<length && !next.completion && !next.prediction)
+                Collections.swap(out,8,9);
+        }
+        picks.rank(out,(picks.pair ? 9 : 5)+extra,length);
         return out;
     }
 
@@ -1726,7 +1976,7 @@ public final class Engine {
         }
         for (Candidate c : out) if (!c.isSymbol() && !c.completion) c.alternative = c != out.get(0);
         if (prefixes != null && currentContext && origin.nine == t9 && current(src.get(0))) {
-            List<Candidate> picks = refresh ? prefixPicks(out, prefixes) : prefixes.first;
+            PrefixOrder picks = refresh ? prefixPicks(out, prefixes) : prefixes.first;
             return mixPrefixes(out, picks, origin, prefixes.code);
         }
         return out;
@@ -2159,13 +2409,16 @@ public final class Engine {
     /**
      * Recover a whole reply even when the word beam only has shorter mixed
      * readings. A digit constrains exactly one character, including the last.
-     * Never use this prior for a locked syllable, history or full spelling.
+     * The digit encoder sees only the keys. For long, confident initials
+     * the local sentence scorer can use context to order the alternatives.
      */
     private void nineSentences(List<Candidate> out,String code,Origin origin) {
         int n=code.length();
         if (nineInitials==null || sentence==null || !smartInput() || !preferChat || !offerNext
                 || !offerStarters || n<3 || n>AlignedInitials.MAX || !pending.isEmpty()
-                || !fullContext().isEmpty() || repetition(code)) return;
+                || repetition(code)) return;
+        boolean contextual=!context.isEmpty();
+        if (contextual && (n<=9 || nineOrder==null || ReviewHistory.sensitive(context))) return;
         for (int i=0;i<n;i++) if (code.charAt(i)<'2' || code.charAt(i)>'9') return;
         if (fullNineSpelling(code)) return;
         // Tap-only insertions must never change the automatic choice. Count
@@ -2183,17 +2436,19 @@ public final class Engine {
         boolean mixed=head!=null && head.text.length()<n;
         boolean dense=mixed && (head.finalInitial || head.text.length()*2<=n);
         double odds=nineOrder==null ? Double.NEGATIVE_INFINITY : nineOrder.initialsOdds(code);
+        if (contextual && odds<2.25) return;
         if (mixed && (odds<0 || dense && odds<1.25)) return;
         if (head==null && n>6 && nineOrder!=null && odds<0) return;
         AlignedInitials.Result r=nineInitials.predict("",code,Collections.<String>emptyList());
         if (r==null) return;
+        int history=sentence.advance(0,context);
         ArrayList<Candidate> pool=new ArrayList<>();
         for (int i=0;i<r.text.length;i++) {
             String text=r.text[i];
             if (ReviewHistory.sensitive(text) || WordPack.suppressedWords.contains(text)) continue;
             int[] path=alignedEntries(text,code,null,false);
             if (path==null) continue;
-            double lm=sentence.score(0,text);
+            double lm=sentence.score(history,text);
             Candidate c=new Candidate(text,text,n,r.score[i]+(n<=6 ? .15 : .35)*lm,path,lm,false);
             c.nineInput=code;
             c.omitted=n;
@@ -2206,7 +2461,7 @@ public final class Engine {
         double evidence=pool.get(0).score;
         if (n<=6) {
             if (nineOrder!=null) nineOrder.apply(code,r.text,pool);
-        } else if (daily!=null && !out.isEmpty() && n<=DailyPaths.MAX_LENGTH && pool.size()>=2) {
+        } else if (!contextual && daily!=null && !out.isEmpty() && n<=DailyPaths.MAX_LENGTH && pool.size()>=2) {
             // Never run a second network on an otherwise empty first frame.
             // Share prefixes across at most eight long hypotheses.
             int k=Math.min(pool.size(),Math.min(8,(DailyPaths.MAX_STATES-1)/(n-1)));
@@ -2223,7 +2478,7 @@ public final class Engine {
         // may precede a low-priority homophone when both the digit pattern
         // and the language model support it.
         boolean uncertain=mixed && (odds<1.25 || dense && odds<2.25);
-        boolean lead=head==null || !uncertain && head.score<=-9
+        boolean lead=head==null || !contextual && !uncertain && head.score<=-9
                 && evidence>=-((n<=6 ? 1.75 : 2.85)+.3*ninePreference)*n;
         if (lead && head!=null && (head.classic || head.finalInitial)) {
             lead=odds>=1.5 && !head.chatRank && (head.classic && evidence>=-1.2*n

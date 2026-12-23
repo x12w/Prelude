@@ -318,6 +318,67 @@ public final class SwitchUiTest extends Instrumentation {
         prefs.edit().remove(ModeSwipe.ENABLED).apply();
     }
 
+    private void heldSwitches(final String[] ids) {
+        final float step=18*keyboard.getResources().getDisplayMetrics().density;
+        final List<String> shortcuts=InputChoices.quick(prefs);
+        int full=java.util.Arrays.asList(ids).indexOf("fullhand");
+        check(full>=0,"full-screen hand input available");
+        // Four directions, resize on opening the menu, cross a page boundary.
+        int[][] moves={{0,1},{1,0},{0,3},{3,0},{full,full>=3 ? full-3 : full+3},{8,11}};
+        for (int run=0;run<6+moves.length;run++) {
+            final int attempt=run;
+            final int source=run<6 ? 0 : moves[run-6][0];
+            final int goal=run<6 ? 0 : moves[run-6][1];
+            if (run>=10) select(ids[source]);
+            final RectF held=new RectF();
+            ui(new Runnable() { public void run() {
+                check(mode().equals(ids[source]) && !((KeyboardView)keyboard).isModes(),"held source");
+                prefs.edit().putBoolean(ModeSwipe.ENABLED,attempt==0 || attempt==7)
+                        .putBoolean(ModeSwipe.QUICK,attempt!=0).apply();
+                held.set(languageKey());
+                event(MotionEvent.ACTION_DOWN,held.centerX(),held.centerY());
+            }});
+            SystemClock.sleep(560);
+            waitForIdleSync();
+            ui(new Runnable() { public void run() {
+                KeyboardView view=(KeyboardView)keyboard;
+                check(view.isModes() && ids[source].equals(mode()),"open before lifting");
+                ModeSwipe swipe=(ModeSwipe)get(keyboard,"modeSwipe");
+                float x=held.centerX(),y=held.centerY();
+                int direction=attempt<6 ? 1 : goal-source;
+                float dx=(direction%3)*step,dy=(direction/3)*step;
+                if (attempt!=1 && attempt!=7) {
+                    event(MotionEvent.ACTION_MOVE,x+dx,y+dy);
+                    check(ids[source].equals(mode()) && (attempt==0 ? swipe.preview()==null :
+                            ids[attempt<6 ? 1 : goal].equals(swipe.preview())),"held preview "+attempt);
+                }
+                if (attempt==2) event(MotionEvent.ACTION_MOVE,x,y);
+                if (attempt==4) prefs.edit().putBoolean(ModeSwipe.QUICK,false).apply();
+                if (attempt==5) {
+                    MotionEvent.PointerProperties[] pp=new MotionEvent.PointerProperties[2];
+                    MotionEvent.PointerCoords[] pc=new MotionEvent.PointerCoords[2];
+                    for (int i=0;i<2;i++) {
+                        pp[i]=new MotionEvent.PointerProperties(); pp[i].id=i;
+                        pc[i]=new MotionEvent.PointerCoords(); pc[i].x=x+dx; pc[i].y=y+i*step;
+                    }
+                    long now=SystemClock.uptimeMillis();
+                    MotionEvent two=MotionEvent.obtain(now,now,MotionEvent.ACTION_POINTER_DOWN |
+                            1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT,2,pp,pc,0,0,1,1,0,0,0,0);
+                    try { keyboard.dispatchTouchEvent(two); } finally { two.recycle(); }
+                }
+                event(attempt==3 ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_UP,
+                        attempt==1 || attempt==2 ? x : x+dx,y+dy);
+                check(swipe.preview()==null && ids[goal].equals(mode()),"held release "+attempt);
+                check(view.isModes()==(attempt<6),"only a valid held release closes the menu");
+                if (view.isModes()) view.hidePanel();
+            }});
+            ready(ids[goal]);
+        }
+        select(ids[0]);
+        check(shortcuts.equals(InputChoices.quick(prefs)),"held swipes preserve tap order");
+        prefs.edit().remove(ModeSwipe.QUICK).remove(ModeSwipe.ENABLED).apply();
+    }
+
     private String metric(List<Long> samples) {
         Collections.sort(samples);
         int n=samples.size();
@@ -686,6 +747,7 @@ public final class SwitchUiTest extends Instrumentation {
                 check(InputChoices.setQuick(prefs,Collections.singletonList(ids[0])),"single shortcut");
                 menu(ids[ids.length-1],ids[0]);
                 swipeMenu(ids);
+                heldSwitches(ids);
                 check(InputChoices.setQuick(prefs,Collections.<String>emptyList()),"menu only");
                 ui(new Runnable() { public void run() { tap(languageKey()); } });
                 waitForIdleSync();

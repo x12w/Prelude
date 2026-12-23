@@ -81,6 +81,38 @@ fn sentence_prefixes_leave_exact_keystrokes_for_next_selection() {
 }
 
 #[test]
+fn frequent_alternatives_are_selectable_before_the_sentence_tail() {
+    let data = Data::new();
+    fs::write(
+        data.0.join("lexicon.tsv"),
+        concat!(
+            "是\tshi\t90000\n时\tshi\t7300\n事\tshi\t6500\n",
+            "间\tjian\t7200\n上\tshang\t37000\n",
+            "时间\tshi jian\t68000\n事件\tshi jian\t12000\n实践\tshi jian\t6000\n",
+            "时间上\tshi jian shang\t110000\n时间伤\tshi jian shang\t80000\n",
+            "世间上\tshi jian shang\t73000\n事件上\tshi jian shang\t64000\n",
+            "实践上\tshi jian shang\t63000\n时间尚\tshi jian shang\t61000\n",
+        ),
+    )
+    .unwrap();
+    for (keys, prefix, tail) in [
+        ("shijianshang", "是", "jianshang"),
+        ("shi'jian'shang", "事件", "shang"),
+        ("sjs", "事件", "s"),
+    ] {
+        let mut e = data.engine();
+        e.config.correction = false;
+        let row = e.query(keys);
+        assert_eq!(row[0].text, "时间上");
+        let item = row.iter().take(10).find(|c| c.text == prefix).unwrap();
+        assert_eq!(row.iter().filter(|c| c.text == prefix).count(), 1);
+        let step = e.select(keys, item);
+        assert!(step.commit.is_none());
+        assert_eq!(step.remaining, tail);
+    }
+}
+
+#[test]
 fn complete_and_predict() {
     let data = Data::new();
     let mut e = data.engine();

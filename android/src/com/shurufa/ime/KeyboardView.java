@@ -332,6 +332,8 @@ public final class KeyboardView extends View {
     private final RectF previousLanguages = new RectF(), nextLanguages = new RectF();
     private int languagePage, languagePages, languageCols, languageCapacity;
     private final ModeSwipe modeSwipe = new ModeSwipe();
+    private int heldSwitchPointer = -1;
+    private float switchRawX, switchRawY;
     private final RectF languageGrid = new RectF();
     private List<String> languageModes = java.util.Collections.emptyList();
     private boolean swipeEnabled;
@@ -402,8 +404,15 @@ public final class KeyboardView extends View {
         public void run() {
             if (!secure && pressed!=null && pressed.code.equals("LANG") && pressed.hold==null
                     && alternate==null && touchArea==2 && activePointer>=0) {
+                int pointer=activePointer;
                 cancelTouch(); // the later UP must not also cycle to the next keyboard
                 listener.onTool("mode");
+                if (isModes() && !Float.isNaN(switchRawX) && menuPrefs().getBoolean(ModeSwipe.QUICK,false)) {
+                    // Arm before the next draw. A quick release can arrive in the same frame.
+                    heldSwitchPointer=pointer;
+                    prepareLanguageGrid();
+                    modeSwipe.start(languageModes,activeLanguage(),languageCols,languageCapacity,languagePage);
+                }
                 invalidate();
                 return;
             }
@@ -797,6 +806,7 @@ public final class KeyboardView extends View {
     }
 
     public void showModes() {
+        heldSwitchPointer=-1;
         modeSwipe.cancel();
         languageGrid.setEmpty();
         panel=PANEL_MODE;
@@ -1029,6 +1039,7 @@ public final class KeyboardView extends View {
         if (isFullHand() || useSplit()) shapeChanged();
     }
     public void hidePanel() {
+        heldSwitchPointer=-1;
         modeSwipe.cancel();
         boolean was = panel != PANEL_KEYS;
         if (isEmoji()) expressions.cancel();
@@ -1309,9 +1320,18 @@ public final class KeyboardView extends View {
     @Override
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         if (panel==PANEL_MODE) {
-            cancelTouch();
+            // Full-screen handwriting and split keyboards change height on opening the menu.
+            // Only the initial layout may change the page size of a held switch.
+            if (heldSwitchPointer>=0 && w==ow && languageGrid.isEmpty()
+                    && modeSwipe.valid(languageModes,activeLanguage(),languageCols,languageCapacity,languagePage)) {
+                languageCapacity=menuCapacity();
+                languagePage=languageModes.indexOf(activeLanguage())/languageCapacity;
+                modeSwipe.start(languageModes,activeLanguage(),languageCols,languageCapacity,languagePage);
+            } else {
+                cancelTouch();
+                languagePage=-1;
+            }
             languageGrid.setEmpty();
-            languagePage=-1;
         }
         layout(w);
     }
@@ -2502,6 +2522,23 @@ public final class KeyboardView extends View {
         return getContext().getSharedPreferences("settings",Context.MODE_PRIVATE);
     }
 
+    private int menuCapacity() { return getHeight()-barH-51*dp<150*dp ? 6 : 9; }
+
+    private void prepareLanguageGrid() {
+        android.content.SharedPreferences prefs=menuPrefs();
+        languageModes=java.util.Arrays.asList(InputChoices.modes(prefs));
+        swipeEnabled=prefs.getBoolean(ModeSwipe.ENABLED,false);
+        boolean quick=prefs.getBoolean(ModeSwipe.QUICK,false);
+        languageCols=ModeSwipe.columns(languageModes.size(),swipeEnabled || quick);
+        languageCapacity=menuCapacity();
+        languagePages=(languageModes.size()+languageCapacity-1)/languageCapacity;
+        if (languagePage<0) languagePage=Math.max(0,languageModes.indexOf(activeLanguage()))/languageCapacity;
+        languagePage=Math.min(languagePage,languagePages-1);
+        if (!(heldSwitchPointer>=0 ? quick : swipeEnabled)
+                || !modeSwipe.valid(languageModes,activeLanguage(),languageCols,languageCapacity,languagePage))
+            modeSwipe.cancel();
+    }
+
     private void drawLanguages(Canvas c) {
         drawPanelHeader(c,modeBack,I18n.t("键盘语言"),40*dp);
         String manage=I18n.t("管理");
@@ -2512,26 +2549,15 @@ public final class KeyboardView extends View {
         languageAction.set(getWidth()-button,barH,getWidth(),barH+40*dp);
         c.drawText(manage,languageAction.centerX()-textPaint.measureText(manage)/2,centerY(languageAction),textPaint);
         modeRects.clear(); languageItems.clear();
-        android.content.SharedPreferences prefs=menuPrefs();
-        List<String> all=languageModes=java.util.Arrays.asList(InputChoices.modes(prefs));
-        swipeEnabled=prefs.getBoolean(ModeSwipe.ENABLED,false);
+        prepareLanguageGrid();
         languageGrid.setEmpty();
-        if (all.isEmpty()) {
-            modeSwipe.cancel();
-            languagePages=0;
-            return;
-        }
+        if (languageModes.isEmpty()) return;
         float left=9*dp,gap=6*dp,top=barH+43*dp;
         float available=Math.max(0,getHeight()-top-8*dp);
-        int cols=languageCols=ModeSwipe.columns(all.size(),swipeEnabled);
-        int capacity=languageCapacity=available<150*dp ? 6 : 9;
-        languagePages=(all.size()+capacity-1)/capacity;
-        if (languagePage<0) languagePage=Math.max(0,all.indexOf(activeLanguage()))/capacity;
-        languagePage=Math.min(languagePage,languagePages-1);
-        if (!swipeEnabled || !modeSwipe.valid(all,activeLanguage(),cols,capacity,languagePage)) modeSwipe.cancel();
+        int cols=languageCols, capacity=languageCapacity;
         int visiblePage=modeSwipe.page(languagePage);
         int start=visiblePage*capacity;
-        languageItems.addAll(all.subList(start,Math.min(start+capacity,all.size())));
+        languageItems.addAll(languageModes.subList(start,Math.min(start+capacity,languageModes.size())));
         int rows=languagePages==1 ? (languageItems.size()+cols-1)/cols : capacity/cols;
         if (languagePages>1) {
             float bottom=getHeight()-4*dp, rail=Math.min(38*dp,available*.28f);
@@ -2583,12 +2609,12 @@ public final class KeyboardView extends View {
         textPaint.setTypeface(Typeface.DEFAULT);
     }
 
-    private void finishModeSwipe(float x,float y) {
-        modeSwipe.move((x-downX)/dp,(y-downY)/dp);
+    private void finishModeSwipe(float dx,float dy,boolean held) {
+        modeSwipe.move(dx,dy,held);
         String target=modeSwipe.preview();
         if (target!=null) {
             android.content.SharedPreferences prefs=menuPrefs();
-            if (!prefs.getBoolean(ModeSwipe.ENABLED,false)
+            if (!prefs.getBoolean(held ? ModeSwipe.QUICK : ModeSwipe.ENABLED,false)
                     || !modeSwipe.valid(java.util.Arrays.asList(InputChoices.modes(prefs)),
                             activeLanguage(),languageCols,languageCapacity,languagePage)) target=null;
         }
@@ -2981,6 +3007,7 @@ public final class KeyboardView extends View {
     }
 
     void cancelTouch() {
+        heldSwitchPointer=-1;
         modeSwipe.cancel();
         cancelDelete();
         cursorSwipe.cancel();
@@ -3020,9 +3047,28 @@ public final class KeyboardView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (editor != null) return editor.touch(e);
+        int am = e.getActionMasked();
+        if (heldSwitchPointer>=0) {
+            if (isModes() && !secure && e.getPointerCount()==1 && e.getPointerId(0)==heldSwitchPointer
+                    && (am==MotionEvent.ACTION_MOVE || am==MotionEvent.ACTION_UP)) {
+                // Use screen coordinates even if the menu has moved relative to the finger.
+                float dx=(e.getRawX()-switchRawX)/dp,dy=(e.getRawY()-switchRawY)/dp;
+                if (am==MotionEvent.ACTION_MOVE) modeSwipe.move(dx,dy,true);
+                else {
+                    heldSwitchPointer=-1;
+                    finishModeSwipe(dx,dy,true);
+                }
+            } else cancelTouch();
+            invalidate();
+            // Never tap the menu tile, back or manage button under the original finger.
+            if (am!=MotionEvent.ACTION_DOWN) return true;
+        }
         if (deletion.armed() && deleteTouch(e)) return true;
         if (isEmoji()) return expressions.touch(e);
-        int am = e.getActionMasked();
+        if (am==MotionEvent.ACTION_DOWN || am==MotionEvent.ACTION_MOVE || am==MotionEvent.ACTION_POINTER_DOWN) {
+            switchRawX=e.getPointerCount()==1 ? e.getRawX() : Float.NaN;
+            switchRawY=e.getRawY();
+        }
         if (am == MotionEvent.ACTION_POINTER_DOWN) {
             if (panel==PANEL_MODE || cursorSwipe.active()) { cancelTouch(); invalidate(); return true; }
             int pi = e.getActionIndex();
@@ -3190,7 +3236,8 @@ public final class KeyboardView extends View {
                     }
                     pressedMore = -1;
                 } else if (touchArea == 3 && panel == PANEL_MODE) {
-                    if (dragging || Math.abs(x-downX)>8*dp || Math.abs(y-downY)>8*dp) finishModeSwipe(x,y);
+                    if (dragging || Math.abs(x-downX)>8*dp || Math.abs(y-downY)>8*dp)
+                        finishModeSwipe((x-downX)/dp,(y-downY)/dp,false);
                     else if (languageAction.contains(x,y)) listener.onTool("languages");
                     else if (languagePages>1
                             && (previousLanguages.contains(x,y) || nextLanguages.contains(x,y))) {

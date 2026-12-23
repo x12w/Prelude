@@ -303,6 +303,13 @@ public final class InputChoiceTests {
         java.util.List<String> grid=Arrays.asList("a","b","c","d","e","f","g","h","i","j","k");
         ModeSwipe swipe=new ModeSwipe();
         check(ModeSwipe.columns(2,false)==2 && ModeSwipe.columns(2,true)==1,"vertical bilingual swipe");
+        swipe.start(Arrays.asList("a","b"),"a",1,6,0);
+        swipe.move(0,17);
+        check(swipe.preview()==null,"normal menu keeps its drag threshold");
+        swipe.move(1,17,true);
+        check("b".equals(swipe.preview()),"short downward travel from bottom row");
+        swipe.move(1,6,true);
+        check(swipe.preview()==null,"held switch ignores finger jitter");
         swipe.start(grid,"e",3,9,0);
         int[][] moves={{0,30},{0,-30},{-40,4},{40,0},{15,15},{24,-24},{3,7}};
         String[] expected={"h","b","d","f",null,null,null};

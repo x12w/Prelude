@@ -325,16 +325,131 @@ pub(super) enum Keyboard {
     Nine,
 }
 
+// Compare real words over the same leading syllables independently of the
+// sentence suffix. Only borrowed, bounded shortlists live during decoding.
+#[derive(Default)]
+struct Openings<'a> {
+    singles: Vec<(&'a str, usize, f32)>,
+    words: Vec<(&'a str, usize, f32)>,
+}
+
+impl<'a> Openings<'a> {
+    const KEEP: usize = 6;
+
+    fn offer(&mut self, word: &'a str, end: usize, syllables: usize, score: f32) {
+        // Offset some of the frequency drop for each extra syllable.
+        let score = score + 0.8 * (syllables - 1) as f32;
+        let bucket = if syllables == 1 {
+            &mut self.singles
+        } else {
+            &mut self.words
+        };
+        if score < -13.
+            || (bucket.len() == Self::KEEP && score <= bucket[Self::KEEP - 1].2)
+            || word.chars().count() != syllables
+        {
+            return;
+        }
+        if let Some(i) = bucket.iter().position(|c| c.0 == word) {
+            if bucket[i].2 >= score {
+                return;
+            }
+            bucket.remove(i);
+        }
+        let at = bucket.partition_point(|c| c.2 >= score);
+        bucket.insert(at, (word, end, score));
+        bucket.truncate(Self::KEEP);
+    }
+}
+
+// Keep complete readings and hints in place in the first 20 positions.
+// A duplicate may have a different syllable boundary (e.g. T9 9 vs 96).
+// Never replace that path or change how many keys it consumes.
+fn rank_openings(
+    choices: &mut Vec<Choice>,
+    n: usize,
+    mut slot: usize,
+    picks: impl IntoIterator<Item = Choice>,
+) {
+    slot = slot.min(choices.len());
+    for c in picks {
+        let pos = match choices.iter().position(|v| v.text == c.text) {
+            Some(i) if i < slot || choices[i].consumed != c.consumed => continue,
+            Some(i) => i,
+            None => {
+                let i = slot.max(20).min(choices.len());
+                choices.insert(i, c);
+                i
+            }
+        };
+        while slot < pos && choices[slot].consumed == n {
+            slot += 1;
+        }
+        if slot < pos {
+            choices.swap(slot, pos);
+        }
+        slot += 1;
+    }
+    choices.truncate(RANKED);
+}
+
+impl<'a> Search<'a> {
+    fn openings(&self, partial: &[(Edge<'a>, f32)], cuts: &[usize], starts: u64) -> Openings<'a> {
+        let mut out = Openings::default();
+        for &(edge, score) in partial {
+            let size = edge.starts.count_ones() as usize;
+            if size > 3
+                || cuts.get(size) != Some(&edge.end)
+                || edge.starts != starts & ((1 << edge.end) - 1)
+            {
+                continue;
+            }
+            // Use the actual reading prior, not the frequency of the same
+            // character under another pronunciation. Restore the omission
+            // penalty shared by competing words over the same key span.
+            let lift = (score + edge.penalty - edge.lexical).clamp(-3., 3.);
+            out.offer(edge.word, edge.end, size, edge.lexical + 0.35 * lift);
+        }
+        // The numeric sentence model also accepts one digit per syllable.
+        // Those paths may be absent from the full-spelling lattice.
+        if self.t9 && cuts.get(1) == Some(&1) {
+            let keys = self.input.as_bytes();
+            for (node, id) in self.trie.children(0) {
+                if self.trie.digits[id as usize].as_bytes()[0] != keys[0] {
+                    continue;
+                }
+                for (word, prior) in self.trie.readings(node, self.chat).take(Openings::KEEP) {
+                    out.offer(word, 1, 1, prior);
+                }
+                if cuts.get(2) == Some(&2) {
+                    for (child, id) in self.trie.children(node) {
+                        if self.trie.digits[id as usize].as_bytes()[0] == keys[1] {
+                            for (word, prior) in
+                                self.trie.readings(child, self.chat).take(Openings::KEEP)
+                            {
+                                out.offer(word, 2, 2, prior);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
 // Surface independently decoded prefixes as well as complete sentences.
 // A final beam can contain only variants of one long phrase. Its first edge
 // alone then offers no way to select a shorter word and fix the rest.
 fn mix_prefixes(
     choices: &mut Vec<Choice>,
-    input: &str,
+    search: &Search<'_>,
+    partial: &[(Edge<'_>, f32)],
     beams: &[Vec<Path<'_>>],
     encoded: Option<(String, u64)>,
     following: bool,
 ) -> Option<Spelling> {
+    let input = search.input;
     let n = input.len();
     let first_choice = choices.first()?;
     if n < 2 || !following && (n < 3 || Choice::protect_single(choices, n)) {
@@ -384,7 +499,25 @@ fn mix_prefixes(
     // case none of the lattice's word breaks belong to this sentence.
     let model_only = aligned && (end != top.consumed || best.starts != starts);
     let count = starts.count_ones() as usize;
-    if count < 2 || !following && count < 3 {
+    if count < 2 || !following && count == 2 && top.consumed < n {
+        // With no sentence or complete T9 path, the original fallback may
+        // contain only readings of the first digit. Also offer short words.
+        if search.t9
+            && end < n
+            && n > 3
+            && !input.contains('\'')
+            && choices.iter().all(|c| c.consumed < n)
+        {
+            let hits = search.openings(&[], &[0, 1, 2], 0b11);
+            rank_openings(
+                choices,
+                n,
+                5,
+                hits.words
+                    .into_iter()
+                    .map(|(word, end, _)| Choice::new(word, end)),
+            );
+        }
         return None;
     }
     let mut cuts = [0usize; LIMIT];
@@ -403,6 +536,27 @@ fn mix_prefixes(
         && top.text == text
         && (aligned || end == n)
         && text.chars().count() == count;
+    if count == 2 && !following {
+        // Useful after a page of homophones (e.g. shijian). Do not
+        // reinterpret a single syllable or an uncertain correction.
+        if !verified
+            || choices
+                .iter()
+                .any(|c| c.consumed == n && c.text.chars().count() == 1)
+        {
+            return None;
+        }
+        let hits = search.openings(partial, &cuts[..count], starts);
+        rank_openings(
+            choices,
+            n,
+            9,
+            hits.singles
+                .into_iter()
+                .map(|(word, end, _)| Choice::new(word, end)),
+        );
+        return Some(Spelling { text, starts });
+    }
     let mut breaks = 0u64;
     let mut step = best;
     while !model_only && step.prev > 0 {
@@ -411,6 +565,7 @@ fn mix_prefixes(
     }
     let mut primary = Vec::new();
     let mut variants = Vec::new();
+    let mut fragment = false;
     // Prefer the leading word boundary, a different two/three/four-syllable
     // cut and a single character. A longer natural break is useful too.
     let word = cuts[..count]
@@ -467,6 +622,19 @@ fn mix_prefixes(
         if size > 1 && !model_only && breaks & mask == 0 && !meaningful && !opening {
             continue;
         }
+        // A frequent short word (支付 in 支付宝) can fall out of the
+        // sentence beam for ambiguous initials. Check its own reading
+        // before treating it like an incomplete fragment (为什).
+        if size == 2
+            && count == 3
+            && breaks & mask == 0
+            && !meaningful
+            && !partial
+                .iter()
+                .any(|(e, _)| e.end == cut && e.starts == prefix && e.word == head)
+        {
+            fragment = true;
+        }
         add(&mut primary, head, cut);
         // Don't promote a second assembly of unrelated one-character
         // homophones just because it has a different first character.
@@ -514,6 +682,67 @@ fn mix_prefixes(
             }
         }
     }
+    let hits = search.openings(partial, &cuts[..count], starts);
+    let mut picks = Vec::new();
+    let short = primary
+        .iter()
+        .find(|p| p.consumed == cuts[2])
+        .or_else(|| primary.first());
+    // Compare overlapping words by their reading scores (我觉得 vs 我觉).
+    if let Some(&(word, end, _)) = hits
+        .words
+        .iter()
+        .find(|(word, _, _)| text.starts_with(word))
+    {
+        add(&mut picks, word, end);
+    } else if let Some(c) = short.filter(|c| c.consumed != cuts[1] && !fragment) {
+        add(&mut picks, &c.text, c.consumed);
+    } else if let Some(&(word, end, _)) = hits.words.first() {
+        add(&mut picks, word, end);
+    }
+    if let Some(&(word, end, _)) = hits.singles.first() {
+        add(&mut picks, word, end);
+    }
+    if let Some(&(word, end, _)) = hits.words.first() {
+        add(&mut picks, word, end);
+    }
+    // A second full hypothesis can support a different common first
+    // word, including a competing segmentation of the same T9 digits.
+    if let Some(c) = alternate.iter().rev().find(|c| {
+        partial
+            .iter()
+            .any(|(e, _)| e.end == c.consumed && e.word == c.text && e.lexical >= WORD_FLOOR)
+    }) {
+        add(&mut picks, &c.text, c.consumed);
+    }
+    // A different opening shared by a whole reading and the shortlist
+    // has both lexical and contextual support. Keep its own key span.
+    if let Some(&(word, end, _)) = choices
+        .iter()
+        .take(5)
+        .filter(|c| c.consumed == n && c.hint.is_empty())
+        .find_map(|c| {
+            hits.words
+                .iter()
+                .find(|(w, _, _)| !text.starts_with(w) && c.text.starts_with(w))
+        })
+    {
+        add(&mut picks, word, end);
+    }
+    // Retain shorter cuts of the verified phrase even when they do not
+    // exist as standalone dictionary entries (e.g. 宫保 in 宫保鸡丁).
+    for c in primary
+        .iter()
+        .filter(|p| p.consumed == cuts[1])
+        .chain(&primary)
+    {
+        add(&mut picks, &c.text, c.consumed);
+    }
+    for i in 1..hits.words.len().max(hits.singles.len()) {
+        for &(word, end, _) in hits.words.get(i).into_iter().chain(hits.singles.get(i)) {
+            add(&mut picks, word, end);
+        }
+    }
     let mut heads = primary.into_iter();
     let leading = [
         heads.next(),
@@ -540,7 +769,7 @@ fn mix_prefixes(
     for c in later.into_iter().rev() {
         add(choices, &c.text, c.consumed);
     }
-    choices.truncate(RANKED);
+    rank_openings(choices, n, 5, picks);
     verified.then_some(Spelling { text, starts })
 }
 
@@ -1324,7 +1553,7 @@ impl Resources {
                 .cmp(&(Some(a.end) == first_end))
                 .then_with(|| (y / b.end as f32).total_cmp(&(x / a.end as f32)))
         });
-        for (edge, _) in partial.into_iter().take(12) {
+        for (edge, _) in partial.iter().take(12) {
             add(&mut choices, edge.word, edge.end);
         }
         for path in &beams[n] {
@@ -1583,7 +1812,14 @@ impl Resources {
                 }
             }
         }
-        let spelling = mix_prefixes(&mut choices, input, &beams, encoded, following.is_some());
+        let spelling = mix_prefixes(
+            &mut choices,
+            &search,
+            &partial,
+            &beams,
+            encoded,
+            following.is_some(),
+        );
         self.trie.append_homophones(&mut choices, input, t9);
         // The sentence beam can fill up before a less likely dictionary
         // word is reached. It should still be selectable on later pages.
@@ -1598,4 +1834,38 @@ impl Resources {
         self.supplement(&mut choices, input);
         (choices, spelling)
     }
+}
+
+#[test]
+fn opening_order_preserves_complete_readings_and_exact_key_spans() {
+    let mut choices: Vec<_> = (0..20).map(|i| Choice::new(&i.to_string(), 6)).collect();
+    choices[5] = Choice::new("硪", 2);
+    choices[7] = Choice::new("我", 2);
+    choices[10].hint = "shi".into();
+    let mut hits = Openings::default();
+    hits.offer("硪", 2, 1, -16.);
+    hits.offer("我", 1, 1, -4.);
+    hits.offer("有", 1, 1, -7.);
+    hits.offer("在", 1, 1, -6.);
+    hits.offer("在", 1, 1, -8.);
+    assert_eq!(hits.singles.len(), 3);
+    rank_openings(
+        &mut choices,
+        6,
+        5,
+        hits.singles
+            .into_iter()
+            .map(|(word, end, _)| Choice::new(word, end)),
+    );
+    assert_eq!(choices[5].text, "在");
+    assert_eq!(choices[7].text, "有");
+    let existing: Vec<_> = choices.iter().filter(|c| c.text == "我").collect();
+    assert_eq!(existing.len(), 1);
+    assert_eq!(existing[0].consumed, 2);
+    for (i, c) in choices.iter().take(20).enumerate() {
+        if i != 5 && i != 7 {
+            assert_eq!(c.text, i.to_string());
+        }
+    }
+    assert_eq!(choices[10].hint, "shi");
 }

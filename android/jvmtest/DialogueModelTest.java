@@ -290,6 +290,50 @@ public final class DialogueModelTest {
         e.resetSession("example.chat");
     }
 
+    private static void commonPrefixes(Engine e) {
+        // Even when the first sentence starts with 时间, offer other
+        // frequent readings and keep the rest of the exact keystrokes.
+        for (String[] test : new String[][]{
+                {"shijianshang","jianshang","shang"},
+                {"shi'jian'shang","jian'shang","shang"},
+                {"744542674264","542674264","74264"},
+                {"shi'542674264","542674264","74264"}}) {
+            String code=test[0];
+            e.t9=code.endsWith("4");
+            for (boolean deferred : new boolean[]{false,true}) {
+                e.resetSession("example.chat");
+                List<Engine.Candidate> row=deferred ? ranked(e,code) : e.query(code,false);
+                find(row,"时间上",3);
+                find(row,"时间",9);
+                for (String word : new String[]{"是","事件"}) {
+                    Engine.Candidate hit=find(row,word,word.length()==1 ? 9 : 12);
+                    check(hit.consumed<code.length() && !hit.completion && e.current(hit),
+                            "unselectable opening "+word);
+                    Engine.SelectResult part=e.selectDeferred(code,hit,false);
+                    check(part.commit==null && part.remaining.equals(test[word.length()])
+                            && e.pendingText().equals(word),"wrong prefix boundary "+code+" / "+word);
+                    check(!ranked(e,part.remaining).isEmpty(),"missing following choice");
+                    e.undoPendingPick();
+                    check(e.pendingText().isEmpty(),"undo prefix "+word);
+                }
+            }
+        }
+        e.t9=false;
+        e.resetSession("example.chat");
+        List<Engine.Candidate> brief=ranked(e,"wsm");
+        find(brief,"为什么",1);
+        find(brief,"我",9);
+        find(brief,"晚上",9);
+        find(ranked(e,"wsmnbld"),"为什么",9);
+        find(ranked(e,"gjhgj"),"个",9);
+        Set<String> previous=WordPack.suppressedWords;
+        try {
+            WordPack.suppressedWords=Collections.singleton("晚上");
+            for (Engine.Candidate c:ranked(e,"wsm"))
+                check(!c.text.equals("晚上"),"suppressed prefix promoted");
+        } finally { WordPack.suppressedWords=previous; }
+    }
+
     private static void completions(Engine e) {
         for (String[] p:new String[][]{{"wozaiditie","我在地铁","我在地铁上"},
                 {"jintianwanshangchi","今天晚上吃","今天晚上吃什么"},{"jtwsc","今天晚上吃","今天晚上吃什么"}}) {
@@ -489,6 +533,7 @@ public final class DialogueModelTest {
             conversions(e);
             inContext(e);
             prefixChoices(e);
+            commonPrefixes(e);
             completions(e);
             brief(e);
             fieldTerms(e,dir);

@@ -728,6 +728,36 @@ public final class EditingUiTest extends Instrumentation {
         settle();
     }
 
+    private void expandedPrefixes(final InputMethodService ime,android.widget.EditText text) {
+        final String raw="shijianshang";
+        final KeyboardView keys=(KeyboardView)get(ime,"view");
+        sendKeys(ime,raw.split(""));
+        for (final String word:new String[]{"是","事件"}) {
+            for (int i=0;i<60 && !raw.equals(get(ime,"candsFor"));i++) settle();
+            ui(new Runnable() { public void run() {
+                if (!keys.isMore()) dispatch(ime,"onTool","expand");
+            }});
+            settle();
+            ui(new Runnable() { public void run() {
+                java.util.List<?> all=(java.util.List<?>)((java.util.List<?>)get(keys,"moreItems")).get(0);
+                int at=all.indexOf(word);
+                check(at>=0 && at<12,"common opening in expanded candidates "+all);
+                dispatch(ime,"onTool","more:0:"+at);
+            }});
+            String tail=word.equals("是") ? "jianshang" : "shang";
+            for (int i=0;i<60 && !tail.equals(get(ime,"candsFor"));i++) settle();
+            check(tail.equals(get(ime,"input")) && tail.equals(get(ime,"candsFor"))
+                    && word.equals(get(ime,"pendingLocal")) && text.length()==0,"selected prefix "+word);
+            sendKeys(ime,"DEL");
+            check(raw.equals(get(ime,"input")) && "".equals(get(ime,"pendingLocal")),
+                    "restore keys after selecting "+word);
+        }
+        ui(new Runnable() { public void run() {
+            if (keys.isMore()) dispatch(ime,"onTool","expand");
+        }});
+        sendKeys(ime,"CLEAR");
+    }
+
     private void literal(final InputMethodService ime,final android.widget.EditText text,SharedPreferences prefs) {
         for (int i=0;i<2;i++) {
             check(prefs.edit().putBoolean(CompositionExit.UNDO_PICK,i==0).commit(),"set backspace");
@@ -740,6 +770,7 @@ public final class EditingUiTest extends Instrumentation {
             sendKeys(ime,"CLEAR");
         }
         check(prefs.edit().putBoolean(CompositionExit.UNDO_PICK,true).commit(),"reset backspace");
+        expandedPrefixes(ime,text);
         ui(new Runnable() { public void run() {
             dispatch(ime,"onTool","mode:english"); text.setText("old !"); text.setSelection(4);
         }});
@@ -1018,9 +1049,36 @@ public final class EditingUiTest extends Instrumentation {
                 && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(text.getText())<0
                 && "".equals(get(ime,"input")),"committed once with no remaining input");
 
+        final Object view=get(ime,"view");
+        final String reply="我已经在回家的路上了", digits="9959453575";
+        ui(new Runnable() { public void run() {
+            for (char digit:digits.toCharArray()) dispatch(ime,"onKey","T"+digit);
+        }});
+        for (final String word:new String[]{"我",reply}) {
+            for (int i=0;i<60;i++) {
+                settle();
+                if (((java.util.List<?>)get(view,"candidates")).contains(reply)) break;
+            }
+            ui(new Runnable() { public void run() {
+                java.util.List<?> bar=(java.util.List<?>)get(view,"candidates");
+                int index=bar.indexOf(word);
+                check(index>=0 && index<(word.equals(reply) ? 5 : 9),"contextual nine-key choices "+bar);
+                ((ShurufaIME)ime).onCandidate(index);
+            }});
+            settle();
+            if (!word.equals(reply)) {
+                check(expected.contentEquals(text.getText()) && word.equals(get(ime,"pendingLocal"))
+                        && digits.substring(1).equals(get(ime,"input")),"nine-key prefix split after a reply");
+                sendKeys(ime,"DEL");
+                check(digits.equals(get(ime,"input")) && "".equals(get(ime,"pendingLocal")),
+                        "undo on a contextual nine-key reply");
+            }
+        }
+        check((expected+reply).contentEquals(text.getText()) && "".equals(get(ime,"input")),
+                "contextual nine-key sentence committed once");
+
         // The ordinary first screen can change with context. An exact
         // reading must still allow a less frequent character to be chosen.
-        final Object view=get(ime,"view");
         ui(new Runnable() { public void run() {
             for (char digit:"736".toCharArray()) dispatch(ime,"onKey","T"+digit);
         }});
@@ -1041,7 +1099,7 @@ public final class EditingUiTest extends Instrumentation {
             dispatch(ime,"onTool","more:"+index+":"+rare);
         }});
         settle();
-        check((expected+"紝").contentEquals(text.getText()) && "".equals(get(ime,"input")),
+        check((expected+reply+"紝").contentEquals(text.getText()) && "".equals(get(ime,"input")),
                 "nine-key rare selection commits once after a sentence");
     }
 

@@ -4,7 +4,7 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.*;
 
-/** Cold, whole-message nine-key replay, including the IME's two-pass selection contract. */
+/** Whole-message nine-key replay, including the IME's two-pass selection contract. */
 public final class NineInitialsTest {
     private static int checks;
     private static void check(boolean value,String label) {
@@ -134,6 +134,73 @@ public final class NineInitialsTest {
         e.offerEmpty=true;
     }
 
+    private static void contextual(Engine e,Engine ref) {
+        final String code=Engine.toT9("wjdnsdhsydld");
+        final String reply="我觉得你说的还是有道理的";
+        for (Engine model:new Engine[]{e,ref}) {
+            model.resetSession("chat");
+            model.t9=true;
+            model.setContext("刚才你说的");
+        }
+        List<Engine.Candidate> row=ranked(e,code);
+        Engine.Candidate original=ranked(ref,code).get(0);
+        check(row.get(0).text.equals(original.text) && row.get(0).consumed==original.consumed,
+                "contextual alternative changed Space");
+        Engine.Candidate match=find(row,reply);
+        check(match.omitted==code.length() && code.equals(initials(e.pinyinOf(match))),
+                "aligned contextual reading");
+        find(e.query(code),reply);
+        Engine.Candidate prefix=null;
+        for (Engine.Candidate c:row.subList(0,Math.min(9,row.size()))) {
+            if (c.text.equals("我觉得")) { prefix=c; break; }
+            check(!c.text.equals("我觉"),"weak fragment outranked a common word");
+        }
+        check(prefix!=null && prefix.consumed==3 && e.current(prefix),"contextual prefix");
+        Engine.SelectResult part=e.selectDeferred(code,prefix,false);
+        check(part.remaining.equals(code.substring(3)) && e.pendingText().equals("我觉得"),
+                "consumed a mixed spelling instead of three initials");
+        check(ranked(e,part.remaining).get(0).text.equals(reply.substring(3)),"carry the aligned suffix");
+        e.undoPendingPick();
+        check(e.pendingText().isEmpty(),"undo contextual prefix");
+        // A highly ambiguous numeric opening should offer another real
+        // word, even if all the aligned sentences start with 我已经.
+        e.setContext("你什么时候回来");
+        String digits="9959453575";
+        row=ranked(e,digits);
+        find(row,"我已经在回家的路上了");
+        Engine.Candidate alternative=null;
+        for (Engine.Candidate c:row.subList(0,Math.min(9,row.size())))
+            if (c.text.equals("现在")) alternative=c;
+        check(alternative!=null && alternative.consumed==2,"common alternative for 99");
+        part=e.selectDeferred(digits,alternative,false);
+        check(part.commit==null && part.remaining.equals(digits.substring(2))
+                && e.pendingText().equals("现在"),"alternative must consume only its own keys");
+        check(!ranked(e,part.remaining).isEmpty(),"continue after a different opening");
+        e.undoPendingPick();
+        e.setContext("刚才你说的");
+        match=find(ranked(e,code),reply);
+        baseline(e,ref,Engine.toT9("womenshizhongguoren"));
+        baseline(e,ref,Engine.toT9("jtwanshangyqchifanma"));
+        baseline(e,ref,code.substring(0,3)+"'"+code.substring(3));
+        baseline(e,ref,"555555555555");
+        e.offerNext=ref.offerNext=false;
+        check(!e.current(match),"opt-out invalidates a contextual reply");
+        baseline(e,ref,code);
+        e.offerNext=ref.offerNext=true;
+        e.enhanceIncomplete=ref.enhanceIncomplete=false;
+        baseline(e,ref,code);
+        e.enhanceIncomplete=ref.enhanceIncomplete=true;
+        e.privacy=ref.privacy=true;
+        baseline(e,ref,code);
+        e.privacy=ref.privacy=false;
+        e.setContext("验证码");
+        ref.setContext("验证码");
+        baseline(e,ref,code);
+        check(!e.current(match) && e.selectDeferred(code,match,false).commit==null,"stale reply");
+        e.resetSession("chat");
+        ref.resetSession("chat");
+    }
+
     private static void select(Engine e) throws Exception {
         String code=Engine.toT9("nsmshhl"), word="你什么时候回来";
         e.resetSession("chat");
@@ -218,6 +285,7 @@ public final class NineInitialsTest {
             fullSpellings(e,Paths.get(args[0],"lexicon.tsv"));
             protect(e,ref);
             coldReplies(e,ref);
+            contextual(e,ref);
             for (String[] pair:new String[][]{{"jrm","家人们"},{"djlm","到家了吗"},
                     {"jtqk","具体情况"},{"sjfx","数据分析"}}) {
                 String code=Engine.toT9(pair[0]);
@@ -240,6 +308,6 @@ public final class NineInitialsTest {
                 model.neural.close();
             }
         }
-        System.out.println("PASS "+checks+" cold nine-key checks");
+        System.out.println("PASS "+checks+" nine-key checks");
     }
 }
