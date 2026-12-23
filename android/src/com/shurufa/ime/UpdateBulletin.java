@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("在「输入法 → 切换列表」开启「便捷切换」，长按切换键后不抬手就能滑动切换。分段选词时常用字词更靠前，九键简拼也能结合上文预测长句。");
+        return I18n.t("用全键拼音输入 huafenchi，可直接选「化粪池」。先选「化」也会保留 fenchi，方便接着选「粪池」。");
     }
 
     private UpdateBulletin() { }

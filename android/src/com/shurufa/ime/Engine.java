@@ -334,6 +334,9 @@ public final class Engine {
         return result.toString();
     }
 
+    // 同音词在主列表截断后补入，不占用重排的预测名额。
+    private enum ExactTail { HOMOPHONE, UNIQUE_TERM }
+
     public static final class Candidate {
         public final String text;
         public final int consumed;
@@ -355,6 +358,7 @@ public final class Engine {
         int omitted; // 正数为省略的韵母数，-1 仅表示未输完的尾音，0 不参与专用排序。
         public boolean completion = false;
         private boolean rare; // 展开分组中的补充词，选中时才为它分配词条。
+        private ExactTail exactTail;
         String symbolInput; // 精确匹配的原输入，仅点选生效，不进入字词学习或神经重排。
         public boolean isSymbol() { return symbolInput != null; }
         String extra; // selected spelling, with / between words, when a path includes an overlay
@@ -1732,12 +1736,16 @@ public final class Engine {
         }
     }
 
-    private PrefixOrder prefixPicks(List<Candidate> row, Prefixes decoded) {
+    private PrefixOrder prefixPicks(List<Candidate> row, Prefixes decoded, Candidate exactTerm) {
         String in = decoded.code;
         ArrayList<Candidate> picks = new ArrayList<>(), alternatives = new ArrayList<>();
+        int start=0;
+        // Prefer cuts of the fully spelled term over those of a stitched
+        // sentence. A matching tap can then continue with its verified suffix.
+        if (exactTerm != null && row.get(0).entries.length > 1 && !row.get(0).continued
+                && !protectChoice(row.get(0))) start = Math.max(0, row.indexOf(exactTerm));
         // A contextual nine-key reply can follow a shorter mixed reading.
         // Take its one-key-per-character cuts without changing the Space key.
-        int start=0;
         if (t9 && !context.isEmpty()) {
             for (int i=0;i<Math.min(5,row.size());i++) if (row.get(i).nineInput!=null) {
                 start=i;
@@ -1882,6 +1890,7 @@ public final class Engine {
         Candidate d = new Candidate(c.text, c.evalText, c.consumed, c.score, c.entries, c.lmPart, c.prediction);
         d.corrected = c.corrected; d.extra = c.extra; d.entered = c.entered; d.origin = c.origin;
         d.omitted = c.omitted; d.finalInitial = c.finalInitial; d.classic = c.classic; d.rare = c.rare;
+        d.exactTail = c.exactTail;
         d.reserveThird = c.reserveThird; d.generatedReply=c.generatedReply; d.chatRank=c.chatRank;
         d.nineInput=c.nineInput; d.phraseInput=c.phraseInput;
         d.partialPick=c.partialPick; d.continued=c.continued; d.sentence=c.sentence;
@@ -1911,8 +1920,14 @@ public final class Engine {
         Prefixes prefixes = origin == null ? null : origin.prefixes;
         List<Candidate> original = prefixes != null && prefixes.original != null ? prefixes.original : src;
         List<Candidate> beam=refresh && origin.direct!=null ? origin.direct : original;
+        ArrayList<Candidate> exact = null;
         int symbolIndex = 0;
         for (Candidate c : beam) {
+            if (c.exactTail != null) {
+                if (exact == null) exact = new ArrayList<>();
+                exact.add(copyPath(c));
+                continue;
+            }
             // A model-only path is reinserted once after the background pass.
             if (c.generatedReply && refresh) continue;
             if (c.isSymbol()) { symbol = c; symbolIndex = out.size() + completions.size(); continue; }
@@ -1950,15 +1965,22 @@ public final class Engine {
             if (t9 && code.equals(origin.pending)) nineSentences(out,code,origin);
             if (code.equals(origin.pending)) dialogueChoices(out,code,origin,true);
         }
-        // Apply the same post-completion cap as query(). Preserve the optional
-        // exact-character appendix, and count the tap-only symbol separately.
+        // Match query(): cap the predictions before restoring exact spellings.
         if (refresh && t9 && preferChat && origin.pending.length() <= maxSylLen) {
             // A newly inserted prediction can shift the last exact character
             // beyond the first frame's length. Trim guesses, not homophones.
             trimCandidates(out, norm(origin.pending));
-        } else if (alignedResult || origin != null && origin.last != null || out.size()>original.size()-(symbol==null ? 0 : 1)) {
-            int keep=Math.max(maxCandidates,original.size()-(symbol==null ? 0 : 1));
+        } else {
+            int slots = original.size() - (symbol == null ? 0 : 1) - (exact == null ? 0 : exact.size());
+            int keep = Math.max(maxCandidates, slots);
             if (out.size()>keep) out.subList(keep,out.size()).clear();
+        }
+        Candidate exactTerm = null;
+        if (exact != null) {
+            HashSet<String> seen = new HashSet<>();
+            for (Candidate c : out) seen.add(c.text);
+            for (Candidate c : exact) if (seen.add(c.text)) out.add(c);
+            exactTerm = promoteExactTerm(out);
         }
         demoteSuppressed(out);
         if (symbol != null && offerSymbols) {
@@ -1976,7 +1998,7 @@ public final class Engine {
         }
         for (Candidate c : out) if (!c.isSymbol() && !c.completion) c.alternative = c != out.get(0);
         if (prefixes != null && currentContext && origin.nine == t9 && current(src.get(0))) {
-            PrefixOrder picks = refresh ? prefixPicks(out, prefixes) : prefixes.first;
+            PrefixOrder picks = refresh ? prefixPicks(out, prefixes, exactTerm) : prefixes.first;
             return mixPrefixes(out, picks, origin, prefixes.code);
         }
         return out;
@@ -2137,14 +2159,14 @@ public final class Engine {
         } else if (t9 && result.isEmpty() && !pending.isEmpty() && in.equals(raw))
             pendingNinePrefixes(in, result);
         trimCandidates(result, in);
-        if (!t9) appendExact(result, in);
+        Candidate exactTerm = t9 ? null : appendExact(result, in);
         demoteSuppressed(result);
         if (offerSymbols && in.length() == raw.length()) SymbolCandidates.insert(result, in, t9);
         stamp(result, profile, doRerank || privacy ? null : raw, last, paths,
                 scores==null ? null : scores.keyMass(this,in,t9),direct);
         if (prefixes == null || result.isEmpty()) return result;
         Origin origin = result.get(0).origin;
-        prefixes.first = prefixPicks(result, prefixes);
+        prefixes.first = prefixPicks(result, prefixes, exactTerm);
         List<Candidate> shown = mixPrefixes(result, prefixes.first, origin, in);
         if (!doRerank && neural != null && alpha > 0) {
             // Keep the exact old shortlist for neural reranking. The extra
@@ -2942,7 +2964,7 @@ public final class Engine {
 
     // ================= 完整拼音的全部匹配词 + 生僻词补充表 =================
     // 补充表（tools/build_rare.py 生成）：每行"拼音\t词 词 …"，按拼音排序。整份字节常驻，按行首偏移二分查找，
-    // 只有完整拼音精确命中时才把对应词按词频 1 加进词典（排在最后，可选、可学习）。
+    // 只在完整拼音精确命中时补充候选。浏览不改词典，选中后才按学习设置处理。
     private byte[] rare;
     private int[] rareOff = new int[0];
     private final java.util.BitSet rareIds = new java.util.BitSet();   // 补充表加进来的词：不参与整句解码，只列在最后和展开表里
@@ -3061,6 +3083,10 @@ public final class Engine {
             Candidate c = new Candidate(w, w, end, floor - 1, new int[0], 0, false);
             c.extra = reading;
             c.rare = expanded;
+            // Test uniqueness before deduplication: another homophone may
+            // already be present as a sequence of shorter words.
+            if (!expanded) c.exactTail = syllables >= 3 && row.equals(w)
+                    ? ExactTail.UNIQUE_TERM : ExactTail.HOMOPHONE;
             out.add(c);
             if (--limit == 0) break;
             floor -= 1e-3;
@@ -3121,23 +3147,43 @@ public final class Engine {
         if (keep < row.size()) row.subList(keep, row.size()).clear();
     }
 
-    /** 完整拼音：把所有精确匹配、还没出现的词接在最后（生僻词也能找到） */
-    private void appendExact(List<Candidate> result, String in) {
-        if (in.indexOf('\'')>=0) return;
+    /** 补齐精确同音词。手动分隔只能出现在音节之间，不能跨过分隔符重新切分。 */
+    private Candidate appendExact(List<Candidate> result, String in) {
         List<String> syl = leadingSyllables(in,result);
         int len = 0;
-        for (String p : syl) len += p.length();
-        if (syl.isEmpty() || len != in.length()) return;
+        for (String p : syl) {
+            if (len > 0 && len < in.length() && in.charAt(len) == '\'') len++;
+            if (!in.startsWith(p, len)) return null;
+            len += p.length();
+        }
+        if (syl.isEmpty() || len != in.length()) return null;
         HashSet<String> seen = new HashSet<>();
         for (Candidate c : result) seen.add(c.text);
         int added = 0;
         List<Edge> start = edgesFrom(in, 0, lattice(in), new ArrayList<Seg>());
         for (Candidate c : exactCandidates(start, in.length())) {
             if (!seen.add(c.text)) continue;
+            c.exactTail = ExactTail.HOMOPHONE;
             result.add(c);
-            if (++added >= MAX_EXACT_TAIL) return;
+            if (++added >= MAX_EXACT_TAIL) return null;
         }
         appendRare(result, String.join(" ", syl), syl.size(), in.length(), seen, MAX_EXACT_TAIL - added, false);
+        return syl.size() >= 3 ? promoteExactTerm(result) : null;
+    }
+
+    // A single fully spelled dictionary term is useful next to a sentence
+    // stitched from shorter words. Keep the default and genuine homophones.
+    private static Candidate promoteExactTerm(List<Candidate> row) {
+        Candidate term = null;
+        for (Candidate c : row) if (c.exactTail == ExactTail.UNIQUE_TERM) { term = c; break; }
+        if (term == null || term == row.get(0) || WordPack.suppressedWords.contains(term.text)) return null;
+        for (Candidate c : row) {
+            if (c != term && c.consumed == term.consumed && !c.completion && !c.corrected
+                    && (c.entries.length == 1 || c.extra != null && !c.extra.contains("/"))) return null;
+        }
+        row.remove(term);
+        row.add(1, term);
+        return term;
     }
 
     /** 展开选词表的一组：标签（"全部"或拼音）+ 候选 */
@@ -4219,6 +4265,16 @@ public final class Engine {
         return false;
     }
 
+    // Only compete with cuts from which the rest of the input still decodes.
+    private static HashSet<Integer> literalPrefixes(List<Edge> edges, double[] suffix) {
+        HashSet<Integer> ids = new HashSet<>();
+        for (Edge e : edges) {
+            if (e.entry >= 0 && e.end < suffix.length - 1 && e.cost == 0 && e.nAbbrev == 0
+                    && !e.tail && e.alternate == null && Double.isFinite(suffix[e.end])) ids.add(e.entry);
+        }
+        return ids;
+    }
+
     private ArrayList<Candidate> queryCore(String in, LastInitial last, DailyWords.Scores scores,
                                            WordRepair.Query edits, boolean abbreviatedOpening, Prefixes prefixes) {
         int n = in.length();
@@ -4444,9 +4500,17 @@ public final class Engine {
         if (!dp[n].isEmpty() && !Double.isInfinite(suf[0])) gap = Math.max(0, suf[0] - dp[n].get(0).score);
         int first = 0;
         while (first < n && in.charAt(first) == '\'') first++;
+        HashSet<Integer> spelled = null;
         for (Edge e : edges[first]) {
             if (e.overlay != null) continue; // only consume complete overlay paths
             if (Double.isInfinite(suf[e.end])) continue;
+            // A cheaper suffix must not let a typo path swallow the start of
+            // the next syllable (hua + fen vs. huaf -> hua + en). Keep typo
+            // paths for sentences and for words with no viable literal cut.
+            if (!t9 && e.cost > 0 && e.end < n) {
+                if (spelled == null) spelled = literalPrefixes(edges[first], suf);
+                if (spelled.contains(e.entry)) continue;
+            }
             double[] ws = wordScore(prev0, e, now, singleCode && e.end < n);
             double partial = e.end < n ? partialPenalty : 0;
             String w = words.get(e.entry);

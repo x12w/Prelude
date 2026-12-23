@@ -151,6 +151,65 @@ final class ExpandedCandidateTests {
                 "private field rejects stale rare selection");
     }
 
+    private static void exactTermAndBoundary() throws Exception {
+        Engine e = ShurufaIME.engine();
+        e.user.clear();
+        ime.prefs.putString("mode","qwerty");
+        normal();
+        for (String left : new String[]{"", "污水"}) {
+            e.setContext(left);
+            for (String code : new String[]{"huafenchi", "hua'fen'chi", "huafchi", "huafenchiwo", "huaf"}) {
+                List<Engine.Candidate> quick = e.query(code, false);
+                List<String> original = PredictionTests.text(quick);
+                List<Engine.Candidate> ranked = e.rerankCopy(quick);
+                check(ranked != null && original.equals(PredictionTests.text(quick)), "independent rerank " + code);
+                for (List<Engine.Candidate> row : java.util.Arrays.asList(quick, ranked, e.query(code))) {
+                    List<String> words = PredictionTests.text(row);
+                    if (code.replace("'","").equals("huafenchi")) {
+                        int at = words.indexOf("化粪池");
+                        check(at >= 0 && at < 5 && at == words.lastIndexOf("化粪池")
+                                && row.get(at).consumed == code.length(), "exact term lost or duplicated " + code);
+                    }
+                    int i = words.indexOf("化");
+                    check(i >= 0 && !row.get(i).corrected, "literal prefix beats the huaf repair " + code);
+                    Engine.SelectResult pick = e.selectDeferred(code, row.get(i), false);
+                    check(pick.commit == null && pick.remaining.equals(code.substring(code.indexOf('f')))
+                            && e.pendingText().equals("化"), "lost initial " + code + " -> " + pick.remaining);
+                    e.cancelPending();
+                }
+            }
+        }
+        e.setContext("");
+        List<Engine.Candidate> books = e.query("huaxueshu", false);
+        List<String> homophones = PredictionTests.text(e.rerankCopy(books));
+        check(homophones.contains("化学书") && homophones.indexOf("滑雪术") > 1,
+                "restore the other exact homophone without treating it as unique");
+        check(!PredictionTests.text(e.query("hu'a'fen'chi")).contains("化粪池"),
+                "do not cross a manual break inside hua");
+        check(PredictionTests.text(e.query("huuafenchi")).contains("化粪池"),
+                "a genuinely doubled key can still be repaired");
+        finish();
+
+        normal();
+        type("huafenchi"); settled();
+        check(view.candidates.indexOf("化粪池") >= 0 && view.candidates.indexOf("化粪池") < 5,
+                "whole term on the settled strip");
+        ime.onTool("expand"); settled();
+        ime.onTool("more:0:" + at(0,"化")); settled();
+        check(view.composing.equals("化fen'chi") && first().equals("粪池") && ime.editor.fixed.isEmpty(),
+                "preserve f and offer the matching suffix " + view.composing);
+        ime.onKey("DEL"); settled();
+        check(view.composing.equals("hua'fen'chi") && e.pendingText().isEmpty(), "undo restores original input");
+        if (!view.isMore()) { ime.onTool("expand"); settled(); }
+        ime.onTool("more:0:" + at(0,"化")); settled();
+        ime.onTool("more:0:" + at(0,"粪")); settled();
+        check(view.composing.equals("化粪chi") && first().equals("池"), "second verified prefix");
+        ime.onTool("more:0:" + at(0,"池")); settled();
+        check(ime.editor.fixed.equals("化粪池") && !view.isMore(), "commit three pieces once");
+        finish();
+        e.user.clear();
+    }
+
     private static void newPhrase() throws Exception {
         Engine e=ShurufaIME.engine();
         ime.prefs.putString("mode","qwerty").putBoolean("instant_learning",true)
@@ -198,6 +257,7 @@ final class ExpandedCandidateTests {
         repeatedInitials();
         delayedGroups();
         rarePrefixes();
+        exactTermAndBoundary();
         newPhrase();
         ShurufaIME.engine().user.clear();
         System.out.println("Expanded candidates " + (checks-before) + " assertions");
