@@ -1,4 +1,6 @@
 //! Read-only native input method resources and per-client composition.
+#[cfg(target_os = "linux")]
+mod background;
 mod calendar;
 mod continuations;
 mod correction;

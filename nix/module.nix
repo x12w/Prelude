@@ -142,7 +142,21 @@ in
         example = lib.literalExpression "with pkgs; [ fcitx5-rime qt6Packages.fcitx5-chinese-addons ]";
         description = "Additional engines or data for the private Fcitx 5 runtime. Prelude is built in.";
       };
-      waylandFrontend = lib.mkEnableOption "native Wayland text input without forcing the GTK and Qt input modules";
+      waylandFrontend = mkOption {
+        type = types.bool;
+        default = config.services.desktopManager.plasma6.enable;
+        defaultText = lib.literalExpression "config.services.desktopManager.plasma6.enable";
+        description = "Let KWin start Prelude for native Wayland text input. Other sessions use XDG autostart.";
+      };
+      toolkitModules = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          Connect GTK and Qt directly to Prelude, including on Wayland. This
+          avoids the keyboard-grab gap when a text input is recreated. Disable
+          this to let those toolkits use the compositor's native input path.
+        '';
+      };
       autoStart = mkOption {
         type = types.bool;
         default = true;
@@ -191,19 +205,26 @@ in
     };
   };
 
-  config = mkIf (im.enable && im.type == "prelude") {
-    i18n.inputMethod.package = package;
-    environment.variables = {
-      XMODIFIERS = "@im=fcitx";
-      QT_PLUGIN_PATH = [ "${package}/${pkgs.qt6.qtbase.qtPluginPrefix}" ];
-    }
-    // lib.optionalAttrs (!cfg.waylandFrontend) {
-      GTK_IM_MODULE = "fcitx";
-      QT_IM_MODULE = "fcitx";
-      SDL_IM_MODULE = "fcitx";
-    };
+  config = mkIf (im.type == "prelude") {
+    # A shared mkDefault false should not collide with selecting Prelude.
+    # An explicit enable = false still disables all installation effects.
+    i18n.inputMethod.enable = lib.mkOverride 900 true;
+    i18n.inputMethod.package = mkIf im.enable package;
+    environment.variables = mkIf im.enable (
+      {
+        XMODIFIERS = "@im=fcitx";
+        QT_PLUGIN_PATH = [ "${package}/${pkgs.qt6.qtbase.qtPluginPrefix}" ];
+      }
+      // lib.optionalAttrs cfg.toolkitModules {
+        GTK_IM_MODULE = lib.mkDefault "fcitx";
+        QT_IM_MODULE = lib.mkDefault "fcitx";
+      }
+      // lib.optionalAttrs (!cfg.waylandFrontend) {
+        SDL_IM_MODULE = "fcitx";
+      }
+    );
 
-    environment.etc =
+    environment.etc = mkIf im.enable (
       let
         write =
           name: text:
@@ -217,6 +238,14 @@ in
         name: value: write "compat/conf/${name}.conf" (addonIni value)
       ) cfg.settings.addons
       // lib.optionalAttrs (desktop != { }) (write "desktop.json" (builtins.toJSON desktopJSON))
+      // lib.optionalAttrs (cfg.autoStart && cfg.waylandFrontend) {
+        # KConfig cascades this default below the user's own kwinrc. Do
+        # not edit home directories or record a generation-specific path.
+        "xdg/kwinrc".text = lib.mkDefault ''
+          [Wayland]
+          InputMethod=/run/current-system/sw/share/applications/org.wenxian.Prelude.InputMethod.desktop
+        '';
+      }
       // lib.optionalAttrs cfg.autoStart {
         "xdg/autostart/org.wenxian.Prelude.desktop".text = ''
           [Desktop Entry]
@@ -227,6 +256,7 @@ in
           NoDisplay=true
           Terminal=false
         '';
-      };
+      }
+    );
   };
 }

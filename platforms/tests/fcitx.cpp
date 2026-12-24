@@ -7,6 +7,7 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <fcitx/surroundingtext.h>
+#include "../linux/desktop/pinyin_preedit.h"
 #include <cstdio>
 #include <cstdlib>
 using namespace fcitx;
@@ -35,6 +36,30 @@ struct Client final : InputContext {
     }
 };
 
+static void pinyinFocus(InputPanel &panel) {
+    Text mixed("你h", TextFormatFlag::Underline);
+    mixed.append("ao", TextFormatFlag::HighLight);
+    mixed.setCursor(4);
+    panel.setClientPreedit(mixed);
+    prelude::protectPinyin(panel, "keyboard-us");
+    CHECK(panel.clientPreedit().toStringForCommit()=="你hao");
+    prelude::protectPinyin(panel, "pinyin");
+    const auto &text=panel.clientPreedit();
+    CHECK(text.toString()=="你hao" && text.toStringForCommit()=="你");
+    CHECK(text.cursor()==4 && text.size()==3);
+    CHECK(text.formatAt(1).test(TextFormatFlag::Underline));
+    CHECK(text.formatAt(2).test(TextFormatFlag::HighLight));
+    for (auto raw : {"ni", "ni hao", "xi'an", "j;"}) {
+        panel.setClientPreedit(Text(raw));
+        prelude::protectPinyin(panel, "shuangpin");
+        CHECK(panel.clientPreedit().toString()==raw && panel.clientPreedit().toStringForCommit().empty());
+    }
+    panel.setClientPreedit(Text("你好"));
+    prelude::protectPinyin(panel, "pinyin");
+    CHECK(panel.clientPreedit().toStringForCommit()=="你好");
+    panel.reset();
+}
+
 int main(int argc, char **argv) {
     CHECK(argc==4);
     setupTestingEnvironment(argv[1], {argv[2]}, {argv[3]});
@@ -50,6 +75,7 @@ int main(int argc, char **argv) {
     group.setDefaultInputMethod("prelude");
     manager.setGroup(std::move(group));
     Client client(instance);
+    pinyinFocus(client.inputPanel());
     client.focusIn();
     instance.setCurrentInputMethod(&client,"prelude",true);
     CHECK(instance.inputMethod(&client)=="prelude");
@@ -57,6 +83,7 @@ int main(int argc, char **argv) {
     client.type("nihao");
     auto &panel=client.inputPanel();
     CHECK(panel.clientPreedit().toString()=="nihao");
+    CHECK(panel.clientPreedit().toStringForCommit().empty());
     auto list=panel.candidateList();
     CHECK(list && list->candidate(0).text().toString()=="你好");
     list->candidate(0).select(&client);

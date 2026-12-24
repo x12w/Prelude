@@ -1,4 +1,5 @@
 #include <ibus.h>
+#include <glib-unix.h>
 #include <algorithm>
 #include <cstdio>
 #include <memory>
@@ -17,10 +18,18 @@ struct State {
     int privacy = PRE_NORMAL;
     bool focused = false;
     guint timeout = 0;
+    guint prediction = 0;
+    void stopPrediction() {
+        if (prediction) {
+            g_source_remove(prediction);
+            prediction = 0;
+            prelude_unwatch_predictions(session);
+        }
+    }
     void stopNotice() {
         if (timeout) { g_source_remove(timeout); timeout = 0; }
     }
-    ~State() { stopNotice(); prelude_destroy(session); }
+    ~State() { stopPrediction(); stopNotice(); prelude_destroy(session); }
 };
 
 struct PreludeEngine { IBusEngine parent; State *state; };
@@ -45,12 +54,13 @@ Surrounding surrounding(IBusEngine *engine) {
     return {std::string(first, last), end, true, cursor != anchor};
 }
 
-void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
+void render(IBusEngine *engine, bool deliver, bool modeChanged = false, bool resultsOnly = false) {
     auto &state = get(engine);
     state.stopNotice();
     PreludeView v{};
     prelude_view(state.session, &v);
-    state.shown = v.revision;
+    const bool pending = prelude_prediction_pending(state.session);
+    if (!pending) state.shown = v.revision;
     if (deliver && *v.commit) {
         auto revision = v.revision;
         const char *raw = nullptr;
@@ -73,10 +83,14 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
         prelude_acknowledge(state.session,revision);
     }
     const int pageSize = prelude_page_size(state.session);
-    auto *preedit = ibus_text_new_from_string(v.preedit);
-    if (v.composing)
-        ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, -1);
-    ibus_engine_update_preedit_text_with_mode(engine, preedit, v.cursor, v.composing, IBUS_ENGINE_PREEDIT_CLEAR);
+    if (!resultsOnly || !v.composing) {
+        auto *preedit = ibus_text_new_from_string(v.preedit);
+        if (v.composing)
+            ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, -1);
+        ibus_engine_update_preedit_text_with_mode(engine, preedit, v.cursor, v.composing, IBUS_ENGINE_PREEDIT_CLEAR);
+    }
+    // Retain the previous lookup table without changing its click revision.
+    if (pending) return;
     if (v.count) {
         auto *table = ibus_lookup_table_new(pageSize, v.highlighted, TRUE, FALSE);
         ibus_lookup_table_set_orientation(table, IBUS_ORIENTATION_HORIZONTAL);
@@ -111,6 +125,21 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false) {
     }
 }
 
+void watchPrediction(IBusEngine *engine) {
+    auto &state = get(engine);
+    if (state.prediction || !state.focused) return;
+    int fd = prelude_watch_predictions(resources, state.session);
+    if (fd < 0) return;
+    state.prediction = g_unix_fd_add(fd, G_IO_IN, [](int, GIOCondition, gpointer data) -> gboolean {
+        auto *engine = IBUS_ENGINE(data);
+        auto &state = get(engine);
+        if (state.focused && state.privacy != PRE_SECURE && prelude_collect_prediction(state.session))
+            render(engine, false, false, true);
+        return G_SOURCE_CONTINUE;
+    }, engine);
+    if (!state.prediction) prelude_unwatch_predictions(state.session);
+}
+
 void reset(IBusEngine *engine) {
     auto &state = get(engine);
     state.keys = {};
@@ -128,6 +157,7 @@ void contentType(IBusEngine *engine, guint purpose, guint hints) {
         state.privacy = privacy;
         state.keys = {};
         prelude_privacy(state.session, privacy);
+        state.stopPrediction();
         render(engine, false);
     }
 }
@@ -135,8 +165,9 @@ void contentType(IBusEngine *engine, guint purpose, guint hints) {
 gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
     auto &state = get(engine);
     if (state.privacy == PRE_SECURE) return FALSE;
-    prelude_privacy(state.session,state.privacy);
     const bool release = mask & IBUS_RELEASE_MASK;
+    if (release && sym != IBUS_KEY_Shift_L && sym != IBUS_KEY_Shift_R) return FALSE;
+    prelude_privacy(state.session,state.privacy);
 #ifdef PRELUDE_GUI
     if (!release && sym==IBUS_KEY_F10 && (mask & ~0x12u)==5u) {
         state.keys.shift=0;
@@ -147,6 +178,7 @@ gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
 #endif
     PreludeView before{};
     prelude_view(state.session, &before);
+    if (before.mode == PRE_PINYIN && sym >= IBUS_KEY_a && sym <= IBUS_KEY_z) watchPrediction(engine);
     bool typing = prelude_english_edit(state.session, nullptr) == PRE_EN_TYPING;
     if (needsContext(before, typing, sym, mask, release)) {
         auto text = surrounding(engine);
@@ -173,7 +205,11 @@ gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
 }
 
 template<unsigned key> void navigate(IBusEngine *engine) {
-    if (prelude_key(get(engine).session, key, 0)) render(engine, false);
+    // These events belong to the visible table. Hardware navigation keys
+    // instead go through keyEvent and can wait for the new spelling.
+    auto &state = get(engine);
+    if (!prelude_prediction_pending(state.session) && prelude_key(state.session, key, 0))
+        render(engine, false);
 }
 
 void prelude_engine_init(PreludeEngine *self) { self->state = new State; }
@@ -194,10 +230,16 @@ void prelude_engine_class_init(PreludeEngineClass *cls) {
         auto &state = get(engine);
         if (state.focused && state.privacy == PRE_NORMAL && prelude_key(state.session, PRE_CLOSE, 0))
             render(engine, true);
+        state.stopPrediction();
         reset(engine);
     };
     base->reset = reset;
-    base->focus_out = [](IBusEngine *engine) { get(engine).focused = false; reset(engine); };
+    base->focus_out = [](IBusEngine *engine) {
+        auto &state = get(engine);
+        state.focused = false;
+        state.stopPrediction();
+        reset(engine);
+    };
     base->focus_in = [](IBusEngine *engine) {
         guint purpose = 0, hints = 0;
         ibus_engine_get_content_type(engine, &purpose, &hints);

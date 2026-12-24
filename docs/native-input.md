@@ -66,6 +66,10 @@ Windows 包未签名，已在 Wine 下检查两种位数的图形程序和输入
 
 ## Linux
 
+闻弦拼音在独立版、Fcitx 5 和 IBus 中会先显示输入的字母，再在后台计算候选。连续编辑时，只保留每个输入框最新的待计算内容。按空格、数字选词或翻页会使用当前拼音的结果。按回车交给应用原文，按 Esc 可立即取消。切换焦点、进入密码框或修改隐私设置后，旧结果不能再选词或写入新输入框。
+
+独立版托管的 Fcitx 拼音和双拼也会把未确认的拼音标为临时文字。输入框重建时，支持此标记的客户端不会自动提交拼音尾串。例如输入到「你hao」后失焦，Qt 可以保留「你」。主动按回车、选择候选和手动切换仍按插件的设定处理。
+
 ### 独立版试用
 
 1. 从应用菜单打开「闻弦」，或运行 `prelude`。点击「点此试打」，输入 `nihao` 后按空格。试打使用本地引擎，不会切换系统输入法。
@@ -126,7 +130,7 @@ sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./
 
 含训练集或没有 Git 元数据的工作目录请使用 `nix develop -f nix/local.nix devShell` 或 `nix build -f nix/local.nix default`，避免 Nix 整体导入目录。
 
-使用 flakes 时，请看[闻弦的 Nix 与 NixOS 配置](nix.md)。系统模块在 `i18n.inputMethod.prelude` 下配置兼容插件、快捷短语、外观、启动和 Wayland 前端。也可以在干净的 Git 检出或解压后的源码包中执行 `nix run .` 打开设置试打。
+使用 flakes 时，导入 `inputs.prelude.nixosModules.install` 即可选用独立版。新用户重新登录后可直接输入。Qt 和 GTK 默认直连闻弦，Plasma 6 同时提供原生 Wayland 接入。已有个人配置优先。兼容插件、外观、启动和接入选项见[闻弦的 Nix 与 NixOS 配置](nix.md)。也可以在干净的 Git 检出或解压后的源码包中执行 `nix run .` 打开设置试打。
 
 #### 不使用 flakes 的旧版构建方式
 
@@ -308,13 +312,15 @@ PRELUDE_QT_CLIENT="$PWD/build/prelude/linux/desktop/prelude-qt-test" \
 
 上述客户端测试需要相应的 GTK 3 和 Qt 6 输入模块、Xvfb、xdotool、D-Bus、busctl、fcitx5-remote 和 Python GI。它们检查两个服务名是否属于闻弦进程，以及旧插件是否未加载。直接构建使用系统兼容模块。若模块单独安装到另一前缀，可指定 `-DPRELUDE_COMPAT_PREFIX=/path/to/prefix`。
 
-安装 PlasmaWaylandProtocols 开发文件后，集成构建还会生成专用测试键盘。以下测试只在新建的虚拟 KWin 里输入固定内容，检查 Qt 原生文本输入、上屏后的数字及空格直通、焦点切换和密码框。测试程序不会被安装。
+安装 PlasmaWaylandProtocols 开发文件后，集成构建还会生成专用测试键盘。以下测试只在新建的虚拟 KWin 里输入固定内容，检查空白用户的默认启动、个人设置优先级、快速输入和取消、上屏后的数字及空格直通、焦点切换和密码框。第二轮需要 Qt 6 的 Fcitx 输入模块。测试程序不会被安装。
 
 ```sh
-bash platforms/tests/wayland-test.sh \
-  "$prefix/share/applications/org.wenxian.Prelude.InputMethod.desktop" \
-  build/prelude/linux/desktop/prelude-qt-test \
-  build/prelude/linux/desktop/prelude-kwin-keys
+for route in native fcitx; do
+  PRELUDE_TEST_ROUTE="$route" bash platforms/tests/wayland-test.sh \
+    "$prefix/share/applications/org.wenxian.Prelude.InputMethod.desktop" \
+    build/prelude/linux/desktop/prelude-qt-test \
+    build/prelude/linux/desktop/prelude-kwin-keys
+done
 ```
 
 #### Fcitx 5 与 IBus 插件

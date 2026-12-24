@@ -1,5 +1,6 @@
 #include <fcitx-utils/utf8.h>
 #include <fcitx-utils/trackableobject.h>
+#include <fcitx-utils/event.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonmanager.h>
 #include <fcitx/inputcontext.h>
@@ -32,8 +33,13 @@ using namespace fcitx;
 
 struct State final : InputContextProperty {
     explicit State(PreludeResources *data) : session(prelude_create(data, 0)) {}
-    ~State() override { prelude_destroy(session); }
+    ~State() override { prediction.reset(); prelude_destroy(session); }
     PreludeSession *session;
+    std::unique_ptr<EventSourceIO> prediction;
+    void stopPrediction() {
+        prediction.reset();
+        prelude_unwatch_predictions(session);
+    }
     LinuxKeys keys;
     EnglishAnchor english;
     EnglishAnchor observed;
@@ -77,7 +83,7 @@ Surrounding readSurrounding(InputContext *ic, State *state) {
             surrounding.cursor() != surrounding.anchor()};
 }
 
-void render(InputContext *ic, State *state, bool deliver);
+void render(InputContext *ic, State *state, bool deliver, bool resultsOnly = false);
 
 class Word final : public CandidateWord {
     State *state_;
@@ -129,11 +135,14 @@ public:
     int currentPage() const override { return page_; }
 };
 
-void render(InputContext *ic, State *state, bool deliver) {
+void render(InputContext *ic, State *state, bool deliver, bool resultsOnly) {
     PreludeView v{};
     if (!prelude_view(state->session, &v)) return;
     auto &panel = ic->inputPanel();
-    panel.reset();
+    // Keep the existing window until its replacement is ready. Its words
+    // carry the previous revision, so they cannot select the new spelling.
+    const bool pending = prelude_prediction_pending(state->session);
+    if (!pending) panel.reset();
     if (deliver && *v.commit) {
         auto live = ic->watch();
         auto revision = v.revision;
@@ -159,7 +168,7 @@ void render(InputContext *ic, State *state, bool deliver) {
         prelude_acknowledge(state->session, revision);
     }
 #ifdef PRELUDE_EMBEDDED
-    state->panel->prepare(ic, v.count != 0);
+    if (!pending) state->panel->prepare(ic, v.count != 0);
 #endif
     if (v.composing) {
         Text preedit(v.preedit, TextFormatFlags(TextFormatFlag::Underline) | TextFormatFlag::DontCommit);
@@ -167,15 +176,22 @@ void render(InputContext *ic, State *state, bool deliver) {
         if (ic->capabilityFlags().test(CapabilityFlag::Preedit)) panel.setClientPreedit(preedit);
         else panel.setPreedit(preedit);
     }
-    if (v.count) {
+    if (!pending && v.count) {
         panel.setCandidateList(std::make_unique<Page>(ic, state, v));
         if (prelude_choosing_method(state->session)) panel.setAuxUp(Text(panelLabel(state->session, "全部输入法")));
         if (v.total > prelude_page_size(state->session))
             panel.setAuxDown(Text(std::to_string(v.page + 1) + "/" +
                                    std::to_string((v.total + prelude_page_size(state->session) - 1) / prelude_page_size(state->session))));
     }
-    ic->updatePreedit();
-    ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+    const bool client = ic->capabilityFlags().test(CapabilityFlag::Preedit);
+    // The client already received this spelling when we accepted the key.
+    // Send an empty preedit if a privacy/settings refresh cancelled it.
+    if (!resultsOnly || !v.composing) {
+        auto live = ic->watch();
+        ic->updatePreedit();
+        if (!live.isValid() || ic->property("preludeSession") != state) return;
+    }
+    if (!pending || !client) ic->updateUserInterface(UserInterfaceComponent::InputPanel);
 }
 
 class Engine final : public InputMethodEngine {
@@ -200,6 +216,30 @@ class Engine final : public InputMethodEngine {
         return state;
     }
 
+    void watchPrediction(InputContext *ic, State *state) {
+        if (state->prediction || !instance_->isRunning()) return;
+        int fd = prelude_watch_predictions(data_.get(), state->session);
+        if (fd < 0) return;
+        try {
+            state->prediction = instance_->eventLoop().addIOEvent(fd, IOEventFlag::In,
+                [this, live = ic->watch(), state](EventSource *, int, IOEventFlags) {
+                    auto *ic = live.get();
+                    if (!ic || ic->property("preludeSession") != state) return false;
+                    if (!ic->hasFocus() || instance_->inputMethod(ic) != "prelude" ||
+                        privacyOf(ic, state) != state->privacy) {
+                        prelude_reset(state->session);
+                        state->stopPrediction();
+                        return false;
+                    }
+                    if (prelude_collect_prediction(state->session)) render(ic, state, false, true);
+                    return true;
+                });
+        } catch (const EventLoopException &) {
+            // A missing watch must leave a fully synchronous input method.
+        }
+        if (!state->prediction) state->stopPrediction();
+    }
+
     void checkPrivacy(InputContext *ic, State *state) {
         const int privacy = privacyOf(ic, state);
         if (privacy != state->privacy) {
@@ -209,6 +249,7 @@ class Engine final : public InputMethodEngine {
             state->observed = {};
             state->pendingErase = false;
             prelude_privacy(state->session, privacy);
+            state->stopPrediction();
             render(ic, state, false);
         }
     }
@@ -337,9 +378,10 @@ public:
         auto *state = ic->propertyFor(&factory_);
         checkPrivacy(ic, state);
         if (state->privacy == PRE_SECURE) return;
+        const auto raw = event.rawKey();
+        if (event.isRelease() && raw.sym() != FcitxKey_Shift_L && raw.sym() != FcitxKey_Shift_R) return;
         prelude_privacy(state->session, state->privacy);
         if (state->pendingErase && !event.isRelease()) resetState(ic);
-        const auto raw = event.rawKey();
 #ifdef PRELUDE_GUI
         if (!event.isRelease() && raw.sym()==FcitxKey_F10 && (raw.states().toInteger() & ~0x12u)==5u) {
             state->keys.shift=0;
@@ -350,6 +392,8 @@ public:
 #endif
         PreludeView before{};
         prelude_view(state->session, &before);
+        if (before.mode == PRE_PINYIN && raw.sym() >= FcitxKey_a && raw.sym() <= FcitxKey_z)
+            watchPrediction(ic, state);
         bool typing = prelude_english_edit(state->session, nullptr) == PRE_EN_TYPING;
         if (needsContext(before, typing, raw.sym(), raw.states().toInteger(), event.isRelease())) {
             auto text = readSurrounding(ic, state);
@@ -415,6 +459,7 @@ public:
                 if (!live.isValid() || ic->property("preludeSession") != state) return;
             }
         }
+        state->stopPrediction();
         resetState(ic);
     }
     std::string subMode(const InputMethodEntry &, InputContext &ic) override {

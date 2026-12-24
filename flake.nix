@@ -17,6 +17,12 @@
       nixosModules = {
         prelude = import ./nix/module.nix;
         default = self.nixosModules.prelude;
+        # Prefer the installation over a shared mkDefault (1000) while
+        # preserving explicit host choices (100), including other IMEs.
+        install = {
+          imports = [ self.nixosModules.prelude ];
+          i18n.inputMethod.type = lib.mkOverride 900 "prelude";
+        };
       };
 
       packages = forLinux (
@@ -64,6 +70,7 @@
         import ./nix/checks.nix {
           inherit nixpkgs system;
           module = self.nixosModules.default;
+          install = self.nixosModules.install;
           packages = self.packages.${system};
         }
       );

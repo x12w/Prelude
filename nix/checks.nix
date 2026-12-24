@@ -2,6 +2,7 @@
   nixpkgs,
   system,
   module,
+  install,
   packages,
 }:
 let
@@ -23,12 +24,43 @@ let
     type = "prelude";
   };
   base = host standalone;
+  plasmaHost =
+    settings:
+    (nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        install
+        {
+          system.stateVersion = "25.11";
+          services.desktopManager.plasma6.enable = true;
+        }
+        settings
+      ];
+    }).config;
+  plasma = plasmaHost { };
+  sharedDefaults = plasmaHost {
+    i18n.inputMethod = {
+      type = nixpkgs.lib.mkDefault "fcitx5";
+      enable = nixpkgs.lib.mkDefault false;
+    };
+  };
+  custom = plasmaHost {
+    environment.variables.QT_IM_MODULE = "wayland";
+    environment.etc."xdg/kwinrc".text = "[Wayland]\nInputMethod=custom.desktop\n";
+  };
+  other = plasmaHost {
+    i18n.inputMethod = {
+      type = "fcitx5";
+      enable = true;
+    };
+  };
   disabled = host (standalone // { enable = false; });
   wayland = host (
     standalone
     // {
       prelude = {
         waylandFrontend = true;
+        toolkitModules = false;
         autoStart = false;
         ignoreUserConfig = true;
         quickPhrase.hello = "你\"好\n";
@@ -94,9 +126,27 @@ in
     assert base.environment.variables.QT_IM_MODULE == "fcitx";
     assert base.environment.etc ? ${startup};
     assert !(base.environment.etc ? "xdg/prelude/compat/profile");
+    assert !(base.environment.etc ? "xdg/kwinrc");
+    assert plasma.i18n.inputMethod.enable && plasma.i18n.inputMethod.prelude.waylandFrontend;
+    assert plasma.i18n.inputMethod.package.drvPath == packages.default.drvPath;
+    assert sharedDefaults.i18n.inputMethod.package.drvPath == packages.default.drvPath;
+    assert plasma.environment.variables.QT_IM_MODULE == "fcitx";
+    assert plasma.environment.variables.GTK_IM_MODULE == "fcitx";
+    assert plasma.environment.etc ? ${startup};
+    assert (host { type = "prelude"; }).i18n.inputMethod.package.drvPath == packages.default.drvPath;
+    assert custom.environment.variables.QT_IM_MODULE == "wayland";
+    assert custom.environment.etc."xdg/kwinrc".text == "[Wayland]\nInputMethod=custom.desktop\n";
+    assert other.i18n.inputMethod.type == "fcitx5";
+    assert !(other.environment.etc ? ${startup});
+    assert nixpkgs.lib.hasInfix
+      "InputMethod=/run/current-system/sw/share/applications/org.wenxian.Prelude.InputMethod.desktop"
+      plasma.environment.etc."xdg/kwinrc".text;
     assert disabled.i18n.inputMethod.package == null && !(disabled.environment.etc ? ${startup});
+    assert !(disabled.environment.variables ? GTK_IM_MODULE);
+    assert !(disabled.environment.variables ? QT_IM_MODULE);
     assert !(wayland.environment.variables ? GTK_IM_MODULE);
     assert !(wayland.environment.variables ? QT_IM_MODULE);
+    assert !(wayland.environment.etc ? "xdg/kwinrc");
     assert wayland.environment.variables.XMODIFIERS == "@im=fcitx";
     assert !(wayland.environment.etc ? ${startup});
     assert builtins.length wayland.i18n.inputMethod.package.addons == 2;
@@ -158,6 +208,7 @@ in
     test -x "$root/bin/prelude"
     test -x "$root/bin/prelude-settings"
     test -x "$root/bin/prelude-service"
+    grep -qx 'ActiveByDefault=True' "$root/share/prelude/defaults/config"
     test -f "$root/share/applications/org.wenxian.Prelude.InputMethod.desktop"
     test -d "$root/lib/gtk-3.0"
     test -d "$root/${pkgs.qt6.qtbase.qtPluginPrefix}/platforminputcontexts"

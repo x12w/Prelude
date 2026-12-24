@@ -169,9 +169,11 @@ check '你好|' n i ctrl+shift+F9 Right Escape h a o space
 check '你|' ctrl+a BackSpace ctrl+shift+F9 3 w q space
 check '你好|' ctrl+a BackSpace ctrl+shift+F9 1 n i h a o space
 check '架构|' ctrl+a BackSpace j i a g o u space
-# Select a prefix inside the long phrase, undo the selection, then
-# convert a shorter prefix and finish the remaining composition.
-check '今天晚上吃什么|' ctrl+a BackSpace j i n t i a n w a n s h a n g c h i s h e n m e 4 BackSpace 7 space
+# Undo the prefix and confirm the exact restored keys. Do not rely on
+# the rank of a second prefix, which varies with the installed dictionary.
+phrase=(j i n t i a n w a n s h a n g c h i s h e n m e)
+check 'jintianwanshangchishenme|' ctrl+a BackSpace "${phrase[@]}" 4 BackSpace Return
+check '今天晚上吃什么|' ctrl+a BackSpace "${phrase[@]}" space
 check '|' ctrl+a BackSpace
 # A panel filter belongs to the input method, never the application.
 check '🐖|' ctrl+shift+semicolon p i g 1

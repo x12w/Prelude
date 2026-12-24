@@ -1,6 +1,6 @@
 # 闻弦的 Nix 与 NixOS 配置
 
-独立版使用 `i18n.inputMethod.type = "prelude"`。切换到已有 Fcitx 5 或 IBus 时，可以只加载对应的闻弦插件。三种模式选一种。
+新装独立版可以直接[导入安装模块](#接入-nixos)。已使用 Fcitx 5 或 IBus 的机器也可以只加载对应的闻弦插件。三种模式选一种。
 
 ## 本地开发与完整模型
 
@@ -41,6 +41,7 @@ nix run .#settings -- undo-pick
 | `packages.<system>.default`、`prelude-with-addons` | 独立版、GTK、Qt 5/6 客户端模块和 `fcitx5-remote` |
 | `prelude` | 独立服务和设置程序，作为模块的基础包 |
 | `fcitx5-prelude`、`ibus-prelude` | 由框架加载的单一插件和设置程序 |
+| `nixosModules.install` | 选用独立版，配置客户端、登录启动和 Plasma 6 输入服务 |
 | `nixosModules.default`、`nixosModules.prelude` | 为系统的 `i18n.inputMethod` 增加闻弦 |
 | `overlays.default` | 在 `pkgs` 中提供以上四个具名包，无需安装即可引用 |
 
@@ -68,7 +69,15 @@ inputs.prelude = {
 };
 ```
 
-把 `inputs.prelude.nixosModules.default` 加到目标主机的 `nixosSystem.modules`。如果系统使用 `specialArgs = { inherit inputs; };`，也可以直接在主机模块里导入。
+将 `inputs.prelude.nixosModules.install` 加入目标主机的 `nixosSystem.modules` 即可。已通过 `specialArgs` 传入 `inputs` 的主机可以直接写这一行。
+
+```nix
+imports = [ inputs.prelude.nixosModules.install ];
+```
+
+系统配置生效并重新登录后，打开文本框输入 `nihao`，按空格即可得到「你好」。无需额外安装 Fcitx 服务、手写环境变量或创建启动项。新用户默认激活闻弦，已有的输入法配置和个人开关优先。只把包放进 `environment.systemPackages` 适合手动管理接入的用户。
+
+如果系统已明确选择其他输入法，安装模块会尊重该选择。要主动切换，改用下面的写法。两种导入方式任选其一。使用 `default` 模块时，选中 `type = "prelude"` 会自动启用服务，显式设置 `enable = false` 可以停用。
 
 ```nix
 { inputs, pkgs, ... }:
@@ -76,26 +85,22 @@ inputs.prelude = {
   imports = [ inputs.prelude.nixosModules.default ];
 
   i18n.inputMethod = {
-    enable = true;
     type = "prelude";
-    prelude = {
-      addons = with pkgs; [
-        qt6Packages.fcitx5-chinese-addons
-        fcitx5-rime
-        fcitx5-lua
-      ];
-      # 由 KWin 等合成器负责启动时开启。X11 常规使用可省略。
-      waylandFrontend = true;
-    };
+    # 可选。闻弦引擎已内置，只需列出想同时使用的兼容插件。
+    prelude.addons = with pkgs; [
+      qt6Packages.fcitx5-chinese-addons
+      fcitx5-rime
+      fcitx5-lua
+    ];
   };
 }
 ```
 
-独立版已经内置闻弦引擎。`addons` 只需列出额外的兼容插件。请移除手工安装的旧闻弦包、第二个 Fcitx 登录项以及用户层强制设置的 `GTK_IM_MODULE` 和 `QT_IM_MODULE`。模块会按前端设置这两个变量，始终保留 XIM 和 Qt 插件搜索路径。其他输入法继续使用 NixOS 原有模块。
+Qt 和 GTK 默认用 `fcitx` 客户端模块直连同一个闻弦服务。应用重建输入框时，按键可以通过这个连接排队，减少等待 KWin 重新接管键盘期间字母落入正文的情况。其他原生 Wayland 应用继续走合成器，X11 保留 XIM。请勿额外自启第二个 Fcitx 服务。
 
 ### KDE Plasma 6 与 Wayland
 
-在系统设置的「虚拟键盘」中选择「闻弦输入法」，让 KWin 交付 Wayland 套接字。使用 Home Manager 的 plasma-manager 时，也可以声明以下配置。固定此配置后，系统重建会恢复这里的选择。
+启用 Plasma 6 后，`waylandFrontend` 默认开启。模块通过 `/etc/xdg/kwinrc` 提供闻弦的系统默认入口，KWin 负责启动并交付 Wayland 套接字。个人 `kwinrc`、已有的系统设置和 Home Manager 声明优先。曾经手选过其他输入法的用户，可以在「系统设置 → 虚拟键盘」里改选「闻弦输入法」。如需由 plasma-manager 固定个人选择，可使用下列配置。
 
 ```nix
 programs.plasma.configFile."kwinrc"."Wayland" = {
@@ -105,7 +110,9 @@ programs.plasma.configFile."kwinrc"."Wayland" = {
 };
 ```
 
-`autoStart` 默认开启，提供 XDG 登录启动项。`waylandFrontend = true` 时，KDE Wayland 会话由 KWin 启动，X11 和其他使用 XDG 自动启动的桌面仍走登录项。完全自行管理启动时设 `autoStart = false`。
+`autoStart` 默认开启。KDE Wayland 由 KWin 接管时，XDG 启动项会跳过启动。X11 和其他使用 XDG 自动启动的桌面仍走登录项。完全自行管理启动时可设 `i18n.inputMethod.prelude.autoStart = false`，这也会移除模块提供的 KWin 默认入口。
+
+直连时部分应用会使用客户端或兼容候选窗。如果更喜欢原生 Wayland 候选窗，可设 `i18n.inputMethod.prelude.toolkitModules = false`，并检查用户环境里是否另行指定了 `QT_IM_MODULE` 和 `GTK_IM_MODULE`。重新登录后生效。仅重载服务无法改变已运行应用的环境。
 
 ### 从手动安装迁移到系统包
 

@@ -59,6 +59,16 @@ int main() {
                 if (i == 100) return 8;
                 std::this_thread::sleep_for(100ms);
             }
+        } else if (typed == 6) {
+            // No gap between edits, cancellation and the next confirmation.
+            // A leaked key or stale conversion changes the client's result.
+            for (const auto fast : {KEY_J, KEY_I, KEY_N, KEY_T, KEY_I, KEY_A, KEY_N,
+                                    KEY_W, KEY_A, KEY_N, KEY_S, KEY_H, KEY_A, KEY_N,
+                                    KEY_G, KEY_ESC, KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_SPACE}) {
+                org_kde_kwin_fake_input_keyboard_key(device, fast, 1);
+                org_kde_kwin_fake_input_keyboard_key(device, fast, 0);
+            }
+            if (wl_display_roundtrip(display) < 0) return 7;
         }
     }
     wl_display_disconnect(display);

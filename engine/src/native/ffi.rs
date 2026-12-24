@@ -9,7 +9,10 @@ use std::{
     sync::Arc,
 };
 
-pub struct Shared(Arc<Resources>);
+pub struct Shared(
+    Arc<Resources>,
+    #[cfg(target_os = "linux")] std::sync::OnceLock<Option<Arc<super::background::Worker>>>,
+);
 
 impl Shared {
     pub fn configure_desktop(&self, desktop: impl super::desktop::Desktop + 'static) {
@@ -130,7 +133,11 @@ pub unsafe extern "C" fn prelude_load(dir: *const c_char) -> *mut Shared {
         return ptr::null_mut();
     }
     match catch_unwind(|| Resources::load(Path::new(path))) {
-        Ok(Ok(data)) => Box::into_raw(Box::new(Shared(data))),
+        Ok(Ok(data)) => Box::into_raw(Box::new(Shared(
+            data,
+            #[cfg(target_os = "linux")]
+            Default::default(),
+        ))),
         _ => ptr::null_mut(),
     }
 }
@@ -356,6 +363,56 @@ pub unsafe extern "C" fn prelude_test(s: *const Handle, key: u32, mods: u32) -> 
 #[no_mangle]
 pub unsafe extern "C" fn prelude_key(s: *mut Handle, key: u32, mods: u32) -> i32 {
     s.as_mut().map_or(0, |h| h.update(|s| s.key(key, mods)))
+}
+
+/// # Safety
+/// data and s must be live handles or NULL. Observe the borrowed fd on
+/// the session's owner thread only. Failure keeps synchronous operation.
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn prelude_watch_predictions(data: *const Shared, s: *mut Handle) -> i32 {
+    let (Some(data), Some(h)) = (data.as_ref(), s.as_mut()) else {
+        return -1;
+    };
+    let Some(worker) = data.1.get_or_init(super::background::Worker::start) else {
+        return -1;
+    };
+    h.session.watch_predictions(worker.clone())
+}
+
+/// # Safety
+/// Remove the event source before calling this on an idle or reset session.
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn prelude_unwatch_predictions(s: *mut Handle) {
+    if let Some(h) = s.as_mut() {
+        h.session.unwatch_predictions();
+    }
+}
+
+/// # Safety
+/// s must be NULL or a live handle.
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn prelude_prediction_pending(s: *const Handle) -> i32 {
+    s.as_ref().is_some_and(|h| h.session.pending()) as i32
+}
+
+/// # Safety
+/// s must be NULL or an exclusively owned session. Never replay a commit
+/// from a prediction notification.
+#[cfg(target_os = "linux")]
+#[no_mangle]
+pub unsafe extern "C" fn prelude_collect_prediction(s: *mut Handle) -> i32 {
+    s.as_mut().map_or(0, |h| {
+        h.update(|s| {
+            let revision = s.revision;
+            if s.pending() {
+                s.sync();
+            }
+            s.collect(false) || revision != s.revision
+        })
+    })
 }
 
 /// # Safety

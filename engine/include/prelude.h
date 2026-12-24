@@ -105,6 +105,17 @@ int32_t prelude_english_keys(const PreludeSession *s, float out[26]);
 int32_t prelude_test(const PreludeSession *s, uint32_t key, uint32_t modifiers);
 int32_t prelude_key(PreludeSession *s, uint32_t key, uint32_t modifiers);
 int32_t prelude_choose(PreludeSession *s, uint64_t revision, int32_t index);
+#if defined(__linux__) && !defined(__ANDROID__)
+// Optional for Linux event loops. Watch the returned fd for readability
+// (borrowed, -1 keeps synchronous mode). After an edit, publish preedit
+// immediately. While pending, old candidate callbacks are invalid. On fd
+// readiness call collect on the input thread and repaint if it returns 1.
+// Collection never commits. Remove the watch before unwatch or destroy.
+int32_t prelude_watch_predictions(const PreludeResources *data, PreludeSession *s);
+void prelude_unwatch_predictions(PreludeSession *s);
+int32_t prelude_prediction_pending(const PreludeSession *s);
+int32_t prelude_collect_prediction(PreludeSession *s);
+#endif
 // Borrowed strings are valid until the next mutating call. Do not free them.
 // cursor counts Unicode scalars, highlighted and index are page-relative.
 int32_t prelude_view(const PreludeSession *s, PreludeView *out);

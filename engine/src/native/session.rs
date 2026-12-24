@@ -145,7 +145,14 @@ struct Segment {
     raw: String,
     word: String,
     // Reuse the rest of a sentence only while those exact keys remain.
-    remainder: Option<Remainder>,
+    remainder: Option<Arc<Remainder>>,
+}
+
+type Predictions = Arc<Vec<(String, f32)>>;
+struct Decoded {
+    predicted: Predictions,
+    choices: Vec<Choice>,
+    spelling: Option<Spelling>,
 }
 
 pub struct Session {
@@ -181,7 +188,9 @@ pub struct Session {
     context: String,
     // One forward pass per changed prefix. Never share user-specific scores
     // between clients, or retain them across a reset/privacy change.
-    predicted: Option<Vec<(String, f32)>>,
+    predicted: Option<Predictions>,
+    #[cfg(target_os = "linux")]
+    background: Option<super::background::Lane<Decoded>>,
     // Converted segments stay provisional until all the input is consumed.
     // Preserve exactly the keys they replaced so Backspace can undo a pick.
     segments: Vec<Segment>,
@@ -237,6 +246,8 @@ impl Session {
             commit: String::new(),
             context: String::new(),
             predicted: None,
+            #[cfg(target_os = "linux")]
+            background: None,
             segments: vec![],
             spelling: None,
             input: String::new(),
@@ -328,6 +339,10 @@ impl Session {
         self.pending_learning = None;
     }
     fn clear(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(lane) = &mut self.background {
+            lane.cancel();
+        }
         self.methods = None;
         self.palette = None;
         self.search = None;
@@ -515,7 +530,114 @@ impl Session {
             self.context = tail(&self.context).into();
         }
     }
+    // Capture only the immutable search inputs. Never let the worker read
+    // live editor state, preferences, personal dictionaries or the clipboard.
+    fn decoder(&self) -> impl FnOnce() -> Decoded + Send + 'static {
+        let data = self.data.clone();
+        let input = self.input.clone();
+        let ctx = self.context.clone() + &self.prefix();
+        let predicted = self.predicted.clone();
+        let suffix = self
+            .segments
+            .last()
+            .and_then(|s| s.remainder.clone())
+            .filter(|s| s.keys == input);
+        let dialogue =
+            self.segments.is_empty() && self.privacy == Privacy::Normal && self.options.chat;
+        let keyboard = if self.mode == Mode::T9 {
+            Keyboard::Nine
+        } else if self.touch {
+            Keyboard::Touch
+        } else {
+            Keyboard::Desktop
+        };
+        let width = self.width;
+        move || {
+            let predicted = predicted.unwrap_or_else(|| Arc::new(data.next_words(&ctx)));
+            let source = match suffix.as_deref() {
+                Some(suffix) => Source::Remainder(suffix),
+                None if dialogue => Source::Dialogue,
+                _ => Source::Lexicon,
+            };
+            let (choices, spelling) =
+                data.decode(&input, &ctx, keyboard, width, &predicted, source);
+            Decoded {
+                predicted,
+                choices,
+                spelling,
+            }
+        }
+    }
+
+    fn apply_decoded(&mut self, result: Decoded) {
+        self.predicted = Some(result.predicted);
+        self.spelling = result.spelling;
+        self.choices = result.choices;
+        self.decorate();
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn watch_predictions(&mut self, worker: Arc<super::background::Worker>) -> i32 {
+        if self.touch || self.trial {
+            return -1;
+        }
+        if self.background.is_none() {
+            self.background = super::background::Lane::open(worker).ok();
+        }
+        self.background.as_ref().map_or(-1, |lane| lane.fd())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn unwatch_predictions(&mut self) {
+        self.background = None;
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn pending(&self) -> bool {
+        self.background.as_ref().is_some_and(|lane| lane.pending())
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn collect(&mut self, wait: bool) -> bool {
+        let Some(result) = self.background.as_mut().and_then(|lane| lane.take(wait)) else {
+            return false;
+        };
+        self.begin();
+        if let Some(decoded) = result {
+            self.apply_decoded(decoded);
+        }
+        true
+    }
+
+    // Only edits can supersede one another. Selection, conversion at a
+    // boundary and Wubi's four-key auto-commit still need exact candidates.
+    fn refresh_edit(&mut self) {
+        #[cfg(target_os = "linux")]
+        if self.background.is_some()
+            && self.mode == Mode::Pinyin
+            && !self.input.is_empty()
+            && !self.special()
+        {
+            let decode = self.decoder();
+            if self
+                .background
+                .as_mut()
+                .is_some_and(|lane| lane.submit(decode))
+            {
+                self.selected = 0;
+                self.spelling = None;
+                self.choices.clear();
+                return;
+            }
+        }
+        self.refresh();
+    }
+
     fn refresh(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(lane) = &mut self.background {
+            lane.cancel();
+        }
         self.selected = 0;
         self.spelling = None;
         if self.special() {
@@ -544,31 +666,12 @@ impl Session {
         } else if self.mode == Mode::Wubi {
             self.data.wubi(&self.input)
         } else {
-            let ctx = self.context.clone() + &self.prefix();
-            let predicted = self
-                .predicted
-                .get_or_insert_with(|| self.data.next_words(&ctx));
-            let source = match self.segments.last() {
-                Some(Segment {
-                    remainder: Some(suffix),
-                    ..
-                }) if suffix.keys == self.input => Source::Remainder(suffix),
-                None if self.privacy == Privacy::Normal && self.options.chat => Source::Dialogue,
-                _ => Source::Lexicon,
-            };
-            let keyboard = if self.mode == Mode::T9 {
-                Keyboard::Nine
-            } else if self.touch {
-                Keyboard::Touch
-            } else {
-                Keyboard::Desktop
-            };
-            let (choices, spelling) =
-                self.data
-                    .decode(&self.input, &ctx, keyboard, self.width, predicted, source);
-            self.spelling = spelling;
-            choices
+            let decode = self.decoder();
+            return self.apply_decoded(decode());
         };
+        self.decorate();
+    }
+    fn decorate(&mut self) {
         let n = self.input.len();
         if !self.touch && n > 0 && self.segments.is_empty() {
             if self.mode == Mode::Pinyin
@@ -812,7 +915,7 @@ impl Session {
             self.segments.push(Segment {
                 raw: self.input[..cut].into(),
                 word: c.text,
-                remainder,
+                remainder: remainder.map(Arc::new),
             });
             self.input = rest.into();
             self.cursor = self.input.len();
@@ -879,6 +982,10 @@ impl Session {
         }
     }
 
+    fn at_limit(&self) -> bool {
+        self.input.len() + self.segments.iter().map(|s| s.raw.len()).sum::<usize>() >= LIMIT
+    }
+
     fn type_char(&mut self, c: char) {
         if self.mode == Mode::EnglishPredict {
             // Publish the literal once, even without a model or matches.
@@ -906,8 +1013,7 @@ impl Session {
         {
             self.finish(false);
         }
-        let length = self.input.len() + self.segments.iter().map(|s| s.raw.len()).sum::<usize>();
-        if length >= LIMIT {
+        if self.at_limit() {
             if c == '\'' {
                 return;
             }
@@ -918,7 +1024,7 @@ impl Session {
         }
         self.input.insert(self.cursor, c);
         self.cursor += 1;
-        self.refresh();
+        self.refresh_edit();
         if self.mode == Mode::Wubi
             && self.input.len() == 4
             && self.choices.len() == 1
@@ -1305,9 +1411,33 @@ impl Session {
         self.action(key, mods).is_some()
     }
 
+    fn resolve_action(&mut self, key: u32, mods: u32) -> Option<Action> {
+        let action = self.action(key, mods)?;
+        #[cfg(target_os = "linux")]
+        if self.pending() {
+            // A newer spelling, raw Enter, Escape or application shortcut
+            // never waits. Space and digits must be classified again once
+            // the current page is known. The length limit can commit, too.
+            match action {
+                Action::Type(_) if !self.at_limit() => {}
+                Action::Separate
+                | Action::Back
+                | Action::Delete
+                | Action::Move(_)
+                | Action::Cancel => {}
+                Action::Raw if key == key::RETURN => {}
+                _ => {
+                    self.collect(true);
+                    return self.action(key, mods);
+                }
+            }
+        }
+        Some(action)
+    }
+
     pub fn key(&mut self, key: u32, mods: u32) -> bool {
         self.sync();
-        let Some(action) = self.action(key, mods) else {
+        let Some(action) = self.resolve_action(key, mods) else {
             return false;
         };
         self.begin();
@@ -1381,7 +1511,7 @@ impl Session {
                     && self.data.undo_pick.get().is_none_or(|enabled| enabled()) =>
             {
                 self.undo_word();
-                self.refresh();
+                self.refresh_edit();
             }
             Action::Back | Action::Delete => {
                 if matches!(action, Action::Back) {
@@ -1405,7 +1535,7 @@ impl Session {
                 if self.input.is_empty() {
                     self.undo_word();
                 }
-                self.refresh();
+                self.refresh_edit();
             }
             Action::Move(pos) => self.cursor = pos,
             Action::Navigate(by) => {

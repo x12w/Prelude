@@ -1,12 +1,14 @@
 // The application owns its event loop, keyboard and engine. Only the protocol
 // frontends and system integration modules are loaded from the runtime.
 #include "configdirs.h"
+#include "pinyin_preedit.h"
 #include <fcitx-utils/dbus/bus.h>
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/standardpaths.h>
 #include <fcitx/addonfactory.h>
 #include <fcitx/addonloader.h>
 #include <fcitx/addonmanager.h>
+#include <fcitx/inputcontext.h>
 #include <fcitx/inputmethodmanager.h>
 #include <fcitx/instance.h>
 #include <dbus_public.h>
@@ -68,6 +70,10 @@ bool preparePaths() {
         if (!defaults.empty()) defaults += ':';
         defaults += (config / "fcitx5").string();
     }
+    // A clean install starts in its configured input method, without
+    // requiring a separate Ctrl+Space in every newly created editor.
+    if (!defaults.empty()) defaults += ':';
+    defaults += PRELUDE_DATA_DIR "/defaults";
     setenv("FCITX_CONFIG_HOME", settings.c_str(), 1);
     setenv("FCITX_CONFIG_DIRS", defaults.c_str(), 1);
     setenv("FCITX_DATA_HOME", (data / "prelude/compat").c_str(), 1);
@@ -170,6 +176,11 @@ int main() try {
     if (instance.exiting()) return 1;
     checkFrontends(instance, needsSocket);
     configureProfile(instance, firstRun);
+    auto pinyin = instance.watchEvent(EventType::InputContextUpdatePreedit, EventWatcherPhase::Default,
+        [&instance](Event &event) {
+            auto *ic = static_cast<UpdatePreeditEvent &>(event).inputContext();
+            prelude::protectPinyin(ic->inputPanel(), instance.inputMethod(ic));
+        });
     auto *module = instance.addonManager().addon("dbus", true);
     auto *bus = module ? module->call<fcitx::IDBusModule::bus>() : nullptr;
     if (!bus || !bus->requestName("org.wenxian.Prelude.Service", fcitx::dbus::RequestNameFlag::None))

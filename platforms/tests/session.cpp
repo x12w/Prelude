@@ -8,6 +8,9 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#ifdef __linux__
+#include <poll.h>
+#endif
 #define CHECK(expr) do { if (!(expr)) { std::fprintf(stderr, "FAILED %s:%d %s\n", __FILE__, __LINE__, #expr); std::exit(1); } } while (0)
 
 struct Client {
@@ -80,6 +83,93 @@ struct Client {
         std::exit(1);
     }
 };
+
+#ifdef __linux__
+static void bursts(PreludeResources *data) {
+    Client desk(data), reference(data), touch(data, PRE_TOUCH), trial(data, PRE_TRIAL);
+    CHECK(prelude_watch_predictions(data, touch.s) < 0);
+    CHECK(prelude_watch_predictions(data, trial.s) < 0);
+    const int fd = prelude_watch_predictions(data, desk.s);
+    CHECK(fd >= 0 && prelude_watch_predictions(data, desk.s) == fd);
+    auto settle = [&] {
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (prelude_prediction_pending(desk.s)) {
+            pollfd event{fd, POLLIN, 0};
+            CHECK(std::chrono::steady_clock::now() < deadline);
+            CHECK(poll(&event, 1, 5000) == 1 && (event.revents & POLLIN));
+            prelude_collect_prediction(desk.s);
+        }
+        CHECK(!prelude_collect_prediction(desk.s));
+    };
+    auto compare = [&] {
+        settle();
+        auto a = desk.view(), b = reference.view();
+        CHECK(std::string(a.preedit) == b.preedit && a.cursor == b.cursor);
+        CHECK(std::string(a.commit) == b.commit && a.composing == b.composing);
+        CHECK(a.total == b.total && a.page == b.page && a.count == b.count && a.highlighted == b.highlighted);
+        for (int i = 0; i < a.count; ++i)
+            CHECK(std::string(a.words[i]) == b.words[i] && std::string(a.hints[i]) == b.hints[i]);
+    };
+    for (const char *keys : {"n","nihao","jia'gou","jintianwanshangchishenme","zhrmghg","woyaoqubeijing"}) {
+        prelude_reset(desk.s);
+        prelude_reset(reference.s);
+        std::string raw;
+        for (auto p = keys; *p; ++p) {
+            raw += *p;
+            auto v = desk.key(*p);
+            CHECK(v.composing && !*v.commit && !v.count && std::string(v.preedit) == raw);
+        }
+        reference.type(keys);
+        compare();
+    }
+    // A pointer from the preceding panel must never select the new input.
+    auto old = desk.view().revision;
+    desk.key('a');
+    CHECK(!prelude_choose(desk.s, old, 0));
+    desk.pass('c', PRE_CTRL);
+    desk.key(PRE_BACKSPACE);
+    compare();
+    // No event-loop turn before these boundaries: convert the complete
+    // spelling, not an earlier prefix or a temporary empty candidate list.
+    desk.expect("nihao", "你好");
+    for (unsigned key : {unsigned('1'), unsigned(' '), unsigned(','), unsigned(PRE_RETURN),
+                         unsigned(PRE_PAGE_DOWN), unsigned(PRE_TAB), unsigned(PRE_TOGGLE)}) {
+        for (auto *c : {&desk, &reference}) {
+            prelude_reset(c->s);
+            c->type("nihao");
+            c->key(key);
+        }
+        compare();
+    }
+    desk.pass('x');
+    desk.key(PRE_TOGGLE);
+    desk.type("shihao");
+    settle();
+    desk.select("是");
+    CHECK(std::string(desk.view().preedit) == "是hao");
+    desk.key(PRE_BACKSPACE);
+    CHECK(std::string(desk.view().preedit) == "shihao");
+    desk.key(PRE_ESCAPE);
+    CHECK(!prelude_prediction_pending(desk.s) && !prelude_collect_prediction(desk.s));
+    desk.type("nihao");
+    prelude_privacy(desk.s, PRE_SECURE);
+    desk.pass('a');
+    CHECK(!prelude_prediction_pending(desk.s) && !prelude_collect_prediction(desk.s));
+    CHECK(!desk.view().composing && !desk.view().count && !*desk.view().commit);
+    prelude_privacy(desk.s, PRE_NORMAL);
+    desk.type("nihao");
+    prelude_reset(desk.s);
+    CHECK(!prelude_prediction_pending(desk.s) && !prelude_collect_prediction(desk.s));
+    prelude_unwatch_predictions(desk.s);
+    desk.type("nihao");
+    CHECK(desk.view().count && !prelude_prediction_pending(desk.s));
+    for (int i = 0; i < 20; ++i) {
+        Client disappearing(data);
+        CHECK(prelude_watch_predictions(data, disappearing.s) >= 0);
+        disappearing.type("shurufajiagou");
+    }
+}
+#endif
 
 static void english(PreludeResources *data) {
     Client desk(data), touch(data,PRE_TOUCH|PRE_LIGHT);
@@ -245,6 +335,9 @@ int main(int argc, char **argv) {
     auto *data=prelude_load_user(argv[1],""); // do not access a user's updates
     CHECK(data);
     english(data);
+#ifdef __linux__
+    bursts(data);
+#endif
     {
         Client desk(data);
         for (auto [keys,word] : {std::pair{"jiagou","架构"}, {"jia'gou","架构"},

@@ -108,6 +108,12 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/builtin.conf"
 install(FILES ../inputmethod.conf
   DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/compat/fcitx5/inputmethod" RENAME prelude.conf)
 
+# The private service uses this only if no user, administrator or legacy
+# Fcitx config was found. It must never affect a separate Fcitx installation.
+file(CONFIGURE OUTPUT "config" CONTENT "[Behavior]\nActiveByDefault=True\n")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/config"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/defaults")
+
 set(service_entry "org.wenxian.Prelude.InputMethod.desktop")
 configure_file("${service_entry}.in" "${service_entry}" @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${service_entry}" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
