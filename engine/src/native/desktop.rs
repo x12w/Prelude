@@ -41,6 +41,7 @@ pub struct Settings {
     pub learn: bool,
     pub chat: bool,
     pub punctuation: bool,
+    pub panel_preedit: bool,
     pub page_size: usize,
     pub context: bool,
     pub clipboard: bool,
@@ -67,6 +68,8 @@ impl Default for Settings {
             learn: false,
             chat: true,
             punctuation: true,
+            // TSF historically kept the entire draft in the candidate window.
+            panel_preedit: cfg!(windows),
             page_size: super::PAGE,
             context: true,
             clipboard: false,

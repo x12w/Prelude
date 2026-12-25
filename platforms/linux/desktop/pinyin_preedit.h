@@ -8,10 +8,23 @@ namespace prelude {
 // input is recreated. Match Prelude's DontCommit flag for unconverted
 // spelling in the optional Fcitx pinyin engines. Leave the selected prefix,
 // explicit Return, candidate commits and engine-switch policy untouched.
-inline void protectPinyin(fcitx::InputPanel &panel, std::string_view method) {
+inline void protectPinyin(fcitx::InputPanel &panel, std::string_view method, bool inPanel = false) {
     if (method != "pinyin" && method != "shuangpin") return;
     const auto &text = panel.clientPreedit();
     if (text.empty()) return;
+    if (inPanel) {
+        // CommitPreview already supplies the actual spelling separately.
+        // ComposingPinyin may report a fake caret at byte 0 and highlight
+        // the typed prefix to place the editor's popup at the start.
+        if (panel.preedit().empty()) {
+            auto draft = text;
+            if (text.cursor() == 0 && text.formatAt(0).test(fcitx::TextFormatFlag::HighLight))
+                draft.setCursor(text.stringAt(0).size());
+            panel.setPreedit(draft);
+        }
+        panel.setClientPreedit({});
+        return;
+    }
     const auto raw = text.toString();
     const auto last = raw.find_last_not_of("abcdefghijklmnopqrstuvwxyz ';");
     const size_t start = last == std::string::npos ? 0 : last + 1;

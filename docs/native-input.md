@@ -47,6 +47,10 @@ Windows 包未签名，已在 Wine 下检查两种位数的图形程序和输入
 
 ## 未完成的输入
 
+桌面设置中的 **仅在候选栏显示原始输入** 控制拼音、五笔、日语和韩语组词时的显示位置。Linux 和 macOS 默认行内显示，Windows 默认只在候选栏显示。开启后，未确认的内容与光标保留在候选栏内，输入框只接收最终确认的文字。回车保留已选的部分和剩余原码，空格选词，Esc 取消。没有候选时也能查看、编辑和提交原码。英文逐字输入和直通布局沿用原先行为。
+
+Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` 关闭，省略参数查看当前值。对应的桌面偏好为 `desktop-v1.json` 中的 `panelPreedit`（0 或 1）。Windows 关闭后会请求 [TSF 临时组词](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontextcomposition-startcomposition)。有选区、应用拒绝临时组词或处于私密输入环境时，仍使用候选窗。密码框保持直通。
+
 「切换输入方式」与「收起键盘或结束组词」分别设置。假设先选了「你」，还剩 `hao`，可以保留「你好」「你hao」或「你」。两个设置初始都用首选。已确认的文字会保留。
 
 | 选择 | Linux 或 Windows 命令 | 结果 |
@@ -80,7 +84,8 @@ Windows 包未签名，已在 Wine 下检查两种位数的图形程序和输入
 
 独立版将闻弦引擎直接编入服务，动态链接 Fcitx 5 核心库并复用其 Wayland、D-Bus、XIM 等模块。运行时由同一个进程提供 `org.wenxian.Prelude.Service` 和 `org.fcitx.Fcitx5`。无需加载旧版 `libprelude.so`。请勿同时自启另一个 Fcitx 5 进程。桌面原有的 GTK、Qt 输入模块和 `XMODIFIERS=@im=fcitx` 可继续使用。
 
-- **KWin 原生输入**由合成器负责焦点、按键、光标位置和文本提交。支持相应协议时，闻弦绘制自己的候选窗，支持鼠标选词、翻页、横竖排和深浅色。定位异常时可在「外观」中关闭「闻弦候选窗」。采用客户端候选窗的应用仍自行绘制，样式可能不同。
+- **KWin 原生输入**由合成器负责焦点、按键、光标位置和文本提交。闻弦候选窗支持鼠标选词、翻页、横竖排和深浅色。定位异常时可在「键盘外观」中关闭「闻弦候选窗」。
+- **Qt、GTK 直连**继续由应用定位弹窗。配套的 Qt 5、Qt 6、GTK 3 和 GTK 4 输入模块与原生窗口复用相同的排版和绘制代码。NixOS 模块和 `prelude-with-addons` 自带这些模块。升级后请重新打开应用。使用独立版托管的 Fcitx 拼音和双拼也支持候选栏内组词，选词和上屏规则由对应引擎决定。
 - **X11** 下，先退出原有的 Fcitx 5，再在闻弦中点「启动服务」。可用「停止服务」释放接口。XIM 等无法可靠提供前文的应用只提供可安全追加的英文补全。Qt 客户端若暂时撤回修改正文的能力，也可能只提供追加补全。
 - **其他桌面**的 Wayland 输入接口和启动方式各异。应用只对 KWin 提供自动切换。GNOME 等环境可继续选择下文的框架版。
 
@@ -102,7 +107,7 @@ Windows 包未签名，已在 Wine 下检查两种位数的图形程序和输入
 - **试打**　在「试打与输入」输入 `wanxia`。切到「外观」改配色，再回来可以接着选词。输入框内容只在试打窗口内使用。字号可设为 10 至 22 pt。横排空间不足时自动换行，竖排的大字号列表会随方向键滚动。
 - **系统输入**　KWin 原生候选窗和试打共用排版、点击和翻页区域。按住后移出原选项再松开可取消。真实候选由引擎生成，可能与外观示例不同。[查看 KWin 150% 缩放下的真实候选窗](images/appearance-linux-candidates.png)
 - **透明效果**　预览取自内置山水图。实际背景模糊由合成器处理，闻弦不截取应用画面。开启「减少透明度」、处于隐私或敏感输入环境、系统停用模糊或缺少对应协议时，候选窗使用实色。密码框直接透传。
-- **兼容窗口**　关闭「闻弦候选窗」或使用独立版的 X11 兼容窗口时，配色和字号仍然生效，背景为实色。安装在其他 Fcitx 5 进程里的插件、IBus 托管窗口和应用自绘候选沿用各自的主题。
+- **兼容窗口**　配套 Qt、GTK 模块和独立版私有 ClassicUI（含 XIM）复用候选栏排版，使用实色背景。关闭「闻弦候选窗」后，独立版会让当前框架或客户端按自己的兼容样式显示。其他 Fcitx 5 进程、IBus、自带输入模块的应用或无法访问配套模块的沙盒可能使用自己的主题。
 
 已有的 `desktop.json` 可直接使用。未指定样式和强调色时默认磨砂透明与海洋蓝。新字段 `style` 和 `accent` 保存稳定的名称，`reduceTransparency` 保存布尔值。`rememberAccent` 和 `savedAccents` 保存按样式选色的开关和颜色名称。旧的明暗模式、排列方式、个人短语和隐私选项会保留。材料与配色定义见[外观色表](../platforms/linux/desktop/theme/catalog.json)。
 
@@ -312,16 +317,32 @@ PRELUDE_QT_CLIENT="$PWD/build/prelude/linux/desktop/prelude-qt-test" \
 
 上述客户端测试需要相应的 GTK 3 和 Qt 6 输入模块、Xvfb、xdotool、D-Bus、busctl、fcitx5-remote 和 Python GI。它们检查两个服务名是否属于闻弦进程，以及旧插件是否未加载。直接构建使用系统兼容模块。若模块单独安装到另一前缀，可指定 `-DPRELUDE_COMPAT_PREFIX=/path/to/prefix`。
 
-安装 PlasmaWaylandProtocols 开发文件后，集成构建还会生成专用测试键盘。以下测试只在新建的虚拟 KWin 里输入固定内容，检查空白用户的默认启动、个人设置优先级、快速输入和取消、上屏后的数字及空格直通、焦点切换和密码框。第二轮需要 Qt 6 的 Fcitx 输入模块。测试程序不会被安装。
+**独立版配套候选窗**　NixOS 模块自动构建并安装。其他发行版可从 `platforms/linux/desktop/client` 单独构建 `libprelude-panel`（C++20、Cairo、PangoCairo）。按下表在相应源码根目录用 `patch -p1` 应用同目录里的补丁。配置这三个项目时，将库的安装前缀加入 `CMAKE_PREFIX_PATH`。
+
+| 上游源码 | 补丁 | 使用场景 |
+| --- | --- | --- |
+| Fcitx 5.1.23 | `fcitx5-core.patch` | 独立版私有运行时的 ClassicUI，含 XIM 和 X11 服务端窗口 |
+| Fcitx5 Qt 5.1.16 | `fcitx5-qt.patch` | Qt 5 和 Qt 6 应用直连窗口 |
+| Fcitx5 GTK 5.1.7 | `fcitx5-gtk.patch` | GTK 3 和 GTK 4 应用直连窗口 |
+
+保留系统框架与用户配置。把私有运行时的前缀用作 `PRELUDE_COMPAT_PREFIX`，将配套输入模块放入应用可发现的插件路径。服务端和客户端仍由框架选择窗口位置与按键通路，外观由闻弦控制。关闭「闻弦候选窗」后恢复各自的兼容绘制。
+
+验证配套模块时加上 `PRELUDE_TEST_BRIDGE=1`，X11 测试会检查弹窗是否落在屏幕内，并在真实窗口里点击翻页、返回和选词。仅验证框架插件时无须此参数。
+
+安装 PlasmaWaylandProtocols 开发文件后，集成构建还会生成专用测试键盘。以下测试只在新建的虚拟 KWin 里输入固定内容，检查空白用户的默认启动、个人设置优先级、快速输入和取消、上屏后的数字及空格直通、焦点切换和密码框。直连测试需要 Qt 6 的 Fcitx 输入模块。测试程序不会被安装。
 
 ```sh
-for route in native fcitx; do
-  PRELUDE_TEST_ROUTE="$route" bash platforms/tests/wayland-test.sh \
-    "$prefix/share/applications/org.wenxian.Prelude.InputMethod.desktop" \
-    build/prelude/linux/desktop/prelude-qt-test \
-    build/prelude/linux/desktop/prelude-kwin-keys
+for panel in 0 1; do
+  for route in native fcitx; do
+    PRELUDE_TEST_PANEL="$panel" PRELUDE_TEST_ROUTE="$route" bash platforms/tests/wayland-test.sh \
+      "$prefix/share/applications/org.wenxian.Prelude.InputMethod.desktop" \
+      build/prelude/linux/desktop/prelude-qt-test \
+      build/prelude/linux/desktop/prelude-kwin-keys
+  done
 done
 ```
+
+已安装 Konsole 时，给上述脚本加上 `PRELUDE_TEST_KONSOLE=1` 即可改用真实终端检查字节流。测试会开启「仅在候选栏显示原始输入」，确认按回车时只写入拼音，没有额外的回车或换行。终端中只运行读取测试字节的 `cat`。
 
 #### Fcitx 5 与 IBus 插件
 

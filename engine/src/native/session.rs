@@ -267,8 +267,20 @@ impl Session {
             .map(|segment| segment.word.as_str())
             .collect()
     }
+    /// Conversion methods buffer keystrokes. Direct layouts and live English
+    /// edits keep their normal editor semantics, including Tab completion.
+    pub(super) fn panel_preedit(&self) -> bool {
+        !self.touch
+            && self.options.panel_preedit
+            && matches!(
+                self.mode,
+                Mode::Pinyin | Mode::Wubi | Mode::Japanese | Mode::Korean
+            )
+    }
     fn display(&self, keys: &str) -> String {
-        if self.mode.foreign() {
+        // In the panel show exactly the spelling Return would submit.
+        // The conversion candidates still use the language's script.
+        if self.mode.foreign() && !self.panel_preedit() {
             if let Some(adapter) = self.data.desktop.get() {
                 return adapter.display(self.mode, keys);
             }
@@ -378,6 +390,9 @@ impl Session {
         if !self.touch {
             if let Some(source) = self.data.desktop.get() {
                 let next = source.options();
+                // Moving the same draft between the panel and editor must not
+                // restart prediction or lose a highlighted candidate.
+                self.options.panel_preedit = next.panel_preedit;
                 if next != self.options {
                     // Stale pointer clicks must never select the method that
                     // just moved into the old slot, or a word behind the menu.

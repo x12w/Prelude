@@ -45,6 +45,7 @@ struct State final : InputContextProperty {
     EnglishAnchor observed;
     uint64_t observedRevision = 0;
     bool pendingErase = false;
+    bool sentInline = false;
     int privacy = PRE_NORMAL;
     bool privateMode = false;
     bool vertical = false;
@@ -142,6 +143,9 @@ void render(InputContext *ic, State *state, bool deliver, bool resultsOnly) {
     // Keep the existing window until its replacement is ready. Its words
     // carry the previous revision, so they cannot select the new spelling.
     const bool pending = prelude_prediction_pending(state->session);
+    const bool client = ic->capabilityFlags().test(CapabilityFlag::Preedit) &&
+                        !prelude_panel_preedit(state->session);
+    const bool inPanel = v.composing && !client;
     if (!pending) panel.reset();
     if (deliver && *v.commit) {
         auto live = ic->watch();
@@ -168,13 +172,21 @@ void render(InputContext *ic, State *state, bool deliver, bool resultsOnly) {
         prelude_acknowledge(state->session, revision);
     }
 #ifdef PRELUDE_EMBEDDED
-    if (!pending) state->panel->prepare(ic, v.count != 0);
+    if (!pending || (inPanel && !panel.customInputPanelCallback()))
+        state->panel->prepare(ic, v.count || inPanel);
 #endif
+    // A pending decode reuses the last page, never the previous editor
+    // preedit. This also handles a setting change during a live composition.
+    if (pending) {
+        panel.setClientPreedit(Text());
+        panel.setPreedit(Text());
+        panel.setAuxUp(Text());
+    }
     if (v.composing) {
         Text preedit(v.preedit, TextFormatFlags(TextFormatFlag::Underline) | TextFormatFlag::DontCommit);
         preedit.setCursor(utf8::ncharByteLength(v.preedit, v.cursor));
-        if (ic->capabilityFlags().test(CapabilityFlag::Preedit)) panel.setClientPreedit(preedit);
-        else panel.setPreedit(preedit);
+        if (client) panel.setClientPreedit(preedit);
+        else if (!prelude_choosing_method(state->session)) panel.setPreedit(preedit);
     }
     if (!pending && v.count) {
         panel.setCandidateList(std::make_unique<Page>(ic, state, v));
@@ -183,15 +195,16 @@ void render(InputContext *ic, State *state, bool deliver, bool resultsOnly) {
             panel.setAuxDown(Text(std::to_string(v.page + 1) + "/" +
                                    std::to_string((v.total + prelude_page_size(state->session) - 1) / prelude_page_size(state->session))));
     }
-    const bool client = ic->capabilityFlags().test(CapabilityFlag::Preedit);
-    // The client already received this spelling when we accepted the key.
-    // Send an empty preedit if a privacy/settings refresh cancelled it.
-    if (!resultsOnly || !v.composing) {
+    // Do not start even an empty editor composition in panel-only mode.
+    // Withdraw a previous inline draft once on commit, reset or route change.
+    const bool showInline = client && v.composing;
+    if (state->sentInline != showInline || (showInline && !resultsOnly)) {
+        state->sentInline = showInline;
         auto live = ic->watch();
         ic->updatePreedit();
         if (!live.isValid() || ic->property("preludeSession") != state) return;
     }
-    if (!pending || !client) ic->updateUserInterface(UserInterfaceComponent::InputPanel);
+    if (!pending || inPanel) ic->updateUserInterface(UserInterfaceComponent::InputPanel);
 }
 
 class Engine final : public InputMethodEngine {
@@ -340,6 +353,7 @@ public:
         const bool appearanceChanged = prefs_.fontSize != next.fontSize || prefs_.theme != next.theme ||
                                        prefs_.style != next.style || prefs_.accent != next.accent;
         prefs_ = std::move(next);
+        panel_.reload();
         if (!factory_.registered() || appearanceChanged) {
             // Keep the compatibility renderer for XIM, unsupported compositors
             // and clients which cannot place their own candidate window.
@@ -367,8 +381,10 @@ public:
                 state->pendingErase = false;
                 state->keys = {};
             }
-            if (ic->hasFocus() && instance_->inputMethod(ic) == "prelude")
+            if (ic->hasFocus() && instance_->inputMethod(ic) == "prelude") {
+                prelude_refresh(state->session);
                 render(ic, state, false);
+            }
             return true;
         });
     }

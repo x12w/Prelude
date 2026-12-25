@@ -1,7 +1,6 @@
 // The application owns its event loop, keyboard and engine. Only the protocol
 // frontends and system integration modules are loaded from the runtime.
 #include "configdirs.h"
-#include "pinyin_preedit.h"
 #include <fcitx-utils/dbus/bus.h>
 #include <fcitx-utils/event.h>
 #include <fcitx-utils/standardpaths.h>
@@ -176,11 +175,6 @@ int main() try {
     if (instance.exiting()) return 1;
     checkFrontends(instance, needsSocket);
     configureProfile(instance, firstRun);
-    auto pinyin = instance.watchEvent(EventType::InputContextUpdatePreedit, EventWatcherPhase::Default,
-        [&instance](Event &event) {
-            auto *ic = static_cast<UpdatePreeditEvent &>(event).inputContext();
-            prelude::protectPinyin(ic->inputPanel(), instance.inputMethod(ic));
-        });
     auto *module = instance.addonManager().addon("dbus", true);
     auto *bus = module ? module->call<fcitx::IDBusModule::bus>() : nullptr;
     if (!bus || !bus->requestName("org.wenxian.Prelude.Service", fcitx::dbus::RequestNameFlag::None))

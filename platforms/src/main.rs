@@ -12,6 +12,7 @@ const HELP:&str="Usage: prelude-settings switch|close [first|raw|discard]\n\
   first accepts the first candidate. raw keeps the remaining keystrokes.\n\
   discard keeps only words already selected. With no value, show the current choice.\n\
   prelude-settings undo-pick [on|off] (Backspace undoes the last partial choice, on by default)\n\
+  prelude-settings panel-preedit [on|off] (keep spelling in the candidate panel until confirmed)\n\
   prelude-settings english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]\n\
   prelude-settings languages|interests check|install ID [--channel stable|beta] [--catalog DIRECTORY]\n\
   status and restore are offline. check and install use the official HTTPS catalog\n\
@@ -113,20 +114,25 @@ fn run() -> io::Result<()> {
         return Ok(());
     }
     let dir = default_directory().ok_or_else(|| io::Error::other("missing per-user directory"))?;
-    if op == "undo-pick" {
-        if let Some(value) = args.next() {
-            if args.next().is_some() || (value != "on" && value != "off") {
-                return Err(io::Error::other(HELP));
+    if op == "undo-pick" || op == "panel-preedit" {
+        let value = match args.next() {
+            None => -1,
+            Some(v) if v == "on" && args.next().is_none() => 1,
+            Some(v) if v == "off" && args.next().is_none() => 0,
+            _ => return Err(io::Error::other(HELP)),
+        };
+        let enabled = if op == "undo-pick" {
+            if value >= 0 {
+                composition::set_undo_pick(&dir, value == 1)?;
             }
-            composition::set_undo_pick(&dir, value == "on")?;
-        }
+            composition::undo_pick(&dir)
+        } else {
+            prelude_platform::preference(&dir, "panelPreedit", value)? == 1
+        };
         println!(
-            "undo-pick {}",
-            if composition::undo_pick(&dir) {
-                "on"
-            } else {
-                "off"
-            }
+            "{} {}",
+            op.to_string_lossy(),
+            if enabled { "on" } else { "off" }
         );
         return Ok(());
     }

@@ -84,6 +84,16 @@ int main(int argc, char **argv) {
     CHECK(!model.trial()->view()["methods"].toBool());
     CHECK(model.trial()->view()["words"] == trial["words"]);
     const auto previousRevision = model.trial()->view()["revision"];
+    CHECK(!model.options()["panelPreedit"].toBool());
+    CHECK(model.setOption("panelPreedit", 1));
+    settle(window);
+    const auto panel = model.trial()->view();
+    CHECK(model.options()["panelPreedit"].toBool() && panel["panelOnly"].toBool());
+    CHECK(panel["title"] == example && panel["caret"].toInt() == example.size());
+    CHECK(panel["left"].toString().isEmpty() && panel["right"].toString().isEmpty());
+    CHECK(panel["revision"] == previousRevision && panel["words"] == trial["words"]);
+    CHECK(model.setOption("panelPreedit", 0));
+    CHECK(model.trial()->view()["left"].toString() == example);
     CHECK(model.setOption("accent", 1) && model.setOption("rememberAccent", 1));
     CHECK(model.setOption("style", 4) && model.options()["accent"].toInt() == 8);
     CHECK(model.setOption("accent", 13));

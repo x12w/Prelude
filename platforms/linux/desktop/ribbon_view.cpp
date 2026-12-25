@@ -31,6 +31,7 @@ void RibbonView::setSceneData(const QVariantMap &data) {
     ribbon_.translucent = looks::materials[ribbon_.style].blur && options.value("nativePanel").toBool() &&
         !options.value("reduceTransparency").toBool() && !options.value("privateMode").toBool();
     ribbon_.title = view.value("title").toString().toStdString();
+    ribbon_.caret = view.value("caret", -1).toInt();
     ribbon_.page = view.value("page").toInt();
     ribbon_.pages = view.value("pages").toInt();
     ribbon_.selected = view.value("selected").toInt();
@@ -51,7 +52,7 @@ void RibbonView::geometryChange(const QRectF &now, const QRectF &before) {
 void RibbonView::layout() {
     hover_ = pressed_ = Ribbon::None;
     QVariantList next;
-    if (ribbon_.items.empty()) {
+    if (ribbon_.items.empty() && ribbon_.caret < 0) {
         recording_ = {};
         setImplicitSize(0, 0);
     } else {

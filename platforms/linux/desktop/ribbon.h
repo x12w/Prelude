@@ -10,10 +10,13 @@ struct Ribbon {
     struct Hit { int x, y, width, height, index; };
     static constexpr int None = -1, Previous = -2, Next = -3;
     std::string title;
+    int caret = -1; // UTF-8 byte offset in title, negative for an ordinary label
     std::vector<Item> items;
     int selected = 0, page = 0, pages = 1, fontSize = 13;
     int style = 0, accent = 0, maxWidth = 752;
     bool dark = false, vertical = false, translucent = false, quiet = false;
+    bool pageCountKnown = true;
+    void pagination(int current, int total, bool previous, bool next);
 
     int width = 0, height = 0;
     std::vector<Hit> hits;

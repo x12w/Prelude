@@ -38,6 +38,7 @@
     _revision = v.revision;
     _mode = v.mode;
     _composing = v.composing;
+    _panelPreedit = prelude_panel_preedit(session);
     _punctuation = v.punctuation;
     _page = v.page;
     _choosingMethod = prelude_choosing_method(session);

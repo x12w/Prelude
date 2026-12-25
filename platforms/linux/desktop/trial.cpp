@@ -75,12 +75,15 @@ QVariantMap Trial::view() const {
     QStringList words;
     for (int i = 0; i < v.count; ++i) words.append(QString::fromStdString(label(v, i)));
     const bool methods = prelude_choosing_method(session_.get());
+    const bool panelOnly = v.composing && prelude_panel_preedit(session_.get());
     const auto title = methods ? QString::fromUtf8(panelLabel(session_.get(), "全部输入法"))
         : raw.empty() ? QString::fromStdString(modeName(v, session_.get())) : QString::fromUtf8(v.preedit);
     return {{"title", title}, {"methods", methods}, {"numbered", methods || v.mode != PRE_ENGLISH_PREDICT},
             {"ready", true}, {"revision", QVariant::fromValue<qulonglong>(v.revision)},
-            {"text", committed_}, {"left", QString::fromUcs4(raw.data(), cursor)},
-            {"right", QString::fromUcs4(raw.data() + cursor, raw.size() - cursor)},
+            {"text", committed_}, {"panelOnly", panelOnly},
+            {"caret", panelOnly && !methods ? int(QString::fromUcs4(raw.data(), cursor).toUtf8().size()) : -1},
+            {"left", panelOnly ? QString() : QString::fromUcs4(raw.data(), cursor)},
+            {"right", panelOnly ? QString() : QString::fromUcs4(raw.data() + cursor, raw.size() - cursor)},
             {"mode", v.mode}, {"composing", bool(v.composing)}, {"words", words},
             {"selected", v.highlighted},
             {"page", v.page}, {"pages", (v.total + prelude_page_size(session_.get()) - 1) / prelude_page_size(session_.get())}};

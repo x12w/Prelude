@@ -145,6 +145,10 @@ stdenv.mkDerivation {
           ".in"
           ".qml"
         ])
+        (sourceFiles ./desktop/client [
+          ".cpp"
+          ".h"
+        ])
         (sourceFiles ./desktop/theme [
           ".in"
           ".jpg"

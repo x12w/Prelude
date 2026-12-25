@@ -2,11 +2,24 @@
 // or the distribution's Fcitx Qt module. Only used by isolated desktop tests.
 #include <QApplication>
 #include <QDir>
+#include <QInputMethodEvent>
 #include <QLineEdit>
 #include <QSaveFile>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+
+class TestEdit final : public QLineEdit {
+public:
+    QString marker;
+    void inputMethodEvent(QInputMethodEvent *event) override {
+        // Remember even a one-frame inline draft. QLineEdit::text() alone
+        // cannot distinguish an inline composition from a panel-only one.
+        if (!event->preeditString().isEmpty() && !QFile(marker).open(QIODevice::WriteOnly))
+            qFatal("Cannot record preedit event");
+        QLineEdit::inputMethodEvent(event);
+    }
+};
 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
@@ -15,7 +28,9 @@ int main(int argc, char **argv) {
     QWidget window;
     window.setWindowTitle("Prelude Qt test");
     QVBoxLayout layout(&window);
-    QLineEdit text, password;
+    TestEdit text;
+    text.marker = destination + ".draft";
+    QLineEdit password;
     password.setEchoMode(QLineEdit::Password);
     layout.addWidget(&text);
     layout.addWidget(&password);

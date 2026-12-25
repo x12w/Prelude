@@ -43,6 +43,7 @@ int main() {
     }
     int typed = 0;
     for (const auto key : {KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_SPACE,
+                           KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_LEFT, KEY_ENTER,
                            KEY_R, KEY_E, KEY_N, KEY_G, KEY_O, KEY_N, KEY_G, KEY_SPACE,
                            KEY_1, KEY_SPACE, KEY_TAB, KEY_N, KEY_I, KEY_H, KEY_A, KEY_O}) {
         org_kde_kwin_fake_input_keyboard_key(device, key, 1);

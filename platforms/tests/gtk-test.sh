@@ -16,6 +16,9 @@ mkdir -m 700 "$XDG_RUNTIME_DIR"
 xvfb-run -a dbus-run-session -- bash -seu -- "$1" <<'TEST'
 if [[ $1 == desktop ]]; then
     export GTK_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
+    # Exercise the toolkit popup in Xvfb. Production X11 sessions normally
+    # use the same renderer through the server-side ClassicUI window.
+    if [[ ${PRELUDE_TEST_BRIDGE:-0} == 1 ]]; then export FCITX_X11_USE_CLIENT_SIDE_UI=1; fi
     prelude-service >"$HOME/daemon" 2>&1 &
 elif [[ $1 == fcitx ]]; then
     export GTK_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
@@ -91,6 +94,10 @@ password.set_input_purpose(Gtk.InputPurpose.PASSWORD)
 box.add(text)
 box.add(password)
 path = os.path.join(os.environ['HOME'], 'result')
+def draft(widget, text):
+    if text:
+        open(path + '.draft', 'w').close()
+text.connect('preedit-changed', draft)
 
 # GTK binds Ctrl+; to its emoji picker. Record delivery to the application
 # but keep the popup from grabbing the next test keystroke.
@@ -252,6 +259,55 @@ if [[ -z ${PRELUDE_QT_CLIENT:-} ]]; then
 fi
 check '人工智能|' ctrl+a BackSpace r e n g o n g space z h i n e n g space
 if command -v prelude-settings >/dev/null; then
+    [[ -f $HOME/result.draft && $(prelude-settings panel-preedit) == 'panel-preedit off' ]]
+    rm "$HOME/result.draft"
+    prelude-settings panel-preedit on
+    check '|' ctrl+a BackSpace n i h a o Left
+    check 'nihao|' Return
+    check 'nihao|' n i h a o Escape
+    check 'nihao你好|' n i h a o space
+    [[ ! -e $HOME/result.draft ]]
+    if [[ $1 == desktop && ${PRELUDE_TEST_BRIDGE:-0} == 1 ]]; then
+        # Check the actual toolkit popup, not just a loaded input module.
+        grep -q 'libprelude-panel.so' "/proc/$gui/maps"
+        read -r screenWidth screenHeight < <(xdotool getdisplaygeometry)
+        click_panel() {
+            local id x y w h
+            for id in $(xdotool search --onlyvisible --pid "$gui"); do
+                [[ $id != "$window" ]] || continue
+                read -r x y w h < <(xdotool getwindowgeometry --shell "$id" |
+                    awk -F= '/^X=/{x=$2} /^Y=/{y=$2} /^WIDTH=/{w=$2} /^HEIGHT=/{print x,y,w,$2}')
+                (( w >= 236 && h >= 70 )) || continue
+                (( x >= 0 && y >= 0 && x+w <= screenWidth && y+h <= screenHeight )) || return 1
+                case $1 in
+                    next) x=$((w-22)); y=19 ;;
+                    prev) x=$((w-50)); y=19 ;;
+                    first) x=28; y=52 ;;
+                esac
+                xdotool mousemove --window "$id" "$x" "$y" click 1
+                sleep .2
+                return 0
+            done
+            return 1
+        }
+        check '|' ctrl+a BackSpace n i h a o
+        click_panel next
+        click_panel first
+        xdotool key Return
+        sleep .2
+        choice=$(cat "$HOME/result")
+        [[ $choice == ?*'|' && $choice != '你好|' && $choice != 'nihao|' ]]
+        check '|' ctrl+a BackSpace n i h a o
+        click_panel next
+        click_panel prev
+        click_panel first
+        expect_text '你好|'
+        check 'nihao你好|' ctrl+a BackSpace n i h a o Return n i h a o space
+        [[ ! -e $HOME/result.draft ]]
+    fi
+    prelude-settings panel-preedit off
+    check 'nihao你好|' n i Escape
+    [[ -f $HOME/result.draft ]]
     [[ $(prelude-settings undo-pick) == 'undo-pick on' ]]
     prelude-settings undo-pick off
     check '你ha|' ctrl+a BackSpace n i apostrophe h a o 4 BackSpace Return

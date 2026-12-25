@@ -17,6 +17,7 @@ struct State {
     uint64_t shown = 0;
     int privacy = PRE_NORMAL;
     bool focused = false;
+    bool sentInline = false;
     guint timeout = 0;
     guint prediction = 0;
     void stopPrediction() {
@@ -83,11 +84,22 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false, bool res
         prelude_acknowledge(state.session,revision);
     }
     const int pageSize = prelude_page_size(state.session);
-    if (!resultsOnly || !v.composing) {
-        auto *preedit = ibus_text_new_from_string(v.preedit);
-        if (v.composing)
+    const bool inPanel = v.composing && prelude_panel_preedit(state.session);
+    const bool showInline = v.composing && !inPanel;
+    if (state.sentInline != showInline || (showInline && !resultsOnly)) {
+        state.sentInline = showInline;
+        auto *preedit = ibus_text_new_from_string(showInline ? v.preedit : "");
+        if (showInline)
             ibus_text_append_attribute(preedit, IBUS_ATTR_TYPE_UNDERLINE, IBUS_ATTR_UNDERLINE_SINGLE, 0, -1);
-        ibus_engine_update_preedit_text_with_mode(engine, preedit, v.cursor, v.composing, IBUS_ENGINE_PREEDIT_CLEAR);
+        ibus_engine_update_preedit_text_with_mode(engine, preedit, showInline ? v.cursor : 0,
+                                                  showInline, IBUS_ENGINE_PREEDIT_CLEAR);
+    }
+    if (inPanel && !prelude_choosing_method(state.session)) {
+        std::string title(v.preedit);
+        title.insert(g_utf8_offset_to_pointer(v.preedit, v.cursor) - v.preedit, "│");
+        if (!pending && v.total > pageSize)
+            title += "  " + std::to_string(v.page+1) + "/" + std::to_string((v.total+pageSize-1)/pageSize);
+        ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(title.c_str()), TRUE);
     }
     // Retain the previous lookup table without changing its click revision.
     if (pending) return;
@@ -108,6 +120,8 @@ void render(IBusEngine *engine, bool deliver, bool modeChanged = false, bool res
         if (v.total > pageSize) title += "  " + std::to_string(v.page+1) + "/" +
             std::to_string((v.total+pageSize-1)/pageSize);
         ibus_engine_update_auxiliary_text(engine, ibus_text_new_from_string(title.c_str()), TRUE);
+    } else if (inPanel) {
+        return;
     } else if (v.total > pageSize) {
         std::string page = std::to_string(v.page+1) + "/" +
                            std::to_string((v.total+pageSize-1)/pageSize);

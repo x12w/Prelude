@@ -168,13 +168,20 @@ static NSArray<NSString *> *samples(void) {
                 NSForegroundColorAttributeName:NSColor.secondaryLabelColor,NSParagraphStyleAttributeName:center}];
         if (!_document.length) return;
     }
-    NSString *s = !_input ? PRELabel(@"资源不完整，请检查安装包") : _document.length ?
-        [_document stringByAppendingString:focused?@"│":@""] : PRELabel(@"选择候选后，文字会显示在这里");
+    PREState *state = _input.state;
+    BOOL showDraft = state.composing && !state.panelPreedit;
+    NSMutableString *line = [NSMutableString stringWithString:_document ?: @""];
+    if (showDraft) [line appendString:state.preedit];
+    BOOL hasText = line.length > 0;
+    if (focused && hasText)
+        [line insertString:@"│" atIndex:showDraft ? _document.length + state.caret : line.length];
+    NSString *s = !_input ? PRELabel(@"资源不完整，请检查安装包") : hasText ?
+        line : PRELabel(@"选择候选后，文字会显示在这里");
     NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
     style.lineBreakMode = NSLineBreakByTruncatingHead;
     [s drawInRect:NSMakeRect(20, 17, NSWidth(self.bounds)-40, 35)
-        withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:_document.length?21:16],
-            NSForegroundColorAttributeName:_document.length?NSColor.labelColor:NSColor.secondaryLabelColor,
+        withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:hasText?21:16],
+            NSForegroundColorAttributeName:hasText?NSColor.labelColor:NSColor.secondaryLabelColor,
             NSParagraphStyleAttributeName:style}];
 }
 @end
@@ -1173,6 +1180,7 @@ static NSString *modeName(NSString *code) {
     [self label:PRELabel(@"切换编辑器、锁屏和进入密码框时，未完成的输入始终取消。") x:Left y:233 w:Body size:13];
     [self toggle:PRELabel(@"退格优先撤销部分选词") key:@"undoPick" x:Left y:281];
     [self toggle:PRELabel(@"默认使用中文标点") key:@"punctuation" x:Left+365 y:281];
+    [self toggle:PRELabel(@"仅在候选栏显示原始输入") key:@"panelPreedit" x:Left y:320 width:Body];
     [self label:PRELabel(@"剪贴板") x:Left y:365 w:Body size:18];
     [self label:PRELabel(@"仅在按下 ⌃ ⇧ F11 时读取一次，选中候选后才粘贴，内容不加入学习记录。") x:Left y:404 w:Body size:13];
     [self toggle:PRELabel(@"开启剪贴板建议") key:@"clipboard" x:Left y:452];

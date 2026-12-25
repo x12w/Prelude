@@ -81,10 +81,13 @@ pub struct View {
 impl Handle {
     fn update(&mut self, f: impl FnOnce(&mut Session) -> bool) -> i32 {
         let last = self.session.revision;
+        let panel = self.session.panel_preedit();
         let result = catch_unwind(AssertUnwindSafe(|| {
             let handled = f(&mut self.session);
-            if self.session.revision != last {
+            if self.session.revision != last || panel != self.session.panel_preedit() {
                 self.preedit = CString::new(self.session.preedit()).unwrap();
+            }
+            if self.session.revision != last {
                 self.commit = CString::new(self.session.commit.as_bytes()).unwrap();
                 let prefix = self
                     .session
@@ -244,6 +247,13 @@ pub unsafe extern "C" fn prelude_passive(_s: *const Handle) -> i32 {
 #[no_mangle]
 pub unsafe extern "C" fn prelude_choosing_method(s: *const Handle) -> i32 {
     s.as_ref().is_some_and(|h| h.session.in_methods()) as i32
+}
+
+/// # Safety
+/// s is NULL or a live session. This is a presentation policy, not a commit.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_panel_preedit(s: *const Handle) -> i32 {
+    s.as_ref().is_some_and(|h| h.session.panel_preedit()) as i32
 }
 
 /// # Safety

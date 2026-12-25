@@ -472,7 +472,7 @@ ApplicationWindow {
         implicitHeight: hasChoices ? trialViewport.y + trialViewport.height + 16 : 172
         color: win.surface; radius: 16
         border.width: 1; border.color: win.outline
-        readonly property bool hasChoices: win.trial.ready && win.trial.words.length > 0
+        readonly property bool hasChoices: win.trial.ready && (win.trial.words.length > 0 || win.trial.panelOnly)
         readonly property bool empty: !win.trial.text && !win.trial.composing
 
         KeyboardArt { anchors.right: parent.right; anchors.rightMargin: 23; y: 2 }
@@ -504,6 +504,7 @@ ApplicationWindow {
                       win.trial.methods ? win.ui("方向键移动，空格切换输入法，Esc 返回") :
                       win.trial.mode === 1 ? win.ui("单按 Shift 返回原输入法") :
                       win.trial.mode === 4 ? win.ui("按 Tab 接受英文补全") :
+                      win.trial.panelOnly ? win.ui("空格选词 · 回车输入原文 · Esc 取消") :
                       win.trial.composing ? win.ui("空格确认首选，数字键选词") :
                       win.ui("试试 ") + win.methodAt(win.trial.mode)[2] + win.ui("，按空格确认 · 试打不记录")
             }
@@ -633,6 +634,12 @@ ApplicationWindow {
         }
         Title { text: win.ui("未完成的输入") }
         Group {
+            Setting {
+                glyph: "keyboard"; title: win.ui("仅在候选栏显示原始输入")
+                description: win.ui("拼音、五笔、日语和韩语输入时，回车输入原文，空格选词")
+                Toggle { text: win.ui("仅在候选栏显示原始输入"); option: "panelPreedit" }
+            }
+            Divider {}
             Setting {
                 glyph: "backspace"; title: win.ui("退格撤销选词")
                 description: win.ui("分段选词时，先还原上一次选择的拼音")
@@ -922,12 +929,12 @@ ApplicationWindow {
             }
             Divider {}
             Setting {
-                visible: win.status.kwin
+                visible: win.status.standalone
                 glyph: "spark"; title: win.ui("闻弦候选窗")
-                description: win.ui("用于 KWin 原生输入，关闭后使用兼容样式")
+                description: win.ui("在 KWin 和配套的 Qt、GTK 输入模块中使用统一样式")
                 Toggle { text: win.ui("闻弦候选窗"); option: "nativePanel" }
             }
-            Divider { visible: win.status.kwin }
+            Divider { visible: win.status.standalone }
             Setting {
                 glyph: "text"; title: win.ui("文字大小")
                 IconAction {
@@ -954,7 +961,7 @@ ApplicationWindow {
         Note {
             topPadding: 14; leftPadding: 6
             text: !win.status.standalone ? win.ui("预览可点选和翻页。主题用于设置和试打，输入时的候选窗由 Fcitx 5、IBus 或应用绘制。") :
-                win.ui("预览可点选和翻页。闻弦候选窗在 KWin 支持模糊时显示透明效果，兼容窗口使用实色。由应用或 IBus 绘制的候选栏沿用各自的外观。")
+                win.ui("预览可点选和翻页。KWin 原生候选窗支持模糊，配套的 Qt、GTK 输入模块使用实色。关闭闻弦候选窗后使用兼容样式。")
         }
     }
 

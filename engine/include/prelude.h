@@ -74,6 +74,9 @@ void prelude_auto_next(PreludeSession *s, int32_t enabled);
 int32_t prelude_passive(const PreludeSession *s);
 // The visible choices are enabled methods, not text. Esc restores the draft.
 int32_t prelude_choosing_method(const PreludeSession *s);
+// When true, keep view.preedit and its caret in the candidate panel only.
+// Do not start an editor composition. Deliver view.commit as usual.
+int32_t prelude_panel_preedit(const PreludeSession *s);
 // Replace explicit pinyin shortcuts (lowercase key, TAB, single-line phrase).
 // Empty TSV clears the table. Returns 0 on invalid input. Never used in private
 // fields. A change takes effect on the next composition refresh.

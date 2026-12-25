@@ -149,6 +149,33 @@ int main(int argc,char **argv){
         CHECK(prelude_option(profile,"uiLanguage",10)<0);
         ime.type("nihao");ime.top("你好");
         const auto editing = ime.view().revision;
+#ifdef _WIN32
+        CHECK(prelude_panel_preedit(ime.s));
+#else
+        CHECK(!prelude_panel_preedit(ime.s));
+#endif
+        CHECK(prelude_option(profile,"panelPreedit",2)<0);
+        opt("panelPreedit",1);
+        prelude_refresh(ime.s);
+        CHECK(prelude_panel_preedit(ime.s) && ime.view().revision == editing);
+        CHECK(std::string(ime.view().preedit)=="nihao" && !*ime.view().commit);
+        {
+            Client other(data);
+            other.type("nihao");
+            CHECK(prelude_panel_preedit(other.s) && other.key(PRE_LEFT).cursor == 4);
+            CHECK(std::string(other.key(PRE_RETURN).commit)=="nihao");
+            CHECK(!prelude_test(other.s,PRE_RETURN,0));
+            other.key(PRE_SET_WUBI);
+            other.type("wq");
+            CHECK(prelude_panel_preedit(other.s) && std::string(other.key(PRE_RETURN).commit)=="wq");
+            other.key(PRE_SET_ENGLISH_PREDICT);
+            CHECK(!prelude_panel_preedit(other.s) && std::string(other.key('a').commit)=="a");
+            other.key(PRE_SET_ENGLISH);
+            CHECK(!prelude_panel_preedit(other.s) && !prelude_test(other.s,'x',0));
+        }
+        opt("panelPreedit",0);
+        prelude_refresh(ime.s);
+        CHECK(!prelude_panel_preedit(ime.s) && ime.view().revision == editing);
         for (int lang=1;lang<=9;++lang) {
             opt("uiLanguage",lang);
             prelude_refresh(ime.s);
@@ -441,11 +468,22 @@ int main(int argc,char **argv){
                 CHECK(ime.key('E',PRE_CTRL|PRE_SHIFT).mode==PRE_ENGLISH_PREDICT);
                 CHECK(ime.key('E',PRE_CTRL|PRE_SHIFT).mode==mode);
             }
+            CHECK(prelude_option(argv[2],"panelPreedit",0)==0);
             ime.key(int(PRE_SET_MODE)+PRE_JAPANESE);ime.type("konnichiha");CHECK(ime.find("こんにちは")>=0);
+            CHECK(prelude_option(argv[2],"panelPreedit",1)==1);
+            prelude_refresh(ime.s);
+            CHECK(prelude_panel_preedit(ime.s) && std::string(ime.view().preedit)=="konnichiha");
+            CHECK(std::string(ime.key(PRE_RETURN).commit)=="konnichiha");
+            CHECK(prelude_option(argv[2],"panelPreedit",0)==0);
             ime.reset();ime.key(int(PRE_SET_MODE)+PRE_KOREAN);ime.type("dkssudgktpdy");CHECK(ime.find("안녕하세요")>=0);
             CHECK(ime.view().cursor==5 && std::string(ime.view().preedit)=="안녕하세요");
+            CHECK(prelude_option(argv[2],"panelPreedit",1)==1);
+            prelude_refresh(ime.s);
+            CHECK(prelude_panel_preedit(ime.s) && ime.view().cursor==12 && std::string(ime.view().preedit)=="dkssudgktpdy");
             CHECK(std::string(ime.key(PRE_RETURN).commit)=="dkssudgktpdy");
             ime.reset();ime.key(int(PRE_SET_MODE)+PRE_RUSSIAN);ime.type("ghbdtn");CHECK(ime.find("привет")>=0);
+            CHECK(!prelude_panel_preedit(ime.s) && std::string(ime.view().preedit)=="привет");
+            CHECK(prelude_option(argv[2],"panelPreedit",0)==0);
             for (const auto &s : std::initializer_list<std::tuple<int,const char*,const char*>>{
                  {PRE_JAPANESE,"kakeru","×"}, {PRE_KOREAN,"rhqgkrl","×"},
                  {PRE_RUSSIAN,"ltktybt","÷"}, {PRE_SPANISH,"multiplicacion","×"},

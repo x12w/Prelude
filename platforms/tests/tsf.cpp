@@ -11,11 +11,15 @@ using namespace prelude;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr, "Failed line %d: %s\n", __LINE__, #x); std::exit(1); } } while (0)
 
 struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelection,
+                    ITfContextComposition, ITfComposition,
                     ITfRange, ITfSource, ITfInputScope, ITfReadOnlyProperty, ITfEditRecord {
     ULONG refs = 1;
     ComPtr<ITfKeyEventSink> keys;
     ComPtr<IUnknown> threadSink, editSink;
     ComPtr<ITfEditSession> pending;
+    ComPtr<ITfCompositionSink> composing;
+    size_t draftStart = 0;
+    bool reject = false, defer = false;
     std::wstring text;
     size_t rangeStart = 0;
     bool selection = false;
@@ -30,6 +34,8 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         if (iid == IID_ITfThreadMgr || iid == IID_IUnknown) *out = static_cast<ITfThreadMgr *>(this);
         else if (iid == IID_ITfKeystrokeMgr) *out = static_cast<ITfKeystrokeMgr *>(this);
         else if (iid == IID_ITfInsertAtSelection) *out = static_cast<ITfInsertAtSelection *>(this);
+        else if (iid == IID_ITfContextComposition) *out = static_cast<ITfContextComposition *>(this);
+        else if (iid == IID_ITfComposition) *out = static_cast<ITfComposition *>(this);
         else if (iid == IID_ITfInputScope) *out = static_cast<ITfInputScope *>(this);
         else if (iid == IID_ITfSource) *out = static_cast<ITfSource *>(this);
         else return E_NOINTERFACE;
@@ -52,10 +58,34 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
     HRESULT STDMETHODCALLTYPE UnadviseKeyEventSink(TfClientId) override { keys.Reset(); return S_OK; }
     HRESULT STDMETHODCALLTYPE RequestEditSession(TfClientId, ITfEditSession *e, DWORD flags, HRESULT *out) override {
         if (locked) return E_ACCESSDENIED;
-        if (flags & TF_ES_ASYNC) {
+        if ((flags & TF_ES_ASYNC) || (defer && !(flags & TF_ES_SYNC))) {
             pending = e;
             *out = S_FALSE;
         } else *out = e->DoEditSession(42);
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE StartComposition(TfEditCookie ec, ITfRange *r, ITfCompositionSink *sink,
+                                               ITfComposition **out) override {
+        CHECK(ec == 42 && !composing && !selection && r == this && scope == IS_DEFAULT);
+        *out = nullptr;
+        if (!reject) {
+            composing = sink;
+            draftStart = text.size();
+            *out = this;
+            AddRef();
+        }
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE GetRange(ITfRange **out) override {
+        CHECK(composing);
+        rangeStart = std::min(draftStart, text.size());
+        *out = this;
+        AddRef();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE EndComposition(TfEditCookie ec) override {
+        CHECK(ec == 42 && composing);
+        composing.Reset();
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetSelection(TfEditCookie ec, ULONG, ULONG, TF_SELECTION *s, ULONG *n) override {
@@ -100,8 +130,8 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Clone(ITfRange **r) override { *r = this; AddRef(); return S_OK; }
-    HRESULT STDMETHODCALLTYPE Collapse(TfEditCookie, TfAnchor) override {
-        rangeStart = text.size();
+    HRESULT STDMETHODCALLTYPE Collapse(TfEditCookie, TfAnchor anchor) override {
+        if (!composing || anchor == TF_ANCHOR_END) rangeStart = text.size();
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE IsEmpty(TfEditCookie, BOOL *value) override {
@@ -109,6 +139,11 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE ShiftStart(TfEditCookie, LONG count, LONG *n, const TF_HALTCOND *) override {
+        if (composing && count >= 0) {
+            *n = std::min(count, LONG(text.size() - rangeStart));
+            rangeStart += *n;
+            return S_OK;
+        }
         *n = std::max(count, -LONG(text.size()));
         rangeStart = size_t(LONG(text.size()) + *n);
         return S_OK;
@@ -126,7 +161,7 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE SetSelection(TfEditCookie ec, ULONG n, const TF_SELECTION *value) override {
-        CHECK(ec == 42 && n == 1 && value->range == this && rangeStart == text.size());
+        CHECK(ec == 42 && n == 1 && value->range == this && (composing || rangeStart == text.size()));
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE InsertTextAtSelection(TfEditCookie ec, DWORD flags, const WCHAR *s, LONG n, ITfRange **) override {
@@ -226,6 +261,11 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
     STUB(GetRegularExpression, (BSTR *))
     STUB(GetSRGS, (BSTR *))
     STUB(GetXML, (BSTR *))
+    STUB(ShiftStart, (TfEditCookie, ITfRange *))
+    STUB(ShiftEnd, (TfEditCookie, ITfRange *))
+    STUB(EnumCompositions, (IEnumITfCompositionView **))
+    STUB(FindComposition, (TfEditCookie, ITfRange *, IEnumITfCompositionView **))
+    STUB(TakeOwnership, (TfEditCookie, ITfCompositionView *, ITfCompositionSink *, ITfComposition **))
     STUB(GetType, (GUID *))
     STUB(EnumRanges, (TfEditCookie, IEnumTfRanges **, ITfRange *))
 #undef STUB
@@ -319,6 +359,49 @@ int main(int argc, char **argv) {
     host.keys->OnSetFocus(FALSE);
     fs::create_directories(dir / "Prelude");
     const auto settings = dir / "Prelude" / "desktop-v1.json";
+    std::ofstream(settings) << R"({"version":1,"modes":["pinyin","en","wubi"],"default":"pinyin","panelPreedit":0})";
+    host.text = L"原文";
+    CHECK(host.key('N') && host.composing && host.text == L"原文n");
+    CHECK(host.key('H') && host.text == L"原文nh");
+    CHECK(host.key(VK_LEFT) && host.rangeStart == 3);
+    CHECK(host.key('I') && host.text == L"原文nih" && host.rangeStart == 4);
+    CHECK(host.key(VK_RETURN) && !host.composing && host.text == L"原文nih");
+    CHECK(host.key('N') && host.key('H') && host.composing);
+    CHECK(host.key(VK_SPACE) && !host.composing && host.text == L"原文nih你好");
+    host.text.clear();
+    CHECK(host.key('N') && host.composing && host.key(VK_ESCAPE) && !host.composing && host.text.empty());
+    CHECK(host.key('N') && host.key('H') && host.composing);
+    host.click();
+    CHECK(host.pending->DoEditSession(42) == S_OK && host.text == L"你好" && !host.composing);
+    host.pending.Reset();
+    CHECK(host.key('H') && host.composing);
+    host.keys->OnSetFocus(FALSE);
+    CHECK(!host.composing && host.text == L"你好");
+    CHECK(host.key('N') && host.composing);
+    host.defer = true;
+    host.keys->OnSetFocus(FALSE);
+    host.text = L"编辑器已替换";
+    CHECK(host.pending->DoEditSession(42) == S_FALSE && !host.composing && host.text == L"编辑器已替换");
+    host.pending.Reset();
+    host.defer = false;
+    host.text.clear();
+    CHECK(host.key('N') && host.composing);
+    CHECK(host.composing->OnCompositionTerminated(42, &host) == S_OK && host.text.empty());
+    host.composing.Reset();
+    CHECK(!host.key(VK_RETURN));
+    host.reject = true;
+    CHECK(host.key('N') && host.key('H') && !host.composing && host.text.empty());
+    CHECK(host.key(VK_SPACE) && host.text == L"你好");
+    host.reject = false;
+    host.selection = true;
+    CHECK(host.key('N') && !host.composing && host.key(VK_ESCAPE) && host.text == L"你好");
+    host.selection = false;
+    CHECK(host.key('N') && host.composing && host.text == L"你好n");
+    std::ofstream(settings) << R"({"version":1,"modes":["pinyin","en","wubi"],"default":"pinyin","panelPreedit":1,"theme":1})";
+    CHECK(host.key('H') && !host.composing && host.text == L"你好");
+    CHECK(host.key(VK_RETURN) && host.text == L"你好nh");
+    host.keys->OnSetFocus(FALSE);
+    host.text.clear();
     std::ofstream(settings) << R"({"version":1,"modes":["pinyin","wubi"],"default":"pinyin",)"
         R"("learn":1,"context":0,"look":4,"theme":2,"pageSize":4,"vertical":1})";
     reads = host.reads;

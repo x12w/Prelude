@@ -1,0 +1,130 @@
+--- a/src/ui/classic/CMakeLists.txt
++++ b/src/ui/classic/CMakeLists.txt
+@@ -39,7 +39,11 @@
+ target_compile_definitions(classicui PRIVATE -DFCITX_XCB_EWMH)
+ endif()
+
++find_path(PRELUDE_INCLUDE prelude-panel.h REQUIRED)
++find_library(PRELUDE_PANEL prelude-panel REQUIRED)
++target_include_directories(classicui PRIVATE "${PRELUDE_INCLUDE}")
+ target_link_libraries(classicui
++    "${PRELUDE_PANEL}"
+     Fcitx5::Core
+     PkgConfig::Cairo PkgConfig::Pango
+     PkgConfig::GdkPixbuf PkgConfig::Rsvg PkgConfig::GioUnix
+--- a/src/ui/classic/inputwindow.h
++++ b/src/ui/classic/inputwindow.h
+@@ -14,6 +14,7 @@
+ #include <utility>
+ #include <vector>
+ #include <cairo.h>
++#include <prelude-panel.h>
+ #include <pango/pango-attributes.h>
+ #include <pango/pango-context.h>
+ #include <pango/pango-font.h>
+@@ -109,6 +110,9 @@
+
+ protected:
+     enum class TextType { Label, Regular, Comment };
++    prelude::ClientPanel preludePanel_;
++    int availableWidth_ = 752;
++
+
+     // Override the font DPI in cairo/pango context. If less-equal than zero, it
+     // will restore to font map default dpi.
+--- a/src/ui/classic/xcbinputwindow.cpp
++++ b/src/ui/classic/xcbinputwindow.cpp
+@@ -180,6 +180,8 @@
+     auto oldVisible = visible();
+     if (inputContext) {
+         updateDPI(inputContext);
++        const auto *screen = getClosestScreen(inputContext->cursorRect());
++        availableWidth_ = screen ? logicalFromPhysical(screen->width()) : 752;
+     }
+     auto [width, height] = InputWindow::update(inputContext);
+     if (!visible()) {
+--- a/src/ui/classic/inputwindow.cpp
++++ b/src/ui/classic/inputwindow.cpp
+@@ -373,6 +373,47 @@
+     } else if (!inputPanel.overlayMessage().empty()) {
+         auxUp = inputPanel.overlayMessage();
+     }
++    // Keep ClassicUI's native window, placement and input context, including
++    // XIM clients. Delegate the visible page and its hit targets together.
++    const auto method = instance->inputMethod(inputContext);
++    if (method == "prelude" || method == "pinyin" || method == "shuangpin" ||
++        (inputPanel.empty() && !auxUp.empty())) {
++        const int count = candidateList ? candidateList->size() : 0;
++        auto *pages = candidateList ? candidateList->toPageable() : nullptr;
++        auto above = auxUp.toString();
++        auto below = auxDown.toString();
++        if (count && preedit.empty() && above.empty()) {
++            above = instance->outputFilter(inputContext, inputPanel.clientPreedit()).toString();
++            if (above.empty() && method == "prelude") above = "English   Tab";
++        }
++        if (pages && below.empty() && pages->totalPages() > 1 &&
++            pages->currentPage() >= 0 && pages->currentPage() < pages->totalPages()) {
++            below = std::to_string(pages->currentPage() + 1) + "/" + std::to_string(pages->totalPages());
++        }
++        if ((count || !preedit.empty() || !above.empty() || !below.empty()) &&
++            preludePanel_.begin(preedit.toString().c_str(), preedit.cursor(),
++                                above.c_str(), below.c_str(),
++                                count ? candidateList->cursorIndex() : -1,
++                                pages && pages->hasPrev(), pages && pages->hasNext())) {
++            for (int i = 0; i < count; ++i) {
++                const auto &word = candidateList->candidate(i);
++                if (word.isPlaceHolder()) {
++                    preludePanel_.clear();
++                    break;
++                }
++                const auto label = word.hasCustomLabel() ? word.customLabel() : candidateList->label(i);
++                const auto text = word.textWithComment(word.spaceBetweenComment() ? " " : "");
++                preludePanel_.add(instance->outputFilter(inputContext, label).toString().c_str(),
++                                  instance->outputFilter(inputContext, text).toString().c_str());
++            }
++            if (preludePanel_) {
++                preludePanel_.layout(availableWidth_);
++                visible_ = true;
++                return {preludePanel_.width(), preludePanel_.height()};
++            }
++        }
++    }
++    preludePanel_.clear();
+     pango_layout_set_single_paragraph_mode(upperLayout_.get(), true);
+     setTextToLayout(inputContext, upperLayout_.get(), nullptr, nullptr,
+                     {auxUp, preedit});
+@@ -515,6 +556,7 @@
+ }
+
+ void InputWindow::paint(cairo_t *cr, double width, double height) {
++    if (preludePanel_) return preludePanel_.paint(cr);
+     auto &theme = parent_->theme();
+     cairo_set_operator(cr, CAIRO_OPERATOR_CLEAR);
+     cairo_paint(cr);
+@@ -747,6 +789,18 @@
+     if (!candidateList) {
+         return;
+     }
++    if (preludePanel_) {
++        const auto index = preludePanel_.hit(x, y);
++        if (index >= 0 && index < candidateList->size()) {
++            candidateList->candidate(index).select(inputContext);
++        } else if (auto *p = candidateList->toPageable()) {
++            if (index == prelude::ClientPanel::Previous && p->hasPrev()) p->prev();
++            else if (index == prelude::ClientPanel::Next && p->hasNext()) p->next();
++            else return;
++            inputContext->updateUserInterface(UserInterfaceComponent::InputPanel);
++        }
++        return;
++    }
+     if (auto *pageable = candidateList->toPageable()) {
+         if (pageable->hasPrev() && prevRegion_.contains(x, y)) {
+             pageable->prev();
+@@ -821,6 +875,7 @@
+ }
+
+ bool InputWindow::hover(int x, int y) {
++    if (preludePanel_) return preludePanel_.hover(x, y);
+     bool needRepaint = false;
+
+     bool prevHovered = false;

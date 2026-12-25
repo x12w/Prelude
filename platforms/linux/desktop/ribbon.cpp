@@ -30,8 +30,8 @@ void pill(cairo_t *c, double x, double y, double w, double h, double radius) {
 void mark(void *ctx, PreMark m) {
     auto *cr = static_cast<cairo_t *>(ctx);
     if (m.dots) {
-        for (double y = m.y; y < m.y + m.h; y += PRE_DOT_PITCH)
-            for (double x = m.x; x < m.x + m.w; x += PRE_DOT_PITCH)
+        for (double y = m.y; y < m.y + m.h; y += double(PRE_DOT_PITCH))
+            for (double x = m.x; x < m.x + m.w; x += double(PRE_DOT_PITCH))
                 cairo_rectangle(cr, x, y, 1, 1);
         color(cr, m.color);
         cairo_fill(cr);
@@ -101,6 +101,24 @@ public:
         cairo_move_to(cr_, x, centerY - h / 2);
         pango_cairo_show_layout(cr_, layout_);
     }
+    void spelling(int left, int centerY, int available, int caret, unsigned ink, unsigned accent) {
+        // Keep the insertion point visible instead of ellipsizing the part
+        // being edited. Pango indices refer to bytes, including a Han prefix.
+        PangoRectangle pos{};
+        pango_layout_get_cursor_pos(layout_, caret, &pos, nullptr);
+        const int x = PANGO_PIXELS(pos.x);
+        int width, height;
+        pango_layout_get_pixel_size(layout_, &width, &height);
+        const int shift = std::clamp(x - available * 3 / 4, 0, std::max(0, width + 3 - available));
+        cairo_save(cr_);
+        cairo_rectangle(cr_, left, centerY - height / 2 - 2, available, height + 4);
+        cairo_clip(cr_);
+        paint(left + 1 - shift, centerY, ink);
+        color(cr_, accent);
+        cairo_rectangle(cr_, left + x - shift, centerY - height / 2, 2, height);
+        cairo_fill(cr_);
+        cairo_restore(cr_);
+    }
 };
 } // namespace
 
@@ -108,6 +126,13 @@ int Ribbon::hit(int x, int y) const {
     for (const auto &r : hits)
         if (x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height) return r.index;
     return None;
+}
+
+void Ribbon::pagination(int current, int total, bool previous, bool next) {
+    pageCountKnown = current >= 0 && current < total && previous == (current > 0) &&
+                     next == (current + 1 < total);
+    page = pageCountKnown ? current : int(previous);
+    pages = pageCountKnown ? total : page + 1 + int(next);
 }
 
 Ribbon::Recording Ribbon::record(int hovered, int pressed) {
@@ -154,9 +179,10 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     const auto art = pre_art(cr, mark, style, accent, dark, quiet);
     Type text(cr, style);
     hits.clear();
-    const auto position = std::to_string(page + 1) + " / " + std::to_string(pages);
+    const auto position = pageCountKnown ? std::to_string(page + 1) + " / " + std::to_string(pages) : "";
     const int navigation = pages > 1 ? 78 + text.prepare(position, 12, 78, contrast) : 0;
-    width = std::max(236, text.prepare(title, small, limit - navigation - 48, contrast) + navigation + 48);
+    const int minimum = items.empty() && caret < 0 && !navigation ? 72 : 236;
+    width = std::max(minimum, text.prepare(title, small, limit - navigation - 48, contrast) + navigation + 48);
     int x = pad, y = top;
     const auto labelSize = [&](const Item &item) {
         if (item.label.empty()) return 0;
@@ -213,7 +239,7 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
         width = std::max(width, x + r.width + pad);
         x += r.width + 2;
     }
-    height = y + line + pad;
+    height = count ? y + line + pad : top;
     if (vertical) for (auto &r : hits) r.width = width - 2 * pad;
 
     const double edge = contrast ? 2. : 1.;
@@ -248,8 +274,15 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
         bar += 3;
     }
     cairo_stroke(cr);
-    text.prepare(title, small, width - navigation - 48, contrast);
-    text.paint(37, middle, palette.ink);
+    const int titleWidth = width - navigation - 48;
+    if (caret >= 0 && size_t(caret) <= title.size() &&
+        (size_t(caret) == title.size() || (title[caret] & 0xc0) != 0x80)) {
+        text.prepare(title, small, -1, contrast);
+        text.spelling(37, middle, titleWidth, caret, palette.ink, selectedFill);
+    } else {
+        text.prepare(title, small, titleWidth, contrast);
+        text.paint(37, middle, palette.ink);
+    }
 
     for (const auto &r : hits) {
         const auto &item = items[r.index];

@@ -1,0 +1,189 @@
+--- a/qt5/platforminputcontext/CMakeLists.txt
++++ b/qt5/platforminputcontext/CMakeLists.txt
+@@ -24,6 +24,10 @@
+ endif()
+
+ add_library(fcitx5platforminputcontextplugin ${PLUGIN_LIBRARY_TYPE} ${plugin_SRCS})
++find_path(PRELUDE_INCLUDE prelude-panel.h REQUIRED)
++find_library(PRELUDE_PANEL prelude-panel REQUIRED)
++target_include_directories(fcitx5platforminputcontextplugin PRIVATE "${PRELUDE_INCLUDE}")
++target_link_libraries(fcitx5platforminputcontextplugin "${PRELUDE_PANEL}")
+ set_target_properties(fcitx5platforminputcontextplugin PROPERTIES
+                          AUTOMOC TRUE
+                         )
+--- a/qt6/platforminputcontext/CMakeLists.txt
++++ b/qt6/platforminputcontext/CMakeLists.txt
+@@ -24,6 +24,10 @@
+ endif()
+
+ add_library(fcitx5platforminputcontextplugin-qt6 ${PLUGIN_LIBRARY_TYPE} ${plugin_SRCS})
++find_path(PRELUDE_INCLUDE prelude-panel.h REQUIRED)
++find_library(PRELUDE_PANEL prelude-panel REQUIRED)
++target_include_directories(fcitx5platforminputcontextplugin-qt6 PRIVATE "${PRELUDE_INCLUDE}")
++target_link_libraries(fcitx5platforminputcontextplugin-qt6 "${PRELUDE_PANEL}")
+ set_target_properties(fcitx5platforminputcontextplugin-qt6 PROPERTIES
+                          OUTPUT_NAME fcitx5platforminputcontextplugin
+                          AUTOMOC TRUE
+--- a/qt5/platforminputcontext/fcitxcandidatewindow.h
++++ b/qt5/platforminputcontext/fcitxcandidatewindow.h
+@@ -9,6 +9,7 @@
+ #define _PLATFORMINPUTCONTEXT_FCITXCANDIDATEWINDOW_H_
+
+ #include "fcitxflags.h"
++#include <prelude-panel.h>
+ #include "fcitxqtdbustypes.h"
+ #include <QGuiApplication>
+ #include <QPainter>
+@@ -70,6 +71,9 @@
+     }
+
+ private:
++    prelude::ClientPanel panel_;
++    int pressed_ = prelude::ClientPanel::NoHit;
++    void showPanel();
+     const bool isWayland_ =
+         QGuiApplication::platformName().startsWith("wayland");
+     uint32_t repositionToken_ = 0;
+--- a/qt5/platforminputcontext/fcitxcandidatewindow.cpp
++++ b/qt5/platforminputcontext/fcitxcandidatewindow.cpp
+@@ -11,6 +11,7 @@
+ #include <QDebug>
+ #include <QExposeEvent>
+ #include <QFont>
++#include <cmath>
+ #include <QGuiApplication>
+ #include <QMouseEvent>
+ #include <QPalette>
+@@ -170,6 +171,16 @@
+ FcitxCandidateWindow::~FcitxCandidateWindow() {}
+
+ bool FcitxCandidateWindow::event(QEvent *event) {
++    if (panel_) {
++        if (event->type() == QEvent::Leave) {
++            pressed_ = prelude::ClientPanel::NoHit;
++            if (panel_.hover(-1, -1)) update();
++        } else if (event->type() == QEvent::MouseButtonPress) {
++            auto *mouse = static_cast<QMouseEvent *>(event);
++            if (mouse->button() == Qt::LeftButton)
++                pressed_ = panel_.hit(mouse->pos().x(), mouse->pos().y());
++        }
++    }
+     if (event->type() == QEvent::Leave) {
+         auto oldHighlight = highlight();
+         hoverIndex_ = -1;
+@@ -181,6 +192,17 @@
+ }
+
+ void FcitxCandidateWindow::render(QPainter *painter) {
++    if (panel_) {
++        const qreal scale = devicePixelRatio();
++        QImage frame(std::ceil(panel_.width() * scale), std::ceil(panel_.height() * scale),
++                     QImage::Format_ARGB32_Premultiplied);
++        frame.setDevicePixelRatio(scale);
++        if (panel_.paint(frame.bits(), frame.width(), frame.height(), frame.bytesPerLine(), scale)) {
++            painter->setCompositionMode(QPainter::CompositionMode_Source);
++            painter->drawImage(QPoint(0, 0), frame);
++        }
++        return;
++    }
+     // Smooth image scaling is required: with a fractional devicePixelRatio the
+     // theme pixmaps get upscaled, and the default nearest-neighbor
+     // interpolation would make them look pixelated.
+@@ -443,7 +465,24 @@
+         preeditVisible || auxUpVisbile || auxDownVisible || candidatesVisible;
+     auto window = context_->focusWindowWrapper();
+     if (!theme_ || !visible || !window || window != parent_) {
++        panel_.clear();
+         hide();
++        return;
++    }
++
++    const auto flatten = [](const FcitxQtFormattedPreeditList &parts) {
++        QString text;
++        for (const auto &part : parts) text += part.string();
++        return text.toUtf8();
++    };
++    pressed_ = prelude::ClientPanel::NoHit;
++    if (panel_.begin(flatten(preedit).constData(), cursorpos, flatten(auxUp).constData(),
++                     flatten(auxDown).constData(), candidateIndex, hasPrev, hasNext)) {
++        for (const auto &item : candidates)
++            panel_.add(item.key().toUtf8().constData(), item.value().toUtf8().constData());
++        panel_.layout(window->screen() ? window->screen()->availableGeometry().width() : 752);
++        actualSize_ = QSize(panel_.width(), panel_.height());
++        showPanel();
+         return;
+     }
+
+@@ -477,6 +516,10 @@
+     layoutHint_ = static_cast<FcitxCandidateLayoutHint>(layoutHint);
+
+     actualSize_ = sizeHint();
++    showPanel();
++}
++
++void FcitxCandidateWindow::showPanel() {
+
+     if (actualSize_.width() <= 0 || actualSize_.height() <= 0) {
+         hide();
+@@ -499,6 +542,7 @@
+     }
+     QRect cursorRect = context_->cursorRectangleWrapper();
+     QRect screenGeometry;
++    const auto shadow = panel_ ? QMargins() : theme_->shadowMargin();
+
+ #if defined(FCITX_ENABLE_QT6_WAYLAND_WORKAROUND) &&                            \
+     QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+@@ -617,12 +661,12 @@
+     }
+
+ #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+-    QSize sizeWithoutShadow = actualSize_.shrunkBy(theme_->shadowMargin());
++    QSize sizeWithoutShadow = actualSize_.shrunkBy(shadow);
+ #else
+     QSize sizeWithoutShadow =
+         actualSize_ -
+-        QSize(theme_->shadowMargin().left() + theme_->shadowMargin().right(),
+-              theme_->shadowMargin().top() + theme_->shadowMargin().bottom());
++        QSize(shadow.left() + shadow.right(),
++              shadow.top() + shadow.bottom());
+ #endif
+     if (sizeWithoutShadow.width() < 0) {
+         sizeWithoutShadow.setWidth(0);
+@@ -656,7 +700,7 @@
+
+     QPoint newPosition(x, y);
+     newPosition -=
+-        QPoint(theme_->shadowMargin().left(), theme_->shadowMargin().top());
++        QPoint(shadow.left(), shadow.top());
+     if (newPosition != position()) {
+         if (isWayland_ && isVisible()) {
+             hide();
+@@ -667,6 +711,10 @@
+ }
+
+ void FcitxCandidateWindow::mouseMoveEvent(QMouseEvent *event) {
++    if (panel_) {
++        if (panel_.hover(event->pos().x(), event->pos().y())) update();
++        return;
++    }
+     bool needRepaint = false;
+
+     bool prevHovered = false;
+@@ -703,6 +751,17 @@
+     if (event->button() != Qt::LeftButton) {
+         return;
+     }
++    if (panel_) {
++        const int hit = panel_.hit(event->pos().x(), event->pos().y());
++        const int pressed = pressed_;
++        pressed_ = prelude::ClientPanel::NoHit;
++        if (hit == pressed) {
++            if (hit == prelude::ClientPanel::Previous) Q_EMIT prevClicked();
++            else if (hit == prelude::ClientPanel::Next) Q_EMIT nextClicked();
++            else if (hit >= 0) Q_EMIT candidateSelected(hit);
++        }
++        return;
++    }
+
+     if (prevRegion_.contains(event->pos())) {
+         Q_EMIT prevClicked();

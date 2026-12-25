@@ -127,9 +127,11 @@ unsigned PRECode(NSEvent *event, unsigned mods) {
             if (_input.state.revision != s.revision) return;
             [_input acknowledge:s.revision];
         }
-        if (s.composing || _marked) {
-            _marked = s.composing;
-            [client setMarkedText:s.preedit selectionRange:NSMakeRange(s.caret, 0) replacementRange:current];
+        BOOL inlineDraft = s.composing && !s.panelPreedit;
+        if (inlineDraft || _marked) {
+            _marked = inlineDraft;
+            [client setMarkedText:(inlineDraft ? s.preedit : @"")
+                   selectionRange:NSMakeRange(inlineDraft ? s.caret : 0, 0) replacementRange:current];
             if (_input.state.revision != s.revision) return;
         }
         if (s.composing || s.words.count || showMode)

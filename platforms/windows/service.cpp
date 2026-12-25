@@ -1,4 +1,5 @@
 #include "input.h"
+#include "preedit.h"
 #include <functional>
 #include <shellapi.h>
 #include <mutex>
@@ -48,7 +49,7 @@ std::string clipboardText() {
 struct Transaction;
 
 class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
-                      public ITfThreadMgrEventSink, public ITfTextEditSink,
+                      public ITfThreadMgrEventSink, public ITfTextEditSink, public ITfCompositionSink,
                       public PanelHost, public Object {
     ComPtr<ITfKeystrokeMgr> keyboard;
     ComPtr<ITfSource> events, edits;
@@ -60,16 +61,19 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
     bool shift = false, ownEdit = false;
     bool englishAnchored = false, pendingBackspace = false;
     size_t englishEdge = 0;
+    Draft draft;
     Panel panel{*this};
 
     static size_t edge(std::string_view text) {
         return std::hash<std::string_view>{}(text.substr(text.size()>24 ? text.size()-24 : 0));
     }
 
+    void withdraw();
     void cancel() {
         shift = ownEdit = englishAnchored = pendingBackspace = false;
         panel.hide();
         prelude_reset(session.get());
+        if (draft.span) withdraw();
     }
 
     void focus(ITfContext *ctx) {
@@ -217,10 +221,26 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                                       : key.pick >= 0 ? prelude_choose(s, key.revision, key.pick)
                                       : prelude_key(s, key.code, key.modifiers);
         if (!accepted || !prelude_view(s, &after)) return S_FALSE;
-        // Pinyin remains local. English key commits are already in the
-        // document when the user clicks a suggestion or presses Tab.
+        // English is already in the document. Only conversion methods may
+        // request a temporary TSF mark, and only in normal editable fields.
         bool committing = *after.commit;
-        if (committing) {
+        const bool mark = level == PRE_NORMAL && inlineDraft(s, after);
+        const auto expected = after.revision;
+        auto current = [&] {
+            return ctx == context.Get() && s == session.get() && prelude_view(s, &after) &&
+                   after.revision == expected;
+        };
+        const bool replacing = draft.span && (committing || !mark);
+        if (replacing) {
+            ownEdit = true;
+            if (!draft.finish(ctx, ec, wide(after.commit))) {
+                cancel();
+                return S_OK;
+            }
+            if (!current()) return S_OK;
+            if (committing) prelude_acknowledge(s, expected);
+        }
+        if (committing && !replacing) {
             auto text = wide(after.commit);
             const char *raw = nullptr;
             int change = prelude_english_edit(s, &raw);
@@ -272,6 +292,25 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                 return S_OK;
             prelude_acknowledge(s, revision);
         }
+        if (mark) {
+            // A Wubi boundary can commit one word and start another in a
+            // single edit. Obtain the new insertion point in that case.
+            if (committing) {
+                TF_SELECTION next{};
+                range.Reset();
+                if (SUCCEEDED(ctx->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &next, &fetched)) &&
+                    fetched == 1) range.Attach(next.range);
+            }
+            if (range && (draft.span || draft.start(ctx, ec, range.Get(), this))) {
+                if (!current()) return S_OK;
+                ownEdit = true;
+                if (!draft.write(ctx, ec, wide(after.preedit), after.cursor)) {
+                    cancel();
+                    return S_OK;
+                }
+                if (!current()) return S_OK;
+            }
+        }
         if (!panel.show(s, after, point, before.mode != after.mode || before.punctuation != after.punctuation)) {
             cancel();
             if (!committing) return S_FALSE;
@@ -288,6 +327,7 @@ public:
         else if (iid == IID_ITfKeyEventSink) *out = static_cast<ITfKeyEventSink *>(this);
         else if (iid == IID_ITfThreadMgrEventSink) *out = static_cast<ITfThreadMgrEventSink *>(this);
         else if (iid == IID_ITfTextEditSink) *out = static_cast<ITfTextEditSink *>(this);
+        else if (iid == IID_ITfCompositionSink) *out = static_cast<ITfCompositionSink *>(this);
         else return E_NOINTERFACE;
         AddRef();
         return S_OK;
@@ -356,6 +396,14 @@ public:
     }
     HRESULT STDMETHODCALLTYPE OnInitDocumentMgr(ITfDocumentMgr *) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE OnUninitDocumentMgr(ITfDocumentMgr *) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnCompositionTerminated(TfEditCookie ec, ITfComposition *span) override {
+        if (span && span == draft.span.Get()) {
+            auto ended = std::exchange(draft, {});
+            ended.write(nullptr, ec, {});
+            cancel();
+        }
+        return S_OK;
+    }
     HRESULT STDMETHODCALLTYPE OnEndEdit(ITfContext *c, TfEditCookie ec, ITfEditRecord *record) override {
         BOOL moved = FALSE;
         if (c != context.Get()) return S_OK;
@@ -375,7 +423,9 @@ struct Transaction final : ITfEditSession, Object {
     ComPtr<Service> owner;
     ComPtr<ITfContext> ctx;
     Key key;
+    Draft retired;
     Transaction(Service *s, ITfContext *c, Key k) : owner(s), ctx(c), key(k) {}
+    explicit Transaction(Draft d) : retired(std::move(d)) {}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
         if (!out) return E_POINTER;
         *out = nullptr;
@@ -391,10 +441,23 @@ struct Transaction final : ITfEditSession, Object {
         return left;
     }
     HRESULT STDMETHODCALLTYPE DoEditSession(TfEditCookie ec) override {
+        if (!owner) return retired.span && retired.finish(nullptr, ec) ? S_OK : S_FALSE;
         try { return owner->edit(ctx.Get(), ec, key); }
         catch (...) { owner->cancel(); return E_OUTOFMEMORY; }
     }
 };
+
+void Service::withdraw() {
+    // OnEndEdit is read-only. The cleanup may run later, so give it only
+    // the old composition, never the next editor or its selection.
+    auto old = std::exchange(draft, {});
+    if (!context) return;
+    auto *request = new (std::nothrow) Transaction(std::move(old));
+    if (!request) return;
+    HRESULT result = E_FAIL;
+    context->RequestEditSession(client, request, TF_ES_READWRITE | TF_ES_ASYNCDONTCARE, &result);
+    request->Release();
+}
 
 bool Service::process(Key key, bool async) {
     if (!context) return false;

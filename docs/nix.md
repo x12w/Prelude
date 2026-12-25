@@ -112,7 +112,11 @@ programs.plasma.configFile."kwinrc"."Wayland" = {
 
 `autoStart` 默认开启。KDE Wayland 由 KWin 接管时，XDG 启动项会跳过启动。X11 和其他使用 XDG 自动启动的桌面仍走登录项。完全自行管理启动时可设 `i18n.inputMethod.prelude.autoStart = false`，这也会移除模块提供的 KWin 默认入口。
 
-直连时部分应用会使用客户端或兼容候选窗。如果更喜欢原生 Wayland 候选窗，可设 `i18n.inputMethod.prelude.toolkitModules = false`，并检查用户环境里是否另行指定了 `QT_IM_MODULE` 和 `GTK_IM_MODULE`。重新登录后生效。仅重载服务无法改变已运行应用的环境。
+模块通过 `prelude-with-addons` 提供配套的 Qt 5、Qt 6、GTK 3、GTK 4 输入模块和私有 ClassicUI。Kate、Konsole、系统设置等直连应用、KWin 原生输入和 XIM 终端共用闻弦候选栏排版。直连窗口使用实色背景，KWin 原生窗口可用背景模糊。在「键盘外观」关闭「闻弦候选窗」即可恢复兼容外观。升级输入模块后需要完全退出并重新启动应用。已经载入的旧模块不会随服务重载而替换。
+
+直连模块只从 `$XDG_RUNTIME_DIR/prelude-panel-v1` 读取当前独立版发布的 8 字节外观参数。文件由当前用户私有，服务退出后锁自动释放，残留文件不会让普通 Fcitx 进程套用闻弦样式。模块不需要读取个人短语、记录或模型，也不会改写 `~/.config/fcitx5`。自行打包的应用和沙盒可能使用自带的输入模块。
+
+若需要改用原生 Wayland 输入路径，可设 `i18n.inputMethod.prelude.toolkitModules = false`，并检查用户环境里是否另行指定了 `QT_IM_MODULE` 和 `GTK_IM_MODULE`。重新登录后生效。仅重载服务无法改变已运行应用的环境。
 
 ### 从手动安装迁移到系统包
 

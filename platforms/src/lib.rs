@@ -33,6 +33,8 @@ use touch as preferences;
 mod word_pack;
 
 pub use catalog::{ARCHIVE, MANIFEST};
+#[cfg(not(target_os = "ios"))]
+pub use preferences::preference;
 use shurufa_engine::native::ffi::{prelude_load, Shared};
 use std::{
     ffi::{c_char, CStr},

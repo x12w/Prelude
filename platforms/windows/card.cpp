@@ -262,10 +262,7 @@ void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeVie
     if (!methods && (v.mode == PRE_PINYIN || v.mode == PRE_WUBI)) title += v.punctuation ? L"。" : L".";
     if (v.composing) {
         auto raw = wide(v.preedit);
-        size_t i = 0;
-        for (int n = 0; n < v.cursor && i < raw.size(); ++n)
-            i += IS_HIGH_SURROGATE(raw[i]) ? 2 : 1;
-        raw.insert(std::min(i, raw.size()), L"│");
+        raw.insert(caretOffset(raw, v.cursor), L"│");
         title += L"   " + raw;
     }
     const bool pages = v.total > size;

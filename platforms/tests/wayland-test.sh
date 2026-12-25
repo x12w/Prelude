@@ -9,6 +9,11 @@ fi
 export entry=$(realpath "$1") client=$(realpath "$2") keyboard=$(realpath "$3")
 export route=${PRELUDE_TEST_ROUTE:-native}
 [[ $route == native || $route == fcitx ]]
+export terminal=${PRELUDE_TEST_KONSOLE:-0}
+if [[ $terminal == 1 ]]; then
+    command -v konsole >/dev/null
+    export PRELUDE_TEST_PANEL=1
+fi
 [[ -f $entry && -x $client && -x $keyboard ]]
 work=$(mktemp -d -t prelude-kwin.XXXXXXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -20,6 +25,11 @@ export XDG_DATA_HOME="$work/data" XDG_RUNTIME_DIR="$work/runtime" XDG_CONFIG_DIR
 export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=KDE LC_ALL=C.UTF-8
 mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_CONFIG_DIRS"
 dbus-run-session -- bash -seu <<'TEST'
+if [[ ${PRELUDE_TEST_PANEL:-0} == 1 ]]; then
+    mkdir -p "$XDG_DATA_HOME/prelude"
+    printf '%s\n' '{"version":1,"modes":["pinyin","en","wubi"],"default":"pinyin","panelPreedit":1}' \
+        >"$XDG_DATA_HOME/prelude/desktop-v1.json"
+fi
 # Model an installation via the NixOS module with no per-user setup.
 printf '[Wayland]\nInputMethod=%s\n' "$entry" >"$XDG_CONFIG_DIRS/kwinrc"
 [[ $(kreadconfig6 --file kwinrc --group Wayland --key InputMethod) == "$entry" ]]
@@ -54,12 +64,18 @@ busctl --user status org.wenxian.Prelude.Service >/dev/null
 keys=$!
 sleep .4
 if [[ $route == fcitx ]]; then export QT_IM_MODULE=fcitx; fi
-"$client" "$HOME/result" &
+if [[ $terminal == 1 ]]; then
+    # Observe the PTY byte for byte. The application is cat, never an
+    # interactive shell. Neither line buffering nor echo may hide a leak.
+    konsole --separate --workdir "$HOME" -e bash -ec 'stty raw -echo; exec cat >"$HOME/result"' &
+else
+    "$client" "$HOME/result" &
+fi
 widget=$!
 ready() {
     local active
     active=$(busctl --user get-property org.kde.KWin /VirtualKeyboard org.kde.kwin.VirtualKeyboard active)
-    [[ -s $HOME/result && $(fcitx5-remote -n) == prelude ]] || return 1
+    [[ -f $HOME/result && $(fcitx5-remote -n) == prelude ]] || return 1
     [[ $route == native && $active == 'b true' || $route == fcitx && $active == 'b false' ]]
 }
 for i in {1..90}; do
@@ -75,12 +91,24 @@ for i in {1..70}; do
     sleep .1
 done
 [[ -d $HOME/composing ]]
+if [[ ${PRELUDE_TEST_PANEL:-0} == 1 ]]; then
+    [[ ! -e $HOME/result.draft ]]
+else
+    [[ -e $HOME/result.draft ]]
+fi
+if [[ $route == fcitx && ${PRELUDE_TEST_BRIDGE:-0} == 1 ]]; then
+    grep -q 'libprelude-panel.so' "/proc/$widget/maps"
+fi
 style() {
     printf '%s\n' "$1" >"$XDG_CONFIG_HOME/prelude/desktop.json"
     busctl --user call org.wenxian.Prelude.Service /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s prelude
     grep -qx "Theme=prelude-$2" "$XDG_CONFIG_HOME/prelude/compat/conf/classicui.conf"
     sleep .1
-    [[ $(cat "$HOME/result") == '|' ]]
+    if [[ $terminal == 1 ]]; then
+        [[ ! -s $HOME/result ]]
+    else
+        [[ $(cat "$HOME/result") == '|' ]]
+    fi
 }
 style '{"style":"liquid","accent":"violet","theme":2}' liquid-violet-dark
 style '{"style":"liquid","accent":"violet","theme":2,"reduceTransparency":true}' liquid-violet-dark
@@ -90,11 +118,23 @@ style '{}' frosted-ocean-light
 touch "$HOME/restyled"
 wait "$keys"
 keys=
+if [[ $terminal == 1 ]]; then
+    # Tab goes to the PTY. The unfinished nihao following it is still in
+    # the panel. Check CR/LF as well, which shell substitution could strip.
+    printf '你好你好nihao人工1 \t' >"$HOME/expected"
+else
+    printf '你好你好nihao人工1 |direct' >"$HOME/expected"
+fi
 for i in {1..25}; do
-    if [[ $(cat "$HOME/result") == '你好你好人工1 |direct' ]]; then break; fi
+    if cmp -s "$HOME/expected" "$HOME/result"; then break; fi
     sleep .1
 done
-[[ $(cat "$HOME/result") == '你好你好人工1 |direct' ]]
+cmp "$HOME/expected" "$HOME/result"
+if [[ ${PRELUDE_TEST_PANEL:-0} == 1 ]]; then [[ ! -e $HOME/result.draft ]]; fi
 ! grep -q 'Input Method crashed' "$HOME/kwin.log" || exit 1
-echo "OK: KWin defaults, Qt ($route), live appearance reload, burst typing, literal keys and password bypass"
+if [[ $terminal == 1 ]]; then
+    echo "OK: Konsole ($route), no preedit or extra CR/LF reached the PTY"
+else
+    echo "OK: KWin defaults, Qt ($route), live appearance reload, burst typing, literal keys and password bypass"
+fi
 TEST

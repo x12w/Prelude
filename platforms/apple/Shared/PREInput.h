@@ -10,7 +10,7 @@ NS_ASSUME_NONNULL_BEGIN
 #endif
 @property(nonatomic, readonly) uint64_t revision;
 @property(nonatomic, readonly) int mode, page, total, highlighted, uiLanguage;
-@property(nonatomic, readonly) BOOL composing, punctuation, choosingMethod;
+@property(nonatomic, readonly) BOOL composing, punctuation, choosingMethod, panelPreedit;
 @property(nonatomic, readonly) int pageSize;
 @property(nonatomic, readonly) PreludeAppearance appearance;
 @property(nonatomic, readonly) NSUInteger caret; // UTF-16 index for Cocoa

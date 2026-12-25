@@ -1,4 +1,7 @@
 #include "candidate_panel.h"
+#include "client/style.h"
+#include "pinyin_preedit.h"
+#include "prelude_platform.h"
 #include "preferences.h"
 #include "ribbon.h"
 #include "catalog.h"
@@ -34,6 +37,15 @@ namespace {
 using namespace fcitx;
 
 class Window;
+
+// Fcitx 5.1.22 added a separate short-lived mode indicator. It is shown
+// only on an empty panel and sent to Qt/GTK as auxiliary text.
+template<class Panel> std::string modeNotice(const Panel &panel) {
+    if constexpr (requires { panel.overlayMessage(); }) {
+        if (panel.empty()) return panel.overlayMessage().toString();
+    }
+    return {};
+}
 
 // Never reuse mapped memory until the compositor releases its wl_buffer.
 struct Frame {
@@ -358,7 +370,8 @@ public:
     bool show(InputContext *ic, Instance *instance, const Preferences &prefs, bool dark) {
         auto &input = ic->inputPanel();
         auto list = input.candidateList();
-        if (!ready() || !list || list->empty() || !ic->hasFocus() ||
+        const auto notice = modeNotice(input);
+        if (!ready() || ((!list || list->empty()) && input.preedit().empty() && notice.empty()) || !ic->hasFocus() ||
             ic->capabilityFlags().test(CapabilityFlag::ClientSideInputPanel)) return false;
         if (!surface_) {
             surface_ = wl_compositor_create_surface(compositor_);
@@ -388,13 +401,20 @@ public:
         allowBlur_ = looks::materials[prefs.style].blur && !prefs.reduceTransparency && !prefs.privateMode &&
                      !ic->capabilityFlags().test(CapabilityFlag::Sensitive);
         ribbon_.fontSize = prefs.fontSize;
+        ribbon_.title = notice.empty() ? input.auxUp().toString() : notice;
+        if (!input.preedit().empty()) {
+            if (input.preedit().cursor() >= 0)
+                ribbon_.caret = int(ribbon_.title.size()) + input.preedit().cursor();
+            ribbon_.title += input.preedit().toString();
+        } else if (ribbon_.title.empty()) {
+            ribbon_.title = input.clientPreedit().toString();
+            if (ribbon_.title.empty())
+                ribbon_.title = instance->inputMethod(ic) == "prelude" ? "English   Tab" : "Prelude";
+        }
+        if (!list || list->empty()) return repaint();
         ribbon_.selected = list->cursorIndex();
-        ribbon_.title = input.preedit().empty() ? input.clientPreedit().toString() : input.preedit().toString();
-        if (!input.auxUp().empty()) ribbon_.title = input.auxUp().toString();
-        else if (ribbon_.title.empty()) ribbon_.title = "English   Tab";
         if (const auto *pages = list->toPageable()) {
-            ribbon_.page = pages->currentPage();
-            ribbon_.pages = pages->totalPages();
+            ribbon_.pagination(pages->currentPage(), pages->totalPages(), pages->hasPrev(), pages->hasNext());
         }
         for (int i = 0; i < list->size(); ++i) {
             ribbon_.items.push_back({list->label(i).empty() ? "" : std::to_string(i + 1),
@@ -413,22 +433,34 @@ void Frame::released(void *data, wl_buffer *) {
 struct CandidatePanel::Impl {
     Instance *instance;
     const Preferences &prefs;
+    StylePublisher publisher;
     std::map<std::string, std::shared_ptr<Window>> displays;
     std::unique_ptr<HandlerTableEntry<WaylandConnectionCreated>> opened;
     std::unique_ptr<HandlerTableEntry<WaylandConnectionClosed>> closed;
-    std::unique_ptr<HandlerTableEntry<EventHandler>> focusOut, destroyed, flush;
-    bool dark = false;
+    std::unique_ptr<HandlerTableEntry<EventHandler>> focusOut, destroyed, flush, pinyin;
+    bool dark = false, panelPreedit = false;
     std::unique_ptr<dbus::Slot> appearance, changed;
 
+    void publish() {
+        publisher.publish({1, uint8_t(prefs.style), uint8_t(prefs.accent), uint8_t(prefs.fontSize),
+                           uint8_t(prefs.theme == 2 || (prefs.theme == 0 && dark)), uint8_t(prefs.vertical),
+                           uint8_t(prefs.quiet), uint8_t(prefs.nativePanel)});
+    }
+
     Impl(Instance *app, const Preferences &options) : instance(app), prefs(options) {
-        auto *wayland = instance->addonManager().addon("wayland");
-        if (!wayland) return;
-        opened = wayland->call<IWaylandModule::addConnectionCreatedCallback>(
-            [this](const std::string &name, wl_display *display, FocusGroup *) {
-                displays["wayland:" + name] = std::make_shared<Window>(display);
+        pinyin = instance->watchEvent(EventType::InputContextUpdatePreedit, EventWatcherPhase::Default,
+            [this](Event &event) {
+                auto *ic = static_cast<UpdatePreeditEvent &>(event).inputContext();
+                protectPinyin(ic->inputPanel(), instance->inputMethod(ic), panelPreedit);
             });
-        closed = wayland->call<IWaylandModule::addConnectionClosedCallback>(
-            [this](const std::string &name, wl_display *) { displays.erase("wayland:" + name); });
+        if (auto *wayland = instance->addonManager().addon("wayland")) {
+            opened = wayland->call<IWaylandModule::addConnectionCreatedCallback>(
+                [this](const std::string &name, wl_display *display, FocusGroup *) {
+                    displays["wayland:" + name] = std::make_shared<Window>(display);
+                });
+            closed = wayland->call<IWaylandModule::addConnectionClosedCallback>(
+                [this](const std::string &name, wl_display *) { displays.erase("wayland:" + name); });
+        }
         const auto reset = [this](Event &event) {
             auto *ic = static_cast<InputContextEvent &>(event).inputContext();
             for (auto &[name, window] : displays)
@@ -436,10 +468,37 @@ struct CandidatePanel::Impl {
         };
         focusOut = instance->watchEvent(EventType::InputContextFocusOut, EventWatcherPhase::PreInputMethod, reset);
         destroyed = instance->watchEvent(EventType::InputContextDestroyed, EventWatcherPhase::Default, reset);
-        flush = instance->watchEvent(EventType::InputContextFlushUI, EventWatcherPhase::Default, [reset](Event &event) {
+        flush = instance->watchEvent(EventType::InputContextFlushUI, EventWatcherPhase::Default, [this, reset](Event &event) {
             auto &update = static_cast<InputContextFlushUIEvent &>(event);
-            if (update.component() == UserInterfaceComponent::InputPanel &&
-                !update.inputContext()->inputPanel().customInputPanelCallback()) reset(event);
+            if (update.component() != UserInterfaceComponent::InputPanel) return;
+            auto *ic = update.inputContext();
+            auto &panel = ic->inputPanel();
+            if (ic->hasFocus() && !panel.customInputPanelCallback()) {
+                const auto method = instance->inputMethod(ic);
+                const bool legacyPinyin = method == "pinyin" || method == "shuangpin";
+                // Some clients flush UI before UpdatePreedit. The location
+                // of a draft is independent of the user's choice of theme.
+                if (legacyPinyin && panelPreedit) protectPinyin(panel, method, true);
+                if (!prefs.nativePanel) return reset(event);
+                const auto list = panel.candidateList();
+                const bool words = list && !list->empty();
+                if ((legacyPinyin && (words || !panel.preedit().empty())) || !modeNotice(panel).empty())
+                    prepare(ic, true);
+                // The client-side UI protocol carries panel preedit but does
+                // not include inline spelling. Mirror the native title here.
+                if ((method == "prelude" || legacyPinyin) && words && panel.auxUp().empty() &&
+                    panel.preedit().empty() && ic->capabilityFlags().test(CapabilityFlag::ClientSideInputPanel)) {
+                    if (!panel.clientPreedit().empty()) panel.setAuxUp(Text(panel.clientPreedit().toString()));
+                    else if (!legacyPinyin) panel.setAuxUp(Text("English   Tab"));
+                }
+                if (legacyPinyin && words && panel.auxDown().empty() &&
+                    ic->capabilityFlags().test(CapabilityFlag::ClientSideInputPanel)) {
+                    if (const auto *p = list->toPageable(); p && p->currentPage() >= 0 && p->totalPages() > 1 &&
+                        p->currentPage() < p->totalPages())
+                        panel.setAuxDown(Text(std::to_string(p->currentPage() + 1) + "/" + std::to_string(p->totalPages())));
+                }
+            }
+            if (!panel.customInputPanelCallback()) reset(event);
         });
         if (auto *module = instance->addonManager().addon("dbus")) {
             auto *bus = module->call<IDBusModule::bus>();
@@ -461,11 +520,13 @@ struct CandidatePanel::Impl {
             });
         }
     }
+    void prepare(InputContext *ic, bool candidates);
     void readColor(dbus::Message &msg) {
         dbus::Variant value;
         msg >> value;
         if (value.signature() != "u") return;
         dark = value.dataAs<uint32_t>() == 1;
+        publish();
         if (prefs.theme == 0)
             for (const auto &[name, window] : displays) window->colorScheme(dark);
     }
@@ -474,14 +535,20 @@ struct CandidatePanel::Impl {
 CandidatePanel::CandidatePanel(Instance *app, const Preferences &prefs)
     : impl_(std::make_unique<Impl>(app, prefs)) {}
 CandidatePanel::~CandidatePanel() = default;
+void CandidatePanel::reload() {
+    impl_->panelPreedit = prelude_option(nullptr, "panelPreedit", -1) == 1;
+    impl_->publish();
+}
 
 void CandidatePanel::prepare(InputContext *ic, bool candidates) {
+    impl_->prepare(ic, candidates);
+}
+void CandidatePanel::Impl::prepare(InputContext *ic, bool candidates) {
     if (ic->frontendName() != "wayland") return;
-    auto it = impl_->displays.find(ic->display());
-    if (it == impl_->displays.end()) return;
+    auto it = displays.find(ic->display());
+    if (it == displays.end()) return;
     const auto &window = it->second;
-    auto *instance = impl_->instance;
-    if (!impl_->prefs.nativePanel || !candidates || !window->ready() || !ic->hasFocus() ||
+    if (!prefs.nativePanel || !candidates || !window->ready() || !ic->hasFocus() ||
         ic->capabilityFlags().test(CapabilityFlag::ClientSideInputPanel) || instance->currentUI() != "classicui") {
         if (window->owns(ic)) window->hide();
         return;
@@ -489,13 +556,14 @@ void CandidatePanel::prepare(InputContext *ic, bool candidates) {
     auto *fallback = dynamic_cast<UserInterface *>(instance->addonManager().addon("classicui"));
     if (!fallback) return;
     // Retire a temporary mode indicator before acquiring the overlay role.
-    if (!window->visible()) fallback->update(UserInterfaceComponent::InputPanel, ic);
+    if (!window->visible() && ic->inputPanel().empty() && modeNotice(ic->inputPanel()).empty())
+        fallback->update(UserInterfaceComponent::InputPanel, ic);
     ic->inputPanel().setCustomInputPanelCallback(
         [this, weak = std::weak_ptr(window)](InputContext *context) {
             auto overlay = weak.lock();
-            if (overlay && overlay->show(context, impl_->instance, impl_->prefs, impl_->dark)) return;
+            if (overlay && overlay->show(context, instance, prefs, dark)) return;
             if (overlay) overlay->hide();
-            if (auto *ui = dynamic_cast<UserInterface *>(impl_->instance->addonManager().addon("classicui")))
+            if (auto *ui = dynamic_cast<UserInterface *>(instance->addonManager().addon("classicui")))
                 ui->update(UserInterfaceComponent::InputPanel, context);
         });
 }

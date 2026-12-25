@@ -120,4 +120,13 @@ int main(int argc, char **argv) {
     CHECK(trial.view()["text"] == "人工1 ");
     trial.clear();
     CHECK(trial.view()["text"].toString().isEmpty());
+    CHECK(prelude_option(nullptr, "panelPreedit", 1) == 1);
+    CHECK(trial.apply(settings, false));
+    type("nihao");
+    CHECK(trial.key(Qt::Key_Left, {}, 0, false, false));
+    const auto panel = trial.view();
+    CHECK(panel["panelOnly"].toBool() && panel["title"] == "nihao" && panel["caret"].toInt() == 4);
+    CHECK(panel["left"] == "" && panel["right"] == "" && panel["text"] == "");
+    CHECK(trial.key(Qt::Key_Return, {}, 0, false, false));
+    CHECK(trial.view()["text"] == "nihao" && !trial.view()["panelOnly"].toBool());
 }

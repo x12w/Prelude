@@ -1,0 +1,173 @@
+--- a/gtk3/CMakeLists.txt
++++ b/gtk3/CMakeLists.txt
+@@ -12,6 +12,10 @@
+ endif()
+
+ add_library(im-fcitx5-gtk3 MODULE ${FCITX_GTK3_IM_MODULE_SOURCES})
++find_path(PRELUDE_INCLUDE prelude-panel.h REQUIRED)
++find_library(PRELUDE_PANEL prelude-panel REQUIRED)
++target_include_directories(im-fcitx5-gtk3 PRIVATE "${PRELUDE_INCLUDE}")
++target_link_libraries(im-fcitx5-gtk3 "${PRELUDE_PANEL}")
+ set_target_properties(im-fcitx5-gtk3 PROPERTIES PREFIX "" OUTPUT_NAME "im-fcitx5"
+   COMPILE_FLAGS "-fno-exceptions")
+
+--- a/gtk4/CMakeLists.txt
++++ b/gtk4/CMakeLists.txt
+@@ -13,6 +13,10 @@
+ endif()
+
+ add_library(im-fcitx5-gtk4 MODULE ${FCITX_GTK4_IM_MODULE_SOURCES})
++find_path(PRELUDE_INCLUDE prelude-panel.h REQUIRED)
++find_library(PRELUDE_PANEL prelude-panel REQUIRED)
++target_include_directories(im-fcitx5-gtk4 PRIVATE "${PRELUDE_INCLUDE}")
++target_link_libraries(im-fcitx5-gtk4 "${PRELUDE_PANEL}")
+ set_target_properties(im-fcitx5-gtk4 PROPERTIES OUTPUT_NAME "im-fcitx5"
+   COMPILE_FLAGS "-fno-exceptions")
+ target_link_libraries(im-fcitx5-gtk4 Fcitx5::GClient XKBCommon::XKBCommon PkgConfig::Gtk4 PkgConfig::GioUnix2)
+--- a/gtk3/inputwindow.h
++++ b/gtk3/inputwindow.h
+@@ -11,6 +11,7 @@
+ #include "fcitxflags.h"
+ #include "utils.h"
+ #include <cairo.h>
++#include <prelude-panel.h>
+ #include <pango/pango.h>
+ #include <string>
+ #include <utility>
+@@ -95,6 +96,7 @@
+                          PangoAttrList *highlightAttrList);
+
+     ClassicUIConfig *config_;
++    prelude::ClientPanel panel_;
+     GObjectUniquePtr<FcitxGClient> client_;
+     GObjectUniquePtr<PangoContext> context_;
+     GObjectUniquePtr<PangoLayout> upperLayout_;
+--- a/gtk3/inputwindow.cpp
++++ b/gtk3/inputwindow.cpp
+@@ -323,6 +323,26 @@
+                            GPtrArray *auxDown, GPtrArray *candidates,
+                            int highlight, int layoutHint, bool hasPrev,
+                            bool hasNext) {
++    const auto flatten = [](GPtrArray *parts) {
++        std::string text;
++        for (guint i = 0; i < parts->len; ++i)
++            text += static_cast<FcitxGPreeditItem *>(g_ptr_array_index(parts, i))->string;
++        return text;
++    };
++    if (!preedit->len && !auxUp->len && !auxDown->len && !candidates->len) {
++        panel_.clear();
++    } else if (panel_.begin(flatten(preedit).c_str(), cursor_pos, flatten(auxUp).c_str(),
++                            flatten(auxDown).c_str(), highlight, hasPrev, hasNext)) {
++        for (guint i = 0; i < candidates->len; ++i) {
++            auto *item = static_cast<FcitxGCandidateItem *>(g_ptr_array_index(candidates, i));
++            panel_.add(item->label, item->candidate);
++        }
++        visible_ = true;
++        hasPrev_ = hasPrev;
++        hasNext_ = hasNext;
++        update();
++        return;
++    }
+     // | aux up | preedit
+     // | aux down
+     // | 1 candidate | 2 ...
+@@ -385,6 +405,7 @@
+ }
+
+ std::pair<unsigned int, unsigned int> InputWindow::sizeHint() {
++    if (panel_) return {panel_.width(), panel_.height()};
+     auto *fontDesc = pango_font_description_from_string(config_->font_.data());
+     pango_context_set_font_description(context_.get(), fontDesc);
+     pango_font_description_free(fontDesc);
+@@ -476,6 +497,7 @@
+ }
+
+ void InputWindow::paint(cairo_t *cr, unsigned int width, unsigned int height) {
++    if (panel_) return panel_.paint(cr);
+     cairo_set_operator(cr, CAIRO_OPERATOR_SOURCE);
+     config_->theme_.paint(cr, config_->theme_.background, width, height);
+     const auto &margin = config_->theme_.contentMargin;
+@@ -692,6 +714,13 @@
+ }
+
+ void InputWindow::click(int x, int y) {
++    if (panel_) {
++        const auto hit = panel_.hit(x, y);
++        if (hit == prelude::ClientPanel::Previous) prev();
++        else if (hit == prelude::ClientPanel::Next) next();
++        else if (hit >= 0) selectCandidate(hit);
++        return;
++    }
+     if (hasPrev_ && rectContains(prevRegion_, x, y)) {
+         prev();
+         return;
+@@ -712,6 +741,11 @@
+     if (!config_->wheelForPaging_) {
+         return;
+     }
++    if (panel_) {
++        if (up && hasPrev_) prev();
++        if (!up && hasNext_) next();
++        return;
++    }
+     if (nCandidates_ == 0) {
+         return;
+     }
+@@ -732,6 +766,7 @@
+ }
+
+ bool InputWindow::hover(int x, int y) {
++    if (panel_) return panel_.hover(x, y);
+     bool needRepaint = false;
+
+     bool prevHovered = false;
+--- a/gtk3/gtk3inputwindow.cpp
++++ b/gtk3/gtk3inputwindow.cpp
+@@ -91,6 +91,12 @@
+             gdk_screen_get_font_options(gtk_widget_get_screen(window_.get())));
+         dpi_ = gdk_screen_get_resolution(gtk_widget_get_screen(window_.get()));
+         pango_cairo_context_set_resolution(context_.get(), dpi_);
++        if (panel_) {
++            GdkRectangle area{0, 0, 752, 0};
++            if (auto *monitor = gdk_display_get_monitor_at_window(gdk_window_get_display(parent_), parent_))
++                gdk_monitor_get_workarea(monitor, &area);
++            panel_.layout(area.width);
++        }
+         std::tie(width_, height_) = sizeHint();
+         if (width_ <= 0 || height_ <= 0) {
+             gtk_widget_hide(window_.get());
+@@ -98,11 +104,12 @@
+         }
+
+         if (auto gdkWindow = gtk_widget_get_window(window_.get())) {
++            const auto shadow = panel_ ? MarginConfig{} : config_->theme_.shadowMargin;
+             gdk_window_set_shadow_width(
+-                gdkWindow, config_->theme_.shadowMargin.marginLeft,
+-                config_->theme_.shadowMargin.marginRight,
+-                config_->theme_.shadowMargin.marginTop,
+-                config_->theme_.shadowMargin.marginBottom);
++                gdkWindow, shadow.marginLeft,
++                shadow.marginRight,
++                shadow.marginTop,
++                shadow.marginBottom);
+         }
+
+         gtk_widget_realize(window_.get());
+--- a/gtk4/gtk4inputwindow.cpp
++++ b/gtk4/gtk4inputwindow.cpp
+@@ -278,6 +278,15 @@
+
+         init();
+         syncFontOptions();
++        if (panel_) {
++            GdkRectangle area{0, 0, 752, 0};
++            auto *native = parent_ ? gtk_widget_get_native(parent_) : nullptr;
++            if (auto *surface = native ? gtk_native_get_surface(native) : nullptr) {
++                if (auto *monitor = gdk_display_get_monitor_at_surface(gdk_surface_get_display(surface), surface))
++                    gdk_monitor_get_geometry(monitor, &area);
++            }
++            panel_.layout(area.width);
++        }
+         std::tie(width_, height_) = sizeHint();
+         if (width_ <= 0 || height_ <= 0) {
+             break;

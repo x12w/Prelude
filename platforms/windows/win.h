@@ -45,6 +45,18 @@ inline std::wstring wide(const char *s) {
     return result;
 }
 
+inline bool inlineDraft(const PreludeSession *s, const PreludeView &v) {
+    return v.composing && !prelude_panel_preedit(s) &&
+           (v.mode == PRE_PINYIN || v.mode == PRE_WUBI || v.mode == PRE_JAPANESE || v.mode == PRE_KOREAN);
+}
+
+inline size_t caretOffset(const std::wstring &text, int cursor) {
+    size_t pos = 0;
+    for (int i = 0; i < cursor && pos < text.size(); ++i)
+        pos += IS_HIGH_SURROGATE(text[pos]) ? 2 : 1;
+    return std::min(pos, text.size());
+}
+
 inline int uiLocale(int preference) {
     if (preference != 9) return preference;
     wchar_t name[LOCALE_NAME_MAX_LENGTH]{};

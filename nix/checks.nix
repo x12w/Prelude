@@ -212,6 +212,17 @@ in
     test -f "$root/share/applications/org.wenxian.Prelude.InputMethod.desktop"
     test -d "$root/lib/gtk-3.0"
     test -d "$root/${pkgs.qt6.qtbase.qtPluginPrefix}/platforminputcontexts"
+    test -f "$root/lib/libprelude-panel.so.1"
+    # A stock plugin at any one of these paths silently restores a
+    # different candidate style in just that application's toolkit.
+    for plugin in \
+      "${packages.default.server}/lib/fcitx5/libclassicui.so" \
+      "$root"/lib/qt-5*/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so \
+      "$root/${pkgs.qt6.qtbase.qtPluginPrefix}/platforminputcontexts/libfcitx5platforminputcontextplugin.so" \
+      "$root"/lib/gtk-3.0/*/immodules/im-fcitx5.so \
+      "$root"/lib/gtk-4.0/*/immodules/libim-fcitx5.so; do
+      ${pkgs.patchelf}/bin/patchelf --print-needed "$plugin" | grep -Fx 'libprelude-panel.so.1'
+    done
     test -x "$root/bin/fcitx5-remote"
     test ! -e "$root/bin/fcitx5"
     test ! -e "$root/share/dbus-1/services/org.fcitx.Fcitx5.service"

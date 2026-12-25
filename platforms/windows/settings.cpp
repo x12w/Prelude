@@ -353,6 +353,12 @@ class Settings {
         if (!demo) {
             RECT lineBox{px(20), px(10), r.right - px(20), px(60)};
             Text t = draft;
+            const bool showDraft = inlineDraft(trial.get(), v);
+            if (showDraft) {
+                auto raw = wide(v.preedit);
+                if (focused) raw.insert(caretOffset(raw, v.cursor), L"│");
+                t += raw;
+            }
             if (t.size() > 35) {
                 size_t start = t.size() - 34;
                 if (IS_LOW_SURROGATE(t[start])) ++start;
@@ -377,7 +383,7 @@ class Settings {
                 return;
             }
             if (t.empty()) text(dc, lineBox, ui("选择候选后，文字会显示在这里"), muted);
-            else card.mixedText(dc, lineBox, t + (focused ? L"│" : L""), fonts[4], px(22), fg);
+            else card.mixedText(dc, lineBox, t + (focused && !showDraft ? L"│" : L""), fonts[4], px(22), fg);
         }
         const int size = demo && get("vertical") ? 3 : prelude_page_size(trial.get());
         if (demo) {
@@ -1169,6 +1175,7 @@ class Settings {
         label(Left, 224, Body, ui("离开当前编辑器、锁屏或进入密码框时，未完成的输入始终取消。"), 1, true);
         toggle(Left, 270, 354, ui("退格优先撤销部分选词"), "undoPick");
         toggle(Left + 368, 270, 354, ui("默认使用中文标点"), "punctuation");
+        toggle(Left, 311, Body, ui("仅在候选栏显示原始输入"), "panelPreedit");
         label(Left, 353, Body, ui("剪贴板"), 2);
         label(Left, 387, Body, ui("仅在按下 Ctrl + Shift + F11 时读取一次，选中候选后才粘贴，不加入学习记录。"), 1, true);
         toggle(Left, 434, 354, ui("开启剪贴板建议"), "clipboard");
