@@ -176,6 +176,35 @@ check '你好|' n i ctrl+shift+F9 Right Escape h a o space
 check '你|' ctrl+a BackSpace ctrl+shift+F9 3 w q space
 check '你好|' ctrl+a BackSpace ctrl+shift+F9 1 n i h a o space
 check '架构|' ctrl+a BackSpace j i a g o u space
+if [[ ${PRELUDE_TEST_LEARN:-0} == 1 ]]; then
+    # Only inside this script's disposable profile, display and session bus.
+    mkdir -p "$XDG_DATA_HOME/prelude"
+    history="$XDG_DATA_HOME/prelude/selections-v1.tsv"
+    [[ ! -e $history ]]
+    [[ $(prelude-settings learn) == 'learn off' ]]
+    [[ $(prelude-settings adaptive) == 'adaptive on' ]]
+    [[ $(prelude-settings training) == 'training interval_days=0 approved=0 trained=0 last=0' ]]
+    [[ $(prelude-settings training weekly) == 'training interval_days=7 approved=0 trained=0 last=0' ]]
+    prelude-settings training off
+    prelude-settings learn on
+    check '加购|' ctrl+a BackSpace j i a g o u 3
+    grep -q $'^pinyin\tjiagou\t加购\t1\t' "$history"
+    check '加购|' ctrl+a BackSpace j g space
+    check '加购单|' ctrl+a BackSpace j i a g o u d a n 3 2
+    grep -q $'^pinyin\tjiagoudan\t加购单\t1\t' "$history"
+    check '加购单|' ctrl+a BackSpace j g d space
+    prelude-settings adaptive off
+    check '加购|' ctrl+a BackSpace j i a g o u space
+    prelude-settings adaptive on
+    prelude-settings review-only on
+    check '架构|' ctrl+a BackSpace j i a g o u space
+    prelude-settings review-only off
+    check '加购单|' ctrl+a BackSpace j g d space
+    prelude-settings learn off
+    mv "$history" "$HOME/saved-choices"
+    check '架构|' ctrl+a BackSpace j i a g o u space
+    [[ ! -e $history ]]
+fi
 # Undo the prefix and confirm the exact restored keys. Do not rely on
 # the rank of a second prefix, which varies with the installed dictionary.
 phrase=(j i n t i a n w a n s h a n g c h i s h e n m e)

@@ -9,6 +9,7 @@
 #include <imm.h>
 #include <windowsx.h>
 #include <cmath>
+#include <ctime>
 #include <functional>
 #include <map>
 #include <string_view>
@@ -747,30 +748,37 @@ class Settings {
     }
     void prediction() {
         if (section) { exclusions(); return; }
-        button(Left,554,356,ui("按输入方式"),[this]{ restricted = get("default"); go(Prediction, 1); });
+        const bool normal = !get("private");
+        toggle(Left, 116, 356, ui("用选词记录优化预测"), "learn", normal);
+        toggle(Left + 368, 116, 356, ui("跨拼法与前缀匹配"), "adaptive", normal && get("learn"));
+        label(Left, 177, 202, ui("最近选词加权"));
+        std::vector<int> hours{0, 1, 6, 24, 168};
+        auto at = std::find(hours.begin(), hours.end(), get("suggestHours"));
+        auto recent = picker(Left + 211, 175, 142, {ui("按频次"), ui("1 小时"), ui("6 小时"), ui("24 小时"), ui("7 天")},
+               at == hours.end() ? 3 : int(at - hours.begin()), [this, hours](int i) { set("suggestHours", hours.at(i)); });
+        EnableWindow(recent, normal && get("learn"));
+        button(Left + 368, 175, 356, ui("选词记录与训练"), [this] { go(Words, 1); });
         const std::pair<const char *, const wchar_t *> flags[] = {
             {"context", ui("参考光标前的文字")}, {"private", ui("全局隐私模式")},
             {"emoji", ui("Emoji 候选")}, {"symbols", ui("符号候选")},
             {"english", ui("中文输入中提示英文")}, {"readings", ui("显示生僻字读音")},
             {"chat", ui("口语与简拼增强")}, {"clock", ui("日期、时间候选")},
             {"tools", ui("v / u 工具与表情检索")}, {"interests", ui("使用兴趣词库")},
-            {"phrases", ui("使用自定义短语")}, {"learn", ui("学习已确认的选词")}
+            {"phrases", ui("使用自定义短语")}
         };
         int i = 0;
         for (auto &[key, name] : flags) {
-            toggle(Left + (i % 2) * 368, 116 + (i / 2) * 60, 356, name, key);
+            toggle(Left + (i % 2) * 368, 222 + (i / 2) * 54, 356, name, key);
             ++i;
         }
-        label(Left, 491, 208, ui("候选数量"));
-        picker(Left + 219, 490, 132, {L"3", L"4", L"5", L"6", L"7", L"8", L"9"}, get("pageSize") - 3,
+        label(Left + 368, 501, 208, ui("候选数量"));
+        picker(Left + 587, 499, 132, {L"3", L"4", L"5", L"6", L"7", L"8", L"9"}, get("pageSize") - 3,
                [this](int i) { set("pageSize", i + 3); });
-        label(Left + 368, 491, 202, ui("最近选词加权"));
-        std::vector<int> hours{0, 1, 6, 24, 168};
-        auto at = std::find(hours.begin(), hours.end(), get("suggestHours"));
-        picker(Left + 579, 490, 142, {ui("按频次"), ui("1 小时"), ui("6 小时"), ui("24 小时"), ui("7 天")},
-               at == hours.end() ? 3 : int(at - hours.begin()), [this, hours](int i) { set("suggestHours", hours.at(i)); });
-        button(Left + 368, 554, 356, ui("管理选词记录"), [this] { go(Words, 1); });
-        label(Left, 607, Body, ui("学习默认关闭。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。"), 1, true);
+        button(Left, 554, Body, ui("按输入方式"), [this]{ restricted = get("default"); go(Prediction, 1); });
+        const auto tip = !normal ? ui("学习默认关闭。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。")
+            : get("learn") && get("adaptive") ? ui("用 jiagou 选过「加购」后，输入 jg 或 jiag 也能找到。关闭后只匹配相同输入码。")
+            : ui("启用后仅在本机保存输入方式、编码、选词、改选标记、次数和时间。");
+        label(Left, 607, Body, tip, 1, true);
     }
 
     std::string channel() { return get("beta") ? "beta" : "stable"; }
@@ -853,8 +861,10 @@ class Settings {
                 if (!q.empty() && lower(wide((r[1] + " " + r[2]).c_str())).find(q) == Text::npos) continue;
                 Text name = wide(r[0].c_str());
                 for (int m : modeIds) if (r[0] == pre_code(m)) name = method(m);
-                auto i = row({name, wide(r[1].c_str()), wide(r[2].c_str()), section ? wide(r[3].c_str()) : L""}, n);
-                if (r[1] == selected) chosen = i;
+                Choices cells{name, wide(r[1].c_str()), wide(r[2].c_str()), section ? wide(r[3].c_str()) : L""};
+                if (section) cells.push_back(r[5] == "2" ? ui("已训练") : r[5] == "1" ? ui("待训练") : L"—");
+                auto i = row(cells, n);
+                if ((section ? r[0]+"\t"+r[1]+"\t"+r[2] : r[1]) == selected) chosen = i;
             }
         }
         select(chosen);
@@ -1008,12 +1018,57 @@ class Settings {
             else note(ui("无法移除词库。"), true);
         },false,loaded || !info);
     }
+    void trainingControls() {
+        const bool learning = get("learn") && !get("private");
+        auto status = rows(request("history.status"), 3);
+        const bool hasEntries = !status.empty() && status[0][0] != "0";
+        toggle(Left, 158, 289, ui("仅使用已训练的记录"), "reviewOnly", learning);
+        label(Left+302, 166, 136, ui("自动训练"), 1);
+        const std::vector<int> days{0,1,7,30};
+        auto pos = std::find(days.begin(), days.end(), get("trainDays"));
+        auto interval = picker(Left+439, 164, 119, {ui("仅手动"),ui("1 天"),ui("7 天"),ui("30 天")},
+            pos == days.end() ? 0 : int(pos-days.begin()), [this, days](int i){set("trainDays",days.at(i));});
+        EnableWindow(interval,learning);
+        button(Left+569,163,155,ui("立即训练"),[this]{
+            bool ok = request("history.train").has_value();
+            note(ok ? ui("已更新个人预测模型") : ui("请检查选词记录、学习开关和文件权限。"),!ok);
+            refresh();
+        },true,learning && hasEntries);
+        Text state = ui("请检查选词记录、学习开关和文件权限。");
+        if (!status.empty()) {
+            const auto &r = status[0];
+            state = Text(ui("已训练")) + L"  " + wide(r[1].c_str()) + L" / " + wide(r[0].c_str());
+            std::time_t stamp = std::strtoll(r[2].c_str(),nullptr,10);
+            std::tm date{}; wchar_t buf[32]{};
+            if (stamp > 0 && localtime_s(&date, &stamp) == 0 && std::wcsftime(buf,32,L"%Y-%m-%d %H:%M",&date))
+                state += Text(L"    ·    ") + ui("上次训练") + L"  " + buf;
+        }
+        if (!learning) state = ui("当前未开启学习。可在「预测引擎」中启用或在这里删除旧记录。");
+        label(Left,216,550,state,1,true);
+        button(Left+569,213,155,ui("重置训练"),[this]{
+            if (!ask(ui("清除训练授权和权重，保留选词记录？"))) return;
+            if (!request("history.reset")) note(ui("操作未完成，请检查文件和权限。"),true);
+            refresh();
+        },false,hasEntries || status.empty());
+        table(265,196,{{ui("输入方式"),130},{ui("编码"),155},{ui("内容"),208},{ui("次数"),74},{ui("训练"),128}});
+        for (bool add : {true,false}) {
+            button(Left+(add?0:147),475,137,add?ui("加入训练"):ui("移出训练"),[this,add]{
+                int i = current(); if (i < 0) return;
+                const auto &r = data.at(i);
+                selected = r[0]+"\t"+r[1]+"\t"+r[2];
+                auto result = request(add?"history.approve":"history.revoke",r[0],r[1],r[2]);
+                note(result ? ui("已保存") : ui("请检查选词记录、学习开关和文件权限。"),!result);
+                refresh();
+            },false,add ? learning && !data.empty() : hasEntries);
+        }
+        label(Left+302,479,422,ui("周期到期后，下次确认选词时更新。"),1,true);
+    }
     void words() {
         tabs({ui("自定义短语"), ui("选词记录"), ui("个人词库")});
         if (section==2) { personalDictionary(); return; }
         const auto name = std::string(section ? "history." : "phrases.");
-        auto raw = request(name + "list");
-        data = rows(raw, section ? 5 : 3);
+        auto raw = request(name + (section ? "review" : "list"));
+        data = rows(raw, section ? 6 : 3);
         if (!raw) note(ui("本地文件格式错误。请先检查原始文件。"), true);
         Choices names;
         for (int m : modeIds) names.push_back(method(m));
@@ -1036,9 +1091,8 @@ class Settings {
                 pendingCode.clear(); pendingPhrase.clear();
                 note(ui("已添加短语。")); lang = 0; filter.clear(); refresh();
             }, true);
-        } else label(Left, 169, Body, get("learn") ? ui("仅保留最近 2,048 条已确认的整词选择。点击「预测引擎」可随时关闭。") :
-                     ui("当前未开启学习。可在「预测引擎」中启用或在这里删除旧记录。"), 1, true);
-        table(220, 297, {{ui("输入方式"), 136}, {ui("编码"), 196}, {ui("内容"), 284}, {section ? ui("次数") : L"", 78}});
+            table(220, 297, {{ui("输入方式"), 136}, {ui("编码"), 196}, {ui("内容"), 284}, {L"", 78}});
+        } else trainingControls();
         results();
         label(Left, 524, Body, ui("本机共 ") + std::to_wstring(data.size()) + ui(" 条。导入会合并条目，导出包含本页全部输入方式。"), 1, true);
         int n = 0;

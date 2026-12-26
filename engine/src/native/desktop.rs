@@ -39,6 +39,8 @@ pub struct Settings {
     pub readings: bool,
     pub phrases: bool,
     pub learn: bool,
+    /// Extend matching beyond the original code. Never enables recording.
+    pub adaptive: bool,
     pub chat: bool,
     pub punctuation: bool,
     pub panel_preedit: bool,
@@ -66,6 +68,7 @@ impl Default for Settings {
             readings: true,
             phrases: true,
             learn: false,
+            adaptive: true,
             chat: true,
             punctuation: true,
             // TSF historically kept the entire draft in the candidate window.
@@ -104,6 +107,28 @@ impl Default for Appearance {
         }
     }
 }
+/// Short-lived view for local ranking on the editor thread. The only text
+/// eligible for storage is sent separately after a successful commit.
+pub struct Ranking<'a> {
+    pub data: &'a super::Resources,
+    pub mode: Mode,
+    pub raw: &'a str,
+    pub context: &'a str,
+    pub remainder: bool,
+    pub append_only: bool,
+}
+
+/// One conversion explicitly selected in the current editor. Never includes
+/// text read from the application, an application ID or abandoned segments.
+pub struct Selection {
+    pub mode: Mode,
+    pub raw: String,
+    pub text: String,
+    pub segmented: bool,
+    /// An explicit choice other than the first suggested conversion.
+    pub corrected: bool,
+}
+
 pub trait Desktop: Send + Sync {
     fn ui_language(&self) -> i32 {
         0
@@ -127,6 +152,18 @@ pub trait Desktop: Send + Sync {
     }
     fn promote(&self, _mode: Mode, _raw: &str, _context: &str, _items: &mut Vec<Choice>) {}
     fn picked(&self, _mode: Mode, _raw: &str, _text: &str) {}
+    fn rank(&self, input: Ranking<'_>, items: &mut Vec<Choice>) {
+        if !input.remainder && !input.append_only {
+            self.promote(input.mode, input.raw, input.context, items);
+        }
+    }
+    fn confirmed(&self, pick: &Selection, _previous: Option<&Selection>) -> bool {
+        if pick.segmented {
+            return false;
+        }
+        self.picked(pick.mode, &pick.raw, &pick.text);
+        true
+    }
 }
 
 impl Settings {

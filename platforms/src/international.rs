@@ -194,6 +194,10 @@ impl Language {
         })
     }
 
+    pub fn contains(&self, text: &str) -> bool {
+        self.by_word.contains_key(&text.to_lowercase())
+    }
+
     fn ids(&self, ctx: &str) -> Vec<usize> {
         let mut ids = vec![];
         for token in ctx

@@ -9,6 +9,9 @@
 #include <fstream>
 #include <string>
 #include <tuple>
+#if defined(__linux__) && !defined(__ANDROID__)
+#include <poll.h>
+#endif
 
 namespace fs=std::filesystem;
 #define CHECK(ok) do{if(!(ok)){std::fprintf(stderr,"FAILED %s:%d: %s\n",__FILE__,__LINE__,#ok);std::exit(1);}}while(false)
@@ -38,6 +41,309 @@ struct Client {
         return view();
     }
 };
+// Use an independent profile and the real candidate/acknowledge path. No
+// personal phrases or fixtures inject a desired answer into the candidate row.
+static void learning(const char *models,const fs::path &dir) {
+    auto path=dir.string();
+    const char *profile=path.c_str();
+    auto opt=[&](const char *key,int value){CHECK(prelude_option(profile,key,value)==value);};
+    auto cmd=[&](const char *op,const char *a="",const char *b="",const char *c=""){
+        char *answer=prelude_command(profile,op,a,b,c);
+        CHECK(answer);std::string value(answer);prelude_free_text(answer);return value;
+    };
+    auto *data=prelude_load_user(models,profile);
+    CHECK(data);
+    {
+        Client ime(data),other(data),trial(data,PRE_TRIAL);
+        auto type=[&](const char *code,const char *context=""){
+            ime.reset();prelude_context(ime.s,context);ime.type(code);
+        };
+        auto confirm=[&](const char *word){
+            auto result=ime.choose(word);
+            CHECK(!result.composing && *result.commit);
+            CHECK(prelude_acknowledge(ime.s,result.revision));
+            CHECK(!prelude_acknowledge(ime.s,result.revision));
+            CHECK(!ime.view().count && !prelude_passive(ime.s));
+        };
+        CHECK(prelude_option(profile,"learn",-1)==0);
+        CHECK(prelude_option(profile,"adaptive",-1)==1);
+        type("jg");std::string original=ime.view().words[0];
+        CHECK(original!="加购");
+        type("jiagou");ime.top("架构");
+        opt("learn",1);prelude_refresh(ime.s);
+        auto startedBefore=ime.choose("加购");
+        CHECK(!prelude_acknowledge(ime.s,startedBefore.revision));
+        type("jiagou");ime.choose("加购"); // editor rejected the edit
+        type("jg");ime.top(original.c_str());CHECK(cmd("history.list").empty());
+        type("jiagou");confirm("加购");
+        const auto single=cmd("history.list");
+        CHECK(single.rfind("pinyin\tjiagou\t加购\t1\t",0)==0);
+        for(const char *code:{"jiagou","jg","jiag","jgou","jia'gou","j'g"}) {
+            type(code);ime.top("加购");
+        }
+        type("jiago");CHECK(ime.find("加购")>=0 && ime.find("加购")<=1);
+        type("jiagu");CHECK(ime.find("加购",false)<0);
+        type("j");CHECK(ime.find("加购",false)<0);
+        other.type("jg");other.top("加购");
+        const auto rev=other.view().revision;
+        opt("adaptive",0);
+        CHECK(!prelude_choose(other.s,rev,0));other.top(original.c_str());
+        type("jiagou");ime.top("加购");
+        opt("adaptive",1);
+        type("jiagoudan");
+        const auto partial=ime.choose("加购");
+        CHECK(!*partial.commit && std::string(partial.preedit)=="加购dan");
+        CHECK(!prelude_acknowledge(ime.s,partial.revision));
+        CHECK(std::string(ime.key(PRE_BACKSPACE).preedit)=="jiagoudan");
+        CHECK(cmd("history.list")==single);
+        ime.choose("加购");
+        auto combined=ime.choose("单");
+        CHECK(std::string(combined.commit)=="加购单" && cmd("history.list")==single);
+        CHECK(prelude_acknowledge(ime.s,combined.revision));
+        auto pairs=cmd("history.list");
+        CHECK(pairs.find("pinyin\tjiagoudan\t加购单\t1\t")==0 && pairs.find("\tdan\t单\t")==std::string::npos);
+        type("jgd");ime.top("加购单");
+        type("dan","我要加购");ime.top("单");
+        type("jiagoudan");ime.choose("加购");ime.top("单");
+        cmd("history.remove","pinyin","jiagoudan","加购单");
+        type("jgd");CHECK(ime.find("加购单",false)<0);
+        CHECK(cmd("history.list")==single);
+        // Privacy and per-method restrictions suspend both directions.
+        prelude_privacy(ime.s,PRE_PRIVATE);
+        type("jiagou");ime.top("架构");
+        CHECK(!prelude_acknowledge(ime.s,ime.key(' ').revision));
+        prelude_privacy(ime.s,PRE_NORMAL);
+        for(const char *s:{"验证码","邮箱 abc@","id 123","Password: ","https://example.org/"}) {
+            type("jiagou",s);ime.top("架构");
+            CHECK(!prelude_acknowledge(ime.s,ime.key(' ').revision));
+        }
+        trial.type("jiagou");auto trialPick=trial.choose("架构");
+        CHECK(!prelude_acknowledge(trial.s,trialPick.revision));
+        opt("skip.pinyin.learn",1);
+        type("jg");ime.top(original.c_str());
+        CHECK(!prelude_acknowledge(ime.s,ime.key(' ').revision));
+        opt("skip.pinyin.learn",0);
+        type("jiagou");auto late=ime.choose("架构");
+        opt("learn",0);CHECK(!prelude_acknowledge(ime.s,late.revision));
+        type("jg");ime.top(original.c_str());
+        CHECK(cmd("history.list")==single);
+        opt("learn",1);
+        type("jiagou");CHECK(std::string(ime.key(PRE_RETURN).commit)=="jiagou");
+        CHECK(!prelude_acknowledge(ime.s,ime.view().revision));
+        CHECK(cmd("history.list")==single);
+        // A recent collocation can disambiguate an identical code. Never
+        // infer an association from text provided by an unrelated editor.
+        cmd("history.clear");
+        type("gouwu");confirm("购物");
+        ime.type("jiagou");confirm("加购");
+        type("jiagou");confirm("架构");
+        type("jiagou");ime.top("架构");
+        type("jiagou","今天购物");ime.top("加购");
+        type("jiagou","网购");ime.top("架构");
+        opt("context",0);prelude_refresh(ime.s);
+        type("jiagou","购物");ime.top("架构");
+        opt("context",1);prelude_refresh(ime.s);
+        CHECK(cmd("history.list").find("今天")==std::string::npos);
+        // Manual shortcuts take precedence. Reload on external deletion,
+        // including a same-length atomic replacement.
+        cmd("history.clear");cmd("history.import",single.c_str());
+        cmd("phrases.add","pinyin","jg","精工");
+        type("jg");ime.top("精工");
+        cmd("phrases.remove","pinyin","jg","精工");
+        prelude_refresh(ime.s);ime.top("加购");
+        const auto stale=ime.view().revision;
+        cmd("history.clear");
+        CHECK(!prelude_choose(ime.s,stale,0));ime.top(original.c_str());
+        cmd("history.import",single.c_str());
+        prelude_refresh(ime.s);ime.top("加购");
+        const auto archive=dir/"selections-v1.tsv";
+        const auto time=fs::last_write_time(archive);
+        auto replacement=single;
+        replacement.replace(replacement.find("加购"),std::string("加购").size(),"架构");
+        cmd("history.clear");cmd("history.import",replacement.c_str());
+        fs::last_write_time(archive,time);
+        prelude_refresh(ime.s);ime.top("架构");
+        cmd("history.clear");cmd("history.import",single.c_str());
+#if defined(__linux__) && !defined(__ANDROID__)
+        Client worker(data);
+        int fd=prelude_watch_predictions(data,worker.s);CHECK(fd>=0);
+        worker.type("jiag");
+        for(int i=0;i<10 && prelude_prediction_pending(worker.s);++i) {
+            pollfd event{fd,POLLIN,0};
+            CHECK(poll(&event,1,5000)==1);
+            prelude_collect_prediction(worker.s);
+        }
+        CHECK(!prelude_prediction_pending(worker.s));worker.top("加购");
+        prelude_unwatch_predictions(worker.s);
+#endif
+        ime.reset();ime.key(PRE_SET_ENGLISH_PREDICT);
+        prelude_english_anchor(ime.s);ime.type("hel");
+        auto english=ime.choose("hello");
+        CHECK(std::string(english.commit)=="lo " && prelude_acknowledge(ime.s,english.revision));
+        type("hel");ime.top("hello"); // append-only editor
+        CHECK(std::string(ime.key(PRE_TAB).commit)=="lo ");
+        type("he");CHECK(ime.find("hello")>=0);
+        type("Hel");CHECK(ime.find("hello",false)<0);
+        ime.reset();prelude_english_anchor(ime.s);ime.type("teh");confirm("the");
+        type("teh");CHECK(ime.find("the",false)<0);
+        ime.reset();prelude_english_anchor(ime.s);ime.type("hello");confirm("hello");
+        CHECK(cmd("history.list").find("en\thello\thello\t1\t")!=std::string::npos);
+        type("hel","https://example.org/");CHECK(!ime.view().count);
+        ime.reset();ime.key(PRE_SET_WUBI);
+        type("wqi");confirm("低温");type("wq");
+        CHECK(ime.find("低温")>=0 && ime.find("低温")<=2);
+        type("wqiy");CHECK(ime.find("低温",false)<0);
+        ime.reset();ime.key(PRE_SET_PINYIN);
+        type("hel");CHECK(ime.find("hello",false)<0);
+        opt("english",1);type("hel");confirm("help");
+        type("hel");ime.top("help");
+        opt("english",0);prelude_refresh(ime.s);CHECK(ime.find("help",false)<0);
+        cmd("history.approve","pinyin","hel","help");cmd("history.train");
+        for(int adaptive:{0,1}) {
+            opt("adaptive",adaptive);type("hel");CHECK(ime.find("help",false)<0);
+            opt("english",1);type("hel");ime.top("help");
+            opt("english",0);
+        }
+        cmd("phrases.add","pinyin","hel","Helpdesk");
+        type("hel");ime.top("Helpdesk");CHECK(ime.find("help",false)<0);
+        cmd("phrases.remove","pinyin","hel","Helpdesk");
+        type("jg");ime.top("加购");
+    }
+    prelude_unload(data);
+    data=prelude_load_user(models,profile);
+    CHECK(data);
+    {
+        Client reopened(data);
+        reopened.type("jg");reopened.top("加购");
+        cmd("history.clear");prelude_refresh(reopened.s);
+        CHECK(reopened.find("加购",false)<0);
+        reopened.reset();CHECK(!reopened.view().count);
+        // Reviewed-only mode keeps collecting choices but cannot alter
+        // candidates until the specific row is approved and trained.
+        CHECK(prelude_option(profile,"reviewOnly",-1)==0);
+        CHECK(prelude_option(profile,"trainDays",-1)==0);
+        CHECK(prelude_option(profile,"trainDays",6)==-1);
+        opt("reviewOnly",1);
+        reopened.type("jiagou");
+        CHECK(prelude_acknowledge(reopened.s,reopened.choose("加购").revision));
+        auto before=cmd("history.list");
+        auto approved=[&](const char *op){return cmd(op,"pinyin","jiagou","加购");};
+        CHECK(cmd("history.status")=="0\t0\t0");
+        CHECK(!prelude_command(profile,"history.train","","",""));
+        CHECK(!prelude_command(profile,"history.approve","pinyin","jiagou","架构"));
+        reopened.reset();reopened.type("jg");CHECK(reopened.find("加购",false)<0);
+        CHECK(approved("history.approve")=="1\t0\t0");
+        prelude_refresh(reopened.s);CHECK(reopened.find("加购",false)<0);
+        CHECK(cmd("history.train").rfind("1\t1\t",0)==0);
+        CHECK(cmd("history.list")==before);
+        CHECK(cmd("history.review").ends_with("\t2\n"));
+        prelude_refresh(reopened.s);reopened.top("加购");
+        const auto stale=reopened.view().revision;
+        opt("skip.pinyin.learn",1);
+        CHECK(!prelude_command(profile,"history.train","","",""));
+        CHECK(!prelude_command(profile,"history.approve","pinyin","jiagou","加购"));
+        opt("skip.pinyin.learn",0);
+        opt("private",1);CHECK(!prelude_command(profile,"history.train","","",""));
+        opt("private",0);
+        CHECK(approved("history.revoke")=="0\t0\t0");
+        CHECK(!prelude_choose(reopened.s,stale,0));
+        CHECK(reopened.find("加购",false)<0);
+        approved("history.approve");
+        opt("trainDays",7);
+        reopened.reset();reopened.type("jiagou");
+        auto ack=reopened.choose("架构");
+        CHECK(cmd("history.status")=="1\t0\t0"); // no timer or keystroke work
+        CHECK(prelude_acknowledge(reopened.s,ack.revision));
+        CHECK(cmd("history.status").rfind("1\t1\t",0)==0);
+        reopened.reset();reopened.type("jg");reopened.top("加购");
+        cmd("history.approve","pinyin","jiagou","架构");
+        reopened.reset();reopened.type("jiagou");reopened.top("加购");
+        CHECK(prelude_acknowledge(reopened.s,reopened.choose("加购").revision));
+        CHECK(cmd("history.status").rfind("2\t1\t",0)==0); // not due yet
+        opt("trainDays",0);
+        const auto unchanged=cmd("history.list");
+        cmd("history.reset");
+        CHECK(cmd("history.status")=="0\t0\t0" && cmd("history.list")==unchanged);
+        approved("history.approve");cmd("history.train");
+        // New imported counts are not silently authorized. No new columns
+        // are required by an older five-column export.
+        cmd("history.import","pinyin\tjiagou\t加购\t66\t1\n");
+        CHECK(cmd("history.status")=="0\t0\t0");
+        approved("history.approve");cmd("history.train");
+    }
+    prelude_unload(data);
+    data=prelude_load_user(models,profile);CHECK(data);
+    {
+        Client restarted(data);
+        restarted.type("jg");restarted.top("加购");
+        const auto saved=cmd("history.list");
+        cmd("history.remove","pinyin","jiagou","加购");
+        CHECK(cmd("history.status")=="0\t0\t0");
+        cmd("history.import",saved.c_str());
+        prelude_refresh(restarted.s);
+        CHECK(restarted.find("加购",false)<0);
+        cmd("history.approve","pinyin","jiagou","加购");cmd("history.train");
+        cmd("history.clear");
+        CHECK(!fs::exists(dir/"selection-model-v1.tsv") && cmd("history.list").empty());
+        opt("reviewOnly",0);
+        auto type=[&](const char *code,const char *context=""){
+            restarted.reset();prelude_context(restarted.s,context);restarted.type(code);
+        };
+        type("f");const std::string first=restarted.view().words[0];
+        type("sdwn");const int prefixBefore=restarted.find("山顶",false);
+        type("kbd");const std::string common=restarted.view().words[0];
+        type("bs");const std::string usual=restarted.view().words[0];
+        auto stamp=std::to_string(std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+        std::string sample;
+        for (auto row:{"kuai\t快\t1","fei\t费\t2","woyaojiagoudan\t我要加购单\t2","shanding\t山顶\t1","kanbudong\t看不懂\t1","bishi\t鄙视\t1"})
+            sample+=std::string("pinyin\t")+row+"\t"+stamp+"\n";
+        cmd("history.import",sample.c_str());
+        type("f");restarted.top(first.c_str());
+        CHECK(restarted.find("费")>=0 && restarted.find("费")<=2);
+        type("sdwn");CHECK(restarted.find("山顶",false)==prefixBefore);
+        type("kbd");restarted.top(common.c_str());
+        opt("reviewOnly",1);
+        cmd("history.approve","pinyin","woyaojiagoudan","我要加购单");
+        cmd("history.approve","pinyin","shanding","山顶");
+        cmd("history.approve","pinyin","kanbudong","看不懂");
+        cmd("history.approve","pinyin","bishi","鄙视");
+        cmd("history.train");
+        // Once-trained full spellings should not take over an unrelated
+        // common abbreviation or bury a complete first-page match.
+        type("sdwn");CHECK(restarted.find("山顶",false)==prefixBefore);
+        type("kbd");restarted.top(common.c_str());
+        type("bs");restarted.top(usual.c_str());CHECK(restarted.find("鄙视")==1);
+        // Repetition makes this a clear preference, even after a gap.
+        type("bishi");CHECK(prelude_acknowledge(restarted.s,restarted.choose("鄙视").revision));
+        type("woyaojiagoudan");CHECK(prelude_acknowledge(restarted.s,restarted.choose("我要加购单").revision));
+        type("bs");restarted.top("鄙视");
+        type("jgd","我要");restarted.top("加购单");
+        type("dan","看看加购");restarted.top("单");
+        type("f");CHECK(restarted.find("费",false)<0);
+        // A single deliberate correction is a stronger alias signal than
+        // accepting the default. A normal export does not transfer this bit.
+        cmd("history.clear");
+        type("jl");const std::string prior=restarted.view().words[0];
+        type("jilu");restarted.top("记录");
+        CHECK(prelude_acknowledge(restarted.s,restarted.choose("纪录").revision));
+        type("bishi");restarted.top("鄙视");
+        CHECK(prelude_acknowledge(restarted.s,restarted.choose("鄙视").revision));
+        auto fit=[&]{
+            cmd("history.approve","pinyin","jilu","纪录");
+            cmd("history.approve","pinyin","bishi","鄙视");
+            cmd("history.train");
+        };
+        fit();type("jl");restarted.top("纪录");
+        auto exported=cmd("history.list");CHECK(exported.find('#')==std::string::npos);
+        cmd("history.clear");cmd("history.import",exported.c_str());
+        fit();type("jl");restarted.top(prior.c_str());
+        CHECK(restarted.find("纪录")==1);
+    }
+    prelude_unload(data);
+    fs::remove_all(dir);
+}
+
 // The appearance preview and native candidate windows use the same geometry.
 // Exercise the short trial editor as well as the screen space above a caret.
 static void panelGeometry(){
@@ -128,6 +434,7 @@ int main(int argc,char **argv){
     const std::string dir=path.string();
     const char *profile=dir.c_str();
     checkLegacySettings(path / "upgrade");
+    learning(argv[1],path/"learning");
     auto *data=prelude_load_user(argv[1],profile);
     CHECK(data);
     auto cmd=[&](const char *op,const char *a="",const char *b="",const char *c=""){
@@ -498,6 +805,28 @@ int main(int argc,char **argv){
                 ime.reset();ime.type(input);CHECK(ime.find(symbol,false)==-1);
                 CHECK(prelude_option(argv[2],"symbols",1)==1);
             }
+            // The optional fixture is a disposable signed-package profile.
+            CHECK(prelude_option(argv[2],"learn",1)==1);
+            for(const auto &[mode,code,word,prefix] : std::initializer_list<std::tuple<int,const char*,const char*,const char*>>{
+                {PRE_JAPANESE,"konnichiha","こんにちは","konn"},
+                {PRE_KOREAN,"dkssudgktpdy","안녕하세요","dsgt"},
+                {PRE_RUSSIAN,"ghbdtn","привет","ghb"},
+                {PRE_SPANISH,"holandesa","holandesa","ho"},
+                {PRE_FRENCH,"bonjour","bonjour","bon"},
+                {PRE_PORTUGUESE,"obrigada","obrigada","obri"},
+                {PRE_GERMAN,"hallo","hallo","hal"}}) {
+                ime.reset();ime.key(int(PRE_SET_MODE)+mode);ime.type(code);
+                const auto chosen=ime.choose(word);
+                CHECK(prelude_acknowledge(ime.s,chosen.revision));
+                ime.reset();ime.type(prefix);
+                CHECK(ime.find(word)>=0 && ime.find(word)<=2);
+            }
+            ime.reset();ime.key(int(PRE_SET_MODE)+PRE_FRENCH);ime.type("ho");
+            CHECK(ime.find("holandesa",false)<0);
+            ime.reset();ime.type("zvxqjkw");
+            const auto rawFallback=ime.choose("zvxqjkw");
+            CHECK(!prelude_acknowledge(ime.s,rawFallback.revision));
+            CHECK(prelude_option(argv[2],"learn",0)==0);
             ime.reset();ime.key(PRE_SET_PINYIN);ime.type("bangbu");CHECK(ime.find("邦布")>=0);
             CHECK(prelude_option(argv[2],"skip.pinyin.interests",1)==1);prelude_refresh(ime.s);
             CHECK(ime.find("邦布",false)<0);

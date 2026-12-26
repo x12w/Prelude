@@ -1,8 +1,12 @@
 //! A user-authored phrase list and a separate, optional aggregate of
 //! acknowledged choices. No surrounding text, editor names or clip contents.
 use crate::{catalog::invalid, file, preferences::Preferences};
+#[path = "learning.rs"]
+mod learning;
+#[path = "training.rs"]
+mod training;
 use shurufa_engine::{
-    native::{Choice, Mode},
+    native::{desktop::Selection, Choice, Mode},
     review,
 };
 use std::{
@@ -11,13 +15,26 @@ use std::{
     fs::File,
     io::{self, Read, Write},
     path::Path,
+    sync::OnceLock,
     time::{SystemTime, UNIX_EPOCH},
 };
+pub use training::MODEL;
 pub const HISTORY: &str = "selections-v1.tsv";
 pub const PHRASES: &str = "phrases-v1.tsv";
 pub const LIMIT: usize = 8 << 20;
 const RECENT: usize = 2048;
 const MAX_PHRASES: usize = 20000;
+
+// Older versions already skip TSV comments. Keep one local bit for a
+// single explicit correction. No extra column in backups, no copy of
+// the rejected candidate, and no implicit permission to train it.
+const CORRECTED: &str = "# prelude: non-first";
+#[derive(PartialEq, Eq)]
+enum Format {
+    Portable,
+    Local,
+    Review,
+}
 
 pub fn now() -> u64 {
     SystemTime::now()
@@ -54,9 +71,9 @@ fn valid(mode: Mode, code: &str, text: &str, learn: bool) -> bool {
     !learn
         || (code.len() <= 40
             && text.chars().count() <= 24
-            && text != code
+            && (text != code || mode == Mode::EnglishPredict || mode.foreign())
             && !review::sensitive(text)
-            && !review::sensitive(&text.to_lowercase())
+            && (!text.chars().any(char::is_uppercase) || !review::sensitive(&text.to_lowercase()))
             && text
                 .chars()
                 .all(|c| c.is_alphabetic() || matches!(c, '-' | '\'' | '’')))
@@ -69,17 +86,96 @@ struct Pick {
     // The portable timestamp has second precision. Preserve selection order
     // within a second using the existing newest-first TSV row order.
     order: usize,
+    corrected: bool,
+    /// Derived only in memory. Removing the row also forgets every variant.
+    reading: OnceLock<Option<Vec<String>>>,
+    folded: OnceLock<String>,
+    // Transient associations are never serialized or exported.
+    links: Option<Box<learning::Links>>,
+    // None = unreviewed, zero = approved but not trained yet.
+    weight: Option<u16>,
+}
+impl Pick {
+    fn trained(&self) -> bool {
+        self.weight.unwrap_or(0) > 0
+    }
+    fn trusted(&self) -> bool {
+        self.weight.unwrap_or(0) >= 128
+    }
+    // Preserve an immediate correction even when the previous spelling has
+    // established personal evidence. A frequency-only profile opts out.
+    fn boost(&self, age: u64, window: u64, newest: (u64, usize)) -> u16 {
+        if age < window.min(900) && newest == (self.last, self.order) {
+            u16::MAX
+        } else {
+            self.weight.unwrap_or(0)
+        }
+    }
 }
 #[derive(Default)]
 pub struct Table {
     rows: BTreeMap<(&'static str, String, String), Pick>,
+    // Newest confirmed choice in each input method. A switch to another
+    // language must not advance the short-lived correction in this one.
+    newest: OnceLock<[(u64, usize); Mode::ALL.len()]>,
+    order: usize,
+    trained_at: u64,
+    only_trained: bool,
+    mixed_english: bool,
 }
 
 impl Table {
+    pub fn configure(&mut self, only_trained: bool, mixed_english: bool) {
+        if self.only_trained != only_trained || self.mixed_english != mixed_english {
+            self.newest.take();
+            self.only_trained = only_trained;
+            self.mixed_english = mixed_english;
+        }
+    }
+
+    // Disabled English suggestions and unreviewed rows must not steal
+    // the correction bonus from the last eligible choice.
+    fn latest(&self, mode: Mode) -> (u64, usize) {
+        self.newest.get_or_init(|| {
+            let mut latest = [(0, 0); Mode::ALL.len()];
+            for ((lang, _, word), p) in &self.rows {
+                if let Some(m) = Mode::from_code(lang) {
+                    if p.count != 0 && self.permits(m, word, p) {
+                        let slot = &mut latest[m as usize];
+                        *slot = (*slot).max((p.last, p.order));
+                    }
+                }
+            }
+            latest
+        })[mode as usize]
+    }
+
+    fn permits(&self, mode: Mode, word: &str, pick: &Pick) -> bool {
+        // Phrases are explicitly user-authored and have no selection count.
+        // Learned English completions in Pinyin follow the mixed-input
+        // switch, even if they were approved or imported on another device.
+        pick.count == 0
+            || ((!self.only_trained || pick.trained())
+                && (mode != Mode::Pinyin || self.mixed_english || !word.is_ascii()))
+    }
+
+    pub fn forget_links(&mut self, mode: Option<Mode>) {
+        for ((lang, ..), p) in &mut self.rows {
+            if mode.is_none_or(|m| m.code() == *lang) {
+                p.links = None;
+            }
+        }
+    }
     fn parse(&mut self, text: &str, history: bool) -> io::Result<()> {
+        self.parse_rows(text, history, false)
+    }
+    fn parse_rows(&mut self, text: &str, history: bool, local: bool) -> io::Result<()> {
         if text.len() > LIMIT {
             return Err(invalid("import exceeds 8 MiB"));
         }
+        self.newest.take();
+        let latest = now() + 86400;
+        let mut corrected = false;
         for (index, line) in text
             .trim_start_matches('\u{feff}')
             .lines()
@@ -87,6 +183,7 @@ impl Table {
             .enumerate()
         {
             if line.starts_with('#') {
+                corrected = local && history && line == CORRECTED;
                 continue;
             }
             let mut fields = line.split('\t');
@@ -114,7 +211,7 @@ impl Table {
                 let last = fields
                     .next()
                     .and_then(|s| s.parse::<u64>().ok())
-                    .filter(|v| *v <= now() + 86400)
+                    .filter(|v| *v <= latest)
                     .ok_or_else(|| invalid("invalid selection time"))?;
                 (count, last)
             } else {
@@ -127,11 +224,18 @@ impl Table {
                 .rows
                 .entry((m.code(), code.into(), word.into()))
                 .or_default();
+            // Importing new counts must not grant permission to train them.
+            if count > old.count || last > old.last {
+                old.weight = None;
+                old.corrected = corrected && count == 1 && m == Mode::Pinyin;
+            }
+            corrected = false;
             old.count = old.count.max(count);
             if last > old.last || old.order == 0 {
                 old.last = last;
-                old.order = usize::MAX - 1 - index;
+                old.order = usize::MAX / 2 - index;
             }
+            self.order = self.order.max(old.order);
             if self.rows.len() > if history { RECENT } else { MAX_PHRASES } {
                 return Err(invalid("too many entries"));
             }
@@ -145,7 +249,7 @@ impl Table {
             Ok(f) => {
                 let mut text = String::new();
                 f.take(LIMIT as u64 + 1).read_to_string(&mut text)?;
-                table.parse(&text, history)?;
+                table.parse_rows(&text, history, true)?;
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             Err(e) => return Err(e),
@@ -153,6 +257,9 @@ impl Table {
         Ok(table)
     }
     fn lines(&self) -> String {
+        self.render(Format::Portable)
+    }
+    fn render(&self, format: Format) -> String {
         use std::fmt::Write;
         let mut out = String::new();
         let mut rows = self.rows.iter().collect::<Vec<_>>();
@@ -160,16 +267,23 @@ impl Table {
             rows.sort_by_key(|(_, p)| Reverse((p.last, p.order, p.count)));
         }
         for ((lang, code, text), p) in rows {
+            if format == Format::Local && p.corrected && p.count == 1 {
+                let _ = writeln!(out, "{CORRECTED}");
+            }
             let _ = write!(out, "{lang}\t{code}\t{text}");
             if p.count != 0 {
                 let _ = write!(out, "\t{}\t{}", p.count, p.last);
+            }
+            if format == Format::Review {
+                let state = u8::from(p.weight.is_some()) + u8::from(p.trained());
+                let _ = write!(out, "\t{state}");
             }
             out.push('\n');
         }
         out
     }
     fn save(&self, path: &Path, durable: bool) -> io::Result<()> {
-        let bytes = self.lines();
+        let bytes = self.render(Format::Local);
         if bytes.len() > LIMIT {
             return Err(invalid("file too large"));
         }
@@ -186,6 +300,9 @@ impl Table {
             if *lang != mode.code() || key != raw {
                 break;
             }
+            if !self.permits(mode, word, p) {
+                continue;
+            }
             let age = time.saturating_sub(p.last);
             // Within the chosen time range, react immediately to a new choice.
             // Otherwise favor frequency and allow obsolete suggestions to fade.
@@ -200,7 +317,12 @@ impl Table {
                     p.last,
                 )
             };
-            matches.push((score, word));
+            let boost = if p.count == 0 {
+                0
+            } else {
+                p.boost(age, hours * 3600, self.latest(mode))
+            };
+            matches.push(((boost, score), word));
         }
         matches.sort_by_key(|(s, _)| Reverse(*s));
         for (_, word) in matches.into_iter().take(5).rev() {
@@ -217,37 +339,76 @@ impl Table {
     }
 }
 
-pub fn record(dir: &Path, mode: Mode, raw: &str, word: &str) -> io::Result<()> {
-    if !valid(mode, raw, word, true) {
-        return Ok(());
-    }
-    let path = dir.join(HISTORY);
-    let _guard = file::try_lock(&path)?;
-    let prefs = Preferences::read(dir)?;
-    if !prefs.flag("learn")
-        || prefs.flag("private")
-        || prefs.flag(&format!("skip.{}.learn", mode.code()))
-    {
-        return Ok(());
-    }
-    let mut table = Table::read(dir, true)?;
-    let p = table
-        .rows
-        .entry((mode.code(), raw.into(), word.into()))
-        .or_default();
-    p.count = p.count.saturating_add(1);
-    p.last = now();
-    p.order = usize::MAX;
-    if table.rows.len() > RECENT {
-        if let Some((k, _)) = table
-            .rows
-            .iter()
-            .min_by_key(|(_, p)| (p.last, p.order, p.count))
-        {
-            table.rows.remove(&k.clone());
+impl Table {
+    /// The caller holds the non-blocking writer lock and has refreshed the
+    /// table under that lock. Retain cached alignments of unchanged records.
+    pub fn record(
+        &mut self,
+        dir: &Path,
+        pick: &Selection,
+        previous: Option<&Selection>,
+        prefs: &Preferences,
+    ) -> io::Result<bool> {
+        let (mode, raw, word) = (pick.mode, pick.raw.as_str(), pick.text.as_str());
+        if !valid(mode, raw, word, true) {
+            return Ok(false);
         }
+        let time = now();
+        let prior = previous
+            .and_then(|s| {
+                let row = self
+                    .rows
+                    .get(&(mode.code(), s.raw.clone(), s.text.clone()))?;
+                // The previous record must still exist and have been selected
+                // in this process. An import/clear cannot resurrect an old link.
+                (time.saturating_sub(row.last) <= 300 && self.permits(mode, &s.text, row))
+                    .then_some(&row.links)?
+                    .as_deref()
+            })
+            .map(learning::Links::weak);
+        self.order = self.order.saturating_add(1);
+        self.newest.take();
+        let p = self
+            .rows
+            .entry((mode.code(), raw.into(), word.into()))
+            .or_default();
+        p.count = p.count.saturating_add(1);
+        p.corrected = p.count == 1
+            && mode == Mode::Pinyin
+            && word.len() >= 6
+            && (pick.corrected || pick.segmented);
+        p.last = time;
+        p.order = self.order;
+        let links = p
+            .links
+            .get_or_insert_with(|| Box::new(learning::Links::new(word)));
+        if let Some(previous) = prior {
+            links.observe(previous, time);
+        }
+        let mut pruned = false;
+        if self.rows.len() > RECENT {
+            if let Some((k, _)) = self
+                .rows
+                .iter()
+                .min_by_key(|(_, p)| (p.last, p.order, p.count))
+            {
+                pruned = self
+                    .rows
+                    .remove(&k.clone())
+                    .is_some_and(|p| p.weight.is_some());
+            }
+        }
+        // Revoke evicted rows before writing the new history. The same
+        // spelling chosen again later must start unreviewed.
+        if pruned {
+            self.save_model(dir, false)?;
+        }
+        self.save(&dir.join(HISTORY), false)?;
+        if self.due(prefs, time) && self.train(prefs, time) > 0 {
+            self.save_model(dir, false)?;
+        }
+        Ok(true)
     }
-    table.save(&path, false)
 }
 
 pub fn command(
@@ -262,7 +423,21 @@ pub fn command(
     if action == "list" {
         return Ok(Table::read(dir, history)?.lines());
     }
+    if history && matches!(action, "review" | "status") {
+        let table = Table::with_model(dir)?;
+        return Ok(if action == "review" {
+            table.render(Format::Review)
+        } else {
+            table.status()
+        });
+    }
     let _guard = file::lock(&path)?;
+    if history && matches!(action, "clear" | "reset") {
+        training::clear(dir)?;
+        if action == "reset" {
+            return Ok(String::new());
+        }
+    }
     if action == "clear" {
         match std::fs::remove_file(&path) {
             Ok(()) => (),
@@ -271,8 +446,14 @@ pub fn command(
         }
         return Ok(String::new());
     }
-    let mut t = Table::read(dir, history)?;
+    let mut t = if history {
+        Table::with_model(dir)?
+    } else {
+        Table::read(dir, false)?
+    };
+    let approved = t.approved();
     match action {
+        "approve" | "revoke" | "train" if history => return t.review(dir, action, a, b, c),
         "import" if !a.trim().is_empty() => t.parse(a, history)?,
         "add" if !history => {
             let mode = Mode::from_code(a).ok_or_else(|| invalid("invalid mode"))?;
@@ -293,6 +474,9 @@ pub fn command(
         }
         _ => return Err(invalid("unknown operation")),
     }
+    if history && approved != t.approved() {
+        t.save_model(dir, true)?;
+    }
     t.save(&path, true)?;
     Ok(t.rows.len().to_string())
 }
@@ -300,6 +484,51 @@ pub fn command(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn correction_is_local_and_never_grants_training_permission() {
+        let first = "pinyin\tjilu\t纪录\t1\t10\n";
+        let second = "pinyin\tbishi\t鄙视\t1\t9\n";
+        let local = format!("{CORRECTED}\n{first}{second}");
+        let mut t = Table::default();
+        t.parse_rows(&local, true, true).unwrap();
+        let corrected = ("pinyin", "jilu".into(), "纪录".into());
+        let accepted = ("pinyin", "bishi".into(), "鄙视".into());
+        assert!(t.rows[&corrected].corrected);
+        assert!(!t.rows[&accepted].corrected);
+        assert_eq!(t.render(Format::Local), local);
+        assert_eq!(t.lines(), format!("{first}{second}"));
+        assert!(!t.render(Format::Review).contains(CORRECTED));
+        assert_eq!(t.approved(), 0);
+        t.parse("pinyin\tjilu\t纪录\t2\t12\n", true).unwrap();
+        assert!(!t.render(Format::Local).contains(CORRECTED));
+        let mut imported = Table::default();
+        imported.parse(&local, true).unwrap();
+        assert!(!imported.rows[&corrected].corrected);
+        assert_eq!(imported.approved(), 0);
+    }
+
+    #[test]
+    fn newest_choice_ignores_inactive_records_even_when_options_change() {
+        let mut t = Table::default();
+        t.parse(
+            "pinyin\two\t我\t1\t9\npinyin\tshu\t树\t1\t10\npinyin\thel\thelp\t1\t11\n",
+            true,
+        )
+        .unwrap();
+        t.rows
+            .get_mut(&("pinyin", "wo".into(), "我".into()))
+            .unwrap()
+            .weight = Some(100);
+        t.configure(false, true);
+        assert_eq!(t.latest(Mode::Pinyin).0, 11);
+        t.configure(false, false);
+        assert_eq!(t.latest(Mode::Pinyin).0, 10);
+        t.configure(true, true);
+        assert_eq!(t.latest(Mode::Pinyin).0, 9);
+        t.configure(true, false);
+        assert_eq!(t.latest(Mode::EnglishPredict), (0, 0));
+    }
+
     #[test]
     fn most_recent_choice_wins_ties_without_inventing_timestamps() {
         let t = now();

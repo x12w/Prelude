@@ -477,6 +477,9 @@ static NSString *modeName(NSString *code) {
     control.state = [self get:key] ? NSControlStateValueOn : NSControlStateValueOff;
     control.accessibilityLabel = title;
     if ([key isEqualToString:@"otp"]) control.enabled = [self get:@"clipboard"] != 0;
+    if ([key isEqualToString:@"learn"]) control.enabled = ![self get:@"private"];
+    if ([key isEqualToString:@"adaptive"] || [key isEqualToString:@"reviewOnly"])
+        control.enabled = [self get:@"learn"] && ![self get:@"private"];
     [self bind:control to:^(NSControl *sender) { [self set:key value:((NSSwitch *)sender).state == NSControlStateValueOn]; }];
 }
 - (void)toggle:(NSString *)title key:(NSString *)key x:(CGFloat)x y:(CGFloat)y {
@@ -671,27 +674,32 @@ static NSString *modeName(NSString *code) {
 }
 - (void)prediction {
     if (_tab) { [self exclusions]; return; }
-    [self button:PRELabel(@"按输入方式") x:Left y:516 w:339 primary:NO action:^(NSControl *b) {
-        self->_restricted = [self get:@"default"]; [self go:Prediction tab:1];
-    }];
+    [self toggle:PRELabel(@"用选词记录优化预测") key:@"learn" x:Left y:121];
+    [self toggle:PRELabel(@"跨拼法与前缀匹配") key:@"adaptive" x:Left+365 y:121];
+    NSArray<NSNumber *> *hours = @[@0,@1,@6,@24,@168];
+    [self label:PRELabel(@"近期选词加权") x:Left y:173 w:130 size:14];
+    NSPopUpButton *recent = [self picker:@[PRELabel(@"按频次"),PRELabel(@"1 小时"),PRELabel(@"6 小时"),PRELabel(@"24 小时"),PRELabel(@"7 天")]
+          index:[hours indexOfObject:_prefs[@"suggestHours"]] x:Left+162 y:168 w:164
+          action:^(NSInteger i) { [self set:@"suggestHours" value:hours[i].integerValue]; }];
+    recent.enabled = [self get:@"learn"] && ![self get:@"private"];
+    [self button:PRELabel(@"选词记录与训练") x:Left+365 y:166 w:339 primary:NO action:^(NSControl *b) { [self go:Words tab:1]; }];
     NSArray *keys = @[@"context", @"private", @"emoji", @"symbols", @"english", @"readings",
-                      @"chat", @"clock", @"tools", @"interests", @"phrases", @"learn"];
+                      @"chat", @"clock", @"tools", @"interests", @"phrases"];
     NSArray *labels = @[PRELabel(@"参考光标前的文字"), PRELabel(@"全局隐私模式"), PRELabel(@"Emoji 候选"), PRELabel(@"符号候选"),
         PRELabel(@"中文输入中提示英文"), PRELabel(@"显示生僻字读音"), PRELabel(@"口语与简拼增强"), PRELabel(@"日期、时间候选"),
-        PRELabel(@"v / u 工具与表情检索"), PRELabel(@"使用兴趣词库"), PRELabel(@"使用自定义短语"), PRELabel(@"学习已确认的选词")];
+        PRELabel(@"v / u 工具与表情检索"), PRELabel(@"使用兴趣词库"), PRELabel(@"使用自定义短语")];
     for (NSUInteger i = 0; i < keys.count; ++i)
-        [self toggle:labels[i] key:keys[i] x:Left+365*(i%2) y:121+54*(i/2)];
-    [self label:PRELabel(@"每页候选") x:Left y:460 w:116 size:14];
-    [self picker:@[@"3",@"4",@"5",@"6",@"7",@"8",@"9"] index:[self get:@"pageSize"]-3 x:Left+130 y:455 w:131
+        [self toggle:labels[i] key:keys[i] x:Left+365*(i%2) y:222+47*(i/2)];
+    [self label:PRELabel(@"每页候选") x:Left+365 y:461 w:142 size:14];
+    [self picker:@[@"3",@"4",@"5",@"6",@"7",@"8",@"9"] index:[self get:@"pageSize"]-3 x:Left+527 y:456 w:164
           action:^(NSInteger i) { [self set:@"pageSize" value:i+3]; }];
-    NSArray<NSNumber *> *hours = @[@0,@1,@6,@24,@168];
-    [self label:PRELabel(@"近期选词加权") x:Left+365 y:460 w:130 size:14];
-    [self picker:@[PRELabel(@"按频次"),PRELabel(@"1 小时"),PRELabel(@"6 小时"),PRELabel(@"24 小时"),PRELabel(@"7 天")]
-          index:[hours indexOfObject:_prefs[@"suggestHours"]] x:Left+510 y:455 w:164
-          action:^(NSInteger i) { [self set:@"suggestHours" value:hours[i].integerValue]; }];
-    [self button:PRELabel(@"管理选词记录") x:Left+365 y:516 w:339 primary:NO action:^(NSControl *b) { [self go:Words tab:1]; }];
-    [self label:PRELabel(@"默认不记录选词。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。")
-              x:Left y:583 w:Body size:13];
+    [self button:PRELabel(@"按输入方式") x:Left y:516 w:Body primary:NO action:^(NSControl *b) {
+        self->_restricted = [self get:@"default"]; [self go:Prediction tab:1];
+    }];
+    NSString *tip = [self get:@"private"] ? PRELabel(@"默认不记录选词。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。")
+        : recent.enabled && [self get:@"adaptive"] ? PRELabel(@"用 jiagou 选过「加购」后，输入 jg 或 jiag 也能找到。关闭后只匹配相同输入码。")
+        : PRELabel(@"启用后仅在本机保存输入方式、编码、选词、改选标记、次数和时间。");
+    [self label:tip x:Left y:583 w:Body size:13];
 }
 - (NSString *)channel { return [self get:@"beta"] ? @"beta" : @"stable"; }
 - (NSString *)family { return _tab == 2 ? @"english" : _tab ? @"interests" : @"languages"; }
@@ -739,8 +747,12 @@ static NSString *modeName(NSString *code) {
                 version, [NSString stringWithFormat:@"%ld KB", (long)((r[5].integerValue+1023)/1024)]]];
         } else {
             if (_language && ![r[0] isEqualToString:@(pre_code(_modes[_language-1].intValue))]) continue;
-            if ([_selected isEqualToString:r[1]]) chosen = _display.count;
-            [_display addObject:@[modeName(r[0]), r[1], r[2], _tab ? r[3] : @""]];
+            NSString *key = _tab ? [[r subarrayWithRange:NSMakeRange(0,3)] componentsJoinedByString:@"\t"] : r[1];
+            if ([_selected isEqualToString:key]) chosen = _display.count;
+            if (_tab) {
+                NSString *state = r[5].integerValue == 2 ? PRELabel(@"已训练") : r[5].integerValue ? PRELabel(@"待训练") : @"—";
+                [_display addObject:@[modeName(r[0]), r[1], r[2], r[3], state]];
+            } else [_display addObject:@[modeName(r[0]), r[1], r[2], @""]];
         }
         [_shown addObject:r];
     }
@@ -945,21 +957,64 @@ static NSString *modeName(NSString *code) {
         [self update];
     }].enabled=loaded || !text;
 }
+- (void)trainingControls {
+    BOOL learning = [self get:@"learn"] && ![self get:@"private"];
+    PRERow status = rows(PRECommand(@"history.status",nil,nil,nil),3).firstObject;
+    BOOL hasEntries = status && status[0].integerValue > 0;
+    [self toggle:PRELabel(@"仅使用已训练的记录") key:@"reviewOnly" x:Left y:160 width:283];
+    [self label:PRELabel(@"自动训练") x:Left+298 y:164 w:126 size:13];
+    NSArray<NSNumber *> *days = @[@0,@1,@7,@30];
+    [self picker:@[PRELabel(@"仅手动"),PRELabel(@"1 天"),PRELabel(@"7 天"),PRELabel(@"30 天")]
+        index:[days indexOfObject:_prefs[@"trainDays"]] x:Left+427 y:159 w:116
+        action:^(NSInteger i){ [self set:@"trainDays" value:days[i].integerValue]; }].enabled = learning;
+    [self button:PRELabel(@"立即训练") x:Left+555 y:155 w:149 primary:YES action:^(NSControl *sender){
+        BOOL ok = PRECommand(@"history.train",nil,nil,nil) != nil;
+        [self note:ok ? PRELabel(@"已更新个人预测模型") : PRELabel(@"请检查选词记录、学习开关和文件权限。")];
+        [self update];
+    }].enabled = learning && hasEntries;
+    NSString *state = PRELabel(@"请检查选词记录、学习开关和文件权限。");
+    if (status) {
+        state = [NSString stringWithFormat:@"%@  %@ / %@", PRELabel(@"已训练"),status[1],status[0]];
+        if (status[2].doubleValue > 0) {
+            NSDate *when = [NSDate dateWithTimeIntervalSince1970:status[2].doubleValue];
+            NSString *date = [NSDateFormatter localizedStringFromDate:when dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
+            state = [state stringByAppendingFormat:@"    ·    %@  %@",PRELabel(@"上次训练"),date];
+        }
+    }
+    if (!learning) state = PRELabel(@"当前未开启学习。可以在「预测引擎」中启用，或在此删除旧记录。");
+    [self label:state x:Left y:207 w:535 size:13];
+    [self button:PRELabel(@"重置训练") x:Left+555 y:198 w:149 primary:NO action:^(NSControl *sender){
+        if (![self confirm:PRELabel(@"清除训练授权和权重，保留选词记录？")]) return;
+        if (!PRECommand(@"history.reset",nil,nil,nil)) [self note:PRELabel(@"操作未完成，请检查文件和权限。")];
+        [self update];
+    }].enabled = hasEntries || !status;
+    [self makeTable:@[PRELabel(@"输入方式"),PRELabel(@"编码"),PRELabel(@"内容"),PRELabel(@"次数"),PRELabel(@"训练")]
+        widths:@[@120,@146,@205,@62,@120] y:244 h:211];
+    for (int i=0; i<2; ++i) {
+        [self button:i ? PRELabel(@"移出训练") : PRELabel(@"加入训练") x:Left+i*146 y:467 w:136 primary:NO action:^(NSControl *sender){
+            PRERow r = [self selectedRow]; if (!r) return;
+            self->_selected = [[r subarrayWithRange:NSMakeRange(0,3)] componentsJoinedByString:@"\t"];
+            NSString *result = PRECommand(i ? @"history.revoke" : @"history.approve",r[0],r[1],r[2]);
+            [self note:result ? PRELabel(@"已保存") : PRELabel(@"请检查选词记录、学习开关和文件权限。")];
+            [self update];
+        }].enabled = i ? hasEntries : learning && _entries.count > 0;
+    }
+    [self label:PRELabel(@"周期到期后，下次确认选词时更新。") x:Left+298 y:475 w:406 size:13];
+}
 - (void)words {
     [self tabs:@[PRELabel(@"自定义短语"),PRELabel(@"选词记录"),PRELabel(@"个人词库")]];
     if (_tab==2) { [self personalDictionary]; return; }
     NSString *kind = _tab ? @"history" : @"phrases";
-    NSString *source = PRECommand([kind stringByAppendingString:@".list"],nil,nil,nil);
+    NSString *source = PRECommand(_tab ? @"history.review" : @"phrases.list",nil,nil,nil);
     if (!source) [self note:PRELabel(@"本地数据格式错误，请检查原始文件。")];
-    _entries = rows(source, _tab ? 5 : 3);
+    _entries = rows(source, _tab ? 6 : 3);
     NSMutableArray *modes = [NSMutableArray array];
     for (NSNumber *m in _modes) [modes addObject:PRELabel(@(pre_name(m.intValue)))];
     [self picker:[@[PRELabel(@"全部输入方式")] arrayByAddingObjectsFromArray:modes] index:_language
             x:Left+342 y:110 w:152 action:^(NSInteger i){self->_language = i; [self filterList];}];
     [self searchAt:Left+509 y:111 width:195 hint:PRELabel(@"搜索编码或短语")];
     if (_tab) {
-        [self label:[self get:@"learn"]?PRELabel(@"仅保留最近 2,048 条已确认的整词选择，可在「预测引擎」中随时关闭。"):
-            PRELabel(@"当前未开启学习。可以在「预测引擎」中启用，或在此删除旧记录。") x:Left y:168 w:Body size:13];
+        [self trainingControls];
     } else {
         [self picker:modes index:_phraseMode x:Left y:164 w:139 action:^(NSInteger i){ self->_phraseMode = i; }];
         _code = [NSTextField textFieldWithString:@""];
@@ -979,8 +1034,8 @@ static NSString *modeName(NSString *code) {
             [self note:PRELabel(@"已添加短语。")]; [self update];
         }];
     }
-    [self makeTable:@[PRELabel(@"输入方式"),PRELabel(@"编码"),PRELabel(@"内容"),_tab?PRELabel(@"次数"):@""]
-              widths:@[@124,@192,@289,@55] y:214 h:293];
+    if (!_tab) [self makeTable:@[PRELabel(@"输入方式"),PRELabel(@"编码"),PRELabel(@"内容"),@""]
+                       widths:@[@124,@192,@289,@55] y:214 h:293];
     [self filterList];
     [self label:[NSString stringWithFormat:PRELabel(@"本机共 %lu 条。导入会合并条目，导出包含本页全部输入方式。"),(unsigned long)_entries.count]
         x:Left y:521 w:Body size:13];

@@ -35,6 +35,22 @@ mod word_pack;
 pub use catalog::{ARCHIVE, MANIFEST};
 #[cfg(not(target_os = "ios"))]
 pub use preferences::preference;
+
+/// Local CLI and native windows use the same review lock and eligibility checks.
+#[cfg(not(target_os = "ios"))]
+pub fn training(dir: &std::path::Path, rebuild: bool) -> std::io::Result<String> {
+    commands::command(
+        dir,
+        if rebuild {
+            "history.train"
+        } else {
+            "history.status"
+        },
+        "",
+        "",
+        "",
+    )
+}
 use shurufa_engine::native::ffi::{prelude_load, Shared};
 use std::{
     ffi::{c_char, CStr},

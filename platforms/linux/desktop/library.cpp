@@ -38,7 +38,9 @@ QVariantMap Library::settings() {
 QVariantList Library::rows(const QString &name) const {
     QString content;
     if (name == "languages" || name == "interests") content = run("packs.list",name,"",channel());
-    else if (name == "history" || name == "phrases") content = run(name+".list");
+    else if (name == "history") content = run("history.review");
+    else if (name == "training") content = run("history.status");
+    else if (name == "phrases") content = run("phrases.list");
     QVariantList rows;
     for (const auto &line : content.split('\n',Qt::SkipEmptyParts)) rows.push_back(line.split('\t'));
     return rows;
@@ -64,6 +66,7 @@ bool Library::edit(const QString &op, const QString &a, const QString &b, const 
     if (busy() && op.startsWith("packs.")) return false;
     if (run(op,a,b,c).isNull()) {
         if (op.startsWith("phrases.")) emit notice("无法保存，请检查输入方式、简码和短语");
+        else if (op.startsWith("history.")) emit notice("请检查选词记录、学习开关和文件权限。");
         else emit notice("操作未完成，请保留至少一种可用输入法");
         return false;
     }

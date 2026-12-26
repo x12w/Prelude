@@ -13,6 +13,10 @@ const HELP:&str="Usage: prelude-settings switch|close [first|raw|discard]\n\
   discard keeps only words already selected. With no value, show the current choice.\n\
   prelude-settings undo-pick [on|off] (Backspace undoes the last partial choice, on by default)\n\
   prelude-settings panel-preedit [on|off] (keep spelling in the candidate panel until confirmed)\n\
+  prelude-settings learn [on|off] (learn from confirmed choices locally, off by default)\n\
+  prelude-settings adaptive [on|off] (match variants and prefixes, requires learning)\n\
+  prelude-settings review-only [on|off] (use only trained selections for ranking)\n\
+  prelude-settings training [status|now|off|daily|weekly|monthly] (only entries approved in settings)\n\
   prelude-settings english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]\n\
   prelude-settings languages|interests check|install ID [--channel stable|beta] [--catalog DIRECTORY]\n\
   status and restore are offline. check and install use the official HTTPS catalog\n\
@@ -114,7 +118,36 @@ fn run() -> io::Result<()> {
         return Ok(());
     }
     let dir = default_directory().ok_or_else(|| io::Error::other("missing per-user directory"))?;
-    if op == "undo-pick" || op == "panel-preedit" {
+    if op == "training" {
+        let action = args.next().unwrap_or_else(|| "status".into());
+        if args.next().is_some() {
+            return Err(io::Error::other(HELP));
+        }
+        let days = match action.to_str() {
+            Some("status" | "now") => -1,
+            Some("off") => 0,
+            Some("daily") => 1,
+            Some("weekly") => 7,
+            Some("monthly") => 30,
+            _ => return Err(io::Error::other(HELP)),
+        };
+        let period = prelude_platform::preference(&dir, "trainDays", days)?;
+        let result = prelude_platform::training(&dir, action == "now")?;
+        let mut fields = result.split('\t');
+        let (approved, trained, last) = (
+            fields.next().unwrap_or("0"),
+            fields.next().unwrap_or("0"),
+            fields.next().unwrap_or("0"),
+        );
+        println!(
+            "training interval_days={period} approved={approved} trained={trained} last={last}"
+        );
+        return Ok(());
+    }
+    if matches!(
+        op.to_str(),
+        Some("undo-pick" | "panel-preedit" | "learn" | "adaptive" | "review-only")
+    ) {
         let value = match args.next() {
             None => -1,
             Some(v) if v == "on" && args.next().is_none() => 1,
@@ -127,7 +160,13 @@ fn run() -> io::Result<()> {
             }
             composition::undo_pick(&dir)
         } else {
-            prelude_platform::preference(&dir, "panelPreedit", value)? == 1
+            let key = match op.to_str() {
+                Some("learn") => "learn",
+                Some("adaptive") => "adaptive",
+                Some("review-only") => "reviewOnly",
+                _ => "panelPreedit",
+            };
+            prelude_platform::preference(&dir, key, value)? == 1
         };
         println!(
             "{} {}",

@@ -1,7 +1,7 @@
 use super::{
     calendar,
     decode::{Keyboard, Predictions, Remainder, Source, Spelling, LIMIT},
-    desktop::{self, Settings},
+    desktop::{self, Selection, Settings},
     Choice, Resources,
 };
 use std::sync::Arc;
@@ -109,6 +109,45 @@ pub(super) fn tail(s: &str) -> &str {
     &s[s.char_indices().rev().nth(63).map_or(0, |(i, _)| i)..]
 }
 
+// Some ordinary text fields do not advertise a secure input type. Avoid
+// applying or extending a profile near common credential and link markers.
+fn protected_context(text: &str) -> bool {
+    if text.is_empty() {
+        return false;
+    }
+    if text.contains(|c: char| c.is_numeric() || matches!(c, '@' | '＠'))
+        || text.contains("://")
+        || crate::review::sensitive(text)
+    {
+        return true;
+    }
+    let lower = text.to_lowercase();
+    [
+        "www.",
+        "password",
+        "passcode",
+        "passphrase",
+        "one-time",
+        "verification code",
+        "security code",
+        "login code",
+        "mot de passe",
+        "contraseña",
+        "senha",
+        "passwort",
+        "пароль",
+        "認証コード",
+        "パスワード",
+        "인증번호",
+        "비밀번호",
+    ]
+    .iter()
+    .any(|tag| lower.contains(tag))
+        || lower
+            .split(|c: char| !c.is_ascii_alphabetic())
+            .any(|s| matches!(s, "otp" | "pin"))
+}
+
 enum Action {
     Type(char),
     Literal(char),
@@ -165,7 +204,9 @@ pub struct Session {
     palette: Option<Vec<String>>,
     search: Option<String>,
     deferred_default: bool,
-    pending_learning: Option<(Mode, String, String)>,
+    pending_learning: Option<(Selection, Option<Selection>)>,
+    last_choice: Option<Selection>,
+    learnable: bool,
     width: usize,
     privacy: Privacy,
     chinese: Mode,
@@ -219,6 +260,8 @@ impl Session {
             trial: false,
             fallback_english: Default::default(),
             pending_learning: None,
+            last_choice: None,
+            learnable: false,
             methods: None,
             palette: None,
             search: None,
@@ -363,6 +406,7 @@ impl Session {
         self.appended.clear();
         self.replace_english = false;
         self.input.clear();
+        self.learnable = false;
         self.segments.clear();
         self.spelling = None;
         self.cursor = 0;
@@ -374,6 +418,7 @@ impl Session {
         self.clear();
         self.english = Default::default();
         self.context.clear();
+        self.last_choice = None;
         self.quote_open = [false; 2];
     }
     pub fn set_privacy(&mut self, privacy: Privacy) {
@@ -420,10 +465,19 @@ impl Session {
                     // A restriction for a different language must not steal
                     // the user's current highlight or invalidate its click.
                     let changed = next.skip(self.mode) != self.options.skip(self.mode);
+                    if !next.learn
+                        || next.skip(self.mode).learn
+                        || next.adaptive != self.options.adaptive
+                    {
+                        self.learnable = false;
+                        self.pending_learning = None;
+                        self.last_choice = None;
+                    }
                     self.options.skip = next.skip;
                     let refresh = changed || next != self.options;
                     self.options = next;
                     if clear_context {
+                        self.last_choice = None;
                         self.context.clear();
                         self.predicted = None;
                         self.replace_english = false;
@@ -489,28 +543,34 @@ impl Session {
     fn normal_user(&self) -> bool {
         !self.touch
             && self.privacy == Privacy::Normal
-            && !crate::review::sensitive(&self.context)
-            && !self
-                .context
-                .contains(|c: char| c.is_ascii_digit() || c == '@')
+            && !protected_context(&self.context)
+            && (self.mode != Mode::EnglishPredict || !super::english::blocked(&self.context))
     }
-    /// Hosts acknowledge an explicit whole-word selection after the target
-    /// editor accepts it. Dropped edits and automatic boundaries never learn.
+    fn can_learn(&self) -> bool {
+        self.options.learn
+            && !self.options.skip(self.mode).learn
+            && !self.trial
+            && self.normal_user()
+    }
+
+    /// A host acknowledges only after the target accepts the complete edit.
+    /// Partial picks, dropped edits and automatic boundaries never persist.
     pub(super) fn acknowledge(&mut self, rev: u64) -> bool {
-        if rev != self.revision || self.trial || !self.options.learn || !self.normal_user() {
+        if rev != self.revision || !self.can_learn() {
             return false;
         }
-        let Some((mode, raw, word)) = self.pending_learning.take() else {
+        let Some((pick, previous)) = self.pending_learning.take() else {
             return false;
         };
-        if self.options.skip(mode).learn {
-            return false;
+        let recorded = self
+            .data
+            .desktop
+            .get()
+            .is_some_and(|d| d.confirmed(&pick, previous.as_ref()));
+        if recorded && self.options.adaptive && self.can_context() {
+            self.last_choice = Some(pick);
         }
-        if let Some(d) = self.data.desktop.get() {
-            d.picked(mode, &raw, &word);
-            return true;
-        }
-        false
+        recorded
     }
     pub fn set_context(&mut self, value: &str) {
         if !self.can_context()
@@ -524,6 +584,7 @@ impl Session {
         if value != self.context {
             self.begin();
             self.clear();
+            self.last_choice = None;
             self.context = value.into();
         }
     }
@@ -539,6 +600,9 @@ impl Session {
             && self.methods.is_none()
     }
     fn remember(&mut self, text: &str) {
+        // Any intervening commit breaks adjacency. A confirmed selection
+        // reinstates it only after the editor has accepted the edit.
+        self.last_choice = None;
         if self.can_context() {
             self.context.push_str(text);
             self.context = tail(&self.context).into();
@@ -717,11 +781,9 @@ impl Session {
                     .assist
                     .enrich(self.mode, &self.input, &self.options, &mut self.choices);
             }
-            if self.normal_user() {
-                if let Some(d) = self.data.desktop.get() {
-                    d.promote(self.mode, &self.input, &self.context, &mut self.choices);
-                }
-            }
+        }
+        if !self.touch && n > 0 {
+            self.rank_desktop();
         }
         if self.mode == Mode::Pinyin
             && self.privacy == Privacy::Normal
@@ -741,6 +803,43 @@ impl Session {
                 );
             }
         }
+    }
+    fn rank_desktop(&mut self) {
+        let Some(adapter) = self.data.desktop.get() else {
+            return;
+        };
+        let remainder = !self.segments.is_empty();
+        let english = self.mode == Mode::EnglishPredict;
+        let append_only = english && !self.replace_english;
+        if !self.normal_user()
+            || ((remainder || append_only)
+                && (!self.options.learn
+                    || !self.options.adaptive
+                    || self.options.skip(self.mode).learn))
+        {
+            return;
+        }
+        let combined;
+        let context = if remainder && self.can_context() {
+            combined = self.context.clone() + &self.prefix();
+            if protected_context(&combined) {
+                return;
+            }
+            tail(&combined)
+        } else {
+            &self.context
+        };
+        adapter.rank(
+            desktop::Ranking {
+                data: &self.data,
+                mode: self.mode,
+                raw: if english { &self.appended } else { &self.input },
+                context,
+                remainder,
+                append_only,
+            },
+            &mut self.choices,
+        );
     }
     /// Only touch keyboards have a persistent strip for predictions between words.
     /// Desktop uses the same context when ranking the next non-empty input.
@@ -766,11 +865,6 @@ impl Session {
                         .predict_with_chat(&self.context, self.options.chat)
                 }
             };
-            if self.normal_user() {
-                if let Some(d) = self.data.desktop.get() {
-                    d.promote(self.mode, "", &self.context, &mut self.choices);
-                }
-            }
         }
     }
     /// A touch client has already inserted the letters into its proxy.
@@ -823,11 +917,9 @@ impl Session {
             self.data
                 .assist
                 .enrich(self.mode, &self.appended, &self.options, &mut self.choices);
-            if self.normal_user() {
-                if let Some(d) = self.data.desktop.get() {
-                    d.promote(self.mode, &self.appended, &self.context, &mut self.choices);
-                }
-            }
+        }
+        if !self.touch && !self.appended.is_empty() {
+            self.rank_desktop();
         }
     }
     pub(super) fn english_anchor(&mut self) {
@@ -848,12 +940,10 @@ impl Session {
     }
     fn pick(&mut self, index: usize) {
         if self.palette.is_none()
-            && self.options.learn
-            && !self.options.skip(self.mode).learn
-            && !self.trial
-            && self.normal_user()
+            && self.learnable
+            && self.can_learn()
             && !self.special()
-            && self.segments.is_empty()
+            && (self.segments.is_empty() || self.options.adaptive)
         {
             if let Some(c) = self.choices.get(index) {
                 let raw = if self.mode == Mode::EnglishPredict {
@@ -861,9 +951,30 @@ impl Session {
                 } else {
                     &self.input
                 };
-                if !raw.is_empty() && (self.mode == Mode::EnglishPredict || c.consumed == raw.len())
+                if !raw.is_empty()
+                    && (self.mode == Mode::EnglishPredict || c.consumed == raw.len())
+                    && (self.mode != Mode::EnglishPredict
+                        || c.text != *raw
+                        || self.options.adaptive && self.english.contains(&c.text))
                 {
-                    self.pending_learning = Some((self.mode, raw.clone(), c.text.clone()));
+                    // Only the still-selected segments count. A prior undo has
+                    // already restored its keys and removed the discarded text.
+                    let mut keys: String = self.segments.iter().map(|s| s.raw.as_str()).collect();
+                    keys.push_str(raw);
+                    let previous = self.last_choice.take().filter(|last| {
+                        self.can_context()
+                            && self.options.adaptive
+                            && self.mode == last.mode
+                            && self.context.trim_end_matches(' ').ends_with(&last.text)
+                    });
+                    let pick = Selection {
+                        mode: self.mode,
+                        raw: keys,
+                        text: self.prefix() + &c.text,
+                        segmented: !self.segments.is_empty(),
+                        corrected: index != 0,
+                    };
+                    self.pending_learning = Some((pick, previous));
                 }
             }
         }
@@ -872,6 +983,7 @@ impl Session {
     fn accept(&mut self, index: usize) {
         if let Some(values) = &self.palette {
             if let Some(v) = values.get(index) {
+                self.last_choice = None;
                 self.commit.push_str(v);
                 self.clear();
             }
@@ -1002,6 +1114,9 @@ impl Session {
 
     fn type_char(&mut self, c: char) {
         if self.mode == Mode::EnglishPredict {
+            if self.appended.is_empty() {
+                self.learnable = self.can_learn();
+            }
             // Publish the literal once, even without a model or matches.
             // Only remember the word in prediction context at its boundary.
             self.commit.push(c);
@@ -1035,6 +1150,9 @@ impl Session {
         }
         if self.mode == Mode::Wubi && self.input.len() >= 4 {
             return;
+        }
+        if self.input.is_empty() && self.segments.is_empty() {
+            self.learnable = self.can_learn();
         }
         self.input.insert(self.cursor, c);
         self.cursor += 1;
@@ -1130,6 +1248,7 @@ impl Session {
             self.english = Default::default();
         }
         self.mode = mode;
+        self.last_choice = None;
         self.context.clear();
     }
 

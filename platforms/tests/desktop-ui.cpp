@@ -50,6 +50,13 @@ static void measure(QQuickItem *item, int section, int locale, int width, QSet<Q
     for (auto *child : item->childItems()) measure(child, section, locale, width, issues);
 }
 
+static QQuickItem *named(QQuickItem *item, const QString &id) {
+    if (item->objectName() == id && item->isVisible()) return item;
+    for (auto *child : item->childItems())
+        if (auto *result = named(child, id)) return result;
+    return nullptr;
+}
+
 int main(int argc, char **argv) {
     QTemporaryDir tmp;
     CHECK(tmp.isValid());
@@ -74,6 +81,44 @@ int main(int argc, char **argv) {
     model.setWindow(window);
     auto *picker = window->findChild<QObject *>("displayLanguage");
     CHECK(picker);
+    auto *variants = window->findChild<QQuickItem *>("historyVariants");
+    auto *history = window->findChild<QQuickItem *>("historyShortcut");
+    auto *personal = window->findChild<QQuickItem *>("personalPage");
+    CHECK(variants && history && personal);
+    CHECK(window->setProperty("section", 4));
+    CHECK(!model.options()["learn"].toBool() && !variants->isVisible());
+    CHECK(model.setOption("learn", 1));
+    settle(window);
+    CHECK(variants->isVisible() && model.options()["adaptive"].toBool());
+    CHECK(model.setOption("adaptive", 0) && !model.options()["adaptive"].toBool());
+    CHECK(model.setOption("adaptive", 1));
+    CHECK(QMetaObject::invokeMethod(history, "clicked"));
+    settle(window);
+    CHECK(window->property("section").toInt() == 6 && personal->property("history").toBool());
+    auto *library = model.library();
+    CHECK(library->edit("history.import", "pinyin\tjiagou\t加购\t3\t1754000000\n", "", ""));
+    CHECK(model.setOption("reviewOnly", 1) && model.setOption("trainDays", 7));
+    settle(window);
+    auto click = [&](const QString &id) {
+        auto *action = named(window->contentItem(), id);
+        CHECK(action && action->isEnabled());
+        CHECK(QMetaObject::invokeMethod(action, "clicked"));
+        settle(window);
+    };
+    auto state = [&]{ return library->rows("history").at(0).toStringList().at(5); };
+    CHECK(state() == "0");
+    CHECK(named(window->contentItem(),"trainDays")->property("currentIndex").toInt() == 2);
+    CHECK(!named(window->contentItem(), "trainNow")->isEnabled());
+    click("reviewEntry0");
+    CHECK(state() == "1");
+    click("trainNow");
+    CHECK(state() == "2");
+    click("reviewEntry0");
+    CHECK(state() == "0");
+    click("reviewEntry0");
+    click("trainNow");
+    CHECK(model.setOption("reviewOnly", 0));
+    CHECK(window->setProperty("section", 0));
     const QString example = "nihao";
     for (auto ch : example) CHECK(model.trial()->key(ch.toUpper().unicode(), QString(ch), 0, false, false));
     const auto trial = model.trial()->view();
@@ -116,7 +161,7 @@ int main(int argc, char **argv) {
                 labels = 0;
                 measure(window->contentItem(), section, locale, window->width(), issues);
                 CHECK(labels > 12);
-                if (qEnvironmentVariableIsSet("PRELUDE_TEST_SHOTS") && (locale == 6 || locale == 8))
+                if (qEnvironmentVariableIsSet("PRELUDE_TEST_SHOTS") && (locale == 6 || locale == 8 || ((section == 4 || section == 6) && locale <= 1)))
                     CHECK(window->grabWindow().save(QString("%1/qt-%2-%3-%4.png")
                         .arg(qEnvironmentVariable("PRELUDE_TEST_SHOTS")).arg(locale).arg(size.width()).arg(section)));
             }

@@ -25,6 +25,9 @@ const OPTIONS: &[(&str, i32, i32, i32)] = &[
     ("readings", 0, 1, 1),
     ("phrases", 0, 1, 1),
     ("learn", 0, 1, 0),
+    ("adaptive", 0, 1, 1),
+    ("reviewOnly", 0, 1, 0),
+    ("trainDays", 0, 30, 0),
     ("chat", 0, 1, 1),
     ("punctuation", 0, 1, 1),
     ("panelPreedit", 0, 1, cfg!(windows) as i32),
@@ -165,9 +168,10 @@ impl Preferences {
         }
         for &(key, lo, hi, _) in OPTIONS {
             if prefs.0.get(key).is_some()
-                && !prefs.0[key]
-                    .as_i64()
-                    .is_some_and(|v| (lo as i64..=hi as i64).contains(&v))
+                && !prefs.0[key].as_i64().is_some_and(|v| {
+                    (lo as i64..=hi as i64).contains(&v)
+                        && (key != "trainDays" || matches!(v, 0 | 1 | 7 | 30))
+                })
             {
                 return Err(invalid("invalid option"));
             }
@@ -265,6 +269,7 @@ impl Preferences {
             readings: self.flag("readings"),
             phrases: self.flag("phrases"),
             learn: self.flag("learn"),
+            adaptive: self.flag("adaptive"),
             chat: self.flag("chat"),
             punctuation: self.flag("punctuation"),
             panel_preedit: self.flag("panelPreedit"),
@@ -339,7 +344,9 @@ impl Preferences {
             self.0["modes"] = json!(list.into_iter().map(Mode::code).collect::<Vec<_>>());
         } else {
             let (lo, hi, _) = option(key)?;
-            if !(lo..=hi).contains(&value) {
+            if !(lo..=hi).contains(&value)
+                || (key == "trainDays" && !matches!(value, 0 | 1 | 7 | 30))
+            {
                 return Err(invalid("option out of range"));
             }
             crate::colors::change(&mut self.0, "look", key, value);

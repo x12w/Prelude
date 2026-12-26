@@ -130,7 +130,7 @@ ApplicationWindow {
     function focusTrial() {
         if (section === 0 && !glossary.visible) typingPage.focusInput()
     }
-    function navigate(index) {
+    function navigate(index, showHistory = false) {
         if ((section === 0 || section === 2) && index !== 0 && index !== 2) appModel.trial.cancel()
         section = index
         predictionMode = -1
@@ -139,7 +139,10 @@ ApplicationWindow {
         if (index === 0) Qt.callLater(win.focusTrial)
         else body.forceActiveFocus()
         if (index === 3) appModel.system.refresh()
-        if (index === 6) library.reload()
+        if (index === 6) {
+            if (showHistory) personalPage.change(true)
+            else library.reload()
+        }
     }
     Connections {
         target: appModel
@@ -1116,6 +1119,41 @@ ApplicationWindow {
         Column {
             width: parent.width
             visible: win.predictionMode < 0
+            RowLayout {
+                width: parent.width
+                Title { text: win.ui("个性化预测"); Layout.fillWidth: true }
+                NavAction {
+                    objectName: "historyShortcut"
+                    text: win.ui("选词记录与训练"); subtle: true; Layout.topMargin: 12
+                    onClicked: win.navigate(6, true)
+                }
+            }
+            Group {
+                SwitchRow {
+                    name: "learn"; glyph: "history"; title: win.ui("用选词记录优化预测")
+                    description: win.ui("启用后仅在本机保存输入方式、编码、选词、改选标记、次数和时间。关闭后停止记录和使用，可在「短语与记录」删除已有数据。")
+                    available: !win.settings.privateMode
+                }
+                Divider { visible: Boolean(win.settings.learn) }
+                SwitchRow {
+                    objectName: "historyVariants"
+                    name: "adaptive"; glyph: "spark"; title: win.ui("跨拼法与前缀匹配")
+                    description: win.ui("用 jiagou 选过「加购」后，输入 jg 或 jiag 也能找到。关闭后只匹配相同输入码。")
+                    visible: Boolean(win.settings.learn); available: !win.settings.privateMode
+                }
+                Divider { visible: Boolean(win.settings.learn) }
+                Setting {
+                    visible: Boolean(win.settings.learn)
+                    glyph: "history"; title: win.ui("近期选择优先")
+                    description: win.ui("时间范围以外的选词按使用次数和时间衰减")
+                    Picker {
+                        width: 130; enabled: !win.settings.privateMode
+                        model: [win.ui("仅频率"), win.ui("1 小时"), win.ui("6 小时"), win.ui("24 小时"), win.ui("7 天")]
+                        currentIndex: [0,1,6,24,168].indexOf(win.settings.suggestHours)
+                        onActivated: i=>appModel.setOption("suggestHours",[0,1,6,24,168][i])
+                    }
+                }
+            }
             Title { text: win.ui("候选与上下文") }
             Group {
                 SwitchRow { glyph: "text"; name: "context"; title: win.ui("使用光标前的文字"); available: !win.settings.privateMode; description: win.ui("仅在本机使用当前编辑框的上文") }
@@ -1140,19 +1178,6 @@ ApplicationWindow {
                 SwitchRow { name: "interests"; glyph: "book"; title: win.ui("启用兴趣词库"); description: win.ui("可在资源页分别启停词库"); available: !win.settings.privateMode }
                 Divider {}
                 SwitchRow { name: "phrases"; glyph: "edit"; title: win.ui("使用个人短语"); available: !win.settings.privateMode }
-                Divider {}
-                SwitchRow { name: "learn"; glyph: "history"; title: win.ui("根据选词调整顺序"); description: win.ui("保存输入方式、简码、所选词、次数与时间。关闭后停止记录及使用，已有数据可在短语与记录中删除。"); available: !win.settings.privateMode }
-                Divider {}
-                Setting {
-                    glyph: "history"; title: win.ui("近期选择优先")
-                    description: win.ui("时间范围以外的选词按使用次数和时间衰减")
-                    Picker {
-                        width: 130; enabled: win.settings.learn && !win.settings.privateMode
-                        model: [win.ui("仅频率"), win.ui("1 小时"), win.ui("6 小时"), win.ui("24 小时"), win.ui("7 天")]
-                        currentIndex: [0,1,6,24,168].indexOf(win.settings.suggestHours)
-                        onActivated: i=>appModel.setOption("suggestHours",[0,1,6,24,168][i])
-                    }
-                }
             }
         }
     }
@@ -1467,6 +1492,15 @@ ApplicationWindow {
             return visible && vocabulary ? win.library.personalWords() : []
         }
         readonly property bool loaded: info.length===4
+        readonly property bool learning: Boolean(win.settings.learn) && !win.settings.privateMode
+        readonly property var training: {
+            const rev=win.library.revision
+            return visible && history ? win.library.rows("training")[0] || [] : []
+        }
+        readonly property string trained: training.length===3 ?
+            win.ui("已训练")+"  "+training[1]+" / "+training[0]+(Number(training[2]) ?
+                "    ·    "+win.ui("上次训练")+"  "+Qt.formatDateTime(new Date(Number(training[2])*1000),"yyyy-MM-dd HH:mm") : "") :
+            win.ui("请检查选词记录、学习开关和文件权限。")
         readonly property var entries: {
             const rev=win.library.revision
             return visible && !vocabulary ? win.library.rows(table) : []
@@ -1554,7 +1588,56 @@ ApplicationWindow {
             }
             Group {
                 visible: personal.history
-                SwitchRow { title: win.ui("记录并学习选词"); name: "learn"; glyph:"history"; available: !win.settings.privateMode; description: win.ui("只在本机按输入方式调序，最多保留 2048 条") }
+                Setting {
+                    glyph: "history"; title: win.ui("用选词记录优化预测")
+                    description: win.ui("只在本机按输入方式调序，最多保留 2048 条")
+                    NavAction { text: win.ui("预测引擎"); subtle: true; onClicked: win.navigate(4) }
+                    Toggle { text: win.ui("用选词记录优化预测"); option: "learn"; enabled: !win.settings.privateMode }
+                }
+                Divider { visible: Boolean(win.settings.learn) }
+                SwitchRow {
+                    objectName: "reviewOnly"
+                    visible: Boolean(win.settings.learn)
+                    name: "reviewOnly"; glyph: "shield"; title: win.ui("仅使用已训练的记录")
+                    description: win.ui("新选词仍会记录，加入训练并完成训练后才影响排序。")
+                    available: personal.learning
+                }
+                Divider { visible: Boolean(win.settings.learn) }
+                Setting {
+                    visible: Boolean(win.settings.learn)
+                    glyph: "history"; title: win.ui("自动训练")
+                    description: win.ui("周期到期后，下次确认选词时更新。")
+                    Picker {
+                        objectName: "trainDays"
+                        width: 130; enabled: personal.learning
+                        model: [win.ui("仅手动"), win.ui("1 天"), win.ui("7 天"), win.ui("30 天")]
+                        currentIndex: [0,1,7,30].indexOf(win.settings.trainDays)
+                        onActivated: i=>appModel.setOption("trainDays",[0,1,7,30][i])
+                    }
+                }
+            }
+            Group {
+                visible: personal.history && (Boolean(win.settings.learn) || Number(personal.training[0])>0 || !personal.training.length)
+                Setting {
+                    glyph: "spark"; title: win.ui("个人预测模型")
+                    description: personal.trained
+                    NavAction {
+                        objectName: "resetTraining"
+                        text: win.ui("重置训练"); subtle: true
+                        visible: Number(personal.training[0])>0 || !personal.training.length
+                        onClicked: win.confirm(win.ui("重置训练"),win.ui("清除训练授权和权重，保留选词记录？"),()=>win.library.edit("history.reset","","",""))
+                    }
+                    NavAction {
+                        objectName: "trainNow"
+                        text: win.ui("立即训练"); filled: true
+                        enabled: personal.learning && Number(personal.training[0])>0
+                        onClicked: { if (win.library.edit("history.train","","","")) win.flash(win.ui("已更新个人预测模型")) }
+                    }
+                }
+            }
+            Note {
+                visible: personal.history && Boolean(win.settings.learn)
+                text: win.ui("只在本机训练已勾选的记录。移出训练后，相关权重立即失效。")
             }
             Rectangle {
                 visible: !personal.history
@@ -1606,7 +1689,21 @@ ApplicationWindow {
                         Setting {
                             title: entry.modelData[2]; glyph:personal.history?"history":"text"
                             description: win.methodName(entry.modelData[0])+"   ·   "+entry.modelData[1]+(personal.history&&entry.modelData.length>=5 ?
-                                "   ·   "+entry.modelData[3]+win.ui(" 次   ·   ")+Qt.formatDateTime(new Date(Number(entry.modelData[4])*1000),"yyyy-MM-dd HH:mm"):"")
+                                "   ·   "+entry.modelData[3]+win.ui(" 次   ·   ")+Qt.formatDateTime(new Date(Number(entry.modelData[4])*1000),"yyyy-MM-dd HH:mm")+
+                                (entry.modelData[5]==="2" ? "   ·   "+win.ui("已训练") : entry.modelData[5]==="1" ? "   ·   "+win.ui("待训练") : ""):"")
+                            NavAction {
+                                objectName: "reviewEntry"+entry.index
+                                readonly property bool approved: Number(entry.modelData[5])>0
+                                visible: personal.history && (Boolean(win.settings.learn) || approved)
+                                enabled: approved || (personal.learning && !win.settings["skip."+entry.modelData[0]+".learn"])
+                                text: approved ? "✓  "+win.ui("移出训练") : win.ui("加入训练")
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.checked: approved
+                                onClicked: {
+                                    const r=entry.modelData
+                                    win.library.edit(approved ? "history.revoke" : "history.approve",r[0],r[1],r[2])
+                                }
+                            }
                             IconAction {
                                 glyph: "delete"; text: win.ui("删除这条记录")
                                 onClicked: {
@@ -2161,7 +2258,7 @@ ApplicationWindow {
                 LanguagePage { visible: win.section === 1 }
                 PredictionPage { visible: win.section === 4 }
                 ResourcePage { visible: win.section === 5 }
-                PersonalPage { visible: win.section === 6 }
+                PersonalPage { id: personalPage; objectName: "personalPage"; visible: win.section === 6 }
                 ToolsPage { visible: win.section === 7 }
                 GuidePage { visible: win.section === 8 }
                 InkPage { visible: win.section === 9 }

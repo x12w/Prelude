@@ -6,7 +6,7 @@ use crate::{
     preferences::{self, Preferences},
 };
 use shurufa_engine::native::{
-    desktop::{Clock, Desktop, Settings},
+    desktop::{Clock, Desktop, Ranking, Selection, Settings},
     Choice, Mode,
 };
 use std::{
@@ -16,10 +16,18 @@ use std::{
     time::SystemTime,
 };
 
-type Stamp = Option<(SystemTime, u64)>;
+// Atomic replacement can preserve both length and modification time. Detect
+// same-sized imports too, including edits by a different settings process.
+pub(crate) type Stamp = Option<(SystemTime, u64, u64)>;
 pub fn stamp(path: &Path) -> Stamp {
     let meta = path.metadata().ok()?;
-    Some((meta.modified().ok()?, meta.len()))
+    #[cfg(unix)]
+    let identity = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(windows)]
+    let identity = std::os::windows::fs::MetadataExt::creation_time(&meta);
+    #[cfg(not(any(unix, windows)))]
+    let identity = 0;
+    Some((meta.modified().ok()?, meta.len(), identity))
 }
 // Older Linux releases store privacy, Wubi and a short list of
 // personal abbreviations alongside the appearance. An IBus or Fcitx client
@@ -109,11 +117,11 @@ struct Cached {
     history: Table,
     config: Stamp,
     words: Stamp,
-    counts: Stamp,
+    counts: [Stamp; 2],
     packs: bundles::Shelf,
     personal_terms: crate::interests::Interests,
     dictionary: Stamp,
-    observed: [Stamp; 3],
+    observed: [Stamp; 4],
     initialized: bool,
     #[cfg(target_os = "linux")]
     legacy: Legacy,
@@ -137,11 +145,28 @@ impl Cached {
             let input = Preferences::read(dir);
             let failed = input.is_err();
             let prefs = input.unwrap_or_default();
-            for key in ["interests", "wordPack", "suggestHours"] {
+            for key in ["interests", "wordPack", "suggestHours", "reviewOnly"] {
                 changed_sources |= prefs.get(key).ok() != self.prefs.get(key).ok();
             }
+            if self.prefs.flag("reviewOnly") != prefs.flag("reviewOnly") {
+                self.history.forget_links(None);
+            }
             self.prefs = prefs;
-            self.options = self.prefs.settings(|m| self.packs.has(m));
+            let next = self.prefs.settings(|m| self.packs.has(m));
+            if next.adaptive != self.options.adaptive || next.context != self.options.context {
+                self.history.forget_links(None);
+            } else {
+                for m in Mode::ALL {
+                    let (a, b) = (self.options.skip(m), next.skip(m));
+                    if a.learn != b.learn
+                        || a.context != b.context
+                        || (m == Mode::Pinyin && next.english != self.options.english)
+                    {
+                        self.history.forget_links(Some(m));
+                    }
+                }
+            }
+            self.options = next;
             #[cfg(target_os = "linux")]
             let previous_shortcuts = std::mem::take(&mut self.legacy.shortcuts);
             #[cfg(target_os = "linux")]
@@ -166,6 +191,7 @@ impl Cached {
                 (self.options.phrases, personal::PHRASES),
                 (self.prefs.flag("wordPack"), crate::word_pack::NAME),
                 (self.options.learn, personal::HISTORY),
+                (self.options.learn, personal::MODEL),
             ];
             for (old, (enabled, name)) in self.observed.iter_mut().zip(sources) {
                 let current = if enabled {
@@ -177,20 +203,33 @@ impl Cached {
                 *old = current;
             }
         }
+        if self.options.private || !self.options.learn || self.counts != self.observed[2..] {
+            self.history = Table::default();
+            self.counts = [None; 2];
+        }
         self.options.sources = epoch.wrapping_add(u64::from(changed_sources));
     }
-    fn promote(&mut self, dir: &Path, m: Mode, raw: &str, ctx: &str, out: &mut Vec<Choice>) {
-        if self.options.private {
+    fn load_history(&mut self, dir: &Path) -> std::io::Result<()> {
+        let latest = [self.observed[2], self.observed[3]];
+        if latest != self.counts {
+            self.history = Table::with_model(dir)?;
+            self.counts = latest;
+        }
+        self.history
+            .configure(self.prefs.flag("reviewOnly"), self.options.english);
+        Ok(())
+    }
+    fn promote(&mut self, dir: &Path, input: Ranking<'_>, out: &mut Vec<Choice>) {
+        let (m, raw, ctx) = (input.mode, input.raw, input.context);
+        if self.options.private || raw.is_empty() {
             return;
         }
         let skip = self.options.skip(m);
-        if !skip.interests && self.prefs.flag("interests") {
+        let normal = !input.remainder && !input.append_only;
+        if normal && !skip.interests && self.prefs.flag("interests") {
             self.packs.promote(m, raw, ctx, out);
         }
-        if raw.is_empty() {
-            return;
-        }
-        if !skip.word_pack && m == Mode::Pinyin && self.prefs.flag("wordPack") {
+        if normal && !skip.word_pack && m == Mode::Pinyin && self.prefs.flag("wordPack") {
             let stamp = stamp(&dir.join(crate::word_pack::NAME));
             if stamp != self.dictionary {
                 self.personal_terms = crate::word_pack::index(dir).unwrap_or_default();
@@ -198,20 +237,15 @@ impl Cached {
             }
             self.personal_terms.promote(m, raw, ctx, out);
         }
-        if self.options.learn && !skip.learn {
-            let latest = stamp(&dir.join(personal::HISTORY));
-            if latest != self.counts {
-                self.history = Table::read(dir, true).unwrap_or_default();
-                self.counts = latest;
+        if self.options.learn && !skip.learn && self.load_history(dir).is_ok() {
+            let hours = self.prefs.get("suggestHours").unwrap_or(24) as u64;
+            if self.options.adaptive {
+                self.history.predict(&input, hours, out);
+            } else if normal {
+                self.history.promote(m, raw, hours, out);
             }
-            self.history.promote(
-                m,
-                raw,
-                self.prefs.get("suggestHours").unwrap_or(24) as u64,
-                out,
-            );
         }
-        if self.options.phrases && !skip.phrases {
+        if normal && self.options.phrases && !skip.phrases {
             let latest = stamp(&dir.join(personal::PHRASES));
             if latest != self.words {
                 self.phrases = Table::read(dir, false).unwrap_or_default();
@@ -348,22 +382,64 @@ impl Desktop for Profile {
         }
         values
     }
-    fn promote(&self, m: Mode, raw: &str, context: &str, out: &mut Vec<Choice>) {
+    fn rank(&self, input: Ranking<'_>, out: &mut Vec<Choice>) {
         if let Ok(mut c) = self.cache.lock() {
-            c.promote(&self.dir, m, raw, context, out);
+            c.promote(&self.dir, input, out);
         }
     }
-    fn picked(&self, m: Mode, raw: &str, word: &str) {
-        // A transient disk error must never disrupt input.
-        // Apply the new ranking on the next composition.
-        if let Ok(mut cache) = self.cache.lock() {
-            cache.refresh(&self.dir);
-            if !cache.options.private
-                && cache.options.learn
-                && !cache.options.skip(m).learn
-                && personal::record(&self.dir, m, raw, word).is_ok()
-            {
-                cache.observed[2] = stamp(&self.dir.join(personal::HISTORY));
+    fn confirmed(&self, pick: &Selection, previous: Option<&Selection>) -> bool {
+        let m = pick.mode;
+        let Ok(mut c) = self.cache.lock() else {
+            return false;
+        };
+        let path = self.dir.join(personal::HISTORY);
+        let Ok(_guard) = crate::file::try_lock(&path) else {
+            return false;
+        };
+        // Settings and the history can both change between picking a candidate
+        // and the editor reporting success. Never rewrite a malformed import.
+        c.refresh(&self.dir);
+        if c.options.private
+            || !c.options.learn
+            || c.options.skip(m).learn
+            || (m == Mode::Pinyin && pick.text.is_ascii() && !c.options.english)
+            || (pick.segmented && !c.options.adaptive)
+            || c.load_history(&self.dir).is_err()
+        {
+            return false;
+        }
+        // A foreign layout always offers a literal fallback even when the
+        // letters do not form a word. Only learn a literal confirmed against
+        // the actual language model, never an arbitrary string of keys.
+        if pick.raw == pick.text && !c.options.adaptive {
+            return false;
+        }
+        if m.foreign()
+            && crate::scripts::compose(m.code(), &pick.raw) == pick.text
+            && !c
+                .packs
+                .language(&self.dir, m)
+                .is_some_and(|model| model.contains(&pick.text))
+        {
+            return false;
+        }
+        let previous = previous.filter(|last| {
+            last.mode == m && c.options.adaptive && c.options.context && !c.options.skip(m).context
+        });
+        let Cached { history, prefs, .. } = &mut *c;
+        match history.record(&self.dir, pick, previous, prefs) {
+            Ok(true) => {
+                c.counts = [stamp(&path), stamp(&self.dir.join(personal::MODEL))];
+                c.observed[2] = c.counts[0];
+                c.observed[3] = c.counts[1];
+                c.options.sources = c.options.sources.wrapping_add(1);
+                true
+            }
+            Ok(false) => false,
+            Err(_) => {
+                c.history = Table::default();
+                c.counts = [None; 2];
+                false
             }
         }
     }

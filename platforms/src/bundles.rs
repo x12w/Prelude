@@ -560,7 +560,7 @@ const RESIDENT_LANGUAGES: usize = 3;
 /// Load only active, authenticated entries. Decode a language on first use.
 #[derive(Default)]
 pub struct Shelf {
-    stamp: Option<(std::time::SystemTime, u64)>,
+    stamp: profile::Stamp,
     languages: HashMap<String, Offer>,
     recent: VecDeque<(String, Option<Language>)>,
     interests: Interests,

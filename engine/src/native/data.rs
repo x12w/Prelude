@@ -44,6 +44,9 @@ pub(super) struct Trie {
     layered: bool,
     // The dominant reading is loaded lazily for alphabetic input.
     primary: OnceLock<Vec<(f32, u32)>>,
+    // Reverse lookup for the desktop learner. Static readings only, no client
+    // or history data in the shared dictionary.
+    by_letter: OnceLock<Vec<(char, u16, f32)>>,
 }
 
 pub(super) fn t9(s: &str) -> String {
@@ -141,6 +144,7 @@ impl Trie {
             pool: data,
             layered,
             primary: OnceLock::new(),
+            by_letter: OnceLock::new(),
         })
     }
 
@@ -342,6 +346,42 @@ pub struct Resources {
 }
 
 impl Resources {
+    /// Alternatives for a particular character, with their dictionary priors.
+    /// Built only when an opted-in desktop has an actual record to align.
+    pub fn pronunciations(&self, ch: char) -> impl Iterator<Item = (&str, f32)> {
+        let trie = &self.trie;
+        let rows = trie.by_letter.get_or_init(|| {
+            let mut rows = Vec::new();
+            for (node, id) in trie.children(0) {
+                for (word, prior) in trie.readings(node, false) {
+                    if let Some(letter) = Trie::single(word) {
+                        rows.push((letter, id, prior));
+                    }
+                }
+            }
+            rows.sort_unstable_by_key(|&(letter, id, _)| (letter, id));
+            rows
+        });
+        let start = rows.partition_point(|r| r.0 < ch);
+        rows[start..]
+            .iter()
+            .take_while(move |r| r.0 == ch)
+            .map(|&(_, id, prior)| (trie.syllables[id as usize].as_str(), prior))
+    }
+
+    /// Log prior of a candidate on its own. Used only to disambiguate
+    /// speculative personal abbreviations, never to rescore the full beam.
+    pub fn text_prior(&self, text: &str) -> f32 {
+        self.model.score(Default::default(), text).1
+    }
+
+    pub fn is_syllable(&self, keys: &str) -> bool {
+        self.trie
+            .syllables
+            .binary_search_by(|s| s.as_str().cmp(keys))
+            .is_ok()
+    }
+
     pub fn load(dir: &Path) -> io::Result<Arc<Self>> {
         let model = Model::load(&dir.join("sentence.bin"))?;
         // A phone keyboard has far less memory. Its assets are recognizable by

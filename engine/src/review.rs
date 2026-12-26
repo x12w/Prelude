@@ -32,9 +32,32 @@ pub fn sensitive(text: &str) -> bool {
     if text.is_empty() {
         return false;
     }
+    // A desktop profile may validate thousands of saved choices at once.
+    // Test only exclusions starting at the current character. Keep the same
+    // literal substring semantics, including overlapping terms.
+    type Exclusions = std::collections::BTreeMap<char, Vec<&'static str>>;
+    static EXCLUSIONS: std::sync::OnceLock<Exclusions> = std::sync::OnceLock::new();
+    let words = EXCLUSIONS.get_or_init(|| {
+        let mut map = Exclusions::new();
+        for word in include_str!("../../prediction/exclusions.txt")
+            .trim()
+            .split('|')
+        {
+            if let Some(first) = word.chars().next() {
+                map.entry(first).or_default().push(word);
+            }
+        }
+        map
+    });
     let numerals = "零〇一二三四五六七八九两兩幺壹贰叁肆伍陆柒捌玖";
     let (mut prev, mut repeated, mut digits) = ('\0', 0, 0);
-    for c in text.chars() {
+    for (at, c) in text.char_indices() {
+        if words
+            .get(&c)
+            .is_some_and(|terms| terms.iter().any(|w| text[at..].starts_with(w)))
+        {
+            return true;
+        }
         repeated = if c == prev { repeated + 1 } else { 1 };
         digits = if numerals.contains(c) { digits + 1 } else { 0 };
         if repeated >= 3 || digits >= 3 {
@@ -42,10 +65,7 @@ pub fn sensitive(text: &str) -> bool {
         }
         prev = c;
     }
-    include_str!("../../prediction/exclusions.txt")
-        .trim()
-        .split('|')
-        .any(|w| text.contains(w))
+    false
 }
 
 impl Record {
@@ -215,5 +235,24 @@ impl History {
             let v = scores.entry(key).or_default();
             *v = v.max(val.min(0.9));
         }
+    }
+}
+
+#[cfg(test)]
+mod exclusion_tests {
+    #[test]
+    fn indexed_exclusions_still_match_substrings_at_character_boundaries() {
+        for word in include_str!("../../prediction/exclusions.txt")
+            .trim()
+            .split('|')
+        {
+            assert!(!word.is_empty());
+            for s in [word.to_owned(), format!("开始{word}"), format!("a{word}🙂")] {
+                assert!(super::sensitive(&s), "{s}");
+            }
+        }
+        assert!(super::sensitive("壹二三"));
+        assert!(super::sensitive("哈哈哈"));
+        assert!(!super::sensitive("哈哈今天几点见"));
     }
 }

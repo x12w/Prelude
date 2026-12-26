@@ -413,7 +413,7 @@ fn history(context: &str) -> Vec<String> {
     result
 }
 
-fn blocked(before: &str) -> bool {
+pub(super) fn blocked(before: &str) -> bool {
     let mut it = before.chars().rev();
     match it.next() {
         Some('@' | '/' | '_' | '#' | '\\') => true,
@@ -456,6 +456,12 @@ impl State {
         self.context.clear();
         self.scores.clear();
         self.previous.clear();
+    }
+
+    pub fn contains(&self, word: &str) -> bool {
+        self.model
+            .as_ref()
+            .is_some_and(|m| m.find(&word.to_ascii_lowercase()).is_some())
     }
 
     pub fn key_prior(&self, typed: &str) -> Option<[f32; 26]> {
