@@ -71,6 +71,9 @@ else
 fi
 
 cp build/res.apk build/unsigned.apk
+# Older updaters accept at most 64 MiB. These models are read as streams,
+# so deflate them even when aapt would store them for their low savings.
+zip -9qD build/unsigned.apk assets/model.onnx assets/hwcnn.onnx
 (cd build/apk && zip -qrD ../unsigned.apk classes.dex lib)
 "$BT/zipalign" "${ALIGN[@]}" -f 4 build/unsigned.apk build/aligned.apk
 if [ "$UNSIGNED" = 1 ]; then

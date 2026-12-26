@@ -15,7 +15,8 @@ import static com.shurufa.ime.KeyboardLayout.*;
 final class KeyboardFit {
     private final float scaleX, scaleY;
     private final int letterLimit;
-    private final boolean full, kana;
+    private final boolean full, keypad, bopomofo;
+    private final String sideKey;
     private static final int GUTTER=2*KeyboardSize.PAD;
 
     KeyboardFit(KeyboardLayout page, int widthDp, int heightDp, int sharedRows) {
@@ -28,10 +29,13 @@ final class KeyboardFit {
         scaleX=Math.max(1,width-GUTTER)/(float)WIDTH;
         scaleY=row/ROW;
         full=page.mode.equals("fullhand");
-        kana=page.profile!=null && page.profile.kana();
+        keypad=page.profile!=null && page.profile.keypad();
+        sideKey=keypad ? page.profile.side() : "";
         // Script density is a property of the alphabet, never of how many
         // extra keys the user happens to squeeze into the row.
-        int limit=100;
+        bopomofo=page.mode.equals("zhuyin");
+        // Ten symbols share the row with the common 162-unit delete key.
+        int limit=bopomofo ? (WIDTH-162)/10 : 100;
         if (page.profile!=null) {
             String[] rows=page.profile.rows;
             for (int i=0;i<rows.length;i++) {
@@ -57,7 +61,7 @@ final class KeyboardFit {
             case RAIL: return need(144,38,162,scaleX);
             case "SPACE": return need(172,52,184,scaleX);
             case "SHIFT": case "DEL":
-                return full ? need(100,25,108,scaleX) : need(120,32,128,scaleX);
+                return full ? need(100,25,108,scaleX) : need(120,32,bopomofo ? 120 : 128,scaleX);
             case "SEP": return 108;
             case "ENTER": return need(114,30,128,scaleX);
             case "LANG": return 108;
@@ -68,7 +72,9 @@ final class KeyboardFit {
             case "CLEAR": return need(100,26,108,scaleX);
             case "LEFT": case "RIGHT": case "EMOJI": return need(100,26,108,scaleX);
             default:
-                if (KeyboardSymbols.t9(id) || (kana && id.length()==1)) return need(158,44,190,scaleX);
+                // The side control shares the delete column, not the 3 × 4 letter grid.
+                if (id.equals(sideKey)) return need(120,32,128,scaleX);
+                if (KeyboardSymbols.t9(id) || KeyboardSymbols.stroke(id) || (keypad && id.length()==1)) return need(158,44,190,scaleX);
                 if (KeyboardSymbols.shortcut(id) || KeyboardSymbols.digit(id)) return need(92,24,100,scaleX);
                 return need(92,24,letterLimit,scaleX);
         }

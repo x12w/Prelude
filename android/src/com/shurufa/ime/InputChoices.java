@@ -33,7 +33,11 @@ final class InputChoices {
         if (upgrade) {
             // Before selection existed every installed keyboard was accessible.
             // Keep that set, including customised layouts and prediction opt-outs.
-            e.putString(MODES,String.join(",",KeyboardLayout.modes()));
+            List<String> old=new ArrayList<>(Arrays.asList(KeyboardLayout.modes()));
+            old.removeAll(Arrays.asList("double","stroke","zhuyin"));
+            for (LanguageProfile profile:LanguageProfile.all())
+                if (profile.supplemental) old.remove(profile.mode);
+            e.putString(MODES,String.join(",",old));
             for (String code:codes(p)) {
                 e.putBoolean(key(code,DICTIONARY),true)
                         .putBoolean(key(code,CANDIDATES),option(p,code,CANDIDATES))
@@ -269,12 +273,12 @@ final class InputChoices {
         }
         if (english) flags|=EN;
         if (english && option(p,"en",CANDIDATES)) flags|=EN_MODEL;
-        if (phonetic(zh) && option(p,"zh",KEYS) || uses(p,"en",KEYS)) flags|=KEY_MODEL;
+        if (typed(zh) && option(p,"zh",KEYS) || uses(p,"en",KEYS)) flags|=KEY_MODEL;
         return flags;
     }
 
     static boolean requiresDictionary(String code,Set<String> layouts) {
-        return "zh".equals(code) && (layouts.contains("qwerty") || layouts.contains("t9") || layouts.contains("wubi"));
+        return "zh".equals(code) && (phonetic(layouts) || layouts.contains("wubi") || layouts.contains("stroke"));
     }
 
     static boolean handwriting(Set<String> layouts) {
@@ -282,6 +286,11 @@ final class InputChoices {
     }
 
     static boolean phonetic(Set<String> layouts) {
+        return typed(layouts) || layouts.contains("double") || layouts.contains("zhuyin");
+    }
+
+    /** The key model was trained on these keys only. Codes have a different key order. */
+    private static boolean typed(Set<String> layouts) {
         return layouts.contains("qwerty") || layouts.contains("t9");
     }
 
@@ -290,7 +299,7 @@ final class InputChoices {
     }
 
     static boolean supportsKeys(String code,Set<String> layouts) {
-        return !"zh".equals(code) || phonetic(layouts) || layouts.contains("wubi");
+        return !"zh".equals(code) || typed(layouts) || layouts.contains("wubi");
     }
 
     static synchronized boolean save(SharedPreferences p,String code,Set<String> layouts,

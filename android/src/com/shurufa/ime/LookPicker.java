@@ -46,7 +46,7 @@ final class LookPicker {
                 default: letters=""; words="";
             }
         } else {
-            letters=mode.equals("wubi") ? "wqvb" : mode.equals("t9") ? "64'426" :
+            letters=mode.equals("wubi") ? "wqvb" : mode.equals("stroke") ? "丿丨丿乛" : mode.equals("zhuyin") ? "ㄋㄧ'ㄏㄠ" : mode.equals("t9") ? "64'426" :
                     mode.endsWith("hand") ? "" : "ni'hao";
             words="你好 您好 你";
         }
@@ -133,8 +133,14 @@ final class LookPicker {
             LinearLayout.LayoutParams cell = new LinearLayout.LayoutParams(0, -1, 1);
             if (i % columns != columns-1) cell.rightMargin = ui.px(6);
             row.addView(card, cell);
-            if (i == ORDER.length-1 && i%columns < columns-1)
-                row.addView(new android.widget.Space(c), new LinearLayout.LayoutParams(0, 1, columns-1-i%columns));
+            if (i == ORDER.length-1 && i%columns < columns-1) {
+                // All cells must match the row height. A fixed-height spacer
+                // can otherwise become the only height source on the last row.
+                int missing = columns - 1 - i % columns;
+                LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(0, -1, missing);
+                gap.rightMargin = (missing - 1) * ui.px(6);
+                row.addView(new android.widget.Space(c), gap);
+            }
         }
         return list;
     }

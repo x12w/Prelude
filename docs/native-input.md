@@ -6,6 +6,8 @@
 
 中文拼音的[常用字词调频](common-frequency.md)在构建 `pinyin.bin` 时合并。更新源码后重新准备资源即可，英文预测参数和五笔码表保持原状。
 
+桌面和 iOS 在重排无上文的完整拼音时，还会核对同音词。例如输入 `wendingqi`，如果模型已经把“稳定期”排在第一，精简词典里只有“稳定器”也会保留原首选。`prediction/homophones.txt` 随引擎编译，只用来保护模型已有的候选。更新基础词典后可用 `training/words/common/homophones.py` 重新生成，详见[简拼与全拼回归记录](initials-ranking-2026-12-26.md)。
+
 在普通文本框中输入 `nihao` 或 `nh`，按空格上屏“你好”。试试 `xi'an` 分开音节、`nihoa` 纠正相邻字母错序，或在“人工”后输入 `zhineng` 查找“智能”。iOS 在键盘左上角切换拼音、九键、五笔 86 和英文。
 
 预览目录中的 `SHA256SUMS` 可用于核对文件。`Prelude-Native-Source.zip` 包含独立构建所需的源码和资源。桌面包已包含增强模型，运行不需要 Python、显卡或网络连接。安装只需选择自己正在使用的平台和输入法框架。原生包仍使用独立的 0.1.0 预览版号。
@@ -400,7 +402,15 @@ clang -fobjc-arc -fblocks -framework Foundation platforms/tests/english-edit.m -
 
 ### 九键整句预测（本地开发版）
 
-iOS 键盘的资源准备脚本启用 `platforms/prepare.py --nine`。无上文时可试九键 `6767445`，查找「你什么时候回来」。原生引擎按需加载数字模型（P9N1）和排序表（P9R2）。已有上文、手动分词、重复按键和可按完整拼音解读的数字串沿用原路径。桌面端的数字键用于选词或输入数字，桌面包省去九键专用模型和排序表。见[测试范围与数据](nine-key-initials.md)和[原生引擎对照](nine-native.tsv)。这些结果来自 Linux 上的 Rust 引擎回放，未在 iOS 实机上测量。
+iOS 键盘的资源准备脚本启用 `platforms/prepare.py --nine`。无上文时可试九键 `6767445`，查找「你什么时候回来」。原生引擎按需加载数字模型（P9N1）和排序表（P9R3，兼容 P9R2）。没有词语模型时，已有上文、手动分词、重复按键和可按完整拼音解读的数字串沿用原路径。桌面端的数字键用于选词或输入数字，桌面包省去九键专用模型和排序表。见[历史数据](nine-key-initials.md)、[原生引擎对照](nine-native.tsv)和[新版无上文测试](initials-ranking-2026-12-26.md)。这些结果来自 Linux 上的 Rust 引擎回放，未在 iOS 实机上测量。
+
+### 词语重排与 iOS 语言模型（本地开发版）
+
+- 有 PWW1 时，整句搜索、整句简拼和九键首字母的前几个完整读法会再按词语概率排一次。各读法共用相同开头的计算，桌面每次最多算 56 个不同开头，手机最多 36 个。只调整顺序，不增加新的联网或学习数据。
+- 连续输入时，同一会话保留最近两次重排的前缀。词典路径与简拼整句交替打分时，只要模型看到的上文和前缀词元序列完全相同，就能复用各层注意力的键值以及已算出的词语分布。缓存不跨会话共享。完整拼写和逐字首字母的前五项保留原有完整候选，首屏后半段提供可单独选取的词或单字。`xian` 一类有多种切分的输入会提前展示其他完整读音的常用字。
+- iOS 改用 `prediction/phone.bin`。它和桌面 WX05 使用同样的训练文本，删去对预测影响小的记录后约 3.9 MiB，由 `python3 training/desktop/train.py --phone` 生成。`platforms/prepare.py --nine --phone` 同时打包 PWW1，提供 `--spelling` 时加入 PSP1。网络权重在内存中保持 int8。
+- 九键已有上文时也会尝试首字母词和首字母整句，例如「日程安排是」后输入 `76` 查找「什么」。
+- 上面的表格是加入这些改动之前的测量结果。新版的实测范围和对照数据见[模型和键盘整合测试](model-keyboard-integration-2026-12-25.md)。
 
 ### 模型与测试复现
 
@@ -423,6 +433,7 @@ python3 training/desktop/check_words.py build/assets
 python3 training/desktop/evaluate.py --split test --source all --profiles light wide five words desktop
 python3 training/desktop/evaluate.py --split test --source lccc --keystrokes
 python3 training/desktop/train.py
+python3 training/desktop/train.py --phone
 python3 training/desktop/spelling.py --device cuda
 ```
 

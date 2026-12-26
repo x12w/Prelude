@@ -113,14 +113,22 @@ final class EditorTest {
         }
     }
 
+    private static void sharedControl(KeyboardLayout source,KeyboardLayout target,String key) {
+        if (!new KeyboardConsistency.Entry(target).compares(key)) return;
+        KeyboardLayout.Box actual=target.cells.get(target.controlId(key));
+        check(source.cells.get(key).offset(0,target.height()-source.height()).equals(actual),
+                target.mode+" shared preset "+target.preset()+" "+key);
+    }
+
     static void verify(Context c) {
         SharedPreferences prefs=c.getSharedPreferences("editor-test",0);
         KeyboardDrafts batch=new KeyboardDrafts(prefs);
-        check(batch.modes.length==21,"base + downloaded layouts");
+        int count=KeyboardLayout.MODES.length + LanguageProfile.all().size();
+        check(batch.modes.length==count,"base + downloaded + supplemental layouts");
         presetSizes(batch.modes);
         switches();
         KeyboardConsistency initial=new KeyboardConsistency(prefs);
-        check(initial.total()==21 && initial.differences.isEmpty(),"consistent across all installed layouts");
+        check(initial.total()==count && initial.differences.isEmpty(),"consistent across all installed layouts");
         java.util.List<KeyboardLayout> shuffled=new java.util.ArrayList<>();
         for (String mode:batch.modes) shuffled.add(batch.get(mode).page);
         java.util.Collections.reverse(shuffled);
@@ -130,31 +138,27 @@ final class EditorTest {
             KeyboardLayout k=batch.get(mode).page;
             check(k.preset()==KeyboardLayout.UNIFIED && k.problem()==null,"uniform default "+mode);
             for (String key:new String[]{"LANG","NUM","SPACE","SYM","ENTER","DEL","SHIFT","COMMA","DOT"}) {
-                KeyboardLayout.Box old=english.cells.get(key);
-                if (!new KeyboardConsistency.Entry(k).compares(key)) continue;
-                check(old.offset(0,k.height()-english.height()).equals(k.cells.get(key)),mode+" common key "+key);
+                sharedControl(english,k,key);
             }
             check(!k.cells.containsKey("EMOJI") && k.cells.get("SPACE").w==324,mode+" wide space");
         }
         KeyboardConsistency.Batch group=new KeyboardConsistency.Batch(prefs);
-        check(group.pages.size()==21 && group.active.size()==21,"all installed modes available to batch editor");
+        check(group.pages.size()==count && group.active.size()==count,"all installed modes available to batch editor");
         for (int preset=0;preset<KeyboardLayout.PRESETS.length;preset++) {
             KeyboardConsistency.Change plan=group.prepare(prefs,group.pages.keySet(),preset,true);
             if (preset==KeyboardLayout.UNIFIED) {
                 check(plan.after.isEmpty(),"matching layouts unchanged");
                 continue;
             }
-            check(plan.after.size()==21 && plan.write(prefs,false),"apply all "+preset);
+            check(plan.after.size()==count && plan.write(prefs,false),"apply all "+preset);
             KeyboardConsistency same=new KeyboardConsistency(prefs);
-            check(same.reference==preset && same.differences.isEmpty(),"all 21 use same controls "+preset);
+            check(same.reference==preset && same.differences.isEmpty(),"all layouts use same controls "+preset);
             KeyboardLayout example=KeyboardLayout.read(prefs,"english");
             for (String mode:batch.modes) {
                 KeyboardLayout k=KeyboardLayout.read(prefs,mode);
                 check(k.preset()==preset && k.problem()==null && !k.cells.containsKey("EMOJI"),"matched preset "+mode);
                 for (String key:new String[]{"LANG","NUM","SPACE","SYM","ENTER","DEL","SHIFT","COMMA","DOT"}) {
-                    if (!new KeyboardConsistency.Entry(k).compares(key)) continue;
-                    check(example.cells.get(key).offset(0,k.height()-example.height()).equals(k.cells.get(key)),
-                            mode+" shared preset "+preset+" "+key);
+                    sharedControl(example,k,key);
                 }
             }
             check(plan.write(prefs,true) && new KeyboardConsistency(prefs).differences.isEmpty(),"undo layout group");
@@ -168,7 +172,7 @@ final class EditorTest {
             moved.presetCells(KeyboardLayout.GBOARD_KEYS);
             active.edit().putString(KeyboardLayout.key(p.mode),moved.encode()).apply();
             KeyboardConsistency differences=new KeyboardConsistency(active);
-            check(differences.total()==21 && differences.differences.size()==1
+            check(differences.total()==count && differences.differences.size()==1
                     && differences.differences.get(0).page.mode.equals(p.mode),"detect downloaded keyboard "+p.mode);
             KeyboardConsistency.Change fix=differences.prepare(active,Collections.singleton(p.mode),false);
             check(fix.after.size()==1 && fix.write(active,false)
@@ -224,7 +228,9 @@ final class EditorTest {
                     }
                 }
             }
-            if(!p.kana()){
+            if (p.kana() || p.keypad()) {
+                check(!page.symbols.set(p.letters.substring(0,1),KeyboardSymbols.HOLD,"@"),p.mode+" reserved gesture");
+            } else {
                 String id=p.letters.substring(0,1);
                 check(page.symbols.set(id,KeyboardSymbols.HOLD,"@"),"set map");
                 check(KeyboardLayout.decode(page.mode,page.encode(),false)

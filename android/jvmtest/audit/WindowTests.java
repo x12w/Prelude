@@ -297,7 +297,7 @@ final class WindowTests {
         toolbar();
         for (String m:MODES) {
             KeyboardLayout q=new KeyboardLayout(m);
-            check(q.splitCapable()==Arrays.asList("qwerty","english","wubi").contains(m),"layout eligibility");
+            check(q.splitCapable()==Arrays.asList("qwerty","double","zhuyin","english","wubi").contains(m),"layout eligibility");
             if (!q.splitCapable()) continue;
             for (int i=0;i<PRESETS.length;i++) {
                 q.presetCells(i);

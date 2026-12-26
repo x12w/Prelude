@@ -3,6 +3,7 @@ package com.shurufa.ime;
 import android.os.Handler;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -39,7 +40,7 @@ final class ExpandedCandidateTests {
                     && view.groups.get(0).isEmpty() && view.loading, "slow query clears stale hits and resets both columns");
         } finally { gate.countDown(); }
         settled();
-        check(view.composing.equals("说sh") && view.groups.size()==1 && !view.loading
+        check(view.composing.equals("说sh") && view.groupLabels.contains("sh") && !view.loading
                 && first().equals(view.groups.get(0).get(0)), "identical labels, new page, correct remainder");
         ime.onTool("more:0:" + at(0,"是"));
         settled();
@@ -105,7 +106,7 @@ final class ExpandedCandidateTests {
         for (char c : Engine.toT9("nihao").toCharArray()) ime.onKey("T"+c);
         flush(); ime.onTool("expand"); flush();
         int initial = view.resets;
-        check(view.groups.size()==1 && view.groups.get(0).contains("你好"), "T9 expanded page");
+        check(view.groupLabels.contains("ni") && view.groups.get(0).contains("你好"), "T9 expanded page");
         ime.onKey("DEL"); flush();
         check(!view.loading && view.resets==initial+1 && view.groups.get(0).get(0).equals(first()),"T9 delete refresh");
         ime.onTool("expand");
@@ -149,6 +150,138 @@ final class ExpandedCandidateTests {
         e.privacy=true;
         check(e.select("shihao",selected,false).remaining.equals("shihao") && e.pendingText().isEmpty(),
                 "private field rejects stale rare selection");
+    }
+
+    // No dictionary contains every name. Whatever the prediction, each part of
+    // a long input can be picked in turn, on the strip or in a reading tab.
+    private static void pieceByPiece() throws Exception {
+        Engine e = ShurufaIME.engine();
+        String[][] cases = {
+                {"wo zuo tian zai lu xiao chi de fan", "我昨天在陆筱吃的饭"},
+                {"ta shuo ping zhan te bie hao wan", "他说軿谵特别好玩"},
+                {"zhe ge zi nian wu zhe yan dui bu dui", "这个字念吴哲俨对不对"}};
+        for (String[] test : cases) for (int mode=0; mode<4; mode++) {
+            e.resetSession("example.chat"); e.setContext("");
+            e.t9 = mode==1;
+            StringBuilder typed = new StringBuilder();
+            String[] syllables = test[0].split(" ");
+            for (int i=0;i<syllables.length;i++) {
+                String part = syllables[i];
+                if (mode==2 && "ta te zai de dui".contains(part)) part = part.substring(0,1);
+                if (mode==3 && i>0) typed.append('\'');
+                typed.append(e.t9 ? Engine.toT9(part) : part);
+                syllables[i] = part;
+            }
+            String raw = typed.toString();
+            int at=0;
+            while (at<test[1].length()) {
+                List<Engine.Candidate> first = e.query(raw,false), row = e.rerankCopy(first);
+                if (row==null) row = first;
+                for (List<Engine.Candidate> list : java.util.Arrays.asList(first,row)) {
+                    check(list.size()<=e.maxCandidates+Engine.MAX_EXACT_TAIL,"bounded strip "+raw);
+                    HashSet<String> seen = new HashSet<>();
+                    for (Engine.Candidate c : list)
+                        check(seen.add(c.text+c.consumed) && c.consumed>0 && c.consumed<=raw.length(),"unique pieces "+raw+" "+c.text);
+                }
+                ArrayList<Engine.Candidate> all = new ArrayList<>(row);
+                for (Engine.Group g : e.expandPrefixes(raw,row)) all.addAll(g.items);
+                Engine.Candidate best=null;
+                String rest=null;
+                for (Engine.Candidate c : all) {
+                    if (c.completion || c.isSymbol() || !test[1].startsWith(c.text,at)
+                            || best!=null && best.text.length()>=c.text.length()) continue;
+                    StringBuilder tail = new StringBuilder();
+                    for (int i=at+c.text.length();i<syllables.length;i++) {
+                        if (mode==3 && tail.length()>0) tail.append('\'');
+                        tail.append(e.t9 ? Engine.toT9(syllables[i]) : syllables[i]);
+                    }
+                    if (!raw.substring(c.consumed).replaceFirst("^'","").equals(tail.toString())) continue;
+                    best=c;
+                    rest=tail.toString();
+                }
+                check(best!=null,"cannot continue "+raw+" with "+test[1].substring(at));
+                Engine.SelectResult pick = e.selectDeferred(raw,best,false);
+                at+=best.text.length();
+                check(pick.remaining.equals(rest) && (at<test[1].length() ? pick.commit==null : test[1].equals(pick.commit)),
+                        "piece keeps the other keys "+raw+" "+best.text+" "+pick.remaining+" "+pick.commit);
+                raw=rest;
+            }
+        }
+        e.t9=false;
+        e.resetSession("example.chat"); e.setContext("");
+        // Common characters of the first syllable come before the long tail.
+        List<String> strip = PredictionTests.text(e.query("wozuotianzailuxiaochidefan"));
+        for (String text : new String[]{"我","我昨天","握","窝"}) check(strip.indexOf(text)>=0 && strip.indexOf(text)<60,"opening "+text);
+
+        // The same glyph for z and zhe must consume zhe on both frames.
+        // For xi + an vs xian keep both complete cuts within reach.
+        for (String[] test : new String[][]{{"zhe","gehaowanma","着"},
+                {"xi","anrenzhang","西"},{"xian","renzhang","先"}}) {
+            for (boolean rerank : new boolean[]{false,true}) {
+                e.resetSession("example.chat");
+                e.setContext("");
+                String raw=test[0]+test[1];
+                List<Engine.Candidate> first=e.query(raw,false);
+                List<Engine.Candidate> row=rerank ? e.rerankCopy(first) : first;
+                int index=PredictionTests.text(row).indexOf(test[2]);
+                check(index>=0 && index<200 && row.get(index).consumed==test[0].length(),
+                        "wrong opening "+raw+" "+test[2]+" rerank="+rerank);
+                Engine.SelectResult pick=e.selectDeferred(raw,row.get(index),false);
+                check(pick.commit==null && test[1].equals(pick.remaining),"wrong unselected suffix "+raw);
+            }
+        }
+
+        // Adding many exact spellings must not push the usable prefix past
+        // the expanded strip, or replace it with a one-initial homograph.
+        for (String[] test : new String[][]{{"一只眼","jinh","shiming","睛"},
+                {"","dan","dezouqu","胆"},{"","zgufang","zhongshenghuo","住房"}}) {
+            e.resetSession("example.chat");
+            e.setContext(test[0]);
+            String raw = test[1]+test[2];
+            List<Engine.Candidate> row = e.rerankCopy(e.query(raw,false));
+            Engine.Candidate prefix=null;
+            for (int i=0;i<Math.min(200,row.size());i++) {
+                Engine.Candidate c=row.get(i);
+                if (c.text.equals(test[3]) && c.consumed==test[1].length()) { prefix=c; break; }
+            }
+            check(prefix!=null,"usable prefix missing "+raw+" "+test[3]);
+            Engine.SelectResult pick = e.selectDeferred(raw,prefix,false);
+            check(pick.commit==null && pick.remaining.equals(test[2]),"prefix consumed next keys "+raw);
+            e.cancelPending();
+        }
+        // Correct the whole opening phrase before accepting the first
+        // character leaves an unrecognizable typo at the start of the tail.
+        for (String[] test : new String[][]{{"fenssn","xingtigao","分散"},
+                {"youqiguo","demazenmeyang","有去过"}}) {
+            e.resetSession("example.chat");
+            e.setContext("");
+            String raw = test[0]+test[1];
+            List<Engine.Candidate> row = e.rerankCopy(e.query(raw,false));
+            List<String> text = PredictionTests.text(row);
+            int head = text.indexOf(test[2].substring(0,1)), repair = text.indexOf(test[2]);
+            check(head>=0 && head<9 && repair>=0 && repair<18,"missing opening repair "+raw);
+            Engine.Candidate phrase = row.get(repair);
+            check(phrase.consumed==test[0].length(),"opening repair consumed next syllable "+raw);
+            Engine.SelectResult pick = e.selectDeferred(raw,phrase,false);
+            check(pick.commit==null && test[1].equals(pick.remaining),"opening repair tail "+raw);
+            e.cancelPending();
+        }
+        // Full and nine-key spellings should retain the sentence shortlist
+        // and still let the user commit a prefix without paging.
+        for (String[] test : new String[][]{
+                {"它们经过加密","gengnanbeijianshi","更难被监视","更难","gengnan"},
+                {"","924746892644862436494664","在收养过程中","在","924"}}) {
+            e.resetSession("example.chat");
+            e.setContext(test[0]);
+            e.t9 = Character.isDigit(test[1].charAt(0));
+            List<Engine.Candidate> row = e.rerankCopy(e.query(test[1],false));
+            int full = PredictionTests.text(row).indexOf(test[2]);
+            int cut = PredictionTests.text(row).indexOf(test[3]);
+            check(full>=0 && full<5 && row.get(full).consumed==test[1].length(),"lost sentence "+test[1]);
+            check(cut>=0 && cut<9 && row.get(cut).consumed==test[4].length(),"lost piece "+test[1]);
+        }
+        e.t9=false;
+        e.setContext("");
     }
 
     private static void exactTermAndBoundary() throws Exception {
@@ -257,6 +390,7 @@ final class ExpandedCandidateTests {
         repeatedInitials();
         delayedGroups();
         rarePrefixes();
+        pieceByPiece();
         exactTermAndBoundary();
         newPhrase();
         ShurufaIME.engine().user.clear();

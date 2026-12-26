@@ -39,7 +39,9 @@ final class KeyboardSplit {
         out.cells.clear();
         out.cells.putAll(saved.cells);
         out.rows=saved.rows;
-        return out.problem()==null ? out : null;
+        // Split overrides contain geometry from the scheme that was active
+        // when they were saved. The current scheme still owns the ing key.
+        return out.applyScheme(prefs) && out.problem()==null ? out : null;
     }
 
     static boolean save(android.content.SharedPreferences prefs,KeyboardLayout draft) {

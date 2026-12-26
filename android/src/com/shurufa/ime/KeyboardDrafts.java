@@ -13,6 +13,7 @@ final class KeyboardDrafts {
     static final int HISTORY = 24;
     final String[] modes;
     private final Draft[] pages;
+    private final SharedPreferences prefs;
 
     static final class Draft {
         KeyboardLayout page;
@@ -102,7 +103,7 @@ final class KeyboardDrafts {
         void step(boolean forward) {
             ArrayDeque<String> source = forward ? redo : undo;
             if (source.isEmpty()) return;
-            KeyboardLayout next = KeyboardLayout.decode(page.mode, layoutOf(source.removeLast()), true);
+            KeyboardLayout next = page.decodeDraft(layoutOf(source.removeLast()));
             if (next == null) return;
             (forward ? undo : redo).addLast(page.encode());
             next.size = page.size;
@@ -118,6 +119,7 @@ final class KeyboardDrafts {
     // An editor opened from a method owns only that method. Setup edits the selected set.
     KeyboardDrafts(SharedPreferences prefs, String[] initial, String only) {
         if (only != null && !KeyboardLayout.known(only)) throw new IllegalArgumentException("unknown layout");
+        this.prefs = prefs;
         modes = only == null ? InputChoices.modes(prefs) : new String[]{only};
         pages = new Draft[modes.length];
         KeyboardLayout[] seed = decodeAll(initial);
@@ -130,7 +132,7 @@ final class KeyboardDrafts {
         KeyboardLayout[] next = new KeyboardLayout[modes.length];
         for (int i = 0; i < modes.length; i++) {
             next[i] = KeyboardLayout.decode(modes[i], state[i], false);
-            if (next[i] == null) return null;
+            if (next[i] == null || !next[i].applyScheme(prefs)) return null;
         }
         return next;
     }

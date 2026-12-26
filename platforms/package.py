@@ -63,23 +63,25 @@ def assets(base, desktop):
             if dest.read_bytes() != src.read_bytes():
                 raise ValueError(f'Rebuild preview assets: {dest}')
             yield dest
-        for name in ('words.bin', 'spelling.bin', 'assist.tsv', 'ink.bin', 'shapes.tsv', 'hand-readings.tsv'):
+        for name in ('assist.tsv', 'ink.bin', 'shapes.tsv', 'hand-readings.tsv'):
             yield base / name
     else:
         yield base / 'nine-initials.bin'
         yield base / 'nine-order.bin'
+    for name in ('words.bin', 'spelling.bin'):
+        yield base / name
     for notice in sorted((ROOT / 'licenses').glob('*.txt')):
         yield base / 'licenses' / notice.name
     for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
         if (base / name).read_bytes() != (ROOT / name).read_bytes():
             raise ValueError(f'Rebuild with current notices: {base}')
-    expected = ROOT / ('data/desktop.bin' if desktop else 'prediction/sentence.bin')
+    expected = ROOT / ('data/desktop.bin' if desktop else 'prediction/phone.bin')
     if (base / 'sentence.bin').read_bytes() != expected.read_bytes():
         raise ValueError(f'Unexpected character model: {base}')
     for name in ('dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin'):
         if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
             raise ValueError(f'Unexpected dialogue model: {base / name}')
-    if desktop and (base / 'spelling.bin').read_bytes() != (ROOT / 'data/spelling.bin').read_bytes():
+    if (base / 'spelling.bin').read_bytes() != (ROOT / 'data/spelling.bin').read_bytes():
         raise ValueError(f'Unexpected spelling model: {base}')
 
 
@@ -158,10 +160,11 @@ def source():
         'android/src/com/shurufa/ime/HwCnn.java', 'android/src/com/shurufa/ime/LanguageNetwork.java',
         'android/src/com/shurufa/ime/DailyCompact.java', 'android/src/com/shurufa/ime/RecurrentNetwork.java',
         'data/lexicon.tsv', 'data/bigram.tsv', 'data/wubi.tsv', 'data/desktop.bin', 'data/spelling.bin',
-        'prediction/sentence.bin', 'prediction/daily-zh.bin', 'prediction/aligned-zh.bin',
+        'prediction/sentence.bin', 'prediction/phone.bin', 'prediction/daily-zh.bin', 'prediction/aligned-zh.bin',
         'prediction/nine-initials.bin', 'prediction/nine-order.bin', 'prediction/words.tsv',
         'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
-        'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv',
+        'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv', 'prediction/common.tsv',
+        'prediction/homophones.txt', 'training/words/common/homophones.py',
         'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/fields-zh.bin', 'prediction/dialogue-next.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
         'training/usage.py', 'training/usage_eval.py', 'android/models/hwcnn_chars.txt', 'android/models/hwcnn.onnx',
         'android/models/en-slots.bin', 'android/models/keys.onnx',

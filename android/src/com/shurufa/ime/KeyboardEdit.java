@@ -21,11 +21,22 @@ final class KeyboardEdit {
         if (KeyboardSymbols.digit(id)) return "数字行";
         if (id.equals(PAD) || id.equals(RAIL)) return page.label(id);
         if (KeyboardSymbols.t9(id)) return "九宫格";
+        if (KeyboardSymbols.stroke(id)) return "笔画键";
+        if (page.mode.equals("zhuyin") && id.length()==1) {
+            for (int i=0;i<Bopomofo.ROWS.length;i++) if (Bopomofo.ROWS[i].contains(id))
+                return i==0 ? "字母上行" : i==1 ? "字母中行" : i==2 ? "字母第三行" : "字母下行";
+        }
+        if (id.equals(";")) return page.cells.containsKey("l") && page.cells.get("l").y==page.cells.get(";").y ? "字母中行" : "底栏";
         if (page.profile != null) {
+            if (page.profile.table() && ("、".equals(id) || "。".equals(id))) {
+                Box b=page.cells.get(id);
+                if (b!=null && b.bottom()==page.height()) return "底栏";
+            }
             String[] rows = page.profile.rows;
             for (int i=0; i<rows.length; i++) if (rows[i].contains(id))
                 return i == 0 ? "字母上行" : i == rows.length-1 ? "字母下行" : i == 1 ? "字母中行" : "字母第三行";
-            if (id.equals("SHIFT") || id.equals("DEL")) return page.profile.kana() ? "编辑键" : "字母下行";
+            if (id.equals("SHIFT") || id.equals("DEL")) return page.profile.kana() || page.profile.keypad() ? "编辑键" : "字母下行";
+            if (id.equals(page.profile.side())) return "编辑键";
         } else if (alphabetic(page.mode)) {
             if (id.equals("SHIFT") || id.equals("DEL") || id.equals("SEP") && SeparatorKey.position(page)==3)
                 return "字母下行";
@@ -36,7 +47,7 @@ final class KeyboardEdit {
             }
         }
         if (id.equals("CLEAR") || id.equals("DEL") ||
-                (id.equals("ENTER") && (page.mode.equals("fullhand") || page.mode.equals("t9")))) return "编辑键";
+                (id.equals("ENTER") && (page.mode.equals("fullhand") || page.railed()))) return "编辑键";
         if (page.mode.equals("fullhand") && (id.equals("LANG") || id.equals("SYM"))) return "切换键";
         return "底栏";
     }
@@ -73,6 +84,8 @@ final class KeyboardEdit {
 
     static KeyboardLayout swap(KeyboardLayout page, List<String> keys, List<String> targets) {
         if (keys.isEmpty() || targets.isEmpty() || !Collections.disjoint(keys, targets)) return null;
+        // A selection from the previous keyboard may no longer be present.
+        if (!page.cells.keySet().containsAll(keys) || !page.cells.keySet().containsAll(targets)) return null;
         Box a = bounds(page, keys), b = bounds(page, targets);
         KeyboardLayout result = new KeyboardLayout(page);
         transform(result, keys, a, b);

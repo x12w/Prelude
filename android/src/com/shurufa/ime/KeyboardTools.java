@@ -5,9 +5,9 @@ import java.util.Arrays;
 /** An immutable toolbar belongs to one keyboard draft. Identities never change
  * with the order of the slots, so an old press can't trigger a different tool. */
 final class KeyboardTools {
-    static final String[] IDS = {"mode","clipboard","quick","emoji","privacy","float","settings","hide","symbols","split"};
-    static final String[] TITLES = {"切换输入法","剪贴板","快速输入","表情面板","隐私模式","悬浮键盘","设置","收起键盘","符号","横屏分体"};
-    static final int MODE=0, HIDE=7, SYMBOLS=8, SPLIT=9;
+    static final String[] IDS = {"mode","clipboard","quick","emoji","privacy","float","settings","hide","symbols","split","voice"};
+    static final String[] TITLES = {"切换输入法","剪贴板","快速输入","表情面板","隐私模式","悬浮键盘","设置","收起键盘","符号","横屏分体","语音输入"};
+    static final int MODE=0, HIDE=7, SYMBOLS=8, SPLIT=9, VOICE=10;
     static final int MIN=50, MAX=250;
     static final KeyboardTools DEFAULT = new KeyboardTools(new int[]{0,1,2,3,4,5,6,7}, new int[]{100,100,100,100,100,100,100,100});
     static final KeyboardTools FULL=DEFAULT.add(SPLIT).move(SPLIT,6);
@@ -64,10 +64,13 @@ final class KeyboardTools {
         StringBuilder text=new StringBuilder();
         for (int i=0;i<size();i++) {
             if (i!=0) text.append('.');
-            text.append(order[i]).append(':').append(weights[i]);
+            text.append(slot(order[i])).append(':').append(weights[i]);
         }
         return text.toString();
     }
+
+    /** One character for each tool. Digits first, so older layouts keep their form. */
+    private static char slot(int id) { return (char)(id<10 ? '0'+id : 'a'+id-10); }
 
     static KeyboardTools decode(String text) {
         KeyboardTools out=new KeyboardTools(new int[0],new int[0]);
@@ -75,7 +78,8 @@ final class KeyboardTools {
         if (text.length()>IDS.length*6) throw new IllegalArgumentException();
         for (String slot:text.split("\\.",-1)) {
             if (slot.length()<4 || slot.charAt(1)!=':') throw new IllegalArgumentException();
-            int id=slot.charAt(0)-'0', weight=Integer.parseInt(slot.substring(2));
+            char mark=slot.charAt(0);
+            int id=mark>='a' ? mark-'a'+10 : mark<='9' ? mark-'0' : -1, weight=Integer.parseInt(slot.substring(2));
             if (id<0 || id>=IDS.length || out.has(id) || weight<MIN || weight>MAX)
                 throw new IllegalArgumentException();
             out=out.add(id).resize(id,weight);

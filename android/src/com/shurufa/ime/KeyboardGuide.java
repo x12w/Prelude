@@ -208,7 +208,7 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
             boolean selected=more ? state.drafts.index(page.mode)>=2 : id.equals(page.mode);
             KeyboardLayout item=more && selected ? page : state.drafts.get(id).page;
             String name=more && !selected ? I18n.t("更多") : item.profile==null
-                    ? I18n.t(item.name()) : item.profile.shortTitle();
+                    ? I18n.t(item.name()) : I18n.t(item.profile.shortTitle());
             LinearLayout chip=row();
             chip.setGravity(Gravity.CENTER);
             chip.setMinimumHeight(ui.px(48));
@@ -454,6 +454,8 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
                 if (p != null) {
                     if (!InputChoices.option(ui.ctx.getSharedPreferences("settings",android.content.Context.MODE_PRIVATE),
                             p.code,InputChoices.DICTIONARY)) return I18n.t("输入示例中的文字，按空格确认。");
+                    if (p.table()) return I18n.t("逐个轻点假名，长按可选浊音和小字。");
+                    if (p.keypad() && p.korean() || p.style.equals("danmoeum")) return I18n.t("点按键组成“안녕”，再点选候选。");
                     if (p.kana()) return I18n.t("轻点或向四个方向滑动假名键，再点选候选。");
                     if (p.japanese()) return I18n.t("输入 konnichiha，再点选候选。");
                     if (p.korean()) return I18n.t("依次输入 ㅇ ㅏ ㄴ ㄴ ㅕ ㅇ，再点选候选。");
@@ -461,6 +463,9 @@ final class KeyboardGuide implements KeyboardTrial.Host, KeyboardTrial.Observer 
                 }
                 if (preview.equals("qwerty")) return I18n.t("输入 nihao，再点选“你好”。");
                 if (preview.equals("t9")) return I18n.t("依次点 6 4 4 2 6，再点选“你好”。");
+                if (preview.equals("double")) return I18n.t("每个字两键，输入“你好”。");
+                if (preview.equals("stroke")) return I18n.t("按笔顺输入“你好”，写到出现候选为止。");
+                if (preview.equals("zhuyin")) return I18n.t("输入 ㄋㄧˇ ㄏㄠˇ，再点选“你好”。");
                 if (preview.equals("wubi")) return I18n.t("输入 wqvb，再点选“你好”。");
                 return I18n.t("依次写出两个字，点选候选字确认。");
         }

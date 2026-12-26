@@ -18,6 +18,7 @@ final class DailyWords implements AutoCloseable {
     private final RecurrentNetwork network;
     private final DailyAttention attention;
     final int window;
+    final int vocabularyTag;
     private final String[] labels;
     private final byte[] vocabulary;
     private DailyLinks links;
@@ -26,6 +27,7 @@ final class DailyWords implements AutoCloseable {
     private final HashMap<String,Integer> ids = new HashMap<>();
     private int[] last;
     private Scores scores;
+    private final DailyPaths.Cache paths=new DailyPaths.Cache();
     private boolean closed;
 
     DailyWords(InputStream asset, boolean chinese) throws IOException {
@@ -41,7 +43,9 @@ final class DailyWords implements AutoCloseable {
         catch (NoSuchAlgorithmException unavailable) { throw new IOException(unavailable); }
         // A malformed UTF-8 sequence produces a replacement character which
         // cannot pass either language's vocabulary check.
-        labels = new String(data,"UTF-8").split("\n");
+        String vocabularyText=new String(data,"UTF-8");
+        vocabularyTag=vocabularyText.hashCode();
+        labels = vocabularyText.split("\n");
         if (labels.length != size-2 || data[n-1] != '\n' || data[n-2] == '\n')
             throw new IOException("PLW1 label count");
         Pattern word = Pattern.compile(chinese ? "[一-鿿]{1,5}" : "[a-z]+(?:'[a-z]+)?");
@@ -241,14 +245,15 @@ final class DailyWords implements AutoCloseable {
 
     synchronized double[] paths(String context,String[] texts,int span) {
         if (closed || attention==null || !attention.paths) return null;
-        if (context.isEmpty()) return DailyPaths.score(attention,this,new int[0],texts,span);
+        if (context.isEmpty()) return DailyPaths.score(attention,this,new int[0],texts,span,paths);
         int[] input=encode(context);
-        return input==null || input.length<3 ? null : DailyPaths.score(attention,this,input,texts,span);
+        return input==null || input.length<3 ? null : DailyPaths.score(attention,this,input,texts,span,paths);
     }
 
     synchronized void clear() {
         last=null;
         scores=null;
+        paths.clear();
         if (network!=null) network.clear();
     }
 

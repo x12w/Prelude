@@ -208,7 +208,7 @@ final class LanguagePanel extends LinearLayout {
                 }
             } else {
                 hints.append("v").append(LanguagePacks.version(ui.ctx,code));
-                for (LanguageProfile p:items) hints.append(" · ").append(p.title);
+                for (LanguageProfile p:items) hints.append(" · ").append(I18n.t(p.title));
             }
             card(code,selected.contains(code) ? summary(code) : hints.toString(),code.equals(current),false);
         }

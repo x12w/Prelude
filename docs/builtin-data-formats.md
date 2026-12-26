@@ -9,12 +9,14 @@
 | 基础词典 `lexicon.tsv` | data/（不入库） | training/build_lexicon.py |
 | 二元组 `bigram.tsv` | data/（不入库） | training/build_open_corpus.py |
 | 生僻词补充表 `rare.tsv` | prediction/ | training/build_rare.py |
+| 次常用词补充和调频 `common.tsv` | prediction/ | training/words/common/build.py |
 | 上下文联想 `context.tsv` | prediction/ | training/build_prediction.py model |
 | 简拼与混拼排序 `incomplete.tsv` | prediction/ | training/train_incomplete.py |
 | 聊天词频 `chat.tsv` | prediction/ | training/chat_prior.py |
 | 聊天接续 `chat-links.tsv` | prediction/ | training/chat_links.py |
 | 成语与诗文 `classics.bin` | prediction/ | training/build_classics.py |
 | 拆字与笔画 `shapes.tsv` | prediction/ | training/build_shapes.py |
+| 笔画键盘 `strokes.tsv` | prediction/ | training/build_strokes.py |
 | Android 字级重排 `candidates.onnx` | prediction/ | [旧模型投影转换](../training/daily/project.py) |
 | 中英文整词模型 `daily-zh.bin`、`daily-en.bin` | prediction/ | [训练与打包](../training/daily/README.md) |
 | 中文关联、简拼和整句索引 `daily-zh-links.bin`、`daily-initials.bin`、`sentence.bin` | prediction/ | [生成脚本](../training/daily/run.sh) 的 `lexical` 和 `reuse` 阶段 |
@@ -58,6 +60,17 @@ a ba	阿八 阿坝
 
 - 按拼音字节序升序排列（引擎二分查找），每个拼音一行，同音词用空格分隔。
 - 只收基础词典没有的 (词, 拼音)。不参与整句解码，只在完整拼音精确匹配时列在候选最后和展开表里；用户选过之后才像普通词一样参与解码。
+
+### 次常用词补充和调频 common.tsv
+
+```
+词<TAB>拼音<TAB>词频
+早上好	zao shang hao	2556
+```
+
+- 词频与 `lexicon.tsv` 同一刻度。基础词典已有的 (词, 拼音) 取两者中较大的词频，没有的追加在基础词典之后，参与整句、简拼和九键。
+- 基础词典的行号被其他模型引用，因此不改动 `lexicon.tsv`。语料总词频保持不变。
+- Android 在加载时读取，桌面和 iOS 由 `platforms/prepare.py` 并入 `pinyin.bin`。
 
 ## 4. 上下文联想 context.tsv
 
@@ -113,11 +126,15 @@ Android 0.1.49 起随应用内置。表头依次为 `PreludeChat1`、基础词�
 
 无表头，按第一列升序排列。第一列是种类前缀和查询码，第二列为去重后的候选汉字串。前缀 `c` 表示拼音部件，`s` 表示完整笔画，`p` 表示笔画前缀。笔画字母为 `hspnz`。完整查询最多留 32 个字，前缀最多留 12 个字。用户输入的起始字母 `u` 不存入表中。[署名与改编说明](../licenses/shapes-NOTICE.txt)
 
+`strokes.tsv` 供笔画键盘使用，每行是汉字和它的完整笔顺，按常用程度从高到低排列。读取时按前缀筛选，`*` 代表任意一笔。
+
 ## 11. Android 预测模型
 
 - `prediction/candidates.onnx` 作为 `assets/model.onnx` 打包。沿用 4,264 项字表和原网络参数。[字级解码器](../android/src/com/shurufa/ime/Neural.java)把候选组成前缀树，分批提交，每批至多 16 条路径、160 个节点。一条路径最多看到含句首在内的 32 个标记，更长的输入用重叠窗口继续打分。
 - 预览版图输入 `ids` 为一行节点编号，`depth` 是各节点在自己路径中的位置。方阵 `mask` 仅对自己和祖先取 0，其余为 −10000。`positions` 选出需要预测的父节点，`targets` 是相应输出中展平后的索引。除 `mask` 为 float32 外，以上均为 int64。输出为一维 float32 下一字对数概率，顺序与 `targets` 一致。解码器也接受仅输入 `ids`、返回每个位置全部字分数的旧模型。
 - `daily-zh.bin` 和 `daily-en.bin` 使用大端 `PLW1` 文件头。其后为两字节语言代码、四字节词表长度、换行分隔的 UTF-8 词表，再接网络。0 和 1 保留给句首与未知项。中文 `PLQ3` 图支持分叉拼音候选共享上下文。英文 `PLQ1` 图按词读取。[内置模型加载器](../android/src/com/shurufa/ime/DailyWords.java)和[下载包加载器](../android/src/com/shurufa/ime/LanguageNetwork.java)分开，语言包只加载约定形状的参数。
 - `daily-zh-links.bin` 的 `PLS6` 表使用主词表的 SHA-256 摘要绑定编号。包括词尾、相邻词、较早话题、重复词、额外词条和后续拼音首键分布。格式由 [DailyLinks](../android/src/com/shurufa/ime/DailyLinks.java) 校验。`daily-initials.bin` 的 `PLI1` 表为简拼按键补充统计。`sentence.bin` 的 `WX01` 表用于整句搜索，记录字及其前两字的条件分数。
+- `nine-order.bin` 供 Android 与 iOS 的中文九键简拼使用，整数为大端序。`P9R2` 头后按 3～6 键的数字串依次存 299,520 个四字节表项。高 16 位校验字级候选顺序，低 16 位存四个候选下标。其后为 37,449 组数字历史，每组九个有符号字节，分别对应八个数字和结束标记，累加后除以 16 得到简拼相对全拼的对数似然比。
+- `P9R3` 保留相同的基础表，再写入四字节记录数和按指纹严格递增的八字节频次记录。每条记录由 UTF-16 单元计算的 FNV-1a 值保留第 8～62 位，低八位为量化频次。新版尾段依次写入 `VOC1`、四字节词表校验值、四字节组合数和按数字编码升序排列的组合。校验值由包含末尾换行的 PLW1 词表文本按 Java 的 `String.hashCode()` 计算。每组为四字节编码和四个两字节词元编号，右侧补零。编码从 1 开始，每个数字追加三位，值为键号减 2。每个编码至多保留四组。词表不匹配时停用组合索引。兼容早期只有频次或未带词表标记的资源。见[生成器](../training/spoken/nine_usage.rs)、[读取校验](../android/src/com/shurufa/ime/NineOrder.java)和[对照测试](initials-ranking-2026-12-26.md)。
 - `android/models/keys.onnx` 作为 `assets/keys.onnx` 打包。输入 `ids` 为 1 行 1 至 24 个 int64 标记。1、2、3 标识拼音、英文和九键，4 至 29 表示 a 到 z，30 至 37 表示 2 到 9。输出为最后位置的 34 项概率，按布局选择前 26 个字母或后 8 个数字。五笔使用码表。
 - [构建校验表](../android/models/prediction.sha256)固定最终入包的权重、基础词典、字表和关联索引。更新任一文件时先按[复现实验](../training/daily/README.md)检查兼容性。应用内的通用重排更新仍只替换中文候选模型及对应字表。按键模型和这些新索引随应用更新。

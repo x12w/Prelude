@@ -448,16 +448,74 @@ public final class DeviceBenchmark extends Instrumentation {
         result.putString("nine",enabled ? "ok" : "baseline");
     }
 
+    // Public test keystrokes supplied by benchmark/chat_device.py. Never
+    // access a live editor or history, and send only timings back to adb.
+    private String chatKeys;
+    private void timedChat(Engine e, Bundle result) {
+        String[] rows=chatKeys.split(",",-1);
+        if (rows.length>200) throw new IllegalArgumentException("Too many test rows");
+        boolean nine=!chatKeys.isEmpty() && Character.isDigit(chatKeys.charAt(0));
+        for (String keys:rows) {
+            if (!keys.matches(nine ? "[2-9]{10,14}" : "[a-z]{10,14}"))
+                throw new IllegalArgumentException("Expected 10-14 initials per row");
+        }
+        java.util.zip.CRC32 crc=new java.util.zip.CRC32();
+        crc.update(chatKeys.getBytes(StandardCharsets.US_ASCII));
+        result.putLong("sample-crc",crc.getValue());
+        long totalCpu=0;
+        int all=0, measured=0, warmup=Math.min(36,rows.length);
+        for (int i=-warmup;i<rows.length;i++) {
+            String code=rows[i<0 ? i+warmup : i];
+            e.cancelPending();
+            e.resetSession("timing"+i);
+            e.t9=nine;
+            e.setContext("");
+            StringBuilder ticks=new StringBuilder();
+            long before=android.os.Process.getElapsedCpuTime();
+            for (int end=1;end<=code.length();end++) {
+                String prefix=code.substring(0,end);
+                long start=System.nanoTime();
+                List<Engine.Candidate> row=e.query(prefix,false);
+                long first=System.nanoTime();
+                e.rerankCopy(row);
+                long done=System.nanoTime();
+                if (e.neural.lastError!=null) throw new AssertionError("Prediction failure");
+                if (i>=0 && end>=7) {
+                    if (ticks.length()>0) ticks.append(',');
+                    ticks.append((first-start)/1000L).append('/').append((done-start)/1000L);
+                    measured++;
+                }
+            }
+            if (i>=0) {
+                totalCpu+=android.os.Process.getElapsedCpuTime()-before;
+                all+=code.length();
+                Bundle status=new Bundle();
+                status.putString("microseconds",ticks.toString());
+                sendStatus(1,status);
+            }
+        }
+        result.putLong("total-cpu-ms",totalCpu);
+        result.putInt("long-count",measured);
+        result.putInt("all-count",all);
+    }
+
     private void bench(Bundle result) throws Exception {
         AssetManager a = getTargetContext().getAssets();
         Engine e = new Engine();
         long t0 = System.nanoTime();
+        List<String> bundled = Arrays.asList(a.list(""));
         try (InputStream lex = a.open("lexicon.tsv"); InputStream grams = a.open("bigram.tsv");
-             InputStream usage = Arrays.asList(a.list("")).contains("frequency-zh.bin")
-                     ? a.open("frequency-zh.bin") : null) {
-            if (usage == null) e.load(lex, grams);
-            else Engine.class.getDeclaredMethod("load", InputStream.class, InputStream.class, InputStream.class)
-                    .invoke(e, lex, grams, usage);
+             InputStream usage = bundled.contains("frequency-zh.bin") ? a.open("frequency-zh.bin") : null;
+             InputStream common = bundled.contains("common.tsv") ? a.open("common.tsv") : null) {
+            // Load the same everyday-word floors as the IME and JVM replay.
+            // Keep the test APK usable with older preview packages.
+            if (common != null) {
+                Engine.class.getDeclaredMethod("load", InputStream.class, InputStream.class,
+                        InputStream.class, InputStream.class).invoke(e, lex, grams, usage, common);
+            } else if (usage != null) {
+                Engine.class.getDeclaredMethod("load", InputStream.class, InputStream.class,
+                        InputStream.class).invoke(e, lex, grams, usage);
+            } else e.load(lex, grams);
         }
         long t1 = System.nanoTime();
         try (InputStream context = a.open("context.tsv"); InputStream words = a.open("words.tsv");
@@ -471,6 +529,7 @@ public final class DeviceBenchmark extends Instrumentation {
             try (InputStream text = a.open("classics.bin")) { e.loadClassics(text); }
             try (InputStream shapes = a.open("shapes.tsv")) { ShapeIndex.load(shapes); }
         }
+        optional(a,e,"rare.tsv","loadRare");
         long t2 = System.nanoTime();
         e.neural = new Neural(read(a, "model.onnx"), new String(read(a, "vocab.txt"), StandardCharsets.UTF_8));
         memory(result,"dictionary",e);
@@ -491,6 +550,11 @@ public final class DeviceBenchmark extends Instrumentation {
         memory(result,"chinese",e);
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);
+        if (chatKeys!=null) {
+            try { timedChat(e,result); }
+            finally { e.loadDaily(null); e.neural.close(); }
+            return;
+        }
         if (nineOnly) {
             try { nine(e,a,result); }
             finally { e.loadDaily(null); e.neural.close(); }
@@ -550,6 +614,7 @@ public final class DeviceBenchmark extends Instrumentation {
     }
 
     @Override public void onCreate(Bundle args) {
+        chatKeys=args==null ? null : args.getString("chatKeys");
         nineOnly=args!=null && "true".equals(args.getString("nine"));
         spokenOnly=args!=null && "true".equals(args.getString("spoken"));
         memory=args!=null && "true".equals(args.getString("memory"));

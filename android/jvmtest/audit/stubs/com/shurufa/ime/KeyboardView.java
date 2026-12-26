@@ -10,6 +10,7 @@ public class KeyboardView extends android.view.View {
         float[] keyPrior();
         void onComposeTap(int index);
         default void onCursorMove(int steps) { }
+        default boolean voiceReady() { return false; }
         default boolean hasDraft() { return false; }
         default boolean canUndoDelete() { return false; }
         default boolean deletingSelection() { return false; }
@@ -42,6 +43,15 @@ public class KeyboardView extends android.view.View {
     public void setMode(String s){layout=s;}
     void switchTo(String target){setChinese(!target.equals("english")); if(nativeMode)setMode(target);}
     public void setShapeListener(Runnable r){}
+    String codeOpen="";
+    void setCodeOpen(String open){codeOpen=open;}
+    boolean voice;
+    int voiceState;
+    String voiceText="";
+    public void showVoice(String language){voice=true;voiceText="";}
+    public boolean isVoice(){return voice;}
+    void setVoice(int state,String text){voiceState=state;if(text!=null)voiceText=text;}
+    void setVoiceLevel(float level){}
     public void showQuick(List<String> l){}
     public boolean isQuick(){return false;}
     boolean expressions;
@@ -65,11 +75,15 @@ public class KeyboardView extends android.view.View {
     public void setT9Syllables(List<String> l){}
     public void showClipboard(List<String> l){clips=new ArrayList<>(l);}
     public void setFeedback(int n,int m,boolean b){}
-    public void hidePanel(){more=false;numeric=false;expressions=false;moreHints=null;}
+    public void hidePanel(){voice=false;more=false;numeric=false;expressions=false;moreHints=null;}
     List<String> moreHints;
     void showHandMore(List<String> labels, List<String> readings) {
         showMore(Collections.singletonList("手写"),Collections.singletonList(labels),0,true,false);
         moreHints=readings;
+    }
+    void showShapeMore() {
+        showMore(Collections.singletonList("全部"),Collections.singletonList(candidates),0,true,false);
+        moreHints=hints.isEmpty() ? null : hints;
     }
     public boolean showingCandidatesNow(){return held || !candidates.isEmpty() || !composing.isEmpty();}
     public boolean holding(){return held;}

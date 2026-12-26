@@ -231,6 +231,8 @@ final class KeyboardCanvas {
                 String hit = base.at(sourceX(downX,downY), view.canvasY(downY));
                 if (hit == null) { pointer = -1; return true; }
                 if (symbols && hit.equals(KeyboardLayout.RAIL)) {
+                    // The radicals are fixed. Only the punctuation of the nine-key bar is a mapping.
+                    if (!base.symbols.supports("R0",KeyboardSymbols.TAP)) { pointer = -1; return true; }
                     hit = "R" + view.editRailSlot(downY);
                 }
                 pressed = hit;

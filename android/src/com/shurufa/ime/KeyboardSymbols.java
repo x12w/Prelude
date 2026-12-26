@@ -112,6 +112,7 @@ final class KeyboardSymbols {
     static boolean digit(String id) { return numbered(id, 'D', '0', '9'); }
     static boolean shortcut(String id) { return numbered(id, 'K', '1', '8'); }
     static boolean t9(String id) { return numbered(id, 'T', '1', '9'); }
+    static boolean stroke(String id) { return numbered(id, 'S', '1', '6'); }
     static boolean letter(String id) {
         return id.length() == 1 && id.charAt(0) >= 'a' && id.charAt(0) <= 'z';
     }
@@ -126,7 +127,7 @@ final class KeyboardSymbols {
         if (gesture == TAP) return false;
         LanguageProfile p = LanguageProfile.get(mode);
         return digit(id) || (t9(id) && mode.equals("t9")) ||
-                (p != null ? p.isLetter(id) && !p.kana() : letter(id) && KeyboardLayout.alphabetic(mode));
+                (p != null ? p.isLetter(id) && !p.kana() && !p.keypad() : letter(id) && KeyboardLayout.alphabetic(mode));
     }
 
     private static String at(String s, int i) { return s.isEmpty() ? "" : s.substring(i, i + 1); }
@@ -181,7 +182,7 @@ final class KeyboardSymbols {
         }
         int i = LETTERS.indexOf(id);
         if (p != null) {
-            if (p.kana()) return "";
+            if (p.kana() || p.keypad()) return "";
             if (p.code.equals("es") && preset==DEFAULT && gesture==HOLD) {
                 if (id.equals("z")) return "¿";
                 if (id.equals("x")) return "¡";

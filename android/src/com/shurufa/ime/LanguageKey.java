@@ -108,6 +108,18 @@ final class LanguageKey {
                 gap = KeyboardEdit.clamp(Math.round(bottom - visible * pinned), 0, room);
             }
         }
+        // At the height cap even a tiny upward correction runs out of inset.
+        // Shorten the rows just enough to make room, keeping the pinned cells.
+        if (bottom-gap-visible*pinned>.5f && limit!=Integer.MAX_VALUE && targetRows>pinned) {
+            int pitch=(int)Math.floor((limit/dp-used-bottom)/(targetRows-pinned));
+            if (pitch>=KeyboardSize.MIN_ROW && pitch<visible) {
+                int inset=Math.round(bottom-pitch*pinned);
+                if (inset>=0 && inset<=KeyboardSize.MAX_BOTTOM) {
+                    out.size=new KeyboardSize(pitch,width,inset,align);
+                    return out;
+                }
+            }
+        }
         // A one-row handwriting palette can leave its switch between two
         // dense rows in a much taller keyboard. Reserve one row of inset, then
         // use a whole row centre. The shared controls keep their usable height.

@@ -113,11 +113,12 @@ final class KeyboardTrial implements KeyboardView.Listener {
         pinyin.cancel();
         final int ticket = ++sequence;
         final TrialTyping.Result visible = shown;
+        final long pressedAt=android.os.SystemClock.uptimeMillis();
         worker.execute(new Runnable() {
             public void run() {
                 if (closed) return;
                 try {
-                    final TrialTyping.Result next = typing.input(key, visible, strokes);
+                    final TrialTyping.Result next = typing.input(key, visible, strokes,pressedAt);
                     main.post(new Runnable() { public void run() {
                         if (closed || ticket != sequence) return;
                         if (!shown.prefix.equals(next.prefix)) pinyin.clear();
@@ -127,17 +128,18 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         if (next.restoreInk!=null) keys.setTrialInk(next.restoreInk);
                         output.present(next.text,next.textCaret);
                         String line = next.englishSuffix.isEmpty() ? next.composing : next.englishSuffix;
-                        if (next.pinyinInput.isEmpty() || next.caret >= 0) pinyin.clear();
+                        if (next.pinyinInput.isEmpty() || next.codes != null || next.caret >= 0) pinyin.clear();
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
                         if (next.strokeCount > 0) keys.setHandCandidates(next.labels, next.hints);
                         else keys.setState(next.prefix+line, next.labels, next.hints);
                         keys.setHighlightFirst(next.englishSuffix.isEmpty());
                         if (keys.isMore()) {
-                            if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && next.language==null) keys.hidePanel();
+                            if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && next.language==null && !next.shape()) keys.hidePanel();
                             else expand(next);
                         }
                         keys.setComposeCursor(next.caret<0 ? -1 : next.caret+next.prefix.length());
                         keys.setT9Syllables(next.syllables);
+                        keys.setCodeOpen(next.codes==null ? "" : next.codes.openAt(next.keys,next.draftAt));
                         if (next.labels.isEmpty()) keys.showToolsNow();
                         if (observer != null) observer.typed(next.text, !next.composing.isEmpty());
                     } });
@@ -215,6 +217,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
 
     private void expand(TrialTyping.Result result) {
         if (result.strokeCount > 0) keys.showHandMore(result.labels, result.hints);
+        else if (result.shape()) keys.showShapeMore();
         else if (result.language!=null && !result.language.emojis.isEmpty())
             keys.showMore(java.util.Arrays.asList("全部","表情"),
                     java.util.Arrays.<List<String>>asList(result.labels,result.language.emojis),0);

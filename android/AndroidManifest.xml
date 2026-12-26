@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.shurufa.ime"
-    android:versionCode="74"
-    android:versionName="0.2.19">
+    android:versionCode="75"
+    android:versionName="0.2.20">
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 语音输入：装好离线语音模型后才会申请，只在说话时录音，声音不保存也不上传 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 只连构建时配置的 Prelude 服务器。按用户授权发送反馈、下载签名词包、语言包或模型，点检查更新后可下载安装包。 -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 词包和模型分别授权，默认只在不计费网络下自动检查 -->
@@ -16,6 +18,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
     <application
         android:label="@string/app_name"

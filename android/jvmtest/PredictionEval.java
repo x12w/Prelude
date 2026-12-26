@@ -58,15 +58,23 @@ public final class PredictionEval {
         Path data = Paths.get(args[0]);
         Engine e = new Engine();
         Path usage = Paths.get(args[2], "frequency-zh.bin");
+        Path common = Paths.get(args[2], "common.tsv");
         try (InputStream lex = Files.newInputStream(data.resolve("lexicon.tsv"));
              InputStream bi = Files.newInputStream(data.resolve("bigram.tsv"));
              InputStream weights = Files.isRegularFile(usage) && !Boolean.getBoolean("noFrequency")
-                     ? Files.newInputStream(usage) : null) {
+                     ? Files.newInputStream(usage) : null;
+             InputStream everyday = Files.isRegularFile(common) && !Boolean.getBoolean("noCommon")
+                     ? Files.newInputStream(common) : null) {
             // Keep the same evaluator usable against releases without PFQ1.
             try {
-                Engine.class.getDeclaredMethod("load",InputStream.class,InputStream.class,InputStream.class)
-                        .invoke(e,lex,bi,weights);
-            } catch (NoSuchMethodException ignored) { e.load(lex,bi); }
+                Engine.class.getDeclaredMethod("load",InputStream.class,InputStream.class,InputStream.class,InputStream.class)
+                        .invoke(e,lex,bi,weights,everyday);
+            } catch (NoSuchMethodException older) {
+                try {
+                    Engine.class.getDeclaredMethod("load",InputStream.class,InputStream.class,InputStream.class)
+                            .invoke(e,lex,bi,weights);
+                } catch (NoSuchMethodException ignored) { e.load(lex,bi); }
+            }
         }
         if (!"-".equals(args[2])) {
             Engine.class.getField("reviewFirst").setBoolean(e, true);

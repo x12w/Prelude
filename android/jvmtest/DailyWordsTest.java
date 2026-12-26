@@ -177,6 +177,29 @@ public final class DailyWordsTest {
                     "earlier readout leaves next-token logits unchanged");
     }
 
+    private static void branchCache() {
+        DailyPaths.Cache cache=new DailyPaths.Cache();
+        int[] parents={-1,0,0,1,2}, counts={2,1,1,1,1};
+        int[][] labels={{1,2},{3},{3},{4},{4}};
+        cache.save(0,5,new int[]{0,7,8,9,9},parents,labels,counts,2,
+                new float[]{1,2,3,0,4,0,5,0,6,0});
+        // Interleave a smaller tree with a different leading label.
+        cache.save(0,1,new int[]{0},new int[]{-1},new int[][]{{5}},new int[]{1},1,new float[]{7});
+        boolean[] hits=new boolean[5];
+        float[] out=new float[5];
+        int[] ids={0,8,7,9,9}, one={1,1,1,1,1};
+        cache.reuse(0,5,ids,parents,new int[][]{{5},{3},{3},{4},{4}},one,1,out,hits);
+        check(Arrays.equals(out,new float[]{7,4,3,6,5}),"two recent trees, equal token with different parents");
+        for (boolean hit:hits) check(hit,"reuse selected column after sibling reorder");
+        Arrays.fill(hits,false);
+        cache.reuse(0,5,ids,parents,new int[][]{{2},{3},{3},{99},{4}},one,1,out,hits);
+        check(out[0]==2 && hits[0] && !hits[3] && hits[4],"missing columns require a new prediction");
+        cache.clear();
+        Arrays.fill(hits,false);
+        cache.reuse(0,5,ids,parents,labels,counts,2,new float[10],hits);
+        for (boolean hit:hits) check(!hit,"session change drops all cached branches");
+    }
+
     private static void paths(DailyWords model) {
         String prefix="回家的机票已经买好了，明天早上请送我去";
         String[] phrases={"火车站","火车","火车站接我","机场","机场接我","机场附近","飞机场","机场接你","谢谢你","龘龘"};
@@ -217,6 +240,32 @@ public final class DailyWordsTest {
         String[] over=new String[16];
         for (int i=0;i<over.length;i++) over[i]=(char)('甲'+i)+"这是一个测试";
         check(model.paths(prefix,over,16)==null,"bounded branch work");
+
+        // The current root may need a new word label even when a deeper
+        // prefix is reusable. Compare extension, backspace, reordering and
+        // a new context with independent inference for each batch.
+        String[][] edits={
+                {"我明天","我们明天","我们一起"},
+                {"你明天","我们明天一起","我们一起去"},
+                {"我们一起","我们明天","我们明天"},
+                {"我明天","我们明天","我们一起"},
+                {"我明天","我们明天","我们一起"},
+        };
+        String[] contexts={"","","","你说过","他说过"};
+        double[][] reference=new double[edits.length][];
+        for (int i=0;i<edits.length;i++) {
+            model.clear();
+            reference[i]=model.paths(contexts[i],edits[i],16);
+        }
+        model.clear();
+        for (int i=0;i<edits.length;i++) {
+            double[] got=model.paths(contexts[i],edits[i],16);
+            check(got!=null && reference[i]!=null,"path edit "+i);
+            for (int j=0;j<got.length;j++) {
+                check(Math.abs(got[j]-reference[i][j])<.0001,"edit must not change path scores");
+            }
+        }
+        model.clear();
     }
 
     private static void keyEvidence(DailyWords model,boolean zh) throws Exception {
@@ -698,6 +747,7 @@ public final class DailyWordsTest {
     public static void main(String[] args) throws Exception {
         if (args.length!=2 && args.length!=4) throw new IllegalArgumentException("assets keys.onnx [zh-work en-work]");
         Path dir=Paths.get(args[0]);
+        branchCache();
         history();
         words(dir,true,args.length==4 ? Paths.get(args[2]) : null);
         words(dir,false,args.length==4 ? Paths.get(args[3]) : null);

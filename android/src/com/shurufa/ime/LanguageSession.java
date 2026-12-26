@@ -147,17 +147,24 @@ final class LanguageSession {
     }
 
     String display() { return ScriptInput.compose(profile.code,raw); }
+    private final JamoKeys.Taps taps=new JamoKeys.Taps();
+    void moveCaret(int at) {
+        taps.reset();
+        caret=at;
+    }
     void type(String key) {
+        boolean again=taps.again(profile.style,key,android.os.SystemClock.uptimeMillis());
         if (raw.isEmpty()) interests.clear();
         if (caret>=0) {
-            ScriptInput.Edit edit=ScriptInput.edit(profile,raw,caret,key);
+            ScriptInput.Edit edit=ScriptInput.edit(profile,raw,caret,key,again);
             raw=edit.raw;
             caret=edit.caret;
-        } else raw=ScriptInput.add(profile,raw,key);
+        } else raw=ScriptInput.add(profile,raw,key,again);
         autoSpace=false;
     }
     void erase() { erase(1); }
     void erase(int steps) {
+        taps.reset();
         ScriptInput.Edit edit=ScriptInput.erase(profile,raw,caret,steps);
         raw=edit.raw;
         caret=edit.caret;
@@ -165,6 +172,7 @@ final class LanguageSession {
     }
 
     void clear() {
+        taps.reset();
         interests.clear();
         raw=""; caret=-1; privateSpan=false;
         loading=false; ticket++; pending=null;

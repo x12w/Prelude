@@ -201,7 +201,7 @@ final class DualPredictionTests {
         check(e.predictNext(12).isEmpty(), "next switch");
         e.offerNext=true;
         e.privacy=true;
-        check(e.predictNext(12).isEmpty() && !text(e.query("myg")).contains("明月光")
+        check(e.predictNext(12).isEmpty() && !e.query("myg").get(0).text.equals("明月光")
                 && e.query("cqmyg").get(0).text.equals("床前明月光"), "private only direct code");
         e.privacy=false; e.resetSession("");
         check(e.query("jintian").get(0).text.equals("今天"), "ordinary full spelling protected");

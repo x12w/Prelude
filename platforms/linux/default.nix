@@ -166,12 +166,14 @@ stdenv.mkDerivation {
         ../../android/res/mipmap-mdpi/ic_launcher.png
         ../../android/res/mipmap-xhdpi/ic_launcher.png
         ../../prediction/context.tsv
+        ../../prediction/common.tsv
         ../../prediction/chat-spellings.bin
         ../../prediction/dialogue-zh.bin
         ../../prediction/fields-zh.bin
         ../../prediction/dialogue-next.bin
         ../../prediction/frequency-zh.bin
         ../../prediction/exclusions.txt
+        ../../prediction/homophones.txt
         ../../prediction/official.tsv
         ../../prediction/rare.tsv
         ../../prediction/sentence.bin

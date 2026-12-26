@@ -224,11 +224,12 @@ adb -s "$DEVICE" shell am instrument -w -e disposable yes -e locale zh -e restar
 adb -s "$DEVICE" shell ime enable "$pkg/com.shurufa.ime.ShurufaIME"
 adb -s "$DEVICE" shell ime set "$pkg/com.shurufa.ime.ShurufaIME"
 adb -s "$DEVICE" shell am instrument -w -e disposable yes "$runner.SwitchUiTest"
+adb -s "$DEVICE" shell am instrument -w -e disposable yes -e codes yes "$runner.SwitchUiTest"
 adb -s "$DEVICE" shell am instrument -w -e disposable yes -e editing yes "$runner.SwitchUiTest"
 adb -s "$DEVICE" shell am instrument -w -e disposable yes -e locale zh "$runner.EditingUiTest"
 ```
 
-没有服务器配置、只带默认中英文的独立预览包可以给 `InputSetupTest` 的首次与重启两条命令都加上 `-e transport builtin`。此路径核对没有联网权限、六种内置键盘的选择和设置恢复，随后可运行 `EditingUiTest`。`-e tour yes` 覆盖公告、开关和七项教程。只在一次性模拟器中运行，预览应用与测试程序使用同一把独立测试密钥。
+没有服务器配置、只带默认中英文的独立预览包可以给 `InputSetupTest` 的首次与重启两条命令都加上 `-e transport builtin`。此路径核对没有联网权限、0.2.20 Beta 九种内置键盘的选择和设置恢复，随后可运行 `EditingUiTest`。`-e tour yes` 覆盖公告、开关和七项教程。只在一次性模拟器中运行，预览应用与测试程序使用同一把独立测试密钥。
 
 联网预览包使用 `-e transport https`。构建测试程序时传入与服务端目录对应的已签名版本。首次启动允许下载，退出后可以断网重启再验证回执。英文 v1 随包提供。另有使用临时签名、可实际替换权重的[英文更新测试](english-resources.md)。
 
@@ -243,5 +244,36 @@ adb -s "$DEVICE" shell am instrument -w -e disposable yes -e locale zh "$runner.
 - [InputSetupTest](../android/devicetest/languages/InputSetupTest.java)先检查空配置、资源依赖、取消与旋转、内置键盘离线启用和下载失败重试，再启用全部版型。第二次启动阻止网络访问，验证重启恢复、两个设置入口、语言暂停、单独启停版型、切换列表的编辑与恢复。两次都会逐个核对七份安装回执与测试 APK 中的签名目录。联网设备的单次下载等待上限为十分钟，只影响测试程序。可以在新的模拟器环境中替换 `-e locale zh` 分别测试其余八种语言。
 - [EditingUiTest](../android/devicetest/languages/EditingUiTest.java)在预览应用中检查按键库、拖入与取消、整行插入、换位、尺寸警告、自动调整、撤销及保存。还会载入两键过窄的旧布局，核对首页入口、修复后提醒消失和「大写右侧」选项。可通过 `-e locale` 指定界面语言。运行时使用临时全键拼音布局，结束后恢复原配置。
 - `SwitchUiTest` 加 `-e editing yes` 后单独检查成对符号、左右滑动、跨表情序列移动、中文全键与九键的组词编辑、日语拗音和韩语音节处的光标位置。测试会将全键拼音的报告尺寸与实际键面逐一比对，再点按分词键验证命中。
-- [SwitchUiTest](../android/devicetest/languages/SwitchUiTest.java)给真实预览键盘派发触控事件，检查 21 个版型的常用键位置和尺寸、自动和自选两种轮换、仅打开菜单、候选清理、长按菜单定位、跨页直达和 84 次快速切换。`physical` 统计抬手事件的处理时间。`resolve` 和 `repeat` 是初次遍历及反复切换时从事件处理结束到观察到候选就绪的时间，包含 8 毫秒轮询和调度开销，不能直接代表真机帧率。
-- [服务层测试](../android/jvmtest/audit/LanguageServiceTest.java)另行覆盖 21 × 20 个不同版型的有序组合，每对分别测试正常切换和在旧请求未完成时切换。分别使用旧设置及迁移后的设置运行。还会用移除、还原当前版型模拟包更新，检查原文与键盘选择。
+- [SwitchUiTest](../android/devicetest/languages/SwitchUiTest.java)给真实预览键盘派发触控事件，在 0.2.20 Beta 检查 31 个版型的常用键位置和尺寸、自动和自选两种轮换、仅打开菜单、候选清理、长按菜单定位、跨页直达和 124 次快速切换。`physical` 统计抬手事件的处理时间。`resolve` 和 `repeat` 是初次遍历及反复切换时从事件处理结束到观察到候选就绪的时间，包含 8 毫秒轮询和调度开销，不能直接代表真机帧率。
+- `SwitchUiTest` 加 `-e codes yes` 后，按屏幕上的实际按键坐标依次输入[新版型试打样例](keyboard-guide-and-testing.md)。检查七套双拼方案、注音和笔画的候选与上屏文字，以及外语键盘的原文组合。
+- [服务层测试](../android/jvmtest/audit/LanguageServiceTest.java)另行覆盖 31 × 30 个不同版型的有序组合，每对分别测试正常切换和在旧请求未完成时切换。分别使用旧设置及迁移后的设置运行。还会用移除、还原当前版型模拟包更新，检查原文与键盘选择。
+
+首次输入可能发生在词库加载期间。`SwitchUiTest` 会先按键，再等中文引擎就绪，`coldWaitMs` 只记录按键之后额外等待加载的时间。加载完成后仍按原时限检查候选、编辑框文字和光标。重复构建 `PREVIEW_INTERESTS=fixture` 会产生另一套临时签名，相同序号的新目录应触发防回滚检查。测试新版预览包时请用全新的一次性模拟器数据。
+
+### 离线语音样包检查
+
+语音模型使用单独的目录和清单。日常键盘使用的语言包没有附带语音模型。0.2.20 Beta 从应用私有目录 `no_backup/speech/<id>/` 读取已安装的包，安装端负责验证来源与文件摘要。互相覆盖时，优先打开语言范围最小的包，范围相同按包 ID 排序。打开失败时只尝试同样支持当前语言的其他包。尚无可用包时不会触发麦克风授权。
+
+以下命令使用没有联网和麦克风权限的**独立测试预览版**，并沿用上文的测试签名及设备变量。样包目录需要有 `model.json`、模型、词表和带参考输出的 `samples/`。文件只进入测试 APK。测试程序在临时目录检查缺文件、安装、语言覆盖、模型损坏回退、取消与重开，并用预录 WAV 比对特征与推理输出。
+
+已有样包可直接使用。若本地有经过审查的评测集，也可用[样本生成脚本](../training/speech_samples.py)重建测试副本。它按 `data/speech/eval/<语言>.jsonl` 顺序选择第一条带人工标注的 Common Voice 录音，跳过 `data/speech/extra/analysis/evalbad_*.json` 列出的路径。先选录音再跑推理，识别失败也保留。选用与导出时一致的 ONNX Runtime CPU 版本和默认线程设置。换用其他线程数可能改变少量 INT8 输出。新目录只供本地测试，请勿提交或发布音频、训练数据及测试包。
+
+运行脚本的 Python 环境需要 NumPy、SoundFile、kaldi-native-fbank 和 ONNX Runtime。本次复测使用 ONNX Runtime 1.22.0。
+
+```bash
+export TEST_SPEECH_PACK="$PWD/data/speech/packs/speech-all"
+# 可选，使用本机评测集生成新目录。已有样包可跳过下面两行。
+python3 training/speech_samples.py "$TEST_SPEECH_PACK" "$work/speech-checked"
+export TEST_SPEECH_PACK="$work/speech-checked"
+bash android/devicetest/languages/build.sh "$ORT" --builtin "$work/speech-test.apk"
+adb -s "$DEVICE" install -r "$work/speech-test.apk"
+adb -s "$DEVICE" shell am instrument -w -e disposable yes "$runner.SpeechPackTest"
+```
+
+`coverage` 表示有人工转写且解码结果非空的样本数占比。它和识别准确率是两个指标。主机审计默认报告空结果警告。要把空结果列为失败，运行以下命令。
+
+```bash
+JAVA_TOOL_OPTIONS=-Dspeech.requireTranscript=true SPEECH_PACK="$TEST_SPEECH_PACK" \
+  bash android/jvmtest/audit/run.sh "$PWD/data" "$ORT"
+unset TEST_SPEECH_PACK
+```

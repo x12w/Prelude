@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("用全键拼音输入 huafenchi，可直接选「化粪池」。先选「化」也会保留 fenchi，方便接着选「粪池」。");
+        return I18n.t("九键简拼更容易猜中整句，长简拼出词更快。在「输入法」中选择语言，试试双拼、注音、笔画等新键盘。");
     }
 
     private UpdateBulletin() { }

@@ -10,6 +10,7 @@ pub(super) const VOCAB: usize = 4096;
 pub(super) struct Spelling {
     ids: Vec<u16>,
     prior: Vec<f32>,
+    pub(super) compact: bool,
     network: Transformer,
     pub(super) initials: [Vec<usize>; 26],
 }
@@ -19,7 +20,7 @@ pub(super) struct Scores<'a> {
 }
 
 impl Spelling {
-    pub(super) fn load(path: &Path, trie: &Trie, lm: &Model) -> io::Result<Self> {
+    pub(super) fn load(path: &Path, trie: &Trie, lm: &Model, compact: bool) -> io::Result<Self> {
         let bytes = read_blob(path, 2_400_000)?;
         if !bytes.starts_with(b"PSP1") || bytes.len() < 4 + (VOCAB - 1) * 2 {
             return Err(invalid("bad spelling model header"));
@@ -58,7 +59,8 @@ impl Spelling {
             ids,
             prior,
             initials,
-            network: Transformer::read(r, VOCAB + 26, VOCAB, 4)?,
+            compact,
+            network: Transformer::read_tiled(r, VOCAB + 26, VOCAB, 4, compact)?,
         })
     }
 

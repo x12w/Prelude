@@ -87,8 +87,10 @@ final class KeyboardLayoutTests {
     }
 
     private static void geometry(KeyboardLayout page) {
-        String id = page.mode.equals("t9") ? "T1" : alphabetic(page.mode) ? "q" : "COMMA";
-        String next = page.mode.equals("t9") ? "T2" : alphabetic(page.mode) ? "w" : "DOT";
+        String id = page.mode.equals("t9") ? "T1" : page.mode.equals("stroke") ? "S1" : page.mode.equals("zhuyin") ? "\u3109"
+                : alphabetic(page.mode) ? "q" : "COMMA";
+        String next = page.mode.equals("t9") ? "T2" : page.mode.equals("stroke") ? "S2" : page.mode.equals("zhuyin") ? "\u02c7"
+                : alphabetic(page.mode) ? "w" : "DOT";
         List<String> single = select(page, id, false);
         KeyboardLayout exchanged = swap(page, single, select(page,next,false));
         sanity(exchanged);
@@ -542,6 +544,9 @@ final class KeyboardLayoutTests {
 
     private static void touch() {
         KeyboardLayout q = new KeyboardLayout("qwerty");
+        check(swap(q,java.util.Arrays.asList("q","ㄅ"),Collections.singletonList("p"))==null
+                && swap(q,Collections.singletonList("q"),Collections.singletonList("ㄅ"))==null,
+                "reject a stale key or group after switching layouts");
         q = swap(q, select(q,"q",false),select(q,"p",false));
         float[] prior = new float[26];
         prior['w'-'a']=1;
@@ -699,7 +704,7 @@ final class KeyboardLayoutTests {
     private static void consistency() {
         SharedPreferences p=new SharedPreferences();
         KeyboardConsistency initial=new KeyboardConsistency(p);
-        check(initial.total()==6 && initial.differences.isEmpty(),"aligned defaults incl handwriting & 9 key");
+        check(initial.total()==MODES.length && initial.differences.isEmpty(),"aligned defaults incl handwriting & 9 key");
         commonPositions(p);
         KeyboardLayout q=read(p,"qwerty"),en=read(p,"english");
         check(q.cells.get("SPACE").equals(en.cells.get("SPACE")) && q.cells.get("SPACE").equals(new Box(378,300,324,100))
@@ -807,7 +812,7 @@ final class KeyboardLayoutTests {
         check(guide.page().encode().equals(read(p,guide.page().mode).encode()) &&
                 read(p,"qwerty").cells.containsKey("EMOJI"),"guide never saves without confirmation");
         KeyboardConsistency.Batch batch=new KeyboardConsistency.Batch(p);
-        check(batch.pages.size()==6 && batch.active.size()==2 && !batch.active.contains("english"),"paused optional targets");
+        check(batch.pages.size()==MODES.length && batch.active.size()==2 && !batch.active.contains("english"),"paused optional targets");
         for (int i=0;i<PRESETS.length;i++) {
             KeyboardConsistency.Change set=batch.prepare(p,batch.pages.keySet(),i,true);
             check(set!=null && set.write(p,false),"batch preset "+i);

@@ -63,7 +63,7 @@ fn count_order(text: &[u16], n: usize, cutoff: u32) -> Vec<Row> {
     rows
 }
 
-fn fit(text: &[u16], alphabet: usize) -> Vec<Vec<Row>> {
+fn fit(text: &[u16], alphabet: usize, counted: &[Vec<(u64, u32)>]) -> Vec<Vec<Row>> {
     let mut counts = vec![50u32; alphabet + 1];
     for &id in text {
         counts[id as usize] += 1;
@@ -80,8 +80,11 @@ fn fit(text: &[u16], alphabet: usize) -> Vec<Vec<Row>> {
         .collect();
     let mut tables: Vec<Vec<Row>> = vec![singles];
     // Non-decreasing cutoffs ensure every retained child has a parent.
-    for (order, cutoff) in [(2, 6), (3, 6), (4, 8), (5, 10)] {
-        let mut children = count_order(text, order, cutoff);
+    for (order, rows) in (2..).zip(counted) {
+        let mut children: Vec<_> = rows
+            .iter()
+            .map(|&(key, count)| Row { key, count, probability: 0., backoff: 1., size: 0 })
+            .collect();
         let mut first = 0;
         for i in 0..tables[order - 2].len() {
             let row = &mut tables[order - 2][i];
@@ -106,7 +109,7 @@ fn fit(text: &[u16], alphabet: usize) -> Vec<Vec<Row>> {
             first = end;
         }
         assert_eq!(first, children.len());
-        eprintln!("{order}-gram: {} records (cutoff {cutoff})", children.len());
+        eprintln!("{order}-gram: {} records", children.len());
         tables.push(children);
     }
     tables
@@ -117,10 +120,38 @@ fn cost(p: f64) -> u8 {
     (-16. * p.ln()).round().clamp(0., 255.) as u8
 }
 
+// Drop a record if its shorter suffix predicts nearly the same thing. The loss
+// is its share of the training log-likelihood, in nats. Prefixes of a kept
+// record stay, as the file format needs them.
+fn prune(tables: &[Vec<Row>], counted: &mut [Vec<(u64, u32)>], threshold: f64) {
+    let mut keep = std::collections::HashSet::new();
+    for n in (1..tables.len()).rev() {
+        let parents = &tables[n - 1];
+        let mut prefixes = std::collections::HashSet::new();
+        let mut rows = tables[n].iter();
+        counted[n - 1].retain(|&(key, count)| {
+            let row = rows.next().unwrap();
+            let suffix = key & ((1 << (n * BITS)) - 1);
+            let parent = &parents[parents.binary_search_by_key(&(key >> BITS), |r| r.key).unwrap()];
+            let shorter = parent.backoff * suffix_probability(&tables[..n], suffix);
+            let loss = count as f64 * (row.probability / shorter).ln().abs();
+            let kept = loss > threshold || keep.contains(&key);
+            if kept {
+                prefixes.insert(key >> BITS);
+            }
+            kept
+        });
+        keep = prefixes;
+    }
+}
+
 fn main() -> io::Result<()> {
     let mut args = std::env::args_os().skip(1);
     let vocab = std::fs::read_to_string(args.next().expect("vocab.txt"))?;
     let dest = args.next().expect("output model");
+    let threshold = args.next().and_then(|s| s.to_str()?.parse::<f64>().ok());
+    let threshold = threshold.expect("pruning threshold");
+    let threshold = (threshold > 0.).then_some(threshold);
     let alphabet: Vec<u16> = vocab
         .lines()
         .filter_map(|s| {
@@ -153,7 +184,17 @@ fn main() -> io::Result<()> {
         }
     }
     assert!(!text.is_empty());
-    let tables = fit(&text, alphabet.len());
+    // A phone model starts from more records and keeps the informative ones.
+    let cutoffs = if threshold.is_some() { [5, 5, 6, 7] } else { [6, 6, 8, 10] };
+    let mut counted: Vec<Vec<(u64, u32)>> = (2..)
+        .zip(cutoffs)
+        .map(|(order, cutoff)| count_order(&text, order, cutoff).iter().map(|r| (r.key, r.count)).collect())
+        .collect();
+    let mut tables = fit(&text, alphabet.len(), &counted);
+    if let Some(threshold) = threshold {
+        prune(&tables, &mut counted, threshold);
+        tables = fit(&text, alphabet.len(), &counted);
+    }
     let mut out = BufWriter::new(File::create(dest)?);
     out.write_all(b"WX05")?;
     for table in &tables {

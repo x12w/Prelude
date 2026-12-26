@@ -14,7 +14,7 @@ final class TouchCalibration {
     TouchCalibration(SharedPreferences prefs) { this.prefs=prefs; }
 
     static boolean supported(String mode) {
-        return "english".equals(mode) || "qwerty".equals(mode) || "wubi".equals(mode);
+        return "english".equals(mode) || "qwerty".equals(mode) || "double".equals(mode) || "wubi".equals(mode);
     }
 
     static float offset(SharedPreferences prefs,String mode,boolean horizontal) {
@@ -29,7 +29,7 @@ final class TouchCalibration {
 
     static void clearLanguage(SharedPreferences prefs,boolean english) {
         if (english) reset(prefs,"english");
-        else { reset(prefs,"qwerty"); reset(prefs,"wubi"); }
+        else { reset(prefs,"qwerty"); reset(prefs,"double"); reset(prefs,"wubi"); }
     }
 
     private static final class Entry {

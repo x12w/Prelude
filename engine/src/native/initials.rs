@@ -1,10 +1,11 @@
 //! One character per key. PIN1 sees letter initials and up to eight visible
 //! characters, P9N1 sees only digits and is used for an empty context.
 use super::{
-    data::{invalid, read_blob, Trie},
+    data::{invalid, read_blob, Resources, Trie},
     model::Model,
     network::{Adapter, Projection, Quantized, Transformer, DIM},
     spelling::{Spelling, VOCAB},
+    words::{Prefixes, Words},
     Choice,
 };
 use std::{
@@ -20,6 +21,7 @@ const BEAM: usize = 8;
 
 pub(super) struct Initials {
     pub(super) labels: Vec<char>,
+    pub(super) compact: bool,
     recent: Quantized,
     older: Quantized,
     choices: Quantized,
@@ -49,6 +51,33 @@ pub(super) fn short(keys: &str) -> bool {
         && keys.bytes().any(|b| b != keys.as_bytes()[0])
 }
 
+/// Prefer sentences made of plausible words. `count` limits the comparison and
+/// `overlap` is the share of the character model that the words replace.
+fn rank_words(
+    (words, rows): (&Words, &mut Prefixes),
+    lm: &Model,
+    context: &str,
+    pool: &mut Vec<(f32, String)>,
+    count: usize,
+    overlap: f32,
+) {
+    pool.truncate(count);
+    let texts: Vec<_> = pool.iter().map(|p| p.1.as_str()).collect();
+    let scores = words.paths(context, &texts, 16, rows);
+    if scores.is_empty() {
+        return;
+    }
+    pool.truncate(scores.len());
+    let hist = lm.history(context);
+    for ((score, text), s) in pool.iter_mut().zip(scores) {
+        *score += 1.5 * s;
+        if overlap > 0. {
+            *score -= overlap * lm.score(hist, text).1;
+        }
+    }
+    pool.sort_by(|a, b| b.0.total_cmp(&a.0));
+}
+
 impl Initials {
     pub(super) fn load(path: &Path, spelling: &Spelling) -> io::Result<Self> {
         Self::read(path, Some(spelling), false)
@@ -59,7 +88,7 @@ impl Initials {
     }
 
     fn read(path: &Path, spelling: Option<&Spelling>, nine: bool) -> io::Result<Self> {
-        let compact = spelling.is_none();
+        let compact = spelling.is_none_or(|s| s.compact);
         let magic = if nine { b"P9N1" } else { b"PIN1" };
         let bytes = read_blob(path, 5_000_000)?;
         let Some(raw) = bytes.strip_prefix(magic) else {
@@ -80,6 +109,7 @@ impl Initials {
         }
         Ok(Self {
             labels,
+            compact,
             recent: Quantized::read(&mut r, VOCAB, HIDDEN)?,
             older: Quantized::read(&mut r, VOCAB, HIDDEN)?,
             choices: Quantized::read(&mut r, VOCAB, HIDDEN)?,
@@ -90,13 +120,17 @@ impl Initials {
 
     pub(super) fn predict(
         &self,
-        spelling: &Spelling,
-        lm: &Model,
+        data: &Resources,
         context: &str,
         keys: &str,
         existing: &[Choice],
         prefixes: &[(String, f32)],
+        rows: &mut Prefixes,
     ) -> Vec<String> {
+        let Some(spelling) = data.spelling.as_ref() else {
+            return Vec::new();
+        };
+        let lm = &data.model;
         if !accepts(keys) && !short(keys) {
             return vec![];
         }
@@ -159,6 +193,9 @@ impl Initials {
             }
         }
         pool.sort_by(|a, b| b.0.total_cmp(&a.0));
+        if let Some(words) = &data.words {
+            rank_words((words, rows), lm, context, &mut pool, 8, 0.4);
+        }
         pool.truncate(if n <= 6 { 5 } else { 3 });
         pool.into_iter().map(|(_, word)| word).collect()
     }
@@ -336,6 +373,12 @@ struct Nine {
     orders: Vec<u8>,
 }
 
+struct Usage<'a> {
+    entries: &'a [[u8; 8]],
+    vocabulary: Option<u32>,
+    openings: &'a [[u8; 12]],
+}
+
 impl Nine {
     // P9R2 stores four ranked indices per short code followed by one
     // signed log-odds vector per history (0..5 preceding digits).
@@ -344,9 +387,101 @@ impl Nine {
     const FIRST: usize = (Self::SUFFIX - 1) / 7;
     const HISTORIES: usize = Self::FIRST + Self::SUFFIX;
     const SIZE: usize = Self::ORDER_END + Self::HISTORIES * 9;
+    const MAX_USAGE: usize = 100_000;
+
+    // A P9R3 suffix contains sorted frequency fingerprints, then up
+    // to four combinations of existing word IDs per numeric key.
+    fn extension(table: &[u8]) -> Option<Usage<'_>> {
+        let (size, rest) = table.get(Self::SIZE..)?.split_first_chunk::<4>()?;
+        let n = u32::from_be_bytes(*size) as usize;
+        if !(1..=Self::MAX_USAGE).contains(&n) {
+            return None;
+        }
+        let (usage, rest) = rest.split_at_checked(8 * n)?;
+        if rest.is_empty() {
+            return Some(Usage {
+                entries: usage.as_chunks::<8>().0,
+                vocabulary: None,
+                openings: &[],
+            });
+        }
+        let (vocabulary, rest) = if let Some(data) = rest.strip_prefix(b"VOC1") {
+            let (tag, rest) = data.split_first_chunk::<4>()?;
+            (Some(u32::from_be_bytes(*tag)), rest)
+        } else {
+            (None, rest)
+        };
+        let (count, data) = rest.split_first_chunk::<4>()?;
+        let m = u32::from_be_bytes(*count) as usize;
+        if m > n || data.len() != m * 12 {
+            return None;
+        }
+        Some(Usage {
+            entries: usage.as_chunks::<8>().0,
+            vocabulary,
+            openings: data.as_chunks::<12>().0,
+        })
+    }
+
+    fn code(record: &[u8; 12]) -> u32 {
+        u32::from_be_bytes(record[..4].try_into().unwrap())
+    }
+
+    fn tokens(record: &[u8; 12]) -> impl Iterator<Item = usize> + '_ {
+        record[4..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|v| u16::from_be_bytes(*v) as usize)
+    }
+
+    fn valid_orders(table: &[u8]) -> bool {
+        if table.starts_with(b"P9R2") {
+            return table.len() == Self::SIZE;
+        }
+        if !table.starts_with(b"P9R3") {
+            return false;
+        }
+        let Some(Usage {
+            entries, openings, ..
+        }) = Self::extension(table)
+        else {
+            return false;
+        };
+        entries.iter().all(|v| v[0] <= 127 && v[7] != 0)
+            && entries.windows(2).all(|w| w[0][..7] < w[1][..7])
+            && openings.iter().enumerate().all(|(i, row)| {
+                let code = Self::code(row);
+                let mut padding = false;
+                matches!(code.checked_ilog2(), Some(9 | 12 | 15 | 18 | 21 | 24))
+                    && (i == 0 || Self::code(&openings[i - 1]) <= code)
+                    && (i < 4 || Self::code(&openings[i - 4]) != code)
+                    && Self::tokens(row).enumerate().all(|(j, id)| {
+                        if j > 0 && id == 0 {
+                            padding = true;
+                            true
+                        } else {
+                            !padding && (2..16384).contains(&id)
+                        }
+                    })
+            })
+    }
+
+    fn support(table: &[u8], text: &str) -> f32 {
+        let Some(Usage { entries, .. }) = Self::extension(table) else {
+            return 0.;
+        };
+        let hash = text.encode_utf16().fold(0xcbf29ce484222325u64, |h, c| {
+            (h ^ c as u64).wrapping_mul(0x100000001b3)
+        });
+        let key = (hash & 0x7fffffffffffff00).to_be_bytes();
+        entries
+            .binary_search_by(|v| v[..7].cmp(&key[..7]))
+            .map_or(0., |i| entries[i][7] as f32 / 16.)
+    }
 
     fn odds(table: &[u8], keys: &str) -> f32 {
-        if table.len() != Self::SIZE {
+        if table.len() < Self::SIZE {
             return f32::NEG_INFINITY;
         }
         let weights = &table[Self::ORDER_END..];
@@ -396,10 +531,13 @@ impl Nine {
             list.sort_unstable();
             list.dedup();
         }
-        let orders = read_blob(&path.with_file_name("nine-order.bin"), Self::SIZE)
-            .ok()
-            .filter(|b| b.len() == Self::SIZE && b.starts_with(b"P9R2"))
-            .unwrap_or_default();
+        let orders = read_blob(
+            &path.with_file_name("nine-order.bin"),
+            Self::SIZE + 16 + 20 * Self::MAX_USAGE,
+        )
+        .ok()
+        .filter(|b| Self::valid_orders(b))
+        .unwrap_or_default();
         Ok(Self {
             encoder,
             allowed,
@@ -469,13 +607,69 @@ impl NineSource {
         }
     }
 
+    /// Recover one frequent reply pruned from the character beam.
+    /// Never replace an automatic selection or displace another attested reply.
+    pub(super) fn add_opening(&self, keys: &str, words: &Words, row: &mut Vec<Choice>) {
+        let Some(Some(model)) = self.model.get() else {
+            return;
+        };
+        if keys.len() > 8 || Nine::odds(&model.orders, keys) < 0.5 {
+            return;
+        }
+        let Some(Usage { openings, .. }) = Nine::extension(&model.orders)
+            .filter(|u| u.vocabulary.is_none_or(|tag| tag == words.vocabulary_tag))
+        else {
+            return;
+        };
+        let key = keys.bytes().fold(1u32, |v, k| (v << 3) + (k - b'2') as u32);
+        let start = openings.partition_point(|x| Nine::code(x) < key);
+        let at = if Choice::protect_single(row, keys.len())
+            || row.get(4).is_some_and(|c| {
+                Nine::support(&model.orders, &c.text) > 0. || !words.spelling(&c.text).is_empty()
+            }) {
+            5
+        } else {
+            row.len().min(4)
+        };
+        for entry in openings[start..]
+            .iter()
+            .take_while(|x| Nine::code(x) == key)
+        {
+            let text = Nine::tokens(entry)
+                .take_while(|&id| id != 0)
+                .map(|id| words.label(id))
+                .collect::<String>();
+            if text.chars().count() != keys.len()
+                || !crate::review::eligible(&text)
+                || Nine::support(&model.orders, &text) == 0.
+                || row.iter().take(at + 1).any(|c| c.text == text)
+                || !text.chars().zip(keys.bytes()).all(|(ch, k)| {
+                    model.allowed[(k - b'2') as usize]
+                        .iter()
+                        .any(|&id| model.encoder.labels[id] == ch)
+                })
+            {
+                continue;
+            }
+            row.retain(|c| c.text != text);
+            row.insert(at, Choice::new(&text, keys.len()));
+            break;
+        }
+    }
+
     pub(super) fn predict(
         &self,
         trie: &Trie,
         lm: &Model,
+        context: &str,
         keys: &str,
         head: Option<&Choice>,
+        words: Option<(&Words, &mut Prefixes)>,
     ) -> Option<(usize, Vec<String>)> {
+        // The digit model has seen no context. It needs the word model there.
+        if !context.is_empty() && words.is_none() {
+            return None;
+        }
         let m = head.map(|c| c.text.chars().count()).unwrap_or(0);
         let mixed = m > 0 && m < keys.len();
         let dense = mixed && m * 2 <= keys.len();
@@ -485,12 +679,12 @@ impl NineSource {
         // In the native T9 lattice only the final syllable can be
         // unfinished. Protect fluent, full-span paths that use more
         // keys than characters, including when the last key is an initial.
-        if m >= 3
+        let fluent = m >= 3
             && keys.len() >= m + 2
             && head.is_some_and(|c| {
                 c.consumed == keys.len() && lm.score(lm.history(""), &c.text).1 >= -5. * m as f32
-            })
-        {
+            });
+        if fluent && (keys.len() < 7 || dense || !context.is_empty()) {
             return None;
         }
         let model = self
@@ -498,10 +692,21 @@ impl NineSource {
             .get_or_init(|| Nine::load(&self.path, trie).ok())
             .as_ref()?;
         let odds = Nine::odds(&model.orders, keys);
+        let calibrated = context.is_empty() && model.orders.len() > Nine::SIZE;
+        let partial = head.is_some_and(|c| c.consumed < keys.len());
+        let long = calibrated && keys.len() >= 7 && odds >= 0.5;
+        if fluent && (!long || odds < 1.5) {
+            return None;
+        }
         if head.is_none() && keys.len() > 6 && !model.orders.is_empty() && odds < 0. {
             return None;
         }
-        if mixed && (odds < 0. || dense && odds < 1.25) {
+        if dense && odds < 1.25 && !(long && partial)
+            || mixed && odds < 0. && (!calibrated || keys.len() < 4 || odds < -0.75)
+        {
+            return None;
+        }
+        if mixed && !context.is_empty() && odds < 2.25 {
             return None;
         }
         let cautious = mixed && (odds < 1.25 || dense && odds < 2.25);
@@ -518,11 +723,18 @@ impl NineSource {
             if short { 16 } else { 24 },
             None,
         );
-        let scores =
-            model
-                .encoder
-                .score(paths, keys.len(), lm, "", if short { 0.15 } else { 0.35 });
-        let order = model.order(keys, &scores);
+        let scores = model.encoder.score(
+            paths,
+            keys.len(),
+            lm,
+            context,
+            if short { 0.15 } else { 0.35 },
+        );
+        let order = if context.is_empty() {
+            model.order(keys, &scores)
+        } else {
+            None
+        };
         let mut ranked = scores
             .into_iter()
             .enumerate()
@@ -530,6 +742,11 @@ impl NineSource {
             .collect::<Vec<_>>();
         ranked.sort_by(|(_, a), (_, b)| b.0.total_cmp(&a.0));
         let evidence = ranked.first()?.1 .0;
+        if let Some(words) = words.filter(|_| order.is_none()) {
+            let mut pool: Vec<_> = ranked.drain(..).map(|(_, p)| p).collect();
+            rank_words(words, lm, context, &mut pool, 12, 0.);
+            ranked.extend(pool.into_iter().enumerate());
+        }
         if let Some(order) = order {
             let mut slot = 0;
             for j in 0..4 {
@@ -544,13 +761,43 @@ impl NineSource {
                 }
             }
         }
+        // Native word scores already distinguish most homophones. Let a
+        // much more frequent utterance break a tie inside the leading group
+        // only when the digit model also favors an abbreviation.
+        if calibrated && short && odds >= 1.25 {
+            let usage = |i: usize| Nine::support(&model.orders, &ranked[i].1 .1);
+            let floor = 5f32.max(usage(0) + 2.);
+            // A large count for a stock reply (including repeated words)
+            // must not erase a substantially stronger aligned sentence.
+            let near = ranked[0].1 .0 - 0.5 * keys.len() as f32;
+            if let Some(i) = (1..ranked.len().min(4))
+                .filter(|&i| ranked[i].1 .0 >= near && usage(i) >= floor)
+                .max_by(|&i, &j| usage(i).total_cmp(&usage(j)))
+            {
+                ranked[..=i].rotate_right(1);
+            }
+        }
         let threshold = if short { 1.75 } else { 2.85 };
-        let pos = if cautious {
+        let common =
+            calibrated && odds >= 1.75 && Nine::support(&model.orders, &ranked[0].1 .1) >= 4.5;
+        // A one-character prefix is weak evidence against an aligned
+        // sentence. A complete mixed reading still needs a strong margin.
+        let certain =
+            long && (partial || !dense && odds >= 1.5) && evidence >= -1.5 * keys.len() as f32;
+        let pos = if certain {
+            0
+        } else if fluent || calibrated && cautious {
+            1
+        } else if cautious {
             3
         } else {
-            usize::from(head.is_some() && evidence < -threshold * keys.len() as f32)
+            usize::from(!common && head.is_some() && evidence < -threshold * keys.len() as f32)
         };
-        let count = if cautious {
+        let count = if fluent || calibrated && cautious {
+            3
+        } else if calibrated && odds >= 1.25 {
+            8
+        } else if cautious {
             1
         } else if head.is_some() {
             4
@@ -568,6 +815,44 @@ impl NineSource {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn usage_requires_a_complete_sorted_extension() {
+        use super::Nine;
+        let mut table = vec![0; Nine::SIZE];
+        table[..4].copy_from_slice(b"P9R2");
+        assert!(Nine::valid_orders(&table));
+        assert_eq!(Nine::support(&table, "早上好"), 0.);
+        table[3] = b'3';
+        assert!(!Nine::valid_orders(&table));
+        table.extend(0u32.to_be_bytes());
+        assert!(!Nine::valid_orders(&table));
+        table[Nine::SIZE + 3] = 2;
+        table.extend(0x309a78c68223a978u64.to_be_bytes());
+        assert!(!Nine::valid_orders(&table));
+        table.extend(0x3958889a0541de61u64.to_be_bytes());
+        assert!(Nine::valid_orders(&table));
+        table.extend(b"VOC1");
+        table.extend(123u32.to_be_bytes());
+        assert!(!Nine::valid_orders(&table));
+        table.extend(0u32.to_be_bytes());
+        assert!(Nine::valid_orders(&table));
+        assert_eq!(Nine::support(&table, "早上好"), 7.5);
+        assert_eq!(Nine::support(&table, "等你回来"), 6.0625);
+        assert_eq!(Nine::support(&table, "再见"), 0.);
+        let end = table.len() - 12;
+        let mut bad = table.clone();
+        bad[end + 11] = 1;
+        bad.extend(512u32.to_be_bytes());
+        bad.extend(0x0002000300040000u64.to_be_bytes());
+        assert!(Nine::valid_orders(&bad));
+        *bad.last_mut().unwrap() = 1;
+        assert!(!Nine::valid_orders(&bad));
+        table[end - 1] = 0;
+        assert!(!Nine::valid_orders(&table));
+        table.copy_within(end - 16..end - 8, end - 8);
+        assert!(!Nine::valid_orders(&table));
+    }
+
     #[test]
     fn digit_history_is_bounded_and_signed() {
         use super::Nine;

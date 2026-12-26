@@ -134,7 +134,12 @@ public final class InstallTest {
             check(LanguagePacks.engine(c,it.code).code.equals(it.code),"bad download keeps active version");
             server.put(ROOT+name,data);
         }
-        check(LanguageProfile.all().size()==15,"connected layouts");
+        check(LanguageProfile.all().size()==22,"15 downloaded + 7 supplemental layouts");
+        for (String id:new String[]{"ja.gojuon","ko.cheonjiin","ko.naratgeul","ko.danmoeum",
+                "fr.bepo","de.neo","ru.phonetic"}) {
+            LanguageProfile profile=LanguageProfile.get("ext."+id);
+            check(profile!=null && profile.supplemental,"supplemental layout "+id);
+        }
         LanguagePacks.verifyInstalled(c);
         for (String code:LanguagePacks.codes()) check(!LanguagePacks.attention(c,code),"intact resource "+code);
         EditorTest.verify(c);
@@ -171,7 +176,7 @@ public final class InstallTest {
         int before=requests.size();
         server.remove(INDEX);
         coldLanguages();
-        check(LanguageProfile.all().size()==15 && LanguagePacks.mode(c).equals(current.mode),"offline cold restart");
+        check(LanguageProfile.all().size()==22 && LanguagePacks.mode(c).equals(current.mode),"offline cold restart");
         check(LanguagePacks.available("ja")==null && LanguagePacks.restore(c)
                 && LanguagePacks.available("ja").version==1 && requests.size()==before,"verified offline catalog");
         check(!LanguagePacks.restore(c),"reuse verified catalog");

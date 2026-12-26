@@ -182,7 +182,7 @@ public final class InputSetupTest extends Instrumentation {
         tap("guide.next");
         step("guide.next",0);
         tap("language.zh");
-        for (String name:new String[]{"qwerty","t9","wubi","hand","fullhand","dictionary","candidate_model","touch_prior"})
+        for (String name:new String[]{"qwerty","t9","double","stroke","zhuyin","wubi","hand","fullhand","dictionary","candidate_model","touch_prior"})
             step("selection.toggle."+name,2);
         choose("qwerty");
         recreate();
@@ -204,14 +204,14 @@ public final class InputSetupTest extends Instrumentation {
         tap("@保存"); idleIO();
         check(requests==0 && InputChoices.uses(prefs,"en",InputChoices.CANDIDATES),"English activation offline");
         tap("language.zh");
-        for (String name:new String[]{"qwerty","t9","wubi","hand","fullhand","writing","dictionary","candidate_model","touch_prior"})
+        for (String name:new String[]{"qwerty","t9","double","stroke","zhuyin","wubi","hand","fullhand","writing","dictionary","candidate_model","touch_prior"})
             choose(name);
         tap("@保存"); idleIO();
-        check(InputChoices.methods(prefs,"zh").size()==5 && requests==0 && InputChoices.resources(prefs)==(InputChoices.ZH|InputChoices.ZH_MODEL|InputChoices.ZH_NINE_MODEL
+        check(InputChoices.methods(prefs,"zh").size()==8 && requests==0 && InputChoices.resources(prefs)==(InputChoices.ZH|InputChoices.ZH_MODEL|InputChoices.ZH_NINE_MODEL
                 |InputChoices.EN|InputChoices.EN_MODEL|InputChoices.KEY_MODEL),
                 "built-in Chinese and English need no connection");
         if (builtin) {
-            check(InputChoices.modes(prefs).length==6,"only bundled layouts selected");
+            check(InputChoices.modes(prefs).length==KeyboardLayout.MODES.length,"only bundled layouts selected");
             finishSetup();
             return;
         }
@@ -243,7 +243,7 @@ public final class InputSetupTest extends Instrumentation {
         }
         if (bundled) check(downloads==0 && requests==0,"no downloads for assets");
         else check(live || downloads==8,"seven requested packs and a failed attempt");
-        check(InputChoices.modes(prefs).length==21,"all selected");
+        check(InputChoices.modes(prefs).length==KeyboardLayout.modes().length,"all selected");
         finishSetup();
     }
 
@@ -307,7 +307,7 @@ public final class InputSetupTest extends Instrumentation {
             choose(p.mode);
         }
         tap("@保存");
-        check(InputChoices.modes(prefs).length==21 && "english".equals(InputChoices.primary(prefs)),
+        check(InputChoices.modes(prefs).length==KeyboardLayout.modes().length && "english".equals(InputChoices.primary(prefs)),
                 "restore all layouts without changing primary");
         shortcuts(c);
     }
@@ -379,7 +379,7 @@ public final class InputSetupTest extends Instrumentation {
         check(InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),"restore custom after menu");
         back(); tap("language.zh");
         tap("selection.layout.t9");
-        check(!InputChoices.enabled(prefs,"t9") && InputChoices.methods(prefs,"zh").size()==4
+        check(!InputChoices.enabled(prefs,"t9") && InputChoices.methods(prefs,"zh").size()==7
                 && InputChoices.quick(prefs).equals(java.util.Arrays.asList("english")),"temporarily hide one");
         tap("method.t9");
         step("selection.layout.t9",4);
@@ -387,7 +387,7 @@ public final class InputSetupTest extends Instrumentation {
         tap("selection.layout.t9");
         check(InputChoices.quick(prefs).equals(java.util.Arrays.asList("t9","english")),"restore shortcut in place");
         tap("selection.language.zh");
-        check(!InputChoices.uses(prefs,"zh") && InputChoices.saved(prefs,"zh").size()==5
+        check(!InputChoices.uses(prefs,"zh") && InputChoices.saved(prefs,"zh").size()==8
                 && InputChoices.resources(prefs)==(InputChoices.EN|InputChoices.EN_MODEL|InputChoices.KEY_MODEL),
                 "suspend language without data loss");
         recreate();
@@ -415,10 +415,10 @@ public final class InputSetupTest extends Instrumentation {
         check(InputChoices.enabled(prefs,"hand") && InputChoices.enabled(prefs,"fullhand"),"shared writing consent");
         back();
         tap("switch.list"); tap("switch.all");
-        check(InputChoices.quick(prefs).size()==21 && InputChoices.quick(prefs).get(0).equals("t9"),
+        check(InputChoices.quick(prefs).size()==KeyboardLayout.modes().length && InputChoices.quick(prefs).get(0).equals("t9"),
                 "include every variant explicitly and preserve existing order");
         tap("switch.auto");
-        check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9 && InputChoices.modes(prefs).length==21
+        check(InputChoices.automatic(prefs) && InputChoices.quick(prefs).size()==9 && InputChoices.modes(prefs).length==KeyboardLayout.modes().length
                 && "english".equals(InputChoices.primary(prefs)),"reset shortcut order independently");
     }
 
@@ -511,7 +511,7 @@ public final class InputSetupTest extends Instrumentation {
             settle();
             if (!restart) setup();
             else {
-                check(prefs.getBoolean("onboarded",false) && InputChoices.modes(prefs).length==(builtin ? 6 : 21),"offline restore");
+                check(prefs.getBoolean("onboarded",false) && InputChoices.modes(prefs).length==(builtin ? KeyboardLayout.MODES.length : KeyboardLayout.modes().length),"offline restore");
                 check("english".equals(InputChoices.primary(prefs)),"primary restored");
                 check(requests==0,"no traffic on restart");
             }

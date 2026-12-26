@@ -42,7 +42,7 @@ pub(super) struct Trie {
     nodes: Vec<Node>,
     pool: Vec<u8>,
     layered: bool,
-    // Only the desktop decoder needs the dominant reading of each character.
+    // The dominant reading is loaded lazily for alphabetic input.
     primary: OnceLock<Vec<(f32, u32)>>,
 }
 
@@ -305,6 +305,15 @@ impl Table {
     }
 }
 
+impl Table {
+    /// Single characters filed under exactly this key.
+    pub fn lookup_single<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a str> {
+        self.lookup(key, false)
+            .map(|(_, w, _)| w)
+            .filter(|w| w.chars().count() == 1)
+    }
+}
+
 type Shortcuts = std::collections::HashMap<String, String>;
 
 /// Models are immutable. The optional, explicitly supplied phrase table is
@@ -335,9 +344,12 @@ pub struct Resources {
 impl Resources {
     pub fn load(dir: &Path) -> io::Result<Arc<Self>> {
         let model = Model::load(&dir.join("sentence.bin"))?;
+        // A phone keyboard has far less memory. Its assets are recognizable by
+        // the nine-key model, so keep every network quantized next to that.
+        let compact = dir.join("nine-initials.bin").try_exists()?;
         let words = dir.join("words.bin");
         let words = if model.order() == 5 && words.try_exists()? {
-            Some(Words::load(&words)?)
+            Some(Words::load(&words, compact)?)
         } else {
             None
         };
@@ -350,7 +362,7 @@ impl Resources {
         };
         let spelling = dir.join("spelling.bin");
         let spelling = if model.order() == 5 && spelling.try_exists()? {
-            Some(Spelling::load(&spelling, &trie, &model)?)
+            Some(Spelling::load(&spelling, &trie, &model, compact)?)
         } else {
             None
         };

@@ -114,7 +114,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             multiple = saved.getBoolean("multiple");
             for (String key : drafts.modes) {
                 KeyboardDrafts.Draft d = drafts.get(key);
-                KeyboardLayout page = KeyboardLayout.decode(key, saved.getString(key), true);
+                KeyboardLayout page = d.page.decodeDraft(saved.getString(key));
                 if (page != null) d.page = page;
                 d.selection = saved.getString(key + ".key");
                 String[] batch = saved.getStringArray(key + ".batch");
@@ -195,7 +195,15 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             LinearLayout tabBar = line();
             int margin=ui.px(compact && widthDp<360 ? 8 : 16);
             tabBar.setPadding(margin, 0, margin, ui.px(4));
-            tabBar.addView(tabs, new LinearLayout.LayoutParams(0, -2, 1));
+            // Fill the bar when all labels fit. Large fonts and longer
+            // translations can scroll without hiding the end of each label.
+            android.widget.HorizontalScrollView strip=new android.widget.HorizontalScrollView(this);
+            strip.setFillViewport(true);
+            strip.setHorizontalScrollBarEnabled(false);
+            strip.setHorizontalFadingEdgeEnabled(true);
+            strip.setFadingEdgeLength(ui.px(10));
+            strip.addView(tabs);
+            tabBar.addView(strip, new LinearLayout.LayoutParams(0, -2, 1));
             if (compact) tabBar.addView(adjustButton());
             page.addView(tabBar, contentWidth(widthDp));
         }
@@ -359,7 +367,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         LanguageProfile profile=page().profile;
         String shortTitle=profile==null ? I18n.t(page().name()) :
                 inline || (editTab() && (widthDp<345 || getResources().getConfiguration().fontScale>1.16f))
-                        ? profile.tag() : profile.shortTitle();
+                        ? profile.tag() : I18n.t(profile.shortTitle());
         if (splitEditor) shortTitle=I18n.t("分体键位")+" · "+shortTitle;
         TextView name = ui.label(shortTitle, compact ? 16 : 20, ui.text, true);
         name.setContentDescription(splitEditor ? I18n.t("分体键位")+" · "+I18n.t(page().name()) : I18n.t(page().name()));
@@ -504,13 +512,13 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         String id = current.selection;
         if (tab == SYMBOL) {
             if (id != null && ((page().cells.containsKey(id) && page().symbols.supports(id, KeyboardSymbols.UP)) ||
-                    KeyboardSymbols.rail(id) && page().cells.containsKey(KeyboardLayout.RAIL))) return;
+                    page().symbols.supports(id,KeyboardSymbols.TAP) && page().cells.containsKey(KeyboardLayout.RAIL))) return;
             current.selection = null;
             for (String key : page().cells.keySet()) if (page().symbols.supports(key, KeyboardSymbols.UP)) {
                 current.selection = key;
                 return;
             }
-            if (page().cells.containsKey(KeyboardLayout.RAIL)) current.selection = "R0";
+            if (page().cells.containsKey(KeyboardLayout.RAIL) && page().symbols.supports("R0",KeyboardSymbols.TAP)) current.selection = "R0";
         } else if (tab == LAYOUT) {
             if (multiple) { current.syncBatch(); return; }
             if (id != null && KeyboardSymbols.rail(id)) current.selection = KeyboardLayout.RAIL;
@@ -667,7 +675,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
         final ArrayList<String> ids = new ArrayList<>();
         ArrayList<String> names = new ArrayList<>();
         for (String key : page().cells.keySet()) {
-            if (tab == SYMBOL && key.equals(KeyboardLayout.RAIL)) {
+            if (tab == SYMBOL && key.equals(KeyboardLayout.RAIL) && page().symbols.supports("R0",KeyboardSymbols.TAP)) {
                 for (int i = 0; i < 10; i++) {
                     ids.add("R" + i);
                     names.add(I18n.t("拼音栏  ") + (i + 1) + "    " + page().symbols.get("R" + i, KeyboardSymbols.TAP));
@@ -1009,6 +1017,7 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             }).show();
         }});
         add.setTag("tools.add");
+        ui.fitLines(add,11,14,2);
         add.setCompoundDrawables(ui.glyph(R.drawable.ic_layout_add,ui.accent,20),null,null,null);
         add.setCompoundDrawablePadding(ui.px(5));
         add.setEnabled(tools.size()<KeyboardTools.IDS.length-(page().splitCapable()?0:1));
@@ -1498,13 +1507,15 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             });
             // Short labels stay balanced, longer translations get enough
             // width to avoid breaking a single tab name in the middle of a word.
+            int minimum=0;
             float weight=1;
             if (names==TABS) {
                 float em=option.getPaint().measureText(option.getText().toString())/option.getTextSize();
                 weight=Math.max(3.1f,em+.72f);
+                minimum=Math.max(ui.px(44),(int)Math.ceil(em*(option.getAutoSizeMinTextSize()+ui.px(1)))+ui.px(10));
                 option.setPadding(ui.px(3),0,ui.px(3),0);
             }
-            options.addView(option, new LinearLayout.LayoutParams(0, -2, weight));
+            options.addView(option, new LinearLayout.LayoutParams(minimum, -2, weight));
         }
         choose(options, selected);
         return options;
@@ -1517,6 +1528,12 @@ public final class KeyboardSizeActivity extends Activity implements KeyboardTria
             option.setSelected(selected);
             option.setTextColor(selected ? ui.accent : ui.dim);
             option.setBackground(ui.ripple(selected ? ui.round(ui.surface, 20) : null));
+            if (selected && group==tabs) option.post(new Runnable() {
+                public void run() {
+                    if (option.isSelected() && option.isShown())
+                        option.requestRectangleOnScreen(new android.graphics.Rect(0,0,option.getWidth(),option.getHeight()),true);
+                }
+            });
         }
     }
 

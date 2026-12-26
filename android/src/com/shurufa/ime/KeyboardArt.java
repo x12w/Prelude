@@ -76,6 +76,28 @@ final class KeyboardArt extends View {
             c.drawRoundRect(75,43,93,53,3,3,p);
             p.setColor(cap);
             c.drawRoundRect(28,43,72,53,4,4,p);
+        } else if ("zhuyin".equals(mode)) {
+            for (int j=0;j<4;j++) {
+                int count=j==0 ? 9 : 8;
+                for (int i=0;i<count;i++) {
+                    p.setColor(cap);
+                    c.drawRoundRect(7+i*9.6f,7+j*9,15+i*9.6f,14.5f+j*9,2,2,p);
+                }
+            }
+            p.setColor(soft);
+            c.drawRoundRect(84,16,93,41,2,2,p);
+            c.drawRoundRect(7,44,25,53,3,3,p);
+            c.drawRoundRect(75,44,93,53,3,3,p);
+            p.setColor(cap);
+            c.drawRoundRect(28,44,72,53,4,4,p);
+        } else if ("stroke".equals(mode)) {
+            p.setColor(soft);
+            c.drawRoundRect(7,7,23,53,5,5,p);
+            c.drawRoundRect(77,7,93,28,5,5,p);
+            c.drawRoundRect(77,32,93,53,5,5,p);
+            p.setColor(cap);
+            for (int j=0;j<2;j++) for (int i=0;i<3;i++)
+                c.drawRoundRect(27+16*i,7+24*j,41+16*i,29+24*j,4,4,p);
         } else if ("t9".equals(mode)) {
             p.setColor(soft);
             c.drawRoundRect(7, 7, 23, 53, 5, 5, p);
@@ -112,10 +134,10 @@ final class KeyboardArt extends View {
             c.drawRoundRect(75, 43, 93, 53, 3, 3, p);
             p.setColor(cap);
             c.drawRoundRect(28, 43, 72, 53, 4, 4, p);
-            if ("wubi".equals(mode) || "en".equals(mode) || "english".equals(mode)) {
+            if ("wubi".equals(mode) || "double".equals(mode) || "en".equals(mode) || "english".equals(mode)) {
                 p.setColor(large ? ui.onTonal : ui.accent);
                 c.drawRoundRect(53, 17, 99, 58, 9, 9, p);
-                String tag = "wubi".equals(mode) ? "五" : "Aa";
+                String tag = "wubi".equals(mode) ? "五" : "double".equals(mode) ? "双" : "Aa";
                 p.setColor(large ? ui.tonal : ui.onAccent);
                 p.setTextSize(27);
                 p.setTypeface(Typeface.DEFAULT_BOLD);

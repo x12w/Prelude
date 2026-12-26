@@ -1,0 +1,13 @@
+[package]
+name = "shurufa-bench"
+version = "0.1.0"
+edition = "2021"
+
+# build.sh 把引擎源码快照放到 ../engine 后再编译，避免编译到别人改了一半的文件。
+[dependencies]
+shurufa-engine = { path = "../engine", default-features = false }
+
+[profile.release]
+opt-level = 3
+
+[workspace]

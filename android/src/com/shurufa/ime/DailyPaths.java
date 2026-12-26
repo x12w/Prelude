@@ -7,7 +7,8 @@ import java.util.HashMap;
  * A single causal forward pass over the distinct character prefixes in a
  * short list of pinyin paths. A node can see its ancestors only. Terms with
  * more than one possible segmentation get the sum of those probabilities.
- * Nothing about this tree is retained after the query.
+ * Reuse selected probabilities of the two last trees in this input session.
+ * The cache holds vocabulary IDs and model outputs only, never editor text.
  */
 final class DailyPaths {
     static final int MAX_PATHS=16, MAX_LENGTH=18, MAX_STATES=72;
@@ -16,7 +17,76 @@ final class DailyPaths {
 
     private DailyPaths() {}
 
-    static double[] score(DailyAttention model,DailyWords words,int[] context,String[] texts,int span) {
+    // Owned by one DailyWords instance and accessed under its lock. Match
+    // the entire visible token ancestry, not just the final character, the
+    // branch index or its hash. A new sibling can request different labels.
+    static final class Cache {
+        // Word-lattice and aligned-sentence calls interleave. Saving just
+        // one tree makes them evict each other on every keystroke.
+        private Tree newest, previous;
+
+        void clear() { newest=previous=null; }
+
+        void reuse(int root,int size,int[] token,int[] parent,int[][] labels,int[] counts,
+                   int width,float[] values,boolean[] hits) {
+            if (newest!=null) newest.reuse(root,size,token,parent,labels,counts,width,values,hits);
+            if (previous!=null) previous.reuse(root,size,token,parent,labels,counts,width,values,hits);
+        }
+
+        void save(int root,int size,int[] token,int[] parent,int[][] labels,int[] counts,
+                  int width,float[] values) {
+            previous=newest;
+            newest=new Tree(root,size,token,parent,labels,counts,width,values);
+        }
+    }
+
+    private static final class Tree {
+        final int root, size, width;
+        final int[] token, parent, counts;
+        final int[][] labels;
+        final float[] values;
+
+        Tree(int root,int size,int[] token,int[] parent,int[][] labels,int[] counts,
+             int width,float[] values) {
+            this.root=root;
+            this.size=size;
+            this.token=token;
+            this.parent=parent;
+            this.labels=labels;
+            this.counts=counts;
+            this.width=width;
+            this.values=values;
+        }
+
+        void reuse(int start,int n,int[] ids,int[] parents,int[][] wanted,int[] lengths,
+                   int stride,float[] dest,boolean[] hits) {
+            if (start!=root) return;
+            for (int i=1;i<=root;i++) if (token[i]!=ids[i]) return;
+            int[] previous=new int[n];
+            previous[root]=root;
+            for (int i=root;i<n;i++) {
+                if (i!=root) {
+                    int ancestor=previous[parents[i]];
+                    int j=ancestor+1;
+                    while (j<size && (parent[j]!=ancestor || token[j]!=ids[i])) j++;
+                    previous[i]=j;
+                    if (j>=size) continue;
+                }
+                int row=i-root, old=previous[i]-root;
+                if (hits[row] || lengths[row]>counts[old]) continue;
+                int k=0;
+                for (;k<lengths[row];k++) {
+                    int j=0;
+                    while (j<counts[old] && labels[old][j]!=wanted[row][k]) j++;
+                    if (j==counts[old]) break;
+                    dest[row*stride+k]=values[old*width+j];
+                }
+                hits[row]=k==lengths[row];
+            }
+        }
+    }
+
+    static double[] score(DailyAttention model,DailyWords words,int[] context,String[] texts,int span,Cache cache) {
         if (!model.paths || texts.length<2 || texts.length>MAX_PATHS) return null;
         int root=Math.min(context.length,Math.min(span,model.window-MAX_LENGTH));
         if (root<0) return null;
@@ -69,21 +139,45 @@ final class DailyPaths {
         }
         if (width==0) return null;
         int rows=n-root, stride=model.lexical() ? 3 : 2;
-        long[] choices=new long[rows*width], input=new long[n*stride];
-        float[] mask=new float[n*n];
-        Arrays.fill(mask,-10000);
-        for (int i=0;i<n;i++) {
-            input[i*stride]=token[i];
-            if (stride==3) input[i*stride+1]=suffix(words,token,parent,i);
-            input[i*stride+stride-1]=depth[i];
-            for (int p=i;p>=0;p=parent[p]) mask[i*n+p]=0;
-            if (i>=root) {
-                int row=i-root;
-                for (int j=0;j<counts[row];j++) choices[row*width+j]=labels[row][j];
+        float[] p=new float[rows*width];
+        boolean[] hits=new boolean[rows];
+        cache.reuse(root,n,token,parent,labels,counts,width,p,hits);
+        int missing=0;
+        boolean[] needed=new boolean[n];
+        for (int i=root;i<n;i++) if (!hits[i-root]) {
+            missing++;
+            for (int j=i;j>=0 && !needed[j];j=parent[j]) needed[j]=true;
+        }
+        if (missing!=0) {
+            // PLQ reads the final 'missing' rows. Positions and visibility
+            // are explicit inputs, so cached ancestors can go first and
+            // branches with no missing descendant can be omitted entirely.
+            int[] slot=new int[n];
+            int count=0;
+            for (int i=0;i<n;i++) if (needed[i] && (i<root || hits[i-root])) slot[i]=count++;
+            int offset=count;
+            for (int i=root;i<n;i++) if (!hits[i-root]) slot[i]=count++;
+            long[] choices=new long[missing*width], input=new long[count*stride];
+            float[] mask=new float[count*count];
+            Arrays.fill(mask,-10000);
+            for (int i=0;i<n;i++) if (needed[i]) {
+                int at=slot[i];
+                input[at*stride]=token[i];
+                if (stride==3) input[at*stride+1]=suffix(words,token,parent,i);
+                input[at*stride+stride-1]=depth[i];
+                for (int j=i;j>=0;j=parent[j]) mask[at*count+slot[j]]=0;
+                if (at>=offset) {
+                    int row=i-root;
+                    for (int j=0;j<counts[row];j++) choices[(at-offset)*width+j]=labels[row][j];
+                }
+            }
+            float[] fresh=model.branches(input,mask,count,choices,missing);
+            if (fresh==null) return null;
+            for (int row=0;row<rows;row++) if (!hits[row]) {
+                System.arraycopy(fresh,(slot[root+row]-offset)*width,p,row*width,counts[row]);
             }
         }
-        float[] p=model.branches(input,mask,n,choices,rows);
-        if (p==null) return null;
+        cache.save(root,n,token,parent,labels,counts,width,p);
         double[] scores=new double[texts.length], mass=new double[MAX_LENGTH+1];
         for (int i=0;i<texts.length;i++) {
             int length=texts[i].length();

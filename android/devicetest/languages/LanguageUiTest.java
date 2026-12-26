@@ -18,10 +18,10 @@ import java.util.Set;
 public final class LanguageUiTest extends Instrumentation {
     private static final String[] SCREENS = {"SettingsActivity","OnboardingActivity","KeyboardSizeActivity"};
     private static final String[] RENDER = {"showTab","go","changeTab"};
-    private static final int[] PAGES = {5,7,4};
+    private static final int[] PAGES = {5,7,5};
     private String filter;
     private final Set<String> warnings=new LinkedHashSet<>();
-    private int screens, labels;
+    private int screens, labels, selectedTabs;
     private Throwable error;
 
     @Override public void onCreate(Bundle args) {
@@ -67,8 +67,10 @@ public final class LanguageUiTest extends Instrumentation {
                 foreign && java.util.regex.Pattern.compile("[一-鿿]{2,}").matcher(cleaned).find())
             warnings.add(id+" untranslated"+identify(text));
         if (v.getWidth()<=t.getCompoundPaddingLeft()+t.getCompoundPaddingRight()) warnings.add(id+" no width"+identify(text));
-        if (l.getHeight()+t.getCompoundPaddingTop()+t.getCompoundPaddingBottom()>v.getHeight()+3)
-            warnings.add(id+" clipped height"+identify(text));
+        int required=l.getHeight()+t.getCompoundPaddingTop()+t.getCompoundPaddingBottom();
+        if (required>v.getHeight()+3)
+            warnings.add(id+" clipped height "+v.getHeight()+"/"+required+"px at "+v.getWidth()
+                    +"px, "+l.getLineCount()+" lines"+identify(text));
         for (int line=0;line<l.getLineCount();line++) {
             if (l.getEllipsisCount(line)>0) warnings.add(id+" ellipsis "+t.getWidth()+"px"+identify(text));
         }
@@ -483,6 +485,17 @@ public final class LanguageUiTest extends Instrumentation {
         }
     }
 
+    private void selectedTab(Activity a,int index) throws Exception {
+        ViewGroup tabs=(ViewGroup)field(a,"tabs");
+        if (tabs==null || !tabs.isShown()) return; // wide landscape uses a menu
+        View selected=tabs.getChildAt(index);
+        android.graphics.Rect visible=new android.graphics.Rect();
+        if (selected==null || !selected.isSelected() || !selected.getLocalVisibleRect(visible)
+                || visible.width()<selected.getWidth()-1)
+            throw new AssertionError("selected tab off screen "+I18n.current()+"/"+index);
+        selectedTabs++;
+    }
+
     private void exercise(final String locale, final int i) throws Exception {
         Context c=getTargetContext();
         Intent open=new Intent().setClassName(c,"com.shurufa.ime."+SCREENS[i])
@@ -503,6 +516,7 @@ public final class LanguageUiTest extends Instrumentation {
                 runOnMainSync(new Runnable(){ public void run(){
                     try {
                         if (!I18n.current().equals(locale)) throw new AssertionError("locale "+locale);
+                        if (i==2) selectedTab(a,page);
                         inspect(a.getWindow().getDecorView(),locale+"/"+i+"/"+page);
                         screens++;
                     } catch(Throwable t){ error=t; }
@@ -530,8 +544,10 @@ public final class LanguageUiTest extends Instrumentation {
         int result=0;
         try {
             Context c=getTargetContext();
+            boolean offline=c.checkSelfPermission("android.permission.INTERNET")
+                    ==android.content.pm.PackageManager.PERMISSION_DENIED;
             if (!c.getPackageName().equals("com.shurufa.ime.prediction") ||
-                    !LanguagePacks.BASE.startsWith("https://preview.invalid/")) throw new AssertionError("preview only");
+                    !(offline || LanguagePacks.BASE.startsWith("https://preview.invalid/"))) throw new AssertionError("preview only");
             SharedPreferences prefs=c.getSharedPreferences("settings",0);
             String current=prefs.getString(I18n.PREF,"");
             boolean done=prefs.getBoolean("onboarded",false);
@@ -549,6 +565,7 @@ public final class LanguageUiTest extends Instrumentation {
             out.putInt("handwritingHints",checkedHints);
             out.putInt("caseKeys",checkedLetters);
             out.putInt("actionKeys",checkedActions);
+            out.putInt("selectedTabs",selectedTabs);
             out.putInt("screens",screens);
             out.putInt("labels",labels);
             out.putInt("warnings",warnings.size());

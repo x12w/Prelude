@@ -66,7 +66,10 @@ final class InputSetup {
                 if (mode==null) {
                     if (on==InputChoices.uses(p,code)) return;
                     if (on ? InputChoices.resume(p,code) : InputChoices.disable(p,code,false)) return;
-                } else if (InputChoices.setLayout(p,mode,on)) return;
+                } else if (InputChoices.setLayout(p,mode,on)) {
+                    if (on && mode.equals("double")) host.chooseScheme(true);
+                    return;
+                }
                 item.setChecked(!on);
                 if (!on) { host.toast(I18n.t("请至少选择一种键盘。")); return; }
                 InputSetup draft=new InputSetup(ui,code,null);

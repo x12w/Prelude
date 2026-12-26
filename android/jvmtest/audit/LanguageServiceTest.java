@@ -238,6 +238,9 @@ public final class LanguageServiceTest {
             case "qwerty": type("nihao"); break;
             case "t9": ime.onKey("T6"); ime.onKey("T4"); break;
             case "wubi": type("lk"); break;
+            case "double": type("nihc"); break;
+            case "zhuyin": type("ㄋㄧˇㄏㄠˇ"); break;
+            case "stroke": for (char x:"3121534".toCharArray()) ime.onKey("S"+x); break;
             case "english": type("bit"); return "bit";
             default: return "";
         }
@@ -251,7 +254,7 @@ public final class LanguageServiceTest {
         for (String m:layouts) ime.prefs.putString(ExpressionHistory.key(owner(m),false),owner(m));
         for (boolean fast:new boolean[]{false,true})
         for (String source:layouts) for (String target:layouts) if (!source.equals(target)) {
-            String edge=source+" -> "+target;
+            String edge=source+" -> "+target+" fast="+fast;
             ime.prefs.putString("mode",source.equals("english")?"qwerty":source)
                     .putBoolean("start_english",source.equals("english"));
             start(TYPE_CLASS_TEXT,0); ready();
@@ -279,6 +282,8 @@ public final class LanguageServiceTest {
             }
             check(previous==null ? whole.startsWith("!") && whole.length()>1
                     : whole.equals("!"+previous),edge+" dropped/duplicate input "+ime.editor.fixed);
+            if (source.equals("double") || source.equals("zhuyin")) check(whole.equals("!你好"),edge+" incomplete source: "+whole);
+            if (source.equals("stroke")) check(whole.equals("!我"),edge+" incomplete source: "+whole);
             ime.onTool("emoji");
             check(view.emojiRecent!=null && view.emojiRecent.equals(java.util.Collections.singletonList(owner(target))),
                     edge+" expression leak "+view.emojiRecent);
@@ -288,6 +293,9 @@ public final class LanguageServiceTest {
                     edge+" English should be literal "+ime.editor.fixed);
             check(next==null ? !view.composing.isEmpty() : view.composing.equals(next),
                     edge+" expected "+next+" got "+view.composing);
+            if (target.equals("double")) check("ni'hao".equals(view.composing) && view.candidates.contains("你好"),edge+" target "+view.composing+" "+view.candidates);
+            if (target.equals("zhuyin")) check("ㄋㄧ'ㄏㄠ".equals(view.composing) && view.candidates.contains("你好"),edge+" target "+view.composing+" "+view.candidates);
+            if (target.equals("stroke")) check("丿一丨一乛丿丶".equals(view.composing) && view.candidates.contains("我"),edge+" target "+view.composing+" "+view.candidates);
             LanguageProfile p=LanguageProfile.get(target);
             if (p!=null) {
                 float[] prior=ime.keyPrior();
@@ -310,6 +318,13 @@ public final class LanguageServiceTest {
         InputChoices.bootstrap(p);
         check(InputChoices.modes(p).length==21 && InputChoices.codes(p).size()==9,
                 "upgrade keeps previously available methods");
+        for (String id:KeyboardLayout.modes()) {
+            LanguageProfile profile=LanguageProfile.get(id);
+            boolean added=profile!=null ? profile.supplemental
+                    : java.util.Arrays.asList("double","zhuyin","stroke").contains(id);
+            check(InputChoices.enabled(p,id)!=added,"upgrade selection "+id);
+            if (added) check(InputChoices.setLayout(p,id,true),"opt in "+id);
+        }
         switching();
         String[] methods=InputChoices.modes(p);
         InputChoices.activate(p,methods[0]);

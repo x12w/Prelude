@@ -36,6 +36,17 @@ final class DeletePreview {
         };
     }
 
+    /** The drag and its undo must show the same symbols as the composition line. */
+    static Source draft(String mode,CodeKeys keys,String prefix,String raw,int caret) {
+        if (keys!=null) return codes(keys,prefix,raw,caret);
+        return text(prefix,"stroke".equals(mode) ? StrokeTable.faces(raw) : raw,caret,0);
+    }
+
+    static Frame restoredDraft(String mode,CodeKeys keys,String prefix,String raw,int caret) {
+        Frame original=draft(mode,keys,prefix,raw,caret).at(0);
+        return new Frame(original.line,1,false);
+    }
+
     static Source editor(EditorDeletion.Snapshot s) {
         if (s==null) return null;
         if (s.selected()) return new Source() {
@@ -61,6 +72,17 @@ final class DeletePreview {
                 if (prefix.isEmpty()) return cut(raw,start,end,count,false);
                 String kept=raw.substring(0,start)+raw.substring(end);
                 return kept.isEmpty() ? line("",0,count) : line(prefix+kept,prefix.length()+start,count);
+            }
+        };
+    }
+
+    static Source codes(final CodeKeys keys,final String prefix,final String raw,final int caret) {
+        return new Source() {
+            public Frame at(int steps) {
+                CodeKeys.Edit e=new CodeKeys.Edit(raw,CodeKeys.snap(raw,caret));
+                int count=0;
+                while (count<Math.min(steps,DeleteSwipe.MAX) && e.caret>0) { e=keys.erase(e.text,e.caret); count++; }
+                return line(prefix+keys.show(e.text),prefix.length()+keys.shown(e.text,e.caret),count);
             }
         };
     }

@@ -41,6 +41,7 @@ add_custom_command(OUTPUT "${RUST_LIB}" ${SETTINGS_CLI}
           --manifest-path "${ROOT}/platforms/Cargo.toml" --target-dir "${RUST_TARGET_DIR}" ${TRIPLE}
   DEPENDS ${RUST_SOURCES} src/ui.tsv Cargo.toml Cargo.lock core/Cargo.toml
           "${ROOT}/android/models/en-slots.bin" "${ROOT}/prediction/exclusions.txt" "${ROOT}/prediction/syllables.txt"
+          "${ROOT}/prediction/homophones.txt"
           "${ROOT}/prediction/words.tsv" "${ROOT}/prediction/context.tsv"
   VERBATIM)
 add_custom_target(rust_core ALL DEPENDS "${RUST_LIB}" ${SETTINGS_CLI})
@@ -111,7 +112,7 @@ add_custom_command(OUTPUT ${RESOURCE_FILES}
           "${PRELUDE_DATA}/en_words.tsv" "${PRELUDE_DATA}/en_bigram.tsv"
           "${ROOT}/prediction/context.tsv" "${ROOT}/prediction/words.tsv"
           "${ROOT}/prediction/official.tsv" "${ROOT}/prediction/spellings.tsv"
-          "${ROOT}/prediction/rare.tsv"
+          "${ROOT}/prediction/rare.tsv" "${ROOT}/prediction/common.tsv"
           "${ROOT}/LICENSE" "${ROOT}/THIRD_PARTY_NOTICES.md" ${NOTICES} ${MODEL_DEP}
   VERBATIM)
 add_custom_target(resources ALL DEPENDS ${RESOURCE_FILES})

@@ -32,7 +32,7 @@ final class KeyboardConsistency {
         Entry(KeyboardLayout page) { this.page=page; }
 
         boolean compares(String id) {
-            if ("SHIFT".equals(id)) return alphabetic(page.mode) && (page.profile==null || !page.profile.kana());
+            if ("SHIFT".equals(id)) return alphabetic(page.mode) && (page.profile==null || !page.profile.keypad());
             // The full-screen handwriting palette is a single row. Its delete
             // and clear keys occupy the two punctuation slots by design.
             return !page.mode.equals("fullhand") || !(id.equals("DEL") || id.equals("COMMA") || id.equals("DOT"));
@@ -47,6 +47,7 @@ final class KeyboardConsistency {
         }
 
         private void setControl(KeyboardLayout copy,KeyboardLayout target,String key,int top) {
+            key=target.controlId(key);
             Box desired=target.cells.get(key);
             if (desired!=null) copy.cells.put(key,desired.offset(0,top));
             else copy.cells.remove(key);
@@ -90,7 +91,7 @@ final class KeyboardConsistency {
         final boolean absent;
         final double x,y,w,h;
         Slot(KeyboardLayout page,String id,KeyboardSize size,int[] window,int commonRows) {
-            Box b="SPACE".equals(id) ? SeparatorKey.spaceFootprint(page) : page.cells.get(id);
+            Box b="SPACE".equals(id) ? SeparatorKey.spaceFootprint(page) : page.cells.get(page.controlId(id));
             absent=b==null;
             if (absent) { x=y=w=h=0; return; }
             int width=size.pixelsWide(window[0],1);

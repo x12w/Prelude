@@ -358,6 +358,49 @@ fn long_prefixes_consume_the_selected_keys_only() {
 }
 
 #[test]
+fn unpredicted_text_can_be_finished_piece_by_piece() {
+    let f = Fixture::new();
+    fs::write(
+        f.0.join("rare.tsv"),
+        "426\t郝\t0\n64\t妳\t0\nhao\t郝\t0\nhaoni\t郝妳\t8\nni\t妳\t0\nnihao\t妳好\t4\n",
+    )
+    .unwrap();
+    let data = Resources::load(&f.0).unwrap();
+    for (input, nine, pieces) in [
+        ("nihaonihao", false, &["妳好", "妳", "郝"][..]),
+        ("nihaonihao", false, &["妳", "郝妳", "郝"][..]),
+        ("ni'hao'ni'hao", false, &["妳", "郝", "妳", "郝"][..]),
+        ("nihaonihao", false, &["你好", "你", "郝"][..]),
+        ("6442664426", true, &["妳", "郝", "妳", "郝"][..]),
+        ("nhnihao", false, &["你", "好", "妳", "郝"][..]),
+    ] {
+        let mut s = Session::new(data.clone(), nine, nine);
+        if nine {
+            assert!(s.key(key::SET_T9, 0));
+        }
+        type_text(&mut s, input);
+        for (at, piece) in pieces.iter().enumerate() {
+            let mut seen = std::collections::HashSet::new();
+            assert!(s.choices.iter().all(|c| seen.insert(c.text.clone())));
+            assert!(s.commit.is_empty(), "{input} {piece}");
+            for _ in 0..s.choices.len() {
+                if s.page().iter().any(|c| c.text == *piece) {
+                    break;
+                }
+                s.key(key::PAGE_DOWN, 0);
+            }
+            let page = s.page();
+            let i = page.iter().position(|c| c.text == *piece);
+            let i = i.unwrap_or_else(|| panic!("{input}: {piece} at {at}"));
+            assert!(s.choose(s.revision, i));
+        }
+        assert_eq!(s.commit, pieces.concat(), "{input}");
+    }
+    // The whole prediction still comes first.
+    assert_eq!(data.query("nihaonihao", "", false, 24)[0].text, "你好你好");
+}
+
+#[test]
 fn numeric_remainder_can_be_resolved_one_initial_at_a_time() {
     // Only ni (64) and hao (426) exist in this tiny dictionary.
     let mut s = Session::new(fixture(), true, true);
@@ -529,7 +572,7 @@ fn reject_invalid_indexes_and_truncated_data() {
     ] {
         let path = f.0.join("words.bin");
         fs::write(&path, bytes).unwrap();
-        assert!(words::Words::load(&path).is_err());
+        assert!(words::Words::load(&path, false).is_err());
     }
     // An otherwise valid 5-gram model must still reject corrupt optional
     // networks rather than using memory outside the provided asset.
@@ -936,6 +979,29 @@ fn packaged_dialogue() {
     let dir = PathBuf::from(std::env::var_os("PRELUDE_MODEL_DIR").expect("set PRELUDE_MODEL_DIR"));
     let r = Resources::load(&dir).unwrap();
     assert!(r.dialogue.is_some());
+    if let Some(words) = &r.words {
+        // A repeated branch, a new sibling, a change of context, and a
+        // return to the first input must agree with independent forward passes.
+        let mut rows = Default::default();
+        for (context, texts) in [
+            ("", ["今天晚上", "今天下雨", "我们一起"]),
+            ("", ["我们一起", "今天晚上", "今天下雨"]),
+            ("", ["今天一起", "今天晚上吃", "明天早上"]),
+            ("那就", ["今天一起", "今天晚上吃", "明天早上"]),
+            ("那就", ["明天一起", "今天晚上吃", "今天吃饭"]),
+            ("", ["今天晚上", "今天下雨", "我们一起"]),
+            // Move a common prefix across the context / prediction boundary.
+            // A cached KV row need not have an output distribution yet.
+            ("今天晚上", ["一起吃饭", "一起去", "在家吃"]),
+            ("今天", ["晚上一起吃", "晚上吃饭", "晚上一样"]),
+            ("今天晚上", ["在家吃", "一起去", "一起吃饭"]),
+            ("今天晚", ["上在家吃", "上一起去", "上一起吃饭"]),
+        ] {
+            let fresh = words.paths(context, &texts, 16, &mut Default::default());
+            assert_eq!(fresh.len(), texts.len());
+            assert_eq!(fresh, words.paths(context, &texts, 16, &mut rows));
+        }
+    }
     assert!(!r.continuations.next("今天晚上").is_empty());
     assert!(r.continuations.next("今天晚上。").is_empty());
     let mut mixed = Vec::new();
@@ -943,6 +1009,19 @@ fn packaged_dialogue() {
         .supplement(&r, "wzaidtshang", "", false, false, &mut mixed);
     assert!(!mixed.is_empty(), "missing or incompatible PDK1");
     let width = if r.has_word_model() { 24 } else { 6 };
+    // The leading reading may be either xi + an or xian. A long list of
+    // homophones for one must not bury common characters of the other.
+    for code in ["xianhuochezhan", "xianrenzhang"] {
+        let row = r.query(code, "", false, width);
+        for (word, end) in [("西", 2), ("显", 4)] {
+            assert!(
+                row.iter()
+                    .take(200)
+                    .any(|c| c.text == word && c.consumed == end),
+                "missing {word}/{end} for {code}"
+            );
+        }
+    }
     if dir.join("fields-zh.bin").is_file() {
         assert!(r.fields.is_some(), "packaged PFL1 was not loaded");
         for (code, word, limit) in [
@@ -966,7 +1045,59 @@ fn packaged_dialogue() {
             .iter()
             .any(|c| c.text == "再对一遍"));
     }
-    if !r.has_word_model() && dir.join("nine-initials.bin").is_file() {
+    if r.has_word_model() {
+        // Check the actual keyboard paths, including the smaller mobile
+        // search beam and repeated incremental queries in one session.
+        for touch in [false, true] {
+            let mut s = Session::new(r.clone(), touch, touch);
+            type_text(&mut s, "f");
+            assert_eq!(s.page()[0].text, "发");
+            s.reset();
+            type_text(&mut s, "jiagou");
+            assert_eq!(s.page()[0].text, "架构");
+            // Only one of each pair has a separate path in the small trie.
+            // Preserve the model's correct reading and keep its alternative.
+            for (input, first, other) in [
+                ("wendingqi", "稳定期", "稳定器"),
+                ("pingdengquanli", "平等权利", "平等权力"),
+            ] {
+                s.reset();
+                type_text(&mut s, input);
+                assert_eq!(s.page()[0].text, first);
+                assert!(s
+                    .page()
+                    .iter()
+                    .any(|c| c.text == other && c.consumed == input.len()));
+            }
+            s.reset();
+            type_text(&mut s, "huafenchi");
+            let index = s
+                .page()
+                .iter()
+                .position(|c| c.text == "化粪池" && c.consumed == 9 && c.hint.is_empty())
+                .expect("fully spelled dictionary term outside the first page");
+            assert_eq!(index, 0);
+            assert!(s.choose(s.revision, index));
+            assert_eq!(s.commit, "化粪池");
+        }
+        let code = "gengnanbeijianshi";
+        let ranked = r.query(code, "它们经过加密", false, width);
+        assert!(ranked
+            .iter()
+            .take(5)
+            .any(|c| c.text == "更难被监视" && c.consumed == code.len()));
+        assert!(ranked
+            .iter()
+            .take(9)
+            .any(|c| c.text == "更难" && c.consumed == 7));
+        let out = r.query("wjdn", "", false, width);
+        let partial = out
+            .iter()
+            .position(|c| c.text == "我觉得" && c.consumed == 3)
+            .unwrap();
+        assert!(partial < 9 && out[..partial].iter().all(|c| c.text != "我觉"));
+    }
+    if dir.join("nine-initials.bin").is_file() {
         // A second spelling hypothesis must not overwrite the shortlist
         // already produced by the dedicated long-initials encoder.
         let code = "589797236";
@@ -981,6 +1112,25 @@ fn packaged_dialogue() {
                 .count()
                 >= 3
         );
+        // A high-count repeated phrase must not push a confident four-key
+        // sentence beneath the entire group of first-character suggestions.
+        if r.has_word_model()
+            && fs::read(dir.join("nine-order.bin")).is_ok_and(|orders| orders.starts_with(b"P9R3"))
+        {
+            let mut keys = Session::new(r.clone(), true, true);
+            assert!(keys.key(key::SET_T9, 0));
+            type_text(&mut keys, "9595");
+            assert_eq!(keys.page()[0].text, "我记下了");
+            for reply in ["我记下了", "辛苦辛苦"] {
+                assert!(keys
+                    .page()
+                    .iter()
+                    .take(5)
+                    .any(|c| { c.text == reply && c.consumed == 4 && c.hint.is_empty() }));
+            }
+            assert!(keys.choose(keys.revision, 0));
+            assert_eq!(keys.commit, "我记下了");
+        }
         // 96 can be "wo" or the two initials "w m". Follow the
         // model's sentence and leave the second initial for the user.
         let mut s = Session::new(r.clone(), true, true);

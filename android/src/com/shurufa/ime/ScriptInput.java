@@ -18,11 +18,15 @@ final class ScriptInput {
         char c = code.charAt(0);
         if (p.japanese()) return c>='a' && c<='z' || c>='ぁ' && c<='ゖ' || c>='ァ' && c<='ヶ'
                 || c=='ー' || c=='゛' || c=='\'' || c=='-';
-        if (p.korean()) return (c>='a' && c<='z') || "QWERTOP".indexOf(c)>=0;
+        if (p.korean()) return !p.style.isEmpty() && JamoKeys.owns(code) || (c>='a' && c<='z') || "QWERTOP".indexOf(c)>=0;
         return Character.isLetter(c);
     }
 
-    static String add(LanguageProfile p, String raw,String key) {
+    static String add(LanguageProfile p, String raw,String key) { return add(p,raw,key,false); }
+
+    /** again: the same key was tapped twice in quick succession. Only keyboards with shared keys use it. */
+    static String add(LanguageProfile p, String raw,String key,boolean again) {
+        if (p.korean() && !p.style.isEmpty()) return JamoKeys.add(p.style,raw,key,again);
         if (!p.kana()) return raw+key;
         if (!key.equals("゛")) return raw+key;
         return modifyKana(raw);
@@ -55,7 +59,9 @@ final class ScriptInput {
     /** A null key deletes one keystroke. Some kana pairs (kyo -> きょ) have no
      * independent raw-key boundary in the middle. In that case materialise
      * the displayed reading so an edit never changes either neighbouring kana. */
-    static Edit edit(LanguageProfile p,String raw,int caret,String key) {
+    static Edit edit(LanguageProfile p,String raw,int caret,String key) { return edit(p,raw,caret,key,false); }
+
+    static Edit edit(LanguageProfile p,String raw,int caret,String key,boolean again) {
         String shown=compose(p.code,raw);
         int at=caret<0 ? shown.length() : Math.min(shown.length(),caret);
         int index=at;
@@ -70,7 +76,7 @@ final class ScriptInput {
             }
             if (index==0) { raw=shown; index=at; }
         }
-        String left=key==null ? raw.substring(0,Math.max(0,index-1)) : add(p,raw.substring(0,index),key);
+        String left=key==null ? raw.substring(0,Math.max(0,index-1)) : add(p,raw.substring(0,index),key,again);
         String next=left+raw.substring(index);
         return new Edit(next,Math.min(compose(p.code,left).length(),compose(p.code,next).length()));
     }
@@ -94,7 +100,7 @@ final class ScriptInput {
     }
 
     static String strokes(String code, String raw) {
-        if (code.equals("ko")) return raw;
+        if (code.equals("ko")) return raw.replace(JamoKeys.DOT,""); // a vowel that is still being drawn
         if (code.equals("ja")) return roma(japanese(raw));
         return fold(code, raw);
     }

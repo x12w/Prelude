@@ -22,7 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('platform', nargs='?', choices=['all', 'macos', 'ios', 'simulator'], default='all')
     parser.add_argument('--data', type=Path, default=ROOT / 'data')
-    parser.add_argument('--light', action='store_true', help='Use WX01 even on macOS')
+    parser.add_argument('--light', action='store_true', help='Use WX01 and no word model')
     args = parser.parse_args()
     mac = args.platform in ('all', 'macos')
     ios = args.platform != 'macos'
@@ -51,14 +51,17 @@ def main():
     for family in (['macosx'] if mac else []) + (['ios'] if ios else []):
         cmd = [sys.executable, HERE.parent / 'prepare.py', OUT / family / 'data', '--data', args.data]
         desktop = args.data / 'desktop.bin'
+        spelling = args.data / 'spelling.bin'
         if family == 'ios':
             cmd.append('--nine')
+            if not args.light:
+                cmd.append('--phone')
         else:
             cmd.append('--utilities')
         if family == 'macosx' and not args.light and desktop.exists():
             cmd += ['--desktop', desktop]
-            if (args.data / 'spelling.bin').exists():
-                cmd += ['--spelling', args.data / 'spelling.bin']
+        if not args.light and ('--desktop' in cmd or '--phone' in cmd) and spelling.exists():
+            cmd += ['--spelling', spelling]
         subprocess.run(cmd, check=True)
     if mac:
         subprocess.run([sys.executable, HERE.parent / 'appearance.py', '--backdrops',

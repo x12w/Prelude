@@ -88,8 +88,8 @@ impl Keys {
         if syllables.len() != KEYS - 8 {
             return Err(invalid("missing PDK1 syllables"));
         }
-        let compact = desktop.is_none();
-        let mobile = if compact {
+        let compact = desktop.is_none_or(|m| m.compact);
+        let mobile = if desktop.is_none() {
             Some(Initials::compact(&path.with_file_name("initials.bin"))?)
         } else {
             None

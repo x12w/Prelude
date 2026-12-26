@@ -129,9 +129,9 @@ final class KeyboardLibrary {
     KeyboardLibrary(KeyboardLayout page) {
         KeyboardLayout template=new KeyboardLayout(page.mode);
         for (String id:ACTIONS) key(page,"功能键",id);
-        String group=page.mode.equals("t9") ? "九宫格" : template.cells.containsKey(PAD) ? "手写" : "字母键";
+        String group=page.mode.equals("t9") ? "九宫格" : page.mode.equals("stroke") ? "笔画键" : template.cells.containsKey(PAD) ? "手写" : "字母键";
         for (String id:template.cells.keySet()) {
-            if (id.length()==1 || KeyboardSymbols.t9(id) || id.equals(PAD) || id.equals(RAIL)) key(page,group,id);
+            if (id.length()==1 || KeyboardSymbols.t9(id) || KeyboardSymbols.stroke(id) || id.equals(PAD) || id.equals(RAIL)) key(page,group,id);
         }
         List<String> digits=new ArrayList<>(),symbols=new ArrayList<>();
         for (int i=1;i<=10;i++) {

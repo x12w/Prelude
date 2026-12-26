@@ -1278,6 +1278,14 @@ public final class EditingUiTest extends Instrumentation {
                 else if (!shortcut) {
                     ui(new Runnable() { public void run() { dispatch(ime,"onTool",tool); }});
                 }
+                // A first switch may queue the conversion before the Chinese
+                // decoder is loaded. Do not delay the switch itself or relax
+                // the normal exit deadline once the decoder is available.
+                if (mode==0 && which==0 && i==0 && ShurufaIME.engine()==null) {
+                    long deadline=SystemClock.uptimeMillis()+30000;
+                    while (ShurufaIME.engine()==null && SystemClock.uptimeMillis()<deadline) settle();
+                    check(ShurufaIME.engine()!=null,"decoder unavailable after first switch");
+                }
                 for (int retry=0;retry<18 && (which!=0 && ime.isInputViewShown() ||
                         !text.getText().toString().equals(expected));retry++) settle();
                 settle();

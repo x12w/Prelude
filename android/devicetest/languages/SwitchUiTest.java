@@ -29,7 +29,7 @@ import java.util.Map;
 /** After InputSetupTest on a disposable emulator. Measure dispatch separately
  * from waiting for a cold, signed resource to become available on the worker. */
 public final class SwitchUiTest extends Instrumentation {
-    private boolean disposable,editing,edge,dictionaries;
+    private boolean disposable,editing,edge,dictionaries,codes;
     private InputMethodService ime;
     private View keyboard;
     private EditText editor;
@@ -38,6 +38,7 @@ public final class SwitchUiTest extends Instrumentation {
     private final Map<String,RectF> controls=new java.util.HashMap<>();
     private int aligned;
     private int checks;
+    private long coldWaitMs;
     private Throwable failure;
     private final List<Long> dispatch=new ArrayList<>();
     private final List<Long> resolve=new ArrayList<>();
@@ -47,6 +48,7 @@ public final class SwitchUiTest extends Instrumentation {
         disposable=args!=null && "yes".equals(args.getString("disposable"));
         editing=args!=null && "yes".equals(args.getString("editing"));
         edge=args!=null && "yes".equals(args.getString("edge"));
+        codes=args!=null && "yes".equals(args.getString("codes"));
         dictionaries=args!=null && "yes".equals(args.getString("dictionaries"));
         start();
     }
@@ -83,10 +85,16 @@ public final class SwitchUiTest extends Instrumentation {
         final Activity a=startActivitySync(new Intent().setClassName(target,"com.shurufa.ime.SettingsActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK));
         ui(new Runnable() { public void run() {
-            editor=new EditText(a);
-            editor.setSingleLine(true);
-            editor.setSaveEnabled(false);
-            a.addContentView(editor,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+            if (codes) {
+                editor=(EditText)get(a,"homeTrial");
+                check(editor!=null && editor.isShown(),"home trial");
+                editor.performClick();
+            } else {
+                editor=new EditText(a);
+                editor.setSingleLine(true);
+                editor.setSaveEnabled(false);
+                a.addContentView(editor,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+            }
             editor.requestFocus();
         } });
         for (int i=0;i<100;i++) {
@@ -118,12 +126,13 @@ public final class SwitchUiTest extends Instrumentation {
     }
 
     private void positions(String mode,Map<?,?> keys,int[] origin) {
-        LanguageProfile profile=LanguageProfile.get(mode);
+        KeyboardLayout layout=new KeyboardLayout(mode);
         check(!keys.containsKey("EMOJI") && !keys.containsKey("SEP"),"extra default key "+mode);
         for (String id:new String[]{"LANG","SYM","NUM","SPACE","ENTER","DEL","SHIFT","COMMA","DOT"}) {
             if ("fullhand".equals(mode) && (id.equals("DEL") || id.equals("COMMA") || id.equals("DOT"))) continue;
-            if (id.equals("SHIFT") && (!KeyboardLayout.alphabetic(mode) || profile!=null && profile.kana())) continue;
-            Object key=keys.get(id);
+            if (id.equals("SHIFT") && (!KeyboardLayout.alphabetic(mode)
+                    || layout.profile!=null && layout.profile.keypad())) continue;
+            Object key=keys.get(layout.controlId(id));
             check(key!=null,mode+" missing "+id);
             RectF frame=new RectF((RectF)get(key,"rect"));
             frame.offset(origin[0],origin[1]);
@@ -497,7 +506,9 @@ public final class SwitchUiTest extends Instrumentation {
             check((Integer)get(ime,"cur")==3 && "nihao".equals(get(ime,"input")),"move in uncommitted spelling");
             swipe(17,true);
             check((Integer)get(ime,"cur")==2 && "nihao".equals(get(ime,"input")),"drag on composition text");
-            key("SPACE"); expect("你好",2);
+            key("SPACE");
+            awaitChineseAssets();
+            expect("你好",2);
             text("",0);
             for (char c:"nihao".toCharArray()) key(String.valueOf(c));
             key("【"); expect("你好【】",3);
@@ -541,19 +552,37 @@ public final class SwitchUiTest extends Instrumentation {
         }
     }
 
-    // Run with -e edge yes under gesture and three-button navigation. Leave
-    // space outside the IME content and check the pixels on the composed display.
+    // Issue the keys (including Space) *before* waiting, so a cold start
+    // must preserve the pending input. Keep the usual warm deadlines.
+    private void awaitChineseAssets() {
+        if (ShurufaIME.engine()!=null || !"zh".equals(InputChoices.owner(mode()))) return;
+        long start=SystemClock.uptimeMillis();
+        while (ShurufaIME.engine()==null && SystemClock.uptimeMillis()-start<30000)
+            SystemClock.sleep(40);
+        coldWaitMs+=SystemClock.uptimeMillis()-start;
+        check(ShurufaIME.engine()!=null,"Chinese engine did not load on "+mode());
+    }
+
     private void chooseWord(final String typed,final String word,boolean space) {
         text("",0);
         for (int i=0;i<typed.length();i++) {
             char c=typed.charAt(i);
             key(Character.isDigit(c) ? "T"+c : String.valueOf(c));
         }
+        pickWord(typed,word,space);
+    }
+
+    private void pickWord(final String typed,final String word,boolean space) {
         final boolean[] picked={false};
         final String[] visible={""};
-        for (int i=0;i<100 && !picked[0];i++) {
+        awaitChineseAssets();
+        long deadline=SystemClock.uptimeMillis()+4000;
+        while (!picked[0] && SystemClock.uptimeMillis()<deadline) {
             SystemClock.sleep(40);
             ui(new Runnable() { public void run() {
+                // The previous row stays visible during a refresh but cannot be
+                // tapped. A following scheme can produce the very same word.
+                if (((KeyboardView)keyboard).holding()) return;
                 List<?> words=(List<?>)get(keyboard,"candidates");
                 int index=words.indexOf(word);
                 visible[0]=words.toString();
@@ -563,10 +592,151 @@ public final class SwitchUiTest extends Instrumentation {
                 }
             }});
         }
-        check(picked[0],"missing "+word+" for "+typed+" on "+mode()+" "+visible[0]);
+        check(picked[0],"missing "+word+" for "+typed+" on "+mode()+" "+visible[0]
+                +" engine="+(ShurufaIME.engine()!=null));
         String expected=space ? word+" " : word;
         expect(expected,expected.length());
         text("",0);
+    }
+
+    /** Unlike key(), these presses exercise the displayed cells, including
+     * the layout-specific side keys, through KeyboardView hit testing. */
+    private void pressCells(final String typed) {
+        ui(new Runnable() { public void run() {
+            for (int i=0;i<typed.length();i++) {
+                String id=typed.substring(i,i+1);
+                if (mode().equals("stroke")) id="S"+id;
+                Object cell=((Map<?,?>)get(keyboard,"keys")).get(id);
+                check(cell!=null,mode()+" missing cell "+id);
+                RectF bounds=(RectF)get(cell,"rect");
+                check(!bounds.isEmpty(),mode()+" invisible cell "+id);
+                tap(new RectF(bounds));
+            }
+        }});
+        waitForIdleSync();
+    }
+
+    /** Both the strip and the expanded grid are drawn in virtual pane coordinates. */
+    private void tapPanel(RectF bounds,float offset) {
+        RectF cell=new RectF(bounds);
+        cell.offset(0,offset);
+        KeyboardSplit.Windows panes=(KeyboardSplit.Windows)get(keyboard,"panes");
+        if (panes!=null) {
+            boolean right=cell.centerX()>=panes.pane;
+            cell.offset(panes.barOrigin(right),panes.barY(right));
+        }
+        tap(cell);
+    }
+
+    private void expandedShape(final String typed) {
+        pressCells(typed);
+        final String[] picked={null};
+        final boolean[] opened={false};
+        long deadline=SystemClock.uptimeMillis()+5000;
+        while (picked[0]==null && SystemClock.uptimeMillis()<deadline) {
+            SystemClock.sleep(40);
+            ui(new Runnable() { public void run() {
+                KeyboardView keys=(KeyboardView)keyboard;
+                List<?> words=(List<?>)get(keys,"candidates");
+                if (words.size()<2 || keys.holding()) return;
+                if (!opened[0]) {
+                    RectF arrow=(RectF)get(keys,"moreRect");
+                    if (arrow.isEmpty()) return;
+                    tapPanel(arrow,0);
+                    check(keys.isMore(),"expand "+mode());
+                    opened[0]=true;
+                    return;
+                }
+                List<?> grid=(List<?>)get(keys,"moreCellRects");
+                if (grid.size()<2) return;
+                check(((List<?>)get(keys,"moreItems")).get(0).equals(words),"expanded order "+mode());
+                picked[0]=words.get(1).toString();
+                tapPanel((RectF)grid.get(1),(Float)get(keys,"barH"));
+                check(!keys.isMore(),"close after pick "+mode());
+            }});
+        }
+        check(picked[0]!=null,"shape grid timeout "+mode());
+        expect(picked[0],picked[0].length());
+        text("",0);
+    }
+
+    /** Run with -e codes yes after InputSetupTest. */
+    private void codeKeyboards() {
+        String previous=prefs.getString(DoublePinyin.SCHEME,null);
+        String primary=InputChoices.primary(prefs);
+        try {
+            for (String[] test:new String[][]{{"flypy","nihc","你好"},{"ziranma","nihk","你好"},
+                    {"mspy","nihk","你好"},{"sogou","nihk","你好"},{"abc","asgo","中国"},
+                    {"ziguang","uhgo","中国"},{"pyjj","vygo","中国"}}) {
+                prefs.edit().putString(DoublePinyin.SCHEME,test[0]).commit();
+                select("double");
+                text("",0);
+                boolean semi=DoublePinyin.get(DoublePinyin.selected(prefs)).semicolon;
+                check(((Map<?,?>)get(keyboard,"keys")).containsKey(";")==semi,"semicolon on "+test[0]);
+                pressCells(test[1]);
+                pickWord(test[1],test[2],false);
+                if ("flypy".equals(test[0])) {
+                    pressCells("aago");
+                    ui(new Runnable() { public void run() { ((ShurufaIME)ime).onComposeTap(1); }});
+                    check("".equals(get(keyboard,"codeOpen")),"tap keeps completed vowel closed");
+                    key("DEL");
+                    check("a".equals(get(keyboard,"codeOpen")),"reopen double-pinyin vowel");
+                    pressCells("i");
+                    check("ai'guo".equals(get(keyboard,"composing")),"edit vowel in place");
+                    key("CLEAR");
+                }
+                if (semi) {
+                    pressCells("x;");
+                    pickWord("x;","行",false);
+                }
+                select("english");
+            }
+            select("zhuyin");
+            Map<?,?> keys=(Map<?,?>)get(keyboard,"keys");
+            for (int i=0;i<Bopomofo.KEYS_TEXT.length();i++) {
+                String id=Bopomofo.KEYS_TEXT.substring(i,i+1);
+                check(keys.containsKey(id) && (Boolean)get(keys.get(id),"func")==Bopomofo.TONES.contains(id),
+                        "bopomofo key style "+id);
+            }
+            pressCells("ㄋㄧˇㄏㄠˇ");
+            pickWord("ㄋㄧˇㄏㄠˇ","你好",false);
+            pressCells("ㄟ");
+            key("ENTER");
+            expect("ㄟ",1);
+            text("",0);
+            pressCells("ㄋㄧㄏㄠ");
+            ui(new Runnable() { public void run() { ((ShurufaIME)ime).onCursorMove(-1); }});
+            key("DEL");
+            check("ㄋ'ㄏㄠ".equals(get(keyboard,"composing")),"bopomofo backspace at separator");
+            pressCells("ㄧ");
+            pickWord("ㄋㄧㄏㄠ","你好",false);
+            pressCells("ㄓˇㄞˇㄍㄨㄛ");
+            ui(new Runnable() { public void run() { ((ShurufaIME)ime).onCursorMove(-1); }});
+            key("DEL");
+            pressCells("ㄞ");
+            check("ㄓ'ㄞ'ㄍㄨㄛ".equals(get(keyboard,"composing")),"replacement preserves previous syllable");
+            key("CLEAR");
+            select("stroke");
+            pressCells("3121534");
+            pickWord("3121534","我",false);
+            expandedShape("32");
+            select("wubi");
+            expandedShape("w");
+            for (String[] test:new String[][]{{"ja.gojuon","かな","かな"},{"ko.cheonjiin","dlㆍs","안"},
+                    {"ko.naratgeul","skahhdhhlr획l","나무위키"},{"ko.danmoeum","rrkdhh","까요"},
+                    {"fr.bepo","bépo","bépo"},{"de.neo","üben","üben"},{"ru.phonetic","привет","привет"}}) {
+                select("ext."+test[0]);
+                text("",0);
+                pressCells(test[1]);
+                expect(test[2],test[2].length());
+                key("CLEAR");
+                text("",0);
+            }
+        } finally {
+            prefs.edit().putString(DoublePinyin.SCHEME,previous).commit();
+            key("CLEAR");
+            select(primary);
+        }
     }
 
     private void dictionaries(Context target) throws Exception {
@@ -612,6 +782,8 @@ public final class SwitchUiTest extends Instrumentation {
         check(PredictionUpdates.chosenInterests(target).isEmpty(),"restore original selection");
     }
 
+    // Run with -e edge yes under gesture and three-button navigation. Leave
+    // space outside the IME content and check the pixels on the composed display.
     private void navigationEdge() {
         final View input=(View)get(get(ime,"fullHand"),"window");
         final View frame=(View)input.getParent();
@@ -685,10 +857,15 @@ public final class SwitchUiTest extends Instrumentation {
             check(prefs.getBoolean("onboarded",false),"run InputSetupTest first");
             LanguagePacks.prepare(target);
             String[] ids=InputChoices.modes(prefs);
-            check(ids.length==21 && "english".equals(ids[0]),"expected 21 layouts starting with English, got "+ids.length);
+            check(ids.length==KeyboardLayout.modes().length && "english".equals(ids[0]),
+                    "expected every keyboard starting with English, got "+ids.length);
             check(ids[0].equals(InputChoices.primary(prefs)),"startup layout changed: "+InputChoices.primary(prefs));
             editor(target);
-            if (dictionaries) {
+            if (codes) {
+                codeKeyboards();
+                out.putString("result","code keyboards ok");
+                status=-1;
+            } else if (dictionaries) {
                 dictionaries(target);
                 out.putString("result","dictionaries ok");
                 status=-1;
@@ -778,6 +955,7 @@ public final class SwitchUiTest extends Instrumentation {
             }
         }
         out.putInt("checks",checks);
+        if (coldWaitMs!=0) out.putLong("coldWaitMs",coldWaitMs);
         finish(status,out);
     }
 }

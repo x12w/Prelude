@@ -3,7 +3,9 @@ package com.shurufa.ime;
 import android.content.SharedPreferences;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -14,8 +16,8 @@ import java.util.Map;
  */
 final class KeyboardLayout {
     static final int WIDTH = 1080, ROW = 100;
-    static final String[] MODES = {"qwerty", "t9", "wubi", "hand", "fullhand", "english"};
-    static final String[] NAMES = {"全键拼音", "九键拼音", "五笔", "手写", "全屏手写", "英文"};
+    static final String[] MODES = {"qwerty", "t9", "double", "stroke", "zhuyin", "wubi", "hand", "fullhand", "english"};
+    static final String[] NAMES = {"全键拼音", "九键拼音", "双拼", "笔画", "注音", "五笔", "手写", "全屏手写", "英文"};
     static final String[] LINES = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
     static final String[] T9_LETTERS = {"", "分词", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
     static final String PAD = "PAD", RAIL = "RAIL";
@@ -63,6 +65,7 @@ final class KeyboardLayout {
     }
 
     boolean digitOne;  // 九键关闭分词时，1 键仍可直接输入数字。
+    private boolean needsSemicolon;
 
     KeyboardLayout(String mode) {
         profile = LanguageProfile.get(mode);
@@ -79,6 +82,7 @@ final class KeyboardLayout {
         size = source.size;
         rows = source.rows;
         digitOne = source.digitOne;
+        needsSemicolon = source.needsSemicolon;
         tools = source.tools;
         cells.putAll(source.cells);
         symbols = new KeyboardSymbols(source.symbols);
@@ -102,7 +106,7 @@ final class KeyboardLayout {
     // Letter case is cosmetic only when typing Chinese phonetic or shape codes.
     // Literal alphabets always show the character the active shift state will send.
     static boolean canStyleLetters(String mode) {
-        return "qwerty".equals(mode) || "wubi".equals(mode) || "t9".equals(mode);
+        return "qwerty".equals(mode) || "double".equals(mode) || "wubi".equals(mode) || "t9".equals(mode);
     }
 
     static boolean upperLabels(SharedPreferences prefs,String mode) {
@@ -116,12 +120,13 @@ final class KeyboardLayout {
     }
 
     static boolean alphabetic(String mode) {
-        return "qwerty".equals(mode) || "wubi".equals(mode) || "english".equals(mode)
+        return "qwerty".equals(mode) || "double".equals(mode) || "wubi".equals(mode) || "english".equals(mode)
                 || LanguageProfile.get(mode) != null;
     }
     int baseRows() { return baseRows(mode,profile); }
     private static int baseRows(String mode,LanguageProfile profile) {
-        return profile!=null ? profile.rows.length+1 : mode.equals("fullhand") ? 1 : mode.equals("hand") ? 5 : 4;
+        return profile!=null ? profile.rows.length+1 : mode.equals("fullhand") ? 1
+                : mode.equals("hand") || mode.equals("zhuyin") ? 5 : 4;
     }
 
     // Budget the same visible row height for enabled layouts in a short window.
@@ -134,12 +139,122 @@ final class KeyboardLayout {
     int height() { return rows * ROW; }
     String name() { return profile == null ? NAMES[index(mode)] : profile.name(); }
 
-    private void languageRows() {
+    /** Nine-key pinyin and strokes share the left rail and the editing column. */
+    boolean railed() { return mode.equals("t9") || mode.equals("stroke"); }
+
+    private void grid(int side) {
+        int column=(WIDTH-2*side)/3;
+        cells.put(RAIL,new Box(0,0,side,3*ROW));
+        if (mode.equals("stroke")) for (int i=0;i<6;i++)
+            cells.put("S"+(i+1),new Box(side+(i%3)*column,i/3*(3*ROW/2),column,3*ROW/2));
+        else for (int i=0;i<9;i++)
+            cells.put("T"+(i+1),new Box(side+(i%3)*column,(i/3)*ROW,column,ROW));
+    }
+
+    private void bopomofoRows(boolean aligned) {
+        int column=aligned ? 918 : 960;
+        for (int r=0;r<Bopomofo.ROWS.length;r++) {
+            String line=Bopomofo.ROWS[r];
+            int right=r==0 ? WIDTH : column;
+            for (int i=0;i<line.length();i++) {
+                int x=right*i/line.length();
+                cells.put(line.substring(i,i+1),new Box(x,r*ROW,right*(i+1)/line.length()-x,ROW));
+            }
+        }
+        int cut=aligned ? 3*ROW : 2*ROW;
+        cells.put("CLEAR",new Box(column,ROW,WIDTH-column,cut-ROW));
+        cells.put("DEL",new Box(column,cut,WIDTH-column,4*ROW-cut));
+    }
+
+    /** Locate the centered row by its boxes: custom layouts may move letters
+     * between rows. Sliding half a key leaves all touch targets full size. */
+    private boolean slideHomeRow(boolean on) {
+        int pitch=WIDTH/10, left=on ? pitch/2 : 0;
+        for (Box first:cells.values()) {
+            if (first.x!=left || first.w!=pitch) continue;
+            Box last=new Box(WIDTH-pitch,first.y,pitch,first.h);
+            if (!on && !last.equals(cells.get(";"))) continue;
+            String[] row=new String[9];
+            int count=0;
+            for (;count<row.length;count++) {
+                Box expected=first.offset(count*pitch,0);
+                String id=at(expected.x,expected.y);
+                if (!expected.equals(cells.get(id))) break;
+                row[count]=id;
+            }
+            if (count!=row.length) continue;
+            for (String id:row) cells.put(id,cells.get(id).offset(on ? -pitch/2 : pitch/2,0));
+            if (on) cells.put(";",last); else cells.remove(";");
+            return true;
+        }
+        return false;
+    }
+
+    /** Scheme changes project onto the loaded layout, without rewriting preferences. */
+    void semicolon(boolean on) {
+        if (!mode.equals("double")) return;
+        needsSemicolon=on;
+        if (cells.containsKey(";")==on || slideHomeRow(on)) return;
+        Box space=cells.get("SPACE");
+        if (on && space!=null && space.w>=108+184) {
+            cells.put(";",new Box(space.x,space.y,108,space.h));
+            cells.put("SPACE",new Box(space.x+108,space.y,space.w-108,space.h));
+        } else if (on) {
+            // Keep all keys on a narrow custom board. Reuse the editor's
+            // minimum-width solver before trying a vacancy or an extra row.
+            KeyboardFit fit=new KeyboardFit(this,320,640,1);
+            KeyboardLayout next=fitSemicolon(fit);
+            if (next!=null) {
+                cells.clear();
+                cells.putAll(next.cells);
+                rows=next.rows;
+            }
+        } else {
+            Box spare=cells.remove(";");
+            if (space!=null && spare!=null && spare.right()==space.x && spare.y==space.y && spare.h==space.h)
+                cells.put("SPACE",space.union(spare));
+        }
+    }
+
+    private KeyboardLayout fitSemicolon(KeyboardFit fit) {
+        KeyboardLayout next=KeyboardPacking.insert(this,";","l",false,fit);
+        if (next!=null) return next;
+        next=KeyboardPacking.insert(this,";","SPACE",true,fit);
+        if (next!=null) return next;
+        KeyboardLayout free=KeyboardEdit.add(this,Collections.singletonList(";"),fit);
+        if (free!=null && free.rows==rows) return free;
+
+        // Unequal heights can prevent a whole row from being packed. Ask the
+        // editor to make one key wide enough for two, respecting spanning keys.
+        int width=fit.width(";");
+        LinkedHashSet<String> anchors=new LinkedHashSet<>();
+        Collections.addAll(anchors,"SPACE","DEL","ENTER");
+        anchors.addAll(cells.keySet());
+        for (String anchor:anchors) {
+            Box key=cells.get(anchor);
+            if (key==null || key.h<fit.height(";") || key.h>ROW*3/2) continue;
+            KeyboardFlow flow=new KeyboardFlow(this,false,Collections.singletonMap(anchor,fit.width(anchor)+width),fit);
+            next=new KeyboardLayout(this);
+            if (!flow.apply(next)) continue;
+            Box b=next.cells.get(anchor);
+            next.cells.put(";",new Box(b.x,b.y,width,b.h));
+            next.cells.put(anchor,new Box(b.x+width,b.y,b.w-width,b.h));
+            return next;
+        }
+        return free;
+    }
+
+    private void languageRows(boolean aligned) {
         for (int r=0; r<profile.rows.length; r++) {
             String line = profile.rows[r];
             boolean last = r == profile.rows.length-1;
+            // In an aligned 五十音 preset, punctuation goes in its own
+            // bottom slots, leaving the two ends of this row for Shift/Del.
+            boolean editRow=aligned && profile.table() && last;
+            if (editRow) line=line.replace("、","").replace("。","");
             int left, right;
-            if (profile.kana()) { left = 0; right = 876; }
+            if (profile.keypad()) { left = 0; right = 876; }
+            else if (profile.table() && !editRow) { left = 0; right = WIDTH; }
             else {
                 int margin = last ? Math.min(162,(WIDTH-80*line.length())/2) :
                         Math.min(120,Math.max(0,(WIDTH-108*line.length())/2));
@@ -156,11 +271,13 @@ final class KeyboardLayout {
                 cells.put(line.substring(j,j+1),new Box(x,r*ROW,next-x,ROW));
             }
         }
-        if (profile.kana()) {
+        if (profile.keypad()) {
             cells.put("DEL", new Box(876,0,WIDTH-876,2*ROW));
-            cells.put("SHIFT", new Box(876,2*ROW,WIDTH-876,2*ROW));
+            cells.put(sideKey(), new Box(876,2*ROW,WIDTH-876,2*ROW));
         }
     }
+
+    private String sideKey() { return profile.side().isEmpty() ? "SHIFT" : profile.side(); }
 
     /** Keep the original reference canvas for reading old presets, even after a
      * new first-run default is introduced. Only previously unsaved pages opt in. */
@@ -170,8 +287,18 @@ final class KeyboardLayout {
     // preset can use the same function keys as its alphabetic counterpart
     // without touching the alphabet, the handwriting pad or the 3x3 keypad.
     private boolean specialRows() {
-        return mode.equals("hand") || mode.equals("fullhand") || mode.equals("t9")
-                || profile!=null && profile.kana();
+        return mode.equals("hand") || mode.equals("fullhand") || railed()
+                || profile!=null && (profile.kana() || profile.keypad());
+    }
+
+    private boolean hasAlignedVariant() { return specialRows() || mode.equals("zhuyin"); }
+
+    String controlId(String id) {
+        if (profile!=null && profile.table()) {
+            if ("COMMA".equals(id)) return "、";
+            if ("DOT".equals(id)) return "。";
+        }
+        return id;
     }
 
     boolean splitCapable() { return !specialRows(); }
@@ -181,18 +308,19 @@ final class KeyboardLayout {
     private void uniform(int preset) {
         boolean full=mode.equals("fullhand");
         int editTop=height()-2*ROW;
-        if (mode.equals("t9")) {
-            int side=162, column=(WIDTH-2*side)/3;
-            cells.put(RAIL,new Box(0,0,side,3*ROW));
-            for (int i=0;i<9;i++)
-                cells.put("T"+(i+1),new Box(side+(i%3)*column,(i/3)*ROW,column,ROW));
+        if (railed()) {
+            grid(162);
         } else if (mode.equals("hand")) {
             cells.put(PAD,new Box(0,0,918,4*ROW));
+        } else if (mode.equals("zhuyin")) {
+            bopomofoRows(true);
+        } else if (profile!=null && profile.table()) {
+            languageRows(true);
         } else if (!full) {
             // Use each script's own alphabet, row ordering, flick and accent map.
             // The editing column aligns to the row immediately above the space bar.
             populate(STOCK,false);
-            if (profile!=null && profile.kana()) {
+            if (profile!=null && profile.keypad()) {
                 for (int r=0;r<profile.rows.length;r++) {
                     String line=profile.rows[r];
                     for (int i=0;i<line.length();i++) {
@@ -202,12 +330,12 @@ final class KeyboardLayout {
                 }
             }
         }
-        if (mode.equals("hand") || mode.equals("t9") || profile!=null && profile.kana()) {
-            cells.put(profile==null ? "CLEAR" : "SHIFT",new Box(918,0,162,editTop));
+        if (mode.equals("hand") || railed() || profile!=null && profile.keypad()) {
+            cells.put(profile==null ? "CLEAR" : sideKey(),new Box(918,0,162,editTop));
             cells.put("DEL",new Box(918,editTop,162,ROW));
         }
         if (preset!=UNIFIED) {
-            presetBottom(preset,full);
+            presetBottom(preset,full,true);
             return;
         }
         int y=height()-ROW;
@@ -216,8 +344,8 @@ final class KeyboardLayout {
         cells.put("NUM",new Box(270,y,108,ROW));
         // Keep the space bar centred. The toolbar already opens expressions.
         cells.put("SPACE",new Box(378,y,324,ROW));
-        cells.put(full ? "CLEAR" : "COMMA",new Box(702,y,108,ROW));
-        cells.put(full ? "DEL" : "DOT",new Box(810,y,108,ROW));
+        cells.put(full ? "CLEAR" : controlId("COMMA"),new Box(702,y,108,ROW));
+        cells.put(full ? "DEL" : controlId("DOT"),new Box(810,y,108,ROW));
         cells.put("ENTER",new Box(918,y,162,ROW));
     }
 
@@ -226,25 +354,23 @@ final class KeyboardLayout {
     void presetCells(int preset, boolean align) {
         if (preset < 0 || preset >= PRESETS.length) throw new IllegalArgumentException("键盘预设无效");
         int sep=SeparatorKey.position(this);
-        if (align && specialRows() && preset!=UNIFIED) {
+        if (align && hasAlignedVariant() && preset!=UNIFIED) {
             cells.clear();
             rows=baseRows();
             uniform(preset);
         } else populate(preset, false);
         if ((mode.equals("qwerty") && sep!=0) || (mode.equals("t9") && sep==2))
             SeparatorKey.place(this,sep<0 ? 1 : sep);
+        if (needsSemicolon) semicolon(true);
     }
 
     private void populate(int preset, boolean legacy) {
         cells.clear();
         rows = baseRows();
         if (preset==UNIFIED) { uniform(UNIFIED); return; }
-        if (mode.equals("t9")) {
+        if (railed()) {
             int side = new int[]{240, 216, 210, 198, 192}[preset];
-            int column = (WIDTH - side * 2) / 3;
-            cells.put(RAIL, new Box(0, 0, side, 300));
-            for (int i = 0; i < 9; i++)
-                cells.put("T" + (i + 1), new Box(side + column * (i % 3), i / 3 * ROW, column, ROW));
+            grid(side);
             int right = WIDTH - side;
             cells.put("DEL", new Box(right, 0, side, ROW));
             cells.put("CLEAR", new Box(right, ROW, side, ROW));
@@ -283,7 +409,9 @@ final class KeyboardLayout {
                 cells.put("DEL", new Box(907, 0, 173, 200));
                 cells.put("CLEAR", new Box(907, 200, 173, 200));
             } else if (profile != null) {
-                languageRows();
+                languageRows(false);
+            } else if (mode.equals("zhuyin")) {
+                bopomofoRows(false);
             } else {
                 for (int r = 0; r < LINES.length; r++) {
                     String line = LINES[r];
@@ -295,11 +423,11 @@ final class KeyboardLayout {
                 cells.put("DEL", new Box(918, 200, 162, ROW));
             }
             if (legacy) bottom(BOTTOM, new int[]{13, 12, 10, 40, 10, 15});
-            else presetBottom(preset,false);
+            else presetBottom(preset,false,false);
         }
     }
 
-    private void presetBottom(int preset,boolean full) {
+    private void presetBottom(int preset,boolean full,boolean aligned) {
         String[] keys = ACTIONS[preset].clone();
         int[] widths = new int[keys.length];
         for (int i = 0; i < keys.length; i++) {
@@ -307,6 +435,13 @@ final class KeyboardLayout {
                     : keys[i].equals("DOT") || keys[i].equals("COMMA") ? 10 : 12;
             if (full && keys[i].equals("COMMA")) keys[i]="CLEAR";
             if (full && keys[i].equals("DOT")) keys[i]="DEL";
+            if (aligned) keys[i]=controlId(keys[i]);
+            // Standalone 五十音 keeps the two marks in the kana table.
+            else if (profile!=null && profile.table()) {
+                if (keys[i].equals("COMMA")) { keys[i]="SHIFT"; widths[i]=12; }
+                else if (keys[i].equals("DOT")) { keys[i]="DEL"; widths[i]=12; }
+                else if (keys[i].equals("SPACE")) widths[i]=24;
+            }
         }
         bottom(keys, widths);
     }
@@ -322,6 +457,11 @@ final class KeyboardLayout {
     }
 
     int preset() {
+        if (cells.containsKey(";")) {
+            KeyboardLayout plain=new KeyboardLayout(this);
+            plain.semicolon(false);
+            return plain.preset();
+        }
         if (rows != baseRows() || !cells.containsKey("NUM")) return -1;
         KeyboardLayout template = new KeyboardLayout(mode);
         int sep=SeparatorKey.position(this);
@@ -331,7 +471,7 @@ final class KeyboardLayout {
             if (i > 0) template.presetCells(i);
             if (cells.equals(template.cells)) return i;
         }
-        if (specialRows()) for (int i=0;i<UNIFIED;i++) {
+        if (hasAlignedVariant()) for (int i=0;i<UNIFIED;i++) {
             template.presetCells(i,true);
             if (cells.equals(template.cells)) return i;
         }
@@ -381,7 +521,7 @@ final class KeyboardLayout {
     /** 默认字母键盘的第二排两侧各有半个键宽，沿用贴边输入 A / L 的手感。
      * 编辑画布和用户留白仍用严格的矩形命中。 */
     String touchAt(int x, int y, boolean standard) {
-        if (profile == null && standard && alphabetic(mode) && y >= ROW && y < 2*ROW && x >= 0 && x < WIDTH) {
+        if (profile == null && standard && alphabetic(mode) && !cells.containsKey(";") && y >= ROW && y < 2*ROW && x >= 0 && x < WIDTH) {
             if (x < 54) return "a";
             if (x >= WIDTH-54) return "l";
         }
@@ -395,8 +535,10 @@ final class KeyboardLayout {
 
     private int index(String id, int size) {
         if (id == null) return -1;
-        if (profile != null) return profile.letters.length() == size && id.length() == 1
-                ? profile.letters.indexOf(id) : -1;
+        if (profile != null) {
+            int i=profile.letters.length() == size && id.length() == 1 ? profile.letters.indexOf(id) : -1;
+            return profile.predicted(i) ? i : -1;
+        }
         if (size == 26 && KeyboardSymbols.letter(id)) return id.charAt(0)-'a';
         if (size == 8 && KeyboardSymbols.t9(id)) return id.charAt(1)-'2';
         return -1;
@@ -458,11 +600,12 @@ final class KeyboardLayout {
             case "NUM": return "数字面板";
             case "CLEAR": return mode.equals("hand") || mode.equals("fullhand") ? "重写" : "重输";
             case PAD: return "手写板";
-            case RAIL: return "拼音栏";
+            case RAIL: return mode.equals("stroke") ? "部首栏" : "拼音栏";
             case "COMMA": return "逗号位";
             case "DOT": return "句号位";
             default:
                 if (KeyboardSymbols.t9(id)) return id.substring(1) + " · " + T9_LETTERS[id.charAt(1) - '0'];
+                if (KeyboardSymbols.stroke(id)) return StrokeTable.FACES.substring(id.charAt(1)-'1',id.charAt(1)-'0');
                 if (KeyboardSymbols.digit(id)) return id.substring(1);
                 if (KeyboardSymbols.shortcut(id)) return "快捷符号 " + id.substring(1);
                 if (KeyboardSymbols.rail(id)) return "标点 " + (id.charAt(1) - '0' + 1);
@@ -472,7 +615,7 @@ final class KeyboardLayout {
 
     static int minW(String id) {
         if (PAD.equals(id)) return 400;
-        if (RAIL.equals(id) || KeyboardSymbols.t9(id) || "SPACE".equals(id)) return 134;
+        if (RAIL.equals(id) || KeyboardSymbols.t9(id) || KeyboardSymbols.stroke(id) || "SPACE".equals(id)) return 134;
         return 80;
     }
     static int minH(String id) { return PAD.equals(id) ? 170 : RAIL.equals(id) ? 110 : 68; }
@@ -483,8 +626,12 @@ final class KeyboardLayout {
         if (id.equals("LEFT") || id.equals("RIGHT")) return true;
         if (KeyboardSymbols.digit(id) || KeyboardSymbols.shortcut(id)) return true;
         if (profile != null && id.length()==1) return profile.isLetter(id);
+        if (id.equals(";")) return mode.equals("double");
+        if (id.length()==1 && Bopomofo.KEYS.accepts(id)) return mode.equals("zhuyin");
         if (KeyboardSymbols.letter(id) || id.equals("SHIFT")) return alphabetic(mode);
-        if (KeyboardSymbols.t9(id) || id.equals(RAIL)) return mode.equals("t9");
+        if (KeyboardSymbols.stroke(id)) return mode.equals("stroke");
+        if (id.equals(RAIL)) return railed();
+        if (KeyboardSymbols.t9(id)) return mode.equals("t9");
         if (id.equals(PAD)) return mode.equals("hand");
         if (id.equals("CLEAR")) return !mode.equals("english") && profile == null;
         if (id.equals("DEL") || id.equals("NUM") || id.equals("EMOJI")) return true;
@@ -502,6 +649,7 @@ final class KeyboardLayout {
         List<String> result = new ArrayList<>();
         for (String id : new KeyboardLayout(mode).cells.keySet())
             if (!optional(id) && !cells.containsKey(id)) result.add(id);
+        if (needsSemicolon && !cells.containsKey(";")) result.add(";");
         // Require a route to both menus, not a particular button. A long
         // press on LANG opens the mode list and 123 leads to symbols.
         if (!tools.has(KeyboardTools.MODE) && !cells.containsKey("MODE") && !cells.containsKey("LANG"))
@@ -587,6 +735,7 @@ final class KeyboardLayout {
                 out.cells.put(v[0], new Box(Integer.parseInt(v[1]), Integer.parseInt(v[2]),
                         Integer.parseInt(v[3]), Integer.parseInt(v[4])));
             }
+            out.needsSemicolon=out.mode.equals("double") && out.cells.containsKey(";");
             if ((draft ? out.geometryProblem() : out.problem()) != null) return null;
             return out;
         } catch (IllegalArgumentException malformed) {
@@ -594,7 +743,29 @@ final class KeyboardLayout {
         }
     }
 
+    /** An undo entry may intentionally be missing a required key. Keep it
+     * missing, but preserve the rule that it must be restored before saving. */
+    KeyboardLayout decodeDraft(String encoded) {
+        KeyboardLayout next=decode(mode,encoded,true);
+        if (next!=null) next.needsSemicolon=needsSemicolon;
+        return next;
+    }
+
+    boolean applyScheme(SharedPreferences prefs) {
+        if (!mode.equals("double")) return true;
+        semicolon(DoublePinyin.get(DoublePinyin.selected(prefs)).semicolon);
+        return !needsSemicolon || cells.containsKey(";");
+    }
+
     static KeyboardLayout read(SharedPreferences prefs, String mode) {
+        KeyboardLayout layout=stored(prefs,mode);
+        // A completely packed legacy board may have no legal slot. Keep
+        // the saved board intact and use a working projection for this scheme.
+        if (!layout.applyScheme(prefs)) layout.presetCells(UNIFIED);
+        return layout;
+    }
+
+    private static KeyboardLayout stored(SharedPreferences prefs, String mode) {
         try {
             String value = prefs.getString(key(mode), null);
             KeyboardLayout saved = decode(mode, value, false);

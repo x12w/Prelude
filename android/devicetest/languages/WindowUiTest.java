@@ -523,9 +523,11 @@ public final class WindowUiTest extends Instrumentation implements KeyboardView.
         boolean wasOn=prefs.getBoolean(KeyboardSplit.ENABLED,false);
         try {
             KeyboardLayout regular=KeyboardLayout.read(prefs,mode);
-            String row=regular.profile==null ? "qwertyuiop" : regular.profile.rows[0];
+            String row=regular.profile!=null ? regular.profile.rows[0]
+                    : "zhuyin".equals(mode) ? Bopomofo.ROWS[0] : KeyboardLayout.LINES[0];
             String first=row.substring(0,1),last=row.substring(row.length()-1);
             KeyboardLayout changed=KeyboardEdit.swap(regular,Collections.singletonList(first),Collections.singletonList(last));
+            check(changed!=null,"swap split keys "+mode+" "+first+" "+last);
             if ("qwerty".equals(mode)) {
                 changed=KeyboardEdit.addStrip(changed,true);
                 check(changed!=null && SeparatorKey.place(changed,3),"add split-only keys");

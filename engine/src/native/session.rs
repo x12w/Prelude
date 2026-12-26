@@ -1,6 +1,6 @@
 use super::{
     calendar,
-    decode::{Keyboard, Remainder, Source, Spelling, LIMIT},
+    decode::{Keyboard, Predictions, Remainder, Source, Spelling, LIMIT},
     desktop::{self, Settings},
     Choice, Resources,
 };
@@ -148,7 +148,6 @@ struct Segment {
     remainder: Option<Arc<Remainder>>,
 }
 
-type Predictions = Arc<Vec<(String, f32)>>;
 struct Decoded {
     predicted: Predictions,
     choices: Vec<Choice>,
@@ -568,14 +567,14 @@ impl Session {
         };
         let width = self.width;
         move || {
-            let predicted = predicted.unwrap_or_else(|| Arc::new(data.next_words(&ctx)));
+            let mut predicted = predicted.unwrap_or_else(|| Predictions::new(&data, &ctx));
             let source = match suffix.as_deref() {
                 Some(suffix) => Source::Remainder(suffix),
                 None if dialogue => Source::Dialogue,
                 _ => Source::Lexicon,
             };
             let (choices, spelling) =
-                data.decode(&input, &ctx, keyboard, width, &predicted, source);
+                data.decode(&input, &ctx, keyboard, width, &mut predicted, source);
             Decoded {
                 predicted,
                 choices,

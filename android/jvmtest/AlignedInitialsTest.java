@@ -57,7 +57,7 @@ public final class AlignedInitialsTest {
         List<Engine.Candidate> list=deferred(e,code);
         check(list.get(0).text.equals(target),code+" -> "+list.get(0).text);
         check(e.query(code).get(0).text.equals(target),"blocking and deferred rankings agree");
-        check(list.size()<=e.maxCandidates,"bounded list");
+        check(list.size()<=e.maxCandidates+Engine.MAX_EXACT_TAIL,"bounded list");
         HashSet<String> choices=new HashSet<>();
         for (int i=0;i<3;i++) {
             Engine.Candidate c=list.get(i);

@@ -1540,7 +1540,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     static String methodName(String mode) {
         LanguageProfile p = LanguageProfile.get(mode);
-        if (p!=null) return p.title;
+        if (p!=null) return I18n.t(p.title);
         return mode.equals("english") ? "QWERTY" : I18n.t(KeyboardLayout.NAMES[KeyboardLayout.index(mode)]);
     }
 
@@ -1562,6 +1562,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             presetSheet.link(shortcuts);
             page.addView(shortcuts);
             page.addView(new LanguagePanel(this,ui,false,null));
+            voiceOptions(page);
             return;
         }
         if (!LanguageProfile.validCode(language) || !LanguageProfile.forCode(language).isEmpty())
@@ -1583,6 +1584,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             if (keys.size.width!=100) detail+=" · "+keys.size.width+"%";
             if (mode.equals("hand")) detail=I18n.t("单字识别");
             if (mode.equals("fullhand")) detail=I18n.t("在整个屏幕上书写");
+            if (mode.equals("double")) detail=I18n.t(DoublePinyin.names()[DoublePinyin.selected(prefs)])+" · "+I18n.t(keys.presetName());
             if (mode.equals("wubi")) detail=I18n.t("86 版")+" · "+I18n.t(keys.presetName());
             if (currentMethod(mode)) {
                 line.setSelected(true);
@@ -1687,6 +1689,44 @@ public final class SettingsActivity extends Activity implements SharedPreference
         });
     }
 
+    private void voiceOptions(LinearLayout page) {
+        page.addView(header(I18n.t("语音输入")));
+        LinearLayout box=card();
+        SpeechPacks.attach();
+        boolean ready=SpeechModels.any(this);
+        StringBuilder names=new StringBuilder();
+        for (String code:SpeechModels.LANGUAGES) if (SpeechModels.installed(this,code))
+            names.append(names.length()==0 ? "" : "、").append(I18n.name(code));
+        row(box,R.drawable.ic_download,I18n.t("语音模型"),ready ? names.toString() : I18n.t("尚未安装"),null);
+        if (ready && !MicSource.allowed(this))
+            row(box,R.drawable.ic_shield,I18n.t("麦克风权限"),I18n.t("未允许"),new View.OnClickListener() {
+                public void onClick(View v) {
+                    // Android stops asking after two refusals. Its own page can still grant it.
+                    if (prefs.getBoolean("voice_asked",false)
+                            && !shouldShowRequestPermissionRationale(android.Manifest.permission.RECORD_AUDIO))
+                        startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.fromParts("package",getPackageName(),null)));
+                    else requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},REQ_MICROPHONE);
+                }
+            });
+        switchRow(box,R.drawable.ic_audio,I18n.t("长按空格说话"),I18n.t("松手上屏，上划取消"),ShurufaIME.VOICE_SPACE,true);
+        page.addView(box);
+    }
+
+    /** The scheme decides what every key means, so the first use asks instead of assuming one. */
+    void chooseScheme(boolean first) {
+        if (first && prefs.contains(DoublePinyin.SCHEME)) return;
+        final int selected=DoublePinyin.selected(prefs);
+        String[] names=DoublePinyin.names();
+        for (int i=0;i<names.length;i++) names[i]=I18n.t(names[i]);
+        ui.choice(I18n.t("双拼方案"),names,selected,new PreludeUi.OnPick() {
+            public void pick(int index) {
+                prefs.edit().putString(DoublePinyin.SCHEME,DoublePinyin.get(index).id).apply();
+                showTab(tab,content.getScrollY());
+            }
+        }).show();
+    }
+
     private void buildMethod(LinearLayout page, final String id) {
         final boolean current=currentMethod(id);
         LinearLayout use=card();
@@ -1727,6 +1767,15 @@ public final class SettingsActivity extends Activity implements SharedPreference
             case "t9":
                 row(o, R.drawable.ic_keyboard, I18n.t("选定拼音"), I18n.t("轻点左侧拼音栏，指定数字对应的拼音"), null);
                 separatorSetting(o,id);
+                break;
+            case "double":
+                row(o,R.drawable.ic_keyboard,I18n.t("双拼方案"),I18n.t(DoublePinyin.names()[DoublePinyin.selected(prefs)]),
+                        new View.OnClickListener() { public void onClick(View v) { chooseScheme(false); } });
+                choiceRow(o,R.drawable.ic_text,I18n.t("键位提示"),null,
+                        new String[]{I18n.t("关闭"),I18n.t("始终显示"),I18n.t("跟随输入")},
+                        prefs.getInt(DoublePinyin.HINT,DoublePinyin.HINT_ALWAYS),new PreludeUi.OnPick() {
+                    public void pick(int i) { prefs.edit().putInt(DoublePinyin.HINT,i).apply(); }
+                });
                 break;
             case "wubi":
                 switchRow(o, R.drawable.ic_keyboard, I18n.t("四码唯一自动上屏"), null, "wubi_auto4", true);
@@ -2107,8 +2156,6 @@ public final class SettingsActivity extends Activity implements SharedPreference
         ver.setPadding(0, ui.px(3), 0, 0);
         names.addView(ver);
         lastUpdateCheck = ui.label("", 12, ui.dim, false);
-        lastUpdateCheck.setSingleLine();
-        lastUpdateCheck.setEllipsize(TextUtils.TruncateAt.END);
         refreshLastCheck();
         names.addView(lastUpdateCheck);
         hero.addView(names, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
@@ -2186,7 +2233,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     // —— 应用更新 ——
     private boolean updateBusy;
-    private static final int REQ_DOWNLOAD_NOTICE = 62;
+    private static final int REQ_DOWNLOAD_NOTICE = 62, REQ_MICROPHONE = 63;
     private android.app.Dialog downloadDialog;
     private TextView downloadText;
 
@@ -2283,6 +2330,11 @@ public final class SettingsActivity extends Activity implements SharedPreference
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == REQ_MICROPHONE) {
+            if (results.length>0) prefs.edit().putBoolean("voice_asked",true).apply();
+            showTab(tab,content.getScrollY());
+            return;
+        }
         if (code != REQ_DOWNLOAD_NOTICE) return;
         if (results.length > 0)
             getSharedPreferences("app_update", MODE_PRIVATE).edit().putBoolean("asked_download_notice", true).apply();

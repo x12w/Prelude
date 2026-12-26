@@ -1,23 +1,56 @@
 //! Word predictions from the Mandarin PLQ3 model in prediction/daily-zh.bin.
 use super::data::{invalid, read_blob};
-use super::network::{Transformer, DIM, WINDOW};
+use super::network::{Branch, Distribution, Transformer, DIM, WINDOW};
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
 const VOCAB: usize = 16384;
+const MAX_PATH: usize = 18;
+/// Distinct prefixes scored for one keystroke, on a computer and on a phone.
+const MAX_NODES: [usize; 2] = [56, 36];
+/// A character outside the vocabulary, about exp(-14).
+const UNSEEN: f64 = 8.3e-7;
+
+// Context tokens need KV state but no output distribution.
+type Row = (Branch, Option<Arc<Distribution<DIM>>>);
+type Rows = HashMap<Vec<usize>, Row>;
+
+/// The lexical and initials passes can both run on every key. Keep the last
+/// two trees of this composition so they don't evict one another. A key is
+/// the entire token ancestry, including the visible context. The maps are
+/// immutable once published, also when a pending request is superseded.
+#[derive(Clone, Default)]
+pub(super) struct Prefixes {
+    newest: Arc<Rows>,
+    previous: Arc<Rows>,
+}
+
+impl Prefixes {
+    fn lookup(&self, key: &[usize], output: bool) -> Option<Row> {
+        let eligible = |row: &&Row| !output || row.1.is_some();
+        self.newest
+            .get(key)
+            .filter(eligible)
+            .or_else(|| self.previous.get(key).filter(eligible))
+            .cloned()
+    }
+}
 
 /// A single process may host multiple clients. All scratch storage and input
 /// IDs live on the caller's side of this immutable model.
 pub(super) struct Words {
     ids: HashMap<String, usize>,
     labels: Vec<String>,
+    pub(super) vocabulary_tag: u32,
     codes: Vec<String>,
+    compact: bool,
     network: Transformer,
 }
 
 impl Words {
-    pub(super) fn load(path: &Path) -> io::Result<Self> {
+    pub(super) fn load(path: &Path, compact: bool) -> io::Result<Self> {
         let bytes = read_blob(path, 6_000_000)?;
         if !bytes.starts_with(b"PWW1") || bytes.len() < 8 {
             return Err(invalid("bad word model header"));
@@ -52,22 +85,33 @@ impl Words {
         if labels.len() != VOCAB {
             return Err(invalid("word label count"));
         }
-        let network = Transformer::read(r, VOCAB, VOCAB - 2, 6)?;
+        let network = Transformer::read_tiled(r, VOCAB, VOCAB - 2, 6, compact)?;
+        // Same order-sensitive tag as PLW1's newline-delimited vocabulary.
+        let vocabulary_tag = labels[2..]
+            .iter()
+            .flat_map(|s| s.encode_utf16().chain([10]))
+            .fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(c as u32));
         Ok(Self {
+            vocabulary_tag,
             ids,
             labels,
             codes,
+            compact,
             network,
         })
+    }
+
+    pub(super) fn label(&self, id: usize) -> &str {
+        &self.labels[id]
     }
 
     pub(super) fn spelling(&self, text: &str) -> &str {
         self.ids.get(text).map_or("", |&id| &self.codes[id])
     }
 
-    fn input(&self, context: &str) -> Vec<f32> {
-        let mut ids = Vec::with_capacity(WINDOW);
-        for c in context.trim_end().chars().rev().take(WINDOW) {
+    fn history(&self, context: &str, limit: usize) -> Vec<usize> {
+        let mut ids = Vec::with_capacity(limit + 1);
+        for c in context.trim_end().chars().rev().take(limit) {
             match c {
                 '一'..='鿿' => ids.push(
                     self.ids
@@ -82,12 +126,21 @@ impl Words {
             }
         }
         if !ids.iter().any(|&id| id > 1) {
-            return Vec::new();
+            ids.clear();
         }
         ids.push(0); // beginning of sequence
+        ids.reverse();
+        ids
+    }
+
+    fn input(&self, context: &str) -> Vec<f32> {
+        let ids = self.history(context, WINDOW);
+        if ids.len() == 1 {
+            return Vec::new();
+        }
         let mut x = Vec::with_capacity(ids.len() * DIM);
         let mut suffix = String::new();
-        for &id in ids.iter().rev() {
+        for &id in &ids {
             let mut term = id;
             if id < 2 {
                 suffix.clear();
@@ -104,15 +157,132 @@ impl Words {
                     }
                 }
             }
-            let mut ch = [0.; DIM];
-            let mut word = [0.; DIM];
-            self.network.embedding(id, &mut ch);
-            self.network.embedding(term, &mut word);
-            for j in 0..DIM {
-                x.push((ch[j] + 0.35 * (word[j] - ch[j])) * (DIM as f32).sqrt());
-            }
+            self.embed(id, term, &mut x);
         }
         x
+    }
+
+    fn embed(&self, id: usize, term: usize, x: &mut Vec<f32>) {
+        let mut ch = [0.; DIM];
+        let mut word = [0.; DIM];
+        self.network.embedding(id, &mut ch);
+        self.network.embedding(term, &mut word);
+        for j in 0..DIM {
+            x.push((ch[j] + 0.35 * (word[j] - ch[j])) * (DIM as f32).sqrt());
+        }
+    }
+
+    /// Log-probability of each text after the context, summed over every way
+    /// to divide it into words. Texts share the states of common prefixes.
+    /// Later texts have no score once the states exceed the budget.
+    pub(super) fn paths(
+        &self,
+        context: &str,
+        texts: &[&str],
+        span: usize,
+        cache: &mut Prefixes,
+    ) -> Vec<f32> {
+        let mut tokens = self.history(context, span.min(WINDOW - MAX_PATH));
+        let root = tokens.len() - 1;
+        let mut tree: Vec<usize> = (0..=root).map(|i| i.saturating_sub(1)).collect();
+        let mut nodes = HashMap::new();
+        let mut routes = Vec::new();
+        for text in texts {
+            let chars: Vec<char> = text.chars().collect();
+            if chars.is_empty()
+                || chars.len() > MAX_PATH
+                || chars.iter().any(|ch| ch.len_utf8() != 3)
+            {
+                break;
+            }
+            let fresh = (1..chars.len())
+                .filter(|&i| !nodes.contains_key(&text[..i * 3]))
+                .count();
+            if tokens.len() + fresh > root + MAX_NODES[self.compact as usize] {
+                break;
+            }
+            let mut route = vec![root];
+            for i in 1..chars.len() {
+                let node = *nodes.entry(&text[..i * 3]).or_insert_with(|| {
+                    let ch = &text[(i - 1) * 3..i * 3];
+                    tokens.push(self.ids.get(ch).copied().unwrap_or(1));
+                    tree.push(route[i - 1]);
+                    tokens.len() - 1
+                });
+                route.push(node);
+            }
+            routes.push(route);
+        }
+        // An identical token ancestry has identical positions, word
+        // embeddings and attention masks. Only new nodes enter the network.
+        let mut keys = Vec::with_capacity(tokens.len());
+        let mut branches = Vec::with_capacity(tokens.len());
+        let mut rows = Vec::with_capacity(tokens.len());
+        let mut x = Vec::with_capacity(tokens.len() * DIM);
+        let mut skip = 0;
+        for (i, &id) in tokens.iter().enumerate() {
+            let mut at = i;
+            let mut key = Vec::new();
+            while at != 0 {
+                key.push(tokens[at]);
+                at = tree[at];
+            }
+            let known = cache.lookup(&key, i >= root);
+            keys.push(key);
+            if let Some((branch, row)) = known {
+                branches.push(branch);
+                rows.push(row);
+                continue;
+            }
+            if i < root {
+                skip += 1;
+            }
+            branches.push(Branch::default());
+            rows.push(None);
+            let mut term = id;
+            let mut suffix = String::new();
+            let mut at = i;
+            // Longest known word that ends in this character.
+            while tokens[at] > 1 && suffix.len() < 15 {
+                suffix.insert_str(0, &self.labels[tokens[at]]);
+                if let Some(&word) = self.ids.get(suffix.as_str()) {
+                    term = word;
+                }
+                at = tree[at];
+            }
+            self.embed(id, term, &mut x);
+        }
+        if !x.is_empty() {
+            let states = self.network.branches(x, &tree, skip, &mut branches);
+            let fresh = self.network.normalized(&states, 2);
+            for (slot, state) in rows[root..].iter_mut().filter(|v| v.is_none()).zip(fresh) {
+                *slot = Some(Arc::new(state));
+            }
+        }
+        let newest = Arc::new(
+            keys.into_iter()
+                .zip(branches.into_iter().zip(rows.iter().cloned()))
+                .collect(),
+        );
+        cache.previous = std::mem::replace(&mut cache.newest, newest);
+        let scores = texts.iter().zip(&routes).map(|(text, route)| {
+            let n = route.len();
+            let mut mass = vec![0f64; n + 1];
+            mass[0] = 1.;
+            for (i, &node) in route.iter().enumerate() {
+                let row = rows[node].as_ref().unwrap();
+                for len in 1..=(n - i).min(5) {
+                    let p = match self.ids.get(&text[i * 3..(i + len) * 3]) {
+                        Some(&id) => (self.network.log_probability(row, id, 2) as f64).exp(),
+                        None if len == 1 => UNSEEN,
+                        None => continue,
+                    };
+                    mass[i + len] += mass[i] * p;
+                }
+            }
+            mass[n].max(1e-100).ln() as f32
+        });
+        scores.collect()
     }
 
     pub(super) fn next(&self, context: &str) -> Vec<(&str, f32)> {
