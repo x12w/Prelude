@@ -225,3 +225,172 @@ bundle-zh-billiards	中式八球与斯诺克	zh-eight zh-snooker
 bundle-zh-chessboard	象棋与国际象棋	zh-xiangqi zh-chess
 bundle-zh-qi	围棋和中国象棋	zh-go zh-xiangqi
 bundle-zh-rink	花样滑冰与冰球	zh-figure zh-hockey
+bundle-zh-xhome	中文 · 搬家、包裹与养宠	zh-xrent zh-xparcel zh-xpet
+bundle-zh-xstudy	中文 · 入学、办公与无障碍	zh-xcampus zh-xoffice zh-xaccess
+bundle-zh-xsound	中文 · 录音与无障碍交流	zh-xaudio zh-xaccess
+bundle-zh-xcraft	中文 · 缝纫与陶艺手作	zh-xsew zh-xpottery
+bundle-zh-xread	中文 · 图书馆借阅与排版	zh-xlibrary zh-xtype
+bundle-zh-xmove	中文 · 搬家与旧物回收	zh-xrent zh-xreuse
+bundle-zh-xsky	中文 · 观测与天气	zh-xastro zh-xweather
+bundle-zh-xsport	中文 · 骑行、充电与路线	zh-xbike zh-xcharge zh-xgps
+bundle-en-xhome	英语 · 搬家、包裹与养宠	en-xrent en-xparcel en-xpet
+bundle-en-xstudy	英语 · 入学、办公与无障碍	en-xcampus en-xoffice en-xaccess
+bundle-en-xsound	英语 · 录音与无障碍交流	en-xaudio en-xaccess
+bundle-en-xcraft	英语 · 缝纫与陶艺手作	en-xsew en-xpottery
+bundle-en-xread	英语 · 图书馆借阅与排版	en-xlibrary en-xtype
+bundle-en-xreusegb	英国 · 搬家与分类回收	en-xhomegb en-xreuse
+bundle-en-xreuseus	美国 · 搬家与分类回收	en-xhomeus en-xreuseus
+bundle-en-xsky	英语 · 观鸟与观星	en-xastro en-xbird en-xweather
+bundle-en-xsport	英语 · 骑行和羽毛球	en-xbike en-xbadminton
+bundle-en-xplants	英语 · 盆栽与宠物生活	en-xgarden en-xpet
+bundle-ja-xhome	日语 · 搬家、包裹与养宠	ja-xrent ja-xparcel ja-xpet
+bundle-ja-xstudy	日语 · 入学、办公与无障碍	ja-xcampus ja-xoffice ja-xaccess
+bundle-ja-xsound	日语 · 录音与无障碍交流	ja-xaudio ja-xaccess
+bundle-ja-xcraft	日语 · 缝纫与陶艺手作	ja-xsew ja-xpottery
+bundle-ja-xread	日语 · 图书馆借阅与排版	ja-xlibrary ja-xtype
+bundle-ja-xmove	日语 · 搬家与旧物回收	ja-xrent ja-xreuse
+bundle-ja-xsky	日语 · 野外观星与垂钓	ja-xastro ja-xfishing
+bundle-ja-xsport	日语 · 骑行和羽毛球	ja-xbike ja-xbadminton
+bundle-ja-xplants	日语 · 盆栽与宠物生活	ja-xgarden ja-xpet
+bundle-ko-xhome	韩语 · 搬家、包裹与养宠	ko-xrent ko-xparcel ko-xpet
+bundle-ko-xstudy	韩语 · 入学、办公与无障碍	ko-xcampus ko-xoffice ko-xaccess
+bundle-ko-xsound	韩语 · 录音与无障碍交流	ko-xaudio ko-xaccess
+bundle-ko-xcraft	韩语 · 缝纫与陶艺手作	ko-xsew ko-xpottery
+bundle-ko-xread	韩语 · 图书馆借阅与排版	ko-xlibrary ko-xtype
+bundle-ko-xmove	韩语 · 搬家与旧物回收	ko-xrent ko-xreuse
+bundle-ko-xsky	韩语 · 野外观星与垂钓	ko-xastro ko-xfishing
+bundle-ko-xsport	韩语 · 骑行和羽毛球	ko-xbike ko-xbadminton
+bundle-ko-xplants	韩语 · 盆栽与宠物生活	ko-xgarden ko-xpet
+bundle-es-xhome	西班牙语 · 搬家、包裹与养宠	es-xrent es-xparcel es-xpet
+bundle-es-xstudy	西班牙语 · 入学、办公与无障碍	es-xcampus es-xoffice es-xaccess
+bundle-es-xsound	西班牙语 · 录音与无障碍交流	es-xaudio es-xaccess
+bundle-es-xcraft	西班牙语 · 缝纫与陶艺手作	es-xsew es-xpottery
+bundle-es-xread	西班牙语 · 图书馆借阅与排版	es-xlibrary es-xtype
+bundle-es-xmove	西班牙语 · 搬家与旧物回收	es-xrent es-xreuse
+bundle-es-xsky	西班牙语 · 观测与天气	es-xastro es-xweather
+bundle-es-xsport	西班牙 · 骑行与天气	es-xbike es-xweather
+bundle-es-xplants	西班牙语 · 盆栽与宠物生活	es-xgarden es-xpet
+bundle-fr-xhome	法语 · 搬家、包裹与养宠	fr-xrent fr-xparcel fr-xpet
+bundle-fr-xstudy	法语 · 入学、办公与无障碍	fr-xcampus fr-xoffice fr-xaccess
+bundle-fr-xsound	法语 · 录音与无障碍交流	fr-xaudio fr-xaccess
+bundle-fr-xcraft	法语 · 缝纫与陶艺手作	fr-xsew fr-xpottery
+bundle-fr-xread	法语 · 图书馆借阅与排版	fr-xlibrary fr-xtype
+bundle-fr-xmove	法语 · 搬家与旧物回收	fr-xrent fr-xreuse
+bundle-fr-xsky	法语 · 户外与观星	fr-xastro fr-rando
+bundle-fr-xsport	法语 · 骑行和羽毛球	fr-xbike fr-xbadminton
+bundle-fr-xplants	法语 · 盆栽与宠物生活	fr-xgarden fr-xpet
+bundle-de-xhome	德语 · 搬家、包裹与养宠	de-xrent de-xparcel de-xpet
+bundle-de-xstudy	德语 · 入学、办公与无障碍	de-xcampus de-xoffice de-xaccess
+bundle-de-xsound	德语 · 录音与无障碍交流	de-xaudio de-xaccess
+bundle-de-xcraft	德语 · 缝纫与陶艺手作	de-xsew de-xpottery
+bundle-de-xread	德语 · 图书馆借阅与排版	de-xlibrary de-xtype
+bundle-de-xmove	德语 · 搬家与旧物回收	de-xrent de-xreuse
+bundle-de-xsky	德语 · 户外与观星	de-xastro de-berge
+bundle-de-xsport	德语 · 骑行和羽毛球	de-xbike de-xbadminton
+bundle-de-xplants	德语 · 盆栽与宠物生活	de-xgarden de-xpet
+bundle-pt-xhome	葡萄牙语 · 搬家、包裹与养宠	pt-xrent pt-xparcel pt-xpet
+bundle-pt-xstudy	葡萄牙语 · 入学、办公与无障碍	pt-xcampus pt-xoffice pt-xaccess
+bundle-pt-xsound	葡萄牙语 · 录音与无障碍交流	pt-xaudio pt-xaccess
+bundle-pt-xcraft	葡萄牙语 · 缝纫与陶艺手作	pt-xsew pt-xpottery
+bundle-pt-xread	葡萄牙语 · 图书馆借阅与排版	pt-xlibrary pt-xtype
+bundle-pt-xmove	葡萄牙语 · 搬家与旧物回收	pt-xrent pt-xreuse
+bundle-pt-xsky	葡萄牙语 · 观测与天气	pt-xastro pt-xweather
+bundle-pt-xsport	巴西 · 骑行与城市通勤	pt-xbike pt-sp
+bundle-pt-xplants	葡萄牙语 · 盆栽与宠物生活	pt-xgarden pt-xpet
+bundle-ru-xhome	俄语 · 搬家、包裹与养宠	ru-xrent ru-xparcel ru-xpet
+bundle-ru-xstudy	俄语 · 入学、办公与无障碍	ru-xcampus ru-xoffice ru-xaccess
+bundle-ru-xsound	俄语 · 录音与无障碍交流	ru-xaudio ru-xaccess
+bundle-ru-xcraft	俄语 · 缝纫与陶艺手作	ru-xsew ru-xpottery
+bundle-ru-xread	俄语 · 图书馆借阅与排版	ru-xlibrary ru-xtype
+bundle-ru-xmove	俄语 · 搬家与旧物回收	ru-xrent ru-xreuse
+bundle-ru-xsky	俄语 · 户外与观星	ru-xastro ru-forest
+bundle-ru-xsport	俄语 · 骑行和羽毛球	ru-xbike ru-xbadminton
+bundle-zh-xecommerce	网购优惠与退换货	zh-xmarket zh-xparcel
+bundle-zh-xfield	水文测绘与野外观测	zh-xgps zh-xwater zh-xweather
+bundle-zh-xseason	二十四节气、农谚与农事	zh-xseason zh-xfarm zh-xweather
+bundle-zh-xmaker	电子制作与桌面打印	zh-xpcb zh-xprint
+bundle-zh-xrecord	相机、声音与展馆记录	zh-xshots zh-xaudio zh-xmuseum
+bundle-zh-xstudio	工艺体验与博物馆	zh-xpottery zh-xsew zh-xmuseum
+bundle-zh-xplayer	玩家求助与决斗场交流	zh-xtalk zh-naruto-lab zh-naruto-echo
+bundle-en-xcatalog	英语 · 网购优惠与退货	en-xmarket en-xparcel
+bundle-en-xfield	英语 · 河流、地图与野外观测	en-xwater en-xweather en-xgps
+bundle-en-xmaker	英语 · 电路板与三维打印	en-xpcb en-xprint
+bundle-en-xrecord	英语 · 相机与录音	en-xshots en-xaudio
+bundle-en-xgallery	英语 · 展馆与陶艺	en-xpottery en-xmuseum
+bundle-en-xoutdoor	英语 · 垂钓、观鸟与天气	en-xfishing en-xbird en-xweather
+bundle-en-xev	英语 · 充电与路线规划	en-xcharge en-xgps
+bundle-en-xagri	英语 · 作物、用水与天气	en-xfarm en-xwater en-xweather
+bundle-en-xteatable	英语 · 泡茶与茶器	en-xtea en-xpottery
+bundle-en-xbath	英语 · 日本泡汤与饮茶	en-xbath en-xtea
+bundle-en-xbritain	英国 · 入学与校外合租	en-xcampus en-xunigb en-xrent en-xhomegb
+bundle-en-xusa	美国 · 入学与校外租房	en-xcampus en-xunius en-xrent en-xhomeus
+bundle-en-xpostgb	英国 · 快递与铁路服务	en-xparcel en-xpostgb en-xrailgb
+bundle-en-xpostus	美国 · 寄递与公寓收件	en-xparcel en-xpostus en-xhomeus
+bundle-en-xca	加拿大 · 邮政与社区生活	en-canada en-xpostca en-xparcel
+bundle-en-xau	澳大利亚 · 自提与网购	en-australia en-xpostau en-xparcel
+bundle-en-xsg	新加坡 · 社区与信箱投递	en-singapore en-xpostsg en-xparcel
+bundle-en-xin	印度 · 铁路出游与日常英语	en-india en-xrailin
+bundle-en-xnz	新西兰 · 牧场、农业与当地生活	en-newzealand en-xdairynz en-xfarm
+bundle-ja-xbath	日本温泉旅馆与茶席	ja-xbath ja-xtea ja-sauna
+bundle-ja-xboard	日本桌游对局与棋谱	ja-xshogi ja-riichi
+bundle-ko-xbath	韩国茶礼与汗蒸休闲	ko-xtea ko-xbath
+bundle-ko-xboard	韩国围棋与约局交流	ko-xbaduk ko-chat
+bundle-es-xmx	墨西哥 · 入学、合租与通勤	es-xparcelmx es-xrentmx es-xcampusmx es-xbikemx
+bundle-es-xco	哥伦比亚 · 租房和日常	es-xrentco es-colombia
+bundle-es-xar	阿根廷 · 公共交通与约见	es-xtransitar es-argentina
+bundle-pt-xpt	葡萄牙 · 找房、入学与邮局	pt-xparcelpt pt-xrentpt pt-xcampuspt
+bundle-pt-xwork	葡萄牙 · 工作、无障碍与骑车通勤	pt-xofficept pt-xaccesspt pt-xbikept
+bundle-fr-xca	魁北克 · 入学、搬家与寄件	fr-xcaparcel fr-xcarent fr-xcacampus
+bundle-fr-xtable	法国 · 奶酪与家庭餐桌	fr-xcheese fr-cuisine
+bundle-de-xch	瑞士 · 搬家与寄件	de-xchrent de-xchparcel de-ch
+bundle-de-xat	奥地利 · 住房与工作	de-xatrent de-xatoffice de-at
+bundle-de-xtea	德国 · 茶叙与茶器	de-xtea de-xpottery
+bundle-ru-xsteam	俄罗斯 · 蒸浴与饮茶	ru-xtea ru-xbath
+bundle-ru-xkz	哈萨克斯坦 · 升学与日常俄语	ru-xkzcampus ru-kz
+bundle-ru-xby	白俄罗斯 · 读书与日常出行	ru-xbycampus ru-minsk
+bundle-ru-xuz	乌兹别克斯坦 · 入学与城市生活	ru-xuzcampus ru-tashkent
+bundle-zh-serial	连载标签与网文创作工具	zh-snovel zh-screator
+bundle-zh-voice	网聊、写手标签与同好接话	zh-xtalk zh-snovel
+bundle-zh-smart	数字内容、录音与智能创作	zh-screator zh-xaudio zh-xshots
+bundle-zh-bead	拼豆晒图、手作与拍摄	zh-beads zh-xshots zh-xsew
+bundle-en-serial	成长奇幻、网文连载和书单	en-slitrpg en-sserial en-book
+bundle-en-feedback	连载更新、同人写作与评论	en-sserial en-fanfic
+bundle-en-reactions	群聊短写、直播与网络梗	en-chat en-smemes en-stream
+bundle-en-sports	英语抱石、徒步和约跑	en-sclimb en-run en-hike
+bundle-en-brunch	天然酵种面包、咖啡与茶	en-sbake en-coffee en-xtea
+bundle-en-maker	桌面打印、个人项目和开源开发	en-xprint en-dev en-xpcb
+bundle-ja-serial	日语网文流派、连载与留言	ja-snovel ja-sserial ja-books
+bundle-ja-create	同人作者、画手与连载互动	ja-sserial ja-doujin
+bundle-ja-reaction	配信弹幕、网络梗和熟人接话	ja-vtuber ja-smeme ja-stalk
+bundle-ja-campus	校园、求职、打工与同辈口语	ja-xcampus ja-xoffice ja-stalk
+bundle-ko-serial	韩语网文、连载追更与创作	ko-webnovel ko-sserial ko-doujin
+bundle-ko-speech	朋友聊天、直播与网络梗	ko-chat ko-smeme ko-chzzk
+bundle-ko-work	学业、求职与初入职场	ko-xcampus ko-swork ko-xoffice
+bundle-ko-art	画手约稿、签售和同好互动	ko-doujin ko-idol ko-photocard
+bundle-es-serial	西语网文连载与同人试读	es-srelatos es-lectura es-fanfic
+bundle-es-live	西班牙通关、直播与朋友聊游戏	es-splatino es-sdirectos es-espana
+bundle-es-facu	阿根廷高校、聊天与休闲	es-sfacu es-argentina es-mate
+bundle-es-amigos	哥伦比亚朋友约局与聊天	es-colombia es-chat es-grupo
+bundle-es-peru	秘鲁口语与同好交流	es-peru es-chat es-lectura
+bundle-pt-exams	巴西入学考试与校园生活	pt-senem pt-xcampus
+bundle-pt-career	巴西开发者求职和团队协作	pt-sdev pt-xoffice pt-digital
+bundle-pt-live	巴西通关、直播与聊天梗	pt-jogar pt-live pt-papo
+bundle-pt-mg	米纳斯州口语与聚餐	pt-sminas pt-cozinha pt-papo
+bundle-pt-sp	圣保罗街区、朋友邀约与聊天	pt-squebrada pt-sp pt-papo
+bundle-pt-north	葡萄牙北部、入学与朋友聚会	pt-porto pt-xcampuspt pt-ptconversa
+bundle-fr-games	游戏通关、直播与组队	fr-splatine fr-stream fr-groupe
+bundle-fr-humour	法国论坛梗、口语与群聊	fr-smoimoi fr-france fr-messages
+bundle-fr-stages	法国校园、求职与同事闲聊	fr-xcampus fr-sboulot fr-xoffice
+bundle-fr-trail	法语跑团、徒步与攀岩	fr-scourse fr-rando fr-grimpe
+bundle-fr-qc-campus	魁北克口语、校园与网络用词	fr-quebec fr-xcacampus fr-qcnum
+bundle-de-humour	德国聊天、玩梗与论坛用语	de-sbrudi de-smaimai de-chat
+bundle-de-uni	德国大学与同龄朋友用语	de-xcampus de-sbrudi
+bundle-de-swiss	瑞士德语聊天与当地生活	de-sdialekt de-ch de-sbb
+bundle-de-hunt	德语户外寻宝与山间活动	de-sdosen de-berge
+bundle-de-play	德语组队、直播与聊天	de-zocken de-stream de-chat
+bundle-ru-serial	俄语网络文学、同人与书友交流	ru-spishem ru-fic ru-books
+bundle-ru-play	俄语玩家通关和直播聊天	ru-splatina ru-game ru-stream
+bundle-ru-reply	俄语梗图、聊天与直播	ru-spikcha ru-chat ru-stream
+bundle-ru-it	俄语校园、技术求职与工作	ru-xcampus ru-srabota ru-xoffice
+bundle-ru-walk	俄罗斯林间采菇与郊外生活	ru-sles ru-forest ru-dacha
+bundle-ru-almaty	阿拉木图日常与哈萨克斯坦校园	ru-kz ru-xkzcampus ru-chat

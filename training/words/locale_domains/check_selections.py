@@ -52,6 +52,10 @@ def validate(source):
               "unselected context")
         check(any(r["词条"] == "我方向键坏了" and r["交流场景"] == "熟人玩笑" and
                   r["常见对象"] and r["用法提示"] for r in selected), "missing conversation context")
+        if "japanesePairs" in pick.catalog["counts"]:
+            refs = read(dest / "ja/日语联想出处.tsv")
+            check({r["包ID"] for r in refs} == {"ja-genshin"} and all(r["公开链接"] for r in refs),
+                  "unexpected Japanese references")
         deps = read(dest / "ja/inventory.tsv")
         check(any(r["display"] == "厳選" and r["选取原因"] == "联想引用" and
                   r["原词所属包"] == "ja-pokemon" for r in deps), "missing Japanese continuation")

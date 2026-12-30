@@ -2,6 +2,14 @@
 
 首批数据整理于 2026 年 12 月 17 日。这里保存词源、公开用例、中文释义和离线校验工具。词包使用项目现有的 [PreludeWords1 格式](../../../docs/word-pack-format.md)，只在用户选择后生效。脚本在本地运行，不改应用、内置词典和官方更新服务。
 
+## 12 月 28 日增补
+
+基础目录现有 257 个词包和 91 个组合，含 28,961 行拼音词、25,522 个不同词形及 1,875 条附录写法。这一轮新增 32 个包，给 8 个原包补词并更新版本。新增词都能从词形回查场景、释义和公开出处。游戏的预告、报名、测试与公测见[近期动态](../locale_domains/social/events.tsv)。
+
+- 网文的 `novel-all` 组合包含基础目录的 17 个包。原 `web-fiction` 继续收录书荒、追更和书架交流。起点、番茄与晋江各有独立包。跨平台同形词的补充用法见[复用词义](../locale_domains/social/reuse.tsv)。
+- 加上扩展目录的 `zh-snovel` 共 18 个网文主题。可用 [social.py](../locale_domains/social.py) 的 `--out` 选项导出中文网文合集。保留已有个人词库时先合并再导入。「入V」「1V1HE」等写法单独列出，不进入纯拼音文件。
+- [九语社交用语](../locale_domains/README.md)提供两套目录共用的去重、用法对照和中文续接样本。按主题查看[本轮补充](../locale_domains/social/segments.tsv)，选择时以 `pack` 列为准。
+
 ## 查看、构建和校验
 
 从项目根目录执行。词源已标注拼音，生成包只需 Python 3.9 以上、项目的 `training/build_prediction.py`、音节表与四份对照词表。
@@ -27,9 +35,9 @@ stage=$(mktemp -d)
 python3 -B training/words/domains/stage_android.py "$stage/interests" --locales
 ```
 
-0.2.7 起的基础目录在 `interests/catalog.tsv`。多语言版本另带 `interests/locales.tsv`，使用 `stage_android.py --locales` 构建。后者读取 [多语言词库源表](../locale_domains/README.md)，以 `locale_weights.tsv` 中复核过的拼音冲突权重生成 169 个中文扩展包，以原有读音和搭配生成 348 个其他语言包。保存或修改读音后，应重新复核冲突表。两个目录收录浏览目录、版本、文件大小与摘要、少量示例和组合成员。完整词条和释义只进独立下载包。用例、来源表和 `extras.tsv` 留在仓库中。更新时保留原 ID，应用用它恢复选择。已下载的词库可离线开关或删除。
+0.2.7 起的基础目录在 `interests/catalog.tsv`。多语言版本另带 `interests/locales.tsv`，使用 `stage_android.py --locales` 构建。后者读取 [多语言词库源表](../locale_domains/README.md)，以 `locale_weights.tsv` 中复核过的拼音冲突权重生成 197 个中文扩展包，以各语种的拼写、读音和搭配生成 569 个其他语言包。保存或修改读音后，应重新复核冲突表。两个目录收录浏览目录、版本、文件大小与摘要、少量示例和组合成员。完整词条和释义只进独立下载包。用例、来源表和 `extras.tsv` 留在仓库中。更新时保留原 ID，应用用它恢复选择。已下载的词库可离线开关或删除。
 
-扩展目录由 [locale_feed.py](locale_feed.py) 生成。它使用多语言源表的固定 ID、原词和读音。中文部分保留此前试算的 169 个包的词条与权重。遇到不同拼音时先复核 [locale_weights.tsv](locale_weights.tsv)。外语搭配补齐必要的组成词，日语同形多读按读音区分。独立索引叠加在当前语言上，不替换基础模型词表。371 个扩展包还带有 1,015 条特殊写法和 1,586 条短语，供用户确认后加入快速输入。基础目录下的 225 个中文包及其格式不变。
+扩展目录由 [locale_feed.py](locale_feed.py) 生成。它使用多语言源表的固定 ID、原词和读音。中文部分保留此前 195 个包的原词和权重，另对新增词做同码回放。遇到不同拼音时先复核 [locale_weights.tsv](locale_weights.tsv)。外语搭配补齐必要的组成词，日语同形多读按读音区分。独立索引叠加在当前语言上，不替换基础模型词表。572 个扩展包还带有 1,399 条特殊写法和 4,641 条短语，供用户确认后加入快速输入。基础目录的 257 个中文包沿用原有格式。
 
 扩展包默认为第 1 版。[locale_versions.tsv](locale_versions.tsv) 只列出另行指定版本的包，每行一个 ID、一个制表符和一个十进制正整数。比如更改 `fr-groupe` 的词条、搭配、释义或快捷短语时，把该 ID 的版本从 1 提升到 2。应用的示例目录和签名工具共用此表。其他包保留各自的版本号，下一次检查只需获取新目录，待用户确认后再下载发生变化的包。后续生成必须传入 `--previous` 并保留 `--locales`。
 

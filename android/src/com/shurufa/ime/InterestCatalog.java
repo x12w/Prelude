@@ -107,6 +107,8 @@ final class InterestCatalog {
     static final class Directory {
         final Map<String,Item> items=new LinkedHashMap<>();
         final Map<String,String[]> groups=new LinkedHashMap<>();
+        // Display only. A signed Feed and its receipts never contain these IDs.
+        final Set<String> previews=new HashSet<>();
 
         Directory(byte[] bytes) throws IOException { this(bytes,false); }
 
@@ -151,13 +153,17 @@ final class InterestCatalog {
             require(bytes<=MAX_BYTES && count<=MAX_WORDS,"Combined interest limit");
             items.putAll(more.items);
             groups.putAll(more.groups);
+            previews.addAll(more.previews);
         }
 
         Directory() { }
 
         Directory forLanguage(String code) {
             Directory subset=new Directory();
-            for (Item i:items.values()) if (i.code.equals(code)) subset.items.put(i.id,i);
+            for (Item i:items.values()) if (i.code.equals(code)) {
+                subset.items.put(i.id,i);
+                if (previews.contains(i.id)) subset.previews.add(i.id);
+            }
             for (String[] group:groups.values()) {
                 String first=group[2].substring(0,group[2].indexOf(' '));
                 if (subset.items.containsKey(first)) subset.groups.put(group[0],group);
@@ -298,14 +304,14 @@ final class InterestCatalog {
         final int count,size;
         final boolean damaged;
 
-        Pack(Item offer,Content local,boolean damaged) {
-            this.offer=offer;
+        Pack(Item item,Content local,boolean damaged,boolean preview) {
+            this.offer=preview ? null : item;
             this.local=local;
             this.damaged=damaged;
-            Item item=offer!=null ? offer : local.item;
+            if (offer==null && local!=null) item=local.item;
             code=item.code; locale=item.locale; zhTitle=item.zhTitle;
             id=item.id; category=item.category; title=item.title; intro=item.intro;
-            size=offer!=null ? offer.size : local.item.size;
+            size=item.size;
             count=local==null ? item.count : local.item.count;
             words=local==null ? item.examples : local.words;
             shortcuts=local==null ? Collections.<Shortcut>emptyList() : local.shortcuts;
@@ -323,6 +329,7 @@ final class InterestCatalog {
         }
 
         boolean downloaded() { return local!=null || damaged; }
+        boolean previewOnly() { return offer==null && local==null; }
         boolean update() { return offer!=null && (damaged || local!=null && offer.version>local.item.version); }
     }
 
@@ -331,9 +338,11 @@ final class InterestCatalog {
         final List<Pack> members=new ArrayList<>();
         final BitSet coverage=new BitSet();
         Group(String id,String title) { this.id=id; this.title=title; }
-        int missing;
+        int missing,selectable;
         void add(Pack p) {
             members.add(p);
+            if (p.previewOnly()) return;
+            selectable++;
             if (p.local==null) missing+=p.count;
             else coverage.or(p.coverage);
         }
@@ -344,7 +353,7 @@ final class InterestCatalog {
         }
         void select(Set<String> ids,boolean enabled) {
             for (Pack p:members) {
-                if (enabled) ids.add(p.id);
+                if (enabled && !p.previewOnly()) ids.add(p.id);
                 else ids.remove(p.id);
             }
         }
@@ -427,14 +436,14 @@ final class InterestCatalog {
         this.directory=index;
         this.installed=installed;
         for (Item item:index.items.values()) {
-            Pack pack=new Pack(item,installed.get(item.id),broken.contains(item.id));
+            Pack pack=new Pack(item,installed.get(item.id),broken.contains(item.id),index.previews.contains(item.id));
             packs.put(item.id,pack);
             if (pack.update()) attention.add(item.id);
         }
         // A withdrawn listing is different from a signed recall. Keep locally
         // installed, unlisted entries accessible for offline use and deletion.
         for (Content body:installed.values()) if (!packs.containsKey(body.item.id))
-            packs.put(body.item.id,new Pack(null,body,false));
+            packs.put(body.item.id,new Pack(null,body,false,false));
 
         // Number identical spellings once, so toggling a group never scans 26,000 terms on the UI thread.
         Map<String,Integer> indices=new HashMap<>();

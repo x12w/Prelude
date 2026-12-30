@@ -62,6 +62,7 @@ class Settings {
     std::unique_ptr<Job> job;
     Pen pen;
     bool news = false, plainSample = false;
+    int lookGroup = -1; // 0 for the built-in looks, then the preset groups
     int sampleIndex = 0;
     std::map<std::string, int> prefs;
     std::vector<Widget> widgets;
@@ -557,7 +558,8 @@ class Settings {
             if (w.kind == Choice) {
                 const auto &style = pre_looks[w.detail];
                 int a = style.accent;
-                COLORREF color = rgb(dark ? pre_swatches[a].dark : pre_swatches[a].light);
+                COLORREF color = rgb(pre_is_preset(w.detail) ? pre_preset(w.detail)->mode[dark].accent :
+                                     dark ? pre_swatches[a].dark : pre_swatches[a].light);
                 box(dc, {px(10), px(14), px(23), px(27)}, color, color, 7);
                 caption.left += px(16);
             }
@@ -1127,12 +1129,23 @@ class Settings {
             plainSample = !plainSample;
             note(ui("仅切换预览的背景")); refresh();
         });
-        for (int i = 0; i < 12; ++i)
-            widget(Choice, Left + i % 6 * 122, 427 + (i / 6) * 48, 113, 40, ui(pre_looks[i].name),
-                [this, i] { set("look", i); }, get("look") == i, i);
+        Choices groups{ui("内置样式")};
+        for (auto name : pre_preset_groups) groups.push_back(Text(ui("风格预设")) + L" · " + ui(name));
+        if (lookGroup < 0) lookGroup = pre_is_preset(get("look")) ? pre_preset(get("look"))->group + 1 : 0;
+        picker(Left + Body - 322, 30, 322, groups, lookGroup, [this](int i) { lookGroup = i; refresh(); });
+        const int look = get("look"), end = int(std::size(pre_looks));
+        const bool preset = pre_is_preset(look);
+        const int columns = lookGroup ? 4 : 6, step = (Body + 9) / columns;
+        for (int i = 0, slot = 0; i < end; ++i) {
+            if (lookGroup != (pre_is_preset(i) ? pre_preset(i)->group + 1 : 0)) continue;
+            widget(Choice, Left + slot % columns * step, 427 + (slot / columns) * 48, step - 9, 40, ui(pre_looks[i].name),
+                [this, i] { set("look", i); }, look == i, i);
+            ++slot;
+        }
         Choices swatches{ui("推荐强调色")};
         for (auto &color : pre_swatches) swatches.push_back(ui(color.name));
         accentPicker = picker(Left, 528, 204, swatches, get("accent"), [this](int i){ set("accent", i); });
+        EnableWindow(accentPicker, !preset);
         picker(Left + 217, 528, 160, {ui("跟随系统"), ui("浅色"), ui("深色")}, get("theme"),
                [this](int i){ set("theme", i); });
         Choices sizes;

@@ -144,6 +144,35 @@ int main(int argc, char **argv) {
     CHECK(model.setOption("accent", 13));
     CHECK(model.setOption("style", 0) && model.options()["accent"].toInt() == 1);
     CHECK(model.setOption("style", 4) && model.options()["accent"].toInt() == 13);
+    // Selecting a group only browses it. A preset has its own palette,
+    // and switching back must restore the previous style's chosen swatch.
+    CHECK(window->setProperty("section", 2));
+    settle(window);
+    const auto groups = model.presetGroups();
+    CHECK(groups.size() == 12 && model.styles().size() == 92);
+    int nextStyle = 12;
+    for (int i = 0; i < groups.size(); ++i) {
+        const auto group = groups.at(i).toMap();
+        const int from = group["first"].toInt(), count = group["count"].toInt();
+        CHECK(from == nextStyle && count > 0);
+        const auto before = model.options()["style"].toInt();
+        click("presetGroup" + QString::number(i));
+        CHECK(model.options()["style"].toInt() == before);
+        for (int j = from; j < from + count; ++j) {
+            const auto id = "style" + QString::number(j);
+            auto *button = named(window->contentItem(), id);
+            CHECK(button && button->isEnabled() && button->width() > 0);
+            CHECK(!button->property("text").toString().isEmpty());
+        }
+        nextStyle += count;
+        click("style" + QString::number(nextStyle - 1));
+        CHECK(model.options()["style"].toInt() == nextStyle - 1);
+        CHECK(!named(window->contentItem(), "accent0"));
+    }
+    CHECK(nextStyle == model.styles().size());
+    click("style4");
+    CHECK(named(window->contentItem(), "accent13") && model.options()["accent"].toInt() == 13);
+    click("presetGroup0");
     CHECK(model.setOption("rememberAccent", 0) && model.setOption("style", 0));
     CHECK(model.options()["accent"].toInt() == 13 && model.setOption("accent", 0));
     CHECK(model.trial()->view()["revision"] == previousRevision && model.trial()->view()["words"] == trial["words"]);
@@ -161,6 +190,13 @@ int main(int argc, char **argv) {
                 labels = 0;
                 measure(window->contentItem(), section, locale, window->width(), issues);
                 CHECK(labels > 12);
+                if (section == 2) {
+                    for (int i = 1; i < groups.size(); ++i) {
+                        click("presetGroup" + QString::number(i));
+                        measure(window->contentItem(), section, locale, window->width(), issues);
+                    }
+                    click("presetGroup0");
+                }
                 if (qEnvironmentVariableIsSet("PRELUDE_TEST_SHOTS") && (locale == 6 || locale == 8 || ((section == 4 || section == 6) && locale <= 1)))
                     CHECK(window->grabWindow().save(QString("%1/qt-%2-%3-%4.png")
                         .arg(qEnvironmentVariable("PRELUDE_TEST_SHOTS")).arg(locale).arg(size.width()).arg(section)));

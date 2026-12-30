@@ -78,16 +78,17 @@ int main(int argc, char **argv) {
     r.title = "wan'xia";
     for (const auto *word : {"晚霞", "晚夏", "晚", "玩", "万", "湾", "完", "碗", "弯"})
         r.items.push_back({std::to_string(r.items.size() + 1), word});
-    CHECK(looks::materials.size() == 12 && looks::accents.size() == 16);
+    CHECK(looks::materials.size() == PRE_PRESET + PRE_PRESETS && looks::accents.size() == 16);
     r.pages = 3;
     for (r.style = 0; r.style < int(looks::materials.size()); ++r.style) {
         const auto &material = looks::materials[r.style];
-        for (r.accent = 0; r.accent < int(looks::accents.size()); ++r.accent) {
+        const bool preset = pre_is_preset(r.style); // one color of its own
+        for (r.accent = 0; r.accent < (preset ? 1 : int(looks::accents.size())); ++r.accent) {
             for (bool dark : {false, true}) {
                 r.dark = dark;
                 const auto &p = dark ? material.dark : material.light;
                 const auto &a = looks::accents[r.accent];
-                const unsigned background = dark ? a.dark : a.light;
+                const unsigned background = preset ? pre_preset(r.style)->mode[dark].accent : dark ? a.dark : a.light;
                 installedTheme(argv[1], r.style, r.accent, dark, background);
                 checkContrast(p.onAccent, background);
                 checkContrast(p.ink, p.base);
@@ -104,7 +105,8 @@ int main(int argc, char **argv) {
                         const int w = r.width, h = r.height;
                         std::vector<uint32_t> pixel(w * h);
                         CHECK(frame.paint(pixel.data(), w, h, w * 4, 1.));
-                        CHECK(!material.radius || pixel[0] == 0);
+                        // Presets paint to the very edge, so a corner under 4 px covers part of the first pixel.
+                        CHECK(!material.radius || (preset && material.radius < 4) || pixel[0] == 0);
                         const auto alpha = pixel[4 * w + w / 2] >> 24;
                         CHECK(alpha >= 180 && (alpha < 255) == (r.translucent && material.blur > 0));
                         const auto &first = r.hits.front();

@@ -1,0 +1,138 @@
+segment	pack	locale	category	title	zh	usage
+web-fiction	web-fiction	zh-Hans-CN	同好文化	网文书荒与追更	网文书荒与追更	找书推文、连载提醒、读者互动和书架管理。
+novel-review	novel-review	zh-Hans-CN	网文读者	推书扫文与口味排雷	推书扫文与口味排雷	求书帖、试读结论、弃读理由和对题材口味的描述。
+novel-draft	novel-draft	zh-Hans-CN	网文创作	开文存稿与码字日常	开文存稿与码字日常	从选题开坑、拼字打卡到请假复更，收录写手在互助区交流进度的说法。
+novel-craft	novel-craft	zh-Hans-CN	网文创作	拆书与情节设计	拆书与情节设计	写手讨论开篇钩子、叙事节奏、世界设定和人物弧光的行内用语。
+novel-qidian	novel-qidian	zh-Hans-CN	网文平台	起点投稿、推荐与订阅	起点投稿、推荐与订阅	收录起点作者与书友讨论的投稿路径、榜单叫法、订阅数据和冲榜短句。榜位名称按使用语境保留。
+novel-fanqie	novel-fanqie	zh-Hans-CN	网文平台	番茄作者、书测与互动	番茄作者、书测与互动	区分站内功能名称和写手间的说法，覆盖推荐验证、读者数据、书名实验和礼物互动。
+novel-jinjiang	novel-jinjiang	zh-Hans-CN	网文平台	晋江碧水、榜单与收藏	晋江碧水、榜单与收藏	区分作者收藏、作品收藏和不同榜位，记录论坛昵称及谐音。榜单随平台调整，词义按讨论时的语境说明。
+novel-cultivation	novel-cultivation	zh-Hans-CN	网文题材	仙侠、玄幻与宗门修行	仙侠、玄幻与宗门修行	书友讨论仙侠流派、宗门师承、灵根丹药和境界时使用的写法。不同作品的境界顺序和名称不完全相同。
+novel-infinite	novel-infinite	zh-Hans-CN	网文题材	无限流、规则怪谈与末世求生	无限流、规则怪谈与末世求生	书单中的副本设定、解谜玩法和天灾囤货标签。末日与怪谈词按虚构故事语境解释。
+novel-system	novel-system	zh-Hans-CN	网文题材	都市系统、文娱与幕后流	都市系统、文娱与幕后流	书单和评论区里的系统玩法、都市逆袭、娱乐圈重生和幕后布局。区分题材标签与调侃。
+novel-farm	novel-farm	zh-Hans-CN	网文题材	年代种田、科举与经营基建	年代种田、科举与经营基建	读者推荐年代文、开店文、古代科举、领主经营和历史种田时使用的标签。
+novel-romance	novel-romance	zh-Hans-CN	网文题材	现言、古言与感情线标签	现言、古言与感情线标签	按相遇方式、关系变化和古今背景整理找文常用标签。结局相关词只用于已经提示剧透的交流。
+novel-transmigration	novel-transmigration	zh-Hans-CN	网文题材	穿书快穿与反派攻略	穿书快穿与反派攻略	从角色穿成谁、带谁做任务到读者讨论的逆袭、改命和感情线。
+novel-fans	novel-fans	zh-Hans-CN	网文读者	阅读视角、纯爱与衍生偏好	阅读视角、纯爱与衍生偏好	书友选文和同好创作交流用语。视角、关系和偏好分别标出，角色定位只解释文内标签。
+novel-adapt	novel-adapt	zh-Hans-CN	网文改编	短剧漫剧与原著讨论	短剧漫剧与原著讨论	写手聊短漫剧改编、写分集，读者对照原著聊角色和改动。收录制作工具和作品名。
+novel-audio	novel-audio	zh-Hans-CN	网文改编	有声小说与多人演播	有声小说与多人演播	区分读者听书、演播接书和有声剧后期。沿用广播剧与配音词库已有的配音术语。
+petit-planet	petit-planet	zh-Hans-CN	近期游戏	星布谷地 · 种星与互访	星布谷地 · 种星与互访	种星人邀请友邻、寄售物品、晒菜价和跑星屿时使用的词。“杏鲍菇地”是同好圈的玩笑昵称。
+silver-palace	silver-palace	zh-Hans-CN	近期游戏	白银之城 · 侦探与奇袭配队	白银之城 · 侦探与奇袭配队	侦探题材的城中探索、角色叫法、动机搭配和战斗切人。保留玩家对战斗模式的口头说法。
+outcast-duel	outcast-duel	zh-Hans-CN	近期游戏	异人之下 · 切磋与红蓝光	异人之下 · 切磋与红蓝光	游戏版切磋模式、身外身搭配、体力管理和攻防口语。角色与原作设定可搭配一人之下词包。
+azur-promilia	azur-promilia	zh-Hans-CN	近期游戏	蓝色星原：旅谣 · 奇波与家园	蓝色星原：旅谣 · 奇波与家园	收录捕捉奇波、区分异色和闪光、家园排班、灵子及角色配队的用语。
+phantom-blade	phantom-blade	zh-Hans-CN	近期游戏	影之刃零 · 鬼步与武器换招	影之刃零 · 鬼步与武器换招	分开记录江湖地名、主副武器、杀气与战斗颜色提示，还有玩家讨论周目体验的说法。
+naruto-daily	naruto-daily	zh-Hans-CN	玩家口语	火影手游 · 高招与组织	火影手游 · 高招与组织	周年招募、限时点券商店、组织和新忍前瞻。预告词单独标明，具体上线和活动时间以游戏公告为准。
+naruto-nicks	naruto-nicks	zh-Hans-CN	玩家口语	火影手游 · 忍者外号	火影手游 · 忍者外号	保留圈内简称、形态前置写法和组合名。
+naruto-duel	naruto-duel	zh-Hans-CN	玩家口语	火影手游 · 决斗场口语	火影手游 · 决斗场口语	对局抢起手、消耗替身、灌伤连招及新忍技能叫法。
+naruto-memes	naruto-memes	zh-Hans-CN	玩家口语	火影手游 · 摸头村热梗	火影手游 · 摸头村热梗	玩家说忍者强度、对局环境和周年爆料时的梗。夸张评级只反映玩家语气。
+net-reaction	net-reaction	zh-Hans-CN	社交口语	年度热词与弹幕接梗	年度热词与弹幕接梗	结合二〇二六年盘点、公开弹幕和评论里的用法。夸奖、玩笑和反讽要结合上下文判断。
+remix-memes	remix-memes	zh-Hans-CN	同好口语	鬼畜、拼好歌与猫咪梗	鬼畜、拼好歌与猫咪梗	整理音视频二创、猫咪表情包和拼接音乐的常见说法。部分词来自谐音，优先保留社区写法。
+life-rhythm	life-rhythm	zh-Hans-CN	社交口语	上班搭子、独处与下班生活	上班搭子、独处与下班生活	同事朋友聊打工、休息和独处的口头说法。自嘲、玩梗和安慰人的短句分开说明。
+agent-work	agent-work	zh-Hans-CN	创作技术	养虾、氛围编程与个人开发	养虾、氛围编程与个人开发	以公开开发者社区的项目交流为主，分开标记产品昵称、编程口语、个人项目和实际的工具叫法。
+smart-glasses	smart-glasses	zh-Hans-CN	数码体验	智能眼镜、配镜与第一视角	智能眼镜、配镜与第一视角	试戴、配镜、看字幕和拍视频时的常用说法。收录设备体验词，功能差异以各机型为准。
+embodied-lab	embodied-lab	zh-Hans-CN	创作技术	具身智能、灵巧手与机器人比赛	具身智能、灵巧手与机器人比赛	从技术社区的真机与仿真讨论，到人形机器人半马、武术和四足机器人的观赛说法。
+guzi-talk	guzi-talk	zh-Hans-CN	同好口语	吃谷 · 拼团和扎包	吃谷 · 拼团和扎包	补充逛店、拼单、收纳和线下应援的交流用语。不同团体的交易简称和报价规则可能不同。
+novel-global	novel-global	zh-Hans-CN	网文改编	网文出海、翻译与海外追更	网文出海、翻译与海外追更	包括连载、译制、跨语言追更与海外原创。书名和译名保留各自的具体语境。
+pickleball	pickleball	zh-Hans-CN	运动搭子	匹克球 · 约球、轮换与网前对打	匹克球 · 约球、轮换与网前对打	球友在同城球局里约人、拼场和换搭档的用语，也收录大家聊厨房区、第三拍和球拍手感时的说法。不同活动的计分方式和轮换安排可能不同。
+hyrox	hyrox	zh-Hans-CN	运动搭子	HYROX · 找搭子、分站与完赛复盘	HYROX · 找搭子、分站与完赛复盘	围绕室内跑步和体能项目交替进行的 HYROX 比赛，收录找队友、选组别、聊项目分工和晒完赛感受的说法。组别名称以各场赛事实际用法为准。
+folk-craft	folk-craft	zh-Hans-CN	手作工艺	非遗手作 · 市集、工坊与体验课	非遗手作 · 市集、工坊与体验课	约人逛非遗市集、参加手作体验和晒作品时的说法。兼收漆扇、绒花、掐丝珐琅、印染、竹编和木版年画等项目，区分传统工序与当代体验材料。
+kings-way	kings-way	zh-Hans-CN	近期游戏	三国志：王道天下 · 三王开荒与同盟	三国志：王道天下 · 三王开荒与同盟	三王玩家聊落州、队伍御值、主公培养和同盟攻城时的叫法。保留本作独立的用语，三国志战略版的通用简称可另选。
+yanyun-talk	yanyun-talk	zh-Hans-CN	玩家口语	燕云十六声 · 少东家日常	燕云十六声 · 少东家日常	补充二周年破界版本的姑苏泽探索、盘龙棍、身形玩法与外观讨论。活动名称按发布时版本保留。
+game-trials	game-trials	zh-Hans-CN	近期游戏	新游试玩 · 测试招募与公测前瞻	新游试玩 · 测试招募与公测前瞻	《无限大》《雾海之下》《极限战场》《仙境传说3》《破晓之前》《虚环》《不完全燃烧》和《七界梦谭》的招募、试玩与预告。收录玩法、角色称呼、玩家求名额和查资格的短句。招募、测试和正式上线时间分开核对。
+figures	figures	zh-Hans-CN	同好文化	手办与潮玩收藏	手办与潮玩收藏	捏捏、解压玩具和小型手作的收藏用语。区分造型、触感、回弹和开箱评价，圈内简称按玩具语境解释。
+ja-snovel	ja-snovel	ja-JP	阅读写作	なろう系・異世界と恋愛の設定	日语网文、异世界与恋爱设定	找文、聊设定时区分转生和转移。保留「ざまぁ」等标签以及读者谈情节爽点的口吻。
+ja-sserial	ja-sserial	ja-JP	阅读写作	Web小説の連載と読者の声	日语网文连载与追更留言	作者发更新和完结公告，读者留感想、找冷门佳作。「割烹」按小说投稿站的作者动态理解。
+ja-screate	ja-doujin	ja-JP	同好文化	同人創作と絵描きの交流	日语同人创作与画手交流	从点梗、赶稿到分享作品和结识同好。区分互关、只看和独自发图等不同互动偏好。
+ja-sfans	ja-oshi	ja-JP	同好文化	推し活の現場と特典会	日语应援现场与特典会	适合交流抽票、站位和舞台互动。演出里的「上手」「下手」按观众面对舞台时的方向读。
+ja-sstream	ja-vtuber	ja-JP	直播创作	ゲーム実況と配信コメント	日语游戏实况与直播弹幕	开播待机、通关挑战、试音、潜水和收播留言。「鳩」相关表述用于提醒避免跨直播间传话。
+ja-sstudy	ja-xcampus	ja-JP	校园生活	学校あるあると受験の話	日语校园闲聊与升学备考	从社团、选课、毕业论文到模考和放榜。区分同音的「楽単」和「落単」。
+ja-swork	ja-xoffice	ja-JP	办公协作	就活・会社とバイトの本音	日语求职、上班和兼职聊天	面试简称、排班、同事问候和下班吐槽。给前辈的告辞与朋友间的自嘲用不同口气。
+ja-stalk	ja-stalk	ja-JP	聊天习惯	友達との待ち合わせとひと言	日语朋友约见与聊天短句	问候、约饭、到达报信、道谢和安慰。按关系远近区分省略句、熟人口吻与礼貌回应。
+ja-smeme	ja-smeme	ja-JP	聊天习惯	SNSのリアクションと流行り言葉	日语网络反应与流行梗	从「それな」到「横転」的共鸣、玩笑和惊叹。「界隈」有时是兴趣圈，也能用来给习惯起绰号。
+ko-snovel	ko-webnovel	ko-KR	阅读写作	웹소설 장르와 인물 키워드	韩语网文流派与角色标签	读者找文常把题材、身份和感情走向写成一个词。区分背景标签、主角视角和关系设定。
+ko-sserial	ko-sserial	ko-KR	阅读写作	웹소설 연재와 독자 댓글	韩语连载作者与追更留言	문피아等平台的榜单、存稿、转付费和推荐帖。「연참」谈加更，「연중」谈连载中断。
+ko-screate	ko-doujin	ko-KR	同好文化	자캐·동인 교류와 그림 커미션	韩语原创角色、同人交流与约稿	介绍角色偏好、委托画师和交流作品。保留同人圈的配对顺序、账户状态和互动简称。
+ko-sfans	ko-idol	ko-KR	同好文化	입덕부터 팬싸와 무대 후기까지	韩语入坑、签售与舞台应援	从单人直拍、舞台反差到签售和投票。把「팬싸」按粉丝签名会的圈内口语处理。
+ko-sstream	ko-chzzk	ko-KR	直播创作	게임 스트리머와 실시간 채팅	韩语游戏直播与实时聊天	开播通知、观众参与、打赏和通关挑战。区分主播的排期表达与弹幕里的夸张反应。
+ko-sstudy	ko-xcampus	ko-KR	校园生活	대학생 은어와 수능 공부	韩语大学生活与升学备考	迎新、选课、团队汇报和考试打卡。「동방」在校园里可指社团活动室，「족보」可指历年考题。
+ko-swork	ko-swork	ko-KR	办公协作	취준부터 직장 생활과 알바까지	韩语求职、上班与打工日常	从写求职文书到带教、通勤和排班。区分「사수」等岗位称呼与「월루」等熟人自嘲。
+ko-stalk	ko-chat	ko-KR	聊天习惯	안부·약속과 초성 채팅	韩语问候、约见与初声短写	保留朋友之间的半语、礼貌应答和初声短写。「ㄴㅇㄱ」在留言中还可用字母轮廓画出惊讶姿势。
+ko-smeme	ko-smeme	ko-KR	聊天习惯	요즘 쓰는 줄임말과 인터넷 밈	韩语社交短写与网络梗	从运动打卡、美食探店到互相打气。把「중꺾마」和受挫后仍继续做事的改写放在一起看。
+es-smadrid	es-espana	es-ES	同龄聊天	Madrid · quedadas, muletillas y memes	马德里约局、口头禅与玩梗	从马德里约朋友出门的说法，到西班牙论坛里拿口头禅开玩笑的用语。保留带年代感的回应，和年轻网友之间的梗分开标注。
+es-sfacu	es-sfacu	es-AR	高校交流	La facu · cursada, parciales y finales	阿根廷大学选课、学期考与免考	布宜诺斯艾利斯大学与国立技术大学公开讨论中的学生说法，含 vos 变位。各校课程资格和考试安排可能不同。
+es-sregio	es-mexico	es-MX	地方口语	Monterrey · del jale a la carne asada	蒙特雷上班、约饭与烤肉局	新莱昂州网友聊上班、约朋友吃烤肉和各地叫法的差别。另收墨西哥其他地方也能听到的回应，保留西北与东北用法的区别。
+es-slima	es-peru	es-PE	地方口语	Lima · entre patas, salidas y jergas	秘鲁朋友问候、约饭与街头口语	侧重利马等地的朋友问候、约饭、买东西与自我调侃。把同形的食物、衣物和比喻说法放在聊天场景中区分，也保留部分老派说法。
+es-schilenos	es-chile	es-CL	地方口语	Chile · dichos, tallas y expresiones cotidianas	智利日常口头禅、俗语与本地梗	从朋友聊天里的程度词、家人称呼到商店结账、约下午茶。区分智利口语和普通词义，保留网友会引用的本地短视频梗。
+es-sparches	es-colombia	es-CO	社交邀约	Bogotá y Medellín · armar un parche	波哥大与麦德林约朋友出门	当地网友约散步、轮滑、桌游和周末出门时的用语。注明称呼的亲疏、波哥大与安蒂奥基亚的地域含义，区分组局和放松的说法。
+pt-sminas	pt-sminas	pt-BR	地方口语	Minas Gerais · mineirês, conversa e comida de BH	巴西米纳斯州口音、闲聊与小馆点单	收录贝洛奥里藏特等地网友谈本地口音、约碰头和推荐本州菜时的说法。部分写法模仿连读，州内不同城市也有差别。
+pt-squebrada	pt-squebrada	pt-BR	城市口语	São Paulo · gírias, rolês e conversa da quebrada	巴西圣保罗街区聊天与朋友邀约	以圣保罗网友讨论的朋友称呼、组局、打趣和聊天缩写为主。各街区和世代习惯不同，一些说法也流行于巴西其他城市。
+pt-scalao	pt-ptconversa	pt-PT	同龄聊天	Portugal · calão, respostas e expressões de outras gerações	葡萄牙朋友闲聊、接话与怀旧说法	收录葡萄牙网友聊天、解释口头禅与回忆学生时代时的说法。保留今天仍能认出的老派赞叹和不正式写法，避免把巴西用法套过来。
+pt-scaloiros	pt-xcampuspt	pt-PT	高校交流	Portugal · colocações, caloiros e cadeiras	葡萄牙大学选志愿、迎新与考试	葡萄牙本土学生聊志愿、录取、新生生活和课程考核时的说法。校内活动和成绩术语依学校而异，机构简称按讨论中的学校解释。
+pt-senem	pt-senem	pt-BR	高校交流	Brasil · Enem, Fuvest e redação	巴西高中统考、大学入学考与作文备考	巴西考生分享备考、作文修改和等录取消息时的常用词。区分全国高中考试和圣保罗大学入学选拔，不把备考群的经验写成招生规则。
+pt-sdev	pt-sdev	pt-BR	求职与协作	Brasil · comunidade dev, vagas e rotina de equipe	巴西开发者求职、面试与团队协作	巴西开发者聊第一份工作、面试和团队日常时的缩写与搭配。保留本地合同简称和英语借词，只说明岗位讨论中的用法。
+es-splatino	es-splatino	es-ES	游戏通关	Foros de videojuegos · platinos, partidas y reseñas	西班牙玩家白金奖杯、通关和简评	西班牙游戏论坛玩家交流拿白金、重打周目和弃坑时的用语。区分通关与收齐奖杯，也注明在玩家简评中容易误解的英语借词。
+pt-splatina	pt-jogar	pt-BR	游戏通关	Brasil · zerar, platinar e comentar jogos	巴西玩家通关、刷成就与游戏简评	玩家聊通关、拿白金和回坑时的用词。区分完成剧情、解锁成就和平台奖杯，保留巴葡玩家自述进度时的动词形式。
+es-srelatos	es-srelatos	es	网文与阅读	Escritura en línea · borradores, capítulos y lectores	西语网文连载、同人写作与读者反馈	西语作者在连载和同人讨论区交流构思、发章节、寻找试读者时的说法。另收书友回复读后感时的短语，平台名称只标识讨论对象。
+pt-shistorias	pt-fanfic	pt-BR	网文与阅读	Autores brasileiros · fanfics, rascunhos e publicação	巴西同人文、网络写作与试读	巴西写作者在公开社区讨论人物、世界设定、分章更新和试读意见的说法。和读书群的选书、重拾阅读等表述分开说明。
+pt-srede	pt-papo	pt-BR	网络口语	Brasil · gírias da internet, memes e abreviações	巴西网友接梗、短视频与聊天缩写	巴西公开讨论中用来接梗、评价短视频和快速回复的表达。有些人引用老梗是在玩反差。缩写只按所附聊天场景解释。
+es-sredes	es-argentina	es-AR	网络口语	Argentina · memes, streamers y charla entre pibes	阿根廷主播梗、朋友站队与群聊回应	阿根廷网友聊主播、流行说法和本地日常交流时的用词。保留 vos 的动词形式，也注明哪些夸赞、反话只适合彼此熟悉的圈子。
+pt-sportuense	pt-porto	pt-PT	地方口语	Porto e Norte · regionalismos e tascas	葡萄牙波尔图与北部生活用语、小馆点单	用当地讨论里的实物和场景区分北部、里斯本等地的不同叫法。包含约碰头、比较家乡口音和点波尔图小吃时会用到的短语。
+es-sdirectos	es-sdirectos	es-ES	直播互动	España · directos y chat entre espectadores	西班牙直播间、回放与观众互动	西班牙直播观众和创作者在论坛里聊开播、看回放、订阅和广告时的说法，兼收借自英语的动词与缩写。
+fr-sfics	fr-fanfic	fr	同人互评	Écrire et relire des fics	法语同人写作与互评	从约人试读、标注原作设定到读者追更。保留同人站里的外来标签和法语角色称呼。
+fr-slecture	fr-livres	fr	书友交流	Défis de lecture et coups de cœur	法语书友打卡与推书	书友分享待读清单、类型偏好和追完一套书的感受。部分英文桥段名沿用读者圈写法。
+fr-splatine	fr-splatine	fr	通关交流	Du premier run au platine	法语玩家通关与白金奖杯	主机及单机游戏玩家交流通关路线、收集进度和难点。白金与成就的叫法随平台而变。
+fr-slive	fr-stream	fr	直播互动	Tchat, streams et ZEvent	法语直播互动与公益活动	主播与观众讨论聊天区、订阅、节目回放和法国公益直播活动。各平台对功能的命名不同。
+fr-srepliques	fr-france	fr-FR	朋友接梗	Entre potes et répliques en ligne	法国朋友闲聊与接梗	法国公开社区里朋友间的称呼、语气词、倒语和谐音梗。部分词带模仿或反讽色彩，按熟悉程度选用。
+fr-sjasette	fr-quebec	fr-CA	本地闲聊	Jasette en ligne au Québec	魁北克朋友打趣与口语写法	保留魁北克法语社区模拟发音、接话和表示惊讶的写法。个人拼写有别，也会和较正式的法语交替使用。
+fr-sprepa	fr-xcampus	fr-FR	校园闲聊	Entre la fac et la prépa	法国大学与预科生闲聊	同学聊大课、复习卡片、补考与大学校预科的口头考查。缩写和考试称呼以法国学生讨论为背景。
+fr-sboulot	fr-sboulot	fr-FR	职场闲聊	Entre collègues et entretiens	法国同事闲聊与面试交流	从上班地点、汇报关系到项目派驻和求职谈薪。合同与薪资词用于理解法国职场交流。
+fr-scourse	fr-scourse	fr	跑友交流	Sorties, trail et prépa marathon	法语跑友约练与赛后交流	跑步社群里约长距离训练、讨论越野补给和分享参赛感受。缩写主要取自法语跑友的训练记录。
+fr-smoimoi	fr-smoimoi	fr-FR	社区玩梗	Moimois et métas des forums français	法国版面造词与改帖梗	以 r/rance、r/france 等公开讨论为样本，区分故意硬译、普通版面术语和模仿原帖的玩笑。
+de-sfics	de-fanfic	de	同人互评	Betalesen, Kommis und Mitmach-FFs	德语同人试读与角色共创	作者找人试读、读者评论章节、同好征集角色资料。截短词和作品标签按德语写作社区的用法解释。
+de-slesen	de-books	de	书友交流	Leserunden und Buchtipps	德语共读小组与书友荐书	从申请阅读样书、按进度共读到交流读后感。特定论坛的自嘲简称单独说明。
+de-scoop	de-zocken	de	组队闲聊	Zusammen zocken und quatschen	德语玩家约局与通关闲聊	玩家约一起打游戏、加入语音频道或互相推荐游戏。保留组队口吻及借词的德语动词形式。
+de-slive	de-stream	de	直播互动	Streams, Reacts und Livechat	德语主播与视频社区	观众聊实况、联动和反应视频，主播讨论频道数据和开播工具。按德语语境解释频道功能。
+de-suni	de-xcampus	de-DE	校园闲聊	Von der Ersti-Woche zur Klausur	德国大学迎新与备考	德国高校学生约自习、借讲义、聊考试和重考的说法。课程与考核名称依学校而异。
+de-sbrudi	de-sbrudi	de-DE	朋友接梗	Brudi, Schere und das crazy	德国同辈称呼与聊天梗	德国问答和论坛里同辈用来打招呼、附和和开玩笑的表达。保留借词和刻意改写，留意反讽语气。
+de-smaimai	de-smaimai	de-DE	社区玩梗	Maimais und der Mittwochsfrosch	德国论坛硬译与周三青蛙梗	以德语 Reddit 社区为主，区分版面功能、故意逐字翻译和约定俗成的周三玩笑。
+de-sschmaeh	de-at	de-AT	本地闲聊	Schmäh und Alltag in Österreich	奥地利熟人打趣与摊位口语	奥地利公开社区中的接话和口音转写，香肠摊等说法侧重维也纳。各地的语气、读音和拼写都可能有别。
+de-sdialekt	de-sdialekt	de-CH	本地闲聊	Schwiizerdütsch im Chat	瑞士德语聊天与邻里玩笑	以瑞士德语社区的方言书写为样本，保留地区否定词、连读和问候。聊天里的拼法没有统一标准。
+de-sdosen	de-sdosen	de	户外寻宝	Geocaching und Logbucheinträge	德语户外寻宝与打卡留言	寻宝玩家讨论藏点、路线、留言和追踪物。借用英语的缩写、德语致谢和普通名词的圈内义分开解释。
+ru-sperepiska	ru-chat	ru	朋友闲聊	Короткие ответы и разговорные реплики	俄语短消息与熟人接话	熟人打字省略、随口提问和接梗时使用的表达。区别聊天短写与可以用于正式往来的完整词形。
+ru-sfics	ru-fic	ru	同人互评	Фикрайтеры, беты и ориджи	俄语同人写手与试读招募	从找试读者、标角色和分类到介绍原创作品。圈内缩写、口语省称和俄语变格保留出现时的语境。
+ru-spishem	ru-spishem	ru	网文连载	Сетература и график выкладки	俄语网文流派与连载追更	从作者排更新到读者收藏新作。穿越、贵族异能和游戏化世界等类别保留俄语平台的本地标签。
+ru-splatina	ru-splatina	ru	通关交流	От бэклога до платины	俄语玩家清积压与刷白金	玩家聊支线、存档、难度和通关体会。保留拿奖杯的动词搭配和与说话者或游戏名称一致的词形。
+ru-spodrub	ru-stream	ru	直播互动	Подруб и общение с чатом	俄语开播邀请与直播互动	主播招呼观众、交流节目安排和回看，观众聊订阅、打赏与聊天区。不同平台的功能口径有别。
+ru-sucheba	ru-xcampus	ru-RU	校园闲聊	В универе и на сессии	俄罗斯大学课表与考试季	俄罗斯学生约上课、说课程论文和聊成绩的省称。含升学考试简称，重考和评定方式按学校区分。
+ru-srabota	ru-srabota	ru	职场闲聊	Собесы и работа в ИТ	俄语技术求职与团队协作	从投简历、面试和谈职级到每日站会和版本发布。按技术团队实际说法区分借词、变格和一般词义。
+ru-spikcha	ru-spikcha	ru	社区玩梗	Пикчи, баяны и мемы Рунета	俄语梗图与社区接话	围绕梗图由来、变形拼写、Pikabu 版面和投票说法整理。玩笑用法有时含反讽，要结合前文。
+ru-sles	ru-sles	ru-RU	林间见闻	За грибами в Подмосковье	莫斯科州周边采菇见闻	主要来自莫斯科州及周边爱好者的出行交流，记录晒收获、聊出菇情况和俗称的说法。仅供语言理解。
+ru-salmaty	ru-kz	ru-KZ	本地闲聊	Алматы глазами горожан	阿拉木图本地指路与周末闲聊	当地俄语里会按地势说上下，也常用街道旧称或地名短称。仅说明听到这些说法时怎样理解。
+en-sza	en-southafrica	en-ZA	地区表达	South African English · greetings, plans and the Bokke	南非英语、约见与看球	熟人寒暄、临时约见、聚餐和看球助威。结合多语环境辨认「Ag shame」的怜爱与「now now」的弹性时间。
+en-sph	en-philippines	en-PH	地区表达	Philippine English · Taglish chat and fan exchanges	菲律宾英语、群聊与周边交流	在英语回复里用 po 表达礼貌，用 SKL 引出日常分享。区分公开询价和演出周边转让帖里的买卖简写。
+en-smy	en-malaysia	en-MY	地区表达	Malaysian English · Manglish replies and meetups	马来西亚英语、应答与约饭	从 can、lah 的口吻，到朋友约去嘛嘛档和讨论通勤。保留马来语、华语及方言借词在英语句子里的真实写法。
+en-snz	en-newzealand	en-NZ	地区表达	Kiwi English · quick replies, local jokes and the Wahs	新西兰英语、随口应答与球迷梗	聚会分餐、看球助威、地方昵称和电视梗。日常问候保留英语中常用的毛利语拼写及长音符号。
+en-sie	en-ireland	en-IE	地区表达	Irish English · small talk, local turns of phrase and match days	爱尔兰英语、闲聊语气与比赛日	从本地问候、打趣和婉拒到比赛日助威。区分表达习惯的「I do be」与表示刚做完某事的「I’m after」。
+en-sgb	en-gb	en-GB	本地闲聊	Tea breaks, school runs and British small talk	英国寒暄、茶歇与校园口语	从碰面打招呼、婉转告辞到泡茶和聊考试。保留苏格兰等地的用法，并标明学校制度方面的语境。
+en-sus	en-us	en-US	本地闲聊	US greetings, regional sayings and school spirit	美国地方招呼与校园活动	从中西部借过、南方招呼到东北部社区说法和返校活动。带地方色彩的写法适合熟悉当地语境的聊天。
+en-sau	en-australia	en-AU	本地闲聊	Aussie banter, work breaks and pub food	澳大利亚朋友打趣、工休与餐馆点单	澳洲社区里答话、开玩笑、聊工作小休和快餐的说法。餐点的简称也能听出地方差异。
+en-sca	en-canada	en-CA	本地闲聊	Canadian small talk, local eats and campus life	加拿大寒暄、地方小吃与校园生活	从加拿大各地的寒暄和调侃到冬季出行、逛超市与选课。标出部分有省份或城市背景的叫法。
+en-ssg	en-singapore	en-SG	本地闲聊	Singlish replies, student talk and daily plans	新加坡英语应答、同学闲聊与生活安排	收录新加坡英语里的短答、语气词组合和当地学生的缩写。混用的说法按实际语境解释，口语拼法可有差异。
+en-sin	en-india	en-IN	本地闲聊	Indian English at college, at work and among friends	印度英语中的校园、职场与朋友交流	从同学提问、约人到校招和工作往来。保留印度英语里的搭配和夹用本地语言的称呼，语气随对象和地区而变。
+en-sparty	en-party	en	队伍与对局	Squad invites, team calls and quick chat	英语招募回应、临场配合与快聊梗	从找搭档、确认空位到副本配合、场上报点和赛后道别。保留队友可以整句发出的提醒，说明玩笑和反讽易被误解的场合。
+en-sstream	en-stream	en	直播创作	Stream chat, raids and reactions	英语直播间互动、串门与表情梗	主播和观众的开场、潜水、串门、弹幕反应及声音反馈。频道指令与扩展表情按实际设置生效，预设用法因直播间而异。
+en-slitrpg	en-slitrpg	en	阅读写作	Progression fantasy, LitRPG and cultivation	英语成长奇幻、数值流与修真译名	奇幻书友讨论角色成长、数值面板和修真译名时的用语。各流派有交集，作者的标签和设定可能不同。
+en-sserial	en-sserial	en	阅读写作	Writing and following web serials	英语网文连载、作者互助与追更	英语网文作者的发章节奏、互推和读者反馈。榜单与术语按社区解释，不把经验帖当成平台规定。
+en-sfanfic	en-fanfic	en	同人创作	Fanfic tags, writing and comments	英语同人创作、标签和读者留言	同好交流角色、创作挑战、提醒标签和留言礼仪。热情夸张的反应和修改建议分开放，避免把评论误读成催更。
+en-sbook	en-book	en	阅读写作	Book chat, romance recs and reading goals	英语书友推文、阅读挑战和恋爱小说缩写	书友互荐、恋爱小说标签和阅读进度。结局缩写会提前揭示走向，推荐时注意对方是否介意剧透。
+en-schat	en-chat	en	聊天习惯	Texting, invitations and replies	英语短信、邀约和熟人接话	熟人用的简写、临时改约和群聊接话。语气依对象而变，第一次见面或正式工作沟通时可展开缩写。
+en-smemes	en-smemes	en	聊天习惯	Online reactions, memes and in-jokes	英语网络热梗、反应句和玩笑	英语评论区和社区内的调侃。部分写法源自特定社群，熟人自嘲、称赞作品和直接评价陌生人的语气不同。
+en-sclimb	en-sclimb	en	运动生活	Bouldering, projects and climbing chat	英语抱石、攀岩馆与线路交流	攀岩馆约爬、分享完攀和讨论线路动作时的英文口语。有人想自己找解法，剧透动作前先问对方是否需要。
+en-srun	en-run	en	运动生活	Run club talk and race recaps	英语跑团、装备和完赛复盘	从跑团约练到终点复盘。保留英里、公里和地区比赛简称，装备和体感按跑者聊天场景解释。
+en-sbake	en-sbake	en	生活兴趣	Sourdough starters and bread chat	英语天然酵种、烤面包与晒成品	烘焙同好晒面包、讨论酵种和组织切面时的说法。保留北美与英国常见拼法，操作名和评价分开解释。
+en-sdev	en-dev	en	开发协作	Dev chat, code reviews and local models	英语开发者闲聊和本地模型	英语开发者讲代码评审、业余项目和本地模型速度。保留计量缩写和自嘲说法，不把跑分帖当设备承诺。
+en-sprint	en-xprint	en	创作技术	Print fails, calibration and Benchy	英语三维打印、校准船与翻车梗	打印爱好者发失败照片、讨论首层和晒校准船时的口语。玩笑梗和机器设置名分别处理。
+zh-snovel	zh-snovel	zh-Hans-CN	网文平台	网文读者标签与连载缩写	网文读者标签与连载缩写	把付费章节用语、结局提示与人物关系标签分开。标签含义依社区而定，涉及结局的写法用于已有剧透提示的讨论。
+zh-naruto-arena	zh-naruto-arena	zh-Hans-CN	玩家口语	火影手游赛事与无差别观赛	火影手游赛事与无差别观赛	年总瑞士轮、武斗赛、赛事限定及战报用语。
+zh-xtalk	zh-xtalk	zh-Hans-CN	聊天习惯	玩家求助与评论区接话	玩家求助与评论区接话	取自公开玩家帖、视频标题和网络用语报道。问配置、组队和调侃分组，语气重的反问更适合熟人。
+zh-screator	zh-screator	zh-Hans-CN	创作技术	智能创作、设备与英文混写	智能创作、设备与英文混写	保留开发者说 AI、创作者聊漫剧、玩家交流设备时的大小写和空格。中文整词与混写分别适配。
+zh-beads	zh-beads	zh-Hans-CN	手作工艺	拼豆 · 约店、读图与烫豆	拼豆 · 约店、读图与烫豆	拼豆同好约店、分享图纸、核对色号和交流烫豆效果时的用语。图纸作者常会分别说明图纸与成品的分享范围，店里的烫法和套餐叫法也有差别。

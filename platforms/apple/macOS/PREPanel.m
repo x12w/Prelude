@@ -100,6 +100,49 @@ static void mark(void *context, PreMark m) {
         [path fill];
     }
 }
+// Fills or strokes one path of a preset. The colors carry their own alpha.
+static void trace(void *context, const PrePath *p) {
+    CGContextRef cg = [NSGraphicsContext currentContext].CGContext;
+    const double *v = p->points;
+    CGContextSaveGState(cg);
+    CGContextBeginPath(cg);
+    for (int i=0; i<p->count; ++i) switch (p->ops[i]) {
+        case 'M': CGContextMoveToPoint(cg, v[0], v[1]); v += 2; break;
+        case 'L': CGContextAddLineToPoint(cg, v[0], v[1]); v += 2; break;
+        case 'C': CGContextAddCurveToPoint(cg, v[0], v[1], v[2], v[3], v[4], v[5]); v += 6; break;
+        default: CGContextClosePath(cg);
+    }
+    if (p->stroke > 0) {
+        CGContextSetLineWidth(cg, p->stroke);
+        CGContextSetLineCap(cg, p->butt ? kCGLineCapButt : kCGLineCapRound);
+        CGContextSetLineJoin(cg, kCGLineJoinRound);
+    }
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGFloat parts[24];
+    const int stops = p->stops > 6 ? 6 : p->stops;
+    for (int i=0; i<(stops ? stops : 1); ++i) {
+        const unsigned c = stops ? p->colors[i] : p->color;
+        parts[4*i] = (c>>16 & 255)/255.0; parts[4*i+1] = (c>>8 & 255)/255.0;
+        parts[4*i+2] = (c & 255)/255.0; parts[4*i+3] = (c>>24)/255.0;
+    }
+    if (stops) {
+        CGFloat at[6];
+        for (int i=0; i<stops; ++i) at[i] = p->at[i];
+        if (p->stroke > 0) CGContextReplacePathWithStrokedPath(cg);
+        CGContextClip(cg);
+        CGGradientRef band = CGGradientCreateWithColorComponents(space, parts, at, stops);
+        CGContextDrawLinearGradient(cg, band, CGPointMake(p->x0,p->y0), CGPointMake(p->x1,p->y1),
+            kCGGradientDrawsBeforeStartLocation | kCGGradientDrawsAfterEndLocation);
+        CGGradientRelease(band);
+    } else {
+        CGColorRef tone = CGColorCreate(space, parts);
+        if (p->stroke > 0) { CGContextSetStrokeColorWithColor(cg, tone); CGContextStrokePath(cg); }
+        else { CGContextSetFillColorWithColor(cg, tone); CGContextFillPath(cg); }
+        CGColorRelease(tone);
+    }
+    CGColorSpaceRelease(space);
+    CGContextRestoreGState(cg);
+}
 static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
 
 @implementation PRECardView {
@@ -209,7 +252,8 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
     NSAppearanceName style = [self.effectiveAppearance bestMatchFromAppearancesWithNames:
         @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
     BOOL dark = prefs.theme == 2 || (!prefs.theme && [style isEqualToString:NSAppearanceNameDarkAqua]);
-    const PreArt a = pre_art(NULL, mark, prefs.look, prefs.accent-1, dark, prefs.quiet);
+    PreArt a = pre_art(NULL, mark, prefs.look, prefs.accent-1, dark, prefs.quiet);
+    a.path = trace;
     [NSGraphicsContext saveGraphicsState];
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:a.radius yRadius:a.radius];
     [path addClip];

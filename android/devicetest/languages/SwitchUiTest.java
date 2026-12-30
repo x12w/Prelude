@@ -14,6 +14,8 @@ import android.inputmethodservice.InputMethodService;
 import android.view.View;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.text.InputFilter;
+import android.text.Spanned;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.inputmethod.InputMethodManager;
@@ -29,7 +31,7 @@ import java.util.Map;
 /** After InputSetupTest on a disposable emulator. Measure dispatch separately
  * from waiting for a cold, signed resource to become available on the worker. */
 public final class SwitchUiTest extends Instrumentation {
-    private boolean disposable,editing,edge,dictionaries,codes;
+    private boolean disposable,editing,builtin,edge,dictionaries,codes;
     private InputMethodService ime;
     private View keyboard;
     private EditText editor;
@@ -46,7 +48,8 @@ public final class SwitchUiTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         disposable=args!=null && "yes".equals(args.getString("disposable"));
-        editing=args!=null && "yes".equals(args.getString("editing"));
+        builtin=args!=null && "builtin".equals(args.getString("editing"));
+        editing=builtin || args!=null && "yes".equals(args.getString("editing"));
         edge=args!=null && "yes".equals(args.getString("edge"));
         codes=args!=null && "yes".equals(args.getString("codes"));
         dictionaries=args!=null && "yes".equals(args.getString("dictionaries"));
@@ -464,6 +467,38 @@ public final class SwitchUiTest extends Instrumentation {
         check("shu'".equals(get(ime,"input")),"split tap did not type Shift");
     }
 
+    // Observe the replacements seen by an actual EditText, not just its final
+    // value. A host mirroring each replacement may discard an earlier write.
+    private void remark() {
+        final List<String> writes=new ArrayList<>();
+        final InputFilter[][] original=new InputFilter[1][];
+        final String prefix="备注🧑🏽‍💻";
+        text(prefix,prefix.length());
+        ui(new Runnable() { public void run() {
+            original[0]=editor.getFilters();
+            editor.setFilters(new InputFilter[]{new InputFilter() {
+                public CharSequence filter(CharSequence s,int start,int end,Spanned old,int a,int b) {
+                    if (end>start) writes.add(s.subSequence(start,end).toString());
+                    return null;
+                }
+            }});
+        }});
+        try {
+            key("（"); expect(prefix+"（）",prefix.length()+1);
+            check(writes.equals(Collections.singletonList("（）")),"single remark replacement "+writes);
+            key("A"); key("）"); expect(prefix+"（A）",prefix.length()+3);
+            check(writes.equals(java.util.Arrays.asList("（）","A")),"no duplicate closer "+writes);
+            text("备注",2);
+            ui(new Runnable() { public void run() {
+                editor.setFilters(new InputFilter[]{new InputFilter.LengthFilter(3)});
+            }});
+            key("【"); expect("备注【",3);
+            key("《"); expect("备注【",3);
+            text("注（）",3);
+            key("（"); expect("注（）",3);
+        } finally { ui(new Runnable() { public void run() { editor.setFilters(original[0]); }}); }
+    }
+
     private void insertion() {
         String original=mode();
         String layoutKey=KeyboardLayout.key("qwerty");
@@ -480,6 +515,7 @@ public final class SwitchUiTest extends Instrumentation {
             key("s"); key("h"); key("u");
             verifyFaces(split);
             key("CLEAR");
+            remark();
             text("",0);
             key("（"); expect("（）",1);
             key("X"); expect("（X）",2);
@@ -517,23 +553,25 @@ public final class SwitchUiTest extends Instrumentation {
             swipe(-13,false);
             check((Integer)get(ime,"cur")==2 && "644".equals(get(ime,"input")),"nine-key local move");
             key("CLEAR");
-            select(LanguageProfile.forCode("ja").get(0).mode);
-            text("",0);
-            for (char c:"kyo".toCharArray()) key(String.valueOf(c));
-            swipe(-13,false);
-            check("きょ".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==1,
-                    "move between contracted kana");
-            key("a");
-            check("きあょ".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==2,
-                    "insert between contracted kana");
-            key("CLEAR");
-            select(LanguageProfile.forCode("ko").get(0).mode);
-            text("",0);
-            for (char c:"gksrmf".toCharArray()) key(String.valueOf(c));
-            swipe(-13,false);
-            check("한글".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==1,
-                    "move between syllables");
-            key("CLEAR");
+            if (!builtin) {
+                select(LanguageProfile.forCode("ja").get(0).mode);
+                text("",0);
+                for (char c:"kyo".toCharArray()) key(String.valueOf(c));
+                swipe(-13,false);
+                check("きょ".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==1,
+                        "move between contracted kana");
+                key("a");
+                check("きあょ".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==2,
+                        "insert between contracted kana");
+                key("CLEAR");
+                select(LanguageProfile.forCode("ko").get(0).mode);
+                text("",0);
+                for (char c:"gksrmf".toCharArray()) key(String.valueOf(c));
+                swipe(-13,false);
+                check("한글".equals(get(keyboard,"composing")) && (Integer)get(keyboard,"composeCursor")==1,
+                        "move between syllables");
+                key("CLEAR");
+            }
             select("english");
             text("test",4);
             swipe(-13,false); expect("test",3);
@@ -857,7 +895,8 @@ public final class SwitchUiTest extends Instrumentation {
             check(prefs.getBoolean("onboarded",false),"run InputSetupTest first");
             LanguagePacks.prepare(target);
             String[] ids=InputChoices.modes(prefs);
-            check(ids.length==KeyboardLayout.modes().length && "english".equals(ids[0]),
+            int expected=builtin ? KeyboardLayout.MODES.length : KeyboardLayout.modes().length;
+            check(ids.length==expected && "english".equals(ids[0]),
                     "expected every keyboard starting with English, got "+ids.length);
             check(ids[0].equals(InputChoices.primary(prefs)),"startup layout changed: "+InputChoices.primary(prefs));
             editor(target);

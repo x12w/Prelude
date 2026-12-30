@@ -1,0 +1,689 @@
+segment	term	cue	reply	note
+web-fiction	书荒了	今晚准备看啥？	书荒了，求本轻松点的种田文。	在书友群抛出偏好，方便别人接着推书。
+web-fiction	同蹲	有人知道那本给妖怪送外卖的小说叫啥吗？	同蹲，我也只记得这一段。	接在别人的求书帖下面，表示自己也在等答案。
+web-fiction	养文	你怎么好几天没来章评区了？	我在养文呢，等这个案子破了再看。	读者想攒几章连着读，和提醒作者更新分开用。
+web-fiction	追平了	昨晚看到哪儿了？	一口气追平了，现在跟你一起等更。	读到当前最新章，即使故事还在连载也能这样说。
+web-fiction	坑品	这本才十章，能追吗？	她上两本都按时写完了，坑品挺稳的。	书友根据作者往期连载情况谈能否放心入坑。
+novel-review	试毒	新榜第一那本有人看过吗？	我先去试毒，看完前十章再来报。	书友自愿先读几章，语气带玩笑，直接这样评价作者容易冒犯。
+novel-review	幼苗	推荐的那本有多少字了？	还是棵幼苗，刚够看个开头。	指字数还少的新作，并没有断言作者经验不足。
+novel-review	雷点	你能接受主角失忆吗？	这是我的雷点，有的话我就跳过了。	说明个人阅读偏好，给同好筛选书单用。
+novel-review	低开高走	我看前三章有点平，要不要接着看？	这本低开高走，第一个案子收尾那段特别好。	读者评价阅读感受的前后变化，最好说清转折处。
+novel-review	设定党	你怎么还把地图打印出来了？	我是设定党，边看边对地名可有意思了。	用来自称重视世界设定和细节的读者。
+novel-draft	日六	你这周准备怎么排更新？	先试试日六，拆成两章发。	写手群里说的是每天约六千字，章节数另算。
+novel-draft	一日三更	明天还按平时的点发吗？	明天一日三更，早中晚各一章。	这里数的是更新次数，每章字数不固定。
+novel-draft	裸更	你的定时发布还排到下周吗？	前两天就发完了，最近都在裸更。	写手自嘲没有存稿，写完一章马上发一章。
+novel-draft	拼字	我对着空白文档坐半小时了。	来拼字吗？先跑个二十分钟。	写手互相邀约，约定时间一起写再报字数。
+novel-draft	卡大纲	你怎么一直在画箭头？	卡大纲了，两条支线还没想好怎么合。	写手解释卡在故事安排上，和写不出某句台词有区别。
+novel-craft	卷纲	你已经把每章都排好了？	才写到第二卷的卷纲，细节还没排。	同好交流写作进度，按卷规划比按章粗。
+novel-craft	钩子	这章停在开门前还是开门后？	让她先看见自己的照片，留个钩子。	讨论怎样用未解的信息吸引读者继续读。
+novel-craft	信息差	这么简单的事，主角怎么没猜到？	这里有个信息差，那封信只有读者见过。	书友讨论人物和读者分别知道什么，涉及剧情时留意剧透。
+novel-craft	埋伏笔	第一章那把坏伞怎么又出现了？	回去一看，原来开头就在埋伏笔了。	读者回看旧情节后发现早有提示。
+novel-craft	行为逻辑	他前面这么谨慎，怎么突然就信了？	我也觉得这段行为逻辑没接上。	互评草稿时针对人物行动提意见，适合跟上具体段落。
+novel-qidian	内投	你新书直接发出来吗？	想先走内投，把开头和大纲给编辑看看。	作者交流投稿途径，具体收稿要求要看编辑说明。
+novel-qidian	站短	编辑是在哪儿回你的？	发的站短，你看看站内消息。	写手把站内短消息简称为站短。
+novel-qidian	追订	上架头一天之后你主要看什么？	我会看看后面几章的追订。	作者关注连载过程中读者跟着更新订阅的情况。
+novel-qidian	上架感言	今晚怎么多了一章？	点进去看了，是明天要收费的上架感言。	读者区分作者写的付费前说明和故事正文。
+novel-qidian	求月票	月底最后一天要说点啥？	那我就直说了，求月票！	作者向有票的读者拉票，适合自己作品的互动区。
+novel-fanqie	首秀	新书第一次上推荐感觉咋样？	刚过首秀，我还在看后台数据。	番茄写手讨论新书初次获得推荐的阶段，不据此推断具体平台门槛。
+novel-fanqie	书测	怎么同一本书我俩看到的名字不一样？	作者说在做书测，试了几个标题。	这一问说的是测试不同书名的读者反应。
+novel-fanqie	读完率	怎么知道大家在哪一章停下来了？	我先看看每章的读完率，再回头看那段情节。	作者讨论数据时说清是按章统计，避免和整本读毕混淆。
+novel-fanqie	段落评论	那张地图的彩蛋在哪儿看的？	点开那段的段落评论，有人把路线画出来了。	读者指向正文特定段落下的留言。
+novel-fanqie	为爱发电	这本收益这么少，还准备接着写吗？	写啊，就当为爱发电了，我自己也想看结局。	写手自嘲凭兴趣坚持创作。同样四个字在赠礼页面还可能指礼物名。
+novel-jinjiang	作收	你说的涨了二十是新文收藏吗？	是作收，收藏我专栏的人多了。	晋江作者聊数据时分清关注作者和收藏单篇作品。
+novel-jinjiang	文收	你那篇新文现在数据咋样？	文收刚过一百，开心！	写手说的是某篇作品的收藏数。
+novel-jinjiang	预收	下一本有介绍了吗？	有，专栏里开了预收，可以先看文案。	在正式连载前给读者一个收藏入口。
+novel-jinjiang	鞭腿	大家说的腿是哪种榜啊？	这里的鞭腿就是编推，取个谐音。	晋江写手互助区的玩笑叫法，初次交流说全称更清楚。
+novel-jinjiang	作话	番外安排写在哪儿了？	上一章末尾的作话里有。	读者简称作者放在章节附言里的话，通常与正文分开。
+novel-cultivation	苟道	有没有主角不爱出风头的修仙文？	试试这本苟道流，主角特会藏修为。	书友用题材标签描述谨慎避险的主角，带调侃意味。
+novel-cultivation	体修	他不用飞剑的吗？	他是体修，近身打才占便宜。	读者基于这本书的设定解释角色的修炼路线。
+novel-cultivation	破境	那个长老怎么突然出关了？	他刚破境，回来接宗门的差事。	剧情讨论中指修为突破一个境界。
+novel-cultivation	寿元	他都修到金丹了还这么急？	上回救人折了不少寿元，等不起了。	用作品里的寿命设定解释角色动机。
+novel-cultivation	本命法宝	换了好几件装备，那盏灯怎么一直在？	那可是她的本命法宝，从第一卷就跟着她。	仙侠读者聊角色长期祭炼、与自身紧密相连的宝物。
+novel-infinite	新手副本	刚点开第一章就要解谜了？	对，新手副本就这么难。	无限流读者把故事里第一段闯关任务比作游戏新手关。
+novel-infinite	规则类怪谈	想看那种贴着一张告示、越读越不对劲的。	搜规则类怪谈，先看动物园那篇。	读者根据叙事形式给对方提供检索词。
+novel-infinite	解谜向	这本吓人吗？	偏解谜向，主要是找线索。	书友描述内容侧重，也给怕惊吓的人留出继续询问的余地。
+novel-infinite	囤货文	有没有整理仓库能写好几章的小说？	你可能会喜欢末世囤货文。	根据读者爱看备货细节的偏好推荐小说类型。
+novel-infinite	空间异能	那一车东西到底藏哪儿了？	队里有人有空间异能，先收起来了。	朋友聊虚构情节，指把物品收入特殊空间的能力。
+novel-system	文抄公	他怎么上来就会写这么多歌？	走的文抄公路线，把前世听过的歌带过来了。	圈内用标签概括虚构情节，直接指称现实作者带贬义。
+novel-system	加点流	发奖励之后是随机升级吗？	这是加点流，主角自己选加哪项。	读者讨论作品数值成长机制。
+novel-system	签到流	主角为什么每天都跑去同一座塔？	这本是签到流，到地方就能领奖励。	解释故事设定里的重复行为和奖励来源。
+novel-system	马甲流	简介里的这几个高手是一队的吗？	你看标签写着马甲流，先别急着站队。	用标签提示身份可能重叠，又不直接说破具体关系。
+novel-system	第四天灾	书里怎么还有人喊下线吃饭？	这是第四天灾文，主角召来的是玩家。	网文语境常把玩家群体当作推动异世界剧情的力量。
+novel-farm	年代文	想找讲父母年轻时过日子的小说。	试试年代文，我刚看完一本写厂区大院的。	书友按故事时代背景给出找书关键词。
+novel-farm	逃荒文	怎么全村人都带着家当往外走？	这是逃荒文，前几章都在找落脚的地方。	读者说明故事起点，避免拿现实中的灾难开玩笑。
+novel-farm	开店文	有从摆摊写到开酒楼的吗？	我攒了个开店文书单，发你看看。	推书时说明主线是经营店铺。
+novel-farm	科举文	想看古代读书人一路赶考的故事。	有本科举文，连路费怎么凑的都写了。	给同好推荐以考试和仕途为主线的小说。
+novel-farm	攀科技树	他还没修城墙怎么先研究起窑了？	这本走的是攀科技树的路子，先解决材料问题。	读者借用游戏说法，指逐步解锁新的生产技术。
+novel-romance	双箭头	她也喜欢他吗？我不想看单恋。	放心，早就是双箭头了。	双方都有好感，未必已经正式交往。对方主动问感情发展时用。
+novel-romance	互宠	有两个人都会主动照顾对方的吗？	这本就是互宠，连出差都互相带小礼物。	书友谈感情线偏好，强调双方都在付出。
+novel-romance	追妻火葬场	前面都分手了，后面写什么啊？	后面就是追妻火葬场了，他得慢慢挽回。	用夸张的类型名概括角色后悔后努力挽回的情节。
+novel-romance	先虐后甜	开头看得我好难受，还要继续吗？	这本先虐后甜，误会解开就好多了。	对方愿意知道后续走向时，简要说明情绪变化。
+novel-romance	和离	古言里这两人后来还一起过吗？	第三卷就和离了，各过各的。	按故事叙述称双方商议分开，限于具体作品情节。
+novel-transmigration	慢穿	一本书换多少个世界呀？	这篇算慢穿，一个世界能写好几卷。	读者描述换世界的节奏，圈内没有统一章数标准。
+novel-transmigration	原主	她怎么知道密室在哪儿？	她还留着原主的记忆。	穿越文里区分现在的主角和这具身体原先的主人。
+novel-transmigration	走剧情	她明明认识他，为什么还要假装初见？	系统让她按原书走剧情。	解释人物受任务约束，需要重演书中事件。
+novel-transmigration	死遁	她是真领盒饭了吗？	没有，死遁换了个身份。	同好询问角色去向时解释假死脱身的情节，含剧透。
+novel-transmigration	黑化值	救完人那个进度条怎么变短了？	那是反派的黑化值，降下来是好事。	按这部作品的任务面板解释数字，限于角色设定。
+novel-fans	短打	今晚想睡前看完一篇，有吗？	发你一篇千字短打，地铁两站就看完了。	创作者和读者把篇幅短的小作品这样称呼。
+novel-fans	原女	这位女主是原作里的吗？	这篇写的是原女，作者自己设定的角色。	同人讨论里的简称容易与原作女主混淆，初见时可展开为原创女主。
+novel-fans	双视角	一直都是从姐姐这边写的吗？	是双视角，下一章就换到妹妹那边了。	书友聊叙事视角，和主角之间的关系类型无关。
+novel-fans	事业批	都在猜谁和谁成一对，你押谁？	我这个事业批只想看她拿下项目。	读者自嘲更关心角色的事业线，用来自称比给别人贴标签稳妥。
+novel-fans	群像向	我喜欢那个配角，后面还有戏吗？	有，这篇偏群像向，队里每个人都有自己的线。	推文时说明多个角色都得到较多描写。
+novel-adapt	集纲	脚本要写到每句对白吗？	这次先交集纲，把每集的转折列出来。	短剧创作者约定交稿粒度，实际要求随项目而变。
+novel-adapt	开篇钩子	第一集要从小时候拍起吗？	先拍她认出假新郎吧，做个开篇钩子。	编剧讨论怎样在故事一开始引起观众兴趣。
+novel-adapt	书剧分离	这段原作里明明发生在冬天啊。	我已经书剧分离了，就看剧里怎么圆。	书友说自己的观看方式，不宜拿它堵住别人的改编意见。
+novel-adapt	加戏	原著里的门房有这么多台词？	剧里给他加戏了，好几条线都靠他串起来。	描述改编后戏份增加，不推断演员本人要求改戏。
+novel-adapt	角色一致性	怎么第二集发带又换颜色了？	先把角色一致性检查一遍，同一场得接上。	漫剧制作讨论中核对同一人物在不同画面里的外观。
+novel-audio	画本	今晚就进棚吗？	我先画本，把旁白和几个人的台词分开。	有声演播者在稿子上做标注，也有人用这个词指处理好的稿子。
+novel-audio	试音稿	角色还没定，我先录哪一段？	群文件里有试音稿，选一段你拿手的。	制作方给有意接角色的人说明试录材料。
+novel-audio	录干音	这个转场我要自己加音乐吗？	先录干音就好，后期一起配。	录制者和后期对接时区分原始人声和混音成品。
+novel-audio	角色音	这里怎么听着和旁白一样？	我重新找找这个角色音，语速再慢一点。	演播团队在试录阶段讨论人物的声音设计。
+novel-audio	审听	第七集的时间点能再帮我标下吗？	可以，下午审听时我把漏读的地方也记上。	制作团队核对人声和文稿，方便后续补录。
+petit-planet	种星人	第一次发家园图，怎么跟大家打个招呼？	就说各位种星人好呀。	玩家沿用游戏里的称呼，在同好社区打招呼。
+petit-planet	杏鲍菇地	你发的这个菜名怎么全是游戏视频？	哈哈，杏鲍菇地是我们给星布谷地起的外号。	近音梗，给初次接触游戏的朋友补上正式名称。
+petit-planet	星空码	我能来看看你新搭的小院吗？	欢迎，等我开好权限再私发你星空码。	星球主人同意来访后再分享访问码，例句不含真实编号。
+petit-planet	互浇水	花园还差一块，有空来一趟吗？	有啊，咱俩互浇水去。	好友约定轮流到彼此的星球帮忙。
+petit-planet	晒菜价	群里今天怎么全是截图？	大家在晒菜价，想找个好价钱。	玩家交流游戏内菜市行情，熟人群里常省略游戏名。
+silver-palace	奇案推演	同一个案子，咱俩截图怎么不一样？	奇案推演有分支，我上次选了另一条线。	朋友比较推理任务的选择，可以先征求对方同意再说结局。
+silver-palace	奇袭技	刚才换人那下怎么打出来的？	我在练奇袭技，等会儿慢放给你看。	玩家复盘队友切入战斗时的招式。
+silver-palace	谐振队	这几个角色你准备怎么组？	我想凑个谐振队，先试试手感。	玩家按战斗机制称呼一类队伍，配队思路可随版本变化。
+silver-palace	四星战神	这个四星也值得练？	我整段开荒都靠他，妥妥的四星战神。	玩家夸赞自己用得顺手的低星角色，带主观色彩。
+silver-palace	频繁切人	有适合我这种手慢的队吗？	我这队不用频繁切人，你可以试试。	朋友聊操作习惯，指战斗中换上场角色。
+outcast-duel	红蓝光	一到实战我就不知道该按什么。	先去演练场熟悉一下红蓝光。	同好把两种颜色的攻击提示合称，适合已经了解基本操作的人。
+outcast-duel	反打窗口	这招结束后我怎么还是出不了手？	看回放，你错过反打窗口了。	熟人切磋后指出可以反击的一小段时间。
+outcast-duel	体力见底	你刚才怎么没闪开？	连闪两下，体力见底了。	玩家解释局中资源用完，和自己身体疲劳分开理解。
+outcast-duel	别急着交	对面一靠近我就想按脱身。	别急着交，先看他下一手。	玩家在观战时提醒同伴先留技能，省略的是双方都在聊的招式。
+outcast-duel	打空	怎么突然轮到对面连我了？	我那下擒拿打空了。	玩家复盘招式没有命中，常接在某个招式名后面。
+azur-promilia	蓝原	你这两天在玩什么？	在玩蓝原，昨天光顾着逛家园了。	熟悉《蓝色星原：旅谣》的玩家常用短称，向新朋友介绍时适合说全名。
+azur-promilia	毕业奇波	这只还要接着养吗？	对我来说已经是毕业奇波了。	玩家表示培养结果达到了个人预期，不代表全服统一配置。
+azur-promilia	工种评分	怎么给家园挑帮手？	我会先对着工种评分挑一轮。	好友聊奇波做不同工作的适合程度。
+azur-promilia	闪光奇波	你怎么突然停下来截图了？	头一回碰到闪光奇波，得留个纪念！	玩家分享在游戏里遇到特殊外观伙伴的兴奋。
+azur-promilia	奇波蛋	你回家园干嘛呀？	去看看我的奇波蛋孵出来没。	朋友在游戏里聊孵化和收集进度。
+phantom-blade	鬼步	刚才那下怎么绕到背后的？	我这两天就在练鬼步，终于成功了一次。	玩家讨论动作操作，放在游戏语境里能与舞步区分。
+phantom-blade	切武器	那套动作怎么跟我打出来的不一样？	我打到一半切武器了。	玩家解释战斗中途换招的操作。
+phantom-blade	蓝反	这个蓝光我一直处理不好。	要不先单练蓝反，别急着把整套都打完。	熟悉招式颜色的玩家用简称讨论应对时机。
+phantom-blade	攻击模组	这两把刀手感怎么差这么多？	你看出招顺序，攻击模组都不一样。	同好比较不同武器的动作组合和节奏。
+phantom-blade	逆天者难度	一周目打完准备换游戏了吗？	我还想挑战一下逆天者难度。	这是游戏的难度名称，谈挑战时不表示在骂人。
+naruto-daily	新忍爆料	你们都在刷什么视频？	刚出了新忍爆料，群里正拆招呢。	火影手游玩家对新忍者先行消息的简称，演示与上线版本可能有差异。
+naruto-daily	阳之力鸣人	你说的是预告里哪一个鸣人？	阳之力鸣人，我在等更详细的演示。	玩家用形态区分同一人物的不同版本，句中只谈预告。
+naruto-daily	周年特别招募	那张长图你截的是哪一块？	我截了周年特别招募那段，发群里了。	组织成员交流活动信息，避免据此推断奖励门槛。
+naruto-daily	双人忍者	看着像两个人轮流上场？	对，咱俩聊的是双人忍者。	游戏中用于说同一忍者单位涉及两名角色，容易和双人联机混淆。
+naruto-daily	十一周年	这次周年你最期待啥？	想看看十一周年还有哪些新玩法。	玩家聊即将到来的周年节点，不把期待写成已经开放的功能。
+naruto-nicks	神威卡带	群里说的卡带是啥？	神威卡带呀，说的卡卡西和带土这组。	熟手把角色名各取一个字合称，和游戏机的卡带同形。
+naruto-nicks	侠佐	你发的佐助是哪一版？	侠佐，就是侠隐江湖那个。	用系列和角色名各取一字，新玩家问起时适合展开。
+naruto-nicks	侠照	你们说的照是照美冥吗？	对，侠照说的是侠隐那版。	外号中的照取自角色名，单用时依赖游戏语境。
+naruto-nicks	十带	这么多带土，你说的到底哪个？	十带，十尾人柱力那版。	按角色形态缩写，方便朋友核对视频里的忍者。
+naruto-nicks	冬日我爱罗	海报上这个我爱罗怎么穿得这么暖和？	这是冬日我爱罗，你看旁边的雪。	同好用主题限定来区分同名角色的不同版本。
+naruto-duel	抢起手	你开局为啥直接往前压？	想抢起手，结果被他预判了。	决斗场里争取先打中对方并进入连招。
+naruto-duel	六豆	你说那一段攒了多少奥义点？	看回放，已经六豆了。	玩家把奥义点叫豆，数值要结合当局角色和机制看。
+naruto-duel	灌伤	怎么这一套掉这么多血？	他把能灌伤的技能都交了。	玩家指在有限时间内集中打出伤害。
+naruto-duel	大后摇	这招我怎么一放完就被抓？	有个大后摇，没打中就容易挨打。	队友解释出招后暂时不便继续操作的阶段。
+naruto-duel	真空期	对面怎么突然开始绕着跑了？	技能都没好，正好是真空期。	在双方都了解技能冷却的情况下省去主语。
+naruto-memes	一年一带土	你看见带土的消息怎么又笑了？	弹幕又在刷一年一带土了。	玩家拿同一人物频繁出不同版本玩梗，不能当作排期。
+naruto-memes	带土传	你收藏夹里怎么全是他？	我这号都快玩成带土传了。	用角色名替换作品名的一部分，适合熟人自嘲。
+naruto-memes	伪天王	你给这个忍者排哪一档？	在我这儿算伪天王，短板还是挺明显的。	玩家主观讨论强度的非正式分档，直接贬低别人的爱用角色容易引战。
+naruto-memes	战力玩家	今晚又去打决斗场吗？	我这种战力玩家还是先把养成做完吧。	自称更关注战力成长的玩家，不宜据此评判别人的操作。
+naruto-memes	上过影	你以前排位打到过哪儿？	上过影，后来就只跟朋友切磋了。	熟人之间省略段位全称，谈的是曾经达到的成绩。
+net-reaction	有何意味	说好不带吃的，你怎么扛了口锅？	那你拿个电饭煲又有何意味？	朋友互相打趣时故意用文绉绉的反问，放进正式询问容易像在质疑。
+net-reaction	懂你意思	我就随口说一句，楼下烤串摊开门了。	懂你意思，老位置见。	熟人听懂对方没明说的邀约，顺势接话。
+net-reaction	听懂掌声	只要今晚不睡，周末就还没结束。	好好好，听懂掌声！	朋友模仿台上讲话的腔调给歪理捧场，带反讽。
+net-reaction	爱你老己	今天怎么舍得给自己买花了？	忙完这一周必须奖励一下，爱你老己！	把自己当成老朋友来鼓励，轻松自称的用法。
+net-reaction	先叠个甲	你也排个最喜欢的结局吧。	先叠个甲，我只按自己看完的那几本排。	在发主观排行前先讲范围，语气带一点防争论的自嘲。
+remix-memes	电子包浆	这张图怎么看不清字了？	传了十几个群，都有电子包浆了。	熟人调侃图片反复压缩留下的痕迹。
+remix-memes	文艺复兴	怎么又有人翻出十年前的鬼畜了？	这两天首页集体文艺复兴。	老观众用历史名词调侃旧内容重新流行。
+remix-memes	拼好歌	这首我怎么一会儿听出一个调？	哈哈，这是几段梗曲拼起来的拼好歌。	视频观众用谐趣称呼聊拼接改编的作品。
+remix-memes	哈气猫	那个龇牙的小猫表情包还有吗？	有，我把哈气猫那套发你。	这里指朋友都见过的表情包，和现实养猫提问分开。
+remix-memes	全损音质	这段怎么听着像隔了三堵墙？	老视频翻录的，全损音质了。	用夸张语气吐槽音质差，直接评论别人的新作会显得刻薄。
+life-rhythm	午饭搭子	今天食堂一起去吗？	走啊，我正缺个午饭搭子。	同事约着吃饭，熟悉后可以这样轻松称呼。
+life-rhythm	去班味	下班怎么往公园那边走了？	绕湖走一圈，去班味。	朋友之间说想从工作状态里抽离出来。
+life-rhythm	社交电量	晚上还有第二场，去不去？	我社交电量耗完了，先回家啦。	用电量比喻自己还想不想继续应酬，委婉向熟人告辞。
+life-rhythm	下饭视频	外卖到了，怎么还不开吃？	等我找个下饭视频。	朋友聊吃饭时爱看的轻松内容。
+life-rhythm	活人感	你喜欢他哪类视频？	那些眼镜起雾还笑场的，有活人感。	观众夸表达自然、保留生活细节，别人未必也喜欢这种风格。
+agent-work	养虾	你周末又在折腾什么新东西？	跟着教程养虾，想让它帮我整理笔记。	技术群里借虾指带龙虾形象的智能体，换到水产群含义就变了。
+agent-work	手搓了一个	你那个计时器哪儿下的？	找不到顺手的，就自己手搓了一个。	开发者用轻松口吻说自己动手做了工具。
+agent-work	氛围编程	这个原型怎么一晚上就有了？	试了下氛围编程，边聊需求边看效果。	开发者聊用自然语言引导编程助手反复改原型的体验。
+agent-work	额度用完了	怎么跑到一半停了？	我看了用量，原来是额度用完了。	朋友排查工具使用情况，具体是哪种额度要看上下文。
+agent-work	欢迎拍砖	你想听夸夸还是想听意见？	欢迎拍砖，尤其想听哪里用着不顺。	作者主动邀请社区提批评，换成正式征求反馈时可用更中性的表达。
+smart-glasses	上脸效果	有正面照片吗？	有，我发张上脸效果给你看。	朋友聊戴上眼镜的样子，常和产品单独拍的照片区分。
+smart-glasses	夹头	这款你戴久了感觉怎么样？	对我来说有点夹头，镜腿偏紧。	晒个人佩戴感受时说明是自己的体验。
+smart-glasses	双目显示	画面只出现在右眼吗？	我试的这副是双目显示。	在体验对比里说明两只眼都能看到显示内容。
+smart-glasses	第一视角拍摄	你双手都在做陶，视频是谁拍的？	我用眼镜做的第一视角拍摄。	创作者说明拍摄视角，句中说的是自己的制作过程。
+smart-glasses	实测续航	你出去拍一下午要带充电盒吗？	我还想看看连续拍摄时的实测续航。	玩家讨论设备能工作多久，最好说清实际使用场景。
+embodied-lab	灵巧手	怎么这轮展示改成捡小珠子了？	他们想展示灵巧手的精细操作。	观众关注机器人手部的多指动作。
+embodied-lab	遥操作	视频里那台是自己做动作的吗？	作者在评论里说了，这段是遥操作。	讨论机器人的动作由谁控制时，区分远程操纵与自主运行。
+embodied-lab	运控	咱们组谁在调走路那块？	负责运控的同学今天在场地测。	机器人爱好者把运动控制简称为运控，适合同领域交流。
+embodied-lab	仿真环境	你说的那条赛道已经搭好了吗？	还没有，现在只在仿真环境里跑过。	参赛同学交流验证进度，区分模拟环境和实际场地。
+embodied-lab	机器人半马	你说早上去看比赛，看的什么呀？	机器人半马，有台过弯特别稳。	观众把机器人半程马拉松简称为机器人半马。
+guzi-talk	吃谷搭子	周末新店开业，你跟谁去啊？	和我吃谷搭子，约好了一起逛。	同好把常一起买周边的人称为搭子。
+guzi-talk	拼邮	咱俩都在这家买了？	对，要不要拼邮，寄到一起再分？	熟人相约合并寄送，费用和转交方式另外商量。
+guzi-talk	海景谷	这个小徽章怎么标这么贵？	圈里都管它叫海景谷了。	同好用夸张说法形容稀缺或高价周边，称呼本身不能说明合理价格。
+guzi-talk	烫门	这个角色很难收到吗？	那可是烫门，刚出图群里就聊开了。	用比热更强的烫来夸张描述受欢迎程度。
+guzi-talk	出谷回血	你怎么在整理那一柜立牌？	买重了几件，打算出谷回血。	收藏者转让闲置周边收回部分花费，带自嘲意味。
+novel-global	网文出海	这次读书会聊什么？	聊网文出海，先对照一下不同语言的书名。	读者把作品在海外翻译、传播和改编等情况放在一起讨论。
+novel-global	海外原创	这本中文原名是什么？	我查了作者介绍，是海外原创。	书友区分海外创作的小说和中文作品的外语译本。
+novel-global	翻译腔	这段话怎么读着这么别扭？	有点翻译腔，换个语序试试。	译者互评时说明读感，最好接上具体改法。
+novel-global	音译	门派名字怎么处理？	这个我想用音译，第一次出现时加个说明。	译者讨论保留原名读音的办法。
+novel-global	术语表	同一本书，怎么前后两卷的境界名不一样？	我去对一下术语表，把译名统一了。	团队协作时用共享对照表核查专有名词。
+pickleball	匹克球搭子	这周末想打球，你呢？	巧了，我正找匹克球搭子。	相约运动的口语说法，第一次约球宜说明时间和水平。
+pickleball	球拍排队	我第一次来，怎么知道轮到谁上场？	咱们这块场地用球拍排队。	介绍当前球场的轮换习惯，其他场地可能有不同安排。
+pickleball	厨房区	群里说的厨房在场地哪边呀？	你看网前那一块，大家叫它厨房区。	球友解释近网非截击区的昵称，便于新手认位置。
+pickleball	碰拍	他们打完怎么都往网边走？	过去碰拍，跟对面打个招呼。	比赛或练习结束，双方轻碰球拍表示友好。
+pickleball	拼场	今天就咱们两个人来吗？	隔壁群也有俩人，问问要不要拼场。	球友协商共用场地，通常还需说好时间和分摊办法。
+hyrox	混双搭档	这次比赛你报哪个组？	还在找混双搭档，找到了再报。	参赛者聊组队计划，搭档只表示一起参赛。
+hyrox	推雪橇	你比赛照片里推的那是什么？	那站叫推雪橇，照片是在室内拍的。	健身赛事语境指带负重的器械项目。
+hyrox	农夫行走	你手里拎着两个壶铃那段是啥？	那段是农夫行走。	同伴对照比赛影像讲项目的中文名称。
+hyrox	掉速了	你最后两圈跑得怎么样？	前面还行，倒数第二圈开始掉速了。	赛后复盘说的是自己的速度变化。
+hyrox	顺利完赛	第一次参赛，有什么目标？	先争取顺利完赛，成绩下回再说。	参赛者表达完成比赛的期待，语气平实。
+folk-craft	非遗市集	这个周末去哪儿逛？	去非遗市集吧，我想看师傅做扇子。	朋友相约参加有传统技艺展示和体验的活动。
+folk-craft	漆扇翻车了	成品跟你想的一样吗？	我的漆扇翻车了，花纹全挤一边去了。	体验者拿自己的意外成品开玩笑，评价他人作品需留心语气。
+folk-craft	绒花发簪	你头上这朵花是在哪儿买的？	工坊里自己做的绒花发簪。	手作爱好者用工艺和用途描述作品。
+folk-craft	掐丝	画上这一圈金色细线也是画的吗？	这是掐丝，沿着轮廓一点点排的。	手作交流里解释用细金属丝勾出图案轮廓的环节。
+folk-craft	植物拓印	布袋上这片叶子的纹路真清楚。	上周去体验植物拓印，自己挑的叶子。	体验者用作品介绍参加过的工艺活动。
+kings-way	三王	你们群最近在聊哪款三国游戏？	三王，就是三国志王道天下。	玩家用短称接话，第一次提及时补全游戏名。
+kings-way	落州	开服咱们怎么碰头？	先在群里商量好落州，别各选各的。	同盟成员协调开局区域。
+kings-way	开八	你今晚还准备往哪儿打？	先看战报，明天再试试开八。	玩家把开始挑战八级地说成开八，和开第八个服务器区分。
+kings-way	打城	今晚同盟要集合吗？	要，一起打城，时间看群公告。	玩家协调集体攻城，真实时间另行确认。
+kings-way	战法库	我总记混这两个战法，在哪儿对照？	我给你截个战法库的图。	朋友在游戏里核对已有战法的信息。
+yanyun-talk	惊梦夜泊舟	你说的周年新版本叫什么？	惊梦夜泊舟，咱们昨天看的那条公告里有。	少东家们用版本名定位更新内容，不必把它当成任务名。
+yanyun-talk	姑苏新图	今晚先跑哪边？	我想逛姑苏新图，拍几张夜景。	玩家把新开放的地图简称为新图。
+yanyun-talk	狐面	你在侠迹里截的那张戴的什么？	那个是狐面，我也很喜欢这个造型。	朋友讨论剧情里的狐狸面具，和角色姓名区分。
+yanyun-talk	一条龙全收集	我想把这片漏掉的东西都补了。	找个一条龙全收集的视频，跟着路线查缺。	玩家搜索把多个收集点串起来的完整攻略。
+yanyun-talk	盘龙棍	你回坑第一件事准备干嘛？	先去试试盘龙棍，看看招式顺不顺手。	同好谈想体验的新武学内容，侧重个人操作感受。
+game-trials	满月回	虚环最近那次测试叫啥？	满月回，我还在看大家的试玩反馈。	玩家用测试代号区分批次，不能用来表示公测。
+game-trials	技术性测试	不完全燃烧这次所有人都能玩吗？	公告写的是技术性测试，先看看参与条件。	玩家引用测试性质，提醒朋友另外核对资格。
+game-trials	提交问卷	你收到招募消息以后做了什么？	我刚提交问卷，还没等到通知。	报名动作和获得测试资格分开表达。
+game-trials	给个资格吧	你怎么又点开招募帖了？	再许个愿，给个资格吧！	玩家对测试机会的半玩笑式期待，多用于招募帖评论。
+game-trials	赶紧端上来吧	看完实机你就没想说的？	就一句，赶紧端上来吧！	把等游戏上线说成等上菜，是迫不及待的玩笑。
+figures	捏捏	你桌上那块面包怎么一直没吃？	那是个捏捏，做得像吧？	同好说的是能反复按压的玩具，和真正的食物分开。
+figures	慢回弹	你喜欢一松手就弹回来的吗？	我喜欢慢回弹，看它一点点鼓起来。	玩家描述松手后恢复形状的速度偏好。
+figures	脆皮捏捏	这个开箱视频里咔嚓一下是什么？	她在拆脆皮捏捏，听着挺解压。	讨论玩具的外层触感和声音，语境与食物无关。
+figures	水感	这两个摸起来有什么区别？	右边这个水感更明显，按下去像会流动。	爱好者按主观手感比较，不能凭这个词判断填充材料。
+figures	手感视频	只看照片不太好选。	看看店主发的手感视频，上面有按压过程。	玩具同好通过动态展示了解软硬和回弹。
+ja-snovel	死に戻り	あれ、これって一話の朝と同じ場面？	そう、主人公もここで死に戻りに気づくんだよ。	同进度的书友在对时间线。回答点破了重来的条件，朋友若刚开读就先别揭底。
+ja-snovel	知識チート	主人公、魔法が使えないのにどうやって村を救ったの？	前世の知識チートで水車を作ったんだよ。	同好聊主角怎样破局。这里带点佩服，若在读后感里只说开挂，作者可能听成批评。
+ja-snovel	両片思い	もうさ、どっちか告白しちゃえばよくない？	この両片思いがいいんじゃん。もうちょっと見守ろうよ。	追恋爱连载的朋友偏好不同。句尾像笑着反驳，适合能互相打趣的书友。
+ja-snovel	悪役令嬢	この子、最初は主人公の恋敵だったの？	うん。元のゲームだと悪役令嬢で、今はこの子が主人公。	给刚入坑的读者梳理角色身份。说的是原游戏的安排，别据此断定她现在做了坏事。
+ja-snovel	俺TUEEE	今日はどんな話が読みたい気分？	仕事でくたくただし、俺TUEEE系でスカッとしたい。	朋友互推小说时自报口味。用来夸张地说自己想看爽文，给别人的作品贴标签可能显得轻蔑。
+ja-sserial	続きが気になる	今週の分、もう読んだ？	読んだ！あの手紙、誰が出したんだろ。続きが気になる。	同进度的书友聊章末伏笔。先确认朋友已经看过，再提信件这一细节。
+ja-sserial	更新ありがとうございます	最新話を公開しました。今回は妹のお話です。	更新ありがとうございます！妹さんの最後の一言に泣きました。	读者回应作者的发布动态。先礼貌道谢，再讲感受，不直接透露台词内容。
+ja-sserial	スコッパー	ランキングにない作品、どうやって見つけてるの？	友達にすごいスコッパーがいて、よく教えてくれるんだ。	和熟悉网文圈的朋友聊挖冷门佳作的人。用「すごい」夸选书眼光，给新人介绍时可讲清对方专门找榜外作品。
+ja-sserial	割烹	なろうで読んでるあの連載、次の更新いつだっけ？	さっき割烹見たら、来週の金曜だって。	熟悉小说投稿站的读者交换更新时间。和新读者聊天可把动态栏的名字写全为「活動報告」。
+ja-sserial	書き溜め	来月、出張続きなのに毎日更新するの？	うん、二週間分の書き溜めがあるから、あとは予約するだけ。	写作伙伴聊连载进度。语气轻松，因为手头有两周的存稿，只差设置定时发布。
+ja-screate	ワンドロ	今夜のお題、もう出た？	出たよ。今日のワンドロは「雨上がり」だって。	参加限时绘画的同好互通题目。默认双方知道是哪场活动，新人还需要开始时间。
+ja-screate	差分	この子、笑ってるバージョンも見たいです！	笑顔の差分もありますよ。あとで載せますね。	画师回应看图的读者，语气亲切。这里说手头已有另一个表情版本，不涉及另接委托。
+ja-screate	壁打ち垢	そっちのアカウントでも交流してる？	あっちは壁打ち垢だよ。描いた絵をたまに載せるくらい。	向熟人说明小号的用途。重点是自己发图多、聊天少，别替对方推断成不欢迎点赞。
+ja-screate	呼びタメ	いつも「さん」付けで呼んでますけど、なんて呼んだらいいですか？	私は呼びタメ大歓迎です！そちらも大丈夫ですか？	刚互关的同好商量称呼。先说明自己不介意，再征求对方同意，对方答应前继续用礼貌语。
+ja-screate	うちよそ	そっちの子とうちの子、同じ部活にしたら楽しそう！	いいね！今度うちよそで放課後の帰り道とか描いてみてもいい？	两位创作者讨论让各自的角色同框。先问能否画对方的角色，关系设成社团伙伴也能这样说。
+ja-sfans	ぼっち参戦	初日のライブ、誰と行くの？	今回はぼっち参戦だよ。開演前に会えそう？	同好约在开场前碰面。自己说独自去带一点自嘲，别拿来称呼落单的陌生观众。
+ja-sfans	上手	最後の曲でギターの人が来たの、どっち側？	上手だよ。客席から見て右の花道のほう！	散场后给朋友指舞台方位。这里读「かみて」，再补一句从观众席看在哪边，能避免说反。
+ja-sfans	復活当選	初日も行けることになったの？	そう！さっき復活当選のメールが来たの！	和同场的朋友分享递补中票的惊喜。得知对方仍未中签时，留些余地，别追问抽票结果。
+ja-sfans	確定ファンサ	うちわに描いたポーズ、やってくれたの？	うん、目も合ったし、あれはもう確定ファンサだと思う！	同行好友聊偶像照着应援扇摆姿势。用自己的口吻说有多确信，给旁人的感受留点空间。
+ja-sfans	供給過多	さっきの新曲、もう聴いた？	まだ！朝から新ビジュに動画に、供給過多で追いつけない！	粉丝朋友聊同一天发布的新物料。这里忙得开心，抱怨的语调里藏着兴奋。
+ja-sstream	初コメです	いつも見てくれてるみんなも、よかったら一言どうぞ！	こんばんは、初コメです！実は去年から見てます。	老观众第一次在直播间发言。先礼貌问候，再说看了多久，也能让主播知道自己一直在看。
+ja-sstream	アーカイブ残りますか	今日はこのあと、制作の裏話もします！	途中で抜けちゃうんですが、今日の配信はアーカイブ残りますか？	观众要提前离开，客气地问主播会不会留回放。说清自己的情况，避免像在催对方上传。
+ja-sstream	ナイファイ	うわ、あと一人だったのに！	ナイファイ！最後の粘り、すごかった！	主播差一点就赢了，常客在弹幕里鼓劲。点出刚才拼到最后的表现，比单说安慰话更贴切。
+ja-sstream	潜ります	みんな、晩ごはんもう食べた？	これから作るので、しばらく潜ります。耳だけ参加で！	直播间常客交代接下来只听不打字。适合和主播已有来往、想暂时停聊时用。
+ja-sstream	聞こえてます	マイク替えてみたんだけど、声どう？	ちゃんと聞こえてます！さっきよりクリアです。	观众帮主播试音。先回能否听清，再补和先前的对比，礼貌简短，方便当场调整。
+ja-sstudy	楽単	この授業、レポート多い？	去年は一回だけだったよ。うちらの間じゃ楽単って評判。	同学私下聊选课，用上学年的作业量说明口碑。语气随意，不能据此保证今年也容易过。
+ja-sstudy	落単	成績出たね。統計どうだった？	まさかの落単。来年また取らなきゃ。	熟悉的同学聊成绩，拿自己的失利自嘲。和夸课程容易过的「楽単」都读「らくたん」，这里从要重修听出没过。
+ja-sstudy	一限から	今夜もう一戦だけやらない？	明日一限から授業あるし、今日はもう寝るわ。	同学深夜约游戏，用明早有课婉拒。随意的收尾适合一起玩的朋友。
+ja-sstudy	ノー勉	明日の小テスト、どこまで復習した？	まだノー勉。今からノート見返すとこ。	考前和同学互问进度，半开玩笑说自己还没开始。只凭这句自嘲很难看出对方究竟准备了多久。
+ja-sstudy	卒論提出	もう大学出られそう？	やっと卒論提出した！今からそっち行くね。	等在校外的朋友问什么时候能走。交完论文松口气，适合私聊报喜，向导师确认交件要更正式。
+ja-swork	お祈りメール	この前受けた会社、返事来た？	今朝お祈りメール来たよ。結構自信あったんだけどなあ。	一起求职的朋友聊落选，拿拒信末尾的祝福自嘲。回信给招聘人员时避开这个戏称。
+ja-swork	ガクチカ	バイトの話と部活の話、どっちがいいかな？	ガクチカなら部活のほうかな。チームをどうまとめたか話せるし。	同学练面试时帮忙挑经历。给出个人看法和理由，比替对方拍板听起来更温和。
+ja-swork	お先に失礼します	あとはこっちで見ておくから、今日はもう上がっていいよ。	ありがとうございます。では、お先に失礼します。	前辈接下收尾工作，新人先谢过再告辞。还留在场的人通常回一句「お疲れ様です」。
+ja-swork	シフト希望	来月、入れない日がある人は今日中に教えてください。	来月のシフト希望、あとで個別に送ってもいいですか？	兼职店员在工作群回应排班负责人。客气询问能否另发私信，群里不用展开个人安排。
+ja-swork	定時ダッシュ	今日の映画、最初から観られそう？	うん、定時ダッシュすれば予告編にも間に合う！	熟人下班后约电影，笑说得踩点冲出办公室。正式告知团队下班时间时换成平实说法。
+ja-stalk	ご飯行かない	明日、授業のあと暇だよ。	じゃあ、一緒にご飯行かない？駅前に新しいお店できたよ。	同学听到对方有空就顺势约饭。否定形式配上问句语气，听起来像是邀请，留给朋友拒绝的余地。
+ja-stalk	今向かってる	もうお店の前に着いたよ。	今向かってる！あと五分くらいで着くよ。	熟人赴约时给已经到场的朋友报进度。补一个大致到达时间，比只说在路上更让人安心。
+ja-stalk	りょ	集合場所、北口に変わったよ。	りょ！じゃあ北口でね。	关系近的朋友临时改碰头地点。短回后再说一遍新地点，既省字又能确认没看错。
+ja-stalk	無理しないでね	ちょっと疲れたから、明日は遅れて行くかも。	うん、無理しないでね。来られそうなら連絡ちょうだい。	朋友累了可能迟到，轻声表示理解。等对方方便了再联系，避免让关心变成催促。
+ja-stalk	こちらこそ	今日はお時間いただいて、ありがとうございました。	こちらこそ、いろいろお話しできて楽しかったです。	刚见面的同行互相道谢。接住对方的客气话，再说这次交谈很愉快，适合双方仍用敬语的关系。
+ja-smeme	それガーチャー	商店街のくじで旅行当たった！	それガーチャー？どこ行けるの！？	听熟人报喜，用夸张的长音接梗，再追问去哪玩。严肃消息需要核实时直接问更清楚。
+ja-smeme	えっほえっほ伝えなきゃ	学食のプリン、今日から復活だって！	えっほえっほ伝えなきゃ！プリン部のみんなに！	同学把爱吃布丁的小圈子戏称为社团，模仿小跑着报信。笑点在于把小事说得特别紧急。
+ja-smeme	かわいいが渋滞してる	ぬい、全員並べて写真撮ってみたよ。	待って、かわいいが渋滞してる！一番奥の子も見せて！	同好分享玩偶合照，朋友感叹每只都可爱得让人看不过来。开头的「待って」是在感叹，无需真的暂停发图。
+ja-smeme	わかりみが深い	寝る前に一話だけのつもりが、気づいたら朝だった。	わかりみが深い。私も昨日それやった。	追剧朋友拿自己的经历回应熬夜糗事。带网络玩笑口吻，对方认真求助时先听完更合适。
+ja-smeme	はい優勝	焼きたてのアップルパイにバニラアイスのせたよ。	はい優勝！その組み合わせ、大好き。	好友晒甜点，故意摆出评委口气宣布胜出。后半句点明夸的是搭配，两人都知道没有真比赛。
+ko-snovel	여주판	여자가 주인공인 모험물 없을까? 연애는 별로 안 나왔으면 좋겠어.	내가 요즘 읽는 여주판 어때? 거의 던전만 돌아.	书友推荐女主闯地下城的小说。先听清朋友想看什么，再说感情戏多不多，单凭分类还判断不了。
+ko-snovel	책빙의	주인공은 범인이 누군지 어떻게 처음부터 알았어?	이거 책빙의물이잖아. 원작을 끝까지 읽고 들어왔대.	同进度的读者理清破案线索。直接解释角色已经读过原作，初读者若想自己猜就先别揭底。
+ko-snovel	무한회귀	잠깐, 얘 또 입학식 날로 돌아간 거야?	응, 무한회귀야. 이번엔 아예 학교를 안 가더라.	书友聊每轮重来时的不同选择。两人已读到开学这段，提到新一轮的决定会透露后续。
+ko-snovel	직진남	벌써 좋아한다고 고백했어? 둘이 어제 만났잖아.	남주 완전 직진남이네. 난 저렇게 솔직한 게 좋더라.	朋友聊男主主动告白。用个人喜好夸角色的坦率，别把推进关系的速度当成现实标准。
+ko-snovel	혐관	둘이 첫 장면부터 서로 검을 겨누네?	나 이런 혐관 좋아해. 어쩌다 원수가 됐는지 궁금하다.	同好追问两个角色结仇的缘由。只聊互相敌视的张力，没预设他们一定会相爱。
+ko-sserial	연참	알림 왜 이렇게 많이 왔지? 오늘 몇 화 올라왔어?	오늘 세 편이나 연참해 주셨어! 나도 이제 보려고.	追更好友看到多条通知后报喜。两人私下称赞作者多更了几章，给作者留言时别反复拿它催更。
+ko-sserial	연중	그 소설 요즘 왜 안 올라와? 잠깐 쉬시는 거야?	작가님 공지 보니까 연중이래. 결말 궁금했는데 아쉽다.	书友转述作者已明确中断连载的公告。只看到暂时休息的消息时，不宜替作者宣布停更。
+ko-sserial	비축분	다음 주에 여행 가면 연재는 어떻게 해?	비축분이 좀 있어서 미리 예약 걸어 두려고.	两位写作伙伴聊出门时的更新安排。把已有存稿和打算定时发布分开说，给自己留下调整余地。
+ko-sserial	재탕	그거 예전에 끝까지 봤다며?	응, 외전 나온 김에 처음부터 재탕 중이야.	熟悉的书友聊番外带来的重读兴致。说自己又看了一遍很自然，拿这个词评作者容易听成说人炒冷饭。
+ko-sserial	재미있게 읽었습니다	마지막 화 올렸습니다. 끝까지 함께해 주셔서 감사해요.	덕분에 매주 금요일이 기다려졌어요. 정말 재미있게 읽었습니다!	读者在完结公告下向作者道谢。先说每周都期待更新，再用郑重的句尾收住，适合公开留言。
+ko-screate	자캐커뮤	이 캐릭터는 언제 만든 애야?	작년에 자캐커뮤 뛰려고 만들었어. 그때는 머리가 짧았지.	创作圈的朋友翻旧图。这里「뛰다」指带着角色参加社群活动，向新手介绍时可顺便讲讲玩法。
+ko-screate	캐해	얘라면 먼저 사과할까, 그냥 기다릴까?	내 캐해로는 먼저 사과할 것 같아. 말은 좀 버벅대겠지만.	同好讨论角色可能的反应。先表明是个人解读，对方就算有不同看法也容易接话。
+ko-screate	인알	아까 올린 그림, 감상 써서 공유해도 될까요?	네, 인알로 남겨 주시면 저도 보러 갈게요!	读者先问能否带感想转发，画师礼貌回应。这里同意的是引用原帖，另存图片重发还需再问。
+ko-screate	커미션 신청	지금 한 자리 비어서 한 분 더 받아요!	안녕하세요! 커미션 신청 전에 의상 관련해서 질문드려도 될까요?	陌生委托人看到画师开放名额，先问衣装细节。用敬语开场，别把问询当成已经占到名额。
+ko-screate	무컨펌	러프 단계에서 포즈를 한번 볼 수 있을까요?	이 타입은 무컨펌이라 중간 확인 없이 완성본을 보내 드려요.	画师向委托人说明该档直接交成稿。礼貌解释中间没有看草稿的步骤，完稿后能否调整另谈。
+ko-sfans	덕통사고	너 언제부터 이 그룹 좋아했어?	지난주에 무대 영상 하나 보고 덕통사고 당했잖아. 그날 밤을 샜어.	朋友聊入坑经过，用撞车的比喻说自己猝不及防被圈粉。再补上熬了一夜，听着像在笑自己。
+ko-sfans	사녹후기	오늘 녹화 다녀왔지? 나 방송 보고 나서 얘기 들어도 돼?	그럼 본방 끝나고 사녹후기 올릴게. 그때 같이 얘기하자!	去过预录的粉丝回应想先看节目的朋友。约好播完再聊，给没看过的人保留惊喜。
+ko-sfans	영통 팬싸	이번에 당첨됐다며! 직접 보러 가는 거야?	아니, 이번엔 영통 팬싸야. 카메라 각도부터 좀 봐 줘.	粉丝告诉好朋友这次是视频签售，顺便请对方帮看镜头角度。后半句是熟人才用的随意请求。
+ko-sfans	앨범깡	택배 왔어? 포카 누구 나왔어?	아직 안 뜯었어. 이따 같이 앨범깡 할래?	朋友追问抽到了谁的小卡，收到专辑的人索性约对方一起拆。语气随意，留着悬念等两人一起揭晓。
+ko-sfans	킬링파트	이번 곡은 어디가 제일 좋아?	난 마지막 후렴 직전에 딱 한 박자 쉬는 데! 거기가 킬링파트야.	歌迷互聊最抓耳的地方。先点出停顿的位置再说自己最爱哪一段，给不同偏好留下空间。
+ko-sstream	뱅온	오늘 방송 쉰다고 했나? 알림이 안 오네.	방금 뱅온했어! 아직 오프닝이야.	常看同一主播的朋友互报开播消息。这里已亲眼看到开场，预告晚些时候才播要另说时间。
+ko-sstream	켠왕	오늘은 어디까지 하고 끌 거래?	오늘 켠왕이래. 엔딩 볼 때까지 달린대!	一起看直播的朋友聊主播打算一口气通关。转述挑战目标时，别把它说成对方必须播到底的承诺。
+ko-sstream	시참방송	저도 다음 판에 같이 할 수 있나요?	네, 오늘은 시참방송이에요. 채팅창에 신청해 주세요!	新观众问能否加入游戏，主播礼貌说明这场的报名方法。报名和确定上场还差一步。
+ko-sstream	티키타카	둘이 오늘 처음 같이 방송하는 거 맞아?	그니까ㅋㅋ 티키타카가 너무 잘돼서 원래 친한 줄 알았어.	一起看联动的朋友夸两位主播接话默契。说看着像老朋友就好，不替主播断言私下关系。
+ko-sstream	찐텐	방금 보스 잡고 소리 지른 거 들었어?	응ㅋㅋ 저건 진짜 찐텐 같은데? 나까지 신났어.	游戏直播里朋友分享过关的兴奋。用猜测口吻说听起来真开心，避免随意判定主播在演戏。
+ko-sstudy	동방	오늘 합주 전에 어디서 만나?	일단 동방에 모였다가 악기 챙겨서 같이 가자.	乐团社员相约排练前去活动室拿乐器。熟人知道是哪一间，带新人时补上楼层和房号更清楚。
+ko-sstudy	꿀강	너 지난 학기에 들은 교양, 과제 많아?	과제는 딱 한 번이었어. 나한텐 완전 꿀강이었지.	同学间打听选修课。以自己上学期的体验说明为什么觉得轻松，换了老师未必一样。
+ko-sstudy	과잠	내일 체육대회 때 우리 과는 뭐 입어?	다 같이 과잠 입고 오기로 했어. 단체 사진도 찍는대.	同系同学确认运动会合照穿什么。群里已有约定才这样转达，别让没订外套的人听成硬性要求。
+ko-sstudy	벼락치기	시험이 내일인데 지금 첫 장 펴는 거야?	응, 이번에도 벼락치기야. 같이 기출부터 볼래?	备考好友互相打趣，承认自己又临时抱佛脚。后面顺势邀人一起复习，把玩笑留给自己。
+ko-sstudy	추합	예비번호 받았던 학교에서 연락 왔어?	응! 방금 추합 전화 받았어. 나 드디어 붙었어!	原先排候补的同学向好友报喜。已接到明确通知才适合这样说，只拿到候补序号还需等消息。
+ko-swork	자소서	지원서 다 썼어? 오늘 마감이잖아.	자소서 마지막 문항만 남았어. 다 쓰면 한번 봐 줄래?	一起求职的同学确认进度，顺势请朋友帮看自我介绍书。问对方能否帮忙的口气，适合私聊互改材料。
+ko-swork	취뽀	최종 면접 결과 나왔어?	나 드디어 취뽀했다! 다음 달부터 출근이야.	朋友问最后一轮面试的结果，开心报喜时带出入职安排。只通过材料筛选时还不宜用这个词。
+ko-swork	칼퇴	오늘 저녁 여섯 시 반 영화 볼 수 있겠어?	나 오늘 칼퇴 가능해! 극장 앞에서 보자.	熟人下班后约电影，轻快地确认能准时走。和主管商量工作安排时把具体时间说清楚更合适。
+ko-swork	점메추	또 점심 먹으러 같은 데 갈까?	오늘은 좀 다른 거 먹자. 다들 점메추 좀 해 줘!	平时互用半语的同事在小群里征集午餐点子。刚进部门或有前辈在场时，完整客气地问更稳妥。
+ko-swork	사수	처음 출근했을 때 일은 누가 알려 줬어?	내 사수가 옆에 앉아서 하나씩 알려 줬어.	朋友问入职初期谁教实务。口头介绍带过自己的前辈很自然，当面称呼对方时沿用团队惯用的职称。
+ko-stalk	시간 돼	오랜만에 얼굴 좀 보자!	좋지! 이번 주 토요일 저녁에 시간 돼?	熟人提议叙旧，顺着话头问一个具体时段。朋友间可以用半语，尚不熟悉时换上礼貌句尾。
+ko-stalk	잘 들어갔어	오늘 진짜 재밌었다. 다음엔 우리 동네에서 보자!	좋아! 근데 비 많이 오던데 잘 들어갔어?	朋友散场后聊下次约在哪儿，顺口关心雨天有没有平安到家。适合已经分别了一阵的熟人。
+ko-stalk	ㄱㄷ	다 들어왔지? 바로 시작할까?	ㄱㄷ 나 아직 접속 중이야!	熟悉的队友开局前请大家稍等。后面说自己还在连接，能消除初声歧义，跟陌生队友宜写完整。
+ko-stalk	ㅇㅋㅇㅋ	나 음료 사 갈 테니까 넌 간식 부탁해!	ㅇㅋㅇㅋ 그럼 과자 몇 봉지 사 갈게.	好友出游前分工，连写两次表示爽快答应。再说自己会带什么，避免让简写听起来像敷衍。
+ko-stalk	고생 많으셨어요	오늘 행사 사진 정리해서 올려 뒀어요.	늦게까지 고생 많으셨어요. 덕분에 사진 잘 봤어요!	感谢一起办活动、平时互用敬语的伙伴。点出对方忙到很晚，再说已经看到照片，回应更有诚意。
+ko-smeme	미안 이제 곶감	야, 너 아직도 집이야? 우리 먼저 주문할까?	미안 이제 곶감ㅋㅋ 진짜 신발 신었어. 먼저 시켜!	好友间把马上就去谐写成柿饼，边道歉边打趣。对方已等得着急时，直接报位置和到达时间。
+ko-smeme	이왜진	어제 장난인 줄 알았던 그 콜라보, 공식 계정에 떴어!	헐 이왜진ㅋㅋ 진짜 둘이 같이 나오네?	同好看到官方确认原以为是玩笑的联动。先有新消息才惊讶接梗，转发未经核实的传言时别用来背书。
+ko-smeme	중꺾그마	어제 그렇게 틀리고도 또 연습하러 가?	응, 이미 마음은 꺾였어. 그래도 가는 거지. 중꺾그마!	朋友问昨天练得不顺今天还去不去。自嘲早就泄气了却仍愿意继续，用来给自己打气更轻松。
+ko-smeme	웃안웃	공부하러 카페 갔는데 자리 찾다가 공부할 시간 다 썼어.	이거 완전 내 얘기라 웃안웃이네. 나도 어제 그랬어.	朋友讲找座位的糗事，自己也刚经历过，笑着又有点心酸。先表明有同感，免得听成笑话对方。
+ko-smeme	폼 미쳤다	이번에 찍은 사진도 공모전에서 상 받았어!	두 번 연속이야? 너 요즘 진짜 폼 미쳤다!	老朋友又获奖，借夸张口气盛赞最近的状态。正式贺词或对不熟的前辈，直接说祝贺更合适。
+es-smadrid	me renta mazo	¿Quedamos por Malasaña después de clase?	Sí, me renta mazo. Salgo del metro y ya estoy allí.	马德里同学觉得地点特别合适。句尾的 mazo 加重赞同的语气，听起来比单说“行”更兴奋。
+es-smadrid	de tranquis	¿Hoy acabamos otra vez a las tantas?	Qué va, hoy vamos de tranquis. Una peli y a casa.	朋友怕又要熬到很晚，回复先否认，再用轻松的安排让人放心。
+es-smadrid	no te rayes	Llevo media hora dándole vueltas al mensaje. ¿Sonó borde?	Anda, no te rayes. Yo lo he leído y suena bien.	熟人担心自己说话太冲，先劝他别反复琢磨，再说清读后感，比只回一句劝解更体贴。
+es-smadrid	mis dies	He ordenado todas las rutas del hilo por dificultad.	Pues mis dies por el curro. Así da gusto elegir.	西班牙论坛里刻意写歪的满分好评，夸楼主花心思整理资料。正常写作别照搬这个拼法。
+es-smadrid	pillo sitio	Mañana subo las fotos del montaje. ¿Os interesa?	Yo pillo sitio, que quiero ver cómo queda el escritorio.	跟帖留个记号等看成品。楼主说还要发图，所以这里的“占座”是线上蹲更新。
+es-sfacu	cuatri	¿Vas a cursar de noche otra vez?	Sí, este cuatri laburo hasta las cinco.	阿根廷大学生把学期说短，又用当地口语聊打工时间，适合同学之间核对课表。
+es-sfacu	correlativa	¿Pudiste anotarte en Física II?	No, me falta una correlativa. Todavía debo Física I.	选课群里说明还欠一门先修课。这里说的是自己遇到的限制，各专业的要求可能不同。
+es-sfacu	recuperatorio	Che, ¿cómo te fue en el primer parcial?	Me faltó un punto. ¿Sabés cuándo es el recuperatorio?	没通过第一次阶段测验，问的是补这次测验的机会，和整门课的期末考分开说。
+es-sfacu	promocioné	¿Nos juntamos a preparar el final de Álgebra?	¡Al final promocioné! Si querés, te paso mis apuntes.	阿根廷同学说自己靠平时考核就通过了这门课，所以不用另考期末，仍愿意借笔记给朋友。
+es-sfacu	rendís	¿Te guardo un lugar en la biblioteca?	Dale. ¿Vos también rendís mañana o venís a estudiar nomás?	阿根廷熟人间的 vos 配末尾重读的动词，问同伴明天也要应考，还是纯粹来复习。
+es-sregio	jale	¿Ya vienes para la casa?	Apenas voy saliendo del jale. ¿Paso por tortillas?	蒙特雷熟人聊天里从 jale 出来就是下班了，顺口问回家路上要不要带玉米饼。
+es-sregio	jalas	¿Sí se va a armar la reta de hoy?	Sí, a las ocho. ¿Tú también jalas o nomás vas a ver?	约人凑一场球时问对方上不上场。墨西哥口语里的这个动词放进问句可以直接发出邀请。
+es-sregio	ocupo	¿Te aparto una mesa grande?	No, nomás ocupo una para dos, gracias.	在墨西哥北部这样说是在说明自己需要什么。跨地区订位时用 necesito 也容易懂。
+es-sregio	carnita asada	¿Dónde vemos el partido el sábado?	Caigan a la casa. Armamos una carnita asada en el patio.	蒙特雷朋友用复数招呼大家上门。小称把邀请说得亲切，通常还带着边烤边聊的意思。
+es-sregio	ntc	Se me olvidó el hielo. ¿Todavía me dejan entrar?	Ya te quedaste sin tacos, jajaja. Ay, ntc, pásale.	墨西哥群聊把 no te creas 缩写在调侃后面，最后招呼进门，让朋友知道刚才在逗他。
+es-slima	hazme la taba	¿Ya te vas al centro?	Sí, hazme la taba hasta el paradero, porfa.	在利马这样托熟人陪走到车站，整句是在请人作伴，不能把 taba 单独按鞋子理解。
+es-slima	huarique	¿Dónde venden un buen lomo saltado por acá?	Conozco un huarique detrás del mercado. ¿Vamos?	秘鲁朋友推荐市场后面一家不起眼的小馆子，带点熟客才知道的私藏好店的意味。
+es-slima	misio	¿Te apuntas al cine esta noche?	Pucha, ando misio. ¿Y si vemos algo en mi casa?	男生向熟人自嘲手头紧，接着提议在家看，表明没钱买票也想一起玩。
+es-slima	Perú es clave	¡Hasta en ese juego sale el mototaxi de mi barrio!	Perú es clave. Ahora falta que pongan la bodega de la esquina.	看到家乡细节意外出镜，顺着本地梗夸一句秘鲁太有存在感了。后半句继续开玩笑。
+es-slima	xvr	¿Viste cómo quedó el afiche del concierto?	¡Está xvr! Pásamelo para subirlo a mis historias.	秘鲁聊天把 chévere 压成三个字母。夸海报做得酷，再要一份转发，语气很随意。
+es-schilenos	la once	¿Llevo pan para la tarde?	Sí, ven a tomar la once con nosotros. Ya puse la tetera.	智利朋友约的是傍晚茶点，通常会有热饮和吃的。这里的 once 指这顿便餐，时间要另外约。
+es-schilenos	hacer una vaca	¿Y si le compramos algo entre todos a la profe?	Podríamos hacer una vaca y regalarle un libro.	智利同学说大家凑份子买礼物。先用商量的语气征求意见，大家还没谈到各出多少。
+es-schilenos	¿Cómo cancela?	¿Cuánto le debo por el pan?	Son dos mil. ¿Cómo cancela?	智利店员报完总价后这样问，是让顾客说付款方式。回答现金或刷卡就对得上。
+es-schilenos	toy joya	¿Te cansaste con la subida? ¿Paramos un rato?	No, si toy joya. Sigamos nomás.	智利朋友把 estoy 说短。前面的否定回应累不累，后半句表示自己状态很好，还能接着走。
+es-schilenos	más fome que acuario de almejas	¿Valió la pena quedarse hasta el final del programa?	Para nada, estuvo más fome que acuario de almejas.	智利朋友拿一缸不怎么动的蛤蜊夸张比喻节目太闷，适合私下吐槽，直接对创作者说会很损。
+es-sparches	plan parchado	¿Y si el domingo nos quedamos en un solo sitio?	Listo, un plan parchado. Llevamos una manta y nos quedamos en el parque.	波哥大朋友想少跑几个地方，回复提议在公园铺块毯子坐下来。这里强调安排轻松，不用赶场。
+es-sparches	de pronto	¿Vos sí alcanzás a llegar a las seis?	Salgo tarde, pero de pronto alcanzo si me voy en metro.	麦德林熟人用 vos 聊赶不赶得上。这里给自己留了余地，表示可能赶到，还没有答应准时出现。
+es-sparches	veci	¿Qué más le doy con el pan?	Regáleme dos tintos, veci, que son para llevar.	哥伦比亚街坊小店里用 veci 亲切称呼店家。regáleme 是客气地点单，两个 tinto 指两杯黑咖啡。
+es-sparches	Me sumo al plan	Nos falta alguien para la mesa de cuatro, ¿quién se apunta?	Me sumo al plan. ¿Llevo las cartas o ya tienen?	波哥大桌游群里明确算自己一份，随后问用不用带牌，组织者可以据此补齐人数。
+es-sparches	Salir a desbloquear mapa	Acabo de llegar a Bogotá, ¿qué hago el domingo?	Salir a desbloquear mapa. ¿Arrancamos por La Candelaria?	借游戏点亮新地图的说法邀新朋友探索城区，后面提到实际街区，能听出是在约人出门。
+pt-sminas	esse trem	Onde eu guardo o ralador?	Deixa esse trem aí na pia que eu ainda vou usar.	米纳斯州家人刚提过刨丝器，接话时用一个泛称代替。对方能看见或知道所指，才不会摸不着头脑。
+pt-sminas	arreda pra cá	Cabe mais um no banco?	Cabe, uai. Ó, arreda pra cá um pouquinho.	坐在长凳上的熟人招呼同伴朝自己挪一点，腾出另一头的位置。方向由说话人所在的一侧决定。
+pt-sminas	cê fraga	Onde a gente vai se encontrar em BH?	Ô, cê fraga aquela padaria perto da praça? Te espero lá.	贝洛奥里藏特朋友约碰头，问的是对方知不知道那家店。这里的动词还能用来确认听懂了没有。
+pt-sminas	cafezin	Quer que eu já vá passando o café?	Quero sim! Um cafezin com broa de fubá agora ia cair bem.	在米纳斯州聊天把小杯咖啡的尾音按地方读法写短，配块玉米糕很有家常待客的味道。
+pt-sminas	bão demais da conta	E aí, como ficou o feijão tropeiro?	Ficou bão demais da conta! Até repeti o prato.	米纳斯州口语把 bom 按地方发音写成 bão，再连用程度词。说自己又盛了一份，称赞更有说服力。
+pt-squebrada	demorô	Fechamos às sete na saída do metrô?	Aí sim, demorô! Te encontro na catraca.	圣保罗朋友约好在地铁闸机碰面，这里用口语拼写爽快拍板，并没有在抱怨等得久。
+pt-squebrada	se pá	Você vai no show hoje?	Mano, se pá eu vou. Depende da hora que eu sair do trampo.	熟人问今晚会不会去看演出，回答要看下班时间。这里是在说没准会去，先别把他算进确定人数。
+pt-squebrada	cola lá	Vocês ainda vão ficar na quadra?	Vamos sim! Depois da aula, cola lá que a gente joga mais uma.	球场已经在上文提过，圣保罗朋友顺势叫人下课后过来再打一局。适合熟人之间随口邀请。
+pt-squebrada	padoca	Tem alguma coisa pra comer aqui perto?	Tem uma padoca na esquina. Bora tomar um café lá?	圣保罗朋友用面包店的俚称推荐街角小店，接着提议喝咖啡，约的是随意坐坐。
+pt-squebrada	mó rolê	Não era mais barato retirar na loja?	Era, mas é mó rolê pra chegar lá. Tem que pegar dois ônibus.	朋友算的是路上花的工夫。加上程度词后，出门一趟成了件折腾事，有点嫌麻烦的意味。
+pt-scalao	Curto bué	O que achaste do disco novo?	Curto bué da última faixa. Já a ouvi três vezes.	葡萄牙朋友说很喜欢最后一首，后一句用 a 回指阴性名词 faixa。整句很口语，适合聊歌。
+pt-scalao	Leiria não existe	Então já compraste o bilhete para Leiria?	Leiria não existe e mesmo assim o autocarro vai cheio!	故意顺着葡萄牙地名梗说城市不存在，却又抱怨车上坐满人。两边都知道笑点才接得起来。
+pt-scalao	É lidar	Outra vez um golo sofrido nos descontos?	É lidar. Para a semana lá estamos nós na bancada outra vez.	葡萄牙球迷见球队又在补时丢球，无奈认了，仍打算下周去看。对着难过的朋友单说开头会显得冷。
+pt-scalao	ri-me	Viste o vídeo que te mandei ontem?	Vi, ri-me tanto que tive de o mostrar à minha irmã.	葡萄牙朋友回顾自己看视频时笑得多厉害。这里的代词跟在动词后面，拼写时保留连字符。
+pt-scalao	Somos 2	Sou o único que ainda grava CDs para o carro?	Somos 2. Tenho uma caixa cheia deles no porta-luvas.	网友用数字接话表示自己也一样，顺便晒出车里的旧物。顺着对方“难道只有我”的问法接话，很有共鸣。
+pt-scaloiros	caloiro	Sou nova aqui. Sabes onde fica o auditório?	Também sou caloiro. Vamos perguntar ali aos veteranos?	葡萄牙男生说自己也是新生，提议一起问学长学姐。巴西校园常见的同义拼法是 calouro。
+pt-scaloiros	cadeiras	Tens aulas à sexta este semestre?	Só de manhã. Tenho duas cadeiras seguidas e depois fico livre.	葡萄牙大学生按课表约时间。前面问上课，后面说连上两门，所以这里和教室里的座椅无关。
+pt-scaloiros	tuna	De onde vem aquela música no pátio?	É o ensaio da tuna. A minha colega toca lá bandolim.	在葡萄牙校园，排练和曼陀铃提示这里说的是学生歌乐团。熟人也会用这个词聊参加哪支团。
+pt-scaloiros	frequências	Vamos ao cinema na quinta?	Esta semana não dá, tenho duas frequências na sexta.	同学婉拒约电影，因为周五连着有两场课内测验。这里的复数和考勤次数没有关系。
+pt-scaloiros	recurso	Como correu o exame de Estatística?	Não passei. Vou a recurso, queres estudar comigo?	葡萄牙学生说自己要再考，顺势约同学复习。谈的是考试安排，和质疑成绩提出申诉要分开理解。
+pt-senem	cursinho	Você estuda em casa ou faz aula à noite?	Faço cursinho de manhã e reviso a matéria em casa à tarde.	巴西同学谈备考时用小称指考前辅导班，回答也交代了集中上课和自己复习的时间。
+pt-senem	simulado	Dá pra sair no sábado de manhã?	Não vai dar, vou fazer um simulado com o pessoal da turma.	巴西考生推掉早上的邀约去做模拟测验，这场练习按考试形式安排，约朋友得另找时间。
+pt-senem	repertório coringa	Você usa a mesma citação em toda redação?	Já tentei usar repertório coringa, mas às vezes a referência fica solta.	巴西备考群把能套多个主题的材料叫作万能素材。回复讲个人写作体验，没说考试一定会怎么评分。
+pt-senem	C5	Por que você marcou o último parágrafo da minha redação?	Pensei na C5. Quem vai colocar essa proposta em prática?	巴西考生互评作文时，用第五项能力的缩写把话题引到解决方案上，再追问谁来落实。
+pt-senem	lista de espera	Seu nome saiu na primeira chamada?	Ainda não. Tô na lista de espera e vou acompanhar as próximas chamadas.	巴西考生说首批没录上，目前还在候补。朋友听到这里可以问后续进展，先别急着道贺。
+pt-sdev	QI	Como você conseguiu a primeira entrevista?	Foi o famoso QI, quem indica. Uma colega da facul mandou meu currículo.	巴西开发者拿智商缩写开玩笑，接着解释是同学帮忙推荐。聊求职门路时这样说，不代表对方没实力。
+pt-sdev	vaga de estágio	Já dá pra me candidatar mesmo sem ter terminado a faculdade?	Dá, é uma vaga de estágio. O anúncio pede que você esteja estudando.	巴西求职群里同伴说明这条招聘找在读实习生，依据是眼前的岗位说明，不能推到所有公司。
+pt-sdev	PJ ou CLT	O recrutador já te passou o valor?	Passou, mas esqueci de perguntar se é PJ ou CLT.	巴西同行比较报价，先弄清是以公司名义合作还是按雇员形式入职。这里在问岗位条件，没替对方做选择。
+pt-sdev	daily	Você já avisou o time que o ambiente de testes caiu?	Sim, falei na daily e o pessoal de infra já tá vendo isso.	巴西开发团队用英语借词说每日短会，后面交代基础设施同事已接手，免得组员重复跟进。
+pt-sdev	code review	Posso juntar essa mudança com a de ontem?	Melhor separar. Vai ficar bem mais fácil fazer o code review.	巴西同事讨论代码怎么分批提交。用英语术语搭配葡语动词，给出拆开更方便审阅的理由，语气像商量。
+es-splatino	perdibles	¿Me paso la historia sin mirar ninguna guía?	Ojo, hay dos trofeos perdibles antes del último capítulo.	西班牙奖杯帖里提醒某段剧情过后可能要重打。这里只提醒时机，也照顾到对方怕剧透。
+es-splatino	sacar el platino	¿Otra vez con ese juego? Si ya viste el final.	Sí, pero quiero sacar el platino y me queda una carrera.	朋友已看过结局，还在补最后一项比赛。西语玩家把拿白金当另一项目标。
+es-splatino	he retomado	¿Has empezado algún juego nuevo estas Navidades?	No, he retomado el que dejé a medias en verano.	西班牙玩家说自己捡回了上次没玩完的游戏，没说具体从哪段进度接着玩。
+es-splatino	BSO	¿Qué es lo que más te gustó del juego?	La BSO. Llevo dos días tarareando el tema del menú.	玩家用 banda sonora original 的缩写聊配乐，特意举出主菜单旋律，侧重听觉体验。
+es-splatino	NG+	¿Vas a borrar la partida para ver el otro final?	Ni hablar, voy a probar el NG+ con mi personaje.	群里用加号指通关后的新周目模式。回复说想沿用自己的角色，实际能带走的内容看游戏。
+pt-splatina	zerou	Já posso comentar o final ou ainda é spoiler?	Espera aí, você já zerou? Eu ainda tô no último chefe.	巴西玩家反问同伴是不是已经通关，同时提醒自己还卡在最终首领。看过结局也不一定拿了全成就。
+pt-splatina	platinando	Por que você voltou pro primeiro mapa?	Tô platinando o jogo. Faltam duas cartas escondidas por aqui.	巴西玩家用进行中的说法解释为何重返旧地图，白金还没拿到，正在补最后几件收集品。
+pt-splatina	troféu perdível	Por que você fez um save antes da missão?	Tem um troféu perdível aqui. Quero poder voltar se eu errar.	巴西玩家聊某个奖杯可能错过，所以事先留档。强调的是拿奖杯的机会可能消失。
+pt-splatina	dropo	Você termina tudo que começa a jogar?	Se eu perceber que só tô jogando por obrigação, eu dropo.	巴西玩家给英语借词加上本地动词词尾，讲自己什么时候会弃坑，和战利品掉落的意思分开。
+pt-splatina	conquistas da Steam	Essa planilha inclui os troféus do console?	Não, aqui só entram as conquistas da Steam. Os troféus eu anoto à parte.	巴西玩家说这张表专记电脑平台成就，主机奖杯另记。这里解释的是自己怎么统计进度。
+es-srelatos	subir un capítulo	¿Actualizas el viernes como siempre?	Esta vez voy a subir un capítulo extra el jueves.	连载读者问固定更新时间，作者用 extra 说明周四是加更，没说原定的那一更取消。
+es-srelatos	lectores beta	¿Quieres que te corrija las comas del borrador?	Ahora busco lectores beta. Me interesa saber dónde se pierde el hilo.	作者这轮想找人从读者角度指出哪里看不懂，先把试读和逐句校对的分工说清楚。
+es-srelatos	subtramas	¿Por qué quitaste la historia del vecino?	Tenía tantas subtramas que el misterio principal se me quedó en el aire.	作者解释删戏的缘由。邻居的故事只是旁支，太多旁支挤占了交代主线悬念的篇幅。
+es-srelatos	guion largo	¿Para los diálogos uso la misma rayita que para unir palabras?	Yo uso el guion largo, el que también llaman raya.	西语写作群常用长横线的俗称讨论对话排版。查规范时认准 raya，和连字符区分开。
+es-srelatos	me atrapó	¿No ibas a leer solo el primer capítulo? ¡Ya vas por el diez!	Sí, me atrapó cuando apareció la segunda carta.	书友用过去时点出自己从哪个情节开始停不下来了，夸的是故事吸引人，没透露信里写什么。
+pt-shistorias	AO3	Onde você publicou aquela fic com o final alternativo?	Postei no AO3. Dá pra achar pela tag do casal.	巴西同人圈用站名缩写回答发文地点，再提醒对方按配对标签找文。这里说的是作品发布平台。
+pt-shistorias	capítulo por capítulo	Vai soltar a história toda de uma vez?	Não, vou postar capítulo por capítulo e ler os comentários no intervalo.	作者说明打算分章连载，还会在两次更新之间看留言。哪一天更新还得另外问。
+pt-shistorias	leitores beta	Quer que eu divulgue sua fic no grupo?	Ainda não. Tô procurando leitores beta pra testar se a virada faz sentido.	巴西作者先请人试读反转合不合理，还没准备公开推广。朋友要转发前得先弄清对方愿不愿意。
+pt-shistorias	construção de mundo	Pra que você desenhou um mapa se ele nem vai aparecer no livro?	É parte da construção de mundo. Preciso saber quanto dura a viagem.	作者用行程举例，说明虚构世界的地理规则会影响剧情。幕后设定不必全部写进正文。
+pt-shistorias	ressaca	Depois dessa trilogia não consigo pegar outro livro. E agora?	Quando bate a ressaca literária, eu pego um conto bem curtinho.	巴西书友说读完一套书后很难再读下一本。加上 literária 能把这股阅读倦怠和宿醉区分开。
+pt-srede	perdeu aura	Ele entrou de óculos escuros e deu de cara com a porta de vidro.	Aí perdeu aura na hora, coitado.	巴西网友把耍酷翻车想成气场被扣分，最后补一句“可怜的家伙”。熟人玩梗合适，真摔伤时不宜这样回。
+pt-srede	Evento canônico	Fiz meu primeiro bolo e esqueci de pôr fermento.	Evento canônico de quem tá aprendendo. O meu virou uma bolacha.	拿剧情里注定发生的事调侃新手失误，再自曝糗事安慰朋友。说得夸张，不代表人人都有这经历。
+pt-srede	Tá de bait	Vou fazer um ranking de filmes sem assistir a nenhum.	Tá de bait ou vai escolher só pela capa mesmo?	巴西网友怀疑朋友故意抛出离谱说法逗大家上钩。面对认真求助的人，这样反问容易显得不信任。
+pt-srede	ngc	Achou o adaptador que eu te emprestei?	Achei! O ngc tava no bolso de fora da mochila.	巴西朋友刚说过转接头，回话就把 negócio 缩成三个字母代指它。没交代过的东西最好直接说名字。
+pt-srede	entregou a idade	Saudade de botar a letra da música no subnick do MSN.	Pronto, entregou a idade falando em subnick, kkk.	巴西网友拿对方熟悉旧聊天软件这点开玩笑，像说“一句话就暴露年龄了”。适合有共同回忆的朋友。
+es-sredes	ahre	¿Ya te compraste una guitarra?	Sí, mañana lleno River, ahre. Recién aprendí dos acordes.	阿根廷朋友夸口明天开演唱会就能坐满河床队的主场，再用语气词收回，承认自己才刚学吉他。
+es-sredes	te banco	¿Te parece una locura que cambie de carrera a esta altura?	Si es lo que querés, te banco. ¿Querés que miremos el plan de estudios?	阿根廷朋友用 te banco 支持对方换专业，querés 和当地的 vos 搭配。提议一起看课程表，把鼓励落到了具体行动上。
+es-sredes	Anulo mufa	¡Con este gol ya estamos en la final!	Anulo mufa. ¡Falta todo el segundo tiempo!	阿根廷球迷赶在朋友提前庆祝时接梗，像说“快撤回这口毒奶”，担心话说早了会坏事。
+es-sredes	Esto es cine	¡El arquero subió a cabecear y metió el empate en la última!	Esto es cine. Pasame el video, que lo quiero ver de nuevo.	门将最后一刻扳平太有戏剧性，阿根廷球迷拿电影打比方。后半句用当地习惯的命令式要回放。
+es-sredes	qsy	¿A qué hora caerán los pibes?	Y, qsy, capaz que después de las nueve.	阿根廷朋友把 qué sé yo 缩成三个字母，后面接大概时间，听起来是在猜，不能当作确切约定。
+pt-sportuense	sapatilhas	O que é que levo para a caminhada de amanhã?	Traz umas sapatilhas confortáveis. Vamos andar bastante.	波尔图朋友约走路，指的是舒适的运动鞋。换个地区也可能听到 ténis，别只联想到运动项目。
+pt-sportuense	molete	O avô pediu alguma coisa da padaria?	Pediu um molete para comer com manteiga ao pequeno-almoço.	波尔图一带有人这样称呼小餐包。长辈托买早餐用的叫法，年轻店员未必一听就懂。
+pt-sportuense	cruzeta	Onde ponho o casaco molhado?	Põe-no numa cruzeta e deixa-o junto à janela.	葡萄牙北部有人这样称呼衣架。这里配合挂外套的动作就很清楚，换成 cabide 也有人这么说。
+pt-sportuense	à beira da estação	Encontramo-nos já na esplanada?	Sim, naquela à beira da estação. Espero por ti cá fora.	葡萄牙朋友用车站作碰头地标，说的是车站旁那家店的户外座位，后一句又说明自己在外面等。
+pt-sportuense	molho da francesinha	O que é que te fez voltar a esse tasco?	Foi o molho da francesinha. Tem um picante mesmo no ponto.	波尔图食客夸热三明治的酱汁辣度刚好，谈的是自己在这家店的体验，不代表各店都会用同一配方。
+es-sdirectos	abrir directo	¿Vas a jugar fuera de cámara o te vemos un rato?	Voy a abrir directo en cuanto termine de cenar.	西班牙主播告诉熟悉的观众晚饭后上线。省去冠词是直播圈里简便的说法。
+es-sdirectos	ponerlo de fondo	¿Vas a ver el directo entero? Dura tres horas.	Voy a ponerlo de fondo mientras recojo la cocina.	观众说会打开节目边听边收拾厨房，未必盯着画面。这里的代词指前面说的节目。
+es-sdirectos	VOD	Me he perdido el principio del torneo. ¿Lo han grabado?	Sí, tienes el VOD en el canal. La primera partida empieza en el minuto doce.	直播结束后告诉朋友去哪里补看，还点出第一局的位置。这里指点播录像，和当下直播有别。
+es-sdirectos	mods	¿Por qué han borrado mi mensaje con el enlace?	Pregunta a los mods. Igual el chat no admite enlaces.	西班牙直播间把管理聊天秩序的人简称为 mods。这里提到删消息，与游戏模组的同形词区分开。
+es-sdirectos	subs regaladas	¿De dónde salen tantos avisos de golpe?	Alguien ha soltado un montón de subs regaladas en el chat.	订阅提示突然刷屏，观众说有人一口气送出好多份订阅。收到的人未必自己掏钱订过频道。
+fr-sfics	prélecture	Tu postes le chapitre ce soir ?	Pas encore, je l’ai envoyé en prélecture hier. J’attends un avis sur la fin.	写手跟追更的朋友说稿件先送去试读。特地说想听对结尾的看法，试读者不必逐字校对。
+fr-sfics	canon divergence	Dans ta fic, le prince survit au duel ?	Oui, tout change à partir de là. J’ai ajouté le tag « canon divergence ».	作者回应熟悉原作的读者，用英语标签标出决斗后剧情分岔。只补一段原作没写的日常，未必需要这个标签。
+fr-sfics	ships	Tu veux voir mon classement des couples ?	Oui ! Je parie qu’on a les mêmes ships en tête.	同好互晒配对喜好，复数指各自想撮合的几对角色。聊到官配时还得看原作有没有确认关系。
+fr-sfics	hâte de lire la suite	J’avais peur de couper le chapitre trop tôt.	Avec ce suspense, j’ai hâte de lire la suite !	读者回应担心断章的作者，用第一人称说自己很期待。想给写手打气又不想催交下一章时很合适。
+fr-slecture	dans ma PAL	Tu l’as lu, le roman qu’on a acheté ensemble ?	Il est encore dans ma PAL. Je finis mon polar et je m’y mets.	书友把 pile à lire 缩成三个大写字母，配上 encore 透露买了还没读。电子书也能放进这份待读清单。
+fr-slecture	je valide	Il te manque encore une case pour le défi ?	Avec ce polar, je valide la dernière case de la grille !	参加阅读挑战的人用一本推理小说打卡，后面接的是格子。朋友只回这两个词时，也可能是在表态赞同。
+fr-slecture	j'ai dévoré	Tu en es où dans la trilogie ?	Déjà au troisième tome ! Ce week-end, j'ai dévoré les deux premiers.	朋友问阅读进度，答话人用像吞下去一样的动词夸前两卷让人停不下来。适合兴奋地推书。
+fr-slecture	une claque	Tu t’attendais à cette fin ?	Pas du tout, j’ai pris une claque en lisant la dernière page.	朋友聊结尾，用像挨了一巴掌的比喻形容读完的震撼。想让对方知道你很喜欢这本书，还可以具体夸夸最后一页。
+fr-splatine	platiner	Tu le revends maintenant que tu l’as fini ?	Je le garde, j’aimerais bien le platiner avant.	玩家跟朋友解释通关后还留着游戏，动词说的是要拿到白金奖杯。只打完主线说 finir 就够了。
+fr-splatine	quêtes annexes	T’en es où dans l’histoire ?	Toujours au port, je fais toutes les quêtes annexes du coin.	队友问主线进度，玩家说自己还在清港口附近的支线。这样说能交代进度，又能避开具体剧情。
+fr-splatine	j'ai galéré	Tu l’as battu du premier coup, ce boss ?	Ah non, j'ai galéré sur la deuxième phase toute la soirée.	熟人聊打首领的经历，后接 sur 指出卡了很久的阶段。说的是过程艰难，是否打赢还要看上下文。
+fr-splatine	premier run	Tu veux que je te dise où trouver la clé ?	Merci, mais pour mon premier run, j’aimerais chercher tout seul.	玩家婉拒朋友提示，想在一周目亲自探索。换成每局重来的闯关游戏，这个说法也能指第一局。
+fr-slive	rediffs	J’ai raté le tournoi hier. Tu sais où le revoir ?	Regarde dans les rediffs de la chaîne, ils ont mis la finale en ligne.	观众给错过比赛的朋友指路，把 rediffusions 截短成复数。想找整场回放时可以再说是哪一场。
+fr-slive	modos	À qui je demande pour partager mon dessin ici ?	Vois avec les modos avant de poster le lien.	老观众引导新人先问房管，复数泛指负责聊天秩序的人。是否允许发链接仍要看该频道的具体规则。
+fr-slive	abo	Tu l’as eue comment, cette émote ?	Je l’ai débloquée avec mon abo à la chaîne.	观众聊订阅解锁的表情，把 abonnement 截短。这里说的是这个频道的订阅权益，点关注未必就能拿到。
+fr-slive	cagnotte	Il compte aussi, ton don pour l’association ?	Oui, il apparaît déjà dans la cagnotte de l’équipe.	公益直播的观众在核对一笔捐款，后接 de l’équipe 说明看的是团队筹款池。个人捐款和累计额要分开看。
+fr-srepliques	Cimer	Je t’ai gardé une place au premier rang.	Cimer, j’arrive dans deux minutes !	熟人帮忙占了座，用 merci 倒过音节的说法回一句谢啦。跟不熟的长辈或老师道谢，用 merci 更稳妥。
+fr-srepliques	askip	Le concert est complet, tu crois ?	Pas sûr, askip ils rajoutent une date demain.	朋友把 à ce qu’il paraît 缩成几个字母，转述听来的加场消息。没见到公告时，用它给说法留点余地。
+fr-srepliques	ça me fume	T’as vu le chat qui essaie de rentrer dans la boîte ?	Oui, à chaque fois qu’il ressort par l’autre côté, ça me fume.	朋友一起看猫的视频，这里是每看一次都笑。要是前文在抱怨糟心事，同一句也可能透着无语。
+fr-srepliques	feur	Attends, t’as dit quoi ?	feur ! Bon, je répète, on se retrouve à huit heures.	等熟人问出 quoi 再补一个音，合起来像理发师 coiffeur。对方真没听清时，玩完梗记得把正事再说一遍。
+fr-sjasette	faque	T’es rentré comment hier soir ?	J’ai manqué le dernier bus, faque je suis rentré à pied.	魁北克朋友发消息，用 fait que 的口语写法从错过末班车接到走路回家。写正式经过时用 donc 更清楚。
+fr-sjasette	pas pire	Pis, tu l’aimes, la poutine d’ici ?	Elle est pas pire, j’en reprendrais bien !	魁北克朋友打听这家的肉汁奶酪薯条怎么样，想再来一份说明是在含蓄地夸。只看字面不一定能听出赞许。
+fr-sjasette	mon chum	Vous fêtez quoi ce soir ?	Ça fait cinq ans que je suis avec mon chum. On va souper en ville.	魁北克朋友聊交往纪念日，这里指男伴侣。单说 chum 也可能指男性朋友，别只凭这个称呼推断感情关系。
+fr-sjasette	Lâche pas, t’es capable	Il me reste juste la conclusion, mais je suis à bout.	Lâche pas, t’es capable ! Veux-tu que je relise ton texte après ?	魁北克同学对着快写完却没力气的朋友打气，再主动提出帮忙。省掉否定词 ne，再把 tu es 连读，听着像身边人在鼓励你。
+fr-sprepa	la BU	On révise où après le cours ?	À la BU, je te retrouve devant les casiers.	法国大学同学约地方复习，用两个字母指大学图书馆 bibliothèque universitaire。碰上有好几处分馆的学校，可以再加馆名。
+fr-sprepa	khôlle	On s’entraîne au tableau après les cours ?	Oui, j’ai une khôlle de maths demain matin.	法国预科同学互相模拟上黑板答题，提的是口头考查。也常写成 colle，别跟书面限时考试混在一起。
+fr-sprepa	annales	Tu sais à quoi ressemblent les sujets de cet examen ?	On peut regarder les annales de l’an dernier ensemble.	同学聊备考，复数指往年的试题资料。想对答案还得问有没有附 corrigés，光说看试题并不保证有解析。
+fr-sprepa	j'ai validé	Tu dois aller aux rattrapages ?	Non, j'ai validé mon semestre de justesse !	同学问要不要补考，答话人说这学期刚好通过。加上 mon semestre 限定范围，听不出每门课各考了多少分。
+fr-sboulot	réu	T’as deux minutes pour regarder mon tableau ?	Je sors de réu dans dix minutes, je passe te voir après.	熟悉的同事把 réunion 截短，用来交代自己还在开会。发给外部客户的会议邀请用完整词更清楚。
+fr-sboulot	TT	On déjeune ensemble à la cantine demain ?	Demain je suis en TT. Jeudi, ça te va ?	法国同事把 télétravail 缩成 TT，明天远程上班，午饭另约。要约线上会议还可以正常问时间。
+fr-sboulot	n+1	Qui doit valider tes congés ?	Je dois d’abord en parler à mon n+1.	法国同事内部聊请假，mon 指向答话人自己的直属上级。跨部门同事未必知道具体是谁，可以补上职务。
+fr-sboulot	intercontrat	Tu bosses toujours chez le même client ?	La mission est finie. Je suis en intercontrat depuis lundi.	服务公司同事交流项目安排，指上个客户项目结束后等下一次派驻的空档。仅凭这句话不能断定劳动关系结束了。
+fr-scourse	ravito	Tu m’attends où pendant la course ?	Juste après le deuxième ravito, côté gauche.	跑友用补给的口语短称约碰头，加上第几处和哪一侧就能定位。聊随身带的吃喝时，同一个词也能指补给品。
+fr-scourse	EF	Tu fais des accélérations ce soir ?	Non, juste un petit footing en EF avec le groupe.	跑团里把 endurance fondamentale 缩成 EF，指基础耐力跑。回答交代了训练性质，若要跟跑，还可以另问这组大概跑多快。
+fr-scourse	SL	Tu cours avec nous dimanche ?	Oui, vous avez prévu combien de kilomètres pour la SL ?	熟悉计划的跑友用 SL 代指长距离跑 sortie longue。各组安排的长度会变，约人时最好再问清距离。
+fr-scourse	dans le dur	Ça a donné quoi, la dernière côte ?	J’étais vraiment dans le dur, j’avais hâte de voir le sommet.	跑友赛后形容最后一坡熬得很辛苦，口气带点感叹。这里说的是个人体感，不能据此推算坡度或配速。
+fr-smoimoi	J'ai la réf	T’as reconnu la scène que j’ai détournée ?	J'ai la réf ! C’est le bonnet rouge qui m’a mis sur la piste.	认出改图出处的同好兴奋地接话，réf 是 référence 的短写。只提红帽子这个线索，给还没猜出的人留点悬念。
+fr-smoimoi	Joli poteau	Premier montage sur ce forum, ça passe ?	Joli poteau ! La dernière case m’a fait rire.	在爱把英语硬译成法语的版面，借柱子和帖子的双关夸新人发得好。换到普通论坛说 joli post 更容易懂。
+fr-smoimoi	trouduction	Tu gardes le titre traduit mot à mot ?	Oui, pour le concours de trouduction, c’est parfait !	同好把 traduction 改写得怪里怪气，笑点就在故意把片名翻得生硬。评价别人的正式译稿时用这个词容易冒犯。
+fr-smoimoi	Je plussoie	On garde le dessin en noir et blanc ?	Je plussoie, la chute marche mieux comme ça.	同好征求改图意见，回一句论坛味很浓的赞成，再解释黑白版更有笑点。需要正式表决时应明确写出选项。
+de-sfics	Schreibblockade	Du meintest doch, das Ende steht schon fest?	Ja, aber seit der Streitszene im dritten Kapitel hab ich eine Schreibblockade.	写手告诉同好，虽然想好了结局，却卡在争吵那一幕写不下去。这个词能说暂时卡文，别据此认定作者已经弃坑。
+de-sfics	Kommi	Woher weißt du, dass ich die Anspielung entdeckt hab?	Du hast mir doch einen Kommi unter dem Kapitel dagelassen!	写手跟熟悉的读者提起章节下的留言。一个 Kommi 是一条评论，向站方正式反映问题时可写全 Kommentar。
+de-sfics	Mitmach-FF	Kann man bei dir auch eigene Figuren einreichen?	Klar, das wird eine Mitmach-FF. Zwei Plätze sind noch frei.	同人作者向读者开放角色投稿。这里给出还剩几个名额，具体能参与到哪一步要看该作者的征集说明。
+de-sfics	Steckbrief	Was brauchst du noch für meine Figur?	Schick mir bitte einen Steckbrief mit ihren Stärken und Schwächen.	合写同人时，执笔人请同伴补齐角色的优缺点。交的是虚构人物资料卡，没必要附投稿者的个人信息。
+de-slesen	Leseabschnitt	Dürfen wir hier schon über den Brief reden?	Heb dir das lieber für den nächsten Leseabschnitt auf.	共读组把书分段讨论，老成员提醒读得快的朋友把话留到下一段。分段范围以小组安排为准。
+de-slesen	mitlesen	Ist in eurer Leserunde noch Platz für mich?	Klar, du kannst ab Montag mitlesen. Wir fangen mit Kapitel eins an.	组织者欢迎新人从第一章跟读。要是只在讨论区说自己一直在跟着看，这个动词也能表示潜水看帖。
+de-slesen	nicht weglegen	Warum warst du gestern noch um drei wach?	Ich konnte den Krimi einfach nicht weglegen.	书友解释熬夜是因为推理小说读得停不下来。配 konnte 和 einfach，能把那股欲罢不能的劲儿说出来。
+de-slesen	in einem Rutsch	Bist du schon beim zweiten Band?	Sogar schon beim dritten. Den zweiten hab ich in einem Rutsch gelesen.	朋友追问读到第几卷，用一口气读完形容第二卷的阅读节奏。对象是这一卷，不能推成整套都读完了。
+de-scoop	Hat jemand Bock	Für die nächste Runde fehlt uns noch eine Person.	Hat jemand Bock, spontan einzuspringen? Wir starten gleich.	队友在游戏群临时招人，口气随意，后面补清楚要顶上这一局。向陌生人发正式邀请可换成更客气的问法。
+de-scoop	im Voice	Wo besprecht ihr die Aufstellung? Im Textchat steht nichts.	Wir sind schon im Voice. Kommst du dazu?	开局前提醒队友分工都在语音频道里聊。只说人在频道里，听不出麦克风有没有打开。
+de-scoop	einfach adden	Soll ich dir erst mal meinen Spielernamen schicken?	Du kannst mich auch einfach adden, wir sind auf demselben Server.	玩家在同一个服务器上，直接让对方加好友。把英语动词接上德语词尾，换个场景还要说清在哪个平台加。
+de-scoop	bockt	Lohnt sich der neue Modus zu zweit?	Ja, zu zweit bockt der sogar noch mehr!	队友问双人模式值不值得玩，答话人兴奋地说更带劲。要问对方有没有兴致一起玩，常用 Bock haben 来组句。
+de-slive	live gehen	Wann kann ich dir heute beim Zeichnen zuschauen?	Ich will gegen acht live gehen. Den Link schick ich gleich rum.	主播跟熟悉的观众说大概八点开播。换成同事聊新网站时，这个搭配也能指网站正式上线。
+de-slive	VODs	Kann ich das ganze Finale irgendwo nachholen?	Schau mal bei den VODs, da gibt’s die Übertragung in voller Länge.	观众给朋友指路，VOD 来自 video on demand，复数泛指点播视频。补上 in voller Länge，才能说清是全场回放。
+de-slive	reacten	Was macht ihr nach der letzten Runde im Stream?	Wir wollen noch auf eure Clips reacten.	主播对观众说接下来要边看大家投稿的短片边聊。用 auf 引出视频素材，正常回一条消息可用 antworten。
+de-slive	Stammzuschauer	Woher kennen hier alle den Namen von deinem Hund?	Die meisten sind Stammzuschauer. Der läuft ständig durchs Bild.	新人问聊天区怎么这么熟，主播解释有很多常客。熟悉频道和有没有付费订阅是两件事。
+de-suni	Ersti	Kennst du dich auf dem Campus schon aus?	Kaum, ich bin auch noch Ersti. Suchen wir den Hörsaal zusammen?	德国大学新生把 Erstsemester 缩短，透出彼此都初来乍到的亲近感。填正式学籍资料时用具体学期数更准确。
+de-suni	Altklausuren	Wie hast du dich auf die Prüfung vorbereitet?	Ich hab die Altklausuren von der Fachschaft durchgerechnet.	同学交流备考经验，指从学生组织拿到的往年笔试题。练过这些题也不能保证这次会有原题。
+de-suni	in die Bib	Kommst du nach der Vorlesung mit in die Mensa?	Erst später, ich muss noch in die Bib und ein Buch abgeben.	同学约饭，答话人要先去大学图书馆还书。说去那里用 die，已经在馆里告诉朋友位置时用 in der Bib。
+de-suni	Zweitversuch	Hast du Mathe jetzt bestanden?	Ja, im Zweitversuch hat’s endlich geklappt!	熟悉情况的同学问结果，答话人庆幸第二次考过了。这个词只交代尝试次数，不能据此判断学校允许考几次。
+de-sbrudi	Schere	Wer hat denn gerade unsere eigene Brücke gesprengt?	Schere, das war ich. Hab den falschen Knopf erwischt.	熟人联机时用剪刀梗主动认下失误，后面再解释按错了键。真给队友造成麻烦时，别只丢一个梗就算道歉。
+de-sbrudi	Fühl ich	Kaum ist Sonntagabend, denk ich schon an Montag.	Fühl ich. Ich hab auch schon den Wecker im Kopf.	朋友吐槽周日晚上就开始惦记周一，把 Das fühle ich 简化成两词回应，表示很有同感。补句相似经历更亲切。
+de-sbrudi	vlt	Bist du beim Filmabend dabei?	Ich komm vlt etwas später. Fangt ruhig schon an.	熟人发消息把 vielleicht 缩成三个字母，给到达时间留了余地。约定必须准时的事，最好再把时间敲定。
+de-sbrudi	Gänsehosen	Hör dir mal an, wie die ganze Halle den Refrain mitsingt!	Boah, da krieg ich direkt Gänsehosen!	朋友分享演唱会名场面，回复故意把鸡皮疙瘩说成鹅裤子来夸张捧场。正经描述那种感觉仍说 Gänsehaut。
+de-smaimai	es ist Mittwoch, meine Kerle	Warum ist hier schon wieder alles voller Frösche?	Na, es ist Mittwoch, meine Kerle!	熟悉周三青蛙图的网友用固定句式接梗。这里的称呼跟着梗走，直接拿它称呼陌生听众可能显得突兀。
+de-smaimai	Froher Kuchentag	Was macht der kleine Kuchen neben meinem Namen?	Froher Kuchentag! Dein Konto hat heute Geburtstag.	网友看见蛋糕图标送上注册周年祝福。后半句把账号拟人化了，看到图标也不能由此推断用户本人的生日。
+de-smaimai	Wutköder	Willst du auf die Überschrift echt noch antworten?	Nee, das sieht mir zu sehr nach Wutköder aus.	朋友提醒标题可能是故意引人动怒来赚回复的。用 sieht mir nach … aus 表明这只是猜测，给对方的动机留点余地。
+de-smaimai	Absolutes Kino	Der Torwart schießt in der letzten Sekunde selbst das Siegtor!	Absolutes Kino! Hast du den Jubel auf der Bank gesehen?	球迷看戏剧性反转，借夸电影的腔调给精彩一幕喝彩。配上荒诞画面，同样的说法也能带反讽。
+de-sschmaeh	gemma	Was mach ma nach der Arbeit?	Na, gemma noch auf einen Kaffee?	奥地利同事下班相约，把 gehen wir 连读写下来，句末上扬是在问要不要去。单独催大家动身时也用得上。
+de-sschmaeh	geht sich aus	Unser Zug fährt in zehn Minuten. Schaffen wir den noch?	Ja, das geht sich aus. Der Bahnsteig ist gleich da vorne.	奥地利朋友赶车时说来得及。眼下衡量的是时间，换成把行李装进车的场景，也能说空间够用。
+de-sschmaeh	ur leiwand	Und, wie war das Konzert gestern?	Das war ur leiwand, vor allem die Zugabe!	在维也纳熟人闲聊里，ur 把夸奖的劲儿再往上推一层。适合兴奋地聊演出，写正式演评可以说具体好在哪里。
+de-sschmaeh	jo eh	Du weißt schon, dass wir morgen früh rausmüssen?	Na jo eh, ich hab den Wecker schon gestellt.	奥地利熟人被提醒后回一句早知道啦，可能带点不耐烦。补上已经设好闹钟，让人听出自己确实记得。
+de-sdialekt	gömmer	Was mached mir nach em Training?	No schnell dusche, denn gömmer hei.	瑞士德语里朋友商量训练后的安排，跟在 denn 后表示然后我们回家。方言拼写随地方变化，别据此要求统一写法。
+de-sdialekt	kei Ahnig	Weisch, wänn de Bus chunnt?	Ich ha kei Ahnig. Ich lueg grad i de App.	朋友问车什么时候到，先坦白不清楚，再说马上查一下。瑞士德语的写法带口音，正式答复可用 keine Ahnung。
+de-sdialekt	schaffe	Chunsch hüt au mit is Kino?	Nei, ich muess leider länger schaffe.	瑞士朋友约看电影，答话人说自己得加班。这里按工作理解，别套用标准德语里表示办得到的那一层意思。
+de-sdialekt	alles guet	Sorry, ich bi es bitzli z spaat.	Kei Stress, alles guet. Mir sind au grad erscht cho.	瑞士朋友迟到了，接话人说没事，我们也才到。这里在让对方放心，换成问句也可以是关心近况。
+de-sdosen	DNF	Habt ihr die Dose am Bach gefunden?	Leider nicht. Ich hab einen DNF geloggt.	寻宝同伴汇报找盒结果，借用 Did Not Find 的首字母说这次没找到。它只记录个人尝试，不能单凭一条记录断定盒子丢了。
+de-sdosen	DFDC	Wie hat dir mein erster Cache gefallen?	Der Weg am Bach war mein Highlight. DFDC!	寻宝玩家回复布点人，末尾把 Danke für den Cache 缩短，谢谢对方藏盒。补一句沿途最喜欢的地方，比直接说破藏点更体贴。
+de-sdosen	Muggel	Warum habt ihr so lange auf der Bank gewartet?	Da standen noch ein paar Muggel direkt neben dem Versteck.	寻宝伙伴私下把不参加活动的路人叫作麻瓜，解释当时不方便找盒。当面这么称呼陌生人容易让人感觉被排斥。
+de-sdosen	Tradi	Hat der Cache hier mehrere Stationen?	Nein, das ist ein Tradi. Wir können direkt zu den Koordinaten gehen.	老玩家向新手说明这是传统藏点，可以直接从给出的坐标找起。到了附近仍然要自己找出容器。
+ru-sperepiska	пон	Планы поменялись. Встречаемся у кассы.	А, пон. Буду у кассы к семи.	朋友更正了见面地点，用三个字母回一声懂了。再把地点和时间说一遍，既确认没听错，也免得显得敷衍。
+ru-sperepiska	всм	Сегодня репетиции не будет.	Стоп, всм не будет? Я уже у двери.	熟人群里把 в смысле 压成三个字母，复述对方的话表示意外。连着追问容易像在质问，跟老师沟通可把话写全。
+ru-sperepiska	я в танке	Все уже проголосовали за новый логотип?	Погодите, я в танке. А где было голосование?	群友漏看了前面的消息，拿自己坐在坦克里听不见外面打趣。自嘲能缓和气氛，用来评价别人就可能变成挖苦。
+ru-sperepiska	Жизненно	Поставил пять будильников, а проснулся от звонка курьера.	Жизненно. Меня вчера тоже курьер разбудил.	朋友讲了件有点狼狈的日常小事，用一个词接太真实了，再讲自己也遇到过。对方认真诉苦时只回这个词可能显得轻慢。
+ru-sfics	ищу бету	Тебе ещё нужна помощь с новой главой?	Да, ищу бету. Хочу проверить, нет ли дыр в сюжете.	同人写手告诉熟人，自己在找试读改稿的人。动词后用宾格 бету，补充想检查情节漏洞，方便对方判断能否帮上忙。
+ru-sfics	ОЖП	А откуда эта лётчица? Я её в сериале не помню.	Это моя ОЖП, она ещё появится в эпилоге.	同人作者用 оригинальный женский персонаж 的缩写告诉读者，女飞行员是自己原创的女性角色，未必是主角。
+ru-sfics	публичная бета	Нашёл опечатку в третьей главе. Куда написать?	У меня включена публичная бета, можешь отметить ошибку прямо в тексте.	读者发现错字，作者请他用站内纠错功能标出来。这里要看作品有没有开通该功能，和招募固定试读者是两回事。
+ru-sfics	в шапке	Где посмотреть, какие пары будут в этой истории?	Я перечислила их в шапке, сразу под названием.	女作者告诉读者配对写在作品页上方的资料区。这里用的是帽子的引申义，具体栏目位置会随网站变化。
+ru-spishem	проду	Кто-нибудь ещё читает мою историю? В комментариях тихо.	Читаю и жду проду! Всё думаю, кто же подменил письмо.	读者回应担心没人看的写手，顺便聊悬念。прода 是续更内容的口语短称，跟在 жду 后用宾格，少了直接催稿的压力。
+ru-spishem	график выкладки	Новые главы у вас всё ещё выходят по пятницам?	Я немного поменял график выкладки. Теперь по субботам.	追更读者用敬语问作者，得到的是章节上线安排。这里说的是发文日子，别跟故事里的时间线混淆。
+ru-spishem	РеалРПГ	Герой тут заходит в игру через шлем?	Нет, это РеалРПГ. Уровни и задания появляются у него в обычной жизни.	书友辨别题材时，重点看游戏规则是否进入角色的现实生活。作者标签有交叉，单见等级和任务还不足以下判断。
+ru-spishem	вне цикла	Мне сначала прочитать всю трилогию?	Необязательно. Эта книга вне цикла, можно начать с неё.	老读者告诉新人这本书独立于系列之外，可以直接读。有些系列里的单册也能独立阅读，介绍系列归属时要区分开。
+ru-splatina	выбил платину	Ну что, последний трофей дался?	Да, наконец-то выбил платину! Осталось только скрин выложить.	男玩家向朋友报喜，达成奖杯要求拿到了白金。女性说自己的成绩通常换成 выбила，这个说法比只说打完主线更具体。
+ru-splatina	побочки	Ты уже добрался до столицы по сюжету?	Нет, пока закрываю побочки в первой деревне.	队友问主线走到哪儿，玩家说还在清村里的支线。跟 закрываю 连用很有游戏圈口吻，脱离游戏语境也可能指副作用。
+ru-splatina	на харде	На какой сложности ты проходишь второй раз?	Решил попробовать на харде. Первый босс уже дал мне жару.	朋友聊二周目难度，借英语 hard 说选了困难模式。跟首领战放在一起，就不会误解成电脑硬盘。
+ru-splatina	не зашла	Ты же ждал эту игру весь год. Уже прошёл?	Даже до середины не дошёл. Мне она совсем не зашла.	男玩家坦白期待很久的游戏没合自己胃口。阴性过去式跟游戏这个阴性名词呼应，和说话人的性别无关。
+ru-spodrub	подруб	Сегодня тоже буду стримить, только начну пораньше.	А во сколько сегодня подруб? Я к восьми освобожусь.	常来的观众问主播什么时候开播，带点朋友闲聊的口气。想问节目会播多久还要另问时长。
+ru-spodrub	залетайте на стрим	Можно будет посмотреть, как вы рисуете обложку?	Конечно, залетайте на стрим в семь, начнём с наброска!	主播招呼围观的读者来直播间看画封面，语气像来玩呀。这里面向一群人，用的是复数邀请。
+ru-spodrub	нарезки	У тебя есть что-нибудь покороче, чем трёхчасовая запись?	Да, я выкладываю нарезки самых смешных моментов.	观众嫌整场太长，主播推荐自己剪的搞笑片段合集。想按原顺序补完整场次时，还得找直播存档。
+ru-spodrub	с чатом	Кто выбирал имя для твоего персонажа?	Мы с чатом придумали его прямо на стриме.	主播向新观众解释角色名是大家一起想的。这里把聊天区当作发言的观众来称呼，没特指某位房管。
+ru-sucheba	хвосты	Ты чего опять на кафедру идёшь? Сессия же закончилась.	У меня ещё хвосты за прошлый семестр. Надо закрыть две лабы.	同学问考完怎么还往系里跑，答话人说还有两份实验作业要补。这个校园比喻也包括没交的作业，未必是整门课挂了。
+ru-sucheba	автоматом	Ты завтра тоже идёшь сдавать зачёт?	Мне уже поставили зачёт автоматом за работу на семинарах.	同学问明天去不去参加考核，答话人已经凭课堂表现拿到合格成绩。是否能这样给分，得看这门课的具体安排。
+ru-sucheba	лабу	Пойдём в столовую после пары?	Давай чуть позже, мне ещё надо сдать лабу по физике.	同学相约吃饭，答话人还要交物理实验作业。лаба 在 сдать 后变成宾格，谈论的是作业，地点要另外说。
+ru-sucheba	матан	Что у нас завтра первой парой?	Кажется, матан. Я ещё уточню аудиторию.	同班同学对课表，截短的课名专指数学分析。换到另一专业的群里，写出全称更容易核对课程。
+ru-srabota	собес	Почему ты просишь не звонить тебе завтра утром?	У меня в десять собес с техлидом. Напишу после.	求职者私下跟朋友说要和技术负责人面试。熟人聊天常把 собеседование 截短，联系招聘方时写全更合适。
+ru-srabota	дейлик	Во сколько сегодня вся команда собирается?	У нас дейлик в десять, давай там и обсудим, кто что берёт.	团队同事用英语借词指每天同步进展的短会。这里顺便分一下工，细节多的讨论可以另约时间。
+ru-srabota	таску	Кто возьмёт правки для мобильной версии?	Я возьму эту таску, только пришли ссылку на макет.	同事分工时主动接下一项任务，动词后用阴性宾格。这里说工作项，跟外部客户沟通用 задача 更直白。
+ru-srabota	в прод	Правку уже видят пользователи?	Пока нет, завтра выкатим в прод.	开发同事聊修复进度，动词带方向，表示准备发到正式环境。说功能已经在线运行时要换成 в проде。
+ru-spikcha	А можно бригаду	Кто понял отсылку к тому старому ролику, тот понял.	А можно бригаду? Я этот ролик вообще не видел.	在梗图评论里向懂前情的人招手，想请人来解说。大家熟悉这种省略说法才好用，新人群里可直接问视频讲了什么。
+ru-spikcha	Окак	Оказывается, всех героев игры озвучил сам разработчик.	Окак. А я думал, у них там целая команда актёров.	朋友抛出意外消息，回一句带兜帽猫梗味的惊叹。连写保留玩梗感，得知严肃消息时容易显得漫不经心。
+ru-spikcha	баян	Глянь, нашёл мем про кота и принтер!	Это уже баян, но я всё равно каждый раз смеюсь.	熟人发来反复流传的旧梗，先点明看过，再说仍然好笑。单回这个词有点扫兴，也可能让发图人觉得被嫌弃。
+ru-spikcha	Абсолют Синема	В финале выясняется, что детектив сам украл картину.	Абсолют Синема! А я-то думал, зачем он прячет улики.	朋友聊离谱的剧情反转，用俄文字母拼出英语影迷梗，夸张地感叹真会拍。真心赞叹和调侃都得靠前文判断。
+ru-sles	на разведку	Ты уже за грибами собрался? Даже корзину не взял.	Я пока только на разведку. Загляну в лес у дачи.	莫斯科州附近的同好拿侦察开玩笑，指先到乡间住处附近看看出菇情况。眼下还没说这一趟能有多少收获。
+ru-sles	грибы пошли	Как у вас в лесу после дождей?	У нас наконец-то грибы пошли! Вчера ещё ничего не было.	同好交流雨后的局地见闻，用走动的动词形容蘑菇接连冒出。加上我们这里，把范围留在发言人观察到的地方。
+ru-sles	подосы	А что у тебя на втором фото в корзине?	Там в основном подосы, я их сегодня впервые за сезон встретил.	采菇同好把 подосиновики 截短成复数俗称来聊照片。地方叫法未必一致，不能用一句俗称来鉴定品种或判断可食性。
+ru-sles	полкорзины	Много сегодня набрали?	За утро набрали полкорзины лисичек и пошли домой.	同好晒一上午的收获，半篮连写，后面接复数第二格交代收获种类。各人带的篮子不同，这里只是大概的量。
+ru-salmaty	Всем салам	К нам в чат добавился ещё один участник. Познакомимся?	Всем салам! Я недавно переехал в Алматы, люблю пешие прогулки.	新成员进阿拉木图兴趣群，用俄语的 Всем 接上当地也常用的问候。语气亲切随意，正式初次联系可改用 Здравствуйте。
+ru-salmaty	Выше Аль-Фараби	С какой стороны проспекта искать это кафе?	Выше Аль-Фараби, ближе к горам.	阿拉木图朋友指路，以法拉比大街为界说靠山的那一侧。给外地人补上靠山这个参照，免得把上方直接理解成地图北边。
+ru-salmaty	по Абая	Ты вчера через дворы домой шёл?	Нет, я шёл по Абая, там и встретил ребят.	阿拉木图熟人讲回家经过哪条路，口语里省掉了大街这个通名。这里说沿阿拜大街走，还要结合目的地判断往哪一头走。
+ru-salmaty	БАО	Где ты сделал этот снимок озера?	На БАО. Хочешь, покажу ещё пару кадров?	阿拉木图户外同好翻看照片，用三个字母指阿拉木图大湖。新朋友不熟悉缩写时，可补上 Большое Алматинское озеро。
+en-sza	Shot bru	I saved you a seat by the window.	Shot bru, I'll be there in five.	南非熟人间随口道谢，称呼带亲近感，给陌生客户发消息时宜换正式说法。
+en-sza	See you just now	I'm heading over to the braai.	See you just now! Save me some salad.	南非朋友约着去烤肉，这句告别可以是稍后见面，约准点还需说时间。
+en-sza	Did you come right	Remember that problem I had with the booking?	Oh yes! Did you come right in the end?	南非朋友跟进之前的麻烦，问事情最后办妥了没有。
+en-sza	Holding thumbs	They'll announce the shortlist on Friday.	Holding thumbs for you!	南非朋友等候结果时表达祝愿，适合简短的鼓励消息。
+en-sza	Bokke	Who are you backing on Saturday?	The Bokke, of course. I've got my jersey ready.	南非橄榄球球迷用昵称为国家队助威，语气亲切。
+en-sph	SKL	Any good news this week?	SKL, I finally got tickets for the Manila show!	菲律宾群聊里先说想分享一件事，通常不要求别人给建议。
+en-sph	Noted po	Please bring your ID to the venue tomorrow.	Noted po, thank you for the reminder.	菲律宾学生礼貌回应组织者，句尾加 po 表示尊重。
+en-sph	pasabuy	Anyone going to the merch booth tomorrow?	Ako! I can do pasabuy for the light sticks.	菲律宾粉丝说能帮忙顺路代买，交收细节还得另约。
+en-sph	Sana all	My boss gave us Friday off.	Sana all! May pasok pa kami.	菲律宾熟人笑说也想有同样的好事，碰到对方认真倾诉时不适合这样接。
+en-sph	MOP	How can I pay for the keychain?	For MOP, I can do GCash or bank transfer.	菲律宾周边交易里用这个缩写说明付款方式。
+en-smy	cincai	Noodles or rice for lunch?	Anything lah, I'm very cincai about food.	马来西亚朋友点餐时说自己不挑，拿来形容别人做事可能像在批评敷衍。
+en-smy	belanja	I got the job!	Wah, must belanja us lunch already!	马来西亚朋友打趣说有好事就要请客，和不熟的人说容易显得唐突。
+en-smy	open house	Are you free on the second day of Raya?	We're having an open house. Come over for lunch!	马来西亚节庆语境里主人招呼亲友来吃饭，最好看清邀请时间。
+en-smy	cannot meh	They said we can't sit outside.	Even under the awning cannot meh?	马来西亚同伴用反问表达意外，语气比礼貌询问规定更冲。
+en-smy	go makan	Still at your desk?	Almost done. Let's go makan after this.	马来西亚朋友在英语句子里夹用马来语，随口约吃饭。
+en-snz	Mōrena	Anyone got the key for training this morning?	Mōrena! I've got it, see you at eight.	新西兰清晨的队友群聊里用毛利语问好，保留长音符号。
+en-snz	Bring a plate	What do we need for the shared lunch?	Bring a plate. We're a bit short on savoury stuff.	新西兰聚餐邀请中通常要带能分享的食物，只带空盘子会误会。
+en-snz	keen as	Fancy a surf before work tomorrow?	Yeah, keen as! What time?	新西兰熟人表示很乐意，句尾的 as 用来加强语气。
+en-snz	Up the Wahs	Got your Warriors scarf ready?	It's been on all day. Up the Wahs!	新西兰勇士队球迷的助威语，和一般的问候分开。
+en-snz	tiki tour	Did you come straight down the motorway?	Nah, we took a tiki tour along the coast.	新西兰朋友聊绕路看风景的行程，有时也调侃走了远路。
+en-sie	I’m after	Did you put the bins out?	I’m after doing it now. They're out front.	爱尔兰英语里这个结构后接动名词可表示刚做完，后接物品名也能表示在找东西。
+en-sie	I will yeah	Will you do my shift on Sunday as well?	I will yeah, and yours on Monday too! In your dreams.	爱尔兰熟人用夸张语气反讽拒绝，文字里再补一句能避免被当成答应。
+en-sie	the messages	What are all those bags in the hall?	Just the messages. Can you put the milk away?	爱尔兰家庭聊天里可以指买回来的日用品和食物，看购物语境判断。
+en-sie	give it a lash	Have you ever tried playing the fiddle?	No, but I'll give it a lash.	爱尔兰朋友说愿意动手试一试，语气随和。
+en-sie	COYBIG	Kick-off in ten. Anyone watching?	Whole family's here. COYBIG!	爱尔兰球迷为男足加油的短写，女足球迷另有对应写法。
+en-sgb	you alright	Morning, Sam!	Morning! How's things, you alright?	英国熟人在门口碰面时常这么打招呼，是否真在担心对方还要看语气。
+en-sgb	put the kettle on	I'll be round in ten minutes.	Lovely, I'll put the kettle on.	英国朋友说准备烧水，一般是在招呼来喝茶或咖啡。
+en-sgb	chuffed to bits	How do you feel about making the squad?	I'm chuffed to bits. I wasn't expecting it at all.	英国口语里表达非常高兴或自豪，多用于自己的好消息。
+en-sgb	skint	Pub after work?	Can't tonight, I'm skint till Friday.	英国熟人推掉邀约时说自己手头紧，多为暂时情况。
+en-sgb	mocks	Why are you doing so many past papers?	We've got our mocks next week.	英国学生之间简称模拟考试，和取笑的动词含义不同。
+en-sus	ope	Need to get to the fridge?	Yeah, ope, just gonna squeeze past you.	美国中西部常听到的短感叹声，朋友间轻微碰撞或借过时会脱口而出。
+en-sus	fixin' to	Have you left yet?	I'm fixin' to head out now.	美国南部口语表示马上打算做某事，写法保留词尾省音。
+en-sus	I'm all set	Want a refill before you go?	I'm all set, thanks!	美国餐馆里这一答复可用来婉拒添饮料，换到准备出门的情境则能表示已准备好。
+en-sus	yinz	We're heading to the game.	Are yinz taking the bus or driving?	匹兹堡一带对一群人说你们的地方用法，和朋友聊天时自然。
+en-sus	hoco	What are you wearing to the dance?	I still need to find a dress for hoco.	美国校园里把返校庆典简称为 hoco，这里结合舞会来理解。
+en-sau	no dramas	Can we push lunch back half an hour?	Yep, no dramas. I'll grab a table at one.	澳大利亚朋友轻松表示没问题，顺手确认新的约定时间。
+en-sau	chockers	Did you get a seat on the train?	Nah, it was chockers all the way into town.	澳大利亚朋友说车厢很挤，也能用来形容场所满员。
+en-sau	parma	What's good at this pub in Melbourne?	I'd go the chicken parma with chips.	墨尔本酒馆点餐时常用这个短称，澳大利亚其他地区还会说 parmi。
+en-sau	chicken salt	Just plain salt on the chips?	Could I get chicken salt instead, please?	澳大利亚外带店点热薯条时说的是一种调味盐。
+en-sau	bin chicken	What's that bird pinching my lunch?	That's a bin chicken. Keep an eye on your chips!	澳大利亚人对常在城市觅食的白鹮的戏称，适合朋友闲聊。
+en-sca	bunnyhug	What should I pack for Saskatoon?	Bring a bunnyhug. It gets cool at night.	加拿大萨斯喀彻温省常用来指连帽衫，其他地区的人可能需要解释。
+en-sca	hydro bill	Did the new heater cost much to run?	I'll know when the hydro bill comes in.	加拿大部分地区把电费账单称为 hydro bill，看到这个词时别直接理解成水费。
+en-sca	pencil crayons	What did the teacher ask us to bring?	A sketchbook and some pencil crayons.	加拿大学生聊文具时用这两个词指彩色铅笔。
+en-sca	grab a double double	Do we have time to stop at Tims?	Just enough to grab a double double.	加拿大咖啡店语境里常指两份奶油两份糖的咖啡，具体搭配随个人调整。
+en-sca	take the TTC	How are we getting downtown?	Let's take the TTC. Parking's a pain.	多伦多朋友相约乘当地公共交通，缩写依赖城市背景。
+en-ssg	chope table	Queue so long, where shall we sit?	You go order first, I go chope table.	新加坡熟人在小贩中心分工，一个去点餐，一个先占座。
+en-ssg	can liao	Do I need to send another copy?	No need, one copy can liao.	新加坡同学确认数量已经够了，结尾语气适合非正式交流。
+en-ssg	mugging	Why are you still in the library?	Still mugging for my last paper.	新加坡学生在考试前说的是用功复习，和其他场景里表示抢劫的意思分开。
+en-ssg	kopi o kosong	What drink do you want from the stall?	One kopi o kosong, please.	新加坡咖啡摊点不加奶、不加糖的黑咖啡时整串使用。
+en-ssg	act blur	Did he really forget it was his turn to wash up?	He knew lah, he just wanted to act blur.	新加坡熟人调侃对方故意装糊涂，直接用来质问陌生人容易冒犯。
+en-sin	I have a doubt	Any questions before we move on?	Sir, I have a doubt about the last example.	印度课堂里学生用来请老师解答疑问，语气可以很礼貌。
+en-sin	day scholar	Do you live in the hostel too?	No, I'm a day scholar. I take the college bus.	印度校园里指不住宿舍、每天通学的学生。
+en-sin	got placed	Any news from the campus interviews?	I got placed last week! I start in July.	印度毕业生和同学说通过招聘找到了工作，入职日期还可另说。
+en-sin	LWD	When are you wrapping up at your current company?	My LWD is next Friday.	印度职场聊离职时常把最后一个工作日缩写成这三个字母。
+en-sin	cutting chai	Do we have time before the train?	Just enough for a cutting chai.	孟买一带朋友聊小杯奶茶，语境比泛说喝茶更具体。
+en-sparty	KWTD	Is this a teaching run?	No, the post says KWTD. There's a beginner run tomorrow.	英语副本招募里提示需要熟悉机制，给新手另指练习队比较友好。
+en-sparty	I can flex	Do you only play tank?	I can flex. What does the team need?	组队时主动表示愿意补位，和其他语境里炫耀的意思分开。
+en-sparty	play for time	They've got more players left. Push or wait?	Just play for time, we've got the lead.	队友快聊中让大家利用时间优势，具体打法看模式。
+en-sparty	What a save	Did you see our keeper get a hand to that?	What a save! That was going straight in.	这里在真心夸队友扑救，失球后重复发送同一句很容易被当成嘲讽。
+en-sparty	tyfp	That's the last boss down. I'm off to bed.	gg, tyfp! Catch you next time.	临时队友打完副本互相道谢，简写适合快速散队时使用。
+en-sstream	Lurkers welcome	Is it okay if I just watch while I work?	Of course! Lurkers welcome, no need to chat.	主播主动让观众放心安静观看，避免点名催人发言。
+en-sstream	first time chatter	Any new faces here tonight?	Hey, first time chatter here! Loved the last build.	直播观众第一次在这个频道发言，以前可能已经看过很多次。
+en-sstream	What did I miss	You're back just in time for the final round!	What did I miss while I was getting snacks?	观众中途回来，向聊天室询问刚才的精彩片段。
+en-sstream	Welcome in raiders	We brought the whole chat over!	Welcome in raiders! How was the stream?	主播欢迎从别的频道集体转来的观众，这里是友好串门。
+en-sstream	I'll be lurking	Are you staying for the next game?	I'll be lurking while I cook. Good luck!	熟悉主播的观众提前说自己会继续看，但暂时不打字。
+en-slitrpg	progression fantasy	Any books where the training is half the fun?	Try progression fantasy. I love seeing each skill pay off.	书友推荐以角色渐进成长为主要看点的类型，未必有数字面板。
+en-slitrpg	LitRPG	Does this one actually show levels and skill points?	Yep, it's LitRPG with a stat screen every few chapters.	英语读者聊带游戏机制的小说，这里用作品细节补充说明。
+en-slitrpg	OP MC	I want a hero who can win right from chapter one.	I've got a whole list of OP MC stories for you.	推书群把实力强得出格的主人公缩写成两个词，语气可褒可贬。
+en-slitrpg	time loop	Why is she waking up on the same Monday again?	It's a time loop. Only she remembers the last run.	读者说的是时间段反复重来，是否保留记忆要看具体作品。
+en-slitrpg	crunchy	How much maths is there in the combat scenes?	Pretty crunchy. I needed a spreadsheet by book two.	数值流书友说计算或规则细节多，含一点对复杂程度的玩笑。
+en-sserial	chapter backlog	How are you keeping up with daily updates?	I built up a chapter backlog before launch.	连载写手互相交流存稿量，谈的是作者还没发布的内容。
+en-sserial	stub	Why does it jump from chapter five to chapter sixty?	It's a stub now. The first volume moved to another store.	网文平台读者讨论部分已发章节移走后的作品状态，去向需看作者说明。
+en-sserial	Rising Stars	How did so many people find your serial this week?	It made Rising Stars on Royal Road!	作者分享登上特定平台榜单的好消息，保留榜名大小写。
+en-sserial	chapter dump	Was I supposed to get six notifications at once?	Yep, I did a chapter dump for the end of the arc.	作者解释一次放出多章，语气适合连载评论区。
+en-sserial	content warnings	Is there a way to check for upsetting scenes first?	I put content warnings at the top of each chapter.	作者回应读者对内容提示的需求，说明具体查找位置。
+en-sfanfic	longfic	Are you still writing those little one-shots?	Not this month. I'm trying my first longfic.	同人作者区分短篇和长篇，字数界线因社区而异。
+en-sfanfic	plot bunnies	How did you end up with six new drafts?	Those plot bunnies got me again.	写手把停不下来的新故事灵感说成兔子，带自嘲。
+en-sfanfic	concrit	I noticed a pacing issue. Should I leave a comment?	Maybe ask if the author wants concrit first.	同人圈谈建设性批评，留言前先确认作者是否希望收到修改建议。
+en-sfanfic	fix-it fic	Still upset about the finale?	A bit, so I'm writing a fix-it fic where they both get home.	同人作者重写让自己意难平的情节，适合了解原作的读者。
+en-sfanfic	beta readers	Who's seen the draft so far?	Just my two beta readers. They're checking the timeline.	写手说的是正式发布前帮忙试读的人，分工由双方事先商量。
+en-sbook	HEA	I need a romance where they're happy together at the end.	This one's got a proper HEA. No cliffhanger, I promise.	言情书友确认长久圆满的结局，愿意接收剧透时再用。
+en-sbook	HFN	Do we get a wedding in the last chapter?	It's more of an HFN. They're together, but there's a sequel.	英语言情读者说结尾眼下圆满，之后还有发展空间。
+en-sbook	TBR pile	Are you buying anything at the book fair?	I really shouldn't. My TBR pile is taller than my desk.	读者夸张形容自己想读还没读的书越攒越多。
+en-sbook	DNFing	Are you coming to book club on Friday?	Still coming, even though I'm DNFing this one.	书友给没读完的缩写加进行时词尾，表示决定弃读。
+en-sbook	fake dating	Any stories where they pretend to be a couple for a wedding?	I've got just the fake dating rec for you.	推书对话里指假装交往的情节设定，未必限定具体结局。
+en-schat	hmu	Might be in town on Saturday.	Nice, hmu when you get here!	英语熟人发消息让对方到了再联系，比较随意。
+en-schat	wya	I'm at the station now.	Same, wya? I'm by the ticket machines.	朋友已经约好见面时追问具体位置，和陌生人聊天容易显得冒失。
+en-schat	tbf	We barely got through the first game.	Well, tbf, half the team was new.	先承认情况，再帮同伴补一个公平看待事情的角度。
+en-schat	icl	How was the last episode?	icl, I cried at the end.	年轻网友坦白自己的真实感受，短写适合非正式聊天。
+en-schat	lmk when	Train's delayed again.	No rush, lmk when you're on your way.	熟人发消息请对方出发时告诉自己，后面通常接具体时点或条件。
+en-smemes	lowkenuinely	Another three-hour video about trains?	I lowkenuinely love these. Put it on.	把两种口头强调方式揉在一起，带故意造词的幽默，适合同样熟悉梗的朋友。
+en-smemes	ate and left no crumbs	Did you see her final performance?	She ate and left no crumbs. That last note!	粉丝用夸张比喻称赞表现出色，热情程度高于一般的肯定。
+en-smemes	let him cook	Why is he putting a second roof on the shed?	Wait, let him cook. I think I see the idea.	朋友先劝旁观者别急着否定，看看对方能做出什么。
+en-smemes	I'm cooked	When's your essay due?	In an hour. I'm cooked.	发消息自嘲快来不及了，夸张表达窘境。
+en-smemes	aura points	I tried to wave at someone and dropped my phone.	How many aura points did that cost you?	朋友拿出糗时刻开气场扣分的玩笑，对方真受伤或沮丧时不适合说。
+en-sclimb	projecting	Still working on the same climb?	Yeah, I've been projecting that blue one for weeks.	攀岩伙伴把持续尝试同一条难线说成在做项目。
+en-sclimb	crux	Which part keeps stopping you?	The crux is that last move around the corner.	岩友讨论一条线路里最难过去的动作或一段。
+en-sclimb	beta spraying	Why didn't you tell her where the next hold was?	She wants to figure it out. No beta spraying!	抱石圈提醒别未经同意就说解法，给同伴留出探索空间。
+en-sclimb	sent it	How'd you get on with the green problem?	Finally sent it today!	岩友分享终于完成一条线路的喜悦，前文说明了具体哪条。
+en-sclimb	dyno	What was everyone cheering about?	Lee stuck that big dyno on the comp wall.	同好复盘动态跳跃动作，stuck 表示成功抓稳。
+en-srun	easy miles	Any speed work this week?	No, just a few easy miles with the club.	跑友交流训练日程，表示这次重在轻松跑。
+en-srun	conversational pace	How quick is the social run?	We keep it at a conversational pace so we can catch up.	跑团用能边跑边聊天来描述集合活动的节奏。
+en-srun	shakeout run	What's everyone doing the day before the race?	A short shakeout run and then breakfast together.	跑友说的是赛前轻松活动一下的短跑安排。
+en-srun	bib pickup	Are you heading to the expo today?	Yep, I'm going for bib pickup after lunch.	参赛者约时间领取号码布，常和博览会安排一起聊。
+en-srun	race report	How did your first marathon go?	Long story! I'll post a race report tonight.	跑者说会写赛后复盘，通常分享自己的经历和感受。
+en-sbake	sourdough discard	What went into those crackers?	Some sourdough discard and a handful of herbs.	烘焙同好聊配料时指喂养酵种时分出的那一部分。
+en-sbake	tangzhong	How did you get the rolls so soft?	I tried a tangzhong recipe this time.	英语烘焙社区也用汤种的音译来讨论面包做法。
+en-sbake	AP flour	Which bag did you use for the cookies?	The one marked AP flour.	北美烘焙群用缩写表示通用面粉，读配方时注意地区称呼。
+en-sbake	banneton	What's that spiral basket in your bread photo?	That's my new banneton. I love the pattern it leaves.	烘焙爱好者介绍给面团定形的发酵篮。
+en-sbake	windowpane test	What were you looking at in that dough photo?	I was doing the windowpane test.	面包爱好者谈拉膜观察面团状态的检查方法。
+en-sdev	nit	Do I need to rewrite the whole function?	No, just a nit about the variable name.	代码评审里用这个词提示只是小意见，避免让提交者以为要返工。
+en-sdev	bikeshedding	We've spent an hour picking a button colour.	Can we stop bikeshedding and test the flow first?	开发者抱怨在细枝末节上争太久，直接对同事说可能有点冲。
+en-sdev	rubber duck	Want me to help debug that?	Can you be my rubber duck for a minute? I'll talk it through.	程序员请同伴先听自己讲一遍思路，未必需要对方马上给解法。
+en-sdev	works on my machine	Did you manage to reproduce the bug?	I almost said it works on my machine, then I saw the log.	开发者调侃只在本机正常的老梗，正式排查还得给出复现条件。
+en-sdev	context window	Can we fit the whole manual in one prompt?	Depends on the model's context window.	同事聊模型一次可容纳的上下文容量，和长期记忆分开。
+en-sprint	Benchy	What's the little boat on your desk?	My first Benchy! I kept it after calibrating the printer.	三维打印同好把常见的小船测试模型叫这个昵称。
+en-sprint	spaghetti	How'd that overnight print turn out?	I woke up to a plate of spaghetti.	打印圈比喻材料乱绕成一团的失败成品，带自嘲。
+en-sprint	layer shift	Why is the top half of the box off to one side?	Looks like a layer shift halfway up.	爱好者根据照片描述层间错位，具体原因还需检查。
+en-sprint	elephant's foot	What's that lip around the base called?	We call that elephant's foot.	模型底部外扩像象脚，朋友用俗称解释外观。
+en-sprint	calibration cube	What did you print before tackling the big model?	Just a calibration cube to check the dimensions.	打印同好聊用小方块对照成品尺寸。
+zh-snovel	倒V	我现在看到三十章，前面要补订吗？	看下公告，这本是倒V，得看从哪章开始收。	读者关心哪些已发章节会转为收费，具体范围以作者通知为准。
+zh-snovel	顺V	刚看完免费章，下周回来还看得到吗？	作者说这次顺V，往后新更的才收费。	读者转述本书的入付费安排，别推广成全站通用规则。
+zh-snovel	无CP文	想看女主专心开店，有合适的吗？	推你一本无CP文，小店一路开到京城。	找书时表达对主角配对的偏好，配角仍可能有感情戏。
+zh-snovel	HE文	最近只想看主角最后在一起的。	去我书单里翻翻，那一栏都是HE文。	对方主动询问结局走向时才揭示，尊重不看剧透的读者。
+zh-snovel	论坛体	这篇怎么连主角都没出场？	是论坛体，从路人的回帖里慢慢拼出来的。	同好解释叙事形式，和作品实际发布的平台无关。
+zh-naruto-arena	年总瑞士轮	今晚约练吗？	等我看完年总瑞士轮就来。	火影手游赛事群里用年总简称年度总决赛，再补上所看阶段。
+zh-naruto-arena	黑马选手	之前怎么没注意过他？	这回真是黑马选手，一路都在爆冷。	观众惊喜于选手超出预期的表现，避免把冷门等同于实力弱。
+zh-naruto-arena	连续起手	你觉得这局怎么翻过来的？	后面几次连续起手，把节奏抢回来了。	观众复盘选手多次先打到对手的表现。
+zh-naruto-arena	扳回一城	比赛结束了吗？	还没，刚扳回一城，还有得打。	观众说明落后方赢回一局，整场结果还没定。
+zh-naruto-arena	调整打法	他第二局怎么不往前冲了？	应该是看了上局的情况，在调整打法。	观众分析临场变化，用推测语气保留分寸。
+zh-xtalk	已读乱回	我问他几点集合，他说半糖去冰。	这也太会已读乱回了。	熟人之间调侃答非所问，不适合代替正式的确认。
+zh-xtalk	世另我	我买本子第一件事就是舍不得写。	世另我，我那一抽屉还是新的。	网友用短写表达自己也有同样习惯，语气亲近。
+zh-xtalk	嘴替	他怎么把咱们开会不敢说的都说了？	简直是我的嘴替。	认可对方说出了自己的心声，通常是非正式赞同。
+zh-xtalk	u1s1	新版你觉得咋样？	u1s1，这次加载确实快了。	熟人打字把有一说一写成字母数字混合形式，后接自己的判断。
+zh-xtalk	不嘻嘻	你刚还说抢到票了呀？	看错日期了，现在不嘻嘻了。	同好先高兴后失落的反转接梗，适合自嘲。
+zh-screator	AI味	这段介绍你读着顺吗？	有点AI味，连着三句都是同一个开头。	创作者互评时可以具体指出语言问题，不能据此判断实际作者。
+zh-screator	鉴AI	只看这张截图能判断是怎么画的吗？	别急着鉴AI，先看画师发的过程吧。	劝同伴别凭直觉给创作者下结论。
+zh-screator	分镜图	怎么确定这段要切几个镜头？	我画了张分镜图，你看第二格。	创作者拿草图和伙伴讨论画面安排。
+zh-screator	Token消耗	怎么这次跑同一个任务用量多了？	我把前后两次的Token消耗列出来看看。	开发者保留技术词的英文写法，比较的是处理的文本单位数量。
+zh-screator	AI配音	预告里那段旁白是你自己录的吗？	这版用的AI配音，先对一下时长。	制作者说明样片里人声的来源，告知同伴仍在看效果。
+zh-beads	图纸老师	这个小挂件是谁设计的呀？	我把图纸老师的原帖发给你。	手作圈用老师尊称设计者，并不一定有师生关系。
+zh-beads	不限板	做大图要再加钱吗？	这家写的是不限板，咱们再问问怎么算时长。	同伴看店铺套餐时区分用板数量和体验时长。
+zh-beads	替补色	图上这个蓝色我刚好用完了。	看看有没有接近的替补色。	拼豆同好讨论用相似颜色代替缺少的色号。
+zh-beads	高低豆	怎么侧面看着不平？	这一排好像混了高低豆。	同好描述豆粒高度不齐，先核对实物再判断原因。
+zh-beads	拼豆决裂时刻	两个人拼一晚上怎么还差一格？	一个从左数一个从右数，拼豆决裂时刻到了。	熟人把合作时的小分歧当成视频梗，通常是开玩笑。
+net-reaction	我不吃压力	你再不点准备，他又要开始催了。	随他催，我不吃压力，先倒杯水。	熟人组队时表示不跟着对方的节奏着急。
+net-reaction	你又知道了	这集结尾肯定还有个反转。	你又知道了？不会偷偷看了预告吧。	用反问打趣喜欢猜剧情的朋友。
+net-reaction	如听一席话	他说要想不迟到，就得早点到。	听君一席话，如听一席话。	后半句重复前面的意思，调侃建议没提供新信息。
+net-reaction	说的什么话	那顿饭我就不去蹭了吧。	说的什么话，筷子都给你摆好了。	熟人之间故意嗔怪，实际是在邀请对方。
+net-reaction	一看一个不吱声	运动会开场那个方阵你发群里了？	发了，大家一看一个不吱声。	调侃看过之后没人知道怎么接话。
+net-reaction	没招了	又排到上把那队了？	这匹配我真没招了，先歇会儿。	玩家对反复出现的情况感到无奈。
+life-rhythm	先顾好自己	大家的材料都理完了，我还没吃饭。	先顾好自己，吃完回来咱俩一起收尾。	劝同伴别为了帮别人耽误自己吃饭。
+life-rhythm	我先下班了	你那边还有东西要交吗？	都发到群里了，我先下班了。	说完交接情况再和同事道别。
+life-rhythm	不在状态	今天怎么连发球都失误了？	昨晚没睡够，有点不在状态。	说当天表现欠佳，不给自己的水平下结论。
+agent-work	单人成军	网站的图和代码也都是你做的？	说是单人成军，其实好多活儿有工具帮忙。	接住夸赞，也说明背后的工具支持。
+agent-work	词元用量	为啥这个月额度用得这么快？	我去看下词元用量，是不是历史对话带太长了。	排查模型额度时先看实际消耗。
+agent-work	算电协同	这次分享只聊模型吗？	下半场还聊算电协同，讲机房怎么安排用电。	把算力和电力调度放在一起讨论。
+novel-adapt	一人剧组	这几段分镜和配音也都是你做的？	对，一人剧组，连片尾字幕都得自己排。	小团队创作者调侃自己包办多种工作。
+novel-adapt	互动漫剧	我看到的结局咋跟你不一样？	这是互动漫剧，你在桥头选了哪条路？	讨论观看时做出的分支选择。
+novel-adapt	短漫剧	这张表只统计动画吗？	标题写的是短漫剧，得看有没有把真人短剧也算上。	阅读内容行业数据时先问清分类。
+novel-adapt	漫剧助手	原稿里那段对话还要重新拆吗？	我先用漫剧助手分一版镜头，你再看看节奏。	创作者把工具生成的结果交给同伴复核。
+novel-global	无时差追更	翻译版这次又要等几天？	今天两边一起发，终于能无时差追更了。	书友说不同语言的版本更新很接近。
+novel-global	海外译者	这个地名的外文版定了吗？	我把设定发给海外译者了，等她回个消息。	作者与翻译协作确认译名。
+novel-global	全球本土化	这次也只是把书翻成外语吗？	还签了当地作者，分享会上把这叫全球本土化。	把面向海外发行和在本地培养作者放在一起讲。
+novel-global	译制出海	他们打算在当地重拍一遍吗？	这批走译制出海，先换配音和字幕。	区分已有片源的译制和重新拍摄。
+game-trials	吃打撤	这把要不要先找点材料？	这游戏讲究吃打撤，先做道菜再去打。	把料理、交战和撤离连在一起说。
+game-trials	曼德冰茶	咱们这队谁来补血？	我来，给我留个曼德冰茶。	雾海之下玩家用对应料理名指代队内分工。
+game-trials	小心拟态怪	前面有个箱子，我去开。	小心拟态怪，我先过去看一眼。	队友开箱前发出简短提醒。
+game-trials	鸣枪测试	极限战场今天已经能进了吗？	鸣枪测试还得等到一月，先把报名填了。	招募期间把报名和开测分开说。
+game-trials	滑铲换弹	刚才你怎么一边滑一边把子弹补上了？	我在练滑铲换弹，还老是按早了。	玩家交流移动时的操作时机。
+game-trials	猎人传说	匹配进来怎么又是这么多猎人？	难怪他们管这叫猎人传说，咱们队也是。	首测玩家拿职业数量调侃作品名。
+game-trials	公会战还没打爽	还有半小时就关服了，来拍个照？	我公会战还没打爽，先让我再跟一波。	测试快结束时表达意犹未尽。
+game-trials	一张卡一张脸	这两张画的是同一个人吗？	是啊，一张卡一张脸，光看眉毛我都没认出来。	吐槽角色在不同卡面上的外观不够统一。
+game-trials	现抽现换	碎片你打算留到下次再用？	我都是现抽现换，刚刚够就直接换了。	描述自己的兑换习惯，不代表活动规则。
+game-trials	这个队长我当定了	预告看完了，你想玩哪个角色？	就冲这套衣服，这个队长我当定了。	看完《无限大》预告，借主角的身份接梗。
+game-trials	塔菲可爱捏	刚才骑摩托的那个叫啥来着？	塔菲可爱捏，给你发张她的图。	把句尾写成「捏」，熟悉这种语气的人会读出亲近和卖萌的意味。
+game-trials	干脆用飞的	新启这条路上怎么又堵成这样了？	我干脆用飞的，咱们桥头见。	玩家借着游戏里的移动方式开玩笑。
+game-trials	眼界热搜	咱们刚才那场对战有人看见没？	去翻翻眼界热搜，说不定有人拍了。	在游戏里问有没有旁观者发帖。

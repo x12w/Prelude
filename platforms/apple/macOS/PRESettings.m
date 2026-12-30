@@ -364,6 +364,7 @@ static NSString *modeName(NSString *code) {
     NSArray<NSString *> *_groups, *_english;
     NSInteger _index, _tab, _language, _group, _scope, _phraseMode, _offset;
     BOOL _busy, _queued, _plainSample;
+    NSNumber *_lookGroup; // 0 for the built-in looks, then the preset groups
     int _sampleIndex;
     PREBackdrop *_scene;
     PRECardView *_sampleCard;
@@ -1096,14 +1097,26 @@ static NSString *modeName(NSString *code) {
         self->_scene.needsDisplay = YES;
         ((NSButton *)b).title = self->_plainSample ? PRELabel(@"配套背景") : PRELabel(@"纯色背景");
     }];
-    for (int i = 0; i < 12; ++i) {
-        [self button:PRELabel(@(pre_looks[i].name)) x:Left+117*(i%6) y:408+39*(i/6) w:112
+    const int look = (int)[self get:@"look"];
+    NSMutableArray *groups = [NSMutableArray arrayWithObject:PRELabel(@"内置样式")];
+    for (size_t i=0; i<sizeof(pre_preset_groups)/sizeof(*pre_preset_groups); ++i)
+        [groups addObject:[NSString stringWithFormat:@"%@ · %@", PRELabel(@"风格预设"), PRELabel(@(pre_preset_groups[i]))]];
+    if (!_lookGroup) _lookGroup = pre_is_preset(look) ? @(pre_preset(look)->group+1) : @0;
+    [self picker:groups index:_lookGroup.integerValue x:Left+282 y:26 w:287 action:^(NSInteger i) {
+        self->_lookGroup = @(i); [self update];
+    }];
+    const int looks = sizeof(pre_looks)/sizeof(*pre_looks);
+    const int columns = _lookGroup.integerValue ? 4 : 6, step = Body / columns;
+    for (int i = 0, slot = 0; i < looks; ++i) {
+        if (_lookGroup.integerValue != (pre_is_preset(i) ? pre_preset(i)->group+1 : 0)) continue;
+        [self button:PRELabel(@(pre_looks[i].name)) x:Left+step*(slot%columns) y:408+39*(slot/columns) w:step-5
              primary:[self get:@"look"]==i action:^(NSControl *b) { [self set:@"look" value:i]; }];
+        ++slot;
     }
     NSMutableArray *swatches = [NSMutableArray arrayWithObject:PRELabel(@"推荐强调色")];
     for (int i = 0; i < 16; ++i) [swatches addObject:PRELabel(@(pre_swatches[i].name))];
     [self picker:swatches index:[self get:@"accent"] x:Left y:500 w:193
-          action:^(NSInteger i) { [self set:@"accent" value:i]; }];
+          action:^(NSInteger i) { [self set:@"accent" value:i]; }].enabled = !pre_is_preset(look);
     [self picker:@[PRELabel(@"跟随系统"),PRELabel(@"浅色"),PRELabel(@"深色")] index:[self get:@"theme"] x:Left+208 y:500 w:172
           action:^(NSInteger i) { [self set:@"theme" value:i]; }];
     NSMutableArray *sizes = [NSMutableArray array];

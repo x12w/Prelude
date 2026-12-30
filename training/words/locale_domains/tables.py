@@ -37,6 +37,34 @@ def scope_labels(lib):
     return slots
 
 
+def activity_order(usage):
+    """Keep the original conversation order, then show specialist contexts in source order."""
+    activities = ["招募组队", "进房问候", "语音沟通", "队内报点", "协调行动", "请求帮忙", "简短回应",
+                  "致歉道谢", "赛后致意", "离开与告别", "观赛交流", "直播互动", "周边交换", "同好交流", "熟人玩笑",
+                  "当地寒暄", "语气提醒"]
+    actual = dict.fromkeys(r["activity"] for r in usage)
+    check(set(activities) <= actual.keys() and all(actual), "conversation categories")
+    return {label: i for i, label in enumerate(dict.fromkeys([*activities, *actual]))}
+
+
+def japanese_pairs(lib):
+    for row in lib.ja_examples:
+        k, a, b = row["id"], row["left"], row["right"]
+        yield {"包ID": k, "包名": lib.catalog[k]["zh"], "上词": a, "下词": b, "原文写法": row["form"],
+               "原文读音": row["reading"], "衔接": "连续" if a + b == row["form"] else "中间有助词",
+               "整体释义": row["note"], "词形位置": row["position"], "公开链接": row["url"]}
+
+
+def write_scenarios(root, lib, selected):
+    save(root / "九语场景对照.tsv", ["领域", "场景", *LANG.values(), "提示"],
+         ((lib.catalog["zh-" + row["suffix"]]["category"], row["intent"],
+           *(row[code] for code in LANG), row["guidance"]) for row in lib.scenarios))
+    # INDEX already includes the term's own scene within its original pack.
+    save(root / "九语场景出处.tsv", ["对照场景", *INDEX.split()],
+         ((row["intent"], *selected[code + "-" + row["suffix"], row[code]])
+          for row in lib.scenarios for code in LANG))
+
+
 def generate(lib, root, weights):
     for name in SOURCE_FILES:
         (root / "data").mkdir(exist_ok=True)
@@ -113,12 +141,9 @@ def generate(lib, root, weights):
     save(root / "口语释义.tsv", INDEX, annotated)
     # Put equivalent situations next to one another while keeping the original
     # wording, the addressee and any qualifications particular to the locale.
-    activities = ["招募组队", "进房问候", "语音沟通", "队内报点", "协调行动", "请求帮忙", "简短回应",
-                  "致歉道谢", "赛后致意", "离开与告别", "观赛交流", "直播互动", "周边交换", "同好交流", "熟人玩笑",
-                  "当地寒暄", "语气提醒"]
-    check(set(activities) == {r["activity"] for r in lib.usage.values()}, "conversation categories")
+    activities = activity_order(lib.usage.values())
     notes = [selected[kw] for kw in lib.usage]
-    notes.sort(key=lambda r: (activities.index(r[19]), list(LANG).index(r[0])))
+    notes.sort(key=lambda r: (activities[r[19]], list(LANG).index(r[0])))
     save(root / "交流场景.tsv",
          "交流场景 语言 地区或范围 常见对象 词条 用法提示 释义 包名 读音或词典拼写 输入码 类型 适配状态 包ID 词形链接1 词形链接2",
          ([r[i] for i in (19, 0, 1, 20, 5, 21, 15, 4, 9, 10, 7, 13, 3, 17, 18)] for r in notes))
@@ -152,6 +177,9 @@ def generate(lib, root, weights):
          ((x["theme"], a[1], a[4], a[5], a[9], b[1], b[4], b[5], b[9], x["note"], a[17], b[17], a[3], b[3])
           for x in lib.contrasts
           for a, b in [(selected[x["a"], x["first"]], selected[x["b"], x["second"]])]))
+    write_scenarios(root, lib, selected)
+    ja_rows = list(japanese_pairs(lib))
+    save(root / "日语联想出处.tsv", list(ja_rows[0]), (row.values() for row in ja_rows))
     for k, group in lib.groups.items():
         code = group["lang"]
         packed = [selected[p, x["term"]] for p in group["members"] for x in lib.by_pack[p]]
@@ -205,7 +233,8 @@ def generate(lib, root, weights):
                             usage=len(notes), activities=len(activities), notesLinked=sum(bool(r[17]) for r in annotated),
                             contrastsLinked=sum(bool(lib.links(r["a"], r["first"]) and lib.links(r["b"], r["second"]))
                                                 for r in lib.contrasts),
-                            topics=len(subjects), contextRecords=len(contextual)),
+                            topics=len(subjects), scenarios=len(lib.scenarios), japanesePairs=len(ja_rows),
+                            contextRecords=len(contextual)),
                 languages=totals, packs=packs, groups=groups, scopes=locales, topics=list(lib.topics.values()))
 
 
@@ -227,7 +256,7 @@ def guide(root, doc, measures):
         "## 先按场景选包",
         "",
         f"1. [同主题查词](同主题查词.tsv) 按 {n['topics']} 个专题列出各语种包 ID。"
-        " 例如火影忍者的动画、国内手游和究极风暴分三行。此前中文包只标出外部 ID，不重复打包。"
+        " 例如火影忍者的动画、国内手游和究极风暴分三行。也可以按快递、租房、录音和缝纫等用途横查九种语言。此前中文包只标出外部 ID，不重复打包。"
         " 空格隔开同栏多个包，空白表示本行未列举。全量请看选包目录。",
         "2. 在 [选包目录](选包目录.tsv) 按语言、地区、游戏或兴趣筛选。对应文件在 packs。"
         " [语言汇总](语言汇总.tsv) 给出单词、搭配、短语、特殊写法和释义各自的条数。",
@@ -240,7 +269,7 @@ def guide(root, doc, measures):
         " 例如选墨西哥可另外挑选 es 和 es-419 中合适的主题，选葡萄牙可以只用 pt-PT。"
         " 语言代码未带地区时表示未限定单一国家，不能推定所有地区都这样说。",
         "5. [组合目录](组合目录.tsv) 中每个组合均为可选建议，groups 保留分包上下文。"
-        " [火影忍者专题](火影忍者专题.tsv) 专列本批作品和游戏词。中文手游既有词包仍由之前的中文包提供。",
+        " [火影忍者专题](火影忍者专题.tsv) 专列本批作品和游戏词。国内手游的早期词包另见中文基础库。",
         "6. [词条索引](词条索引.tsv) 保留原写法、读音或词典拼写、输入码、场景和证据。"
         " [去重总表](去重总表.tsv) 用来查重。[同词不同场景](同词不同场景.tsv) 筛出同一语种内有多种读音或多条不同释义的记录。"
         " 不同释义可能仅有解释角度的区别，不能据此直接判断多义。",
@@ -262,12 +291,16 @@ def guide(root, doc, measures):
         "- 英语引擎采用小写词形，原有大小写、专名、连字符、缩写和符号在原表中可查。"
         " 不能作为单词输入的文字保留在 [保留写法与短语](保留写法与短语.tsv)。"
         " 选中的双词搭配另测下一词联想，不能据此断言能一次性整句上屏。",
+        f"- [日语联想出处](日语联想出处.tsv) 收录 {n['japanesePairs']} 组前后词，保留整词读音与助词。"
+        "前词和后词用于检索，原文用法看“原文写法”一栏。",
         "",
         "## 词形与依据",
         "",
         f"共 {n['notes']:,} 条中文释义，其中 {n['notesLinked']:,} 条附有词形链接。"
+        f"[九语场景对照](九语场景对照.tsv) 按 {n['scenarios']} 个使用场景并排查词，"
+        "各地的对象和办事流程可能不同，逐词说明见 [场景出处](九语场景出处.tsv)。"
         f"{n['contrasts']} 组对照中，{n['contrastsLinked']} 组在两边都附有词形链接。"
-        f"在 {n['sources']:,} 个公开网址的标题或检索摘录中，{n['linked']:,} 条分包记录有可对应的字面词形。"
+        f"在 {n['sources']:,} 个公开网址的标题、正文或检索摘录中，{n['linked']:,} 条分包记录有可对应的字面词形。"
         " [公开用例](公开用例.tsv) 含位置、原样或大小写匹配、来源网址。"
         " 只保留必要词形和自行撰写的说明，不附原帖正文、评论库或账号清单。",
         "",
@@ -346,11 +379,13 @@ def guide(root, doc, measures):
         " qa/en/weights.tsv 记录试算时的排名，合并后的实际结果以 ranks.tsv 为准。"
         " 日语在已有较多同音词的读音下降低新词权重，韩语对以部分高频短音节起头的新增词限重。"
         " 这些权重用本批样本校准过，需结合未参与调权的样本另行验证。",
-        "- 中文对常用词同码项做了权重试算，见 qa/zh/weights.tsv。"
-        " 相同九键全码的词分开试算，再带上同包内其他同码词和以该键序开头的长词复查。"
-        " same_key 和 longer 列分别为同码词数和长词数。试算与正式复测的词有交集，结果用于取舍候选顺序。"
-        " 同包内有三种以上同音写法时，降低争用相同前缀的长词权重，详见 qa/zh/prefix_limits.tsv。"
-        " [中文评测](zh/evaluation/评测报告.md) 分开统计独立包和组合，包含同码和固定常用词对照。",
+        ("- 中文沿用兴趣词包目录的分包权重，见 [权重记录](qa/zh/catalog_weights.tsv)。未覆盖的词按词长和编辑优先级计算。"
+         if (root / "qa/zh/catalog_weights.tsv").is_file() else
+         "- 中文对常用词同码项做了权重试算，见 qa/zh/weights.tsv。"
+         " 相同九键全码的词分开试算，再带上同包内其他同码词和以该键序开头的长词复查。"
+         " same_key 和 longer 列分别为同码词数和长词数。试算与正式复测的词有交集，结果用于取舍候选顺序。"
+         " 同包内有三种以上同音写法时，降低争用相同前缀的长词权重，详见 qa/zh/prefix_limits.tsv。")
+        + " [中文评测](zh/evaluation/评测报告.md) 分开统计独立包和组合，包含同码和固定常用词对照。",
         "- 所有表采用 UTF-8、制表符分列。data 目录含可编辑源表，catalog.json 记录各包索引。"
         " SHA256SUMS 可用于核对文件完整性。未写入客户端，未对外发布。",
     ]

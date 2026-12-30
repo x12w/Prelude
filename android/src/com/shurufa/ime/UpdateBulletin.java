@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("九键简拼更容易选中整句，长简拼出词更快。试试全键拼音 zhengxing，可选「整形」或「证型」。");
+        return I18n.t("修复部分备注框只留下右半个符号的问题。新增 80 套键盘外观，更新了 9 种语言的兴趣词库。");
     }
 
     private UpdateBulletin() { }

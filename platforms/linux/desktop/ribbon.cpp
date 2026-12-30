@@ -55,6 +55,45 @@ void mark(void *ctx, PreMark m) {
     } else cairo_fill(cr);
 }
 
+void trace(void *ctx, const PrePath *p) {
+    auto *cr = static_cast<cairo_t *>(ctx);
+    const double *v = p->points;
+    cairo_new_path(cr);
+    for (int i = 0; i < p->count; ++i) switch (p->ops[i]) {
+    case 'M': cairo_move_to(cr, v[0], v[1]); v += 2; break;
+    case 'L': cairo_line_to(cr, v[0], v[1]); v += 2; break;
+    case 'C': cairo_curve_to(cr, v[0], v[1], v[2], v[3], v[4], v[5]); v += 6; break;
+    default: cairo_close_path(cr);
+    }
+    if (p->stops) {
+        auto *g = cairo_pattern_create_linear(p->x0, p->y0, p->x1, p->y1);
+        for (int i = 0; i < p->stops; ++i) {
+            const unsigned c = p->colors[i];
+            cairo_pattern_add_color_stop_rgba(g, p->at[i], ((c >> 16) & 255) / 255., ((c >> 8) & 255) / 255.,
+                (c & 255) / 255., (c >> 24) / 255.);
+        }
+        cairo_set_source(cr, g);
+        cairo_pattern_destroy(g);
+    } else color(cr, p->color & 0xffffff, (p->color >> 24) / 255.);
+    if (p->stroke > 0) {
+        cairo_set_line_cap(cr, p->butt ? CAIRO_LINE_CAP_BUTT : CAIRO_LINE_CAP_ROUND);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+        cairo_set_line_width(cr, p->stroke);
+        cairo_stroke(cr);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+        cairo_set_line_join(cr, CAIRO_LINE_JOIN_MITER);
+    } else cairo_fill(cr);
+}
+
+const char *family(int style) {
+    if (pre_is_preset(style)) {
+        const char *const names[] = {"Sans", "Serif", "Monospace", "Nunito, Sans", "Sans"};
+        return names[pre_preset(style)->font];
+    }
+    return style == PRE_PIXEL ? "Monospace" :
+        style == PRE_LETTER || style == PRE_PORCELAIN || style == PRE_TYPEWRITER ? "Serif" : "Sans";
+}
+
 // Confine highlights to the glass surface and leave the text untouched.
 void sheen(cairo_t *cr, double y, double height, bool liquid, bool dark) {
     auto *gradient = cairo_pattern_create_linear(0, y, 0, y + height);
@@ -73,10 +112,7 @@ class Type {
     PangoFontDescription *font_;
 public:
     Type(cairo_t *cr, int style) : cr_(cr), layout_(pango_cairo_create_layout(cr)),
-                                font_(pango_font_description_from_string(
-                                    style == PRE_PIXEL ? "Monospace" :
-                                    style == PRE_LETTER || style == PRE_PORCELAIN || style == PRE_TYPEWRITER
-                                        ? "Serif" : "Sans")) {
+                                font_(pango_font_description_from_string(family(style))) {
         pango_layout_set_single_paragraph_mode(layout_, true);
         pango_layout_set_ellipsize(layout_, PANGO_ELLIPSIZE_END);
     }
@@ -165,8 +201,10 @@ bool Ribbon::Recording::paint(void *pixels, int width, int height, int stride, d
 void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     const auto &material = looks::materials.at(style);
     const auto &palette = dark ? material.dark : material.light;
-    const auto &swatch = looks::accents.at(accent);
-    const unsigned selectedFill = dark ? swatch.dark : swatch.light;
+    auto art = pre_art(cr, mark, style, accent, dark, quiet);
+    art.path = trace;
+    const bool preset = pre_is_preset(art.style);
+    const unsigned selectedFill = art.accent;
     const bool caps = material.id == "mechanical";
     const bool liquid = material.id == "liquid";
     const bool contrast = material.id == "contrast";
@@ -176,7 +214,6 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     const int pad = 8, limit = std::clamp(maxWidth, 236, vertical ? 408 : 752);
     int inset = liquid ? 12 : style == PRE_PIXEL ? 11 : 9;
     const bool edition = style >= PRE_PORCELAIN;
-    const auto art = pre_art(cr, mark, style, accent, dark, quiet);
     Type text(cr, style);
     hits.clear();
     const auto position = pageCountKnown ? std::to_string(page + 1) + " / " + std::to_string(pages) : "";
@@ -242,7 +279,7 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     height = count ? y + line + pad : top;
     if (vertical) for (auto &r : hits) r.width = width - 2 * pad;
 
-    const double edge = contrast ? 2. : 1.;
+    const double edge = preset ? 0. : contrast ? 2. : 1.;
     pill(cr, edge / 2, edge / 2, width - edge, height - edge, material.radius);
     color(cr, palette.base, translucent ? palette.opacity : 1.);
     cairo_fill_preserve(cr);
@@ -258,7 +295,8 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
 
     if (edition) {
         cairo_save(cr);
-        pill(cr, 1, 1, width - 2, height - 2, std::max(0, material.radius - 1));
+        if (preset) pill(cr, 0, 0, width, height, material.radius);
+        else pill(cr, 1, 1, width - 2, height - 2, std::max(0, material.radius - 1));
         cairo_clip(cr);
         pre_backdrop(&art, width, height, top);
         cairo_restore(cr);

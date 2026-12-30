@@ -52,13 +52,21 @@ def compile_feed(lib):
 
 
 def stage(destination, locales=False):
+    # Both catalogs can fit their own limits but overflow the client's combined
+    # directory, or reuse a bundle ID. Run the feed check before creating assets.
+    from interest_feed import combined
     index, _ = compile_feed(Lexicons())
-    destination.mkdir(parents=True, exist_ok=False)
-    (destination / 'catalog.tsv').write_bytes(index)
+    doc = dict(size=len(index), sha256=digest(index), revoked=[])
+    assets = {'catalog.tsv': index}
     if locales:
         from locale_feed import compile_locales
         more, _ = compile_locales()
-        (destination / 'locales.tsv').write_bytes(more)
+        doc.update(localesSize=len(more), localesSha256=digest(more))
+        assets['locales.tsv'] = more
+    combined(doc, list(assets.values()))
+    destination.mkdir(parents=True, exist_ok=False)
+    for name, data in assets.items():
+        (destination / name).write_bytes(data)
 
 
 if __name__ == '__main__':

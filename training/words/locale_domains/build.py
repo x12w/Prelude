@@ -59,6 +59,20 @@ def verify(root):
                           ("scopes", "地区分包"), ("naruto", "火影忍者专题"), ("contrasts", "地区用语对照"),
                           ("topics", "同主题查词"), ("contextRecords", "同词不同场景")):
         check(len(read(root / (filename + ".tsv"))) == counts[key], filename)
+    if "scenarios" in counts or lib.scenarios:
+        grid = read(root / "九语场景对照.tsv")
+        cells = read(root / "九语场景出处.tsv")
+        check(len(grid) == len(lib.scenarios) == counts["scenarios"], "scenario index")
+        check([(r["场景"], r["提示"], *(r[k] for k in LANG.values())) for r in grid] ==
+              [(r["intent"], r["guidance"], *(r[k] for k in LANG)) for r in lib.scenarios], "scenario terms")
+        by_term = {(r["包ID"], r["词条"]): r for r in index}
+        check(cells == [dict(对照场景=r["intent"], **by_term[k, r[c]]) for r in lib.scenarios
+                        for c in LANG for k in [c + "-" + r["suffix"]]], "scenario records")
+        check(all(r["公开链接1"] == lib.links(r["包ID"], r["词条"])[0] for r in cells), "scenario links")
+    if "japanesePairs" in counts or lib.ja_examples:
+        pairs = read(root / "日语联想出处.tsv")
+        check(len(pairs) == counts["japanesePairs"] and pairs == list(tables.japanese_pairs(lib)),
+              "Japanese pair references")
     usage = read(root / "交流场景.tsv")
     source_keys = set(lib.usage)
     check(len(usage) == len(source_keys) == counts["usage"] and
@@ -136,21 +150,31 @@ def check_zip(path, root):
             check(z.read(rel) == (root / rel).read_bytes(), "archive differs: " + rel)
 
 
-def build(out, cache, jobs, zipped):
+def build(out, cache, jobs, zipped, catalog_weights=False):
     out = out.resolve()
     target = out.parent / (out.name + ".zip")
     check(not out.exists() and (not zipped or not target.exists()), "choose an unused output name")
     check(cache is None or (cache != out and not cache.is_relative_to(out)), "cache inside export")
     check(1 <= jobs <= 8, "jobs must be between 1 and 8")
     lib = Library()
-    frozen = {p: (HERE / p).read_bytes() for p in SOURCE_FILES}
+    inputs = [HERE / p for p in SOURCE_FILES] + [chinese.locale_feed.ROOT / "locale_versions.tsv"]
+    caps = chinese.locale_feed.ROOT / "locale_weights.tsv"
+    if catalog_weights:
+        inputs.append(caps)
+    frozen = {p: p.read_bytes() for p in inputs}
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".locale-build-", dir=out.parent) as tmp:
         work = Path(tmp)
         root = work / "dist"
         if cache is None:
             cache = work / "cache"
-        weights = collision.tune(lib, work / "collisions", cache / "weights", jobs, root / "qa/zh/weights.tsv")
+        if catalog_weights:
+            # Replaying the distributed weights keeps unrelated packs byte-for-byte stable.
+            weights = chinese.locale_feed.weights(lib)
+            (root / "qa/zh").mkdir(parents=True)
+            (root / "qa/zh/catalog_weights.tsv").write_bytes(frozen[caps])
+        else:
+            weights = collision.tune(lib, work / "collisions", cache / "weights", jobs, root / "qa/zh/weights.tsv")
         info, zh = chinese.export(lib, root, work, weights)
         print("Chinese supplement verified", zh, flush=True)
         stats, classes = evaluation.evaluate(lib, work, root)
@@ -160,7 +184,7 @@ def build(out, cache, jobs, zipped):
         tables.write_json(root / "catalog.json", doc)
         measures = evaluation.overview(root, stats)
         tables.guide(root, doc, measures)
-        check(all((HERE / p).read_bytes() == data for p, data in frozen.items()), "source changed during build")
+        check(all(p.read_bytes() == data for p, data in frozen.items()), "source changed during build")
         (root / SUMS).write_bytes(checksum(root).encode())
         counts = verify(root)
         if zipped:
@@ -179,6 +203,8 @@ def main():
     group.add_argument("--verify", type=Path)
     group.add_argument("--check", action="store_true", help="validate all editable TSVs")
     parser.add_argument("--zip", action="store_true", help="create or verify the adjacent .zip")
+    parser.add_argument("--catalog-weights", action="store_true",
+                        help="replay the existing Chinese catalog weights without global retuning")
     parser.add_argument("--cache", type=Path, help="optional Chinese QA cache outside output")
     parser.add_argument("--jobs", type=int, default=2, help="Chinese JVM workers")
     args = parser.parse_args()
@@ -191,7 +217,7 @@ def main():
             check_zip(args.verify.parent / (args.verify.name + ".zip"), args.verify)
             print("ZIP OK")
     else:
-        print(build(args.out, args.cache.resolve() if args.cache else None, args.jobs, args.zip))
+        print(build(args.out, args.cache.resolve() if args.cache else None, args.jobs, args.zip, args.catalog_weights))
 
 
 if __name__ == "__main__":

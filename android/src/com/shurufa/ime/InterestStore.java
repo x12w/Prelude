@@ -140,23 +140,62 @@ final class InterestStore {
         return f;
     }
 
-    // Until the first extended snapshot is available the APK can still preview
-    // the new packs. A seed never authorizes a download or changes an IME.
-    private static Directory offers(Context c,Feed current) throws IOException {
-        if (current!=null && current.locales!=null) return current.directory;
-        Directory index;
-        if (current==null) {
-            try (InputStream in=c.getAssets().open("interests/catalog.tsv")) {
-                index=new Directory(WordPack.readBytes(in));
-            }
-        } else {
-            index=new Directory();
-            index.append(current.directory);
+    private static Directory bundled(Context c,Feed current) throws IOException {
+        byte[] base,extra=null;
+        try (InputStream in=c.getAssets().open("interests/catalog.tsv")) {
+            base=WordPack.readBytes(in);
         }
         try (InputStream in=c.getAssets().open("interests/locales.tsv")) {
-            index.append(new Directory(WordPack.readBytes(in),true));
+            extra=WordPack.readBytes(in);
         } catch (java.io.FileNotFoundException legacy) { /* Legacy or minimal build. */ }
+        if (current!=null && current.index.equals(WordPack.sha256(base))
+                && (extra==null || WordPack.sha256(extra).equals(current.locales))) return current.directory;
+        Directory index=new Directory(base);
+        if (extra!=null) index.append(new Directory(extra,true));
         return index;
+    }
+
+    // After an app upgrade a cached multilingual directory can predate the
+    // bundled catalog. Only add previews from a demonstrably newer superset.
+    // Never mutate the signed directory used for downloads or local receipts.
+    private static Directory offers(Context c,Feed current) throws IOException {
+        if (current==null) return bundled(c,null);
+        Directory live=current.directory;
+        try {
+            Directory seed=bundled(c,current);
+            if (seed.items.size()<=live.items.size()) return live;
+            boolean newer=current.locales==null;
+            for (Item available:live.items.values()) {
+                Item sample=seed.items.get(available.id);
+                if (sample==null || !sample.locale.equals(available.locale) || sample.version<available.version
+                        || sample.version==available.version && !sample.sha.equals(available.sha)) return live;
+                if (sample.version>available.version) newer=true;
+            }
+            if (!newer) return live;
+            SharedPreferences history=state(c);
+            Set<String> revoked=UpdateChecks.revoked(history);
+            Directory samples=new Directory();
+            for (Item item:seed.items.values()) {
+                if (live.items.containsKey(item.id) || live.groups.containsKey(item.id) || revoked.contains(item.sha)
+                        || history.getInt(FEED+"max_"+item.id,0)>0) continue;
+                samples.items.put(item.id,item);
+                samples.previews.add(item.id);
+            }
+            Directory view=new Directory();
+            view.append(live);
+            view.append(samples);
+            for (String[] row:seed.groups.values()) {
+                if (view.groups.containsKey(row[0]) || view.items.containsKey(row[0])) continue;
+                // A new bundle may simply regroup existing signed packs.
+                // Omit incomplete groups, never silently change their membership.
+                List<String> members=java.util.Arrays.asList(row[2].split(" "));
+                if (view.items.keySet().containsAll(members)) view.groups.put(row[0],row);
+            }
+            return view;
+        } catch (IOException invalidSeed) {
+            // The optional APK preview must not block a verified catalog.
+            return live;
+        }
     }
 
     private static final class Ref {
@@ -434,7 +473,9 @@ final class InterestStore {
                 // show it and ask for the user's new selection before downloading.
                 for (String id:fetch) {
                     Item item=feed.directory.items.get(id), offered=shown.catalog.packs.get(id).offer;
-                    if (item==null && offered!=null && feed.locales==null) throw new Unlisted();
+                    // Distinguish a new seed entry from a previously signed
+                    // listing that has disappeared since the picker was opened.
+                    if (item==null && state(c).getInt(FEED+"max_"+id,0)==0) throw new Unlisted();
                     if (item==null || offered==null || !item.sha.equals(offered.sha)) throw new Changed();
                     Ref old=bindings.get(id);
                     require(old==null || item.version>old.version || item.version==old.version && old.digest.equals(item.sha),

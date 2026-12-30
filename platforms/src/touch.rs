@@ -9,7 +9,7 @@ use std::{
 };
 
 const OPTIONS: &[(&str, i32)] = &[
-    ("touchLook", 8),
+    ("touchLook", 88),
     ("accent", 16),
     ("theme", 2),
     ("quiet", 1),
@@ -73,7 +73,9 @@ fn appearance_is_independent_of_desktop_settings() {
     assert_eq!(preference(&dir, "accent", -1).unwrap(), 0);
     assert_eq!(preference(&dir, "accent", 16).unwrap(), 16);
     assert_eq!(preference(&dir, "touchLook", 8).unwrap(), 8);
-    assert!(preference(&dir, "touchLook", 9).is_err());
+    assert_eq!(preference(&dir, "touchLook", 88).unwrap(), 88);
+    assert!(preference(&dir, "touchLook", 89).is_err());
+    preference(&dir, "touchLook", 8).unwrap();
     assert!(preference(&dir, "learn", 1).is_err());
     assert_eq!(preference(&dir, "accent", -1).unwrap(), 16);
     assert_eq!(preference(&dir, "touchLook", -1).unwrap(), 8);

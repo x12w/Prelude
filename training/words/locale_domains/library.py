@@ -21,13 +21,15 @@ COLUMNS = {
     "terms": "id term reading type tier scene note",
     "evidence": "id term source position match",
     "ja_pairs": "id left right",
+    "ja_pair_notes": "id left right form reading note position url",
     "groups": "id title members",
     "scopes": "locale label pack term note",
     "topics": "title packs legacy note",
     "contrasts": "theme a first b second note",
     "usage": "id term activity audience guidance",
+    "scenarios": "suffix intent " + " ".join(LANG) + " guidance",
 }
-SNAPSHOT = "2026-12-17"
+SNAPSHOT = "2026-12-28"
 SOURCE_FILES = [x + ".tsv" for x in COLUMNS]
 
 
@@ -49,14 +51,19 @@ def table(name, folder=HERE):
             yield row
 
 
-def source_ok(r):
-    u = urlsplit(r["url"])
+def checked_site(url):
+    u = urlsplit(url)
     check(u.hostname and u.username is None and u.password is None and u.scheme in ("https", "http")
-          and u.hostname.removeprefix("www.") == r["site"] and " " not in r["url"]
-          and r["id"] == "r" + domain.digest(r["url"].encode())[:14]
+          and " " not in url
           and not any(k.lower().startswith(("utm_", "token", "msockid", "fbclid", "sessionid",
                                             "tracking", "gclid", "share_token", "sid="))
-                      or k.lower() == "sid" for k, _ in parse_qsl(u.query)), r["id"])
+                      or k.lower() == "sid" for k, _ in parse_qsl(u.query)), "invalid source URL")
+    return u.hostname.removeprefix("www.")
+
+
+def source_ok(r):
+    check(checked_site(r["url"]) == r["site"] and
+          r["id"] == "r" + domain.digest(r["url"].encode())[:14], r["id"])
 
 
 def spell(code, word, reading):
@@ -184,11 +191,26 @@ class Library:
                 allowed.remove("es-419")
             check(len(allowed) <= 1, ("bundle mixes regions", k, allowed))
             self.groups[k] = dict(id=k, title=row["title"], members=ids, lang=code)
-        links = set()
+        pairs = {}
         for row in table("ja_pairs", folder):
             link = row["left"], row["right"]
-            check(row["id"] in self.catalog and row["id"].startswith("ja-") and link not in links, link)
-            links.add(link)
+            check(row["id"] in self.catalog and row["id"].startswith("ja-") and link not in pairs, link)
+            pairs[link] = row["id"]
+        self.ja_examples = []
+        if folder == HERE or (folder / "ja_pair_notes.tsv").is_file():
+            self.ja_examples = self.japanese_examples(pairs)
+        # Older offline snapshots did not yet include the shared scenario index.
+        self.scenarios = []
+        if folder == HERE or (folder / "scenarios.tsv").is_file():
+            scenarios = set()
+            for row in table("scenarios", folder):
+                key = row["suffix"], row["intent"]
+                check(key not in scenarios, ("repeated scenario", key))
+                scenarios.add(key)
+                for code in LANG:
+                    term = code + "-" + row["suffix"], row[code]
+                    check(term in self.examples and self.terms[term]["note"], ("unverified scenario", key, term))
+                self.scenarios.append(row)
         compared = set()
         for row in table("contrasts", folder):
             a, b = (row["a"], row["first"]), (row["b"], row["second"])
@@ -200,6 +222,30 @@ class Library:
         for k in self.catalog:
             pack = self.by_pack[k]
             check(any(x["note"] for x in pack) and any(x["type"] == "word" for x in pack), k)
+
+    def japanese_examples(self, pairs):
+        """Reuse a sourced whole word when possible. Keep particles in the original form."""
+        extra = {}
+        for row in table("ja_pair_notes", self.folder):
+            a, b = pair = row["left"], row["right"]
+            check(pairs.get(pair) == row["id"] and pair not in extra, ("Japanese pair", pair))
+            check(row["form"] in (a + b, a + "の" + b) and len(row["note"]) <= 512
+                  and row["position"] in ("公开摘录", "标题"), ("Japanese example", pair))
+            spell("ja", row["form"], row["reading"])
+            checked_site(row["url"])
+            extra[pair] = row
+        result = []
+        for (a, b), k in pairs.items():
+            word = a + b
+            if (a, b) in extra:
+                result.append(extra[a, b])
+                continue
+            term = self.terms.get((k, word))
+            evidence = self.examples.get((k, word))
+            check(term and term["reading"] and term["note"] and evidence, ("missing Japanese example", k, word))
+            result.append(dict(id=k, left=a, right=b, form=word, reading=term["reading"], note=term["note"],
+                               position=evidence[0]["position"], url=self.links(k, word)[0]))
+        return result
 
     def links(self, k, term):
         return [self.src[x["source"]]["url"] for x in self.examples.get((k, term), [])]

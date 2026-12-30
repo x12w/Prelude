@@ -367,7 +367,7 @@ static void panelGeometry(){
             CHECK(next<PRE_SAMPLE_WORDS);
         }
     }
-    for(int look=PRE_FROSTED;look<=PRE_NEON;++look)
+    for(int look=PRE_FROSTED;look<PRE_PRESET+PRE_PRESETS;++look)
         for(int vertical:{0,1})for(int size:{10,13,17,22})
             for(int n:{1,3,5,8,9})for(int numbers:{0,1})for(int wide:{0,1})
                 for(auto [width,height]:{std::pair{692.,172.},std::pair{688.,270.},
@@ -504,6 +504,10 @@ int main(int argc,char **argv){
         CHECK(prelude_appearance(ime.s).accent==7 && ime.view().revision==editing);
         opt("look",11);prelude_refresh(ime.s);
         CHECK(prelude_appearance(ime.s).accent==16 && ime.view().revision==editing);
+        opt("look",PRE_PRESET+PRE_PRESETS-1);prelude_refresh(ime.s);
+        CHECK(prelude_appearance(ime.s).look==PRE_PRESET+PRE_PRESETS-1 && ime.view().revision==editing);
+        CHECK(prelude_option(profile,"look",PRE_PRESET+PRE_PRESETS)<0);
+        opt("look",11);
         CHECK(prelude_option(profile,"accent.4",2)<0);
         opt("rememberAccent",0);opt("look",0);
         CHECK(prelude_option(profile,"accent",-1)==16);

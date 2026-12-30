@@ -814,8 +814,40 @@ ApplicationWindow {
         }
     }
 
+    component StyleButton: AbstractButton {
+        id: styleButton
+        required property int look
+        objectName: "style"+look
+        width: Math.floor((parent.width+7)/parent.columns)-7
+        height: 40
+        readonly property bool active: win.settings.style === look
+        hoverEnabled: true
+        text: win.ui(appModel.styles[look])
+        Accessible.role: Accessible.RadioButton
+        Accessible.checked: active
+        onClicked: appModel.setOption("style",look)
+        background: Rectangle {
+            radius: 10
+            color: styleButton.active ? win.tint : styleButton.hovered ? win.control : win.surface
+            border.width: styleButton.active || styleButton.visualFocus ? 2 : 1
+            border.color: styleButton.active || styleButton.visualFocus ? win.accent : win.outline
+        }
+        contentItem: Copy {
+            text: styleButton.text
+            color: styleButton.active ? win.accentInk : win.ink
+            font.pixelSize: 14; font.weight: styleButton.active ? Font.Medium : Font.Normal
+            fontSizeMode: Text.HorizontalFit; minimumPixelSize: 12
+            horizontalAlignment: Text.AlignHCenter
+        }
+    }
+
     component AppearancePage: Column {
         width: parent.width
+        id: page
+        // Presets follow the built-in looks and own their colors.
+        readonly property var presetGroups: appModel.presetGroups
+        readonly property bool preset: win.settings.style >= presetGroups[0].first
+        property int presetGroup: Math.max(0, presetGroups.findIndex(g => win.settings.style >= g.first && win.settings.style < g.first+g.count))
         Title { text: win.ui("界面") }
         Group {
             Setting {
@@ -827,41 +859,54 @@ ApplicationWindow {
                 x: 18; width: parent.width-36; topPadding: 16; bottomPadding: 15; spacing: 12
                 Copy { text: win.ui("外观样式"); font.weight: Font.Medium }
                 Grid {
-                    id: looksGrid
                     width: parent.width; columns: width >= 740 ? 6 : 4; spacing: 7
                     Repeater {
-                        model: appModel.styles
+                        model: page.presetGroups[0].first
+                        delegate: StyleButton { required property int index; look: index }
+                    }
+                }
+                Copy { topPadding: 4; text: win.ui("风格预设"); font.weight: Font.Medium }
+                Flow {
+                    width: parent.width; spacing: 6
+                    Repeater {
+                        model: page.presetGroups
                         delegate: AbstractButton {
-                            id: styleButton
+                            id: chip
                             required property int index
-                            required property string modelData
-                            objectName: "style"+index
-                            width: Math.floor((looksGrid.width+7)/looksGrid.columns)-7
-                            height: 40
-                            readonly property bool active: win.settings.style === index
+                            required property var modelData
+                            objectName: "presetGroup"+index
+                            readonly property bool chosen: page.presetGroup === index
+                            text: win.ui(modelData.name)
                             hoverEnabled: true
-                            text: win.ui(modelData)
+                            leftPadding: 12; rightPadding: 12; height: 30
                             Accessible.role: Accessible.RadioButton
-                            Accessible.checked: active
-                            onClicked: appModel.setOption("style",index)
+                            Accessible.checked: chosen
+                            onClicked: page.presetGroup = index
                             background: Rectangle {
-                                radius: 10
-                                color: styleButton.active ? win.tint : styleButton.hovered ? win.control : win.surface
-                                border.width: styleButton.active || styleButton.visualFocus ? 2 : 1
-                                border.color: styleButton.active || styleButton.visualFocus ? win.accent : win.outline
+                                radius: 15
+                                color: chip.chosen ? win.tint : chip.hovered ? win.control : "transparent"
+                                border.width: chip.visualFocus ? 2 : 1
+                                border.color: chip.chosen || chip.visualFocus ? win.accent : win.outline
                             }
                             contentItem: Copy {
-                                text: styleButton.text
-                                color: styleButton.active ? win.accentInk : win.ink
-                                font.pixelSize: 14; font.weight: styleButton.active ? Font.Medium : Font.Normal
-                                horizontalAlignment: Text.AlignHCenter
+                                text: chip.text; font.pixelSize: 13
+                                color: chip.chosen ? win.accentInk : win.ink
                             }
                         }
                     }
                 }
+                Grid {
+                    width: parent.width; spacing: 7
+                    columns: width >= 660 && page.presetGroups[page.presetGroup].count > 6 ? 4 : 3
+                    Repeater {
+                        model: page.presetGroups[page.presetGroup].count
+                        delegate: StyleButton { required property int index; look: page.presetGroups[page.presetGroup].first + index }
+                    }
+                }
             }
-            Divider {}
+            Divider { visible: !page.preset }
             Setting {
+                visible: !page.preset
                 glyph: "tune"; title: win.ui("强调色")
                 description: win.ui(win.accents[win.settings.accent].name)
                 Grid {

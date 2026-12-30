@@ -131,6 +131,7 @@ stdenv.mkDerivation {
         ./CMakeLists.txt
         ./desktop/CMakeLists.txt
         ./desktop/theme/catalog.json
+        ./desktop/theme/presets.json
         ./desktop/theme/catalog.cmake
         (sourceFiles ./. [
           ".cpp"

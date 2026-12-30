@@ -291,6 +291,47 @@ public final class InterestUiTest extends Instrumentation {
         } finally { bitmap.recycle(); }
     }
 
+    // Run first on a fresh offline fixture. The display seed is newer than
+    // the first signed catalog, while the second one authorizes the new rows.
+    private void upgrade(Context context) throws Exception {
+        android.content.SharedPreferences fixture=context.getSharedPreferences("fixture",0);
+        check(InterestStore.checked(context)==0,"upgrade needs a fresh preview");
+        fixture.edit().putBoolean("earlier",true).commit();
+        try {
+            check(InterestStore.check(context).forLanguage("en").packs.get("en-valorant").previewOnly(),
+                    "available for preview over an older signed directory");
+            open("en");
+            query("en-valorant");
+            selected(0,false);
+            ui(new Runnable() { public void run() {
+                check(I18n.t("检查更新").contentEquals(((TextView)tag("bulk")).getText()),"no select all on previews");
+            }});
+            click("pack.en-valorant");
+            ui(new Runnable() { public void run() {
+                check(I18n.t("检查更新").contentEquals(((TextView)tag("bulk")).getText()),"preview-only detail");
+                check(((ListView)tag("list")).getCount()>=4,"show description and examples");
+            }});
+        } finally { fixture.edit().remove("earlier").commit(); }
+        click("bulk");
+        if (UpdateChecks.metered(context)) confirm("继续");
+        final boolean[] ready={false};
+        long end=SystemClock.uptimeMillis()+12000;
+        while (!ready[0] && SystemClock.uptimeMillis()<end) {
+            SystemClock.sleep(60);
+            ui(new Runnable() { public void run() {
+                ready[0]=I18n.t("选用词库").contentEquals(((TextView)tag("bulk")).getText());
+            }});
+        }
+        check(ready[0] && InterestStore.installedCount(context)==0,"refresh only makes the pack selectable");
+        click("bulk");
+        click("back");
+        selected(1,true);
+        click("pack.en-valorant");
+        selected(0,false);
+        click("back");
+        closed();
+    }
+
     private void localized(Context context) throws Exception {
         String[] packs={"en-gbcraft","ja-genshin","ko-coop","es-lollat","fr-groupe","de-zocken","pt-papo","ru-game","zh-sf"};
         Set<String> expected=new LinkedHashSet<>();
@@ -390,6 +431,10 @@ public final class InterestUiTest extends Instrumentation {
             locale=context.getSharedPreferences("settings",0).getString(I18n.PREF,"");
             I18n.change(context,args.getString("locale","zh"));
             check(Endpoints.BASE.isEmpty() && InterestSource.available(),"build a PREVIEW_INTERESTS=fixture preview");
+            if ("yes".equals(args.getString("upgrade"))) {
+                upgrade(context);
+                start=InterestStore.browse(context);
+            }
             Set<String> prepare=new LinkedHashSet<>();
             prepare.add("riichi");
             prepare.add("detective");

@@ -40,12 +40,20 @@ final class Skin {
     static final int CLASSIC = 4, FROSTED = 5, LIQUID = 6, MECHANICAL = 7, CONTRAST = 8;
     static final int PORCELAIN = 9, LETTER = 10, BARE = 11, GRID = 12,
             BONBON = 13, TYPEWRITER = 14, PIXEL = 15, NEON = 16;
+    /** 风格预设紧接在内置样式之后，自带颜色，不使用配色表。顺序见 presets.json，只在末尾新增。 */
+    static final int FIRST_PRESET = 17;
+    static boolean fixed(int style) { return style >= FIRST_PRESET && style < STYLES.length; }
     static final String QUIET = "skin_quiet_details";
     static final String REMEMBER = "skin_remember_palette";
     private static final String PALETTE_FOR = "skin_palette_for_";
-    static final String[] STYLES = {"标准", "扁平", "圆润", "小圆角", "经典",
+    static final String[] STYLES = styles("标准", "扁平", "圆润", "小圆角", "经典",
             "磨砂透明", "液态玻璃", "机械键帽", "高对比",
-            "青花瓷", "朱印信笺", "极简无框", "几何拼色", "奶油软糖", "复古打字机", "像素终端", "日落霓虹"};
+            "青花瓷", "朱印信笺", "极简无框", "几何拼色", "奶油软糖", "复古打字机", "像素终端", "日落霓虹");
+    private static String[] styles(String... names) {
+        String[] all = java.util.Arrays.copyOf(names, names.length + PresetLooks.NAMES.length);
+        System.arraycopy(PresetLooks.NAMES, 0, all, names.length, PresetLooks.NAMES.length);
+        return all;
+    }
     static boolean glass(int style) { return style == FROSTED || style == LIQUID; }
     static final String REDUCE_TRANSPARENCY = "skin_reduce_transparency";
 
@@ -78,7 +86,7 @@ final class Skin {
         if (style < 0 || style >= STYLES.length || palette < 0 || palette >= PreludeUi.COLORS.length) return null;
         Profile p = new Profile();
         p.id = id; p.style = style; p.palette = palette;
-        p.name = I18n.t(PreludeUi.COLORS[palette]) + (style == 0 ? "" : " · " + I18n.t(STYLES[style]));
+        p.name = fixed(style) ? I18n.t(STYLES[style]) : I18n.t(PreludeUi.COLORS[palette]) + (style == 0 ? "" : " · " + I18n.t(STYLES[style]));
         return p;
     }
 
@@ -91,7 +99,7 @@ final class Skin {
 
     static List<Profile> presets() {
         ArrayList<Profile> out = new ArrayList<>();
-        for (int s = 0; s < STYLES.length; s++) out.addAll(presets(s));
+        for (int s = 0; s < FIRST_PRESET; s++) out.addAll(presets(s));
         return out;
     }
 

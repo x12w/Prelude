@@ -22,7 +22,11 @@ inline constexpr std::array materials{
 inline constexpr std::array accents{
 @accents@};
 
+// Styles after the built-in catalog have one color of their own.
+inline constexpr int builtin = 12;
+
 inline std::string theme(int style, int accent, bool dark) {
+    if (style >= builtin) return "prelude-" + std::string(materials.at(style).id) + (dark ? "-dark" : "-light");
     return "prelude-" + std::string(materials.at(style).id) + "-" +
            std::string(accents.at(accent).id) + (dark ? "-dark" : "-light");
 }

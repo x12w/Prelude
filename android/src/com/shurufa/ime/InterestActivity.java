@@ -150,6 +150,8 @@ public final class InterestActivity extends Activity {
             original.clear();
             original.addAll(active);
             chosen.retainAll(catalog.packs.keySet());
+            for (String id:catalog.directory.previews)
+                if (catalog.packs.get(id).previewOnly()) chosen.remove(id);
         }
 
         boolean changed() { return !chosen.equals(original) || catalog.missing(chosen)>0; }
@@ -725,14 +727,15 @@ public final class InterestActivity extends Activity {
             }
         }
         boolean clearAll=level()==ROOT && tab==CHOSEN && !adapter.searching();
-        int shown=adapter.visible.members.size(),picked=adapter.visible.selected(selected);
+        int shown=adapter.visible.selectable,picked=adapter.visible.selected(selected);
         adjustForKeyboard(root.getHeight());
         if (level()==PACK) {
             action.setVisibility(View.VISIBLE);
             scope.setText(pack().local==null ? wordsLabel(pack().count)+" · "+bytes(pack().size)
                     : adapter.searching() ? I18n.format("%d 个结果",adapter.termCount) : wordsLabel(pack().count));
             boolean active=selected.contains(key());
-            action.setText(active ? I18n.t("取消选择") : I18n.t("选用词库"));
+            action.setText(pack().previewOnly() ? I18n.t("检查更新") :
+                    active ? I18n.t("取消选择") : I18n.t("选用词库"));
             action.setSelected(active);
         } else if (tab==DOWNLOADED) {
             int updates=session.catalog.attention.size();
@@ -741,6 +744,11 @@ public final class InterestActivity extends Activity {
             action.setSelected(false);
             scope.setText(updates>0 ? I18n.format("有 %d 项资源待处理",updates) :
                     InterestStore.checked(this)==0 ? packsLabel(shown) : I18n.t("上次检查 ")+PredictionSettings.date(InterestStore.checked(this)));
+        } else if (shown==0 && !adapter.visible.members.isEmpty()) {
+            action.setVisibility(View.VISIBLE);
+            action.setSelected(false);
+            scope.setText(I18n.t("预览")+" · "+packsLabel(adapter.visible.members.size()));
+            action.setText(I18n.t("检查更新"));
         } else {
             action.setSelected(false);
             boolean showClear=clearAll || (shown==picked && tab!=CHOSEN);
@@ -774,13 +782,15 @@ public final class InterestActivity extends Activity {
 
     void toggle(InterestCatalog.Pack p) {
         if (session.saving) return;
+        if (p.previewOnly()) { checkUpdates(); return; }
         if (!session.chosen.add(p.id)) session.chosen.remove(p.id);
         changed();
     }
 
     void toggle(InterestCatalog.Group g) {
         if (session.saving) return;
-        g.select(session.chosen,g.selected(session.chosen)!=g.members.size());
+        if (g.selectable==0) { checkUpdates(); return; }
+        g.select(session.chosen,g.selected(session.chosen)!=g.selectable);
         changed();
     }
 

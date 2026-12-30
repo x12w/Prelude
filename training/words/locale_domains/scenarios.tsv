@@ -1,0 +1,38 @@
+suffix	intent	zh	en	ja	ko	es	fr	de	pt	ru	guidance
+xparcel	查询包裹进度	快递单号	tracking number	追跡番号	운송장번호	número de seguimiento	numéro de suivi	Sendungsnummer	código de rastreamento	трек-номер	先确认要查的是运单还是订单，同一笔订单可能分为几个包裹。
+xparcel	填写收件人	收件人	recipient	受取人	수취인	destinatario	destinataire	Empfänger	destinatário	получатель	运单里收件人和寄件人分栏，代收人又是另一种身份。
+xparcel	申请退货	退货申请	return request	返品手続き	반품 신청	devolución	étiquette de retour	Retoure	solicitar a devolução	заявка на возврат	法语示例是寄回商品的退货标签。其余栏可表示申请、手续或退货本身，退款需要另查进度。
+xrent	看租房合同	租赁合同	rental agreement	賃貸借契約	임대차계약서	contrato de alquiler	contrat de location	Mietvertrag	contrato de aluguel	договор найма	合同名称依当地租赁习惯而变，韩语示例强调书面的合同文件。
+xrent	确认押金	押金	deposit	敷金	보증금	fianza	dépôt de garantie	Mietkaution	depósito caução	залог за квартиру	日语敷金与礼金另计。法语 caution 也可能指担保人，先确认所指。
+xcampus	找课表	课程表	class schedule	時間割	시간표	horarios	emploi du temps	Stundenplan	grade horária	расписание занятий	在选课页面找时间地点。西班牙语 horarios 也可泛指时间安排。
+xcampus	安排考试	期末考试	final exam	定期試験	기말고사	exámenes	partiels	Klausur	provas e trabalhos	экзаменационная сессия	葡语示例包括考试和作业，德语指笔试，俄语指一段考试期。具体日期与考核方式要分开查。
+xoffice	线上开会	视频会议	online meeting	オンライン会議	화상회의	unirse a la reunión	réunion à distance	Videokonferenz	ingressar na reunião	видеовстреча	西班牙语和葡萄牙语示例是加入会议的界面操作，其他栏多为会议的名称。
+xoffice	提出休假	年假	annual leave	年次有給休暇	연차 사용	vacaciones anuales	congé annuel	Urlaubsantrag	férias	ежегодный отпуск	韩语是使用年假，德语是休假申请。只对照传达意图的用词，不统一天数或申请条件。
+xaccess	读屏工具	屏幕阅读器	screen reader	スクリーンリーダー	스크린 리더	lector de pantalla	lecteur d’écran	Screenreader	leitor de tela	скринридер	这里用巴西葡语。葡萄牙地区可另查当地无障碍包。
+xaccess	盲文	盲文	braille	点字	점자	braille	braille	Braille	braille	шрифт Брайля	指文字系统。查显示器或输入方式时再加对应设备名。
+xaccess	键盘操作	辅助功能快捷键	keyboard navigation	キーボード操作	키보드 조작	atajos de teclado	navigation au clavier	Tastaturbedienung	atalhos de teclado	горячие клавиши	键盘导航涉及焦点移动，快捷键通常直接触发一个动作。两者都可用于说明无障碍需求。
+xaudio	录音设备	麦克风输入	microphone	マイク	콘덴서 마이크	micrófonos	microphone	Mikrofone	microfones	микрофоны	中文示例是输入选项，韩语示例专指电容麦克风，其他栏含复数形式。
+xaudio	处理环境噪声	降噪处理	noise reduction	ノイズ除去	노이즈 제거	reducción de ruido	bruit de fond	Rauschunterdrückung	redução de ruído	шумоподавление	法语示例说的是背景噪声本身，用来说明想处理的问题。
+xaudio	混音环节	混音器	mixing	ミキシング	믹싱	mezcla	mixage audio	Mixing	mixagem	сведение	中文示例是混音时常见的设备或工具，其余多指操作过程。
+xbike	请车店检查刹车	刹车	brakes	ブレーキ	브레이크	frenos	freins	Bremsen einstellen	freios	настройка тормозов	德语和俄语示例带有调整刹车的意思。葡萄牙用词另列在 pt-PT 包。
+xbike	修补或更换轮胎	补胎	flat tire	パンク修理	펑크 수리	pinchazo	changement de chambre à air	Schlauchwechsel	câmara de ar	замена камеры	区分爆胎或漏气的症状、补胎服务和更换内胎。葡语示例指内胎。
+xsew	缝纫机	缝纫机	sewing machine	ミシン	재봉틀	máquina de coser	machine à coudre	Nähmaschine	máquina de costura	швейная машина	韩语社群也会说 미싱。查配件时最好同时说明机型。
+xsew	纸样上的缝份	缝份	seam allowance	縫い代	시접	margen de costura	marge de couture	Nahtzugabe	margem de costura	припуск на шов	取用纸样时常问是否已含缝份，缝线和裁边之间的距离需要单独确认。
+xsew	机缝压脚	压脚	presser foot	押さえ	노루발	prensatelas	pied presseur	Nähfuß	calcador	прижимная лапка	法语也见 pied-de-biche，葡语还见 pé calcador。此处只按缝纫机零件理解。
+xastro	约人观星	天文观测	observing	天体観測	천체 관측	observación	observation du ciel	Himmelsbeobachtung	observação noturna	наблюдения	葡语例指夜间观测，有些语言需要从前文判断是天文观测。
+xastro	选择望远镜	光学望远镜	telescope	天体望遠鏡	천체망원경	telescopio	télescope	Teleskop	telescópio	телескоп	按观测场景找设备，中文进一步限定为光学望远镜。
+xpet	带狗散步	遛狗牵绳	harness	犬の散歩	리드줄	correa	laisse	Gassi gehen	peitoral	выгул собак	英语和葡语示例指胸背带。韩、西、法语示例侧重牵引绳。动作用词和用品名称可分开查。
+xpet	猫砂和猫砂盆	混合猫砂	cat litter	猫砂	고양이 모래	arenero	bac à litière	Katzentoilette	caixa de areia	лоток	中英日韩示例侧重猫砂，后面几栏侧重放猫砂的容器。
+xpottery	在陶轮上成型	拉坯机	potter's wheel	ろくろ	물레	torno de alfarero	tour de potier	Töpferscheibe	torno cerâmico	гончарный круг	同一设备可能有手动和电动版本。日语常用假名，也有轆轤的写法。
+xpottery	釉料	釉料	glaze	釉薬	유약	esmalte	émail	Glasur	esmalte	глазурь	同一拼写在涂料、美甲或烘焙场景可有别义。这里只收陶艺语境。
+xpottery	素烧	素烧	bisque firing	素焼き	초벌구이	bizcochado	cuisson biscuit	Schrühbrand	queima de biscoito	утильный обжиг	对照陶坯第一次烧成的叫法。法语 biscuit 和葡语 biscoito 放在陶艺语境中理解。
+xlibrary	出示读者证	读者证	library card	図書館カード	대출회원증	carné de lector	carte de bibliothèque	Bibliotheksausweis	carteirinha de usuário	читательский билет	读者证、会员卡和账户号码在借阅页面可能分开填写。
+xlibrary	申请续借	续借	renew	貸出延長	대출연장	renovar el préstamo	prolonger	Medien verlängern	renovar o empréstimo	продлить книгу	这里是延长借期。证件续期、归还后再借和预约下一本书另查。
+xlibrary	预约图书	预约图书	place a hold	予約図書	예약도서	reservar	réserver un livre	Medien vormerken	reservar	забронировать книгу	有的入口写动作，有的写已预约的书。取书地点和保留期限看下一步通知。
+xlibrary	找馆藏与书目	馆藏目录	library catalog	蔵書検索	자료검색	catálogo en línea	catalogue en ligne	Online-Katalog	catálogo online	электронный каталог	可从目录名或检索入口进入。查到书目后还要核对分馆和在架状态。
+xtype	对齐文字基线	基线	baseline	ベースライン	기준선	línea de base	ligne de base	Grundlinie	linha de base	базовая линия	比较文字排列的参照线，行距和基线偏移请分开查。
+xtype	预留印刷出血	出血	bleed area	塗り足し	도련	sangrado	fond perdu	Beschnittzugabe	sangria	вылеты	版面超出成品裁切边的区域，留量按印厂给的模板核对。
+xtype	核对校样	校样	proofs	校正紙	교정지	pruebas de texto	épreuve	Korrekturabzug	prova digital	корректура	同一校对环节里可能指纸样、电子样或校对工作，约交付物时写明介质。
+xreuse	查大件收运	大件垃圾	bulky waste	粗大ごみ	대형폐기물	residuos voluminosos	petits encombrants	Sperrmüll	resíduos volumosos	крупногабаритные отходы	法语此处限较小的杂物。查收运页面时核对当地的尺寸和预约条件。
+xreuse	问厨余分类	厨余垃圾	food waste	生ごみ	음식물쓰레기	restos de comida	déchets alimentaires	Küchenabfälle	lixo orgânico	пищевые отходы	有的分类只涉及食物残渣，有的还收其他有机物。名称相近也要核对接收清单。
+xreuse	寻找线下回收点	回收点	recycling points	集積所	재활용센터	punto limpio	point de collecte	Sammelstellen	ponto de entrega voluntária	пункт приёма	小区集中投放处、回收中心和专门接收点用途不同，查明所收物品再前往。

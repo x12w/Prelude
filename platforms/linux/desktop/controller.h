@@ -11,6 +11,7 @@ class Controller final : public QObject {
     Q_CLASSINFO("D-Bus Interface", "org.wenxian.Prelude.Window")
     Q_PROPERTY(QVariantMap options READ options NOTIFY optionsChanged)
     Q_PROPERTY(QStringList styles READ styles CONSTANT)
+    Q_PROPERTY(QVariantList presetGroups READ presetGroups CONSTANT)
     Q_PROPERTY(QVariantList accents READ accents CONSTANT)
     Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY optionsChanged)
     Q_PROPERTY(prelude::Library *library READ library CONSTANT)
@@ -20,6 +21,7 @@ public:
     Controller();
     QVariantMap options() const;
     QStringList styles() const;
+    QVariantList presetGroups() const;
     QVariantList accents() const;
     QVariantList shortcuts() const;
     Library *library() { return &library_; }

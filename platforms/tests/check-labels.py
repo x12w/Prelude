@@ -61,6 +61,11 @@ def main():
     for item in theme["styles"] + theme["accents"]:
         if item["name"] not in keys:
             missing.append("theme: " + item["name"])
+    presets = json.loads((DESKTOP / "theme/presets.json").read_text(encoding="utf-8"))
+    for item in presets["groups"] + presets["styles"]:
+        # Color schemes such as Nord keep their own names.
+        if HAN.search(item["name"]) and item["name"] not in keys:
+            missing.append("preset: " + item["name"])
     if missing:
         raise SystemExit("Missing desktop labels\n" + "\n".join(missing))
     print(f"{len(keys)} desktop labels in 9 languages, {len(SOURCES)} files checked")

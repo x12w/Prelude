@@ -68,17 +68,23 @@ public final class KeyboardView extends View {
     private static int onLum(float l) { return l > 0.55f ? DARK_TEXT : LIGHT_TEXT; }
     /** 候选栏/工具栏这类没有按键底的文字：手动指定优先，否则有背景图时按顶部亮度自动选 */
     private int barFg() {
-        if (themedBar()) return edition().colors[EditionLooks.INK];
+        if (themedBar()) return edition().barInk();
         if (skin == null || !skin.on) return theme.text;
         if (skin.textColor != 0) return skin.textColor == 1 ? LIGHT_TEXT : DARK_TEXT;
         if (skin.barLum >= 0) return onLum(skin.barLum);
         return theme.text;
     }
-    private int barDim() { return themedBar() ? edition().colors[EditionLooks.MUTED] : barFg() == theme.text ? theme.dim : (barFg() & 0x00FFFFFF) | 0xB0000000; }
+    private int barDim() { return themedBar() ? edition().barMuted() : barFg() == theme.text ? theme.dim : (barFg() & 0x00FFFFFF) | 0xB0000000; }
+
+    /** 风格预设自带颜色，其余样式跟随配色。 */
+    private PreludeUi colors() {
+        int palette = previewProfile != null ? previewProfile.palette : PreludeUi.paletteOf(getContext());
+        return new PreludeUi(getContext(), palette, skin == null ? 0 : skin.style);
+    }
 
     /** 浅色/深色模式改了：重新取色 */
     public void reloadTheme() {
-        theme = previewProfile != null ? new PreludeUi(getContext(), previewProfile.palette) : new PreludeUi(getContext());
+        theme = colors();
         material = KeyMaterial.create(theme, skin);
         refreshBackground();
         invalidate();
@@ -87,6 +93,7 @@ public final class KeyboardView extends View {
     public void reloadSkin() {
         if (previewProfile != null) { setPreview(previewProfile); return; }
         skin = Skin.load(getContext());
+        theme = colors();
         material = KeyMaterial.create(theme, skin);
         refreshDock();
         invalidate();
@@ -122,8 +129,8 @@ public final class KeyboardView extends View {
     }
     public void setPreview(Skin.Profile p) {
         previewProfile = p;
-        theme = new PreludeUi(getContext(), p.palette);
         skin = Skin.load(getContext(), p);
+        theme = colors();
         material = KeyMaterial.create(theme, skin);
         refreshDock();
         invalidate();
@@ -2070,6 +2077,12 @@ public final class KeyboardView extends View {
         for (int i = 0; i < n; i++) {
             float w = motion.width(i, measuredWidths[i], dp, left);
             if (x >= candListRight) { x += w; continue; }
+            // The appearance samples cannot be scrolled. Show whole suggestions
+            // there, while keeping the live strip's hint of the next word.
+            if (previewProfile!=null && panes==null && x+w>candListRight) {
+                if (i>0) break;
+                w=candListRight-x;
+            }
             float visible = Math.min(x + w, candListRight) - Math.max(0, x);
             boolean drawable = visible >= Math.min(w - 6 * dp, 54 * dp) && visible > .5f;
             if (i==candRects.size()) candRects.add(new RectF());
@@ -2135,7 +2148,7 @@ public final class KeyboardView extends View {
             hintW = textPaint.measureText(hint) + 4 * dp;
             textPaint.setTextSize(18 * dp);
         }
-        if (panes!=null && labelW+hintW>w-3*dp) {
+        if ((panes!=null || previewProfile!=null) && labelW+hintW>w-3*dp) {
             float room=Math.max(dp,w-3*dp);
             if (hintW>0 && labelW+hintW>room) { hint=""; hintW=0; }
             if (labelW>room) {
@@ -2221,9 +2234,10 @@ public final class KeyboardView extends View {
             float localY = k.rect.centerY();
             if (panes!=null) localY -= panes.dy(k.rect.centerX() >= getWidth()*.5f);
             int row = Math.max(0,(int)((localY-barH-pad)/Math.max(1,rowH)));
+            look.place(k.rect.centerX() / Math.max(1, getWidth()), row, k.code);
             surface = look.surface(row, k.func, highlighted, k.code, isPressed);
             fg = look.foreground(false, highlighted);
-            fgDim = look.colors[EditionLooks.MUTED];
+            fgDim = look.hint();
             iconColor = look.foreground(true, highlighted);
         } else if (keyStyle == Skin.CONTRAST) {
             fg = fgDim = material.ink();

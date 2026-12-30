@@ -181,6 +181,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
             recordPack=b.getString("recordPack");
             if (recTab<0 || recTab>3 || recTab==3 && !LanguageProfile.validCode(recordPack)) recTab=0;
             lookEdit = b.getString("look");
+            lookGroup = b.getInt("lookGroup", -1);
             lookListY = b.getInt("lookListY", 0);
             reviewReturn = b.getInt("reviewReturn", 2);
             reviewOpen = tab == 2 && b.getBoolean("review", false);
@@ -290,6 +291,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         out.putInt("records", recTab);
         out.putString("recordPack",recordPack);
         out.putString("look", lookEdit);
+        out.putInt("lookGroup", lookGroup);
         out.putInt("lookListY", lookListY);
         if (content != null && tab != 2) out.putInt("scrollY", content.getScrollY());
         out.putInt("reviewReturn", reviewReturn);
@@ -498,6 +500,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         showTab(3);
     }
 
+    private int lookGroup = -1;
     private void buildLook(LinearLayout page) {
         if (lookEdit != null) {
             Skin.Profile p = Skin.get(this, lookEdit);
@@ -529,6 +532,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
         color.setTextColor(ui.dim);
         color.setPadding(ui.px(6), ui.px(20), ui.px(12), ui.px(9));
         Skin.Profile current = Skin.get(this, active);
+        if (current != null && Skin.fixed(current.style)) color.setVisibility(View.GONE);
         final int suggested = current != null && current.builtin() ? Skin.suggestedPalette(current.style) : -1;
         if (suggested >= 0 && suggested != ui.palette) {
             String reset = I18n.format("恢复推荐色 · %s", I18n.t(PreludeUi.COLORS[suggested]));
@@ -550,7 +554,14 @@ public final class SettingsActivity extends Activity implements SharedPreference
         }));
         TextView tip = ui.label(I18n.t("点按圆点切换配色。新建方案可自选背景和按键样式。"), 13, ui.dim, false);
         tip.setPadding(ui.px(6), 0, 0, ui.px(4));
-        page.addView(tip);
+        if (current == null || !Skin.fixed(current.style)) page.addView(tip);
+
+        page.addView(header(I18n.t("风格预设")));
+        page.addView(LookPicker.presetCards(this, ui, active, w, lookGroup, new LookPicker.OnPick() {
+            public void pick(Skin.Profile p) { if (!p.id.equals(Skin.activeId(SettingsActivity.this))) applyProfile(p.id); }
+        }, new PreludeUi.OnPick() {
+            public void pick(int group) { lookGroup = group; }
+        }));
 
         page.addView(header(I18n.t("我的方案")));
         for (final Skin.Profile p : Skin.all(this)) {
@@ -694,20 +705,27 @@ public final class SettingsActivity extends Activity implements SharedPreference
             public void onClick(View v) { nameDialog(I18n.t("重命名"), p.name, p, true); }
         });
         nm.setText(p.name);
-        choiceRow(b, R.drawable.ic_palette, I18n.t("主题配色"), null, PreludeUi.COLORS, p.palette, new PreludeUi.OnPick() {
+        if (!Skin.fixed(p.style)) choiceRow(b, R.drawable.ic_palette, I18n.t("主题配色"), null, PreludeUi.COLORS, p.palette, new PreludeUi.OnPick() {
             public void pick(int i) {
                 p.palette = i;
                 Skin.save(SettingsActivity.this, p);
                 if (on) refreshLook(); else preview.setPreview(p);
             }
         });
-        choiceRow(b, R.drawable.ic_tune, I18n.t("按键样式"), null, Skin.STYLES, p.style, new PreludeUi.OnPick() {
-            public void pick(int i) {
-                p.style = i;
-                Skin.save(SettingsActivity.this, p);
-                preview.setPreview(p);
+        TextView style = row(b, R.drawable.ic_tune, I18n.t("按键样式"), null, new View.OnClickListener() {
+            public void onClick(View v) {
+                LookPicker.chooseStyle(ui, p.style, new PreludeUi.OnPick() {
+                    public void pick(int i) {
+                        if (p.style == i) return;
+                        p.style = i;
+                        Skin.save(SettingsActivity.this, p);
+                        refreshLook();
+                    }
+                });
             }
         });
+        style.setText(I18n.t(Skin.STYLES[p.style]));
+        style.setCompoundDrawablesRelative(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 19), null);
         TextView use = row(b, R.drawable.ic_active, on ? I18n.t("正在使用") : I18n.t("使用此方案"), null, on ? null : new View.OnClickListener() {
             public void onClick(View v) { applyProfile(p.id); }
         });
@@ -2208,6 +2226,7 @@ public final class SettingsActivity extends Activity implements SharedPreference
                 ui.textDialog(I18n.t("开源组件与数据"),
                         I18n.t("Prelude 引擎与安卓应用：Apache-2.0\n") + REPO_URL + "\n\n"
                         + "ONNX Runtime 1.22 · MIT\n"
+                        + "Catppuccin, Nord, Gruvbox, Rosé Pine, Everforest · MIT\nTokyo Night · Apache-2.0\n"
                         + I18n.t("万象词库 amzxyz/rime-wanxiang-data：CC BY 4.0\n")
                         + I18n.t("THUOCL 清华大学开放中文词库：MIT\n")
                         + I18n.t("jieba 词典、pypinyin 注音：MIT\n")

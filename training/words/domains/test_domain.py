@@ -2,10 +2,20 @@
 import csv
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
 import domain as d
+import qa
+
+
+class EvaluationCacheTests(unittest.TestCase):
+    def test_optional_prediction_tables_are_fingerprinted(self):
+        source = (qa.JVM / 'PredictionEval.java').read_text(encoding='utf-8')
+        loaded = set(re.findall(r'Paths\.get\(args\[2\],\s*"([^"]+)"\)', source))
+        self.assertIn('nine-order.bin', loaded)
+        self.assertFalse(loaded.difference(qa.PREDICTION_INPUTS))
 
 
 class FormatTests(unittest.TestCase):

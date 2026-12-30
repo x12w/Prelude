@@ -23,6 +23,7 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
     const BOOL native=!_art.style, grid=_art.style==PRE_GRID;
     [(native ? UIColor.systemGray5Color : PREColor(_art.c.base)) setFill];
     UIRectFill(self.bounds);
+    const BOOL preset=PREPaintDeck(_art,self.bounds.size,top);
     NSArray *rows = @[@"qwertyuiop", @"asdfghjkl", @"⇧zxcvbnm⌫", @"符中空。↵"];
     NSMutableParagraphStyle *center = [NSMutableParagraphStyle new]; center.alignment=NSTextAlignmentCenter;
     for (NSInteger row=0;row<4;row++) {
@@ -37,7 +38,7 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
             if ((row==2 && i==s.length-1) || (row==3 && i==0)) parts|=PREDelete;
             CGFloat w=unit*(edge ? 1.5 : (parts&PRESpace) ? 3 : 1);
             CGRect face=CGRectInset(CGRectMake(x, top+row*rowHeight, w, rowHeight), grid ? 0:2,grid ? 0:2.5);
-            PREPaintKey(_art,face,row,parts,NO);
+            PREPaintKeyAt(_art,face,row,parts,NO,CGRectGetMidX(face)/width,edge || PREAccentKey(letter),2);
             UIFont *font=PRETypeface(_art,MIN(rowHeight*.43,parts?14:18),NO);
             UIColor *ink=native ? (parts&PREEnter ? UIColor.whiteColor : UIColor.labelColor) :
                 PREColor(PREInkColor(_art,parts));
@@ -48,7 +49,7 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
         }
     }
     [(native ? UIColor.systemGray5Color : PREColor(_art.c.deck)) setFill];
-    UIRectFill(CGRectMake(0,0,width,top));
+    if (!preset) UIRectFill(CGRectMake(0,0,width,top));
     NSArray *words=@[@"花开",@"花海",@"划开",@"化开",@"花"];
     CGFloat w=MIN(88,(width-10)/words.count);
     for (NSUInteger i=0;i<words.count;i++) {
@@ -108,11 +109,15 @@ static UILabel *label(NSString *text, UIFontTextStyle style) {
     NSString *dir=PREEnglishDirectory();
     _preview.art=PREMaterial(dir,self.traitCollection);
     [self choices:_material title:@"键盘样式" names:PREMaterialNames() setting:@"touchLook"];
+    __weak typeof(self) weak=self;
+    _material.menu=[UIMenu menuWithTitle:@"键盘样式" children:PREMaterialMenu(PREVisualOption(dir,@"touchLook"),
+        ^(int i) { [weak saveLook:@"touchLook" value:i]; })];
     [self choices:_tint title:@"强调色" names:PREAccentNames() setting:@"accent"];
     _theme.selectedSegmentIndex=PREVisualOption(dir,@"theme");
     _simple.on=_preview.art.quiet;
     _remember.on=PREVisualOption(dir,@"rememberAccent");
-    _tint.enabled=_theme.enabled=_simple.enabled=_preview.art.style!=0;
+    _theme.enabled=_simple.enabled=_preview.art.style!=0;
+    _tint.enabled=_simple.enabled && !pre_is_preset(_preview.art.style);
 }
 - (void)changeTheme:(UISegmentedControl *)control { [self saveLook:@"theme" value:(int)control.selectedSegmentIndex]; }
 - (void)changeMemory:(UISwitch *)control { [self saveLook:@"rememberAccent" value:control.isOn]; }

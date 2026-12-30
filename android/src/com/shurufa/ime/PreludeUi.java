@@ -68,13 +68,31 @@ public final class PreludeUi {
     public PreludeUi(Context c) { this(c, paletteOf(c)); }
 
     /** 指定配色（外观方案预览用） */
-    public PreludeUi(Context c, int pal) {
+    public PreludeUi(Context c, int pal) { this(c, pal, 0); }
+
+    PreludeUi(Context c, int pal, int look) {
         I18n.load(c);
         language=I18n.current();
         ctx = c;
         dp = c.getResources().getDisplayMetrics().density;
         dark = isDark(c);
         palette = pal >= 0 && pal < COLORS.length ? pal : 0;
+        if (Skin.fixed(look)) {
+            int[] colors = PresetMaterial.palette(look, dark);
+            keyboard = bg = colors[EditionLooks.DECK];
+            // 面板的文字同时落在键盘底和卡片上，深底浅键的样式以键盘底为准。
+            text = onTonal = colors[EditionLooks.DECK_INK];
+            dim = PresetMaterial.barMuted(look, dark);
+            boolean split = colors[EditionLooks.DECK_INK] != colors[EditionLooks.INK];
+            key = card = surface = split ? blend(keyboard, text, .10f) : colors[EditionLooks.KEY];
+            keyFunc = field = tonal = split ? blend(keyboard, text, .17f) : colors[EditionLooks.MOD];
+            accent = PresetMaterial.accent(look, dark);
+            onAccent = colors[EditionLooks.ON];
+            danger = dark ? 0xFFFFB4AC : 0xFFB52C27;
+            keyPressed = blend(key, accent, .18f);
+            accentPressed = blend(accent, onAccent, .12f);
+            return;
+        }
         accent = swatch(palette);
         onAccent = dark ? blend(Color.BLACK, DAY[palette], .46f) : Color.WHITE;
         tonal = dark ? blend(0xFF0E141B, DAY[palette], .61f) : blend(Color.WHITE, NIGHT[palette], .46f);

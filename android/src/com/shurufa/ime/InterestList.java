@@ -98,7 +98,9 @@ final class InterestList extends BaseAdapter {
         termCount=0;
         if (detail!=null) {
             mode=WORD;
-            if (!searching()) rows.add(description(detail)+(detail.local==null ? "\n"+I18n.t("以下为示例，下载后可查看全部词条。") : ""));
+            if (!searching()) rows.add(description(detail)+(detail.previewOnly() ?
+                    "\n"+I18n.t("该词库尚未上架，请稍后检查更新。") :
+                    detail.local==null ? "\n"+I18n.t("以下为示例，下载后可查看全部词条。") : ""));
             if (!detail.shortcuts.isEmpty()) {
                 if (!searching()) rows.add(SHORTCUTS);
                 if (searching() || host.expandedShortcuts())
@@ -285,7 +287,7 @@ final class InterestList extends BaseAdapter {
 
         @Override public void onClick(View v) {
             if (pack!=null) {
-                if (v==next) host.preview(pack);
+                if (v==next || pack.previewOnly()) host.preview(pack);
                 else host.toggle(pack);
             } else if (v==next || !body.checkable) host.openGroup(group);
             else host.toggle(group);
@@ -309,11 +311,13 @@ final class InterestList extends BaseAdapter {
         }
 
         void checked(int count,int n) {
-            boolean full=count==n;
+            body.checkable=n>0;
+            boolean full=body.checkable && count==n;
             body.setSelected(full);
             GradientDrawable box=ui.round(full ? ui.accent : 0,7);
-            if (!full) box.setStroke(Math.max(1,ui.px(1.6f)),count>0 ? ui.accent : ui.dim);
-            if (full) lead.setImageDrawable(ui.glyph(R.drawable.ic_ok,ui.onAccent,16));
+            if (!full && body.checkable) box.setStroke(Math.max(1,ui.px(1.6f)),count>0 ? ui.accent : ui.dim);
+            if (!body.checkable) lead.setImageDrawable(ui.glyph(R.drawable.ic_book,ui.dim,16));
+            else if (full) lead.setImageDrawable(ui.glyph(R.drawable.ic_ok,ui.onAccent,16));
             else if (count>0) {
                 GradientDrawable mark=ui.round(ui.accent,1);
                 mark.setSize(px(14),px(2));
@@ -326,13 +330,14 @@ final class InterestList extends BaseAdapter {
         }
 
         void bundle(InterestCatalog.Group group) {
-            int count=group.selected(chosen),n=group.members.size();
+            int count=group.selected(chosen),n=group.selectable;
             checked(count,n);
             name.setText(InterestList.name(group));
-            String number=InterestActivity.packsLabel(n)+" · "+(group.missing==0 ?
+            String number=n==0 ? I18n.t("预览")+" · "+InterestActivity.packsLabel(group.members.size()) :
+                    InterestActivity.packsLabel(n)+" · "+(group.missing==0 ?
                     InterestActivity.wordsLabel(group.coverage.cardinality()) : InterestActivity.bytes(bytes(group)));
             sub.setText(count==0 || count==n ? number : I18n.format("已选 %d / %d",count,n));
-            body.setContentDescription(InterestList.name(group)+", "+I18n.format("已选 %d / %d",count,n));
+            body.setContentDescription(InterestList.name(group)+", "+(n==0 ? number : I18n.format("已选 %d / %d",count,n)));
             body.setTag("interests.bundle."+group.id);
             this.group=group;
             next.setContentDescription(I18n.format("查看%s",InterestList.name(group)));
@@ -340,15 +345,15 @@ final class InterestList extends BaseAdapter {
         }
 
         void pack(InterestCatalog.Pack p) {
-            checked(chosen.contains(p.id) ? 1 : 0,1);
+            checked(chosen.contains(p.id) ? 1 : 0,p.previewOnly() ? 0 : 1);
             name.setText(InterestList.name(p));
             int icon=p.local==null ? R.drawable.ic_download : R.drawable.ic_book;
-            meta.setCompoundDrawables(p.local!=null && p.update() ? null : ui.glyph(icon,ui.dim,15),null,null,null);
-            meta.setText(p.local==null ? InterestActivity.bytes(p.size) : p.update() ? I18n.t("可更新") :
+            meta.setCompoundDrawables(p.previewOnly() || p.local!=null && p.update() ? null : ui.glyph(icon,ui.dim,15),null,null,null);
+            meta.setText(p.previewOnly() ? I18n.t("预览") : p.local==null ? InterestActivity.bytes(p.size) : p.update() ? I18n.t("可更新") :
                     Integer.toString(p.count));
             sub.setText(words(p));
             body.setContentDescription(InterestList.name(p)+", "+InterestActivity.wordsLabel(p.count)+", "+
-                    (p.local==null ? I18n.t("下载")+" "+InterestActivity.bytes(p.size) : p.update() ?
+                    (p.previewOnly() ? I18n.t("预览") : p.local==null ? I18n.t("下载")+" "+InterestActivity.bytes(p.size) : p.update() ?
                             I18n.t("可更新") : I18n.t("已下载"))+", "+sub.getText());
             body.setTag("interests.pack."+p.id);
             this.pack=p;
@@ -359,7 +364,7 @@ final class InterestList extends BaseAdapter {
 
     private int bytes(InterestCatalog.Group group) {
         int bytes=0;
-        for (InterestCatalog.Pack p:group.members) if (p.local==null) bytes+=p.size;
+        for (InterestCatalog.Pack p:group.members) if (p.local==null && !p.previewOnly()) bytes+=p.size;
         return bytes;
     }
 

@@ -18,7 +18,7 @@ void RibbonView::setSceneData(const QVariantMap &data) {
     if (landscape_) {
         const int id = 2 * ribbon_.style + int(ribbon_.dark);
         if (id != backdropId_) {
-            const auto name = ribbon_.style < 4 ?
+            const auto name = ribbon_.style < 4 || ribbon_.style >= looks::builtin ?
                 (ribbon_.dark ? "night" : "day") :
                 QString::fromUtf8(looks::materials[ribbon_.style].id.data()) + (ribbon_.dark ? "-dark" : "-light");
             backdrop_ = QImage(":/prelude/theme/" + name + ".jpg");

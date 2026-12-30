@@ -2341,3 +2341,450 @@ pack	term	reading	weight
 *	加时	jia shi	12
 zh-hohhot	稍麦馆	shao mai guan	3
 zh-hohhot	稍麦皮	shao mai pi	3
+zh-xparcel	揽件	lan jian	95
+zh-xparcel	揽投	lan tou	12
+zh-xparcel	保价	bao jia	70
+zh-xparcel	到付	dao fu	25
+zh-xparcel	寄付	ji fu	3
+zh-xrent	租房	zu fang	25
+zh-xrent	房源	fang yuan	7
+zh-xrent	租客	zu ke	35
+zh-xrent	租期	zu qi	70
+zh-xrent	房租	fang zu	70
+zh-xrent	租金	zu jin	12
+zh-xrent	入住	ru zhu	25
+zh-xrent	续租	xu zu	70
+zh-xrent	电表	dian biao	7
+zh-xrent	水表	shui biao	50
+zh-xrent	纸箱	zhi xiang	7
+zh-xoffice	日历	ri li	7
+zh-xoffice	参会	can hui	6
+zh-xoffice	静音	jing yin	70
+zh-xoffice	妙记	miao ji	25
+zh-xoffice	会后	hui hou	95
+zh-xoffice	协作	xie zuo	70
+zh-xoffice	审批	shen pi	12
+zh-xoffice	请假	qing jia	1
+zh-xoffice	排班	pai ban	3
+zh-xoffice	婚假	hun jia	70
+zh-xoffice	产假	chan jia	1
+zh-xoffice	工时	gong shi	12
+zh-xcampus	学号	xue hao	35
+zh-xcampus	院系	yuan xi	90
+zh-xcampus	缴费	jiao fei	12
+zh-xcampus	学费	xue fei	35
+zh-xcampus	学籍	xue ji	25
+zh-xcampus	选课	xuan ke	12
+zh-xcampus	补选	bu xuan	7
+zh-xcampus	退课	tui ke	1
+zh-xcampus	学分	xue fen	35
+zh-xcampus	辅修	fu xiu	12
+zh-xcampus	绩点	ji dian	3
+zh-xcampus	缓考	huan kao	3
+zh-xcampus	补考	bu kao	50
+zh-xaccess	听写	ting xie	1
+zh-xaccess	手势	shou shi	12
+zh-xaccess	转子	zhuan zi	7
+zh-xaccess	放大	fang da	1
+zh-xaccess	字幕	zi mu	95
+zh-xaudio	剪辑	jian ji	50
+zh-xaudio	独奏	du zou	7
+zh-xaudio	静音	jing yin	70
+zh-xaudio	选区	xuan qu	1
+zh-xaudio	音高	yin gao	95
+zh-xbike	链轮	lian lun	7
+zh-xbike	链环	lian huan	18
+zh-xbike	速别	su bie	70
+zh-xbike	油管	you guan	35
+zh-xbike	卡钳	ka qian	7
+zh-xbike	夹器	jia qi	7
+zh-xbike	异响	yi xiang	35
+zh-xbike	轮辋	lun wang	7
+zh-xbike	胎壁	tai bi	35
+zh-xbike	充气	chong qi	1
+zh-xbike	放气	fang qi	50
+zh-xbike	漏气	lou qi	1
+zh-xbike	补胎	bu tai	1
+zh-xsew	纸样	zhi yang	3
+zh-xsew	打版	da ban	10
+zh-xsew	裁剪	cai jian	1
+zh-xsew	裁片	cai pian	12
+zh-xsew	衣片	yi pian	18
+zh-xsew	号型	hao xing	35
+zh-xsew	毛样	mao yang	35
+zh-xsew	腰省	yao sang	1
+zh-xsew	布边	bu bian	1
+zh-xsew	对折	dui zhe	7
+zh-xsew	斜裁	xie cai	3
+zh-xsew	领圈	ling quan	18
+zh-xsew	里料	li liao	35
+zh-xsew	针杆	zhen gan	3
+zh-xsew	针迹	zhen ji	25
+zh-xsew	梭芯	suo xin	95
+zh-xsew	底线	di xian	70
+zh-xsew	穿线	chuan xian	1
+zh-xsew	张力	zhang li	53
+zh-xsew	缝线	feng xian	12
+zh-xsew	平缝	ping feng	12
+zh-xsew	包边	bao bian	70
+zh-xsew	滚边	gun bian	18
+zh-xsew	明线	ming xian	50
+zh-xsew	缉线	qi xian	12
+zh-xsew	锁眼	suo yan	3
+zh-xsew	折边	zhe bian	50
+zh-xastro	调焦	tiao jiao	1
+zh-xastro	偏置	pian zhi	5
+zh-xastro	拖线	tuo xian	1
+zh-xastro	天线	tian xian	35
+zh-xastro	巡天	xun tian	50
+zh-xastro	引力波	yin li bo	35
+zh-xpet	食盆	shi pen	18
+zh-xpet	猫包	mao bao	12
+zh-xpet	猫草	mao cao	25
+zh-xpet	饮水	yin shui	1
+zh-xpet	食欲	shi yu	1
+zh-xpet	梳理	shu li	35
+zh-xpet	毛发	mao fa	1
+zh-xpet	玩具	wan ju	35
+zh-xpet	独处	du chu	35
+zh-xpet	主人	zhu ren	1
+zh-xpet	犬只	quan zhi	1
+zh-xpet	办证	ban zheng	70
+zh-xpet	遛犬	liu quan	18
+zh-xpet	犬绳	quan sheng	1
+zh-xpet	犬链	quan lian	25
+zh-xcharge	找桩	zhao zhuang	3
+zh-xcharge	补能	bu neng	25
+zh-xcharge	换电	huan dian	12
+zh-xcharge	电量	dian liang	1
+zh-xcharge	电价	dian jia	7
+zh-xcharge	谷时	gu shi	12
+zh-xprint	风扇	feng shan	35
+zh-xprint	退料	tui liao	25
+zh-xprint	线材	xian cai	35
+zh-xprint	丝材	si cai	50
+zh-xprint	料盘	liao pan	7
+zh-xprint	料架	liao jia	3
+zh-xprint	桥接	qiao jie	1
+zh-xprint	线宽	xian kuan	1
+zh-xprint	壁厚	bi hou	50
+zh-xprint	堵塞	du se	7
+zh-xgps	经度	jing du	12
+zh-xgps	纬度	wei du	12
+zh-xgps	经线	jing xian	7
+zh-xgps	纬线	wei xian	25
+zh-xgps	高程	gao cheng	7
+zh-xgps	栅格	shan ge	8
+zh-xgps	要素	yao su	1
+zh-xgps	图层	tu ceng	18
+zh-xgps	底图	di tu	25
+zh-xgps	注记	zhu ji	18
+zh-xgps	单位	dan wei	1
+zh-xgps	距离	ju li	70
+zh-xgps	面积	mian ji	1
+zh-xgps	边界	bian jie	50
+zh-xgps	相交	xiang jiao	11
+zh-xgps	裁剪	cai jian	1
+zh-xgps	定位	ding wei	1
+zh-xweather	小雨	xiao yu	1
+zh-xweather	中雨	zhong yu	3
+zh-xweather	大雨	da yu	1
+zh-xweather	暴雨	bao yu	70
+zh-xweather	小雪	xiao xue	35
+zh-xweather	中雪	zhong xue	12
+zh-xweather	大雪	da xue	70
+zh-xweather	积雪	ji xue	95
+zh-xweather	多云	duo yun	1
+zh-xweather	阴天	yin tian	18
+zh-xweather	大雾	da wu	12
+zh-xweather	浓雾	nong wu	1
+zh-xweather	风力	feng li	18
+zh-xweather	风速	feng su	4
+zh-xweather	白天	bai tian	1
+zh-xweather	夜间	ye jian	95
+zh-xwater	河流	he liu	25
+zh-xwater	河湖	he hu	7
+zh-xwater	干流	gan liu	35
+zh-xwater	上游	shang you	12
+zh-xwater	中游	zhong you	1
+zh-xwater	汛期	xun qi	35
+zh-xwater	防汛	fang xun	12
+zh-xwater	库区	ku qu	18
+zh-xwater	蓄水	xu shui	70
+zh-xwater	堤防	di fang	35
+zh-xwater	水闸	shui zha	1
+zh-xwater	河堤	he di	18
+zh-xwater	灌区	guan qu	1
+zh-xfarm	夏收	xia shou	1
+zh-xfarm	夏播	xia bo	35
+zh-xfarm	三夏	san xia	3
+zh-xfarm	夏管	xia guan	7
+zh-xfarm	秋种	qiu zhong	7
+zh-xfarm	夏粮	xia liang	18
+zh-xfarm	秋粮	qiu liang	25
+zh-xfarm	早稻	zao dao	19
+zh-xfarm	晚稻	wan dao	19
+zh-xfarm	稻谷	dao gu	7
+zh-xfarm	稻田	dao tian	7
+zh-xfarm	玉米	yu mi	25
+zh-xfarm	棉花	mian hua	1
+zh-xfarm	良种	liang zhong	35
+zh-xfarm	耕地	geng di	1
+zh-xfarm	农机	nong ji	1
+zh-xfarm	亩产	mu chan	35
+zh-xfarm	耕种	geng zhong	95
+zh-xfarm	育秧	yu yang	50
+zh-xfarm	秧苗	yang miao	3
+zh-xfarm	拔节	ba jie	3
+zh-xfarm	扬花	yang hua	7
+zh-xfarm	收割	shou ge	35
+zh-xfarm	收获	shou huo	1
+zh-xfarm	抢收	qiang shou	7
+zh-xfarm	烘干	hong gan	1
+zh-xfarm	施肥	shi fei	3
+zh-xfarm	除草	chu cao	35
+zh-xpcb	元件	yuan jian	95
+zh-xpcb	电阻	dian zu	1
+zh-xpcb	器件	qi jian	25
+zh-xpcb	引脚	yin jiao	12
+zh-xpcb	端子	duan zi	3
+zh-xpcb	极性	ji xing	18
+zh-xpcb	地线	di xian	12
+zh-xpcb	焊盘	han pan	18
+zh-xpcb	走线	zou xian	70
+zh-xpcb	布线	bu xian	12
+zh-xpcb	焊接	han jie	3
+zh-xpcb	焊料	han liao	25
+zh-xpcb	焊锡	han xi	3
+zh-xmuseum	观众	guan zhong	95
+zh-xmuseum	游客	you ke	35
+zh-xmuseum	门票	men piao	1
+zh-xmuseum	安检	an jian	12
+zh-xmuseum	展览	zhan lan	70
+zh-xmuseum	展品	zhan pin	18
+zh-xmuseum	展区	zhan qu	12
+zh-xmuseum	临展	lin zhan	7
+zh-xmuseum	特展	te zhan	3
+zh-xmuseum	导览	dao lan	5
+zh-xmuseum	研学	yan xue	25
+zh-xmarket	领券	ling quan	12
+zh-xmarket	发券	fa quan	18
+zh-xmarket	满减	man jian	25
+zh-xmarket	立减	li jian	6
+zh-xmarket	核销	he xiao	50
+zh-xmarket	下单	xia dan	70
+zh-xmarket	自营	zi ying	25
+zh-xmarket	价保	jia bao	50
+zh-xmarket	打折	da zhe	70
+zh-xmarket	折扣	zhe kou	1
+zh-xmarket	直降	zhi jiang	95
+zh-xmarket	包邮	bao you	70
+zh-xmarket	好礼	hao li	51
+zh-xpottery	陶艺	tao yi	70
+zh-xpottery	陶瓷	tao ci	1
+zh-xpottery	瓷石	ci shi	70
+zh-xpottery	瓷泥	ci ni	70
+zh-xpottery	泥浆	ni jiang	6
+zh-xpottery	坯体	pi ti	70
+zh-xpottery	瓷胎	ci tai	3
+zh-xpottery	胎体	tai ti	12
+zh-xpottery	坯料	pi liao	18
+zh-xpottery	利坯	li pi	35
+zh-xpottery	印坯	yin pi	18
+zh-xpottery	器型	qi xing	25
+zh-xpottery	器形	qi xing	25
+zh-xpottery	施釉	shi you	70
+zh-xpottery	上釉	shang you	70
+zh-xpottery	浸釉	jin you	12
+zh-xpottery	釉料	you liao	7
+zh-xpottery	青花	qing hua	12
+zh-xpottery	刻花	ke hua	7
+zh-xpottery	划花	hua hua	25
+zh-xpottery	彩绘	cai hui	7
+zh-xpottery	烧制	shao zhi	95
+zh-xpottery	釉烧	you shao	12
+zh-xpottery	烧窑	shao yao	12
+zh-xpottery	窑炉	yao lu	7
+zh-xpottery	窑火	yao huo	95
+zh-xpottery	匣钵	xia bo	50
+zh-xpottery	青瓷	qing ci	7
+zh-xpottery	白釉	bai you	12
+zh-xpottery	开片	kai pian	7
+zh-xpottery	窑变	yao bian	7
+zh-xpottery	瓷质	ci zhi	7
+zh-xpottery	窑址	yao zhi	70
+zh-xpottery	瓷窑	ci yao	18
+zh-xseason	节气	jie qi	12
+zh-xseason	节令	jie ling	70
+zh-xseason	谚语	yan yu	35
+zh-xseason	立春	li chun	7
+zh-xseason	谷雨	gu yu	7
+zh-xseason	立夏	li xia	50
+zh-xseason	小暑	xiao shu	12
+zh-xseason	大暑	da shu	3
+zh-xseason	立秋	li qiu	1
+zh-xseason	立冬	li dong	50
+zh-xseason	小雪	xiao xue	35
+zh-xseason	大雪	da xue	70
+zh-xseason	小寒	xiao han	25
+zh-xseason	大寒	da han	7
+zh-xtalk	求教	qiu jiao	18
+zh-xtalk	硬控	ying kong	1
+zh-xtalk	班味	ban wei	1
+zh-xtalk	偷感	tou gan	3
+zh-xshots	自拍	zi pai	18
+zh-xlibrary	续借	xu jie	3
+zh-xlibrary	借书	jie shu	95
+zh-xlibrary	还书	huan shu	50
+zh-xlibrary	外借	wai jie	7
+zh-xlibrary	在架	zai jia	18
+zh-xlibrary	题名	ti ming	3
+zh-xlibrary	书库	shu ku	25
+zh-xlibrary	期刊	qi kan	1
+zh-xlibrary	报刊	bao kan	35
+zh-xlibrary	签到	qian dao	35
+zh-xlibrary	暂离	zan li	3
+zh-xtype	字形	zi xing	34
+zh-xtype	字号	zi hao	1
+zh-xtype	字体	zi ti	35
+zh-xtype	字型	zi xing	9
+zh-xtype	字重	zi zhong	3
+zh-xtype	字符	zi fu	25
+zh-xtype	字面	zi mian	95
+zh-xtype	基线	ji xian	7
+zh-xtype	竖排	shu pai	12
+zh-xtype	行尾	hang wei	18
+zh-xtype	禁排	jin pai	7
+zh-xtype	全角	quan jiao	18
+zh-xtype	半角	ban jiao	7
+zh-xtype	版式	ban shi	7
+zh-xtype	版心	ban xin	3
+zh-xtype	行高	hang gao	1
+zh-xtype	字距	zi ju	35
+zh-xtype	分栏	fen lan	1
+zh-xtype	页眉	ye mei	35
+zh-xtype	页脚	ye jiao	7
+zh-xtype	书脊	shu ji	50
+zh-xtype	出血	chu xue	1
+zh-xtype	角线	jiao xian	35
+zh-xtype	预检	yu jian	50
+zh-xtype	印前	yin qian	7
+zh-xtype	初审	chu shen	3
+zh-xtype	终审	zhong shen	1
+zh-xtype	校对	jiao dui	1
+zh-xtype	校样	jiao yang	7
+zh-xtype	付印	fu yin	7
+zh-xtype	一校	yi jiao	12
+zh-xtype	三校	san jiao	12
+zh-xtype	书稿	shu gao	35
+zh-xtype	原稿	yuan gao	3
+zh-xtype	改样	gai yang	7
+zh-xreuse	换新	huan xin	12
+zh-snovel	全文免费	quan wen mian fei	73
+zh-snovel	免费章节	mian fei zhang jie	73
+zh-snovel	付费章节	fu fei zhang jie	73
+zh-snovel	收费章节	shou fei zhang jie	73
+zh-snovel	开放式结局	kai fang shi jie ju	63
+zh-snovel	论坛体	lun tan ti	55
+zh-snovel	聊天体	liao tian ti	55
+zh-snovel	观影体	guan ying ti	55
+zh-snovel	阅读体	yue du ti	55
+zh-snovel	直播体	zhi bo ti	55
+zh-snovel	弹幕体	dan mu ti	55
+zh-naruto-arena	年总瑞士轮	nian zong rui shi lun	63
+zh-naruto-arena	瑞士轮阶段	rui shi lun jie duan	63
+zh-naruto-arena	双赛道八强	shuang sai dao ba qiang	63
+zh-naruto-arena	三连胜	san lian sheng	55
+zh-xtalk	不是吧哥们	bu shi ba ge men	77
+zh-xtalk	兄弟们谁懂啊	xiong di men shei dong a	77
+zh-xtalk	谁懂啊	shei dong a	69
+zh-xtalk	谁懂我	shei dong wo	69
+zh-xtalk	我请问呢	wo qing wen ne	73
+zh-xtalk	我真服了	wo zhen fu le	73
+zh-xtalk	服了你了	fu le ni le	73
+zh-xtalk	我不中了	wo bu zhong le	73
+zh-xtalk	我不行了	wo bu xing le	73
+zh-xtalk	笑不动了	xiao bu dong le	73
+zh-xtalk	给我看笑了	gei wo kan xiao le	77
+zh-xtalk	太抽象了	tai chou xiang le	73
+zh-xtalk	抽象起来了	chou xiang qi lai le	77
+zh-xtalk	抽象程度	chou xiang cheng du	73
+zh-xtalk	你是懂的	ni shi dong de	73
+zh-xtalk	那咋了	na za le	69
+zh-xtalk	包的	bao de	13
+zh-xtalk	包赢的	bao ying de	69
+zh-xtalk	包会的	bao hui de	69
+zh-xtalk	不嘻嘻	bu xi xi	55
+zh-xtalk	已老实	yi lao shi	55
+zh-xtalk	求放过	qiu fang guo	69
+zh-xtalk	不敢想	bu gan xiang	69
+zh-xtalk	已读乱回	yi du luan hui	73
+zh-xtalk	已读不回	yi du bu hui	73
+zh-xtalk	神回复	shen hui fu	69
+zh-xtalk	嘴替	zui ti	17
+zh-xtalk	互联网嘴替	hu lian wang zui ti	63
+zh-xtalk	世另我	shi ling wo	69
+zh-screator	智能创作	zhi neng chuang zuo	73
+zh-screator	辅助写作	fu zhu xie zuo	73
+zh-screator	写作助手	xie zuo zhu shou	73
+zh-screator	创作工具	chuang zuo gong ju	73
+zh-screator	创作流程	chuang zuo liu cheng	73
+zh-screator	图文创作	tu wen chuang zuo	73
+zh-screator	内容创作者	nei rong chuang zuo zhe	77
+zh-screator	创作者激励	chuang zuo zhe ji li	77
+zh-screator	文字润色	wen zi run se	73
+zh-screator	人工润色	ren gong run se	73
+zh-screator	机器味	ji qi wei	69
+zh-screator	真人感	zhen ren gan	69
+zh-screator	模板感	mu ban gan	69
+zh-screator	同质化	tong zhi hua	69
+zh-screator	分镜图	fen jing tu	69
+zh-screator	画风统一	hua feng tong yi	73
+zh-screator	文案生成	wen an sheng cheng	73
+zh-screator	提示词库	ti shi ci ku	73
+zh-screator	首帧	shou zhen	55
+zh-screator	尾帧	wei zhen	55
+zh-beads	沉浸式拼豆	chen jin shi pin dou	77
+zh-beads	拼豆图纸生成器	pin dou tu zhi sheng cheng qi	77
+zh-beads	毛巾烫	mao jin tang	69
+zh-beads	邪修拼豆	xie xiu pin dou	42
+zh-beads	拼豆决裂时刻	pin dou jue lie shi ke	46
+zh-beads	拼豆馆	pin dou guan	55
+zh-beads	不限板	bu xian ban	55
+zh-beads	豆子不限量	dou zi bu xian liang	63
+zh-beads	特殊烫	te shu tang	55
+zh-beads	取豆子	qu dou zi	55
+zh-beads	画图纸	hua tu zhi	55
+zh-beads	无图纸	wu tu zhi	55
+zh-beads	拼装过程图	pin zhuang guo cheng tu	63
+zh-beads	镜像版	jing xiang ban	55
+zh-beads	禁商用	jin shang yong	55
+zh-beads	代拼	dai pin	41
+zh-beads	自定义图纸	zi ding yi tu zhi	63
+zh-beads	图片转拼豆	tu pian zhuan pin dou	63
+zh-beads	文字转拼豆	wen zi zhuan pin dou	63
+zh-beads	像素风	xiang su feng	55
+zh-beads	色号贴	se hao tie	55
+zh-beads	替补色	ti bu se	55
+zh-beads	透明色	tou ming se	55
+zh-beads	全色号	quan se hao	55
+zh-beads	数格子	shu ge zi	55
+zh-beads	颜色对不上	yan se dui bu shang	63
+zh-beads	拼完了	pin wan le	55
+zh-beads	拼豆板	pin dou ban	55
+zh-beads	金属拼豆板	jin shu pin dou ban	63
+zh-beads	智能拼豆板	zhi neng pin dou ban	63
+zh-beads	豆盘	dou pan	41
+zh-beads	高低豆	gao di dou	55
+zh-beads	毛刺	mao ci	41
+zh-beads	美纹纸胶带	mei wen zhi jiao dai	63
+zh-beads	烘焙布	hong bei bu	55
+zh-beads	脱板	tuo ban	41
+zh-beads	烫法	tang fa	41
+zh-beads	沉浸式烫豆	chen jin shi tang dou	63
+zh-beads	有孔	you kong	41
+zh-beads	格利烫	ge li tang	55
+zh-beads	闷豆	men dou	41
+zh-beads	晕色	yun se	41
+zh-beads	微立体拼豆	wei li ti pin dou	63
+zh-beads	拼豆冰箱贴	pin dou bing xiang tie	63

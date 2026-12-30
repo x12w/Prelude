@@ -627,6 +627,52 @@ guzi-talk	亚克力套	ya ke li tao	78	扎包	A
 guzi-talk	扎痛包了	zha tong bao le	78	扎包	A
 guzi-talk	痛包展示	tong bao zhan shi	78	扎包	A
 guzi-talk	扎痛包	zha tong bao	73	扎包	A
+guzi-talk	谷店	gu dian	12	探店	A
+guzi-talk	谷子店	gu zi dian	69	探店	A
+guzi-talk	逛谷店	guang gu dian	69	探店	A
+guzi-talk	线下谷店	xian xia gu dian	73	探店	A
+guzi-talk	谷店探店	gu dian tan dian	73	探店	A
+guzi-talk	买谷指南	mai gu zhi nan	73	探店	A
+guzi-talk	谷圈术语	gu quan shu yu	73	探店	A
+guzi-talk	新谷	xin gu	55	探店	A
+guzi-talk	发售日期	fa shou ri qi	73	探店	A
+guzi-talk	扫谷	sao gu	55	探店	A
+guzi-talk	入谷坑	ru gu keng	69	探店	A
+guzi-talk	吃谷记录	chi gu ji lu	73	探店	A
+guzi-talk	吃谷搭子	chi gu da zi	73	探店	A
+guzi-talk	代吃	dai chi	55	探店	A
+guzi-talk	代买	dai mai	55	探店	A
+guzi-talk	转单	zhuan dan	7	拼单	B
+guzi-talk	拼箱	pin xiang	26	拼单	B
+guzi-talk	拼邮	pin you	41	拼单	B
+guzi-talk	占位	zhan wei	41	拼单	B
+guzi-talk	无盈利	wu ying li	55	拼单	B
+guzi-talk	均价	jun jia	41	拼单	B
+guzi-talk	高价	gao jia	28	拼单	B
+guzi-talk	炒谷	chao gu	10	拼单	B
+guzi-talk	海景谷	hai jing gu	55	拼单	B
+guzi-talk	海景	hai jing	41	拼单	B
+guzi-talk	湖景谷	hu jing gu	55	拼单	B
+guzi-talk	普谷	pu gu	41	拼单	B
+guzi-talk	可选捆	ke xuan kun	55	拼单	B
+guzi-talk	不可选捆	bu ke xuan kun	59	拼单	B
+guzi-talk	非现转单	fei xian zhuan dan	59	拼单	B
+guzi-talk	烫门	tang men	41	拼单	B
+guzi-talk	温门	wen men	41	拼单	B
+guzi-talk	热门角色	re men jue se	59	拼单	B
+guzi-talk	冷门角色	leng men jue se	59	拼单	B
+guzi-talk	出谷回血	chu gu hui xue	59	拼单	B
+guzi-talk	痛柜	tong gui	55	展示	A
+guzi-talk	谷柜	gu gui	55	展示	A
+guzi-talk	谷子收纳	gu zi shou na	73	展示	A
+guzi-talk	谷子展示	gu zi zhan shi	73	展示	A
+guzi-talk	谷美展示	gu mei zhan shi	73	展示	A
+guzi-talk	谷美道具	gu mei dao ju	73	展示	A
+guzi-talk	谷美教程	gu mei jiao cheng	73	展示	A
+guzi-talk	痛包测评	tong bao ce ping	73	展示	A
+guzi-talk	痛包改造	tong bao gai zao	73	展示	A
+guzi-talk	应援大屏	ying yuan da ping	73	展示	A
+guzi-talk	生日大屏	sheng ri da ping	73	展示	A
 hearthstone-talk	起手留牌	qi shou liu pai	78	牌序	A
 hearthstone-talk	起手胜率	qi shou sheng lv	78	牌序	A
 hearthstone-talk	留牌	liu pai	4	牌序	A
@@ -1225,6 +1271,30 @@ naruto-daily	忍界大战	ren jie da zhan	57	日常	B
 naruto-daily	局内语音	ju nei yu yin	57	日常	B
 naruto-daily	超影之巅	chao ying zhi dian	57	赛事	B
 naruto-daily	超影之巅大师赛	chao ying zhi dian da shi sai	62	赛事	B
+naruto-daily	十一周年	shi yi zhou nian	73	周年	A
+naruto-daily	周年庆活动	zhou nian qing huo dong	77	周年	A
+naruto-daily	周年特别招募	zhou nian te bie zhao mu	77	周年	A
+naruto-daily	特别招募券	te bie zhao mu quan	77	周年	A
+naruto-daily	限时点券商店	xian shi dian quan shang dian	77	周年	A
+naruto-daily	超级决斗周	chao ji jue dou zhou	77	周年	A
+naruto-daily	决斗补给站	jue dou bu ji zhan	77	周年	A
+naruto-daily	活跃任务	huo yue ren wu	73	周年	A
+naruto-daily	新忍爆料	xin ren bao liao	73	周年	A
+naruto-daily	神威连结	shen wei lian jie	73	周年	A
+naruto-daily	妖怪奇谭	yao guai qi tan	73	周年	A
+naruto-daily	冬日限定	dong ri xian ding	73	周年	A
+naruto-daily	双人忍者	shuang ren ren zhe	73	周年	A
+naruto-daily	阳之力	yang zhi li	69	一月前瞻	A
+naruto-daily	阳之力鸣人	yang zhi li ming ren	77	一月前瞻	A
+naruto-daily	鸣人阳之力	ming ren yang zhi li	77	一月前瞻	A
+naruto-daily	六道阳之力	liu dao yang zhi li	77	一月前瞻	A
+naruto-daily	六道鸣人	liu dao ming ren	73	一月前瞻	A
+naruto-daily	高招主题活动	gao zhao zhu ti huo dong	77	一月前瞻	A
+naruto-daily	大版本更新	da ban ben geng xin	77	一月前瞻	A
+naruto-daily	技能机制爆料	ji neng ji zhi bao liao	77	一月前瞻	A
+naruto-daily	神临时刻	shen lin shi ke	73	一月前瞻	A
+naruto-daily	火影十一年	huo ying shi yi nian	77	一月前瞻	A
+naruto-daily	神驹佑将	shen ju you jiang	59	新春主题	B
 naruto-duel	骗替	pian ti	11	读替身	A
 naruto-duel	骗替身	pian ti shen	73	读替身	A
 naruto-duel	眼神骗替身	yan shen pian ti shen	83	读替身	A
@@ -1395,6 +1465,45 @@ naruto-duel	细节操作	xi jie cao zuo	57	赛后	B
 naruto-duel	极限操作	ji xian cao zuo	57	赛后	B
 naruto-duel	反应不过来	fan ying bu guo lai	62	赛后	B
 naruto-duel	顶级思路	ding ji si lu	57	赛后	B
+naruto-duel	抢起手	qiang qi shou	69	对局	A
+naruto-duel	没起手到	mei qi shou dao	73	对局	A
+naruto-duel	拿先手	na xian shou	69	对局	A
+naruto-duel	拿到先手	na dao xian shou	73	对局	A
+naruto-duel	吃先手	chi xian shou	69	对局	A
+naruto-duel	反手无敌	fan shou wu di	73	对局	A
+naruto-duel	先手无敌	xian shou wu di	73	对局	A
+naruto-duel	六豆	liu dou	52	对局	A
+naruto-duel	光速攒豆	guang su zan dou	73	对局	A
+naruto-duel	四秒六豆	si miao liu dou	73	对局	A
+naruto-duel	攒豆	zan dou	55	对局	A
+naruto-duel	灌伤	guan shang	4	对局	A
+naruto-duel	灌伤连招	guan shang lian zhao	73	对局	A
+naruto-duel	撕咬	si yao	55	对局	A
+naruto-duel	真空期	zhen kong qi	69	对局	A
+naruto-duel	大后摇	da hou yao	69	对局	A
+naruto-duel	才能连上	cai neng lian shang	73	对局	A
+naruto-duel	连招习惯	lian zhao xi guan	73	对局	A
+naruto-duel	技能衔接	ji neng xian jie	73	对局	A
+naruto-duel	共用血条	gong yong xue tiao	59	神威连结	B
+naruto-duel	技能二段切换	ji neng er duan qie huan	63	神威连结	B
+naruto-duel	切换登场角色	qie huan deng chang jue se	63	神威连结	B
+naruto-duel	黄条结束前	huang tiao jie shu qian	63	神威连结	B
+naruto-duel	上拉摇杆	shang la yao gan	59	神威连结	B
+naruto-duel	俯冲斩击	fu chong zhan ji	59	神威连结	B
+naruto-duel	飞踢抓取	fei ti zhua qu	59	神威连结	B
+naruto-duel	技能图标	ji neng tu biao	59	神威连结	B
+naruto-duel	二段攻击	er duan gong ji	59	神威连结	B
+naruto-duel	蛤蟆忠	ha ma zhong	55	妖怪奇谭	B
+naruto-duel	蛤蟆隐之术	ha ma yin zhi shu	63	妖怪奇谭	B
+naruto-duel	蛤蟆隐	ha ma yin	55	妖怪奇谭	B
+naruto-duel	潜行蛤蟆	qian xing ha ma	59	妖怪奇谭	B
+naruto-duel	蛙鸣之术	wa ming zhi shu	59	妖怪奇谭	B
+naruto-duel	铁炮弹	tie pao dan	55	妖怪奇谭	B
+naruto-duel	最大蓄力	zui da xu li	59	妖怪奇谭	B
+naruto-duel	水潭附近	shui tan fu jin	59	妖怪奇谭	B
+naruto-duel	向前滑铲	xiang qian hua chan	59	妖怪奇谭	B
+naruto-duel	翻身后跳	fan shen hou tiao	59	妖怪奇谭	B
+naruto-duel	蛤蟆舌缚术	ha ma she fu shu	63	妖怪奇谭	B
 naruto-memes	摸头村	mo tou cun	73	村里	A
 naruto-memes	摸头村黑话	mo tou cun hei hua	83	村里	A
 naruto-memes	摸头人	mo tou ren	73	村里	A
@@ -1557,6 +1666,15 @@ naruto-memes	辛辣甜心	xin la tian xin	13	空耳异写	C
 naruto-memes	主播是新手	zhu bo shi xin shou	62	调侃	B
 naruto-memes	阳间选手	yang jian xuan shou	57	调侃	B
 naruto-memes	思路犬	si lu quan	52	调侃	B
+naruto-memes	伪天王	wei tian wang	38	强度玩笑	C
+naruto-memes	断档天王	duan dang tian wang	42	强度玩笑	C
+naruto-memes	天王级别	tian wang ji bie	42	强度玩笑	C
+naruto-memes	一年一带土	yi nian yi dai tu	46	强度玩笑	C
+naruto-memes	带土传	dai tu zhuan	38	强度玩笑	C
+naruto-memes	战力玩家	zhan li wan jia	42	强度玩笑	C
+naruto-memes	暗部局	an bu ju	38	强度玩笑	C
+naruto-memes	上过影	shang guo ying	38	强度玩笑	C
+naruto-memes	忍者专属小曲	ren zhe zhuan shu xiao qu	63	同好剪辑	B
 naruto-nicks	六道托斯	liu dao tuo si	78	老梗	A
 naruto-nicks	六道青	liu dao qing	73	老梗	A
 naruto-nicks	六道樱	liu dao ying	73	老梗	A
@@ -1657,6 +1775,20 @@ naruto-nicks	佩恩天道超	pei en tian dao chao	83	形态	A
 naruto-nicks	天道佩恩	tian dao pei en	78	形态	A
 naruto-nicks	忍战雷影	ren zhan lei ying	78	形态	A
 naruto-nicks	五影斑	wu ying ban	73	形态	A
+naruto-nicks	妖怪自来也	yao guai zi lai ye	63	忍者别称	B
+naruto-nicks	自来也妖怪奇谭	zi lai ye yao guai qi tan	63	忍者别称	B
+naruto-nicks	冬日我爱罗	dong ri wo ai luo	63	忍者别称	B
+naruto-nicks	妖怪纲手	yao guai gang shou	59	忍者别称	B
+naruto-nicks	神威卡带	shen wei ka dai	59	忍者别称	B
+naruto-nicks	卡卡西带土	ka ka xi dai tu	63	忍者别称	B
+naruto-nicks	马斑	ma ban	41	忍者别称	B
+naruto-nicks	新春马斑	xin chun ma ban	59	忍者别称	B
+naruto-nicks	侠佐	xia zuo	41	忍者别称	B
+naruto-nicks	侠照	xia zhao	37	忍者别称	B
+naruto-nicks	忍战宁次	ren zhan ning ci	59	忍者别称	B
+naruto-nicks	博人传黑土	bo ren zhuan hei tu	63	忍者别称	B
+naruto-nicks	十带	shi dai	9	忍者别称	A
+naruto-nicks	侠隐照美冥	xia yin zhao mei ming	63	忍者别称	B
 peace-talk	语音包	yu yin bao	73	信号	A
 peace-talk	救救我	jiu jiu wo	40	信号	A
 peace-talk	我马上来救	wo ma shang lai jiu	83	信号	A
@@ -2388,6 +2520,56 @@ yanyun-talk	摸榜	mo bang	31	玩法	B
 yanyun-talk	单人世界	dan ren shi jie	57	玩法	B
 yanyun-talk	大世界	da shi jie	40	玩法	B
 yanyun-talk	多人世界	duo ren shi jie	57	玩法	B
+yanyun-talk	燕云十六声二周年	yan yun shi liu sheng er zhou nian	77	江南	A
+yanyun-talk	二周年版本	er zhou nian ban ben	77	江南	A
+yanyun-talk	破界	po jie	3	江南	A
+yanyun-talk	破界版	po jie ban	69	江南	A
+yanyun-talk	破界庆典	po jie qing dian	73	江南	A
+yanyun-talk	惊梦夜泊舟	jing meng ye po zhou	77	江南	A
+yanyun-talk	江南新区域	jiang nan xin qu yu	77	江南	A
+yanyun-talk	姑苏泽	gu su ze	69	江南	A
+yanyun-talk	姑苏新图	gu su xin tu	73	江南	A
+yanyun-talk	奇诡武侠	qi gui wu xia	73	江南	A
+yanyun-talk	虎丘剑池	hu qiu jian chi	73	江南	A
+yanyun-talk	丹丘墅	dan qiu shu	69	江南	A
+yanyun-talk	黄粱乡	huang liang xiang	69	江南	A
+yanyun-talk	浮花汀	fu hua ting	69	江南	A
+yanyun-talk	寒山寺	han shan si	69	江南	A
+yanyun-talk	为谁作嫁	wei shei zuo jia	73	江南	A
+yanyun-talk	先导序章	xian dao xu zhang	73	江南	A
+yanyun-talk	狐仙回魂夜	hu xian hui hun ye	77	江南	A
+yanyun-talk	新侠迹	xin xia ji	69	江南	A
+yanyun-talk	狐面	hu mian	6	江南	A
+yanyun-talk	玲珑赌局	ling long du ju	73	江南	A
+yanyun-talk	场景交互	chang jing jiao hu	73	江南	A
+yanyun-talk	快速处决	kuai su chu jue	73	江南	A
+yanyun-talk	一条龙全收集	yi tiao long quan shou ji	77	江南	A
+yanyun-talk	盘龙棍	pan long gun	69	武学	A
+yanyun-talk	梢子棍	shao zi gun	69	武学	A
+yanyun-talk	九衢龙见	jiu qu long jian	73	武学	A
+yanyun-talk	新流派	xin liu pai	69	武学	A
+yanyun-talk	武学招式	wu xue zhao shi	73	武学	A
+yanyun-talk	挥击	hui ji	55	武学	A
+yanyun-talk	还击	huan ji	55	武学	A
+yanyun-talk	身形系统	shen xing xi tong	73	武学	A
+yanyun-talk	身形风格	shen xing feng ge	73	武学	A
+yanyun-talk	精干	jing gan	15	武学	A
+yanyun-talk	丰颐	feng yi	55	武学	A
+yanyun-talk	健壮	jian zhuang	55	武学	A
+yanyun-talk	灵动	ling dong	34	武学	A
+yanyun-talk	渡尘墟	du chen xu	55	同游	B
+yanyun-talk	志怪新图	zhi guai xin tu	59	同游	B
+yanyun-talk	江湖弈	jiang hu yi	55	同游	B
+yanyun-talk	身份玩法	shen fen wan fa	59	同游	B
+yanyun-talk	身份扮演	shen fen ban yan	59	同游	B
+yanyun-talk	二周年自选套装	er zhou nian zi xuan tao zhuang	63	同游	B
+yanyun-talk	盘龙游天	pan long you tian	59	同游	B
+yanyun-talk	瑞鹤仙	rui he xian	55	同游	B
+yanyun-talk	长鸣珠	chang ming zhu	55	同游	B
+yanyun-talk	武器外观	wu qi wai guan	59	同游	B
+yanyun-talk	限时返场	xian shi fan chang	59	同游	B
+yanyun-talk	周年前瞻	zhou nian qian zhan	59	同游	B
+yanyun-talk	双端画质升级	shuang duan hua zhi sheng ji	63	同游	B
 zzz-talk	绳匠	sheng jiang	23	称呼	A
 zzz-talk	代理人	dai li ren	18	称呼	A
 zzz-talk	邦布	bang bu	56	称呼	A
@@ -9777,6 +9959,62 @@ figures	灯带	deng dai	11	开箱	B
 figures	摆柜	bai gui	60	开箱	B
 figures	吃灰	chi hui	25	开箱	B
 figures	手办摄影	shou ban she ying	57	开箱	B
+figures	捏捏	nie nie	55	捏圈	A
+figures	捏圈	nie quan	55	捏圈	A
+figures	捏捏圈	nie nie quan	69	捏圈	A
+figures	玩捏捏	wan nie nie	69	捏圈	A
+figures	做捏捏	zuo nie nie	69	捏圈	A
+figures	捏捏店	nie nie dian	69	捏圈	A
+figures	入捏坑	ru nie keng	69	捏圈	A
+figures	解压玩具	jie ya wan ju	73	开箱	A
+figures	解压手作	jie ya shou zuo	73	开箱	A
+figures	捏捏乐	nie nie le	69	开箱	A
+figures	减压球	jian ya qiu	69	开箱	A
+figures	手作捏捏	shou zuo nie nie	73	开箱	A
+figures	自制捏捏	zi zhi nie nie	73	开箱	A
+figures	捏捏开箱	nie nie kai xiang	73	开箱	A
+figures	开箱分享	kai xiang fen xiang	73	开箱	A
+figures	捏捏测评	nie nie ce ping	73	开箱	A
+figures	捏捏合集	nie nie he ji	73	开箱	A
+figures	沉浸式开箱	chen jin shi kai xiang	77	开箱	A
+figures	捏捏制作	nie nie zhi zuo	73	开箱	A
+figures	厂货	chang huo	55	开箱	A
+figures	针织捏捏	zhen zhi nie nie	59	造型	B
+figures	毛绒捏捏	mao rong nie nie	59	造型	B
+figures	脆皮捏捏	cui pi nie nie	59	造型	B
+figures	硅胶捏捏	gui jiao nie nie	59	造型	B
+figures	硅凝胶捏捏	gui ning jiao nie nie	63	造型	B
+figures	慢回弹捏捏	man hui tan nie nie	63	造型	B
+figures	面包捏捏	mian bao nie nie	59	造型	B
+figures	大福捏捏	da fu nie nie	59	造型	B
+figures	仿真食物	fang zhen shi wu	59	造型	B
+figures	仿真玩具	fang zhen wan ju	59	造型	B
+figures	流沙馅	liu sha xian	55	造型	B
+figures	慢回弹	man hui tan	55	手感	B
+figures	回弹速度	hui tan su du	59	手感	B
+figures	软糯回弹	ruan nuo hui tan	59	手感	B
+figures	不粘手	bu zhan shou	55	手感	B
+figures	手感超棒	shou gan chao bang	59	手感	B
+figures	稀奶油泥	xi nai you ni	59	手感	B
+figures	换袋	huan dai	41	手感	B
+figures	装袋	zhuang dai	41	手感	B
+figures	清洗换袋	qing xi huan dai	59	手感	B
+figures	试试手感	shi shi shou gan	59	晒物	B
+figures	二次回购	er ci hui gou	59	晒物	B
+figures	拆到爽	chai dao shuang	55	晒物	B
+figures	又做了什么好玩的	you zuo le shen me hao wan de	63	晒物	B
+figures	丝毫不翻车	si hao bu fan che	63	晒物	B
+figures	捏捏手感	nie nie shou gan	59	手感	B
+figures	回弹手感	hui tan shou gan	59	手感	B
+figures	手感视频	shou gan shi pin	59	手感	B
+figures	水感	shui gan	33	手感	B
+figures	泥感	ni gan	41	手感	B
+figures	捏捏袋子	nie nie dai zi	59	手感	B
+figures	果冻蜡捏捏	guo dong la nie nie	63	手感	B
+figures	捏捏挂件	nie nie gua jian	59	手感	B
+figures	捏捏分享	nie nie fen xiang	59	手感	B
+figures	手感分享	shou gan fen xiang	59	手感	B
+figures	都买了什么	dou mai le shen me	63	手感	B
 model-kits	拼装	pin zhuang	28	入坑	A
 model-kits	拼装模型	pin zhuang mo xing	78	入坑	A
 model-kits	拼装玩具	pin zhuang wan ju	78	入坑	A
@@ -11161,6 +11399,58 @@ web-fiction	读者老爷	du zhe lao ye	57	作者	B
 web-fiction	催更票	cui geng piao	52	作者	B
 web-fiction	请假条	qing jia tiao	52	作者	B
 web-fiction	完结撒花	wan jie sa hua	57	作者	B
+web-fiction	书荒了	shu huang le	69	找书	A
+web-fiction	文荒了	wen huang le	69	找书	A
+web-fiction	求书名	qiu shu ming	69	找书	A
+web-fiction	求文名	qiu wen ming	69	找书	A
+web-fiction	求文	qiu wen	55	找书	A
+web-fiction	找文	zhao wen	55	找书	A
+web-fiction	找一本小说	zhao yi ben xiao shuo	77	找书	A
+web-fiction	求推文	qiu tui wen	69	找书	A
+web-fiction	蹲推荐	dun tui jian	69	找书	A
+web-fiction	求互推	qiu hu tui	69	找书	A
+web-fiction	同求	tong qiu	55	找书	A
+web-fiction	同蹲	tong dun	55	找书	A
+web-fiction	坐等更新	zuo deng geng xin	73	找书	A
+web-fiction	有没有类似的	you mei you lei si de	77	找书	A
+web-fiction	看文	kan wen	28	阅读	B
+web-fiction	追文	zhui wen	3	阅读	B
+web-fiction	看连载	kan lian zai	55	阅读	B
+web-fiction	追连载	zhui lian zai	55	阅读	B
+web-fiction	等更	deng geng	33	阅读	B
+web-fiction	养文	yang wen	6	阅读	B
+web-fiction	养书	yang shu	9	阅读	B
+web-fiction	补文	bu wen	41	阅读	B
+web-fiction	重刷	chong shua	41	阅读	B
+web-fiction	弃文	qi wen	13	阅读	B
+web-fiction	弃书	qi shu	7	阅读	B
+web-fiction	跳坑	tiao keng	23	阅读	B
+web-fiction	坑品	keng pin	41	阅读	B
+web-fiction	挖坑	wa keng	41	阅读	B
+web-fiction	最新章	zui xin zhang	55	书架	B
+web-fiction	最新章节	zui xin zhang jie	59	书架	B
+web-fiction	连载中	lian zai zhong	55	书架	B
+web-fiction	已完结	yi wan jie	55	书架	B
+web-fiction	已完本	yi wan ben	55	书架	B
+web-fiction	完结文	wan jie wen	55	书架	B
+web-fiction	连载文	lian zai wen	55	书架	B
+web-fiction	完本书	wan ben shu	55	书架	B
+web-fiction	新坑	xin keng	41	书架	B
+web-fiction	老坑	lao keng	41	书架	B
+web-fiction	万年坑	wan nian keng	55	书架	B
+web-fiction	加书签	jia shu qian	55	书架	B
+web-fiction	移出书架	yi chu shu jia	59	书架	B
+web-fiction	书架吃灰	shu jia chi hui	59	书架	B
+web-fiction	书友们	shu you men	55	书架	B
+web-fiction	更新了吗	geng xin le ma	59	接话	B
+web-fiction	追平了	zhui ping le	55	接话	B
+web-fiction	完结了	wan jie le	55	接话	B
+web-fiction	完结再看	wan jie zai kan	59	接话	B
+web-fiction	养肥了再看	yang fei le zai kan	63	接话	B
+web-fiction	不够看	bu gou kan	55	接话	B
+web-fiction	根本不够看	gen ben bu gou kan	63	接话	B
+web-fiction	求加更	qiu jia geng	55	接话	B
+web-fiction	感谢推荐	gan xie tui jian	59	接话	B
 manga	漫画	man hua	18	阅读	A
 manga	漫画家	man hua jia	18	阅读	A
 manga	轻小说	qing xiao shuo	40	阅读	A
@@ -26003,3 +26293,2670 @@ angling	新手保护期	xin shou bao hu qi	83	口语	A
 angling	资源好	zi yuan hao	40	口语	A
 angling	下次一定	xia ci yi ding	78	口语	A
 angling	今天没口	jin tian mei kou	78	口语	A
+novel-review	推书帖	tui shu tie	69	书单	A
+novel-review	推文帖	tui wen tie	69	书单	A
+novel-review	扫文记录	sao wen ji lu	73	书单	A
+novel-review	扫书	sao shu	55	书单	A
+novel-review	扫榜	sao bang	55	书单	A
+novel-review	书评帖	shu ping tie	69	书单	A
+novel-review	推书单	tui shu dan	69	书单	A
+novel-review	书龄	shu ling	5	书单	A
+novel-review	老书虫	lao shu chong	69	书单	A
+novel-review	书虫	shu chong	55	书单	A
+novel-review	书荒党	shu huang dang	69	书单	A
+novel-review	口味相近	kou wei xiang jin	73	书单	A
+novel-review	文笔好	wen bi hao	69	书单	A
+novel-review	文笔不错	wen bi bu cuo	73	书单	A
+novel-review	文笔在线	wen bi zai xian	73	书单	A
+novel-review	试毒	shi du	37	试读	B
+novel-review	神农	shen nong	41	试读	B
+novel-review	幼苗	you miao	41	试读	B
+novel-review	干草	gan cao	11	试读	B
+novel-review	毒草	du cao	41	试读	B
+novel-review	粮草以上	liang cao yi shang	59	试读	B
+novel-review	书荒可看	shu huang ke kan	59	试读	B
+novel-review	书荒能看	shu huang neng kan	59	试读	B
+novel-review	书荒可读	shu huang ke du	59	试读	B
+novel-review	可追	ke zhui	41	试读	B
+novel-review	可宰	ke zai	36	试读	B
+novel-review	老白	lao bai	41	试读	B
+novel-review	小白文	xiao bai wen	55	试读	B
+novel-review	爽白文	shuang bai wen	55	试读	B
+novel-review	小众文	xiao zhong wen	55	试读	B
+novel-review	宝藏文	bao zang wen	55	试读	B
+novel-review	冷门好文	leng men hao wen	59	试读	B
+novel-review	雷点	lei dian	41	评价	B
+novel-review	踩雷	cai lei	41	评价	B
+novel-review	萌点	meng dian	41	评价	B
+novel-review	爽感	shuang gan	41	评价	B
+novel-review	弃了	qi le	34	评价	B
+novel-review	看不下去	kan bu xia qu	59	评价	B
+novel-review	看得下去	kan de xia qu	59	评价	B
+novel-review	越看越上头	yue kan yue shang tou	63	评价	B
+novel-review	停不下来	ting bu xia lai	59	评价	B
+novel-review	高开低走	gao kai di zou	59	评价	B
+novel-review	低开高走	di kai gao zou	59	评价	B
+novel-review	后劲很大	hou jin hen da	59	评价	B
+novel-review	有点水	you dian shui	55	评价	B
+novel-review	太水了	tai shui le	55	评价	B
+novel-review	水字数	shui zi shu	55	评价	B
+novel-review	流水账	liu shui zhang	55	评价	B
+novel-review	灌水	guan shui	41	评价	B
+novel-review	无脑爽	wu nao shuang	55	评价	B
+novel-review	剧情在线	ju qing zai xian	59	评价	B
+novel-review	文笔细腻	wen bi xi ni	59	评价	B
+novel-review	三观正	san guan zheng	55	评价	B
+novel-review	逻辑自洽	luo ji zi qia	59	评价	B
+novel-review	配角	pei jue	41	人物	B
+novel-review	配角出彩	pei jue chu cai	59	人物	B
+novel-review	主角光环	zhu jue guang huan	59	人物	B
+novel-review	降智	jiang zhi	19	人物	B
+novel-review	降智光环	jiang zhi guang huan	59	人物	B
+novel-review	智商在线	zhi shang zai xian	59	人物	B
+novel-review	杀伐果断	sha fa guo duan	59	人物	B
+novel-review	不圣母	bu sheng mu	55	人物	B
+novel-review	圣母心	sheng mu xin	55	人物	B
+novel-review	工具人	gong ju ren	55	人物	B
+novel-review	人设崩了	ren she beng le	59	人物	B
+novel-review	崩人设	beng ren she	55	人物	B
+novel-review	智斗	zhi dou	41	人物	B
+novel-review	战力崩坏	zhan li beng huai	59	人物	B
+novel-review	感情戏	gan qing xi	55	人物	B
+novel-review	无感情线	wu gan qing xian	59	人物	B
+novel-review	剧情党	ju qing dang	55	人物	B
+novel-review	设定党	she ding dang	55	人物	B
+novel-draft	网文作者	wang wen zuo zhe	73	开坑	A
+novel-draft	新人作者	xin ren zuo zhe	73	开坑	A
+novel-draft	网文写手	wang wen xie shou	73	开坑	A
+novel-draft	网文写作	wang wen xie zuo	73	开坑	A
+novel-draft	写网文	xie wang wen	69	开坑	A
+novel-draft	写文	xie wen	55	开坑	A
+novel-draft	写小说	xie xiao shuo	69	开坑	A
+novel-draft	开文	kai wen	55	开坑	A
+novel-draft	开新书	kai xin shu	69	开坑	A
+novel-draft	开新文	kai xin wen	69	开坑	A
+novel-draft	开小号	kai xiao hao	69	开坑	A
+novel-draft	换笔名	huan bi ming	69	开坑	A
+novel-draft	发文	fa wen	55	开坑	A
+novel-draft	发书	fa shu	5	开坑	A
+novel-draft	连载期	lian zai qi	69	开坑	A
+novel-draft	开篇	kai pian	55	开坑	A
+novel-draft	改开头	gai kai tou	69	开坑	A
+novel-draft	码字软件	ma zi ruan jian	59	日常	B
+novel-draft	码字速度	ma zi su du	59	日常	B
+novel-draft	码字时速	ma zi shi su	59	日常	B
+novel-draft	码字打卡	ma zi da ka	59	日常	B
+novel-draft	码字群	ma zi qun	55	日常	B
+novel-draft	拼字	pin zi	30	日常	B
+novel-draft	拼字群	pin zi qun	55	日常	B
+novel-draft	日三	ri san	41	日常	B
+novel-draft	日六	ri liu	32	日常	B
+novel-draft	日万	ri wan	41	日常	B
+novel-draft	日更三千	ri geng san qian	59	日常	B
+novel-draft	日更六千	ri geng liu qian	59	日常	B
+novel-draft	万字更新	wan zi geng xin	59	日常	B
+novel-draft	手速慢	shou su man	55	日常	B
+novel-draft	码不动了	ma bu dong le	59	日常	B
+novel-draft	写不出来	xie bu chu lai	59	日常	B
+novel-draft	卡大纲	ka da gang	55	日常	B
+novel-draft	卡开头	ka kai tou	55	日常	B
+novel-draft	卡结尾	ka jie wei	55	日常	B
+novel-draft	全文存稿	quan wen cun gao	59	存稿	B
+novel-draft	存稿文	cun gao wen	55	存稿	B
+novel-draft	攒稿	zan gao	11	存稿	B
+novel-draft	攒存稿	zan cun gao	55	存稿	B
+novel-draft	有存稿	you cun gao	55	存稿	B
+novel-draft	没有存稿	mei you cun gao	59	存稿	B
+novel-draft	存稿告急	cun gao gao ji	59	存稿	B
+novel-draft	存稿用完了	cun gao yong wan le	63	存稿	B
+novel-draft	裸更	luo geng	8	存稿	B
+novel-draft	裸奔	luo ben	41	存稿	B
+novel-draft	现写现发	xian xie xian fa	59	存稿	B
+novel-draft	定时更新	ding shi geng xin	59	存稿	B
+novel-draft	手动更新	shou dong geng xin	59	存稿	B
+novel-draft	隔日更	ge ri geng	55	存稿	B
+novel-draft	隔天更	ge tian geng	55	存稿	B
+novel-draft	缘更	yuan geng	41	存稿	B
+novel-draft	随缘更新	sui yuan geng xin	59	存稿	B
+novel-draft	稳定更新	wen ding geng xin	59	存稿	B
+novel-draft	保底两更	bao di liang geng	59	存稿	B
+novel-draft	一天两更	yi tian liang geng	59	存稿	B
+novel-draft	一日三更	yi ri san geng	59	存稿	B
+novel-draft	单更	dan geng	41	更新	B
+novel-draft	三更	san geng	41	更新	B
+novel-draft	四更	si geng	41	更新	B
+novel-draft	万更	wan geng	33	更新	B
+novel-draft	更文	geng wen	41	更新	B
+novel-draft	更了	geng le	41	更新	B
+novel-draft	补更	bu geng	41	更新	B
+novel-draft	欠更	qian geng	41	更新	B
+novel-draft	加更规则	jia geng gui ze	59	更新	B
+novel-draft	更新计划	geng xin ji hua	59	更新	B
+novel-draft	更新频率	geng xin pin lv	59	更新	B
+novel-draft	请假一天	qing jia yi tian	59	更新	B
+novel-draft	今天请假	jin tian qing jia	59	更新	B
+novel-draft	恢复更新	hui fu geng xin	59	更新	B
+novel-draft	恢复日更	hui fu ri geng	59	更新	B
+novel-draft	开单章	kai dan zhang	55	更新	B
+novel-draft	单章说明	dan zhang shuo ming	59	更新	B
+novel-draft	切书	qie shu	41	更新	B
+novel-draft	切了	qie le	41	更新	B
+novel-draft	小扑街	xiao pu jie	55	自称	B
+novel-draft	扑街	pu jie	41	自称	B
+novel-draft	小透明	xiao tou ming	55	自称	B
+novel-craft	拆书	chai shu	55	构思	A
+novel-craft	拆文	chai wen	55	构思	A
+novel-craft	仿写	fang xie	6	构思	A
+novel-craft	选题	xuan ti	55	构思	A
+novel-craft	题材	ti cai	55	构思	A
+novel-craft	题材选择	ti cai xuan ze	73	构思	A
+novel-craft	脑洞文	nao dong wen	69	构思	A
+novel-craft	创意点	chuang yi dian	69	构思	A
+novel-craft	核心梗	he xin geng	69	构思	A
+novel-craft	核心卖点	he xin mai dian	73	构思	A
+novel-craft	一句话简介	yi ju hua jian jie	77	构思	A
+novel-craft	一句话梗概	yi ju hua geng gai	77	构思	A
+novel-craft	故事梗概	gu shi geng gai	73	构思	A
+novel-craft	故事框架	gu shi kuang jia	73	构思	A
+novel-craft	世界观设定	shi jie guan she ding	77	构思	A
+novel-craft	背景设定	bei jing she ding	73	构思	A
+novel-craft	力量体系	li liang ti xi	73	构思	A
+novel-craft	战力体系	zhan li ti xi	73	构思	A
+novel-craft	金手指	jin shou zhi	69	构思	A
+novel-craft	开金手指	kai jin shou zhi	73	构思	A
+novel-craft	外挂	wai gua	55	构思	A
+novel-craft	故事大纲	gu shi da gang	59	纲要	B
+novel-craft	剧情大纲	ju qing da gang	59	纲要	B
+novel-craft	卷纲	juan gang	41	纲要	B
+novel-craft	分卷大纲	fen juan da gang	59	纲要	B
+novel-craft	章纲	zhang gang	41	纲要	B
+novel-craft	章节大纲	zhang jie da gang	59	纲要	B
+novel-craft	分章大纲	fen zhang da gang	59	纲要	B
+novel-craft	列大纲	lie da gang	55	纲要	B
+novel-craft	写大纲	xie da gang	55	纲要	B
+novel-craft	主人公	zhu ren gong	55	纲要	B
+novel-craft	事业线	shi ye xian	55	纲要	B
+novel-craft	剧情流	ju qing liu	55	纲要	B
+novel-craft	感情流	gan qing liu	55	纲要	B
+novel-craft	双线并行	shuang xian bing xing	59	纲要	B
+novel-craft	多线叙事	duo xian xu shi	59	纲要	B
+novel-craft	暗线	an xian	41	纲要	B
+novel-craft	开头三章	kai tou san zhang	59	节奏	B
+novel-craft	开篇三章	kai pian san zhang	59	节奏	B
+novel-craft	开篇节奏	kai pian jie zou	59	节奏	B
+novel-craft	切入点	qie ru dian	55	节奏	B
+novel-craft	钩子	gou zi	57	节奏	B
+novel-craft	埋钩子	mai gou zi	55	节奏	B
+novel-craft	留钩子	liu gou zi	55	节奏	B
+novel-craft	付费卡点	fu fei ka dian	59	节奏	B
+novel-craft	断章	duan zhang	41	节奏	B
+novel-craft	悬念	xuan nian	16	节奏	B
+novel-craft	铺垫	pu dian	16	节奏	B
+novel-craft	埋伏笔	mai fu bi	55	节奏	B
+novel-craft	草蛇灰线	cao she hui xian	59	节奏	B
+novel-craft	伏线	fu xian	41	节奏	B
+novel-craft	剧情反转	ju qing fan zhuan	59	节奏	B
+novel-craft	反转再反转	fan zhuan zai fan zhuan	63	节奏	B
+novel-craft	小高潮	xiao gao chao	55	节奏	B
+novel-craft	大高潮	da gao chao	55	节奏	B
+novel-craft	情绪起伏	qing xu qi fu	59	节奏	B
+novel-craft	期待感	qi dai gan	55	节奏	B
+novel-craft	拉期待	la qi dai	55	节奏	B
+novel-craft	压抑感	ya yi gan	55	节奏	B
+novel-craft	憋屈	bie qu	41	节奏	B
+novel-craft	先抑后扬	xian yi hou yang	59	节奏	B
+novel-craft	欲扬先抑	yu yang xian yi	59	节奏	B
+novel-craft	爽点密集	shuang dian mi ji	59	节奏	B
+novel-craft	信息差	xin xi cha	55	节奏	B
+novel-craft	信息密度	xin xi mi du	59	节奏	B
+novel-craft	人物塑造	ren wu su zao	59	人物	B
+novel-craft	行为逻辑	xing wei luo ji	59	人物	B
+novel-craft	人物群像	ren wu qun xiang	59	人物	B
+novel-craft	主角视角	zhu jue shi jiao	59	人物	B
+novel-craft	上帝视角	shang di shi jiao	59	人物	B
+novel-craft	内心独白	nei xin du bai	59	人物	B
+novel-craft	心理描写	xin li miao xie	59	人物	B
+novel-craft	对话描写	dui hua miao xie	59	人物	B
+novel-craft	冲突点	chong tu dian	55	人物	B
+novel-craft	核心矛盾	he xin mao dun	59	人物	B
+novel-craft	结尾收束	jie wei shou shu	59	人物	B
+novel-qidian	龙的天空	long de tian kong	73	投稿	A
+novel-qidian	龙空	long kong	7	投稿	A
+novel-qidian	龙空论坛	long kong lun tan	73	投稿	A
+novel-qidian	阅文集团	yue wen ji tuan	73	投稿	A
+novel-qidian	作家助手	zuo jia zhu shou	73	投稿	A
+novel-qidian	作助	zuo zhu	4	投稿	B
+novel-qidian	作家专区	zuo jia zhuan qu	73	投稿	A
+novel-qidian	内投	nei tou	55	投稿	A
+novel-qidian	直发	zhi fa	9	投稿	A
+novel-qidian	编辑内投	bian ji nei tou	73	投稿	A
+novel-qidian	内签	nei qian	45	投稿	A
+novel-qidian	投稿邮箱	tou gao you xiang	73	投稿	A
+novel-qidian	过稿	guo gao	6	投稿	A
+novel-qidian	拒稿	ju gao	55	投稿	A
+novel-qidian	改稿	gai gao	55	投稿	A
+novel-qidian	过签	guo qian	47	投稿	A
+novel-qidian	签约站短	qian yue zhan duan	73	投稿	A
+novel-qidian	站短	zhan duan	55	投稿	A
+novel-qidian	责编	ze bian	55	投稿	A
+novel-qidian	分成	fen cheng	55	投稿	A
+novel-qidian	保底分成	bao di fen cheng	73	投稿	A
+novel-qidian	千字价	qian zi jia	69	投稿	A
+novel-qidian	全勤	quan qin	55	投稿	A
+novel-qidian	全勤奖	quan qin jiang	69	投稿	A
+novel-qidian	拿全勤	na quan qin	69	投稿	A
+novel-qidian	混全勤	hun quan qin	69	投稿	A
+novel-qidian	推荐位	tui jian wei	69	推荐	A
+novel-qidian	试水推	shi shui tui	69	推荐	A
+novel-qidian	试水推荐	shi shui tui jian	73	推荐	A
+novel-qidian	分强	fen qiang	55	推荐	A
+novel-qidian	分类强推	fen lei qiang tui	73	推荐	A
+novel-qidian	智能推	zhi neng tui	69	推荐	A
+novel-qidian	智能推荐	zhi neng tui jian	73	推荐	A
+novel-qidian	新书榜	xin shu bang	69	推荐	A
+novel-qidian	签约榜	qian yue bang	69	推荐	A
+novel-qidian	三江	san jiang	55	推荐	A
+novel-qidian	三江推荐	san jiang tui jian	73	推荐	A
+novel-qidian	上三江	shang san jiang	69	推荐	A
+novel-qidian	强推	qiang tui	55	推荐	A
+novel-qidian	三江强推	san jiang qiang tui	73	推荐	A
+novel-qidian	上推荐	shang tui jian	69	推荐	A
+novel-qidian	一轮游	yi lun you	69	推荐	A
+novel-qidian	断推	duan tui	55	推荐	A
+novel-qidian	卡入库	ka ru ku	69	推荐	A
+novel-qidian	有效追读	you xiao zhui du	73	推荐	A
+novel-qidian	付费追读	fu fei zhui du	73	推荐	A
+novel-qidian	收藏涨幅	shou cang zhang fu	73	推荐	A
+novel-qidian	涨收	zhang shou	55	推荐	A
+novel-qidian	上架感言	shang jia gan yan	73	订阅	A
+novel-qidian	上架时间	shang jia shi jian	73	订阅	A
+novel-qidian	上架当天	shang jia dang tian	73	订阅	A
+novel-qidian	首章订阅	shou zhang ding yue	73	订阅	A
+novel-qidian	首订成绩	shou ding cheng ji	73	订阅	A
+novel-qidian	收订比	shou ding bi	69	订阅	A
+novel-qidian	追订	zhui ding	55	订阅	A
+novel-qidian	高订	gao ding	12	订阅	A
+novel-qidian	订阅数	ding yue shu	69	订阅	A
+novel-qidian	订阅量	ding yue liang	69	订阅	A
+novel-qidian	均订过千	jun ding guo qian	73	订阅	A
+novel-qidian	千订	qian ding	12	订阅	A
+novel-qidian	万订	wan ding	55	订阅	A
+novel-qidian	精品徽章	jing pin hui zhang	73	订阅	A
+novel-qidian	精品频道	jing pin pin dao	73	订阅	A
+novel-qidian	白金作家	bai jin zuo jia	73	订阅	A
+novel-qidian	大神作家	da shen zuo jia	73	订阅	A
+novel-qidian	粉丝值	fen si zhi	69	订阅	A
+novel-qidian	盟主加更	meng zhu jia geng	73	订阅	A
+novel-qidian	月票榜	yue piao bang	69	订阅	A
+novel-qidian	双倍月票	shuang bei yue piao	73	订阅	A
+novel-qidian	保底月票	bao di yue piao	73	订阅	A
+novel-qidian	求首订	qiu shou ding	69	求票	A
+novel-qidian	求订阅	qiu ding yue	69	求票	A
+novel-qidian	求全订阅	qiu quan ding yue	73	求票	A
+novel-qidian	求追读	qiu zhui du	69	求票	A
+novel-qidian	求收藏	qiu shou cang	69	求票	A
+novel-qidian	求月票	qiu yue piao	69	求票	A
+novel-qidian	求推荐票	qiu tui jian piao	73	求票	A
+novel-qidian	求双倍月票	qiu shuang bei yue piao	77	求票	A
+novel-qidian	求保底月票	qiu bao di yue piao	77	求票	A
+novel-qidian	求票	qiu piao	55	求票	A
+novel-qidian	感谢盟主	gan xie meng zhu	73	求票	A
+novel-qidian	求支持	qiu zhi chi	69	求票	A
+novel-fanqie	作家后台	zuo jia hou tai	73	开书	A
+novel-fanqie	番茄作家助手	fan qie zuo jia zhu shou	77	开书	A
+novel-fanqie	番茄作者	fan qie zuo zhe	73	开书	A
+novel-fanqie	番茄作家	fan qie zuo jia	73	开书	A
+novel-fanqie	作家中心	zuo jia zhong xin	73	开书	A
+novel-fanqie	签约作品	qian yue zuo pin	73	开书	A
+novel-fanqie	签约申请	qian yue shen qing	73	开书	A
+novel-fanqie	申请签约	shen qing qian yue	73	开书	A
+novel-fanqie	签约审核	qian yue shen he	73	开书	A
+novel-fanqie	作品状态	zuo pin zhuang tai	73	开书	A
+novel-fanqie	作品管理	zuo pin guan li	73	开书	A
+novel-fanqie	发布章节	fa bu zhang jie	73	开书	A
+novel-fanqie	章节管理	zhang jie guan li	73	开书	A
+novel-fanqie	作品名称	zuo pin ming cheng	73	开书	A
+novel-fanqie	作品封面	zuo pin feng mian	73	开书	A
+novel-fanqie	作品简介	zuo pin jian jie	73	开书	A
+novel-fanqie	短故事	duan gu shi	69	开书	A
+novel-fanqie	免费小说	mian fei xiao shuo	73	开书	A
+novel-fanqie	开始推荐	kai shi tui jian	73	推荐	A
+novel-fanqie	推荐验证	tui jian yan zheng	73	推荐	A
+novel-fanqie	推荐验证期	tui jian yan zheng qi	77	推荐	A
+novel-fanqie	验证期	yan zheng qi	69	推荐	A
+novel-fanqie	验证模式	yan zheng mo shi	73	推荐	A
+novel-fanqie	小流量	xiao liu liang	69	推荐	A
+novel-fanqie	首秀	shou xiu	68	推荐	A
+novel-fanqie	点首秀	dian shou xiu	69	推荐	A
+novel-fanqie	首秀期	shou xiu qi	69	推荐	A
+novel-fanqie	首秀数据	shou xiu shu ju	73	推荐	A
+novel-fanqie	首秀第一天	shou xiu di yi tian	77	推荐	A
+novel-fanqie	正常推荐	zheng chang tui jian	73	推荐	A
+novel-fanqie	推荐量	tui jian liang	69	推荐	A
+novel-fanqie	起量	qi liang	55	推荐	A
+novel-fanqie	流量池	liu liang chi	69	推荐	A
+novel-fanqie	流量扶持	liu liang fu chi	73	推荐	A
+novel-fanqie	书测	shu ce	55	推荐	A
+novel-fanqie	书名测试	shu ming ce shi	73	推荐	A
+novel-fanqie	书名实验	shu ming shi yan	73	推荐	A
+novel-fanqie	换书名	huan shu ming	69	推荐	A
+novel-fanqie	换封面	huan feng mian	69	推荐	A
+novel-fanqie	书名和封面	shu ming he feng mian	77	推荐	A
+novel-fanqie	在读	zai du	16	数据	B
+novel-fanqie	在读人数	zai du ren shu	59	数据	B
+novel-fanqie	阅读人数	yue du ren shu	59	数据	B
+novel-fanqie	新增读者	xin zeng du zhe	59	数据	B
+novel-fanqie	读者画像	du zhe hua xiang	59	数据	B
+novel-fanqie	读者留存	du zhe liu cun	59	数据	B
+novel-fanqie	读者流失	du zhe liu shi	59	数据	B
+novel-fanqie	作品数据	zuo pin shu ju	59	数据	B
+novel-fanqie	章节读完率	zhang jie du wan lv	63	数据	B
+novel-fanqie	读完率	du wan lv	55	数据	B
+novel-fanqie	完读率	wan du lv	55	数据	B
+novel-fanqie	字数读完率	zi shu du wan lv	63	数据	B
+novel-fanqie	章节追读率	zhang jie zhui du lv	63	数据	B
+novel-fanqie	追读率	zhui du lv	55	数据	B
+novel-fanqie	追更率	zhui geng lv	55	数据	B
+novel-fanqie	听书人数	ting shu ren shu	59	数据	B
+novel-fanqie	阅读时长	yue du shi chang	59	数据	B
+novel-fanqie	听书时长	ting shu shi chang	59	数据	B
+novel-fanqie	千次阅读	qian ci yue du	59	数据	B
+novel-fanqie	昨日收益	zuo ri shou yi	59	数据	B
+novel-fanqie	单价	dan jia	41	数据	B
+novel-fanqie	广告收益	guang gao shou yi	59	数据	B
+novel-fanqie	听读收益	ting du shou yi	59	数据	B
+novel-fanqie	礼物收益	li wu shou yi	59	数据	B
+novel-fanqie	互动管理	hu dong guan li	59	互动	B
+novel-fanqie	读者评论	du zhe ping lun	59	互动	B
+novel-fanqie	作者有话说	zuo zhe you hua shuo	63	互动	B
+novel-fanqie	作者说	zuo zhe shuo	55	互动	B
+novel-fanqie	段落评论	duan luo ping lun	59	互动	B
+novel-fanqie	催更人数	cui geng ren shu	59	互动	B
+novel-fanqie	催更按钮	cui geng an niu	59	互动	B
+novel-fanqie	送礼物	song li wu	55	互动	B
+novel-fanqie	为爱发电	wei ai fa dian	59	互动	B
+novel-fanqie	用爱发电	yong ai fa dian	59	互动	B
+novel-fanqie	听书模式	ting shu mo shi	59	互动	B
+novel-fanqie	书圈	shu quan	41	互动	B
+novel-jinjiang	晋江论坛	jin jiang lun tan	73	社区	A
+novel-jinjiang	网友交流区	wang you jiao liu qu	77	社区	A
+novel-jinjiang	碧水江汀	bi shui jiang ting	73	社区	A
+novel-jinjiang	碧水	bi shui	55	社区	A
+novel-jinjiang	咕咕	gu gu	21	社区	B
+novel-jinjiang	美咕	mei gu	12	社区	B
+novel-jinjiang	咕咕们	gu gu men	55	社区	B
+novel-jinjiang	作者号	zuo zhe hao	69	社区	A
+novel-jinjiang	读者号	du zhe hao	69	社区	A
+novel-jinjiang	作者专栏	zuo zhe zhuan lan	73	社区	A
+novel-jinjiang	收藏作者	shou cang zuo zhe	73	社区	A
+novel-jinjiang	作者收藏	zuo zhe shou cang	73	社区	A
+novel-jinjiang	作收	zuo shou	21	社区	A
+novel-jinjiang	文收	wen shou	55	社区	A
+novel-jinjiang	新文	xin wen	55	社区	A
+novel-jinjiang	文名	wen ming	51	社区	A
+novel-jinjiang	文名废	wen ming fei	55	社区	B
+novel-jinjiang	文案废	wen an fei	55	社区	B
+novel-jinjiang	文名文案	wen ming wen an	73	社区	A
+novel-jinjiang	帮看	bang kan	55	社区	A
+novel-jinjiang	求看文案	qiu kan wen an	73	社区	A
+novel-jinjiang	申签	shen qian	41	签约	B
+novel-jinjiang	签约编辑	qian yue bian ji	59	签约	B
+novel-jinjiang	拒签	ju qian	41	签约	B
+novel-jinjiang	申签失败	shen qian shi bai	59	签约	B
+novel-jinjiang	申签成功	shen qian cheng gong	59	签约	B
+novel-jinjiang	秒拒	miao ju	41	签约	B
+novel-jinjiang	签约作者	qian yue zuo zhe	59	签约	B
+novel-jinjiang	未签约	wei qian yue	55	签约	B
+novel-jinjiang	等站短	deng zhan duan	55	签约	B
+novel-jinjiang	新晋	xin jin	11	签约	B
+novel-jinjiang	新晋榜	xin jin bang	55	签约	B
+novel-jinjiang	新晋作者榜	xin jin zuo zhe bang	63	签约	B
+novel-jinjiang	自然榜	zi ran bang	55	签约	B
+novel-jinjiang	金榜	jin bang	41	签约	B
+novel-jinjiang	榜单	bang dan	8	签约	B
+novel-jinjiang	申榜	shen bang	41	签约	B
+novel-jinjiang	上榜	shang bang	41	签约	B
+novel-jinjiang	换榜	huan bang	41	签约	B
+novel-jinjiang	轮空	lun kong	41	签约	B
+novel-jinjiang	补榜	bu bang	41	签约	B
+novel-jinjiang	榜单字数	bang dan zi shu	59	签约	B
+novel-jinjiang	榜期	bang qi	41	签约	B
+novel-jinjiang	榜单任务	bang dan ren wu	59	签约	B
+novel-jinjiang	分类推荐	fen lei tui jian	59	签约	B
+novel-jinjiang	编辑推荐	bian ji tui jian	59	签约	B
+novel-jinjiang	编推	bian tui	55	签约	A
+novel-jinjiang	鞭腿	bian tui	55	签约	A
+novel-jinjiang	上鞭腿	shang bian tui	69	签约	A
+novel-jinjiang	红字榜	hong zi bang	55	签约	B
+novel-jinjiang	上红字	shang hong zi	55	签约	B
+novel-jinjiang	图推	tu tui	41	签约	B
+novel-jinjiang	小图推	xiao tu tui	55	签约	B
+novel-jinjiang	分频	fen pin	41	签约	B
+novel-jinjiang	冷频	leng pin	41	签约	B
+novel-jinjiang	热频	re pin	41	签约	B
+novel-jinjiang	上夹子	shang jia zi	69	收藏	A
+novel-jinjiang	上夹	shang jia	37	收藏	A
+novel-jinjiang	下夹	xia jia	6	收藏	B
+novel-jinjiang	夹子前	jia zi qian	55	收藏	B
+novel-jinjiang	夹子后	jia zi hou	55	收藏	B
+novel-jinjiang	千字榜	qian zi bang	69	收藏	A
+novel-jinjiang	涨收藏	zhang shou cang	69	收藏	A
+novel-jinjiang	掉收	diao shou	55	收藏	A
+novel-jinjiang	万收	wan shou	55	收藏	A
+novel-jinjiang	千收	qian shou	55	收藏	A
+novel-jinjiang	预收	yu shou	55	收藏	A
+novel-jinjiang	预收文	yu shou wen	69	收藏	A
+novel-jinjiang	开预收	kai yu shou	69	收藏	A
+novel-jinjiang	求预收	qiu yu shou	69	收藏	A
+novel-jinjiang	下一本	xia yi ben	69	收藏	A
+novel-jinjiang	接档文	jie dang wen	69	收藏	A
+novel-jinjiang	接档	jie dang	25	收藏	A
+novel-jinjiang	下本开	xia ben kai	69	收藏	A
+novel-jinjiang	作话	zuo hua	3	互动	B
+novel-jinjiang	修文	xiu wen	41	互动	B
+novel-jinjiang	锁章	suo zhang	41	互动	B
+novel-jinjiang	防盗章	fang dao zhang	55	互动	B
+novel-jinjiang	订阅率	ding yue lv	55	互动	B
+novel-jinjiang	补订	bu ding	41	互动	B
+novel-jinjiang	跳订	tiao ding	41	互动	B
+novel-jinjiang	晋江币	jin jiang bi	55	互动	B
+novel-jinjiang	霸王票	ba wang piao	55	互动	B
+novel-jinjiang	地雷	di lei	41	互动	B
+novel-jinjiang	砸雷	za lei	41	互动	B
+novel-jinjiang	投雷	tou lei	41	互动	B
+novel-jinjiang	手榴弹	shou liu dan	55	互动	B
+novel-jinjiang	火箭炮	huo jian pao	55	互动	B
+novel-jinjiang	浅水炸弹	qian shui zha dan	59	互动	B
+novel-jinjiang	深水鱼雷	shen shui yu lei	59	互动	B
+novel-jinjiang	营养液	ying yang ye	55	互动	B
+novel-jinjiang	灌溉营养液	guan gai ying yang ye	63	互动	B
+novel-jinjiang	读者栽培榜	du zhe zai pei bang	63	互动	B
+novel-jinjiang	负分	fu fen	41	互动	B
+novel-jinjiang	写长评	xie chang ping	55	互动	B
+novel-cultivation	修仙文	xiu xian wen	69	流派	A
+novel-cultivation	仙侠文	xian xia wen	69	流派	A
+novel-cultivation	修真文	xiu zhen wen	69	流派	A
+novel-cultivation	玄幻文	xuan huan wen	69	流派	A
+novel-cultivation	修仙流	xiu xian liu	69	流派	A
+novel-cultivation	家族修仙	jia zu xiu xian	73	流派	A
+novel-cultivation	家族流	jia zu liu	69	流派	A
+novel-cultivation	家族修仙流	jia zu xiu xian liu	77	流派	A
+novel-cultivation	长生流	chang sheng liu	69	流派	A
+novel-cultivation	苟道	gou dao	55	流派	A
+novel-cultivation	苟流	gou liu	55	流派	A
+novel-cultivation	无敌文	wu di wen	69	流派	A
+novel-cultivation	女主修仙	nv zhu xiu xian	73	流派	A
+novel-cultivation	宗门流	zong men liu	69	流派	A
+novel-cultivation	仙侠小说	xian xia xiao shuo	73	流派	A
+novel-cultivation	古典仙侠	gu dian xian xia	73	流派	A
+novel-cultivation	玄幻修仙	xuan huan xiu xian	73	流派	A
+novel-cultivation	凡人修仙	fan ren xiu xian	73	流派	A
+novel-cultivation	修真界	xiu zhen jie	55	师承	B
+novel-cultivation	上界	shang jie	39	师承	B
+novel-cultivation	法修	fa xiu	6	师承	B
+novel-cultivation	体修	ti xiu	9	师承	B
+novel-cultivation	丹修	dan xiu	41	师承	B
+novel-cultivation	魔修	mo xiu	41	师承	B
+novel-cultivation	妖修	yao xiu	10	师承	B
+novel-cultivation	师兄妹	shi xiong mei	55	师承	B
+novel-cultivation	亲传弟子	qin chuan di zi	59	师承	B
+novel-cultivation	老祖	lao zu	41	师承	B
+novel-cultivation	境界划分	jing jie hua fen	59	境界	B
+novel-cultivation	炼气士	lian qi shi	55	境界	B
+novel-cultivation	金丹期	jin dan qi	55	境界	B
+novel-cultivation	炼虚期	lian xu qi	55	境界	B
+novel-cultivation	合体期	he ti qi	55	境界	B
+novel-cultivation	大乘期	da cheng qi	55	境界	B
+novel-cultivation	渡劫期	du jie qi	55	境界	B
+novel-cultivation	飞升上界	fei sheng shang jie	59	境界	B
+novel-cultivation	破境	po jing	41	境界	B
+novel-cultivation	大圆满	da yuan man	55	境界	B
+novel-cultivation	闭关修炼	bi guan xiu lian	59	境界	B
+novel-cultivation	出关	chu guan	41	境界	B
+novel-cultivation	五行灵根	wu xing ling gen	59	机缘	B
+novel-cultivation	单灵根	dan ling gen	55	机缘	B
+novel-cultivation	杂灵根	za ling gen	55	机缘	B
+novel-cultivation	变异灵根	bian yi ling gen	59	机缘	B
+novel-cultivation	废灵根	fei ling gen	55	机缘	B
+novel-cultivation	丹田	dan tian	8	机缘	B
+novel-cultivation	心魔	xin mo	41	机缘	B
+novel-cultivation	机缘	ji yuan	41	机缘	B
+novel-cultivation	本命法宝	ben ming fa bao	59	机缘	B
+novel-cultivation	灵器	ling qi	41	机缘	B
+novel-cultivation	符箓	fu lu	15	机缘	B
+novel-cultivation	储物袋	chu wu dai	55	机缘	B
+novel-cultivation	寿元	shou yuan	6	机缘	B
+novel-cultivation	夺舍	duo she	41	机缘	B
+novel-infinite	无限流小说	wu xian liu xiao shuo	77	类型	A
+novel-infinite	恐怖无限流	kong bu wu xian liu	77	类型	A
+novel-infinite	无限流文	wu xian liu wen	73	类型	A
+novel-infinite	无限恐怖	wu xian kong bu	73	类型	A
+novel-infinite	无限世界	wu xian shi jie	73	类型	A
+novel-infinite	闯关流	chuang guan liu	69	类型	A
+novel-infinite	逃生流	tao sheng liu	69	类型	A
+novel-infinite	生存流	sheng cun liu	69	类型	A
+novel-infinite	游戏流	you xi liu	69	类型	A
+novel-infinite	惊悚流	jing song liu	69	类型	A
+novel-infinite	悬疑推理	xuan yi tui li	73	类型	A
+novel-infinite	恐怖游戏	kong bu you xi	73	类型	A
+novel-infinite	惊悚游戏	jing song you xi	73	类型	A
+novel-infinite	逃生游戏	tao sheng you xi	73	类型	A
+novel-infinite	求生游戏	qiu sheng you xi	73	类型	A
+novel-infinite	死亡游戏	si wang you xi	73	类型	A
+novel-infinite	真人游戏	zhen ren you xi	73	类型	A
+novel-infinite	国运流	guo yun liu	69	类型	A
+novel-infinite	国运游戏	guo yun you xi	73	类型	A
+novel-infinite	直播流	zhi bo liu	69	类型	A
+novel-infinite	灵异文	ling yi wen	69	类型	A
+novel-infinite	诡异复苏	gui yi fu su	73	类型	A
+novel-infinite	恐怖复苏	kong bu fu su	73	类型	A
+novel-infinite	主神空间	zhu shen kong jian	59	副本	B
+novel-infinite	轮回者	lun hui zhe	55	副本	B
+novel-infinite	轮回小队	lun hui xiao dui	59	副本	B
+novel-infinite	主神系统	zhu shen xi tong	59	副本	B
+novel-infinite	主神	zhu shen	41	副本	B
+novel-infinite	任务世界	ren wu shi jie	59	副本	B
+novel-infinite	恐怖副本	kong bu fu ben	59	副本	B
+novel-infinite	新手副本	xin shou fu ben	59	副本	B
+novel-infinite	多人副本	duo ren fu ben	59	副本	B
+novel-infinite	副本难度	fu ben nan du	59	副本	B
+novel-infinite	进副本	jin fu ben	55	副本	B
+novel-infinite	下副本	xia fu ben	55	副本	B
+novel-infinite	过副本	guo fu ben	55	副本	B
+novel-infinite	出副本	chu fu ben	55	副本	B
+novel-infinite	任务失败	ren wu shi bai	59	副本	B
+novel-infinite	死亡条件	si wang tiao jian	59	副本	B
+novel-infinite	死亡规则	si wang gui ze	59	副本	B
+novel-infinite	触发条件	chu fa tiao jian	59	副本	B
+novel-infinite	规则类怪谈	gui ze lei guai tan	63	副本	B
+novel-infinite	解谜向	jie mi xiang	55	副本	B
+novel-infinite	高智商	gao zhi shang	55	副本	B
+novel-infinite	末世文	mo shi wen	69	天灾	A
+novel-infinite	末日文	mo ri wen	69	天灾	A
+novel-infinite	天灾文	tian zai wen	69	天灾	A
+novel-infinite	天灾末世	tian zai mo shi	73	天灾	A
+novel-infinite	末世天灾	mo shi tian zai	73	天灾	A
+novel-infinite	末世重生	mo shi chong sheng	73	天灾	A
+novel-infinite	末世求生	mo shi qiu sheng	73	天灾	A
+novel-infinite	囤货文	tun huo wen	69	天灾	A
+novel-infinite	末世囤货	mo shi tun huo	73	天灾	A
+novel-infinite	空间囤货	kong jian tun huo	73	天灾	A
+novel-infinite	重生囤货	chong sheng tun huo	73	天灾	A
+novel-infinite	极寒末世	ji han mo shi	73	天灾	A
+novel-infinite	全球高温	quan qiu gao wen	73	天灾	A
+novel-infinite	生存基地	sheng cun ji di	73	天灾	A
+novel-infinite	避难基地	bi nan ji di	73	天灾	A
+novel-infinite	末世基地	mo shi ji di	73	天灾	A
+novel-infinite	丧尸文	sang shi wen	69	天灾	A
+novel-infinite	丧尸末世	sang shi mo shi	73	天灾	A
+novel-infinite	丧尸王	sang shi wang	69	天灾	A
+novel-infinite	觉醒异能	jue xing yi neng	73	天灾	A
+novel-infinite	空间异能	kong jian yi neng	73	天灾	A
+novel-infinite	异能升级	yi neng sheng ji	73	天灾	A
+novel-infinite	晶核	jing he	55	天灾	A
+novel-infinite	囤物资	tun wu zi	69	天灾	A
+novel-system	都市文	du shi wen	69	都市	A
+novel-system	都市小说	du shi xiao shuo	73	都市	A
+novel-system	都市脑洞	du shi nao dong	73	都市	A
+novel-system	都市重生	du shi chong sheng	73	都市	A
+novel-system	重生文	chong sheng wen	69	都市	A
+novel-system	都市高武	du shi gao wu	73	都市	A
+novel-system	高武世界	gao wu shi jie	73	都市	A
+novel-system	全球高武	quan qiu gao wu	73	都市	A
+novel-system	灵气复苏	ling qi fu su	73	都市	A
+novel-system	全民觉醒	quan min jue xing	73	都市	A
+novel-system	学霸文	xue ba wen	69	都市	A
+novel-system	学霸流	xue ba liu	69	都市	A
+novel-system	神豪文	shen hao wen	69	都市	A
+novel-system	神豪流	shen hao liu	69	都市	A
+novel-system	神豪系统	shen hao xi tong	73	都市	A
+novel-system	赘婿文	zhui xu wen	69	都市	A
+novel-system	龙王赘婿	long wang zhui xu	73	都市	A
+novel-system	商战文	shang zhan wen	69	都市	A
+novel-system	创业文	chuang ye wen	69	都市	A
+novel-system	重生创业	chong sheng chuang ye	73	都市	A
+novel-system	娱乐圈文	yu le quan wen	59	文娱	B
+novel-system	娱乐文	yu le wen	55	文娱	B
+novel-system	文娱文	wen yu wen	55	文娱	B
+novel-system	文娱流	wen yu liu	55	文娱	B
+novel-system	华娱	hua yu	6	文娱	B
+novel-system	华娱文	hua yu wen	55	文娱	B
+novel-system	文抄公	wen chao gong	55	文娱	B
+novel-system	文抄公流	wen chao gong liu	59	文娱	B
+novel-system	导演文	dao yan wen	55	文娱	B
+novel-system	影帝	ying di	4	文娱	B
+novel-system	影后	ying hou	41	文娱	B
+novel-system	顶流	ding liu	41	文娱	B
+novel-system	全网黑	quan wang hei	55	文娱	B
+novel-system	糊咖	hu ka	41	文娱	B
+novel-system	综艺文	zong yi wen	55	文娱	B
+novel-system	恋综文	lian zong wen	55	文娱	B
+novel-system	系统文	xi tong wen	69	系统	A
+novel-system	带系统	dai xi tong	69	系统	A
+novel-system	绑定系统	bang ding xi tong	73	系统	A
+novel-system	觉醒系统	jue xing xi tong	73	系统	A
+novel-system	系统绑定	xi tong bang ding	73	系统	A
+novel-system	系统任务	xi tong ren wu	73	系统	A
+novel-system	系统奖励	xi tong jiang li	73	系统	A
+novel-system	系统面板	xi tong mian ban	73	系统	A
+novel-system	面板流	mian ban liu	69	系统	A
+novel-system	加点流	jia dian liu	69	系统	A
+novel-system	模拟器流	mo ni qi liu	73	系统	A
+novel-system	签到流	qian dao liu	68	系统	A
+novel-system	签到系统	qian dao xi tong	73	系统	A
+novel-system	开局签到	kai ju qian dao	73	系统	A
+novel-system	打卡系统	da ka xi tong	73	系统	A
+novel-system	新手大礼包	xin shou da li bao	77	系统	A
+novel-system	系统空间	xi tong kong jian	73	系统	A
+novel-system	系统商城	xi tong shang cheng	73	系统	A
+novel-system	系统提示	xi tong ti shi	73	系统	A
+novel-system	系统加持	xi tong jia chi	73	系统	A
+novel-system	反派流	fan pai liu	55	幕后	B
+novel-system	反派文	fan pai wen	55	幕后	B
+novel-system	幕后流	mu hou liu	55	幕后	B
+novel-system	幕后黑手流	mu hou hei shou liu	63	幕后	B
+novel-system	马甲流	ma jia liu	55	幕后	B
+novel-system	多马甲	duo ma jia	55	幕后	B
+novel-system	掉马甲	diao ma jia	55	幕后	B
+novel-system	第四天灾	di si tian zai	59	幕后	B
+novel-system	第四天灾文	di si tian zai wen	63	幕后	B
+novel-system	诸天万界	zhu tian wan jie	59	幕后	B
+novel-system	诸天文	zhu tian wen	55	幕后	B
+novel-system	异世界	yi shi jie	55	幕后	B
+novel-system	异界穿越	yi jie chuan yue	59	幕后	B
+novel-system	异界召唤	yi jie zhao huan	59	幕后	B
+novel-system	无女主	wu nv zhu	55	幕后	B
+novel-system	单女主	dan nv zhu	55	幕后	B
+novel-system	多女主	duo nv zhu	55	幕后	B
+novel-system	后宫文	hou gong wen	55	幕后	B
+novel-system	扮猪吃虎	ban zhu chi hu	59	幕后	B
+novel-system	装逼打脸	zhuang bi da lian	59	幕后	B
+novel-system	打脸爽文	da lian shuang wen	59	幕后	B
+novel-farm	年代文	nian dai wen	69	年代	A
+novel-farm	七零文	qi ling wen	69	年代	A
+novel-farm	八零文	ba ling wen	69	年代	A
+novel-farm	七零年代	qi ling nian dai	73	年代	A
+novel-farm	八零年代	ba ling nian dai	73	年代	A
+novel-farm	九零年代	jiu ling nian dai	73	年代	A
+novel-farm	重生七零	chong sheng qi ling	73	年代	A
+novel-farm	重生八零	chong sheng ba ling	73	年代	A
+novel-farm	穿成年代文女配	chuan cheng nian dai wen nv pei	77	年代	A
+novel-farm	知青文	zhi qing wen	69	年代	A
+novel-farm	下乡知青	xia xiang zhi qing	73	年代	A
+novel-farm	知青下乡	zhi qing xia xiang	73	年代	A
+novel-farm	家属院	jia shu yuan	69	年代	A
+novel-farm	家长里短	jia chang li duan	73	年代	A
+novel-farm	发家致富	fa jia zhi fu	73	年代	A
+novel-farm	白手起家	bai shou qi jia	73	年代	A
+novel-farm	随身空间	sui shen kong jian	73	年代	A
+novel-farm	空间文	kong jian wen	69	年代	A
+novel-farm	空间灵泉	kong jian ling quan	73	年代	A
+novel-farm	灵泉空间	ling quan kong jian	73	年代	A
+novel-farm	养娃文	yang wa wen	69	年代	A
+novel-farm	养崽文	yang zai wen	69	年代	A
+novel-farm	萌宝文	meng bao wen	69	年代	A
+novel-farm	团宠文	tuan chong wen	69	年代	A
+novel-farm	古代种田	gu dai zhong tian	73	农家	A
+novel-farm	穿越种田	chuan yue zhong tian	73	农家	A
+novel-farm	种田经商	zhong tian jing shang	73	农家	A
+novel-farm	美食种田	mei shi zhong tian	73	农家	A
+novel-farm	种田经营	zhong tian jing ying	73	农家	A
+novel-farm	田园文	tian yuan wen	69	农家	A
+novel-farm	农家文	nong jia wen	69	农家	A
+novel-farm	农家子	nong jia zi	69	农家	A
+novel-farm	农家女	nong jia nv	69	农家	A
+novel-farm	农门	nong men	55	农家	A
+novel-farm	农门长姐	nong men zhang jie	73	农家	A
+novel-farm	长姐如母	zhang jie ru mu	73	农家	A
+novel-farm	分家	fen jia	55	农家	A
+novel-farm	逃荒文	tao huang wen	69	农家	A
+novel-farm	逃荒路上	tao huang lu shang	73	农家	A
+novel-farm	流放文	liu fang wen	69	农家	A
+novel-farm	抄家流放	chao jia liu fang	73	农家	A
+novel-farm	赶海文	gan hai wen	69	农家	A
+novel-farm	开店文	kai dian wen	69	农家	A
+novel-farm	经营文	jing ying wen	69	农家	A
+novel-farm	模拟经营	mo ni jing ying	73	农家	A
+novel-farm	小饭馆	xiao fan guan	69	农家	A
+novel-farm	摆摊卖吃食	bai tan mai chi shi	77	农家	A
+novel-farm	市井生活	shi jing sheng huo	73	农家	A
+novel-farm	细水长流	xi shui chang liu	73	农家	A
+novel-farm	科举文	ke ju wen	55	科举	B
+novel-farm	科举流	ke ju liu	55	科举	B
+novel-farm	科举入仕	ke ju ru shi	59	科举	B
+novel-farm	科举之路	ke ju zhi lu	59	科举	B
+novel-farm	寒门学子	han men xue zi	59	科举	B
+novel-farm	考科举	kao ke ju	55	科举	B
+novel-farm	读书科举	du shu ke ju	59	科举	B
+novel-farm	童生	tong sheng	41	科举	B
+novel-farm	举人	ju ren	15	科举	B
+novel-farm	进士	jin shi	14	科举	B
+novel-farm	连中三元	lian zhong san yuan	59	科举	B
+novel-farm	权臣	quan chen	41	科举	B
+novel-farm	朝堂文	chao tang wen	55	科举	B
+novel-farm	历史文	li shi wen	55	基建	B
+novel-farm	历史穿越	li shi chuan yue	59	基建	B
+novel-farm	历史种田	li shi zhong tian	59	基建	B
+novel-farm	架空历史	jia kong li shi	59	基建	B
+novel-farm	工业党	gong ye dang	55	基建	B
+novel-farm	攀科技	pan ke ji	55	基建	B
+novel-farm	攀科技树	pan ke ji shu	59	基建	B
+novel-farm	种田争霸	zhong tian zheng ba	59	基建	B
+novel-farm	领主文	ling zhu wen	55	基建	B
+novel-farm	领主流	ling zhu liu	55	基建	B
+novel-farm	领地建设	ling di jian she	59	基建	B
+novel-farm	从零开始	cong ling kai shi	59	基建	B
+novel-farm	发展势力	fa zhan shi li	59	基建	B
+novel-farm	基建流	ji jian liu	55	基建	B
+novel-farm	种田基建	zhong tian ji jian	59	基建	B
+novel-romance	言情	yan qing	35	现代	A
+novel-romance	言情小说	yan qing xiao shuo	73	现代	A
+novel-romance	现代言情	xian dai yan qing	73	现代	A
+novel-romance	现言文	xian yan wen	69	现代	A
+novel-romance	都市情缘	du shi qing yuan	73	现代	A
+novel-romance	豪门世家	hao men shi jia	73	现代	A
+novel-romance	业界精英	ye jie jing ying	73	现代	A
+novel-romance	天之骄子	tian zhi jiao zi	73	现代	A
+novel-romance	校园文	xiao yuan wen	69	现代	A
+novel-romance	校园言情	xiao yuan yan qing	73	现代	A
+novel-romance	青春校园	qing chun xiao yuan	73	现代	A
+novel-romance	青春疼痛	qing chun teng tong	73	现代	A
+novel-romance	职场文	zhi chang wen	69	现代	A
+novel-romance	职场恋爱	zhi chang lian ai	73	现代	A
+novel-romance	娱乐圈恋爱	yu le quan lian ai	77	现代	A
+novel-romance	豪门文	hao men wen	69	现代	A
+novel-romance	总裁文	zong cai wen	69	现代	A
+novel-romance	霸道总裁	ba dao zong cai	73	现代	A
+novel-romance	霸总文	ba zong wen	69	现代	A
+novel-romance	古早文	gu zao wen	69	现代	A
+novel-romance	台言	tai yan	41	现代	A
+novel-romance	甜宠文	tian chong wen	69	甜度	A
+novel-romance	甜宠	tian chong	8	甜度	A
+novel-romance	小甜文	xiao tian wen	69	甜度	A
+novel-romance	小甜饼文	xiao tian bing wen	73	甜度	A
+novel-romance	甜而不腻	tian er bu ni	73	甜度	A
+novel-romance	甜度超标	tian du chao biao	73	甜度	A
+novel-romance	互宠	hu chong	12	甜度	A
+novel-romance	双箭头	shuang jian tou	69	甜度	A
+novel-romance	单箭头	dan jian tou	69	甜度	A
+novel-romance	双向暗恋	shuang xiang an lian	73	甜度	A
+novel-romance	双向救赎	shuang xiang jiu shu	73	甜度	A
+novel-romance	救赎文	jiu shu wen	69	甜度	A
+novel-romance	暗恋文	an lian wen	69	甜度	A
+novel-romance	暗恋成真	an lian cheng zhen	73	甜度	A
+novel-romance	蓄谋已久	xu mou yi jiu	73	甜度	A
+novel-romance	一见钟情	yi jian zhong qing	73	甜度	A
+novel-romance	日久生情	ri jiu sheng qing	73	甜度	A
+novel-romance	情有独钟	qing you du zhong	73	甜度	A
+novel-romance	两情相悦	liang qing xiang yue	73	甜度	A
+novel-romance	久别重逢	jiu bie chong feng	73	甜度	A
+novel-romance	欢喜冤家	huan xi yuan jia	73	甜度	A
+novel-romance	死对头	si dui tou	69	甜度	A
+novel-romance	相爱相杀	xiang ai xiang sha	73	甜度	A
+novel-romance	假戏真做	jia xi zhen zuo	73	甜度	A
+novel-romance	契约婚姻	qi yue hun yin	73	甜度	A
+novel-romance	协议结婚	xie yi jie hun	73	甜度	A
+novel-romance	商业联姻	shang ye lian yin	73	甜度	A
+novel-romance	豪门联姻	hao men lian yin	73	甜度	A
+novel-romance	闪婚	shan hun	55	甜度	A
+novel-romance	隐婚	yin hun	55	甜度	A
+novel-romance	追妻火葬场	zhui qi huo zang chang	63	拉扯	B
+novel-romance	追夫火葬场	zhui fu huo zang chang	63	拉扯	B
+novel-romance	追妻文	zhui qi wen	55	拉扯	B
+novel-romance	男二上位	nan er shang wei	59	拉扯	B
+novel-romance	换男主	huan nan zhu	55	拉扯	B
+novel-romance	白月光	bai yue guang	55	拉扯	B
+novel-romance	朱砂痣	zhu sha zhi	55	拉扯	B
+novel-romance	替身文	ti shen wen	55	拉扯	B
+novel-romance	替身梗	ti shen geng	55	拉扯	B
+novel-romance	修罗场	xiu luo chang	55	拉扯	B
+novel-romance	虐文	nve wen	41	拉扯	B
+novel-romance	虐恋	nve lian	41	拉扯	B
+novel-romance	虐恋情深	nve lian qing shen	59	拉扯	B
+novel-romance	虐男主	nve nan zhu	55	拉扯	B
+novel-romance	虐女主	nve nv zhu	55	拉扯	B
+novel-romance	狗血文	gou xue wen	55	拉扯	B
+novel-romance	狗血剧情	gou xue ju qing	59	拉扯	B
+novel-romance	先虐后甜	xian nve hou tian	59	拉扯	B
+novel-romance	古代言情	gu dai yan qing	59	古代	B
+novel-romance	古言文	gu yan wen	55	古代	B
+novel-romance	古色古香	gu se gu xiang	59	古代	B
+novel-romance	宫廷侯爵	gong ting hou jue	59	古代	B
+novel-romance	宫斗文	gong dou wen	55	古代	B
+novel-romance	宅斗文	zhai dou wen	55	古代	B
+novel-romance	权谋文	quan mou wen	55	古代	B
+novel-romance	朝堂权谋	chao tang quan mou	59	古代	B
+novel-romance	宫斗宅斗	gong dou zhai dou	59	古代	B
+novel-romance	侯府	hou fu	10	古代	B
+novel-romance	世子	shi zi	29	古代	B
+novel-romance	世子妃	shi zi fei	55	古代	B
+novel-romance	嫡女	di nv	41	古代	B
+novel-romance	庶女	shu nv	41	古代	B
+novel-romance	庶出	shu chu	41	古代	B
+novel-romance	赐婚	ci hun	39	古代	B
+novel-romance	和离	he li	9	古代	B
+novel-romance	换亲	huan qin	41	古代	B
+novel-transmigration	穿越文	chuan yue wen	69	穿越	A
+novel-transmigration	穿书文	chuan shu wen	69	穿越	A
+novel-transmigration	快穿文	kuai chuan wen	69	穿越	A
+novel-transmigration	快穿系统	kuai chuan xi tong	73	穿越	A
+novel-transmigration	慢穿	man chuan	55	穿越	A
+novel-transmigration	古穿今	gu chuan jin	69	穿越	A
+novel-transmigration	今穿古	jin chuan gu	69	穿越	A
+novel-transmigration	古穿	gu chuan	55	穿越	A
+novel-transmigration	胎穿	tai chuan	55	穿越	A
+novel-transmigration	魂穿	hun chuan	55	穿越	A
+novel-transmigration	身穿	shen chuan	55	穿越	A
+novel-transmigration	穿成女配	chuan cheng nv pei	73	穿越	A
+novel-transmigration	穿成反派	chuan cheng fan pai	73	穿越	A
+novel-transmigration	穿成炮灰	chuan cheng pao hui	73	穿越	A
+novel-transmigration	书中世界	shu zhong shi jie	73	穿越	A
+novel-transmigration	原书	yuan shu	55	穿越	A
+novel-transmigration	原文剧情	yuan wen ju qing	73	穿越	A
+novel-transmigration	原剧情	yuan ju qing	69	穿越	A
+novel-transmigration	剧情线	ju qing xian	69	穿越	A
+novel-transmigration	走剧情	zou ju qing	69	穿越	A
+novel-transmigration	崩剧情	beng ju qing	69	穿越	A
+novel-transmigration	改变命运	gai bian ming yun	73	穿越	A
+novel-transmigration	原主	yuan zhu	16	人物	A
+novel-transmigration	原女主	yuan nv zhu	69	人物	A
+novel-transmigration	原男主	yuan nan zhu	69	人物	A
+novel-transmigration	原配	yuan pei	20	人物	A
+novel-transmigration	女配	nv pei	55	人物	A
+novel-transmigration	男配	nan pei	55	人物	A
+novel-transmigration	炮灰	pao hui	55	人物	A
+novel-transmigration	炮灰女配	pao hui nv pei	73	人物	A
+novel-transmigration	炮灰男配	pao hui nan pei	73	人物	A
+novel-transmigration	恶毒女配	e du nv pei	73	人物	A
+novel-transmigration	反派大佬	fan pai da lao	73	人物	A
+novel-transmigration	大反派	da fan pai	69	人物	A
+novel-transmigration	反派女配	fan pai nv pei	73	人物	A
+novel-transmigration	反派男配	fan pai nan pei	73	人物	A
+novel-transmigration	反派角色	fan pai jue se	73	人物	A
+novel-transmigration	气运之子	qi yun zhi zi	73	人物	A
+novel-transmigration	天命之子	tian ming zhi zi	73	人物	A
+novel-transmigration	美强惨	mei qiang can	69	人物	A
+novel-transmigration	小可怜	xiao ke lian	69	人物	A
+novel-transmigration	万人迷	wan ren mi	69	人物	A
+novel-transmigration	万人嫌	wan ren xian	69	人物	A
+novel-transmigration	团宠	tuan chong	55	人物	A
+novel-transmigration	真千金	zhen qian jin	69	人物	A
+novel-transmigration	假千金	jia qian jin	69	人物	A
+novel-transmigration	真假千金	zhen jia qian jin	73	人物	A
+novel-transmigration	白莲花	bai lian hua	69	人物	A
+novel-transmigration	黑莲花	hei lian hua	69	人物	A
+novel-transmigration	马甲文	ma jia wen	69	人物	A
+novel-transmigration	任务者	ren wu zhe	69	任务	A
+novel-transmigration	攻略者	gong lve zhe	69	任务	A
+novel-transmigration	攻略对象	gong lve dui xiang	73	任务	A
+novel-transmigration	攻略目标	gong lve mu biao	73	任务	A
+novel-transmigration	目标人物	mu biao ren wu	73	任务	A
+novel-transmigration	小世界	xiao shi jie	69	任务	A
+novel-transmigration	各个世界	ge ge shi jie	73	任务	A
+novel-transmigration	位面	wei mian	7	任务	A
+novel-transmigration	黑化值	hei hua zhi	69	任务	A
+novel-transmigration	任务系统	ren wu xi tong	73	任务	A
+novel-transmigration	系统君	xi tong jun	69	任务	A
+novel-transmigration	完成任务	wan cheng ren wu	73	任务	A
+novel-transmigration	任务完成	ren wu wan cheng	73	任务	A
+novel-transmigration	任务进度	ren wu jin du	73	任务	A
+novel-transmigration	回到现实	hui dao xian shi	73	任务	A
+novel-transmigration	穿回去	chuan hui qu	69	任务	A
+novel-transmigration	穿回来	chuan hui lai	69	任务	A
+novel-transmigration	死遁	si dun	55	任务	A
+novel-transmigration	读心文	du xin wen	69	任务	A
+novel-transmigration	全家读心	quan jia du xin	73	任务	A
+novel-transmigration	听见心声	ting jian xin sheng	73	任务	A
+novel-transmigration	虐渣	nve zha	55	任务	A
+novel-transmigration	打脸逆袭	da lian ni xi	73	任务	A
+novel-transmigration	逆袭文	ni xi wen	69	任务	A
+novel-fans	原创小说	yuan chuang xiao shuo	73	取向	A
+novel-fans	原创文	yuan chuang wen	69	取向	A
+novel-fans	衍生文	yan sheng wen	69	取向	A
+novel-fans	衍生小说	yan sheng xiao shuo	73	取向	A
+novel-fans	同人作品	tong ren zuo pin	73	取向	A
+novel-fans	同人小说	tong ren xiao shuo	73	取向	A
+novel-fans	原作设定	yuan zuo she ding	73	取向	A
+novel-fans	原著剧情	yuan zhu ju qing	73	取向	A
+novel-fans	原著人物	yuan zhu ren wu	73	取向	A
+novel-fans	原女	yuan nv	55	取向	A
+novel-fans	原创女主	yuan chuang nv zhu	73	取向	A
+novel-fans	梦女文	meng nv wen	69	取向	A
+novel-fans	中长篇	zhong chang pian	69	取向	A
+novel-fans	短打	duan da	55	取向	A
+novel-fans	镇圈神文	zhen quan shen wen	59	取向	B
+novel-fans	白月光文	bai yue guang wen	59	取向	B
+novel-fans	男主视角	nan zhu shi jiao	73	视角	A
+novel-fans	女主视角	nv zhu shi jiao	73	视角	A
+novel-fans	男性视角	nan xing shi jiao	73	视角	A
+novel-fans	女性视角	nv xing shi jiao	73	视角	A
+novel-fans	双视角	shuang shi jiao	69	视角	A
+novel-fans	配角视角	pei jue shi jiao	73	视角	A
+novel-fans	主角控	zhu jue kong	69	视角	A
+novel-fans	男主控	nan zhu kong	69	视角	A
+novel-fans	主角党	zhu jue dang	69	视角	A
+novel-fans	大女主	da nv zhu	69	视角	A
+novel-fans	大女主文	da nv zhu wen	73	视角	A
+novel-fans	女强文	nv qiang wen	69	视角	A
+novel-fans	女强	nv qiang	55	视角	A
+novel-fans	男强女强	nan qiang nv qiang	73	视角	A
+novel-fans	强强	qiang qiang	11	视角	A
+novel-fans	女主独美	nv zhu du mei	73	视角	A
+novel-fans	无男主	wu nan zhu	69	视角	A
+novel-fans	事业型女主	shi ye xing nv zhu	77	视角	A
+novel-fans	事业文	shi ye wen	69	视角	A
+novel-fans	剧情向	ju qing xiang	69	视角	A
+novel-fans	感情向	gan qing xiang	69	视角	A
+novel-fans	群像向	qun xiang xiang	69	视角	A
+novel-fans	事业批	shi ye pi	55	视角	B
+novel-fans	长佩文学网	chang pei wen xue wang	77	书单	A
+novel-fans	原耽	yuan dan	55	书单	A
+novel-fans	原耽文	yuan dan wen	69	书单	A
+novel-fans	耽美文	dan mei wen	69	书单	A
+novel-fans	纯爱文	chun ai wen	69	书单	A
+novel-fans	百合文	bai he wen	69	书单	A
+novel-fans	百合小说	bai he xiao shuo	73	书单	A
+novel-fans	双男主	shuang nan zhu	69	书单	A
+novel-fans	双女主	shuang nv zhu	69	书单	A
+novel-fans	主攻文	zhu gong wen	69	书单	A
+novel-fans	主受文	zhu shou wen	69	书单	A
+novel-fans	主受	zhu shou	8	书单	A
+novel-fans	攻控	gong kong	55	书单	A
+novel-fans	受控	shou kong	55	书单	A
+novel-fans	互宠偏攻	hu chong pian gong	73	书单	A
+novel-fans	互宠偏受	hu chong pian shou	73	书单	A
+novel-fans	年上	nian shang	26	书单	A
+novel-fans	年下	nian xia	55	书单	A
+novel-fans	年下攻	nian xia gong	69	书单	A
+novel-fans	年上攻	nian shang gong	69	书单	A
+novel-fans	竹马竹马	zhu ma zhu ma	73	书单	A
+novel-fans	青梅青梅	qing mei qing mei	73	书单	A
+novel-fans	相互救赎	xiang hu jiu shu	73	书单	A
+novel-fans	清水文	qing shui wen	69	书单	A
+novel-fans	正剧向	zheng ju xiang	69	书单	A
+novel-fans	强强联合	qiang qiang lian he	73	书单	A
+novel-fans	求个文	qiu ge wen	55	书单	B
+novel-fans	蹲个文	dun ge wen	55	书单	B
+novel-fans	收文	shou wen	41	书单	B
+novel-fans	书名是什么	shu ming shi shen me	63	书单	B
+novel-fans	有推荐吗	you tui jian ma	59	书单	B
+novel-adapt	小说改编	xiao shuo gai bian	73	改编	A
+novel-adapt	改编自	gai bian zi	69	改编	A
+novel-adapt	改编自小说	gai bian zi xiao shuo	77	改编	A
+novel-adapt	网文改编	wang wen gai bian	73	改编	A
+novel-adapt	版权开发	ban quan kai fa	73	改编	A
+novel-adapt	改编权	gai bian quan	69	改编	A
+novel-adapt	改编授权	gai bian shou quan	73	改编	A
+novel-adapt	有声改编	you sheng gai bian	73	改编	A
+novel-adapt	漫画改编	man hua gai bian	73	改编	A
+novel-adapt	影视改编	ying shi gai bian	73	改编	A
+novel-adapt	影视版权	ying shi ban quan	73	改编	A
+novel-adapt	动漫改编	dong man gai bian	73	改编	A
+novel-adapt	改编作品	gai bian zuo pin	73	改编	A
+novel-adapt	原著小说	yuan zhu xiao shuo	73	改编	A
+novel-adapt	原作者	yuan zuo zhe	69	改编	A
+novel-adapt	短剧改编	duan ju gai bian	73	短剧	A
+novel-adapt	短剧剧本	duan ju ju ben	73	短剧	A
+novel-adapt	短剧编剧	duan ju bian ju	73	短剧	A
+novel-adapt	竖屏短剧	shu ping duan ju	73	短剧	A
+novel-adapt	横屏短剧	heng ping duan ju	73	短剧	A
+novel-adapt	真人短剧	zhen ren duan ju	73	短剧	A
+novel-adapt	短剧平台	duan ju ping tai	73	短剧	A
+novel-adapt	红果短剧	hong guo duan ju	73	短剧	A
+novel-adapt	短剧版权	duan ju ban quan	73	短剧	A
+novel-adapt	短篇故事	duan pian gu shi	73	短剧	A
+novel-adapt	分集大纲	fen ji da gang	73	短剧	A
+novel-adapt	集纲	ji gang	55	短剧	A
+novel-adapt	剧情梗概	ju qing geng gai	73	短剧	A
+novel-adapt	剧本大纲	ju ben da gang	73	短剧	A
+novel-adapt	编剧老师	bian ju lao shi	73	短剧	A
+novel-adapt	开篇钩子	kai pian gou zi	73	短剧	A
+novel-adapt	付费点	fu fei dian	69	短剧	A
+novel-adapt	情绪点	qing xu dian	69	短剧	A
+novel-adapt	分集剧情	fen ji ju qing	73	短剧	A
+novel-adapt	漫剧	man ju	55	漫剧	A
+novel-adapt	漫剧改编	man ju gai bian	73	漫剧	A
+novel-adapt	漫剧剧本	man ju ju ben	73	漫剧	A
+novel-adapt	漫剧制作	man ju zhi zuo	73	漫剧	A
+novel-adapt	动态漫	dong tai man	69	漫剧	A
+novel-adapt	沙雕漫	sha diao man	69	漫剧	A
+novel-adapt	沙雕动画	sha diao dong hua	73	漫剧	A
+novel-adapt	解说漫	jie shuo man	69	漫剧	A
+novel-adapt	仿真人	fang zhen ren	69	漫剧	A
+novel-adapt	仿真人剧	fang zhen ren ju	73	漫剧	A
+novel-adapt	仿真人漫剧	fang zhen ren man ju	77	漫剧	A
+novel-adapt	小说推文	xiao shuo tui wen	73	漫剧	A
+novel-adapt	小说解说	xiao shuo jie shuo	73	漫剧	A
+novel-adapt	小说转漫画	xiao shuo zhuan man hua	77	漫剧	A
+novel-adapt	角色一致性	jue se yi zhi xing	77	漫剧	A
+novel-adapt	人物一致性	ren wu yi zhi xing	77	漫剧	A
+novel-adapt	场景一致性	chang jing yi zhi xing	77	漫剧	A
+novel-adapt	首尾帧	shou wei zhen	69	漫剧	A
+novel-adapt	角色设定图	jue se she ding tu	77	漫剧	A
+novel-adapt	书粉	shu fen	41	书剧	B
+novel-adapt	剧粉	ju fen	41	书剧	B
+novel-adapt	原著粉	yuan zhu fen	55	书剧	B
+novel-adapt	剧版	ju ban	31	书剧	B
+novel-adapt	剧版改编	ju ban gai bian	59	书剧	B
+novel-adapt	动画版	dong hua ban	55	书剧	B
+novel-adapt	还原原著	huan yuan yuan zhu	59	书剧	B
+novel-adapt	改编不是乱编	gai bian bu shi luan bian	63	书剧	B
+novel-adapt	书剧分离	shu ju fen li	59	书剧	B
+novel-adapt	加戏	jia xi	6	书剧	B
+novel-adapt	删戏	shan xi	52	书剧	B
+novel-adapt	戏份	xi fen	25	书剧	B
+novel-adapt	短漫剧	duan man ju	69	改编形态	A
+novel-adapt	漫剧助手	man ju zhu shou	59	制作工具	B
+novel-adapt	阅文漫剧	yue wen man ju	59	内容平台	B
+novel-adapt	三千庇护	san qian bi hu	59	作品名	B
+novel-adapt	蜜梨传	mi li zhuan	55	作品名	B
+novel-adapt	隐身侍卫	yin shen shi wei	59	作品名	B
+novel-adapt	异域新序	yi yu xin xu	59	作品名	B
+novel-adapt	剧漫联动	ju man lian dong	59	改编合作	B
+novel-adapt	一人剧组	yi ren ju zu	73	制作方式	A
+novel-adapt	精品漫剧	jing pin man ju	59	作品推荐	B
+novel-adapt	互动漫剧	hu dong man ju	59	改编形态	B
+novel-adapt	漫剧创作	man ju chuang zuo	59	制作过程	B
+novel-adapt	动画短剧	dong hua duan ju	59	改编形态	B
+novel-audio	有声小说	you sheng xiao shuo	73	听书	A
+novel-audio	有声读物	you sheng du wu	73	听书	A
+novel-audio	有声版	you sheng ban	69	听书	A
+novel-audio	多人有声剧	duo ren you sheng ju	77	听书	A
+novel-audio	多人有声书	duo ren you sheng shu	77	听书	A
+novel-audio	精品有声剧	jing pin you sheng ju	77	听书	A
+novel-audio	有声专辑	you sheng zhuan ji	73	听书	A
+novel-audio	广播剧改编	guang bo ju gai bian	77	听书	A
+novel-audio	广播剧版	guang bo ju ban	73	听书	A
+novel-audio	听书软件	ting shu ruan jian	73	听书	A
+novel-audio	在线收听	zai xian shou ting	73	听书	A
+novel-audio	番茄畅听	fan qie chang ting	73	听书	A
+novel-audio	真人朗读	zhen ren lang du	73	听书	A
+novel-audio	真人演播	zhen ren yan bo	73	听书	A
+novel-audio	智能朗读	zhi neng lang du	73	听书	A
+novel-audio	听感	ting gan	22	听书	A
+novel-audio	倍速播放	bei su bo fang	73	听书	A
+novel-audio	定时关闭	ding shi guan bi	73	听书	A
+novel-audio	睡前听	shui qian ting	69	听书	A
+novel-audio	单人播讲	dan ren bo jiang	73	听书	A
+novel-audio	多人播讲	duo ren bo jiang	73	听书	A
+novel-audio	演播	yan bo	55	演播	A
+novel-audio	演播者	yan bo zhe	69	演播	A
+novel-audio	演播老师	yan bo lao shi	73	演播	A
+novel-audio	多人演播	duo ren yan bo	73	演播	A
+novel-audio	单人演播	dan ren yan bo	73	演播	A
+novel-audio	单播	dan bo	53	演播	A
+novel-audio	双播	shuang bo	55	演播	A
+novel-audio	男女双播	nan nv shuang bo	73	演播	A
+novel-audio	多人播	duo ren bo	69	演播	A
+novel-audio	男播	nan bo	55	演播	A
+novel-audio	女播	nv bo	55	演播	A
+novel-audio	男频文	nan pin wen	69	演播	A
+novel-audio	女频文	nv pin wen	69	演播	A
+novel-audio	角色音	jue se yin	69	演播	A
+novel-audio	旁白音	pang bai yin	69	演播	A
+novel-audio	角色配音	jue se pei yin	73	演播	A
+novel-audio	分角色	fen jue se	69	演播	A
+novel-audio	角色分配	jue se fen pei	73	演播	A
+novel-audio	试音稿	shi yin gao	69	演播	A
+novel-audio	试音本	shi yin ben	69	演播	A
+novel-audio	接书	jie shu	55	演播	A
+novel-audio	画本	hua ben	55	演播	A
+novel-audio	改文	gai wen	55	演播	A
+novel-audio	戏感	xi gan	55	演播	A
+novel-audio	有声书制作	you sheng shu zhi zuo	63	后期	B
+novel-audio	音频制作	yin pin zhi zuo	59	后期	B
+novel-audio	录干音	lu gan yin	55	后期	B
+novel-audio	干音处理	gan yin chu li	59	后期	B
+novel-audio	录音环境	lu yin huan jing	59	后期	B
+novel-audio	口水音	kou shui yin	55	后期	B
+novel-audio	审听	shen ting	41	后期	B
+novel-audio	审音	shen yin	7	后期	B
+novel-audio	后期制作	hou qi zhi zuo	59	后期	B
+novel-audio	背景音效	bei jing yin xiao	59	后期	B
+novel-audio	音效素材	yin xiao su cai	59	后期	B
+novel-audio	人声处理	ren sheng chu li	59	后期	B
+novel-audio	多轨混音	duo gui hun yin	59	后期	B
+petit-planet	星布谷地	xing bu gu di	73	称呼	A
+petit-planet	种星人	zhong xing ren	69	称呼	A
+petit-planet	种星	zhong xing	55	称呼	A
+petit-planet	种星生活	zhong xing sheng huo	73	称呼	A
+petit-planet	杏鲍菇地	xing bao gu di	42	称呼	C
+petit-planet	星球协理员	xing qiu xie li yuan	77	称呼	A
+petit-planet	友邻	you lin	14	称呼	A
+petit-planet	常驻友邻	chang zhu you lin	73	称呼	A
+petit-planet	限定友邻	xian ding you lin	73	称呼	A
+petit-planet	初始友邻	chu shi you lin	73	称呼	A
+petit-planet	友邻图鉴	you lin tu jian	73	称呼	A
+petit-planet	星球试住计划	xing qiu shi zhu ji hua	77	称呼	A
+petit-planet	伊佐奇	yi zuo qi	55	伙伴	B
+petit-planet	萨飞里	sa fei li	55	伙伴	B
+petit-planet	幻雪	huan xue	41	伙伴	B
+petit-planet	热贝尔	re bei er	55	伙伴	B
+petit-planet	云果	yun guo	29	伙伴	B
+petit-planet	多杰朗	duo jie lang	55	伙伴	B
+petit-planet	纳蕾娜	na lei na	55	伙伴	B
+petit-planet	哈佩诺	ha pei nuo	55	伙伴	B
+petit-planet	缇卡	ti ka	41	伙伴	B
+petit-planet	鹤玉	he yu	41	伙伴	B
+petit-planet	蛮蛮	man man	86	伙伴	B
+petit-planet	绵朵莉	mian duo li	55	伙伴	B
+petit-planet	友邻喜好	you lin xi hao	59	伙伴	B
+petit-planet	友邻好感度	you lin hao gan du	63	伙伴	B
+petit-planet	友邻亲密度	you lin qin mi du	63	伙伴	B
+petit-planet	友邻赠礼	you lin zeng li	59	伙伴	B
+petit-planet	友邻故事	you lin gu shi	59	伙伴	B
+petit-planet	友邻入住	you lin ru zhu	59	伙伴	B
+petit-planet	友邻房屋	you lin fang wu	59	伙伴	B
+petit-planet	友邻换装	you lin huan zhuang	59	伙伴	B
+petit-planet	友邻衣橱	you lin yi chu	59	伙伴	B
+petit-planet	友邻印象	you lin yin xiang	59	伙伴	B
+petit-planet	偶遇友邻	ou yu you lin	59	伙伴	B
+petit-planet	星海旅行	xing hai lv xing	73	星海	A
+petit-planet	星海地图	xing hai di tu	73	星海	A
+petit-planet	星屿	xing yu	55	星海	A
+petit-planet	隐藏星屿	yin cang xing yu	73	星海	A
+petit-planet	星锚	xing mao	55	星海	A
+petit-planet	初始星球	chu shi xing qiu	73	星海	A
+petit-planet	禾夏	he xia	55	星海	A
+petit-planet	塔法	ta fa	55	星海	A
+petit-planet	奇季	qi ji	24	星海	A
+petit-planet	沐雪季	mu xue ji	69	星海	A
+petit-planet	雪涛屿	xue tao yu	69	星海	A
+petit-planet	星球探索	xing qiu tan suo	73	星海	A
+petit-planet	漂流星	piao liu xing	69	星海	A
+petit-planet	万象收藏	wan xiang shou cang	73	星海	A
+petit-planet	万象之书	wan xiang zhi shu	73	星海	A
+petit-planet	水生生物图鉴	shui sheng sheng wu tu jian	77	星海	A
+petit-planet	钓鱼图鉴	diao yu tu jian	73	星海	A
+petit-planet	星球建设	xing qiu jian she	59	建设	B
+petit-planet	小栖地	xiao qi di	55	建设	B
+petit-planet	创想卡	chuang xiang ka	55	建设	B
+petit-planet	手工图桌	shou gong tu zhuo	59	建设	B
+petit-planet	格连商店	ge lian shang dian	59	建设	B
+petit-planet	络米电视购	luo mi dian shi gou	63	建设	B
+petit-planet	电视购	dian shi gou	55	建设	B
+petit-planet	络米足迹	luo mi zu ji	59	建设	B
+petit-planet	每日菜市	mei ri cai shi	59	建设	B
+petit-planet	寄售架	ji shou jia	55	建设	B
+petit-planet	星空码	xing kong ma	55	建设	B
+petit-planet	碎钱	sui qian	9	建设	B
+petit-planet	友邻币	you lin bi	55	建设	B
+petit-planet	露芽	lu ya	33	建设	B
+petit-planet	流光电池	liu guang dian chi	59	建设	B
+petit-planet	鱼场	yu chang	6	建设	B
+petit-planet	虫场	chong chang	41	建设	B
+petit-planet	挂机虫场	gua ji chong chang	59	建设	B
+petit-planet	星湾	xing wan	9	互访	B
+petit-planet	星空过客	xing kong guo ke	59	互访	B
+petit-planet	星空好友	xing kong hao you	59	互访	B
+petit-planet	加星空好友	jia xing kong hao you	63	互访	B
+petit-planet	访客权限	fang ke quan xian	59	互访	B
+petit-planet	互浇水	hu jiao shui	55	互访	B
+petit-planet	晒菜价	shai cai jia	55	互访	B
+petit-planet	找高价	zhao gao jia	55	互访	B
+petit-planet	今日菜价	jin ri cai jia	59	互访	B
+petit-planet	友邻送礼	you lin song li	59	互访	B
+petit-planet	浇水施肥	jiao shui shi fei	59	互访	B
+petit-planet	好友家	hao you jia	55	互访	B
+petit-planet	串门	chuan men	41	互访	B
+petit-planet	露卡树	lu ka shu	55	建设	B
+petit-planet	星蓝图	xing lan tu	55	建设	B
+petit-planet	星空街市	xing kong jie shi	59	互访	B
+petit-planet	今日菜市	jin ri cai shi	59	互访	B
+petit-planet	友邻服饰币	you lin fu shi bi	63	建设	B
+silver-palace	白银之城	bai yin zhi cheng	73	世界	A
+silver-palace	侦探	zhen tan	55	世界	A
+silver-palace	侦探玩法	zhen tan wan fa	73	世界	A
+silver-palace	数探手记	shu tan shou ji	73	世界	A
+silver-palace	万物研究	wan wu yan jiu	73	世界	A
+silver-palace	推理指南	tui li zhi nan	73	世界	A
+silver-palace	探索城区	tan suo cheng qu	73	世界	A
+silver-palace	液银	ye yin	55	世界	A
+silver-palace	液银飞马	ye yin fei ma	73	世界	A
+silver-palace	同一律测试	tong yi lv ce shi	77	世界	A
+silver-palace	二分法测试	er fen fa ce shi	77	世界	A
+silver-palace	破幕时刻	po mu shi ke	73	世界	A
+silver-palace	帷幕之后	wei mu zhi hou	73	世界	A
+silver-palace	乐元素	le yuan su	69	世界	A
+silver-palace	灰姑娘	hui gu niang	69	角色	A
+silver-palace	汀思黎	ting si li	69	角色	A
+silver-palace	馨西亚二世	xin xi ya er shi	77	角色	A
+silver-palace	库拉蒂	ku la di	69	角色	A
+silver-palace	法索	fa suo	55	角色	A
+silver-palace	雷可司	lei ke si	69	角色	A
+silver-palace	摩戈	mo ge	55	角色	A
+silver-palace	阿芙	a fu	55	角色	A
+silver-palace	尔阁	er ge	55	角色	A
+silver-palace	边沁	bian qin	55	角色	A
+silver-palace	考狄莱	kao di lai	69	角色	A
+silver-palace	菲斯	fei si	55	角色	A
+silver-palace	雷可司督察	lei ke si du cha	77	角色	A
+silver-palace	侍从的准则	shi cong de zhun ze	77	角色	A
+silver-palace	降灵的私语	jiang ling de si yu	77	角色	A
+silver-palace	液银马	ye yin ma	69	角色	A
+silver-palace	复仇之火	fu chou zhi huo	73	角色	A
+silver-palace	南瓜马车	nan gua ma che	73	角色	A
+silver-palace	甜度过量	tian du guo liang	73	角色	A
+silver-palace	淬火状态	cui huo zhuang tai	73	角色	A
+silver-palace	反应釜	fan ying fu	55	战斗	B
+silver-palace	催化剂效果	cui hua ji xiao guo	63	战斗	B
+silver-palace	液滴	ye di	41	战斗	B
+silver-palace	奇袭技	qi xi ji	55	战斗	B
+silver-palace	谐振	xie zhen	41	战斗	B
+silver-palace	谐振值	xie zhen zhi	55	战斗	B
+silver-palace	谐振队	xie zhen dui	55	战斗	B
+silver-palace	谐振专辅	xie zhen zhuan fu	59	战斗	B
+silver-palace	破势角色	po shi jue se	59	战斗	B
+silver-palace	破势速度	po shi su du	59	战斗	B
+silver-palace	动机装备	dong ji zhuang bei	59	战斗	B
+silver-palace	重力直伤	zhong li zhi shang	59	战斗	B
+silver-palace	凝结属性	ning jie shu xing	59	战斗	B
+silver-palace	全属性伤害	quan shu xing shang hai	63	战斗	B
+silver-palace	受击伤害	shou ji shang hai	59	战斗	B
+silver-palace	眩晕	xuan yun	12	战斗	B
+silver-palace	处决提示	chu jue ti shi	59	战斗	B
+silver-palace	切换角色	qie huan jue se	59	战斗	B
+silver-palace	频繁切人	pin fan qie ren	59	战斗	B
+silver-palace	弹刀加精闪	tan dao jia jing shan	63	战斗	B
+silver-palace	简化模式	jian hua mo shi	59	战斗	B
+silver-palace	开荒队伍	kai huang dui wu	59	配队	B
+silver-palace	角色推荐	jue se tui jian	59	配队	B
+silver-palace	动机推荐	dong ji tui jian	59	配队	B
+silver-palace	自选角色	zi xuan jue se	59	配队	B
+silver-palace	四星战神	si xing zhan shen	59	配队	B
+silver-palace	深渊双队	shen yuan shuang dui	59	配队	B
+silver-palace	单带一队	dan dai yi dui	59	配队	B
+silver-palace	限时深渊	xian shi shen yuan	59	配队	B
+silver-palace	体力分配	ti li fen pei	59	配队	B
+silver-palace	常驻五星	chang zhu wu xing	59	配队	B
+silver-palace	破盾位	po dun wei	55	配队	B
+silver-palace	增伤辅助	zeng shang fu zhu	59	配队	B
+silver-palace	厄什栗	e shi li	55	角色	B
+silver-palace	奇案推演	qi an tui yan	59	世界	B
+silver-palace	液态白银	ye tai bai yin	59	世界	B
+silver-palace	演绎弹	yan yi dan	55	世界	B
+outcast-duel	异人之下游戏	yi ren zhi xia you xi	77	模式	A
+outcast-duel	异人之下手游	yi ren zhi xia shou you	77	模式	A
+outcast-duel	中式格斗	zhong shi ge dou	73	模式	A
+outcast-duel	腾讯魔方	teng xun mo fang	73	模式	A
+outcast-duel	魔方工作室群	mo fang gong zuo shi qun	77	模式	A
+outcast-duel	切磋模式	qie cuo mo shi	73	模式	A
+outcast-duel	切磋玩法	qie cuo wan fa	73	模式	A
+outcast-duel	天下会武	tian xia hui wu	73	模式	A
+outcast-duel	快速对决	kuai su dui jue	73	模式	A
+outcast-duel	极速单挑	ji su dan tiao	73	模式	A
+outcast-duel	连携对决	lian xie dui jue	73	模式	A
+outcast-duel	两仪协斗	liang yi xie dou	73	模式	A
+outcast-duel	入世指南	ru shi zhi nan	73	模式	A
+outcast-duel	试炼之路	shi lian zhi lu	73	模式	A
+outcast-duel	争锋之路	zheng feng zhi lu	73	模式	A
+outcast-duel	演练场	yan lian chang	69	模式	A
+outcast-duel	主线教学	zhu xian jiao xue	73	模式	A
+outcast-duel	冒险关卡	mao xian guan qia	73	模式	A
+outcast-duel	竞技段位	jing ji duan wei	73	模式	A
+outcast-duel	平招	ping zhao	55	攻防	A
+outcast-duel	险招	xian zhao	28	攻防	A
+outcast-duel	蓝色技能	lan se ji neng	73	攻防	A
+outcast-duel	红蓝光	hong lan guang	69	攻防	A
+outcast-duel	红蓝光博弈	hong lan guang bo yi	77	攻防	A
+outcast-duel	反击条	fan ji tiao	69	攻防	A
+outcast-duel	格挡反击	ge dang fan ji	73	攻防	A
+outcast-duel	强制取消	qiang zhi qu xiao	73	攻防	A
+outcast-duel	强制脱出	qiang zhi tuo chu	73	攻防	A
+outcast-duel	强制脱身	qiang zhi tuo shen	73	攻防	A
+outcast-duel	受身强闪	shou shen qiang shan	73	攻防	A
+outcast-duel	强闪	qiang shan	7	攻防	A
+outcast-duel	侧闪	ce shan	55	攻防	A
+outcast-duel	返还体力	fan huan ti li	73	攻防	A
+outcast-duel	回体力	hui ti li	69	攻防	A
+outcast-duel	体力见底	ti li jian di	73	攻防	A
+outcast-duel	体力管理	ti li guan li	73	攻防	A
+outcast-duel	反打窗口	fan da chuang kou	73	攻防	A
+outcast-duel	架防	jia fang	18	攻防	A
+outcast-duel	续连	xu lian	55	攻防	A
+outcast-duel	变招	bian zhao	55	攻防	A
+outcast-duel	招式博弈	zhao shi bo yi	73	攻防	A
+outcast-duel	打空	da kong	55	攻防	A
+outcast-duel	擒拿招	qin na zhao	69	攻防	A
+outcast-duel	新手三幻神	xin shou san huan shen	63	叫法	B
+outcast-duel	龟流	gui liu	41	叫法	B
+outcast-duel	炸鱼哥	zha yu ge	55	叫法	B
+outcast-duel	蹭完闪	ceng wan shan	55	叫法	B
+outcast-duel	被一套带走	bei yi tao dai zou	63	叫法	B
+outcast-duel	别急着交	bie ji zhe jiao	59	叫法	B
+outcast-duel	变拆为投	bian chai wei tou	73	叫法	A
+outcast-duel	身外身援护技能	shen wai shen yuan hu ji neng	63	叫法	B
+outcast-duel	出战策略	chu zhan ce lve	59	叫法	B
+outcast-duel	不要乱按	bu yao luan an	59	叫法	B
+outcast-duel	反打机会	fan da ji hui	59	叫法	B
+outcast-duel	身外身	shen wai shen	55	身外身	B
+outcast-duel	身外身搭配	shen wai shen da pei	63	身外身	B
+outcast-duel	卷地风来	juan di feng lai	59	身外身	B
+outcast-duel	天女散花	tian nv san hua	59	身外身	B
+outcast-duel	诸葛萌	zhu ge meng	55	身外身	B
+outcast-duel	双头蛇	shuang tou she	55	身外身	B
+outcast-duel	迅雷模式	xun lei mo shi	59	身外身	B
+outcast-duel	蛇如花	she ru hua	55	角色	B
+outcast-duel	火如花	huo ru hua	55	角色	B
+outcast-duel	千机封禁	qian ji feng jin	59	装束	B
+outcast-duel	雾中龙	wu zhong long	55	装束	B
+outcast-duel	金鲤币	jin li bi	55	装束	B
+outcast-duel	符券	fu quan	41	装束	B
+outcast-duel	玄品皮肤	xuan pin pi fu	59	装束	B
+outcast-duel	玄品装束	xuan pin zhuang shu	59	装束	B
+outcast-duel	香云纱	xiang yun sha	55	装束	B
+outcast-duel	初露	chu lu	8	段位	B
+outcast-duel	三涧	san jian	7	段位	B
+outcast-duel	六泽	liu ze	41	段位	B
+outcast-duel	九曲	jiu qu	20	段位	B
+outcast-duel	百川	bai chuan	41	段位	B
+outcast-duel	千泷	qian long	18	段位	B
+outcast-duel	万渊	wan yuan	41	段位	B
+outcast-duel	浩海	hao hai	2	段位	B
+outcast-duel	龙游浩海	long you hao hai	59	段位	B
+outcast-duel	银鲤币	yin li bi	55	装束	B
+outcast-duel	八门搬运	ba men ban yun	59	身外身	B
+outcast-duel	金针入地	jin zhen ru di	59	招式	B
+azur-promilia	蓝色星原	lan se xing yuan	73	星原	A
+azur-promilia	旅谣	lv yao	7	星原	A
+azur-promilia	蓝原	lan yuan	41	星原	B
+azur-promilia	星临者	xing lin zhe	69	星原	A
+azur-promilia	蛮啾	man jiu	55	星原	A
+azur-promilia	旅迹测试	lv ji ce shi	73	星原	A
+azur-promilia	恒序测试	heng xu ce shi	73	星原	A
+azur-promilia	首领挑战	shou ling tiao zhan	73	星原	A
+azur-promilia	新芽山谷	xin ya shan gu	73	星原	A
+azur-promilia	铁鬃霸主	tie zong ba zhu	73	星原	A
+azur-promilia	缇缇商店	ti ti shang dian	73	星原	A
+azur-promilia	奇波	qi bo	65	捕获	A
+azur-promilia	家园奇波	jia yuan qi bo	73	捕获	A
+azur-promilia	野生奇波	ye sheng qi bo	73	捕获	A
+azur-promilia	首领奇波	shou ling qi bo	73	捕获	A
+azur-promilia	特殊奇波	te shu qi bo	73	捕获	A
+azur-promilia	毕业奇波	bi ye qi bo	73	捕获	A
+azur-promilia	奇波抓取	qi bo zhua qu	73	捕获	A
+azur-promilia	奇波养成	qi bo yang cheng	73	捕获	A
+azur-promilia	奇波培养	qi bo pei yang	73	捕获	A
+azur-promilia	奇波蛋	qi bo dan	69	捕获	A
+azur-promilia	星彩奇波蛋	xing cai qi bo dan	77	捕获	A
+azur-promilia	特殊变体	te shu bian ti	73	捕获	A
+azur-promilia	闪光奇波	shan guang qi bo	73	捕获	A
+azur-promilia	异色奇波	yi se qi bo	73	捕获	A
+azur-promilia	星彩奇波	xing cai qi bo	73	捕获	A
+azur-promilia	闪光特质	shan guang te zhi	73	捕获	A
+azur-promilia	捕获率	bu huo lv	69	捕获	A
+azur-promilia	幻彩卡	huan cai ka	69	捕获	A
+azur-promilia	骑乘技能	qi cheng ji neng	73	捕获	A
+azur-promilia	异脉星巢	yi mai xing chao	73	捕获	A
+azur-promilia	奇波因子	qi bo yin zi	59	培养	B
+azur-promilia	因子突变	yin zi tu bian	59	培养	B
+azur-promilia	因子突变系统	yin zi tu bian xi tong	63	培养	B
+azur-promilia	因子词条	yin zi ci tiao	59	培养	B
+azur-promilia	彩色因子	cai se yin zi	59	培养	B
+azur-promilia	特殊因子	te shu yin zi	59	培养	B
+azur-promilia	专属灵子	zhuan shu ling zi	59	培养	B
+azur-promilia	金色灵子	jin se ling zi	59	培养	B
+azur-promilia	璇枢	xuan shu	41	培养	B
+azur-promilia	摧锋套	cui feng tao	55	培养	B
+azur-promilia	火印记	huo yin ji	55	培养	B
+azur-promilia	风印记	feng yin ji	55	培养	B
+azur-promilia	装备锻造	zhuang bei duan zao	59	培养	B
+azur-promilia	战斗天赋	zhan dou tian fu	59	培养	B
+azur-promilia	被动词条	bei dong ci tiao	59	培养	B
+azur-promilia	替换词条	ti huan ci tiao	59	培养	B
+azur-promilia	奇波组合	qi bo zu he	59	培养	B
+azur-promilia	耕作小屋	geng zuo xiao wu	59	家园	B
+azur-promilia	风铜矿场	feng tong kuang chang	59	家园	B
+azur-promilia	元素祭坛	yuan su ji tan	59	家园	B
+azur-promilia	林果园	lin guo yuan	55	家园	B
+azur-promilia	栗栗花小铺	li li hua xiao pu	63	家园	B
+azur-promilia	奇波餐桌	qi bo can zhuo	59	家园	B
+azur-promilia	波波饼	bo bo bing	55	家园	B
+azur-promilia	精准派驻	jing zhun pai zhu	59	家园	B
+azur-promilia	工种分	gong zhong fen	55	家园	B
+azur-promilia	工种评分	gong zhong ping fen	59	家园	B
+azur-promilia	牧场放养	mu chang fang yang	59	家园	B
+azur-promilia	打工水平	da gong shui ping	59	家园	B
+azur-promilia	燃火	ran huo	13	家园	B
+azur-promilia	小芽狐	xiao ya hu	55	家园	B
+azur-promilia	苗鸡	miao ji	41	家园	B
+azur-promilia	乌尔	wu er	41	家园	B
+azur-promilia	耶罗达	ye luo da	55	家园	B
+azur-promilia	音霸蛙	yin ba wa	55	家园	B
+azur-promilia	岚灵偶	lan ling ou	55	家园	B
+azur-promilia	绒心布里尼	rong xin bu li ni	63	家园	B
+azur-promilia	炽龙仔	chi long zai	55	家园	B
+azur-promilia	燎焰炽龙	liao yan chi long	59	家园	B
+azur-promilia	寒悠悠	han you you	55	队友	B
+azur-promilia	姬瑟贝露	ji se bei lu	59	队友	B
+azur-promilia	兰香子	lan xiang zi	55	队友	B
+azur-promilia	法兰塔	fa lan ta	55	队友	B
+azur-promilia	米砂	mi sha	41	队友	B
+azur-promilia	诺诺	nuo nuo	41	队友	B
+azur-promilia	米蒂	mi di	41	队友	B
+azur-promilia	末音	mo yin	41	队友	B
+azur-promilia	末音雷队	mo yin lei dui	59	队友	B
+azur-promilia	雷印记	lei yin ji	55	队友	B
+azur-promilia	超限伤害	chao xian shang hai	59	队友	B
+azur-promilia	夜栖鸮语	ye qi xiao yu	59	队友	B
+azur-promilia	电音花	dian yin hua	55	队友	B
+azur-promilia	霆羽兽	ting yu shou	55	队友	B
+azur-promilia	电锯螳	dian ju tang	55	队友	B
+azur-promilia	枫糖	feng tang	41	队友	B
+azur-promilia	旷野烈阳	kuang ye lie yang	59	队友	B
+azur-promilia	涂山小玉	tu shan xiao yu	59	队友	B
+azur-promilia	星云伊欧	xing yun yi ou	59	捕获	B
+azur-promilia	森彩灵蝶	sen cai ling die	59	捕获	B
+phantom-blade	影之刃零	ying zhi ren ling	73	江湖	A
+phantom-blade	灵游坊	ling you fang	69	江湖	A
+phantom-blade	功夫朋克	gong fu peng ke	73	江湖	A
+phantom-blade	武侠朋克	wu xia peng ke	73	江湖	A
+phantom-blade	七星剑阵	qi xing jian zhen	73	江湖	A
+phantom-blade	暗魔天堡	an mo tian bao	73	江湖	A
+phantom-blade	魔渊	mo yuan	55	江湖	A
+phantom-blade	十一人阁	shi yi ren ge	73	江湖	A
+phantom-blade	庞镇	pang zhen	55	江湖	A
+phantom-blade	戏梦山庄	xi meng shan zhuang	73	江湖	A
+phantom-blade	正道大营	zheng dao da ying	73	江湖	A
+phantom-blade	逆天者	ni tian zhe	69	江湖	A
+phantom-blade	逆天者难度	ni tian zhe nan du	77	江湖	A
+phantom-blade	鬼步	gui bu	55	攻防	A
+phantom-blade	杀气值	sha qi zhi	69	攻防	A
+phantom-blade	精纯杀气	jing chun sha qi	73	攻防	A
+phantom-blade	杀气连招	sha qi lian zhao	73	攻防	A
+phantom-blade	杀气消耗	sha qi xiao hao	73	攻防	A
+phantom-blade	削减杀气	xue jian sha qi	73	攻防	A
+phantom-blade	持续防御	chi xu fang yu	73	攻防	A
+phantom-blade	蓝反	lan fan	55	攻防	A
+phantom-blade	红反	hong fan	55	攻防	A
+phantom-blade	红光招式	hong guang zhao shi	73	攻防	A
+phantom-blade	黑光	hei guang	55	攻防	A
+phantom-blade	反黑光	fan hei guang	69	攻防	A
+phantom-blade	防御姿态	fang yu zi tai	73	攻防	A
+phantom-blade	防御手段	fang yu shou duan	73	攻防	A
+phantom-blade	主动压制	zhu dong ya zhi	73	攻防	A
+phantom-blade	被动防御	bei dong fang yu	73	攻防	A
+phantom-blade	空中暗杀	kong zhong an sha	73	攻防	A
+phantom-blade	处决动画	chu jue dong hua	73	攻防	A
+phantom-blade	特殊弹反	te shu tan fan	73	攻防	A
+phantom-blade	攻击模组	gong ji mo zu	73	攻防	A
+phantom-blade	切武器	qie wu qi	69	攻防	A
+phantom-blade	伤害衰减	shang hai shuai jian	73	攻防	A
+phantom-blade	影之武装	ying zhi wu zhuang	59	兵器	B
+phantom-blade	赤练	chi lian	41	兵器	B
+phantom-blade	白蟒	bai mang	41	兵器	B
+phantom-blade	断肢锯	duan zhi ju	55	兵器	B
+phantom-blade	痴者残剑	chi zhe can jian	59	兵器	B
+phantom-blade	醉剑	zui jian	6	兵器	B
+phantom-blade	别离残钩	bie li can gou	59	兵器	B
+phantom-blade	斩马刀	zhan ma dao	55	兵器	B
+phantom-blade	嗜血狂刃	shi xue kuang ren	59	兵器	B
+phantom-blade	巨凶斧	ju xiong fu	55	兵器	B
+phantom-blade	墨血无痕	mo xue wu hen	59	兵器	B
+phantom-blade	残钢刃	can gang ren	55	兵器	B
+phantom-blade	烈焰狮头	lie yan shi tou	59	兵器	B
+phantom-blade	法术剑	fa shu jian	55	兵器	B
+phantom-blade	双手武器	shuang shou wu qi	59	兵器	B
+phantom-blade	铸魂	zhu hun	41	兵器	B
+phantom-blade	逆炼符	ni lian fu	55	兵器	B
+phantom-blade	破伤风之刃	po shang feng zhi ren	63	成就	B
+phantom-blade	吸血流	xi xue liu	55	配装	B
+phantom-blade	攻击回血	gong ji hui xue	59	配装	B
+phantom-blade	筋力绑带	jin li bang dai	59	配装	B
+phantom-blade	浑源经脉仪	hun yuan jing mai yi	63	配装	B
+phantom-blade	无名大师的扳指	wu ming da shi de ban zhi	63	配装	B
+phantom-blade	反击护腕	fan ji hu wan	59	配装	B
+phantom-blade	凝锋丹	ning feng dan	55	配装	B
+phantom-blade	独孤绝印	du gu jue yin	59	配装	B
+phantom-blade	神奇刀鞘	shen qi dao qiao	59	配装	B
+phantom-blade	开光玉佩	kai guang yu pei	59	配装	B
+phantom-blade	无相神镜	wu xiang shen jing	59	配装	B
+phantom-blade	饰品格子	shi pin ge zi	59	配装	B
+phantom-blade	全武器展示	quan wu qi zhan shi	63	配装	B
+phantom-blade	亡命斩马刀	wang ming zhan ma dao	63	兵器	B
+phantom-blade	白蟒赤练	bai mang chi lian	59	兵器	B
+phantom-blade	痴者醉剑	chi zhe zui jian	59	兵器	B
+phantom-blade	入阵者	ru zhen zhe	55	江湖	B
+phantom-blade	破局者	po ju zhe	55	江湖	B
+net-reaction	懂你意思	dong ni yi si	73	弹幕	A
+net-reaction	我懂你意思	wo dong ni yi si	77	弹幕	A
+net-reaction	懂我意思吧	dong wo yi si ba	77	弹幕	A
+net-reaction	懂的都懂	dong de dou dong	73	弹幕	A
+net-reaction	听懂掌声	ting dong zhang sheng	73	弹幕	A
+net-reaction	有何意味	you he yi wei	73	弹幕	A
+net-reaction	我看懂了	wo kan dong le	73	弹幕	A
+net-reaction	看懂的都笑了	kan dong de dou xiao le	77	弹幕	A
+net-reaction	有内味了	you nei wei le	73	弹幕	A
+net-reaction	有那味了	you na wei le	73	弹幕	A
+net-reaction	你就说	ni jiu shuo	69	弹幕	A
+net-reaction	那我问你	na wo wen ni	73	弹幕	A
+net-reaction	那这个不算	na zhe ge bu suan	77	弹幕	A
+net-reaction	我给你补个蛋	wo gei ni bu ge dan	77	弹幕	A
+net-reaction	队友很舒服	dui you hen shu fu	77	弹幕	A
+net-reaction	阿哈有福了	a ha you fu le	77	弹幕	A
+net-reaction	谁还记得这个梗	shei hai ji de zhe ge geng	77	弹幕	A
+net-reaction	属于是	shu yu shi	69	弹幕	A
+net-reaction	这合理吗	zhe he li ma	73	弹幕	A
+net-reaction	有点东西	you dian dong xi	73	弹幕	A
+net-reaction	夯爆了	hang bao le	69	锐评	A
+net-reaction	这波夯爆了	zhe bo hang bao le	77	锐评	A
+net-reaction	夯中夯	hang zhong hang	69	锐评	A
+net-reaction	人上人	ren shang ren	69	锐评	A
+net-reaction	拉完了	la wan le	69	锐评	A
+net-reaction	拉中拉	la zhong la	69	锐评	A
+net-reaction	锐评	rui ping	55	锐评	A
+net-reaction	钝评	dun ping	55	锐评	A
+net-reaction	叠甲	die jia	6	锐评	A
+net-reaction	先叠个甲	xian die ge jia	73	锐评	A
+net-reaction	主观排名	zhu guan pai ming	73	锐评	A
+net-reaction	含金量还在上升	han jin liang hai zai shang sheng	77	锐评	A
+net-reaction	实力这一块	shi li zhe yi kuai	77	锐评	A
+net-reaction	有实力	you shi li	69	锐评	A
+net-reaction	不烧心	bu shao xin	69	锐评	A
+net-reaction	不烧心系列	bu shao xin xi lie	77	锐评	A
+net-reaction	你就吃吧	ni jiu chi ba	73	锐评	A
+net-reaction	大结果	da jie guo	69	锐评	A
+net-reaction	拿大结果	na da jie guo	73	锐评	A
+net-reaction	小结果	xiao jie guo	69	锐评	A
+net-reaction	泼天的富贵	po tian de fu gui	77	锐评	A
+net-reaction	幸福者退让	xing fu zhe tui rang	77	锐评	A
+net-reaction	老己	lao ji	55	生活	A
+net-reaction	爱你老己	ai ni lao ji	73	生活	A
+net-reaction	爱我老己	ai wo lao ji	73	生活	A
+net-reaction	谢谢老己	xie xie lao ji	73	生活	A
+net-reaction	老己明天见	lao ji ming tian jian	77	生活	A
+net-reaction	好好爱老己	hao hao ai lao ji	77	生活	A
+net-reaction	犒劳老己	kao lao lao ji	73	生活	A
+net-reaction	奖励老己	jiang li lao ji	73	生活	A
+net-reaction	纯过日子	chun guo ri zi	73	生活	A
+net-reaction	喝大水	he da shui	69	生活	A
+net-reaction	睡大觉	shui da jiao	69	生活	A
+net-reaction	练薄肌	lian bao ji	69	生活	A
+net-reaction	新手友好型	xin shou you hao xing	77	生活	A
+net-reaction	新手友好	xin shou you hao	73	生活	A
+net-reaction	学生党友好	xue sheng dang you hao	77	生活	A
+net-reaction	手残党友好	shou can dang you hao	77	生活	A
+net-reaction	小白友好	xiao bai you hao	73	生活	A
+net-reaction	懒人友好	lan ren you hao	73	生活	A
+net-reaction	中式血脉觉醒	zhong shi xue mai jue xing	77	生活	A
+net-reaction	中式审美	zhong shi shen mei	73	生活	A
+net-reaction	中国购物开箱	zhong guo gou wu kai xiang	77	生活	A
+net-reaction	新大众文艺	xin da zhong wen yi	77	生活	A
+net-reaction	中国人能飞	zhong guo ren neng fei	77	生活	A
+net-reaction	短剧	duan ju	55	生活	A
+net-reaction	不吃压力	bu chi ya li	73	顶住施压	A
+net-reaction	我不吃压力	wo bu chi ya li	77	顶住施压	A
+net-reaction	听君一席话	ting jun yi xi hua	63	接梗	B
+net-reaction	如听一席话	ru ting yi xi hua	63	接梗	B
+net-reaction	胜似一席话	sheng si yi xi hua	63	接梗	B
+net-reaction	你又知道了	ni you zhi dao le	63	弹幕反问	B
+net-reaction	你在说啥	ni zai shuo sha	59	没听明白	B
+net-reaction	说的什么话	shuo de shen me hua	63	反应	B
+net-reaction	为了这口醋	wei le zhe kou cu	63	反客为主	B
+net-reaction	一看一个不吱声	yi kan yi ge bu zhi sheng	63	看完沉默	B
+net-reaction	没招了	mei zhao le	69	吐槽	A
+net-reaction	你小子	ni xiao zi	55	打趣	B
+net-reaction	做个人吧	zuo ge ren ba	59	吐槽	B
+net-reaction	细说	xi shuo	10	展开讲	B
+net-reaction	捷径叙事	jie jing xu shi	59	流行语点评	B
+net-reaction	超级周末	chao ji zhou mo	59	城市活动	B
+net-reaction	韬定律	tao ding lv	55	科技热词	B
+remix-memes	哈基米	ha ji mi	69	猫梗	A
+remix-memes	哈基米音乐	ha ji mi yin yue	77	猫梗	A
+remix-memes	哈基米神曲	ha ji mi shen qu	77	猫梗	A
+remix-memes	哈基米南北绿豆	ha ji mi nan bei lv dou	77	猫梗	A
+remix-memes	南北绿豆	nan bei lv dou	73	猫梗	A
+remix-memes	曼波	man bo	55	猫梗	A
+remix-memes	曼波音乐	man bo yin yue	73	猫梗	A
+remix-memes	阿里嘎多	a li ga duo	73	猫梗	A
+remix-memes	欧耶	ou ye	55	猫梗	A
+remix-memes	哈气	ha qi	55	猫梗	A
+remix-memes	哈气猫	ha qi mao	69	猫梗	A
+remix-memes	耄耋	mao die	55	猫梗	A
+remix-memes	耄耋猫	mao die mao	69	猫梗	A
+remix-memes	外星小绿猫	wai xing xiao lv mao	77	猫梗	A
+remix-memes	小绿猫	xiao lv mao	69	猫梗	A
+remix-memes	蒸蚌	zheng bang	55	猫梗	A
+remix-memes	萝卜纸巾猫	luo bo zhi jin mao	77	猫梗	A
+remix-memes	萝卜纸巾	luo bo zhi jin	73	猫梗	A
+remix-memes	猫猫表情包	mao mao biao qing bao	77	猫梗	A
+remix-memes	白菜对我笑	bai cai dui wo xiao	63	热梗	B
+remix-memes	误闯天家	wu chuang tian jia	59	热梗	B
+remix-memes	重庆落地签	chong qing luo di qian	63	热梗	B
+remix-memes	枪火摇	qiang huo yao	55	热梗	B
+remix-memes	拼好歌	pin hao ge	55	热梗	B
+remix-memes	梗曲	geng qu	41	热梗	B
+remix-memes	梗小曲	geng xiao qu	55	热梗	B
+remix-memes	摇子	yao zi	41	热梗	B
+remix-memes	最近很火	zui jin hen huo	59	热梗	B
+remix-memes	这个梗	zhe ge geng	55	热梗	B
+remix-memes	什么梗	shen me geng	55	热梗	B
+remix-memes	这是什么梗	zhe shi shen me geng	63	热梗	B
+remix-memes	梗百科	geng bai ke	55	热梗	B
+remix-memes	梗盘点	geng pan dian	55	热梗	B
+remix-memes	热梗盘点	re geng pan dian	59	热梗	B
+remix-memes	热梗合集	re geng he ji	59	热梗	B
+remix-memes	烂梗	lan geng	41	热梗	B
+remix-memes	老梗	lao geng	41	热梗	B
+remix-memes	新梗	xin geng	41	热梗	B
+remix-memes	玩烂了	wan lan le	55	热梗	B
+remix-memes	文艺复兴	wen yi fu xing	59	热梗	B
+remix-memes	回忆杀	hui yi sha	55	热梗	B
+remix-memes	前方高能预警	qian fang gao neng yu jing	63	热梗	B
+remix-memes	人类迷惑行为	ren lei mi huo xing wei	63	热梗	B
+remix-memes	鬼畜视频	gui chu shi pin	59	制作	B
+remix-memes	鬼畜素材	gui chu su cai	59	制作	B
+remix-memes	人力调教	ren li tiao jiao	59	制作	B
+remix-memes	音源配布	yin yuan pei bu	59	制作	B
+remix-memes	原唱	yuan chang	8	制作	B
+remix-memes	循环播放	xun huan bo fang	59	制作	B
+remix-memes	单曲循环	dan qu xun huan	59	制作	B
+remix-memes	无缝衔接	wu feng xian jie	59	制作	B
+remix-memes	丝滑转场	si hua zhuan chang	59	制作	B
+remix-memes	全损音质	quan sun yin zhi	59	制作	B
+remix-memes	全损画质	quan sun hua zhi	59	制作	B
+remix-memes	电子包浆	dian zi bao jiang	59	制作	B
+remix-memes	精神污染	jing shen wu ran	59	制作	B
+remix-memes	洗脑神曲	xi nao shen qu	59	制作	B
+life-rhythm	打工牛马	da gong niu ma	73	打工	A
+life-rhythm	牛马打工人	niu ma da gong ren	77	打工	A
+life-rhythm	搬砖人	ban zhuan ren	69	打工	A
+life-rhythm	吗喽	ma lou	55	打工	A
+life-rhythm	打工日常	da gong ri chang	73	打工	A
+life-rhythm	上班日常	shang ban ri chang	73	打工	A
+life-rhythm	通勤日常	tong qin ri chang	73	打工	A
+life-rhythm	早八人	zao ba ren	69	打工	A
+life-rhythm	上班搭子	shang ban da zi	73	打工	A
+life-rhythm	工位搭子	gong wei da zi	73	打工	A
+life-rhythm	午饭搭子	wu fan da zi	73	打工	A
+life-rhythm	饭搭子	fan da zi	69	打工	A
+life-rhythm	咖啡搭子	ka fei da zi	73	打工	A
+life-rhythm	摸鱼搭子	mo yu da zi	73	打工	A
+life-rhythm	通勤搭子	tong qin da zi	73	打工	A
+life-rhythm	运动搭子	yun dong da zi	73	打工	A
+life-rhythm	搭子文化	da zi wen hua	73	打工	A
+life-rhythm	工位	gong wei	55	打工	A
+life-rhythm	工位改造	gong wei gai zao	73	打工	A
+life-rhythm	工位好物	gong wei hao wu	73	打工	A
+life-rhythm	工位零食	gong wei ling shi	73	打工	A
+life-rhythm	工位午休	gong wei wu xiu	73	打工	A
+life-rhythm	一身班味	yi shen ban wei	73	打工	A
+life-rhythm	去班味	qu ban wei	69	打工	A
+life-rhythm	祛班味	qu ban wei	69	打工	A
+life-rhythm	下班后	xia ban hou	69	打工	A
+life-rhythm	准点下班	zhun dian xia ban	73	打工	A
+life-rhythm	下班倒计时	xia ban dao ji shi	77	打工	A
+life-rhythm	打工人的日常	da gong ren de ri chang	77	打工	A
+life-rhythm	上班使我快乐	shang ban shi wo kuai le	77	打工	A
+life-rhythm	发疯文学	fa feng wen xue	73	打工	A
+life-rhythm	精神状态良好	jing shen zhuang tai liang hao	77	打工	A
+life-rhythm	精神状态领先	jing shen zhuang tai ling xian	77	打工	A
+life-rhythm	电子木鱼	dian zi mu yu	73	打工	A
+life-rhythm	积攒功德	ji zan gong de	73	打工	A
+life-rhythm	活人感	huo ren gan	69	相处	A
+life-rhythm	人机感	ren ji gan	69	相处	A
+life-rhythm	生命力	sheng ming li	69	相处	A
+life-rhythm	钝感力	dun gan li	69	相处	A
+life-rhythm	配得感	pei de gan	69	相处	A
+life-rhythm	低配得感	di pei de gan	73	相处	A
+life-rhythm	高敏感	gao min gan	69	相处	A
+life-rhythm	低能量	di neng liang	69	相处	A
+life-rhythm	低能量人	di neng liang ren	73	相处	A
+life-rhythm	社交电量	she jiao dian liang	73	相处	A
+life-rhythm	社交能量	she jiao neng liang	73	相处	A
+life-rhythm	独处时间	du chu shi jian	73	相处	A
+life-rhythm	淡人	dan ren	37	相处	A
+life-rhythm	浓人	nong ren	55	相处	A
+life-rhythm	偷感很重	tou gan hen zhong	73	相处	A
+life-rhythm	情绪稳定	qing xu wen ding	73	相处	A
+life-rhythm	情绪消费	qing xu xiao fei	73	相处	A
+life-rhythm	为情绪买单	wei qing xu mai dan	77	相处	A
+life-rhythm	反内耗	fan nei hao	69	相处	A
+life-rhythm	拒绝内耗	ju jue nei hao	73	相处	A
+life-rhythm	停止内耗	ting zhi nei hao	73	相处	A
+life-rhythm	不内耗	bu nei hao	69	相处	A
+life-rhythm	精神内耗	jing shen nei hao	73	相处	A
+life-rhythm	自洽	zi qia	55	相处	A
+life-rhythm	允许一切发生	yun xu yi qie fa sheng	77	相处	A
+life-rhythm	先完成再完美	xian wan cheng zai wan mei	77	相处	A
+life-rhythm	先取悦自己	xian qu yue zi ji	77	相处	A
+life-rhythm	好好爱自己	hao hao ai zi ji	77	相处	A
+life-rhythm	独居生活	du ju sheng huo	59	独处	B
+life-rhythm	宅家日常	zhai jia ri chang	59	独处	B
+life-rhythm	居家日常	ju jia ri chang	59	独处	B
+life-rhythm	周末日常	zhou mo ri chang	59	独处	B
+life-rhythm	生活碎片	sheng huo sui pian	59	独处	B
+life-rhythm	碎片记录	sui pian ji lu	59	独处	B
+life-rhythm	最近的状态	zui jin de zhuang tai	63	独处	B
+life-rhythm	一人食	yi ren shi	55	独处	B
+life-rhythm	独居女生	du ju nv sheng	59	独处	B
+life-rhythm	下饭视频	xia fan shi pin	59	独处	B
+life-rhythm	下饭综艺	xia fan zong yi	59	独处	B
+life-rhythm	电子布洛芬	dian zi bu luo fen	63	独处	B
+life-rhythm	电子宠物	dian zi chong wu	59	独处	B
+life-rhythm	精神食粮	jing shen shi liang	59	独处	B
+life-rhythm	赛博陪伴	sai bo pei ban	59	独处	B
+life-rhythm	好好过日子	hao hao guo ri zi	77	独处	A
+life-rhythm	好好生活	hao hao sheng huo	73	独处	A
+life-rhythm	好好吃饭	hao hao chi fan	73	独处	A
+life-rhythm	好好睡觉	hao hao shui jiao	73	独处	A
+life-rhythm	睡个好觉	shui ge hao jiao	59	独处	B
+life-rhythm	放过自己	fang guo zi ji	59	独处	B
+life-rhythm	奥德赛时期	ao de sai shi qi	77	成长探索	A
+life-rhythm	不要给自己压力	bu yao gei zi ji ya li	63	安慰	B
+life-rhythm	没有压力	mei you ya li	59	临场	B
+life-rhythm	先顾好自己	xian gu hao zi ji	63	关心	B
+life-rhythm	我先下班了	wo xian xia ban le	77	离开工位	A
+life-rhythm	上班哪有不疯的	shang ban na you bu feng de	63	打工人	B
+life-rhythm	走了走了	zou le zou le	10	告别	B
+life-rhythm	不在状态	bu zai zhuang tai	59	发挥	B
+agent-work	养虾	yang xia	7	养虾	A
+agent-work	养龙虾	yang long xia	69	养虾	A
+agent-work	龙虾	long xia	55	养虾	A
+agent-work	小龙虾	xiao long xia	69	养虾	A
+agent-work	养虾热	yang xia re	69	养虾	A
+agent-work	养虾人	yang xia ren	69	养虾	A
+agent-work	养虾小白	yang xia xiao bai	73	养虾	A
+agent-work	赛博养虾	sai bo yang xia	73	养虾	A
+agent-work	云养虾	yun yang xia	69	养虾	A
+agent-work	养虾成本	yang xia cheng ben	73	养虾	A
+agent-work	养虾日记	yang xia ri ji	73	养虾	A
+agent-work	本地养虾	ben di yang xia	73	养虾	A
+agent-work	养虾教程	yang xia jiao cheng	73	养虾	A
+agent-work	龙虾助手	long xia zhu shou	73	养虾	A
+agent-work	数字员工	shu zi yuan gong	73	养虾	A
+agent-work	个人智能体	ge ren zhi neng ti	77	养虾	A
+agent-work	智能助手	zhi neng zhu shou	73	养虾	A
+agent-work	个人助理	ge ren zhu li	73	养虾	A
+agent-work	开箱即用	kai xiang ji yong	59	养虾	B
+agent-work	折腾半天	zhe teng ban tian	59	养虾	B
+agent-work	烧钱	shao qian	18	养虾	B
+agent-work	云端部署	yun duan bu shu	59	养虾	B
+agent-work	智能体工作流	zhi neng ti gong zuo liu	77	工作流	A
+agent-work	智能体搭建	zhi neng ti da jian	77	工作流	A
+agent-work	智能体平台	zhi neng ti ping tai	77	工作流	A
+agent-work	多智能体协作	duo zhi neng ti xie zuo	77	工作流	A
+agent-work	多智能体系统	duo zhi neng ti xi tong	77	工作流	A
+agent-work	智能体编排	zhi neng ti bian pai	77	工作流	A
+agent-work	工作流搭建	gong zuo liu da jian	77	工作流	A
+agent-work	自动化工作流	zi dong hua gong zuo liu	77	工作流	A
+agent-work	自动化流程	zi dong hua liu cheng	77	工作流	A
+agent-work	任务拆解	ren wu chai jie	73	工作流	A
+agent-work	任务分解	ren wu fen jie	73	工作流	A
+agent-work	任务编排	ren wu bian pai	73	工作流	A
+agent-work	并行执行	bing xing zhi xing	73	工作流	A
+agent-work	任务调度	ren wu diao du	73	工作流	A
+agent-work	调用工具	diao yong gong ju	73	工作流	A
+agent-work	上下文管理	shang xia wen guan li	77	工作流	A
+agent-work	上下文工程	shang xia wen gong cheng	77	工作流	A
+agent-work	上下文压缩	shang xia wen ya suo	77	工作流	A
+agent-work	提示词工程	ti shi ci gong cheng	77	工作流	A
+agent-work	提示词优化	ti shi ci you hua	77	工作流	A
+agent-work	个人知识库	ge ren zhi shi ku	77	工作流	A
+agent-work	本地知识库	ben di zhi shi ku	77	工作流	A
+agent-work	知识库搭建	zhi shi ku da jian	77	工作流	A
+agent-work	长期记忆	chang qi ji yi	73	工作流	A
+agent-work	短期记忆	duan qi ji yi	73	工作流	A
+agent-work	记忆管理	ji yi guan li	73	工作流	A
+agent-work	推理模型	tui li mo xing	73	工作流	A
+agent-work	模型调用	mo xing diao yong	73	工作流	A
+agent-work	调用次数	diao yong ci shu	73	工作流	A
+agent-work	用量统计	yong liang tong ji	73	工作流	A
+agent-work	额度用完了	e du yong wan le	77	工作流	A
+agent-work	跑偏了	pao pian le	55	工作流	B
+agent-work	纯手搓	chun shou cuo	69	手搓	A
+agent-work	手搓一个	shou cuo yi ge	73	手搓	A
+agent-work	手搓了一个	shou cuo le yi ge	77	手搓	A
+agent-work	氛围编程	fen wei bian cheng	73	手搓	A
+agent-work	自然语言编程	zi ran yu yan bian cheng	77	手搓	A
+agent-work	编程助手	bian cheng zhu shou	73	手搓	A
+agent-work	编程工具	bian cheng gong ju	73	手搓	A
+agent-work	代码助手	dai ma zhu shou	73	手搓	A
+agent-work	代码补全	dai ma bu quan	73	手搓	A
+agent-work	代码质量	dai ma zhi liang	73	手搓	A
+agent-work	代码库	dai ma ku	69	手搓	A
+agent-work	需求描述	xu qiu miao shu	59	手搓	B
+agent-work	技术方案	ji shu fang an	59	手搓	B
+agent-work	原型验证	yuan xing yan zheng	59	手搓	B
+agent-work	开发效率	kai fa xiao lv	59	手搓	B
+agent-work	开发流程	kai fa liu cheng	59	手搓	B
+agent-work	开发体验	kai fa ti yan	59	手搓	B
+agent-work	零代码	ling dai ma	55	手搓	B
+agent-work	低代码	di dai ma	55	手搓	B
+agent-work	无代码	wu dai ma	55	手搓	B
+agent-work	一人公司	yi ren gong si	73	个人项目	A
+agent-work	独立开发	du li kai fa	73	个人项目	A
+agent-work	独立开发者	du li kai fa zhe	77	个人项目	A
+agent-work	个人开发者	ge ren kai fa zhe	77	个人项目	A
+agent-work	个人项目	ge ren xiang mu	73	个人项目	A
+agent-work	开源项目	kai yuan xiang mu	73	个人项目	A
+agent-work	副业项目	fu ye xiang mu	73	个人项目	A
+agent-work	小工具	xiao gong ju	69	个人项目	A
+agent-work	做了个	zuo le ge	69	个人项目	A
+agent-work	写了个	xie le ge	69	个人项目	A
+agent-work	自己写的	zi ji xie de	73	个人项目	A
+agent-work	开源了	kai yuan le	69	个人项目	A
+agent-work	自用工具	zi yong gong ju	73	个人项目	A
+agent-work	开源工具	kai yuan gong ju	73	个人项目	A
+agent-work	上架了	shang jia le	69	个人项目	A
+agent-work	求反馈	qiu fan kui	69	个人项目	A
+agent-work	欢迎体验	huan ying ti yan	73	个人项目	A
+agent-work	欢迎试用	huan ying shi yong	73	个人项目	A
+agent-work	欢迎拍砖	huan ying pai zhuan	73	个人项目	A
+agent-work	有需要的朋友	you xu yao de peng you	77	个人项目	A
+agent-work	有啥建议	you sha jian yi	73	个人项目	A
+agent-work	单人成军	dan ren cheng jun	73	独立开发	A
+agent-work	手搓经济	shou cuo jing ji	73	个人项目	A
+agent-work	算电协同	suan dian xie tong	59	算力建设	B
+agent-work	智能向善	zhi neng xiang shan	59	技术讨论	B
+agent-work	词元消耗	ci yuan xiao hao	59	模型用量	B
+agent-work	词元调用	ci yuan diao yong	59	模型用量	B
+agent-work	词元计费	ci yuan ji fei	59	模型用量	B
+agent-work	词元价格	ci yuan jia ge	59	模型用量	B
+agent-work	词元用量	ci yuan yong liang	59	模型用量	B
+agent-work	词元经济	ci yuan jing ji	59	技术讨论	B
+agent-work	多模态大模型	duo mo tai da mo xing	63	模型能力	B
+agent-work	独立创作者	du li chuang zuo zhe	63	个人项目	B
+agent-work	超级个体	chao ji ge ti	59	个人项目	B
+agent-work	主理人	zhu li ren	10	内容创作	B
+smart-glasses	智能眼镜	zhi neng yan jing	73	试戴	A
+smart-glasses	拍摄眼镜	pai she yan jing	73	试戴	A
+smart-glasses	拍照眼镜	pai zhao yan jing	73	试戴	A
+smart-glasses	音频眼镜	yin pin yan jing	73	试戴	A
+smart-glasses	观影眼镜	guan ying yan jing	73	试戴	A
+smart-glasses	显示眼镜	xian shi yan jing	73	试戴	A
+smart-glasses	无屏眼镜	wu ping yan jing	73	试戴	A
+smart-glasses	眼镜形态	yan jing xing tai	73	试戴	A
+smart-glasses	日常佩戴	ri chang pei dai	73	试戴	A
+smart-glasses	佩戴体验	pei dai ti yan	73	试戴	A
+smart-glasses	佩戴感	pei dai gan	69	试戴	A
+smart-glasses	上脸效果	shang lian xiao guo	73	试戴	A
+smart-glasses	佩戴舒适度	pei dai shu shi du	77	试戴	A
+smart-glasses	长时间佩戴	chang shi jian pei dai	77	试戴	A
+smart-glasses	镜腿	jing tui	55	试戴	A
+smart-glasses	镜框	jing kuang	55	试戴	A
+smart-glasses	镜架	jing jia	55	试戴	A
+smart-glasses	鼻托	bi tuo	55	试戴	A
+smart-glasses	压鼻梁	ya bi liang	69	试戴	A
+smart-glasses	夹头	jia tou	55	试戴	A
+smart-glasses	整机重量	zheng ji zhong liang	73	试戴	A
+smart-glasses	配镜	pei jing	55	试戴	A
+smart-glasses	配镜服务	pei jing fu wu	73	试戴	A
+smart-glasses	近视用户	jin shi yong hu	73	试戴	A
+smart-glasses	近视镜片	jin shi jing pian	73	试戴	A
+smart-glasses	近视夹片	jin shi jia pian	73	试戴	A
+smart-glasses	近视度数	jin shi du shu	73	试戴	A
+smart-glasses	镜片度数	jing pian du shu	73	试戴	A
+smart-glasses	定制镜片	ding zhi jing pian	73	试戴	A
+smart-glasses	瞳距	tong ju	55	试戴	A
+smart-glasses	屈光度	qu guang du	69	试戴	A
+smart-glasses	变色镜片	bian se jing pian	73	试戴	A
+smart-glasses	光波导	guang bo dao	55	显示	B
+smart-glasses	衍射光波导	yan she guang bo dao	63	显示	B
+smart-glasses	几何光波导	ji he guang bo dao	63	显示	B
+smart-glasses	光机	guang ji	41	显示	B
+smart-glasses	微显示	wei xian shi	55	显示	B
+smart-glasses	单目显示	dan mu xian shi	59	显示	B
+smart-glasses	双目显示	shuang mu xian shi	59	显示	B
+smart-glasses	单色显示	dan se xian shi	59	显示	B
+smart-glasses	全彩显示	quan cai xian shi	59	显示	B
+smart-glasses	双目全彩	shuang mu quan cai	59	显示	B
+smart-glasses	入眼亮度	ru yan liang du	59	显示	B
+smart-glasses	显示亮度	xian shi liang du	59	显示	B
+smart-glasses	屏幕亮度	ping mu liang du	59	显示	B
+smart-glasses	虚拟大屏	xu ni da ping	59	显示	B
+smart-glasses	空间显示	kong jian xian shi	59	显示	B
+smart-glasses	提词	ti ci	55	交互	A
+smart-glasses	提词器	ti ci qi	69	交互	A
+smart-glasses	提词功能	ti ci gong neng	73	交互	A
+smart-glasses	实时翻译	shi shi fan yi	73	交互	A
+smart-glasses	同声传译	tong sheng chuan yi	73	交互	A
+smart-glasses	同传	tong chuan	55	交互	A
+smart-glasses	语音助手	yu yin zhu shou	73	交互	A
+smart-glasses	语音唤醒	yu yin huan xing	73	交互	A
+smart-glasses	语音交互	yu yin jiao hu	73	交互	A
+smart-glasses	手势控制	shou shi kong zhi	73	交互	A
+smart-glasses	触控操作	chu kong cao zuo	73	交互	A
+smart-glasses	触控区	chu kong qu	69	交互	A
+smart-glasses	智能识物	zhi neng shi wu	73	交互	A
+smart-glasses	拍照识物	pai zhao shi wu	73	交互	A
+smart-glasses	拍照识别	pai zhao shi bie	73	交互	A
+smart-glasses	识物功能	shi wu gong neng	73	交互	A
+smart-glasses	看图问答	kan tu wen da	73	交互	A
+smart-glasses	随手拍	sui shou pai	69	交互	A
+smart-glasses	第一人称视角	di yi ren cheng shi jiao	77	交互	A
+smart-glasses	第一视角拍摄	di yi shi jiao pai she	77	交互	A
+smart-glasses	拍照录像	pai zhao lu xiang	73	交互	A
+smart-glasses	视频防抖	shi pin fang dou	73	交互	A
+smart-glasses	通话降噪	tong hua jiang zao	73	交互	A
+smart-glasses	翻译功能	fan yi gong neng	73	交互	A
+smart-glasses	步行导航	bu xing dao hang	73	交互	A
+smart-glasses	骑行导航	qi xing dao hang	73	交互	A
+smart-glasses	续航表现	xu hang biao xian	59	续航	B
+smart-glasses	续航时间	xu hang shi jian	59	续航	B
+smart-glasses	实测续航	shi ce xu hang	59	续航	B
+smart-glasses	续航焦虑	xu hang jiao lv	59	续航	B
+smart-glasses	重度使用	zhong du shi yong	59	续航	B
+smart-glasses	轻度使用	qing du shi yong	59	续航	B
+smart-glasses	充电盒	chong dian he	55	续航	B
+smart-glasses	充电仓	chong dian cang	55	续航	B
+smart-glasses	可换电池	ke huan dian chi	59	续航	B
+smart-glasses	换电设计	huan dian she ji	59	续航	B
+smart-glasses	电池仓	dian chi cang	55	续航	B
+smart-glasses	蓝牙连接	lan ya lian jie	59	续航	B
+smart-glasses	发热量	fa re liang	55	续航	B
+smart-glasses	实测体验	shi ce ti yan	59	续航	B
+smart-glasses	上手体验	shang shou ti yan	59	续航	B
+embodied-lab	具身智能	ju shen zhi neng	73	入门	A
+embodied-lab	具身机器人	ju shen ji qi ren	77	入门	A
+embodied-lab	具身大模型	ju shen da mo xing	77	入门	A
+embodied-lab	具身数据	ju shen shu ju	73	入门	A
+embodied-lab	具身智能机器人	ju shen zhi neng ji qi ren	77	入门	A
+embodied-lab	人形机器人	ren xing ji qi ren	77	入门	A
+embodied-lab	仿人机器人	fang ren ji qi ren	77	入门	A
+embodied-lab	双足机器人	shuang zu ji qi ren	77	入门	A
+embodied-lab	四足机器人	si zu ji qi ren	77	入门	A
+embodied-lab	足式机器人	zu shi ji qi ren	77	入门	A
+embodied-lab	轮足机器人	lun zu ji qi ren	77	入门	A
+embodied-lab	轮式机器人	lun shi ji qi ren	77	入门	A
+embodied-lab	双轮足机器人	shuang lun zu ji qi ren	77	入门	A
+embodied-lab	机器狗	ji qi gou	69	入门	A
+embodied-lab	机械狗	ji xie gou	69	入门	A
+embodied-lab	仿生机器人	fang sheng ji qi ren	77	入门	A
+embodied-lab	移动机器人	yi dong ji qi ren	77	入门	A
+embodied-lab	服务机器人	fu wu ji qi ren	77	入门	A
+embodied-lab	工业机器人	gong ye ji qi ren	77	入门	A
+embodied-lab	机器人本体	ji qi ren ben ti	77	入门	A
+embodied-lab	本体厂商	ben ti chang shang	73	入门	A
+embodied-lab	机械手	ji xie shou	69	操作	A
+embodied-lab	协作机械臂	xie zuo ji xie bi	77	操作	A
+embodied-lab	双臂协作	shuang bi xie zuo	73	操作	A
+embodied-lab	双臂操作	shuang bi cao zuo	73	操作	A
+embodied-lab	末端执行器	mo duan zhi xing qi	77	操作	A
+embodied-lab	夹爪	jia zhua	55	操作	A
+embodied-lab	灵巧手	ling qiao shou	69	操作	A
+embodied-lab	多指灵巧手	duo zhi ling qiao shou	77	操作	A
+embodied-lab	五指灵巧手	wu zhi ling qiao shou	77	操作	A
+embodied-lab	灵巧操作	ling qiao cao zuo	73	操作	A
+embodied-lab	抓取任务	zhua qu ren wu	73	操作	A
+embodied-lab	物体抓取	wu ti zhua qu	73	操作	A
+embodied-lab	抓取成功率	zhua qu cheng gong lv	77	操作	A
+embodied-lab	指尖触觉	zhi jian chu jue	73	操作	A
+embodied-lab	触觉反馈	chu jue fan kui	73	操作	A
+embodied-lab	触觉传感器	chu jue chuan gan qi	77	操作	A
+embodied-lab	视触觉	shi chu jue	69	操作	A
+embodied-lab	力反馈	li fan kui	69	操作	A
+embodied-lab	自由度	zi you du	69	操作	A
+embodied-lab	关节电机	guan jie dian ji	73	操作	A
+embodied-lab	关节模组	guan jie mo zu	73	操作	A
+embodied-lab	关节力矩	guan jie li ju	73	操作	A
+embodied-lab	伺服电机	si fu dian ji	73	操作	A
+embodied-lab	谐波减速器	xie bo jian su qi	77	操作	A
+embodied-lab	遥操作	yao cao zuo	55	训练	B
+embodied-lab	远程操控	yuan cheng cao kong	59	训练	B
+embodied-lab	数据采集	shu ju cai ji	59	训练	B
+embodied-lab	数据采集员	shu ju cai ji yuan	63	训练	B
+embodied-lab	真机数据	zhen ji shu ju	59	训练	B
+embodied-lab	仿真数据	fang zhen shu ju	59	训练	B
+embodied-lab	模仿学习	mo fang xue xi	59	训练	B
+embodied-lab	端到端	duan dao duan	55	训练	B
+embodied-lab	视觉语言动作	shi jue yu yan dong zuo	63	训练	B
+embodied-lab	世界模型	shi jie mo xing	59	训练	B
+embodied-lab	运动控制	yun dong kong zhi	59	训练	B
+embodied-lab	运控	yun kong	5	训练	B
+embodied-lab	全身控制	quan shen kong zhi	59	训练	B
+embodied-lab	步态规划	bu tai gui hua	59	训练	B
+embodied-lab	步态控制	bu tai kong zhi	59	训练	B
+embodied-lab	轨迹规划	gui ji gui hua	59	训练	B
+embodied-lab	路径规划	lu jing gui hua	59	训练	B
+embodied-lab	逆运动学	ni yun dong xue	59	训练	B
+embodied-lab	正运动学	zheng yun dong xue	59	训练	B
+embodied-lab	自主导航	zi zhu dao hang	59	训练	B
+embodied-lab	自主避障	zi zhu bi zhang	59	训练	B
+embodied-lab	仿真环境	fang zhen huan jing	59	训练	B
+embodied-lab	仿真训练	fang zhen xun lian	59	训练	B
+embodied-lab	真机部署	zhen ji bu shu	59	训练	B
+embodied-lab	虚实迁移	xu shi qian yi	59	训练	B
+embodied-lab	实机演示	shi ji yan shi	59	训练	B
+embodied-lab	机器人马拉松	ji qi ren ma la song	63	观赛	B
+embodied-lab	机器人半马	ji qi ren ban ma	63	观赛	B
+embodied-lab	人形机器人半马	ren xing ji qi ren ban ma	63	观赛	B
+embodied-lab	机器人运动会	ji qi ren yun dong hui	63	观赛	B
+embodied-lab	机器人格斗	ji qi ren ge dou	63	观赛	B
+embodied-lab	机器人拳击	ji qi ren quan ji	63	观赛	B
+embodied-lab	机器人武术	ji qi ren wu shu	63	观赛	B
+embodied-lab	机器人春晚	ji qi ren chun wan	63	观赛	B
+embodied-lab	群控	qun kong	41	观赛	B
+embodied-lab	整齐划一	zheng qi hua yi	59	观赛	B
+embodied-lab	自主完赛	zi zhu wan sai	59	观赛	B
+embodied-lab	跑完半马	pao wan ban ma	59	观赛	B
+embodied-lab	后空翻	hou kong fan	55	观赛	B
+embodied-lab	宇树科技	yu shu ke ji	59	观赛	B
+embodied-lab	魔法原子	mo fa yuan zi	59	观赛	B
+embodied-lab	智元机器人	zhi yuan ji qi ren	63	观赛	B
+embodied-lab	天工机器人	tian gong ji qi ren	63	观赛	B
+embodied-lab	具身大脑	ju shen da nao	59	机器人	B
+novel-global	网文出海	wang wen chu hai	73	出海	A
+novel-global	中国网文	zhong guo wang wen	73	出海	A
+novel-global	国内网文	guo nei wang wen	73	出海	A
+novel-global	海外网文	hai wai wang wen	73	出海	A
+novel-global	文学出海	wen xue chu hai	73	出海	A
+novel-global	文化出海	wen hua chu hai	73	出海	A
+novel-global	内容出海	nei rong chu hai	73	出海	A
+novel-global	翻译出海	fan yi chu hai	73	出海	A
+novel-global	出海模式	chu hai mo shi	73	出海	A
+novel-global	海外传播	hai wai chuan bo	73	出海	A
+novel-global	跨文化传播	kua wen hua chuan bo	77	出海	A
+novel-global	起点国际	qi dian guo ji	73	出海	A
+novel-global	起点国际站	qi dian guo ji zhan	77	出海	A
+novel-global	海外站	hai wai zhan	69	出海	A
+novel-global	海外平台	hai wai ping tai	73	出海	A
+novel-global	海外市场	hai wai shi chang	73	出海	A
+novel-global	海外用户	hai wai yong hu	73	出海	A
+novel-global	海外读者	hai wai du zhe	73	出海	A
+novel-global	海外书迷	hai wai shu mi	73	出海	A
+novel-global	海外粉丝	hai wai fen si	73	出海	A
+novel-global	老外看网文	lao wai kan wang wen	77	出海	A
+novel-global	海外作者	hai wai zuo zhe	73	出海	A
+novel-global	海外作家	hai wai zuo jia	73	出海	A
+novel-global	海外原创	hai wai yuan chuang	73	出海	A
+novel-global	本土原创	ben tu yuan chuang	73	出海	A
+novel-global	本土作者	ben tu zuo zhe	73	出海	A
+novel-global	翻译网文	fan yi wang wen	59	翻译	B
+novel-global	网文翻译	wang wen fan yi	59	翻译	B
+novel-global	翻译作品	fan yi zuo pin	59	翻译	B
+novel-global	翻译小说	fan yi xiao shuo	59	翻译	B
+novel-global	译者	yi zhe	41	翻译	B
+novel-global	译文	yi wen	21	翻译	B
+novel-global	译名	yi ming	34	翻译	B
+novel-global	英译	ying yi	16	翻译	B
+novel-global	英文版	ying wen ban	55	翻译	B
+novel-global	翻译团队	fan yi tuan dui	59	翻译	B
+novel-global	自发翻译	zi fa fan yi	59	翻译	B
+novel-global	人工翻译	ren gong fan yi	59	翻译	B
+novel-global	机器翻译	ji qi fan yi	59	翻译	B
+novel-global	机翻	ji fan	32	翻译	A
+novel-global	翻译腔	fan yi qiang	55	翻译	B
+novel-global	直译	zhi yi	5	翻译	B
+novel-global	意译	yi yi	41	翻译	B
+novel-global	音译	yin yi	15	翻译	B
+novel-global	专有名词	zhuan you ming ci	59	翻译	B
+novel-global	术语表	shu yu biao	55	翻译	B
+novel-global	润色	run se	41	翻译	B
+novel-global	多语种	duo yu zhong	55	翻译	B
+novel-global	小语种	xiao yu zhong	55	翻译	B
+novel-global	语言障碍	yu yan zhang ai	59	翻译	B
+novel-global	文化差异	wen hua cha yi	59	翻译	B
+novel-global	文化折扣	wen hua zhe kou	59	翻译	B
+novel-global	中国元素	zhong guo yuan su	59	翻译	B
+novel-global	本土化	ben tu hua	55	翻译	B
+novel-global	短剧出海	duan ju chu hai	59	改编	B
+novel-global	海外短剧	hai wai duan ju	59	改编	B
+novel-global	本土剧	ben tu ju	55	改编	B
+novel-global	译制剧	yi zhi ju	55	改编	B
+novel-global	译制短剧	yi zhi duan ju	59	改编	B
+novel-global	海外拍摄	hai wai pai she	59	改编	B
+novel-global	本土化改编	ben tu hua gai bian	63	改编	B
+novel-global	全球发行	quan qiu fa xing	59	改编	B
+novel-global	漫剧出海	man ju chu hai	73	海外发行	A
+novel-global	译制出海	yi zhi chu hai	59	海外发行	B
+novel-global	全球本土化	quan qiu ben tu hua	77	海外创作	A
+novel-global	全球共读	quan qiu gong du	59	海外阅读	B
+novel-global	全球共写	quan qiu gong xie	59	海外创作	B
+novel-global	全球共创	quan qiu gong chuang	59	海外创作	B
+novel-global	无时差追更	wu shi cha zhui geng	77	海外追更	A
+novel-global	同步连载	tong bu lian zai	59	连载节奏	B
+novel-global	海外连载	hai wai lian zai	59	连载节奏	B
+novel-global	海外网文平台	hai wai wang wen ping tai	63	阅读渠道	B
+novel-global	海外出版	hai wai chu ban	59	版权发行	B
+novel-global	多语种翻译	duo yu zhong fan yi	63	翻译	B
+novel-global	海外译者	hai wai yi zhe	59	翻译	B
+novel-global	出版授权	chu ban shou quan	59	版权发行	B
+novel-global	有声作品	you sheng zuo pin	59	听书	B
+novel-global	暗影使徒	an ying shi tu	59	作品名	B
+novel-global	公爵的蒙面夫人	gong jue de meng mian fu ren	63	作品名	B
+pickleball	匹克球	pi ke qiu	69	找球友	A
+pickleball	匹友	pi you	55	找球友	A
+pickleball	匹克球局	pi ke qiu ju	73	找球友	A
+pickleball	匹克球搭子	pi ke qiu da zi	77	找球友	A
+pickleball	打匹克球	da pi ke qiu	73	找球友	A
+pickleball	约个球	yue ge qiu	69	找球友	A
+pickleball	约一局	yue yi ju	69	找球友	A
+pickleball	球友们	qiu you men	55	找球友	B
+pickleball	球友群	qiu you qun	55	找球友	B
+pickleball	以球会友	yi qiu hui you	59	找球友	B
+pickleball	匹克球俱乐部	pi ke qiu ju le bu	63	球局招募	B
+pickleball	匹克球馆	pi ke qiu guan	59	球局招募	B
+pickleball	匹克球场	pi ke qiu chang	59	球局招募	B
+pickleball	公共匹克球场	gong gong pi ke qiu chang	63	球局招募	B
+pickleball	约球局	yue qiu ju	55	球局招募	B
+pickleball	休闲局	xiu xian ju	55	球局招募	B
+pickleball	畅打	chang da	8	球局招募	B
+pickleball	拼场	pin chang	41	球局招募	B
+pickleball	匹克球新手	pi ke qiu xin shou	63	新手邀约	B
+pickleball	零基础友好	ling ji chu you hao	63	新手邀约	B
+pickleball	不用自带装备	bu yong zi dai zhuang bei	63	新手邀约	B
+pickleball	体验课	ti yan ke	55	新手邀约	B
+pickleball	上下场	shang xia chang	55	上场轮换	B
+pickleball	球拍排队	qiu pai pai dui	59	上场轮换	B
+pickleball	轮换上场	lun huan shang chang	59	上场轮换	B
+pickleball	轮换配对	lun huan pei dui	59	上场轮换	B
+pickleball	换搭档	huan da dang	55	上场轮换	B
+pickleball	碰拍	peng pai	23	上场轮换	B
+pickleball	计分对抗	ji fen dui kang	59	上场轮换	B
+pickleball	匹克球比赛	pi ke qiu bi sai	63	赛场交流	B
+pickleball	比赛日	bi sai ri	55	赛场交流	B
+pickleball	匹克球双打	pi ke qiu shuang da	63	赛场交流	B
+pickleball	厨房区	chu fang qu	69	网前交流	A
+pickleball	非截击区	fei jie ji qu	73	网前交流	A
+pickleball	丁克球	ding ke qiu	69	网前交流	A
+pickleball	第三拍	di san pai	69	网前交流	A
+pickleball	厨房线	chu fang xian	55	网前交流	B
+pickleball	非截击线	fei jie ji xian	59	网前交流	B
+pickleball	丁克区	ding ke qu	55	网前交流	B
+pickleball	反手丁克球	fan shou ding ke qiu	63	网前交流	B
+pickleball	网前小球	wang qian xiao qiu	59	网前交流	B
+pickleball	网前放球	wang qian fang qiu	59	网前交流	B
+pickleball	放短球	fang duan qiu	55	网前交流	B
+pickleball	网前截击	wang qian jie ji	59	网前交流	B
+pickleball	凌空击球	ling kong ji qiu	59	网前交流	B
+pickleball	网前挡球	wang qian dang qiu	59	网前交流	B
+pickleball	发球方	fa qiu fang	55	发球报分	B
+pickleball	接球方	jie qiu fang	55	发球报分	B
+pickleball	发球员	fa qiu yuan	55	发球报分	B
+pickleball	发球顺序	fa qiu shun xu	59	发球报分	B
+pickleball	下手发球	xia shou fa qiu	59	发球报分	B
+pickleball	落地发球	luo di fa qiu	59	发球报分	B
+pickleball	双跳规则	shuang tiao gui ze	59	发球报分	B
+pickleball	双落地规则	shuang luo di gui ze	63	发球报分	B
+pickleball	报分	bao fen	41	发球报分	B
+pickleball	双打报分	shuang da bao fen	59	发球报分	B
+pickleball	发球得分制	fa qiu de fen zhi	63	发球报分	B
+pickleball	每球得分制	mei qiu de fen zhi	63	发球报分	B
+pickleball	对打	dui da	41	击球手感	B
+pickleball	对抽	dui chou	41	击球手感	B
+pickleball	底线抽球	di xian chou qiu	59	击球手感	B
+pickleball	正手反击	zheng shou fan ji	59	击球手感	B
+pickleball	反手击球	fan shou ji qiu	59	击球手感	B
+pickleball	双手反拍	shuang shou fan pai	59	击球手感	B
+pickleball	切削球	qie xiao qiu	55	击球手感	B
+pickleball	侧旋球	ce xuan qiu	55	击球手感	B
+pickleball	球感	qiu gan	35	击球手感	B
+pickleball	回球	hui qiu	41	击球手感	B
+pickleball	匹克球拍	pi ke qiu pai	59	选拍试打	B
+pickleball	球拍评测	qiu pai ping ce	59	选拍试打	B
+pickleball	选拍	xuan pai	33	选拍试打	B
+pickleball	试打	shi da	77	选拍试打	B
+pickleball	拍面	pai mian	41	选拍试打	B
+pickleball	拍芯	pai xin	41	选拍试打	B
+pickleball	拍柄	pai bing	41	选拍试打	B
+pickleball	握把	wo ba	34	选拍试打	B
+pickleball	碳纤维拍面	tan xian wei pai mian	63	选拍试打	B
+pickleball	蜂窝芯	feng wo xin	55	选拍试打	B
+pickleball	室内球	shi nei qiu	55	选拍试打	B
+pickleball	室外球	shi wai qiu	55	选拍试打	B
+hyrox	混合体能赛事	hun he ti neng sai shi	77	赛事闲聊	A
+hyrox	推雪橇	tui xue qiao	69	赛事闲聊	A
+hyrox	农夫行走	nong fu xing zou	73	赛事闲聊	A
+hyrox	室内健身跑	shi nei jian shen pao	63	赛事闲聊	B
+hyrox	功能训练站	gong neng xun lian zhan	63	赛事闲聊	B
+hyrox	体能大考	ti neng da kao	42	赛事闲聊	C
+hyrox	找虐	zhao nve	24	赛事闲聊	C
+hyrox	健身搭子	jian shen da zi	73	组队找人	A
+hyrox	混双搭档	hun shuang da dang	73	组队找人	A
+hyrox	组队报名	zu dui bao ming	73	组队找人	A
+hyrox	组队参赛	zu dui can sai	73	组队找人	A
+hyrox	四人组队	si ren zu dui	59	组队找人	B
+hyrox	首次组队	shou ci zu dui	59	组队找人	B
+hyrox	超强搭档	chao qiang da dang	59	组队找人	B
+hyrox	不拖后腿	bu tuo hou tui	59	组队找人	B
+hyrox	单人赛	dan ren sai	55	参赛组别	B
+hyrox	双人赛	shuang ren sai	55	参赛组别	B
+hyrox	双人组	shuang ren zu	55	参赛组别	B
+hyrox	混双组	hun shuang zu	55	参赛组别	B
+hyrox	女子双人组	nv zi shuang ren zu	63	参赛组别	B
+hyrox	四人接力赛	si ren jie li sai	63	参赛组别	B
+hyrox	混合接力组	hun he jie li zu	63	参赛组别	B
+hyrox	年龄组	nian ling zu	55	参赛组别	B
+hyrox	大众组	da zhong zu	55	参赛组别	B
+hyrox	精英组	jing ying zu	55	参赛组别	B
+hyrox	双人精英组	shuang ren jing ying zu	63	参赛组别	B
+hyrox	女单精英	nv dan jing ying	42	参赛组别	C
+hyrox	滑雪机	hua xue ji	69	站点项目	A
+hyrox	拉雪橇	la xue qiao	69	站点项目	A
+hyrox	波比跳远	bo bi tiao yuan	73	站点项目	A
+hyrox	划船机	hua chuan ji	69	站点项目	A
+hyrox	沙袋箭步蹲	sha dai jian bu dun	77	站点项目	A
+hyrox	墙球	qiang qiu	47	站点项目	A
+hyrox	雪橇推拉	xue qiao tui la	59	站点项目	B
+hyrox	划船器	hua chuan qi	55	站点项目	B
+hyrox	农夫走	nong fu zou	55	站点项目	B
+hyrox	壶铃	hu ling	41	站点项目	B
+hyrox	负重箭步蹲	fu zhong jian bu dun	63	站点项目	B
+hyrox	沙袋弓箭步	sha dai gong jian bu	63	站点项目	B
+hyrox	药球	yao qiu	57	站点项目	B
+hyrox	药球投掷	yao qiu tou zhi	59	站点项目	B
+hyrox	备赛日记	bei sai ri ji	59	备赛记录	B
+hyrox	备赛计划	bei sai ji hua	59	备赛记录	B
+hyrox	备赛鞋	bei sai xie	55	备赛记录	B
+hyrox	备赛中	bei sai zhong	55	备赛记录	B
+hyrox	备赛干货	bei sai gan huo	59	备赛记录	B
+hyrox	全程模拟	quan cheng mo ni	59	备赛记录	B
+hyrox	模拟训练	mo ni xun lian	59	备赛记录	B
+hyrox	体能训练	ti neng xun lian	59	备赛记录	B
+hyrox	混合训练	hun he xun lian	59	备赛记录	B
+hyrox	功能性训练	gong neng xing xun lian	63	备赛记录	B
+hyrox	肌肉耐力	ji rou nai li	59	备赛记录	B
+hyrox	握力	wo li	41	备赛记录	B
+hyrox	开练	kai lian	41	备赛记录	B
+hyrox	练到上头	lian dao shang tou	59	备赛记录	B
+hyrox	赛前倒计时	sai qian dao ji shi	63	备赛记录	B
+hyrox	参赛票	can sai piao	55	到场参赛	B
+hyrox	入场手环	ru chang shou huan	59	到场参赛	B
+hyrox	接力区	jie li qu	55	到场参赛	B
+hyrox	出发区	chu fa qu	55	到场参赛	B
+hyrox	转换区	zhuan huan qu	55	到场参赛	B
+hyrox	分工策略	fen gong ce lve	59	队友配合	B
+hyrox	交接	jiao jie	13	队友配合	B
+hyrox	比赛策略	bi sai ce lve	59	队友配合	B
+hyrox	第一次参赛	di yi ci can sai	63	赛后分享	B
+hyrox	一天两场	yi tian liang chang	59	赛后分享	B
+hyrox	首战告捷	shou zhan gao jie	59	赛后分享	B
+hyrox	顺利完赛	shun li wan sai	59	赛后分享	B
+hyrox	完赛的快乐	wan sai de kuai le	63	赛后分享	B
+hyrox	一场不够	yi chang bu gou	59	赛后分享	B
+hyrox	掉速了	diao su le	55	赛后分享	B
+hyrox	尽力就好	jin li jiu hao	59	赛后分享	B
+hyrox	比赛心得	bi sai xin de	59	赛后分享	B
+hyrox	完赛时间	wan sai shi jian	59	赛后分享	B
+hyrox	心肺拉爆	xin fei la bao	42	赛后分享	C
+folk-craft	非遗手作	fei yi shou zuo	73	相约体验	A
+folk-craft	漂漆扇	piao qi shan	69	相约体验	A
+folk-craft	掐丝珐琅	qia si fa lang	73	相约体验	A
+folk-craft	非遗	fei yi	41	相约体验	B
+folk-craft	非遗市集	fei yi shi ji	59	相约体验	B
+folk-craft	非遗工坊	fei yi gong fang	59	相约体验	B
+folk-craft	非遗体验馆	fei yi ti yan guan	63	相约体验	B
+folk-craft	非遗传承人	fei yi chuan cheng ren	63	相约体验	B
+folk-craft	非遗研学	fei yi yan xue	59	相约体验	B
+folk-craft	非遗进校园	fei yi jin xiao yuan	63	相约体验	B
+folk-craft	非遗社	fei yi she	55	相约体验	B
+folk-craft	非遗体验	fei yi ti yan	59	相约体验	B
+folk-craft	非遗初体验	fei yi chu ti yan	63	相约体验	B
+folk-craft	手作体验	shou zuo ti yan	59	相约体验	B
+folk-craft	体验一把	ti yan yi ba	59	相约体验	B
+folk-craft	老手艺	lao shou yi	55	相约体验	B
+folk-craft	手工艺人养成中	shou gong yi ren yang cheng zhong	46	相约体验	C
+folk-craft	做完超有成就感	zuo wan chao you cheng jiu gan	63	相约体验	B
+folk-craft	漆扇	qi shan	16	漆扇与漆器	B
+folk-craft	漂漆	piao qi	41	漆扇与漆器	B
+folk-craft	漆扇体验	qi shan ti yan	59	漆扇与漆器	B
+folk-craft	扇面	shan mian	41	漆扇与漆器	B
+folk-craft	漆艺	qi yi	24	漆扇与漆器	B
+folk-craft	大漆	da qi	21	漆扇与漆器	B
+folk-craft	漆器	qi qi	40	漆扇与漆器	B
+folk-craft	大漆珠	da qi zhu	55	漆扇与漆器	B
+folk-craft	螺钿	luo dian	6	漆扇与漆器	B
+folk-craft	做把漆扇	zuo ba qi shan	59	漆扇与漆器	B
+folk-craft	人生漆扇	ren sheng qi shan	59	漆扇与漆器	B
+folk-craft	漆扇翻车了	qi shan fan che le	63	漆扇与漆器	B
+folk-craft	南京绒花	nan jing rong hua	59	绒花与簪花	B
+folk-craft	绒花发簪	rong hua fa zan	59	绒花与簪花	B
+folk-craft	蚕丝线	can si xian	55	绒花与簪花	B
+folk-craft	绒条	rong tiao	41	绒花与簪花	B
+folk-craft	勾条	gou tiao	41	绒花与簪花	B
+folk-craft	打尖	da jian	21	绒花与簪花	B
+folk-craft	传花	chuan hua	41	绒花与簪花	B
+folk-craft	缠花	chan hua	41	绒花与簪花	B
+folk-craft	缠花发簪	chan hua fa zan	59	绒花与簪花	B
+folk-craft	仿点翠	fang dian cui	55	绒花与簪花	B
+folk-craft	传统纹样	chuan tong wen yang	59	绒花与簪花	B
+folk-craft	簪花围	zan hua wei	55	绒花与簪花	B
+folk-craft	蟳埔簪花	xun pu zan hua	59	绒花与簪花	B
+folk-craft	蟳埔女	xun pu nv	55	绒花与簪花	B
+folk-craft	景泰蓝	jing tai lan	55	掐丝与填色	B
+folk-craft	铜胎掐丝珐琅	tong tai qia si fa lang	63	掐丝与填色	B
+folk-craft	铜胎	tong tai	41	掐丝与填色	B
+folk-craft	掐丝	qia si	20	掐丝与填色	B
+folk-craft	点蓝	dian lan	41	掐丝与填色	B
+folk-craft	珐琅釉料	fa lang you liao	59	掐丝与填色	B
+folk-craft	掐丝珐琅画	qia si fa lang hua	63	掐丝与填色	B
+folk-craft	掐丝彩砂画	qia si cai sha hua	63	掐丝与填色	B
+folk-craft	填砂	tian sha	41	掐丝与填色	B
+folk-craft	封胶	feng jiao	11	掐丝与填色	B
+folk-craft	掐丝体验	qia si ti yan	59	掐丝与填色	B
+folk-craft	掐完了	qia wan le	55	掐丝与填色	B
+folk-craft	越看越喜欢	yue kan yue xi huan	63	掐丝与填色	B
+folk-craft	白族扎染	bai zu za ran	59	印染体验	B
+folk-craft	扎染	za ran	41	印染体验	B
+folk-craft	扎染体验	za ran ti yan	59	印染体验	B
+folk-craft	扎染围巾	za ran wei jin	59	印染体验	B
+folk-craft	蜡染	la ran	41	印染体验	B
+folk-craft	蓝夹缬	lan jia xie	55	印染体验	B
+folk-craft	浸染	jin ran	41	印染体验	B
+folk-craft	水波纹	shui bo wen	55	印染体验	B
+folk-craft	竹编	zhu bian	5	竹编体验	B
+folk-craft	竹篾	zhu mie	41	竹编体验	B
+folk-craft	竹编小鱼	zhu bian xiao yu	59	竹编体验	B
+folk-craft	竹编风车	zhu bian feng che	59	竹编体验	B
+folk-craft	竹编风铃	zhu bian feng ling	59	竹编体验	B
+folk-craft	竹编五角星	zhu bian wu jiao xing	63	竹编体验	B
+folk-craft	拓印	ta yin	41	拓印与年画	B
+folk-craft	瓦当拓印	wa dang ta yin	59	拓印与年画	B
+folk-craft	植物拓印	zhi wu ta yin	59	拓印与年画	B
+folk-craft	拓片	ta pian	41	拓印与年画	B
+folk-craft	拓包	ta bao	41	拓印与年画	B
+folk-craft	全形拓	quan xing ta	55	拓印与年画	B
+folk-craft	木版年画	mu ban nian hua	59	拓印与年画	B
+folk-craft	杨家埠木版年画	yang jia bu mu ban nian hua	63	拓印与年画	B
+folk-craft	朱仙镇木版年画	zhu xian zhen mu ban nian hua	63	拓印与年画	B
+folk-craft	桃花坞木版年画	tao hua wu mu ban nian hua	63	拓印与年画	B
+folk-craft	门神画	men shen hua	55	拓印与年画	B
+folk-craft	分色套印	fen se tao yin	59	拓印与年画	B
+folk-craft	墨线版	mo xian ban	55	拓印与年画	B
+folk-craft	色版	se ban	41	拓印与年画	B
+folk-craft	跑版	pao ban	41	拓印与年画	B
+kings-way	三国志王道天下	san guo zhi wang dao tian xia	77	开服	A
+kings-way	王道天下	wang dao tian xia	73	开服	A
+kings-way	三王	san wang	55	开服	A
+kings-way	三王公测	san wang gong ce	73	开服	A
+kings-way	四端互通	si duan hu tong	73	开服	A
+kings-way	首批服务器	shou pi fu wu qi	77	开服	A
+kings-way	同盟集结	tong meng ji jie	73	开服	A
+kings-way	小队集结	xiao dui ji jie	73	开服	A
+kings-way	落州	luo zhou	55	开服	A
+kings-way	选州	xuan zhou	55	开服	A
+kings-way	开服首日	kai fu shou ri	73	开服	A
+kings-way	开荒前期	kai huang qian qi	73	开服	A
+kings-way	初临增益	chu lin zeng yi	73	开服	A
+kings-way	开荒黄金期	kai huang huang jin qi	77	开服	A
+kings-way	资源积累期	zi yuan ji lei qi	77	开服	A
+kings-way	资源储备	zi yuan chu bei	73	开服	A
+kings-way	主城等级	zhu cheng deng ji	73	开服	A
+kings-way	义募兵	yi mu bing	69	开服	A
+kings-way	征兵补兵	zheng bing bu bing	73	开服	A
+kings-way	攻占土地	gong zhan tu di	73	开服	A
+kings-way	开八	kai ba	55	开服	A
+kings-way	开荒思路	kai huang si lu	73	开服	A
+kings-way	战法库	zhan fa ku	69	组队	A
+kings-way	橙色战法	cheng se zhan fa	73	组队	A
+kings-way	出橙	chu cheng	41	组队	B
+kings-way	不重复橙卡池	bu chong fu cheng ka chi	77	组队	A
+kings-way	主公专长	zhu gong zhuan chang	73	组队	A
+kings-way	专长战法	zhuan chang zhan fa	73	组队	A
+kings-way	主公拜师	zhu gong bai shi	73	组队	A
+kings-way	名将战法	ming jiang zhan fa	73	组队	A
+kings-way	自宅出游	zi zhai chu you	73	组队	A
+kings-way	进阶数	jin jie shu	68	组队	A
+kings-way	自带战法	zi dai zhan fa	73	组队	A
+kings-way	战法槽	zhan fa cao	69	组队	A
+kings-way	额外战法	e wai zhan fa	73	组队	A
+kings-way	将御值	jiang yu zhi	69	组队	A
+kings-way	御值上限	yu zhi shang xian	73	组队	A
+kings-way	六维属性	liu wei shu xing	73	组队	A
+kings-way	兵种切换	bing zhong qie huan	73	组队	A
+kings-way	配队逻辑	pei dui luo ji	73	组队	A
+kings-way	输出武将	shu chu wu jiang	73	组队	A
+kings-way	承伤武将	cheng shang wu jiang	73	组队	A
+kings-way	主力队伍	zhu li dui wu	73	组队	A
+kings-way	队伍养成	dui wu yang cheng	73	组队	A
+kings-way	兵书战法	bing shu zhan fa	73	组队	A
+kings-way	自动转化	zi dong zhuan hua	73	组队	A
+kings-way	甄氏	zhen shi	55	组队	A
+kings-way	及锋而试	ji feng er shi	59	战法	B
+kings-way	龙战于野	long zhan yu ye	59	战法	B
+kings-way	烈火燎原	lie huo liao yuan	59	战法	B
+kings-way	横扫千军	heng sao qian jun	59	战法	B
+kings-way	一夫当关	yi fu dang guan	59	战法	B
+kings-way	让锋避锐	rang feng bi rui	59	战法	B
+kings-way	待时而动	dai shi er dong	59	战法	B
+kings-way	钝兵挫敌	dun bing cuo di	59	战法	B
+kings-way	扰乱军心	rao luan jun xin	59	战法	B
+kings-way	安抚军心	an fu jun xin	59	战法	B
+kings-way	严法典刑	yan fa dian xing	59	战法	B
+kings-way	擂鼓助威	lei gu zhu wei	59	战法	B
+kings-way	同盟书院	tong meng shu yuan	59	攻城	B
+kings-way	誓盟	shi meng	41	攻城	B
+kings-way	王道积分榜	wang dao ji fen bang	63	攻城	B
+kings-way	定鼎名额	ding ding ming e	59	攻城	B
+kings-way	同盟管理	tong meng guan li	59	攻城	B
+kings-way	同盟立国	tong meng li guo	59	攻城	B
+kings-way	同盟攻城	tong meng gong cheng	59	攻城	B
+kings-way	资源州开关	zi yuan zhou kai guan	63	攻城	B
+kings-way	中立城池	zhong li cheng chi	59	攻城	B
+kings-way	首攻城池	shou gong cheng chi	59	攻城	B
+kings-way	打城	da cheng	26	攻城	B
+kings-way	守军	shou jun	41	攻城	B
+kings-way	城防值	cheng fang zhi	55	攻城	B
+kings-way	攻城集结	gong cheng ji jie	59	攻城	B
+kings-way	主力部队	zhu li bu dui	59	攻城	B
+kings-way	器械部队	qi xie bu dui	59	攻城	B
+kings-way	工程兵	gong cheng bing	55	攻城	B
+kings-way	自动攻城	zi dong gong cheng	59	攻城	B
+kings-way	大型资源地	da xing zi yuan di	63	攻城	B
+kings-way	采石署	cai shi shu	55	攻城	B
+kings-way	石脉	shi mai	41	攻城	B
+game-trials	虚环	xu huan	37	新游	A
+game-trials	满月回	man yue hui	69	新游	A
+game-trials	不完全燃烧	bu wan quan ran shao	77	新游	A
+game-trials	初见回	chu jian hui	69	虚环	A
+game-trials	虚环超级联赛	xu huan chao ji lian sai	77	虚环	A
+game-trials	战斗偶像	zhan dou ou xiang	73	虚环	A
+game-trials	养成战队	yang cheng zhan dui	59	虚环	B
+game-trials	天选时刻	tian xuan shi ke	59	虚环	B
+game-trials	回旋	hui xuan	24	虚环	C
+game-trials	流浪拳手	liu lang quan shou	59	选手	B
+game-trials	杀戮天使	sha lu tian shi	59	选手	B
+game-trials	宫廷法师	gong ting fa shi	59	选手	B
+game-trials	挽歌骑士	wan ge qi shi	59	选手	B
+game-trials	奇思妙手	qi si miao shou	59	选手	B
+game-trials	街头炸弹	jie tou zha dan	59	选手	B
+game-trials	燃烧者	ran shao zhe	69	燃烧者	A
+game-trials	原爆点	yuan bao dian	69	燃烧者	A
+game-trials	焦壳	jiao ke	23	燃烧者	A
+game-trials	假燃	jia ran	24	燃烧者	C
+game-trials	老库	lao ku	24	燃烧者	C
+game-trials	燃烧者档案	ran shao zhe dang an	63	燃烧者	B
+game-trials	塔罗斯	ta luo si	55	燃烧者	B
+game-trials	罔理	wang li	41	燃烧者	B
+game-trials	薇薇利亚	wei wei li ya	59	燃烧者	B
+game-trials	无名刀	wu ming dao	55	分工	B
+game-trials	蝠刃	fu ren	54	分工	B
+game-trials	拳炮	quan pao	3	分工	B
+game-trials	法杖	fa zhang	10	分工	B
+game-trials	压制	ya zhi	26	分工	B
+game-trials	歼灭	jian mie	41	分工	B
+game-trials	多人动作	duo ren dong zuo	59	共斗	B
+game-trials	四人共斗	si ren gong dou	59	共斗	B
+game-trials	四人同屏	si ren tong ping	59	共斗	B
+game-trials	组队共斗	zu dui gong dou	59	共斗	B
+game-trials	伪联机	wei lian ji	55	共斗	B
+game-trials	战斗实机	zhan dou shi ji	59	看演示	B
+game-trials	实机画面	shi ji hua mian	59	看演示	B
+game-trials	首曝实机	shou bao shi ji	59	看演示	B
+game-trials	剧情玩法	ju qing wan fa	59	看演示	B
+game-trials	打击手感	da ji shou gan	59	看演示	B
+game-trials	首测	shou ce	6	轮次	B
+game-trials	二测	er ce	41	轮次	B
+game-trials	技术性测试	ji shu xing ce shi	77	轮次	A
+game-trials	删档不计费测试	shan dang bu ji fei ce shi	77	轮次	A
+game-trials	保密测试	bao mi ce shi	73	轮次	A
+game-trials	测试服	ce shi fu	69	轮次	A
+game-trials	内测名额	nei ce ming e	59	轮次	B
+game-trials	端手数据互通	duan shou shu ju hu tong	63	轮次	B
+game-trials	测试平台	ce shi ping tai	59	轮次	B
+game-trials	组队参测	zu dui can ce	59	轮次	B
+game-trials	测试招募	ce shi zhao mu	73	报名	A
+game-trials	招募问卷	zhao mu wen juan	73	报名	A
+game-trials	问卷招募	wen juan zhao mu	73	报名	A
+game-trials	提交问卷	ti jiao wen juan	73	报名	A
+game-trials	测试名额	ce shi ming e	73	报名	A
+game-trials	测试资格	ce shi zi ge	73	报名	A
+game-trials	资格查询	zi ge cha xun	73	报名	A
+game-trials	资格发放	zi ge fa fang	59	报名	B
+game-trials	资格通知	zi ge tong zhi	59	报名	B
+game-trials	测试名单	ce shi ming dan	59	报名	B
+game-trials	预下载	yu xia zai	55	报名	B
+game-trials	怎么报名	zen me bao ming	59	报名	B
+game-trials	报名成功	bao ming cheng gong	59	报名	B
+game-trials	交卷	jiao juan	41	报名	B
+game-trials	还有机会吗	hai you ji hui ma	63	报名	B
+game-trials	给个资格吧	gei ge zi ge ba	63	求名额	B
+game-trials	给个名额	gei ge ming e	59	求名额	B
+game-trials	求内测资格	qiu nei ce zi ge	63	求名额	B
+game-trials	求个测试资格	qiu ge ce shi zi ge	63	求名额	B
+game-trials	希望能被选上吧	xi wang neng bei xuan shang ba	63	求名额	B
+game-trials	赶紧端上来吧	gan jin duan shang lai ba	63	求名额	B
+game-trials	蹲个测试资格	dun ge ce shi zi ge	63	求名额	B
+game-trials	抢资格	qiang zi ge	54	求名额	B
+game-trials	测试资格发了吗	ce shi zi ge fa le ma	63	查结果	B
+game-trials	发资格了	fa zi ge le	59	查结果	B
+game-trials	查资格	cha zi ge	55	查结果	B
+game-trials	有测试资格了	you ce shi zi ge le	63	查结果	B
+game-trials	抽到测试资格了	chou dao ce shi zi ge le	63	查结果	B
+game-trials	没中资格	mei zhong zi ge	59	查结果	B
+game-trials	可以预下载了	ke yi yu xia zai le	63	查结果	B
+game-trials	无限大	wu xian da	69	试玩	A
+game-trials	线下试玩会	xian xia shi wan hui	77	试玩	A
+game-trials	试玩版本	shi wan ban ben	59	试玩	B
+game-trials	试玩地点	shi wan di dian	59	试玩	B
+game-trials	七界梦谭	qi jie meng tan	73	七界	A
+game-trials	中式志怪	zhong shi zhi guai	73	七界	A
+game-trials	国风仙诡	guo feng xian gui	73	七界	A
+game-trials	仙长	xian zhang	14	七界	A
+game-trials	苦昼短	ku zhou duan	69	七界	A
+game-trials	山鬼吟	shan gui yin	69	七界	A
+game-trials	天上谣	tian shang yao	69	七界	A
+game-trials	神灵雨	shen ling yu	69	七界	A
+game-trials	公测定档	gong ce ding dang	59	前瞻	B
+game-trials	公测提档	gong ce ti dang	59	前瞻	B
+game-trials	公测预约	gong ce yu yue	59	前瞻	B
+game-trials	全平台公测	quan ping tai gong ce	63	前瞻	B
+game-trials	预约截图	yu yue jie tu	59	前瞻	B
+game-trials	开年首作	kai nian shou zuo	59	前瞻	B
+game-trials	终测收官	zhong ce shou guan	59	前瞻	B
+game-trials	降肝减负	jiang gan jian fu	59	前瞻	B
+game-trials	卡顿掉帧	ka dun diao zhen	59	前瞻	B
+game-trials	移动端发烫	yi dong duan fa tang	63	前瞻	B
+game-trials	优化问题	you hua wen ti	59	前瞻	B
+game-trials	化形捕捉	hua xing bu zhuo	59	斗法	B
+game-trials	化形变身	hua xing bian shen	59	斗法	B
+game-trials	仙门斗法	xian men dou fa	59	斗法	B
+game-trials	御剑战斗	yu jian zhan dou	59	斗法	B
+game-trials	浮空斗法	fu kong dou fa	59	斗法	B
+game-trials	香火争夺	xiang huo zheng duo	59	斗法	B
+game-trials	诡市	gui shi	41	斗法	B
+game-trials	赤劫	chi jie	41	斗法	B
+game-trials	赤劫状态	chi jie zhuang tai	59	斗法	B
+game-trials	寒渊	han yuan	15	斗法	B
+game-trials	双姿态切换	shuang zi tai qie huan	63	斗法	B
+game-trials	追踪索敌	zhui zong suo di	59	斗法	B
+game-trials	组合连携	zu he lian xie	59	斗法	B
+game-trials	风水堪舆	feng shui kan yu	59	斗法	B
+game-trials	这波你期待吗	zhe bo ni qi dai ma	63	等开服	B
+game-trials	终于要见面啦	zhong yu yao jian mian la	63	等开服	B
+game-trials	司契	si qi	4	斗法	B
+game-trials	符箓引咒	fu lu yin zhou	59	斗法	B
+game-trials	绝版称谓	jue ban cheng wei	59	斗法	B
+game-trials	小黄玩偶	xiao huang wan ou	59	斗法	B
+game-trials	雾海之下	wu hai zhi xia	73	雾海之下 · 游戏名	A
+game-trials	千万撤离测试	qian wan che li ce shi	77	雾海之下 · 测试招募	A
+game-trials	美食猎人	mei shi lie ren	59	雾海之下 · 玩家称呼	B
+game-trials	吃打撤	chi da che	69	雾海之下 · 玩法简称	A
+game-trials	波波猪	bo bo zhu	55	雾海之下 · 狩猎目标	B
+game-trials	大剑活铠	da jian huo kai	59	雾海之下 · 狩猎目标	B
+game-trials	爆裂菇	bao lie gu	55	雾海之下 · 狩猎目标	B
+game-trials	爆裂蘑菇酿	bao lie mo gu niang	63	雾海之下 · 料理选择	B
+game-trials	雷斧牛排	lei fu niu pai	59	雾海之下 · 前排分工	B
+game-trials	火龙辣锅	huo long la guo	59	雾海之下 · 输出分工	B
+game-trials	曼德冰茶	man de bing cha	59	雾海之下 · 辅助分工	B
+game-trials	彩虹布丁	cai hong bu ding	59	雾海之下 · 潜行分工	B
+game-trials	松皮大面包	song pi da mian bao	63	雾海之下 · 前排分工	B
+game-trials	土豆魔王	tu dou mo wang	59	雾海之下 · 首领战	B
+game-trials	雷霆牛	lei ting niu	55	雾海之下 · 狩猎目标	B
+game-trials	雾潮	wu chao	12	雾海之下 · 撤离时机	B
+game-trials	小心拟态怪	xiao xin ni tai guai	63	雾海之下 · 开箱提醒	B
+game-trials	求冬测名额	qiu dong ce ming e	63	雾海之下 · 求测试资格	B
+game-trials	为你多吃两碗饭	wei ni duo chi liang wan fan	63	雾海之下 · 晒捏脸	B
+game-trials	极限战场	ji xian zhan chang	73	极限战场 · 游戏名	A
+game-trials	鸣枪测试	ming qiang ce shi	73	极限战场 · 测试招募	A
+game-trials	战术运动员	zhan shu yun dong yuan	77	极限战场 · 角色统称	A
+game-trials	极友	ji you	25	极限战场 · 玩家称呼	B
+game-trials	极妹	ji mei	12	极限战场 · 官方互动	B
+game-trials	极极小报	ji ji xiao bao	59	极限战场 · 开发动态	B
+game-trials	极限巡回锦标赛	ji xian xun hui jin biao sai	63	极限战场 · 赛事背景	B
+game-trials	禁闭岛	jin bi dao	55	极限战场 · 地图讨论	B
+game-trials	自由港	zi you gang	55	极限战场 · 地图讨论	B
+game-trials	乱码	luan ma	12	极限战场 · 新角色	B
+game-trials	锋鸢	feng yuan	12	极限战场 · 机动角色	B
+game-trials	晨星	chen xing	12	极限战场 · 支援角色	B
+game-trials	机动突跃	ji dong tu yue	59	极限战场 · 角色技能	B
+game-trials	滑铲换弹	hua chan huan dan	59	极限战场 · 移动操作	B
+game-trials	赛事币	sai shi bi	55	极限战场 · 局内经济	B
+game-trials	原点测试	yuan dian ce shi	73	仙境传说3 · 测试名称	A
+game-trials	米德加尔特	mi de jia er te	63	仙境传说3 · 世界地名	B
+game-trials	普隆德拉	pu long de la	59	仙境传说3 · 主城地名	B
+game-trials	初心者	chu xin zhe	55	仙境传说3 · 新人称呼	B
+game-trials	界域沙盘	jie yu sha pan	59	仙境传说3 · 公会玩法	B
+game-trials	属地争夺战	shu di zheng duo zhan	63	仙境传说3 · 公会会战	B
+game-trials	领都攻防战	ling du gong fang zhan	63	仙境传说3 · 公会会战	B
+game-trials	戮罪之地	lu zui zhi di	59	仙境传说3 · 决战地图	B
+game-trials	速射流	su she liu	55	仙境传说3 · 游侠流派	B
+game-trials	狼猎流	lang lie liu	55	仙境传说3 · 游侠流派	B
+game-trials	爆魂技	bao hun ji	55	仙境传说3 · 赛季技能	B
+game-trials	狂暴月夜猫	kuang bao yue ye mao	63	仙境传说3 · 宠物名称	B
+game-trials	精灵之塔	jing ling zhi ta	59	仙境传说3 · 宠物玩法	B
+game-trials	追王	zhui wang	12	仙境传说3 · 组队打怪	B
+game-trials	猎人传说	lie ren chuan shuo	59	仙境传说3 · 职业调侃	B
+game-trials	骑士骑鸟	qi shi qi niao	59	仙境传说3 · 坐骑移动	B
+game-trials	公会战还没打爽	gong hui zhan hai mei da shuang	63	仙境传说3 · 团战感想	B
+game-trials	破晓之前	po xiao zhi qian	73	破晓之前 · 游戏名	A
+game-trials	净化者小姐	jing hua zhe xiao jie	63	破晓之前 · 玩家称呼	B
+game-trials	傅沉砚	fu chen yan	55	破晓之前 · 男主姓名	B
+game-trials	傅总	fu zong	8	破晓之前 · 角色昵称	B
+game-trials	苏景弦	su jing xian	55	破晓之前 · 男主姓名	B
+game-trials	墨年	mo nian	12	破晓之前 · 男主姓名	B
+game-trials	严尘	yan chen	12	破晓之前 · 男主姓名	B
+game-trials	小严	xiao yan	12	破晓之前 · 角色昵称	B
+game-trials	谜语喵	mi yu miao	55	破晓之前 · 系统向导	B
+game-trials	花宴逢君	hua yan feng jun	59	破晓之前 · 活动名称	B
+game-trials	繁春折玉	fan chun zhe yu	59	破晓之前 · 卡池名称	B
+game-trials	星愿琉璃	xing yuan liu li	59	破晓之前 · 游戏资源	B
+game-trials	时光砂砾	shi guang sha li	59	破晓之前 · 游戏资源	B
+game-trials	恋叶誓约	lian ye shi yue	59	破晓之前 · 养卡材料	B
+game-trials	模因系统	mo yin xi tong	59	破晓之前 · 队伍养成	B
+game-trials	罪恶囚笼	zui e qiu long	59	破晓之前 · 剧情玩法	B
+game-trials	日月争辉	ri yue zheng hui	59	破晓之前 · 匹配对战	B
+game-trials	刷书签	shua shu qian	55	破晓之前 · 约会解锁	B
+game-trials	现抽现换	xian chou xian huan	10	破晓之前 · 抽卡兑换	B
+game-trials	一张卡一张脸	yi zhang ka yi zhang lian	63	破晓之前 · 卡面吐槽	B
+game-trials	塔菲	ta fei	12	无限大 · 角色称呼	B
+game-trials	时夜	shi ye	43	无限大 · 角色称呼	B
+game-trials	里希	li xi	22	无限大 · 角色称呼	B
+game-trials	赛默	sai mo	12	无限大 · 角色称呼	B
+game-trials	弥弥古	mi mi gu	55	无限大 · 角色称呼	B
+game-trials	林檎	lin qin	12	无限大 · 角色称呼	B
+game-trials	艾诺米	ai nuo mi	55	无限大 · 角色称呼	B
+game-trials	嘉姆	jia mu	12	无限大 · 角色称呼	B
+game-trials	梅卡妮卡	mei ka ni ka	59	无限大 · 角色称呼	B
+game-trials	亚兰	ya lan	12	无限大 · 角色称呼	B
+game-trials	亨德里克	heng de li ke	59	无限大 · 角色称呼	B
+game-trials	莱卡娅	lai ka ya	55	无限大 · 角色称呼	B
+game-trials	白靖	bai jing	5	无限大 · 角色称呼	B
+game-trials	魏璎珑	wei ying long	55	无限大 · 角色全名	B
+game-trials	方野	fang ye	12	无限大 · 角色称呼	B
+game-trials	新启	xin qi	70	无限大 · 地图地名	B
+game-trials	凌云	ling yun	12	无限大 · 地图地名	B
+game-trials	重霄	chong xiao	12	无限大 · 世界地理	B
+game-trials	虎侍禅院	hu shi chan yuan	59	无限大 · 地图地名	B
+game-trials	混厄	hun e	35	无限大 · 异常设定	B
+game-trials	狂级混厄	kuang ji hun e	59	无限大 · 任务演示	B
+game-trials	混厄对策局	hun e dui ce ju	63	无限大 · 组织名称	B
+game-trials	踹飞小队	chuai fei xiao dui	59	无限大 · 小队名称	B
+game-trials	巡卫署	xun wei shu	55	无限大 · 城市势力	B
+game-trials	犬魔社	quan mo she	55	无限大 · 城市势力	B
+game-trials	蓝猫物流	lan mao wu liu	59	无限大 · 城市势力	B
+game-trials	眼界热搜	yan jie re sou	59	无限大 · 社交玩法	B
+game-trials	这个队长我当定了	zhe ge dui zhang wo dang ding le	63	无限大 · 玩家接梗	B
+game-trials	塔菲可爱捏	ta fei ke ai nie	63	无限大 · 玩家夸角色	B
+game-trials	干脆用飞的	gan cui yong fei de	63	无限大 · 赶路玩笑	B

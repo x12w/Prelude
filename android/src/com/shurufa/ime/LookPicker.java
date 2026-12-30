@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -91,10 +92,13 @@ final class LookPicker {
         if (active == null) active = Skin.get(c, Skin.DEFAULT);
         int current = active.style >= 0 && active.style < Skin.STYLES.length ? active.style : 0;
         KeyboardView board = preview(c, active);
-        list.addView(picture(ui, thumbnail(board, width), 16), new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams top = new LinearLayout.LayoutParams(-1, -2);
+        if (Skin.fixed(current)) top.bottomMargin = ui.px(10);
+        list.addView(picture(ui, thumbnail(board, width), 16), top);
         int columns = width >= ui.px(292) ? 4 : 3;
         int perLine = width >= ui.px(288) ? 8 : 6;
-        for (int start = 0; start < PreludeUi.COLORS.length; start += perLine) {
+        // 风格预设自带颜色，使用时不显示配色圆点。
+        for (int start = 0; !Skin.fixed(current) && start < PreludeUi.COLORS.length; start += perLine) {
             list.addView(swatches(c, ui, current, active.builtin() ? ui.palette : -1, pick, start, perLine),
                     new LinearLayout.LayoutParams(-1, ui.px(43)));
         }
@@ -118,6 +122,7 @@ final class LookPicker {
             if (selected) bg.setStroke(ui.px(2), ui.accent);
             card.setBackground(ui.ripple(bg));
             card.setSelected(selected);
+            card.setTag("appearance.style." + style);
             card.setContentDescription(I18n.t(Skin.STYLES[style]));
             card.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) { pick.pick(p); }
@@ -174,5 +179,158 @@ final class LookPicker {
         if (start+count > PreludeUi.COLORS.length)
             dots.addView(new android.widget.Space(c), new LinearLayout.LayoutParams(0, 1, start+count-PreludeUi.COLORS.length));
         return dots;
+    }
+
+    static int groupOf(int style) {
+        return Skin.fixed(style) ? PresetLooks.SHAPES[style - Skin.FIRST_PRESET][PresetLooks.GROUP] : -1;
+    }
+
+    // Custom profiles store the same stable style ids as the gallery. Keep
+    // the group selector independent of the order of future additions.
+    static void chooseStyle(final PreludeUi ui, final int current, final PreludeUi.OnPick pick) {
+        final String[] groups = new String[PresetLooks.GROUPS.length + 1];
+        groups[0] = "配色与按键样式";
+        System.arraycopy(PresetLooks.GROUPS, 0, groups, 1, PresetLooks.GROUPS.length);
+        ui.choice(I18n.t("按键样式"), groups, groupOf(current) + 1, new PreludeUi.OnPick() {
+            public void pick(int index) {
+                final java.util.ArrayList<Integer> styles = new java.util.ArrayList<>();
+                for (int i = 0; i < Skin.STYLES.length; i++)
+                    if (groupOf(i) == index - 1) styles.add(i);
+                String[] names = new String[styles.size()];
+                for (int i = 0; i < names.length; i++) names[i] = Skin.STYLES[styles.get(i)];
+                ui.choice(I18n.t(groups[index]), names, styles.indexOf(current), new PreludeUi.OnPick() {
+                    public void pick(int i) { pick.pick(styles.get(i)); }
+                }).show();
+            }
+        }).show();
+    }
+
+    /** 风格预设：一排分组，下面只列选中分组的键盘缩略图。切换分组不重建整页。 */
+    static LinearLayout presetCards(final Context c, final PreludeUi ui, String activeId, final int width, int group,
+                                    final OnPick pick, final PreludeUi.OnPick groupPick) {
+        LinearLayout list = new LinearLayout(c);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final Skin.Profile active = Skin.get(c, activeId);
+        if (group < 0 || group >= PresetLooks.GROUPS.length)
+            group = active == null ? 0 : Math.max(0, groupOf(active.style));
+        final KeyboardView board = preview(c, active == null ? Skin.get(c, Skin.DEFAULT) : active);
+        board.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        board.layout(0, 0, board.getMeasuredWidth(), board.getMeasuredHeight());
+
+        final HorizontalScrollView strip = new HorizontalScrollView(c);
+        strip.setHorizontalScrollBarEnabled(false);
+        strip.setTag("appearance.presetGroups");
+        final LinearLayout chips = new LinearLayout(c);
+        strip.addView(chips);
+        list.addView(strip, new LinearLayout.LayoutParams(-1, -2));
+        final LinearLayout grid = new LinearLayout(c);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(0, ui.px(10), 0, 0);
+        list.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 0; i < PresetLooks.GROUPS.length; i++) {
+            final int index = i;
+            TextView chip = ui.label(I18n.t(PresetLooks.GROUPS[i]), 14, ui.dim, true);
+            chip.setTag("appearance.presetGroup." + i);
+            chip.setGravity(Gravity.CENTER);
+            chip.setPadding(ui.px(14), 0, ui.px(14), 0);
+            chip.setMinHeight(ui.px(46));
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(-2, -2);
+            at.rightMargin = ui.px(8);
+            chips.addView(chip, at);
+            chip.setOnClickListener(new View.OnClickListener() {
+                public void onClick(View v) {
+                    if (v.isSelected()) return;
+                    groupPick.pick(index);
+                    mark(ui, chips, index);
+                    strip.smoothScrollTo(v.getLeft() - (strip.getWidth() - v.getWidth()) / 2, 0);
+                    fill(c, ui, grid, board, active, width, index, pick);
+                }
+            });
+        }
+        mark(ui, chips, group);
+        fill(c, ui, grid, board, active, width, group, pick);
+        final View chosen = chips.getChildAt(group);
+        strip.post(new Runnable() { public void run() {
+            strip.scrollTo(chosen.getLeft() - (strip.getWidth() - chosen.getWidth()) / 2, 0);
+        } });
+        return list;
+    }
+
+    private static void mark(PreludeUi ui, LinearLayout chips, int group) {
+        for (int i = 0; i < chips.getChildCount(); i++) {
+            TextView chip = (TextView) chips.getChildAt(i);
+            boolean on = i == group;
+            chip.setSelected(on);
+            chip.setTextColor(on ? ui.onAccent : ui.text);
+            chip.setBackground(ui.ripple(ui.round(on ? ui.accent : ui.card, 20)));
+        }
+    }
+
+    private static void fill(Context c, final PreludeUi ui, final LinearLayout grid, final KeyboardView board,
+                             Skin.Profile active, int width, int group, final OnPick pick) {
+        grid.removeAllViews();
+        final int columns = width >= ui.px(560) ? 3 : 2, gap = ui.px(8), edge = ui.px(5);
+        final int cell = Math.max(edge * 2 + 1, (width - gap * (columns - 1)) / columns), wide = cell - edge * 2;
+        final int high = Math.max(1, Math.round(board.getHeight() * (float) wide / Math.max(1, board.getWidth())));
+        final java.util.List<ImageView> images = new java.util.ArrayList<>();
+        final java.util.List<Skin.Profile> profiles = new java.util.ArrayList<>();
+        LinearLayout row = null;
+        int n = 0;
+        for (int style = Skin.FIRST_PRESET; style < Skin.STYLES.length; style++) {
+            if (groupOf(style) != group) continue;
+            if (n % columns == 0) {
+                row = new LinearLayout(c);
+                LinearLayout.LayoutParams line = new LinearLayout.LayoutParams(-1, -2);
+                line.bottomMargin = gap;
+                grid.addView(row, line);
+            }
+            final Skin.Profile p = Skin.get(c, Skin.presetId(style, ui.palette));
+            boolean on = active != null && active.builtin() && active.style == style;
+            LinearLayout card = new LinearLayout(c);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(edge, edge, edge, ui.px(7));
+            GradientDrawable bg = ui.round(on ? ui.tonal : ui.card, 16);
+            if (on) bg.setStroke(ui.px(2), ui.accent);
+            card.setBackground(ui.ripple(bg));
+            card.setSelected(on);
+            card.setTag("appearance.preset." + style);
+            card.setContentDescription(p.name);
+            card.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { pick.pick(p); } });
+            ImageView image = new ImageView(c);
+            image.setBackground(ui.round(PresetMaterial.palette(style, ui.dark)[EditionLooks.DECK], 11));
+            image.setClipToOutline(true);
+            image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            card.addView(image, new LinearLayout.LayoutParams(wide, high));
+            images.add(image);
+            profiles.add(p);
+            TextView label = ui.label(p.name, 14, on ? ui.onTonal : ui.text, on);
+            label.setGravity(Gravity.CENTER);
+            label.setPadding(0, ui.px(6), 0, 0);
+            ui.fitLines(label, 11, 14, 2);
+            // Let the longest translated label set the height of the row.
+            // Centre shorter captions without stretching their keyboard images.
+            card.addView(label, new LinearLayout.LayoutParams(-1, -2, 1));
+            LinearLayout.LayoutParams at = new LinearLayout.LayoutParams(cell, -1);
+            if (n % columns != columns - 1) at.rightMargin = gap;
+            row.addView(card, at);
+            n++;
+        }
+        // 逐张绘制，切换分组时先出现卡片，不等全部画完。
+        final Object token = new Object();
+        grid.setTag(token);
+        grid.post(new Runnable() {
+            int next;
+            public void run() {
+                if (grid.getTag() != token || next >= images.size()) return;
+                board.setPreview(profiles.get(next));
+                Bitmap b = Bitmap.createBitmap(wide, high, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(b);
+                canvas.scale(wide / (float) Math.max(1, board.getWidth()), high / (float) Math.max(1, board.getHeight()));
+                board.draw(canvas);
+                images.get(next++).setImageBitmap(b);
+                grid.post(this);
+            }
+        });
     }
 }

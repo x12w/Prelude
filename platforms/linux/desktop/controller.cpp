@@ -1,5 +1,6 @@
 #include "controller.h"
 #include "catalog.h"
+#include "prelude_art.h"
 #include <QColor>
 #include <QDir>
 #include <QLocale>
@@ -64,6 +65,18 @@ QStringList Controller::styles() const {
     QStringList names;
     for (const auto &style : looks::materials) names << QString::fromUtf8(style.name.data());
     return names;
+}
+
+// Styles of one group are adjacent in presets.json.
+QVariantList Controller::presetGroups() const {
+    static_assert(int(looks::materials.size()) == PRE_PRESET + PRE_PRESETS && looks::builtin == PRE_PRESET);
+    QVariantList groups;
+    for (int g = 0, style = PRE_PRESET; g < int(std::size(pre_preset_groups)); ++g) {
+        const int first = style;
+        while (pre_is_preset(style) && pre_preset(style)->group == g) ++style;
+        groups << QVariantMap{{"name", QString::fromUtf8(pre_preset_groups[g])}, {"first", first}, {"count", style - first}};
+    }
+    return groups;
 }
 
 QVariantList Controller::accents() const {

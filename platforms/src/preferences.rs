@@ -34,7 +34,7 @@ const OPTIONS: &[(&str, i32, i32, i32)] = &[
     ("pageSize", 3, 9, 9),
     ("clipboard", 0, 1, 0),
     ("otp", 0, 1, 0),
-    ("look", 0, 11, 0),
+    ("look", 0, 91, 0),
     ("accent", 0, 16, 0),
     ("rememberAccent", 0, 1, 0),
     ("theme", 0, 2, 0),

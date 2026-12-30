@@ -55,7 +55,7 @@ int main() {
             r.vertical = i % 2;
             r.dark = i % 3;
             r.quiet = i % 4;
-            r.fontSize = 11 + i;
+            r.fontSize = 11 + i % 12;
             r.page = 1;
             r.pages = 50;
             r.selected = 1;

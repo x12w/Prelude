@@ -46,6 +46,7 @@ let
       default = { };
     };
   catalog = builtins.fromJSON (builtins.readFile ../platforms/linux/desktop/theme/catalog.json);
+  presets = builtins.fromJSON (builtins.readFile ../platforms/linux/desktop/theme/presets.json);
   desktopOption =
     type: description:
     mkOption {
@@ -190,7 +191,7 @@ in
             "dark"
           ]) "Initial color scheme.";
           style = desktopOption (types.enum (
-            map (item: item.id) catalog.styles
+            map (item: item.id) (catalog.styles ++ presets.styles)
           )) "Initial material from the Prelude catalog.";
           accent = desktopOption (types.enum (
             map (item: item.id) catalog.accents

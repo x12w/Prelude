@@ -19,6 +19,17 @@ EVAL = 'com.shurufa.ime.DomainEval'
 MODES = {'full':'全拼','t9':'九键全码','initial':'简拼','mixed':'首音节全拼加简拼'}
 COLS = 'file sha256 mode target code before after old_first new_first'.split()
 
+# PredictionEval loads optional tables as well as the main model. A change in
+# any one of them can reorder candidates even if no Java source has changed.
+PREDICTION_INPUTS = (
+    'frequency-zh.bin', 'common.tsv', 'context.tsv', 'words.tsv', 'incomplete.tsv',
+    'chat-links.tsv', 'chat.tsv', 'sentence.bin', 'spoken.bin', 'dialogue-zh.bin',
+    'exact-zh.bin', 'fields-zh.bin', 'chat-spellings.bin', 'daily-zh.bin',
+    'aligned-zh.bin', 'dialogue-split.onnx', 'dialogue-next.bin', 'nine-initials.bin',
+    'nine-order.bin', 'nine-short.bin', 'nine-phrases.bin', 'daily-zh-links.bin',
+    'classics.bin', 'official.tsv', 'spellings.tsv', 'candidates.onnx',
+)
+
 
 def setup(classes, common, rivals):
     sources = [JVM/'PredictionEval.java', HERE/'DomainEval.java']
@@ -27,10 +38,9 @@ def setup(classes, common, rivals):
     fingerprint = {'java':subprocess.check_output(['java','-version'],stderr=subprocess.STDOUT).decode().strip(),
                    'common':common, 'rivals':rivals, 'files':{}, 'classes':{}}
     inputs = [ROOT/'data'/s for s in ('lexicon.tsv','bigram.tsv','lm/vocab.txt')]
-    inputs.extend(ROOT/'prediction'/s for s in (
-        'chat-links.tsv','chat.tsv','context.tsv','words.tsv','incomplete.tsv','official.tsv','spellings.tsv',
-        'chat-spellings.bin','spoken.bin','dialogue-zh.bin','dialogue-next.bin','dialogue-split.onnx','sentence.bin','daily-zh.bin','aligned-zh.bin','daily-zh-links.bin','classics.bin',
-        'candidates.onnx'))
+    inputs.extend(ROOT/'prediction'/s for s in PREDICTION_INPUTS)
+    if not (ROOT/'prediction/candidates.onnx').is_file():
+        inputs.append(ROOT/'data/lm/model.onnx')
     for p in [*sources, *inputs, JAR]:
         fingerprint['files'][str(p.relative_to(ROOT))] = digest(p.read_bytes()) if p.is_file() else None
     for p in sorted(classes.rglob('*.class')):

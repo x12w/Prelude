@@ -33,6 +33,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
     private SharedPreferences prefs;
     private InputMethodManager imm;
     private int page;
+    private int lookGroup = -1;
     private LinearLayout body, dots, stage, keyboard, main, top, bar;
     private ScrollView scroll;
     private TextView back, next;
@@ -53,6 +54,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         resetKeyboards();
         if (b != null) {
             page = b.getInt("page", 0);
+            lookGroup = b.getInt("lookGroup", -1);
             if (keys!=null) {
                 keys.restore(b.getStringArray("keyboards"));
                 keys.practice(b.getInt("exercise",0),b.getLong("completed",0));
@@ -171,6 +173,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         super.onSaveInstanceState(out);
         InputSetup.snapshot(ui,out);
         out.putInt("page", page);
+        out.putInt("lookGroup", lookGroup);
         if (page != LOCK) out.putInt("scrollY", scroll.getScrollY());
         if (keys==null) return;
         out.putStringArray("keyboards", keys.snapshot());
@@ -414,7 +417,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
 
     // —— 3 外观 ——
     private void look() {
-        title(I18n.t("选择外观"), I18n.t("点选颜色预览键盘效果。"));
+        title(I18n.t("选择外观"), I18n.t("点按样式或配色预览键盘。风格预设自带配色。"));
         LinearLayout modes = new LinearLayout(this);
         int mode = PreludeUi.themeMode(this);
         for (int i = 0; i < PreludeUi.THEME_MODES.length; i++) {
@@ -439,11 +442,20 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
         body.addView(modes, mp);
 
         int w = getResources().getDisplayMetrics().widthPixels - body.getPaddingLeft() - body.getPaddingRight();
-        body.addView(LookPicker.styleCards(this, ui, Skin.activeId(this), w, new LookPicker.OnPick() {
+        String active = Skin.activeId(this);
+        LookPicker.OnPick choose = new LookPicker.OnPick() {
             public void pick(Skin.Profile p) {
+                if (p.id.equals(Skin.activeId(OnboardingActivity.this))) return;
                 Skin.activate(OnboardingActivity.this, p.id);
                 refreshLook();
             }
+        };
+        body.addView(LookPicker.styleCards(this, ui, active, w, choose));
+        TextView heading = ui.label(I18n.t("风格预设"), 16, ui.text, true);
+        heading.setPadding(0, ui.px(12), 0, ui.px(10));
+        body.addView(heading);
+        body.addView(LookPicker.presetCards(this, ui, active, w, lookGroup, choose, new PreludeUi.OnPick() {
+            public void pick(int group) { lookGroup = group; }
         }));
     }
 

@@ -75,6 +75,41 @@ void paintMark(void *context, PreMark m) {
     }
 }
 
+void tracePath(void *context, const PrePath *p) {
+    auto &g = *static_cast<Graphics *>(context);
+    GraphicsPath path(FillModeWinding);
+    const double *v = p->points;
+    PointF at, start;
+    auto next = [&] { PointF q{REAL(v[0]), REAL(v[1])}; v += 2; return q; };
+    for (int i = 0; i < p->count; ++i) switch (p->ops[i]) {
+    case 'M': path.StartFigure(); at = start = next(); break;
+    case 'L': { auto q = next(); path.AddLine(at, q); at = q; break; }
+    case 'C': { auto a = next(), b = next(), q = next(); path.AddBezier(at, a, b, q); at = q; break; }
+    default: path.CloseFigure(); at = start;
+    }
+    SolidBrush solid(Color(p->color));
+    std::unique_ptr<LinearGradientBrush> band;
+    if (p->stops > 1) {
+        Color colors[6];
+        REAL offsets[6];
+        for (int i = 0; i < p->stops; ++i) { colors[i] = Color(p->colors[i]); offsets[i] = REAL(p->at[i]); }
+        offsets[0] = 0.f; offsets[p->stops - 1] = 1.f;
+        band = std::make_unique<LinearGradientBrush>(PointF(REAL(p->x0), REAL(p->y0)),
+            PointF(REAL(p->x1), REAL(p->y1)), colors[0], colors[p->stops - 1]);
+        // Mirror past the ends so antialiased edges do not pick up the other color.
+        band->SetWrapMode(WrapModeTileFlipXY);
+        band->SetInterpolationColors(colors, offsets, p->stops);
+    }
+    const Brush &brush = band ? static_cast<const Brush &>(*band) : solid;
+    if (p->stroke > 0) {
+        Pen pen(&brush, REAL(p->stroke));
+        const auto cap = p->butt ? LineCapFlat : LineCapRound;
+        pen.SetLineCap(cap, cap, DashCapFlat);
+        pen.SetLineJoin(LineJoinRound);
+        g.DrawPath(&pen, &path);
+    } else g.FillPath(&brush, &path);
+}
+
 HFONT face(int px, int weight) {
     return CreateFontW(-px, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -295,6 +330,7 @@ void Card::draw(HDC dc, int x, int y) const {
     const int saved = SaveDC(dc);
     SetViewportOrgEx(dc, x, y, nullptr);
     PreArt a = pre_art(nullptr, paintMark, appearance.look, appearance.accent - 1, dark, appearance.quiet);
+    a.path = tracePath;
     PreTextInk inks[PRE_PAGE_SIZE]{};
     const auto field = pre_dot_field(&a, layout.w, layout.h);
     const bool filled = field.dots && dotField(dc, x, y, scale, {0, 0, width(), height()}, a.c.base, field);

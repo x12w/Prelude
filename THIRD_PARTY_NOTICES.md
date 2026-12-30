@@ -147,3 +147,16 @@ Android 0.2.11 Beta 的[口语预测](training/spoken/README.md)延续下表及�
 - 自研训练产物，作为可替换的独立数据文件随 App 分发；推理代码 HwCnn.java 按 Apache-2.0。
 - 训练数据：Make Me a Hanzi `graphics.txt`（Arphic Public License，源自文鼎 PL 楷体）；字体 LXGW WenKai、ZCOOL XiaoWei、ZCOOL KuaiLe、Ma Shan Zheng（SIL OFL 1.1）。未使用 CASIA/SCUT 等非商用数据集。
 - 模型权重是否受上述许可约束为假设判断（按训练产物理解），待核实。
+
+## 外观预设的配色
+
+「开发者配色」分组使用下列项目公布的颜色值，键面和底纹由闻弦绘制，未包含这些项目的代码或图片。Nord、Tokyo Night 和 Everforest 的浅色版调整了部分颜色的明度。
+
+| 配色 | 来源 | 许可 |
+| --- | --- | --- |
+| Catppuccin | [catppuccin/catppuccin](https://github.com/catppuccin/catppuccin)，© 2021 Catppuccin | MIT |
+| Nord | [nordtheme/nord](https://github.com/nordtheme/nord)，© 2016-present Sven Greb | MIT |
+| Gruvbox | [morhetz/gruvbox](https://github.com/morhetz/gruvbox) | MIT/X11 |
+| Rosé Pine | [rose-pine/rose-pine-theme](https://github.com/rose-pine/rose-pine-theme)，© 2023 Rosé Pine | MIT |
+| Tokyo Night | [folke/tokyonight.nvim](https://github.com/folke/tokyonight.nvim) | Apache-2.0 |
+| Everforest | [sainnhe/everforest](https://github.com/sainnhe/everforest)，© 2019 sainnhe | MIT |

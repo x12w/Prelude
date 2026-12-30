@@ -228,6 +228,7 @@ public final class InterestTest {
         revision="equivocation";
         invalid(()->InterestStore.check(app));
         revision="v1";
+        int originalVersion=listed.catalog.packs.get(a).offer.version;
         String first=listed.catalog.packs.get(a).offer.sha+".pdi",second=listed.catalog.packs.get(b).offer.sha+".pdi";
         requests.clear();
         fail=second;
@@ -257,16 +258,16 @@ public final class InterestTest {
         check(requests.isEmpty() && off.catalog.installed.containsKey(a) && off.chosen.isEmpty(),"disable offline");
         revision="v2";
         InterestStore.Library next=InterestStore.check(app);
-        check(next.catalog.attention.equals(ids(a)) && next.catalog.packs.get(a).local.item.version==1 && bodies()==0,
+        check(next.catalog.attention.equals(ids(a)) && next.catalog.packs.get(a).local.item.version==originalVersion && bodies()==0,
                 "disabled files included in update check, existing version untouched");
         invalid(()->change(app,off,ids(),ids(a)));
         check(bodies()==0,"changed version requires a fresh review");
         damage=".pdi";
         invalid(()->change(app,next,ids(),ids(a)));
         damage="";
-        check(InterestStore.browse(app).catalog.packs.get(a).local.item.version==1,"failed update kept working version");
+        check(InterestStore.browse(app).catalog.packs.get(a).local.item.version==originalVersion,"failed update kept working version");
         InterestStore.Library newer=change(app,next,ids(),ids(a));
-        check(newer.chosen.isEmpty() && newer.catalog.attention.isEmpty() && newer.catalog.packs.get(a).local.item.version==2
+        check(newer.chosen.isEmpty() && newer.catalog.attention.isEmpty() && newer.catalog.packs.get(a).local.item.version==originalVersion+1
                 && !new File(app.getFilesDir(),"interests/"+first).exists(),"update retains disabled state, cleans obsolete version");
         requests.clear();
         InterestStore.Library enabled=change(app,newer,ids(a),ids());
@@ -359,6 +360,65 @@ public final class InterestTest {
         if (e.neural!=null) e.neural.close();
     }
 
+    private static void upgradePreview() throws Exception {
+        revision="early"; override=damage=fail="";
+        requests.clear();
+        Context c=app("upgrade");
+        final String known="en-party", added="en-valorant";
+        InterestStore.Library prior=InterestStore.check(c);
+        check(!prior.catalog.packs.containsKey(added),"older apk and multilingual feed");
+        prior=change(c,prior,ids(known),ids(known));
+        String digest=prior.catalog.installed.get(known).item.sha;
+        c.getAssets().root=home.resolve("upgrade-assets").toFile();
+        requests.clear();
+        InterestStore.Library preview=InterestStore.browse(c);
+        InterestCatalog en=preview.forLanguage("en");
+        InterestCatalog.Pack sample=en.packs.get(added);
+        check(requests.isEmpty() && sample.previewOnly() && sample.offer==null && sample.words.size()==3,
+                "new apk shows examples over a cached multilingual feed without a download grant");
+        check(en.attention.isEmpty() && en.packs.get(known).offer.sha.equals(digest)
+                && preview.chosen.equals(ids(known)) && !preview.forLanguage("zh").packs.containsKey(added),
+                "signed entry, selected language and update status take precedence");
+        check(en.selection(ids(added))==InterestCatalog.Selection.NONE,"samples never enter prediction");
+        InterestCatalog.Group group=en.bundles.get("bundle-en-party");
+        Set<String> selection=ids();
+        group.select(selection,true);
+        check(group.selectable==2 && selection.equals(ids(known,"en-lol")),"select all skips unavailable members");
+        group.select(selection,false);
+        check(selection.isEmpty(),"clear mixed group");
+        InterestCatalog.Group regrouped=preview.forLanguage("de").bundles.get("bundle-de-play");
+        check(regrouped!=null && regrouped.selectable==3 && regrouped.members.size()==3,
+                "a new bundle of three already signed packs remains usable");
+        Context hidden=app("hidden-samples");
+        hidden.getAssets().root=c.getAssets().root;
+        InterestStore.check(hidden);
+        hidden.getSharedPreferences("interest_updates",0).edit()
+                .putInt("beta_max_"+added,1)
+                .putString("revoked",en.directory.items.get("en-gbcraft").sha).commit();
+        InterestCatalog filtered=InterestStore.browse(hidden).forLanguage("en");
+        check(!filtered.packs.containsKey(added) && !filtered.packs.containsKey("en-gbcraft")
+                && filtered.packs.get("en-uscraft").previewOnly() && !filtered.bundles.containsKey("bundle-en-party"),
+                "a delisted or recalled pack must not return as a seed preview or via an incomplete group");
+        requests.clear();
+        try {
+            change(c,preview,ids(added),ids(added));
+            throw new AssertionError("preview authorized a download");
+        } catch (InterestStore.Unlisted expected) { checks++; }
+        check(bodies()==0 && InterestStore.browse(c).chosen.equals(ids(known)),"preview keeps old selection");
+        revision="locales";
+        try {
+            change(c,preview,ids(added),ids(added));
+            throw new AssertionError("a refreshed directory implicitly authorized a preview");
+        } catch (InterestStore.Changed expected) { checks++; }
+        InterestStore.Library current=InterestStore.check(c);
+        check(!current.catalog.packs.get(added).previewOnly() && current.catalog.attention.equals(ids(known))
+                && current.catalog.installed.get(known).item.sha.equals(digest) && bodies()==0,
+                "a signed update makes previously preview-only rows available without replacing local words");
+        InterestStore.Library next=change(c,current,ids(known,added),ids(added));
+        check(bodies()==1 && next.catalog.installed.size()==2 && next.chosen.equals(ids(known,added)),
+                "only the explicitly selected pack was fetched");
+    }
+
     private static void languages(String[] args) throws Exception {
         revision="v1"; override=damage=fail="";
         requests.clear();
@@ -369,12 +429,12 @@ public final class InterestTest {
         String digest=legacy.catalog.packs.get("naruto-memes").local.item.sha;
         revision="locales";
         InterestStore.Library fresh=InterestStore.check(c);
-        check(bodies()==1 && fresh.catalog.packs.size()==742 && fresh.catalog.bundles.size()==301,
+        check(bodies()==1 && fresh.catalog.packs.size()==1023 && fresh.catalog.bundles.size()==486,
                 "catalog migration without pack downloads");
         check(fresh.chosen.equals(legacy.chosen) && fresh.catalog.installed.size()==1 &&
                 fresh.catalog.installed.get("naruto-memes").item.sha.equals(digest),"legacy selection retained");
         String[] languages={"zh","en","ja","ko","es","fr","de","pt","ru"};
-        int[] expected={394,46,36,35,45,46,43,48,49};
+        int[] expected={454,94,60,58,71,70,68,74,74};
         for (int i=0;i<languages.length;i++) {
             String lang=languages[i];
             InterestCatalog local=fresh.forLanguage(lang);
@@ -393,10 +453,21 @@ public final class InterestTest {
         Set<String> rest=new LinkedHashSet<>(en.catalog.packs.keySet());
         rest.removeAll(en.chosen);
         InterestStore.Library full=change(c,en,en.catalog.packs.keySet(),rest);
-        check(bodies()==742 && full.catalog.installed.size()==742,"all files authenticated");
+        check(bodies()==1023 && full.catalog.installed.size()==1023,"all files authenticated");
         InterestCatalog.Selection all=InterestStore.selected(c,full.chosen);
-        check(all.packCount==742 && all.words.size()>22565,"all downloaded files indexed");
+        check(all.packCount==1023 && all.words.size()==41427,"all downloaded files indexed");
         checkChineseIndex(all);
+        String[] libraryTerms={"读者证","renew","図書館カード","대출연장","carné","prolonger","Katalog","carteirinha","каталог"};
+        for (int i=0;i<languages.length;i++) {
+            InterestCatalog.Pack p=full.catalog.packs.get(languages[i]+"-xlibrary");
+            check(p.local.item.version==1 && p.definitions.containsKey(libraryTerms[i]),"library usage "+p.id);
+        }
+        for (String[] sample:new String[][]{
+                {"en-party","BRB","3"},{"zh-naruto-lab","保护值","2"},{"web-fiction","养肥再看","2"},
+                {"novel-qidian","高订","1"},{"game-trials","七界梦谭","1"},{"zh-snovel","全文免费","1"}}) {
+            InterestCatalog.Pack p=full.catalog.packs.get(sample[0]);
+            check(p.local.item.version==Integer.parseInt(sample[2]) && p.definitions.containsKey(sample[1]),"expanded gloss "+p.id);
+        }
         String samples=System.getProperty("topicReplay");
         if (samples!=null) {
             Path dir=Paths.get(samples);
@@ -426,7 +497,9 @@ public final class InterestTest {
                 check(literals.matches(t),"find shortcut "+entry.id);
             }
         }
-        check(forms==1015 && phrases==1586,"all literal forms and phrases");
+        String counts=new String(Files.readAllBytes(Paths.get(args[0]).resolve("reference/shortcuts")),
+                java.nio.charset.StandardCharsets.US_ASCII);
+        check((forms+" "+phrases).equals(counts),"all literal forms and phrases");
         for (String[] test:new String[][]{{"zh-sf","sf6","SF6"},{"fr-groupe","mise a jour","mise à jour"}}) {
             InterestCatalog.Pack p=full.catalog.packs.get(test[0]);
             literals.query(test[1]);
@@ -436,7 +509,7 @@ public final class InterestTest {
         fail="manifest.json";
         if (args.length==4) LocalePredictionTest.run(Paths.get(args[2]).getParent(),Paths.get(args[3]),full,all);
         InterestStore.Library off=change(c,full,full.replacing("en",ids()),ids());
-        check(off.forLanguage("en").installed.size()==46 && off.chosen.size()==696,"scoped disable");
+        check(off.forLanguage("en").installed.size()==expected[1] && off.chosen.size()==all.packCount-expected[1],"scoped disable");
         InterestCatalog.Selection active=InterestStore.selected(c,off.chosen);
         check(active.forLanguage("en")==InterestLexicon.EMPTY && active.forLanguage("ko").size()>2000,
                 "language isolation on change");
@@ -451,8 +524,8 @@ public final class InterestTest {
         InterestCatalog.Span.recall();
         check(span.use(active,"en",true)==InterestLexicon.EMPTY,"immediate recall of a pinned dictionary");
         InterestStore.Library removed=InterestStore.change(c,off,off.chosen,ids(),"en-party",null);
-        check(removed.chosen.equals(off.chosen) && InterestStore.installedCount(c,"en")==45
-                && InterestStore.installedCount(c,"zh")==394,"scoped deletion");
+        check(removed.chosen.equals(off.chosen) && InterestStore.installedCount(c,"en")==expected[1]-1
+                && InterestStore.installedCount(c,"zh")==expected[0],"scoped deletion");
         fail="";
         revision="regional";
         requests.clear();
@@ -473,7 +546,7 @@ public final class InterestTest {
                     "individual version "+key);
         revision="locales";
         invalid(()->InterestStore.check(c));
-        System.out.println("PASS 742 dictionaries, 301 bundles, 9 languages, old selection, offline controls and individual updates");
+        System.out.println("PASS 1023 dictionaries, 486 bundles, 9 languages, old selection, offline controls and individual updates");
     }
 
     public static void main(String[] args) throws Exception {
@@ -481,6 +554,7 @@ public final class InterestTest {
         transport(dir);
         channel();
         persistence(app("app"),args);
+        upgradePreview();
         languages(args);
         System.out.println("PASS "+checks+" interest dictionary assertions");
     }

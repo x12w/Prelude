@@ -21,7 +21,7 @@ from build_prediction import SYLLABLES, encode_pack
 MAX_WORDS, MAX_BYTES, MAX_VERSION = 5000, 524288, 2147483647
 WORD = re.compile('[一-鿿]{2,8}')
 SLUG = re.compile('[a-z][a-z0-9]*(?:-[a-z0-9]+)*')
-SNAPSHOT = '2026-12-17'
+SNAPSHOT = '2026-12-28'
 RAW_TABLES = ('catalog', 'terms', 'extras', 'sources', 'evidence', 'glossary', 'bundles')
 BASES = ('data/lexicon.tsv', 'prediction/rare.tsv', 'prediction/words.tsv', 'prediction/official.tsv')
 

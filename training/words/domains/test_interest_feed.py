@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import interest_feed as feed
 
@@ -16,6 +17,38 @@ def fixture():
         entries={'first': [('青水','qing shui',6)], 'second': [('摸头村','mo tou cun',20)]},
         notes={('first','青水'): '词条示例'},
         bundles={'both': dict(title='组合',members=['first','second'])})
+
+
+class SeedTests(unittest.TestCase):
+    def test_android_validates_both_directories_before_writing(self):
+        from locale_feed import LOCALES
+        from stage_android import BUNDLES, HEADER, line, stage
+
+        def catalog(rows, locale=False, first='zh-base', count=1, size=150):
+            data = [LOCALES if locale else HEADER]
+            for i in range(rows):
+                key = 'zh-chat' if locale else first
+                extra = ['zh', '名称'] if locale else []
+                data.append(line(key+str(i), 'topic', 'name', 'intro', 'tags', 1,
+                                 count, size, '1'*64, '词:ci', *extra))
+            return ('\n'.join([*data, BUNDLES, ''])).encode()
+
+        with tempfile.TemporaryDirectory() as root, patch('stage_android.Lexicons'), \
+                patch('stage_android.compile_feed') as base, patch('locale_feed.compile_locales') as extra:
+            dest = Path(root) / 'interests'
+            for cn, more in [(catalog(257), catalog(768, True)),
+                             (catalog(10, count=5000), catalog(11, True, count=5000)),
+                             (catalog(10, size=500000), catalog(8, True, size=500000)),
+                             (catalog(1, first='zh-chat'), catalog(1, True))]:
+                base.return_value, extra.return_value = (cn, {}), (more, {})
+                with self.assertRaisesRegex(ValueError, 'combined directory limits|catalog ID reuse'):
+                    stage(dest, True)
+                self.assertFalse(dest.exists())
+            base.return_value = (catalog(256), {})
+            extra.return_value = (catalog(768, True), {})
+            stage(dest, True)
+            self.assertEqual((dest/'catalog.tsv').read_bytes(), base.return_value[0])
+            self.assertEqual((dest/'locales.tsv').read_bytes(), extra.return_value[0])
 
 
 class ChannelTests(unittest.TestCase):
@@ -108,7 +141,12 @@ class ChannelTests(unittest.TestCase):
         feed.build(self.two, self.lib, self.key, 'beta', 2, 62, previous=self.one, locales=(extra, files))
         doc, items = feed.verify(self.two, self.public)
         self.assertEqual(doc['sha256'], self.doc['sha256'])
-        self.assertEqual(len(items), 519)
+        self.assertEqual(len(files), 766)
+        self.assertEqual(len(items), len(self.lib.catalog) + len(files))
+        self.assertEqual(items['zh-naruto-lab']['version'], 2)
+        self.assertEqual(items['ja-xlibrary']['version'], 1)
+        self.assertEqual(items['en-party']['version'], 3)
+        self.assertEqual(items['zh-snovel']['version'], 1)
         self.assertEqual(len({x['locale'] for x in items.values() if 'locale' in x}), 49)
         self.assertEqual(items['en-gbcraft']['locale'], 'en-GB')
         self.assertNotIn('mise à jour'.encode(), extra)

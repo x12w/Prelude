@@ -13,12 +13,21 @@ typedef NS_ENUM(NSInteger, Layer) { Letters, Numbers, Symbols };
 @property(nonatomic) PreArt art;
 @property(nonatomic) PREKeyParts parts;
 @property(nonatomic) NSInteger row;
-@property(nonatomic) BOOL pressed;
+@property(nonatomic) BOOL pressed, accented;
+@property(nonatomic) CGFloat across, margin; // margin leaves room for shadows and joined keys
 @end
 @implementation PREKeyFace
 - (void)drawRect:(CGRect)dirty {
-    PREPaintKey(_art, self.bounds, _row, _parts, _pressed);
+    PREPaintKeyAt(_art, CGRectInset(self.bounds, _margin, _margin), _row, _parts, _pressed, _across, _accented, 3);
 }
+@end
+
+@interface PREDeckView : UIView
+@property(nonatomic) PreArt art;
+@property(nonatomic) CGFloat bar;
+@end
+@implementation PREDeckView
+- (void)drawRect:(CGRect)dirty { PREPaintDeck(_art, self.bounds.size, _bar); }
 @end
 
 @interface PREKey : UIButton
@@ -65,6 +74,11 @@ typedef NS_ENUM(NSInteger, Layer) { Letters, Numbers, Symbols };
         if (_face.art.style == PRE_GRID && !(_face.parts & PRECandidate)) {
             CGFloat gap = self.superview.bounds.size.width < 350 ? 4 : 6;
             r=CGRectInset(r,-gap/2,-3);
+        }
+        if (pre_is_preset(_face.art.style) && !(_face.parts & PRECandidate)) {
+            _face.margin=4;
+            _face.across=CGRectGetMidX(self.frame)/MAX(1,self.superview.bounds.size.width);
+            r=CGRectInset(r,-4,-4);
         }
         _face.frame=r;
     }
@@ -125,6 +139,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     NSArray<NSArray<PREKey *> *> *_rows;
     UIView *_keyboard, *_strip;
     PreArt _art;
+    PREDeckView *_deck;
     NSString *_localStyle;
     PREKey *_mode, *_cancel, *_previous, *_next, *_return;
     UILabel *_marked;
@@ -214,6 +229,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     if (_height && _height.constant != desired) _height.constant = desired;
     CGFloat top = compact ? 26 : 31, strip = compact ? 35 : 42;
     _strip.frame = CGRectMake(0, 0, w, top+strip);
+    if (_deck.bar != top+strip) { _deck.bar = top+strip; [_deck setNeedsDisplay]; }
     _mode.frame = CGRectMake(2, 0, 67, top);
     _cancel.frame = CGRectMake(w - 35, 0, 34, top);
     _marked.frame = CGRectMake(70, 0, MAX(0, w - 104), top);
@@ -413,6 +429,22 @@ static NSString *returnTitle(UIReturnKeyType type) {
     _keyboard.backgroundColor = _art.style ? PREColor(_art.c.base) : UIColor.systemGray5Color;
     self.view.backgroundColor = _art.style ? _keyboard.backgroundColor : UIColor.clearColor;
     _strip.backgroundColor = _art.style ? PREColor(_art.c.deck) : UIColor.clearColor;
+    if (!_deck) {
+        _deck = [PREDeckView new];
+        _deck.userInteractionEnabled = NO;
+        _deck.contentMode = UIViewContentModeRedraw;
+        _deck.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [self.view insertSubview:_deck atIndex:0];
+    }
+    _deck.frame = self.view.bounds;
+    _deck.hidden = !pre_is_preset(_art.style);
+    if (!_deck.hidden) {
+        _keyboard.backgroundColor = _strip.backgroundColor = UIColor.clearColor;
+        self.view.backgroundColor = PREColor(_art.c.deck);
+        _deck.art = _art;
+        _deck.bar = MAX(44, CGRectGetHeight(_strip.frame));
+        [_deck setNeedsDisplay];
+    }
     UIColor *fore = _art.style ? PREColor(_art.c.deckInk) : UIColor.labelColor;
     for (PREKey *k in @[_mode,_cancel,_previous,_next]) [k setTitleColor:fore forState:UIControlStateNormal];
     _marked.font = PRETypeface(_art,16,YES);
@@ -439,6 +471,15 @@ static NSString *returnTitle(UIReturnKeyType type) {
     }
     return [UIMenu menuWithTitle:title children:actions];
 }
+- (UIMenu *)materialMenu {
+    __weak typeof(self) weak=self;
+    return [UIMenu menuWithTitle:@"键盘样式" children:PREMaterialMenu(PREVisualOption(_localStyle,@"touchLook"), ^(int i) {
+        typeof(self) owner=weak;
+        if (!owner || !owner->_localStyle) return;
+        if (prelude_option(owner->_localStyle.fileSystemRepresentation,"touchLook",i)!=i) return;
+        [owner loadMaterial]; [owner rebuild]; [owner refresh];
+    })];
+}
 - (void)menu {
     NSArray *names = @[@"拼音", @"直通", @"五笔", @"九键", @"英文"];
     unsigned keys[] = { PRE_SET_PINYIN, PRE_SET_ENGLISH, PRE_SET_WUBI, PRE_SET_T9, PRE_SET_ENGLISH_PREDICT };
@@ -455,7 +496,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
         [actions addObject:action];
     }
     if (_localStyle) {
-        NSArray *settings = @[[self styleMenu:@"键盘样式" setting:@"touchLook" names:PREMaterialNames()],
+        NSArray *settings = @[[self materialMenu],
             [self styleMenu:@"明暗" setting:@"theme" names:@[@"系统",@"浅色",@"深色"]],
             [self styleMenu:@"强调色" setting:@"accent" names:PREAccentNames()],
             [self styleMenu:@"按样式记住颜色" setting:@"rememberAccent" names:@[@"关闭",@"开启"]],
@@ -568,6 +609,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
             if ([v isEqualToString:@"del"] || [v isEqualToString:@"123"]) parts |= PREDelete;
             if ([v isEqualToString:@"enter"] || ([v isEqualToString:@"shift"] && (_upper || _caps))) parts |= PREEnter;
             [key paint:_art row:rows.count parts:parts];
+            key.face.accented = PREAccentKey(v);
             [row addObject:key];
         }
         [rows addObject:row];

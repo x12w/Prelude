@@ -13,8 +13,9 @@ import static com.shurufa.ime.EditionLooks.*;
 import static com.shurufa.ime.PreludeUi.blend;
 
 /** 第二辑的键面、按压和候选绘制。所有图形只使用命中框的副本。 */
-final class EditionMaterial {
-    private final int style, accent, index;
+class EditionMaterial {
+    final int accent;
+    private final int style, index;
     private final float dp;
     private final boolean quiet, dark;
     final int[] colors;
@@ -24,24 +25,32 @@ final class EditionMaterial {
     private int dotWidth, dotHeight;
     private final LinearGradient glow;
     private final android.graphics.Matrix matrix = new android.graphics.Matrix();
-    private static final Typeface TYPE = Typeface.create("monospace", Typeface.NORMAL);
+    static final Typeface TYPE = Typeface.create("monospace", Typeface.NORMAL);
     private static final Typeface PIXELS = Typeface.create("monospace", Typeface.BOLD);
-    private static final Typeface ROUND = Typeface.create("sans-serif-rounded", Typeface.BOLD);
-    private static final Typeface SERIF = Typeface.create("serif", Typeface.NORMAL);
-    private static final Typeface BOOK = Typeface.create("serif", Typeface.BOLD);
+    static final Typeface ROUND = Typeface.create("sans-serif-rounded", Typeface.BOLD);
+    static final Typeface SERIF = Typeface.create("serif", Typeface.NORMAL);
+    static final Typeface BOOK = Typeface.create("serif", Typeface.BOLD);
 
     EditionMaterial(PreludeUi ui, Skin skin) {
+        this(ui, skin, COLORS[(skin.style - Skin.PORCELAIN) * 2 + (ui.dark ? 1 : 0)], ui.accent);
+    }
+    EditionMaterial(PreludeUi ui, Skin skin, int[] palette, int color) {
         dp = ui.dp;
         style = skin.style;
         quiet = skin.quiet;
         dark = ui.dark;
         index = style - Skin.PORCELAIN;
-        colors = COLORS[index * 2 + (dark ? 1 : 0)];
-        accent = ui.accent;
+        colors = palette;
+        accent = color;
         glow = style == Skin.NEON && !quiet ? new LinearGradient(0,0,1,0,
                 new int[]{colors[BAND], colors[BAND+1], colors[BAND+2]}, null, Shader.TileMode.CLAMP) : null;
     }
     int deck() { return colors[DECK]; }
+    /** 键在整行中的位置，仅风格预设用来取分区色和键形。 */
+    void place(float across, int row, String code) { }
+    int hint() { return colors[MUTED]; }
+    int barInk() { return colors[INK]; }
+    int barMuted() { return colors[MUTED]; }
     float radius(RectF r) { return Math.min(RADII[index]*dp, Math.min(r.width(),r.height())*.5f); }
     Typeface type(boolean small) {
         switch (style) {

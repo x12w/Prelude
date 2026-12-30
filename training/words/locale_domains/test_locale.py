@@ -61,6 +61,64 @@ class EditorialData(unittest.TestCase):
             self.assertEqual(self.terms[pack, text]["type"], "form")
         self.assertEqual(self.terms["en-party", "run it back"]["type"], "phrase")
 
+    def test_conversation_order_includes_new_domains(self):
+        order = tables.activity_order(self.db.usage.values())
+        self.assertEqual(set(order), {r["activity"] for r in self.db.usage.values()})
+        self.assertLess(order["招募组队"], order["语气提醒"])
+        self.assertLess(order["语气提醒"], order["预约退货"])
+        self.assertLess(order["预约退货"], order["调整字距"])
+        self.assertEqual(list(order.values()), list(range(len(order))))
+
+    def test_japanese_pair_examples(self):
+        rows = list(tables.japanese_pairs(self.db))
+        self.assertEqual([(r["包ID"], r["上词"], r["下词"]) for r in rows],
+                         [(r["id"], r["left"], r["right"]) for r in library.table("ja_pairs")])
+        self.assertTrue(all(r["原文读音"] and r["整体释义"] and r["公开链接"] for r in rows))
+        forms = {(r["上词"], r["下词"]): r for r in rows}
+        self.assertEqual(forms["露天", "風呂"]["原文读音"], "ろてんぶろ")
+        self.assertEqual(forms["ミシン", "針板"]["原文写法"], "ミシンの針板")
+        self.assertEqual(forms["配達", "完了"]["衔接"], "连续")
+
+    def test_shared_scenario_keeps_pack_scene(self):
+        selected = {}
+        fields = tables.INDEX.split()
+        for row in self.db.scenarios:
+            for lang in library.LANG:
+                k = lang + "-" + row["suffix"], row[lang]
+                values = {"包ID": k[0], "词条": k[1], "场景": self.terms[k]["scene"],
+                          "公开链接1": self.db.links(*k)[0]}
+                selected[k] = [values.get(col, "") for col in fields]
+        with TemporaryDirectory() as tmp:
+            tables.write_scenarios(Path(tmp), self.db, selected)
+            details = adapter.read(Path(tmp) / "九语场景出处.tsv")
+            self.assertEqual(len(details), len(library.LANG) * len(self.db.scenarios))
+            self.assertEqual(details[0]["对照场景"], self.db.scenarios[0]["intent"])
+            for row in details:
+                self.assertEqual(len(row), len(fields) + 1)
+                k = row["包ID"], row["词条"]
+                self.assertEqual(row["场景"], self.terms[k]["scene"])
+                self.assertEqual(row["公开链接1"], self.db.links(*k)[0])
+
+    def test_shared_scenarios_and_regional_terms(self):
+        shared = {"xparcel", "xrent", "xcampus", "xoffice", "xaccess", "xaudio", "xbike",
+                  "xsew", "xastro", "xpet", "xpottery", "xlibrary", "xtype", "xreuse"}
+        self.assertLessEqual(shared, {r["suffix"] for r in self.db.scenarios})
+        grouped = {p for group in self.db.groups.values() for p in group["members"]}
+        indexed = {p for topic in self.db.topics.values() for p in topic["packs"]}
+        explained = {p for p, _ in self.db.usage}
+        for suffix in shared:
+            for code in library.LANG:
+                k = code + "-" + suffix
+                self.assertIn(k, grouped & indexed & explained)
+                for row in self.db.by_pack[k]:
+                    self.assertTrue(row["note"] and self.db.links(k, row["term"]), (k, row["term"]))
+        for pack, term, target in [
+                ("en-xastro", "tracking", "望远镜"), ("en-xparcel", "tracking", "物流"),
+                ("en-xtype", "tracking", "字距"), ("ja-xsew", "ダーツ", "省道"),
+                ("ko-xsew", "다트", "省道"), ("pt-xaccess", "Libras", "巴西"),
+                ("pt-xaccesspt", "LGP", "葡萄牙"), ("en-party", "BRB", "暂离")]:
+            self.assertIn(target, self.terms[pack, term]["note"])
+
     def test_naruto_separation(self):
         anime = self.db.topics["火影忍者动画与追番"]
         mobile = self.db.topics["火影忍者手游"]
@@ -122,6 +180,9 @@ class EditorialData(unittest.TestCase):
             ("zh-chess", "王车易位"): "wang ju yi wei", ("zh-xiangqi", "重炮"): "chong pao",
             ("zh-uma", "重炮"): "zhong pao", ("zh-p5", "新岛冴"): "xin dao ya",
             ("zh-blue", "糸师冴"): "mi shi ya",
+            ("zh-xsew", "省道"): "sang dao", ("zh-xsew", "缉线"): "qi xian",
+            ("zh-xlibrary", "自助借还"): "zi zhu jie huan", ("zh-xtype", "行距"): "hang ju",
+            ("zh-xshots", "多重曝光"): "duo chong bao guang", ("zh-xgps", "重采样"): "chong cai yang",
         }
         for (pack, entry), reading in expected.items():
             with self.subTest(entry=entry, pack=pack):
@@ -157,6 +218,20 @@ class EditorialData(unittest.TestCase):
             header, files = chinese.check_feed(db)
             self.assertIn(b"zh-naruto-echo", header)
             self.assertEqual(len(files), len(db.catalog))
+
+    def test_chinese_export_matches_interest_feed(self):
+        feed = chinese.locale_feed
+        with TemporaryDirectory() as tmp:
+            db = chinese.make_source(self.db, Path(tmp) / "source", feed.weights(self.db))
+            _, bodies = chinese.check_feed(db)
+            _, catalog = feed.compile_locales(self.db)
+            # The independent Chinese format only includes the phonetic payload and its notes.
+            actual = {feed.without_shortcuts(data) for data in catalog.values()
+                      if data.startswith(b"PreludeInterest1\t")}
+            self.assertEqual(set(bodies.values()), actual)
+            for k in ("zh-naruto-lab", "zh-naruto-echo"):
+                version, _ = library.domain.parse(db.merge([k]))
+                self.assertEqual(version, 2)
 
     def test_script_keys_and_spelling_identity(self):
         for pack, form, keys in [

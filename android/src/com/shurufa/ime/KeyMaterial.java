@@ -37,7 +37,7 @@ final class KeyMaterial {
         style = skin.style;
         // A custom photo and its hand-picked key alpha remain independent.
         reduced = skin.reduceTransparency && skin.img[0] == null;
-        edition = style >= Skin.PORCELAIN ? new EditionMaterial(ui,skin) : null;
+        edition = style >= Skin.FIRST_PRESET ? new PresetMaterial(ui,skin) : style >= Skin.PORCELAIN ? new EditionMaterial(ui,skin) : null;
         baseColor = edition != null ? edition.deck() : style == Skin.CONTRAST ? (ui.dark ? Color.BLACK : Color.WHITE)
                 : style == Skin.MECHANICAL ? blend(ui.keyboard, ui.dim, .19f) : ui.keyboard;
         backdrop = Skin.glass(style) && !reduced && skin.img[0] == null ? waves() : null;
@@ -170,7 +170,8 @@ final class KeyMaterial {
         if (edition != null) {
             // Symbol, handwriting and expanded panels use the standard
             // label colors. Keep their fill legible on the matching deck.
-            if (!pressed && !preserveColor) color = edition.colors[EditionLooks.KEY];
+            // Presets already derive the panel colors from their own deck.
+            if (!pressed && !preserveColor && !Skin.fixed(style)) color = edition.colors[EditionLooks.KEY];
             fill(c, r, Math.min(radius, 12*dp), color);
             if (!preserveColor && style != Skin.BARE)
                 outline(c, r, Math.min(radius, 12*dp), dp, edition.colors[EditionLooks.EDGE]);

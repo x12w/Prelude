@@ -7,6 +7,7 @@ from adapter import check, save, HERE, ROOT
 # library imports domain and puts its directory at the front of sys.path.
 import stage_android
 import interest_feed
+import locale_feed
 import qa
 
 
@@ -17,6 +18,7 @@ def make_source(lib, dest, weights):
     ids = {s: "ref-" + s[1:13] for p in packs.values() for s in p["refs"].split()}
     check(len(set(ids.values())) == len(ids), "short hash collision")
     refs = lib.src
+    versions = locale_feed.revisions()
 
     def extras():
         for r in terms:
@@ -30,7 +32,7 @@ def make_source(lib, dest, weights):
         for k, p in packs.items():
             labels = dict.fromkeys([p["category"], *(x["scene"] for x in lib.by_pack[k])])
             yield (k, p["category"], p["title"], p["usage"], " ".join(labels),
-                   " ".join(ids[s] for s in p["refs"].split()), 1)
+                   " ".join(ids[s] for s in p["refs"].split()), versions.get(k, 1))
 
     def evidence():
         for (k, w), rows in lib.examples.items():

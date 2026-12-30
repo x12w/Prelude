@@ -134,6 +134,12 @@ class Selection:
                 save(target / "inventory.tsv", "requested display reading keys initials weight status packs 选取原因 原词所属包",
                      records)
                 save(target / "transitions.tsv", "left right weight status packs", (r.values() for r in links))
+                if c == "ja" and "japanesePairs" in self.catalog["counts"]:
+                    examples = read(self.folder / "日语联想出处.tsv")
+                    rows = [row for row in examples if row["包ID"] in ids]
+                    check({(r["上词"], r["下词"]) for r in rows} == {(r["left"], r["right"]) for r in links},
+                          "Japanese transition context")
+                    save(target / "日语联想出处.tsv", list(examples[0]), (row.values() for row in rows))
                 if c == "en":
                     (target / "en_words.tsv").write_bytes(tab((w, n) for w, _, n in added))
                     (target / "en_bigram.tsv").write_bytes(tab(pairs))

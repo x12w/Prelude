@@ -349,3 +349,333 @@ theme	a	first	b	second	note
 同形异义	ko-coop	버스	ko-transit	버스	交通消息里通常是公交车，游戏里可以指由较强的玩家带过关。两边都可能出现乘车的动词。
 对局复盘	zh-naruto-lab	接不上	zh-naruto-echo	我方向键坏了	前者说的是连招中断，可能与保护或时机有关。后者在玩梗时可以是自嘲，不能直接当作设备故障记录。
 火影对战	zh-naruto-lab	骗替身	zh-storm	替身槽	手游里可说诱使对方先交替身的战术。究极风暴里还会讨论显示替身剩余量的槽，具体机制分开看。
+上门收件	en-xpostus	package pickup	en-xpostgb	courier collection	美国邮寄服务常用 pickup，英国快递页面也常用 collection。实际含义要看谁来取、从哪儿取。
+租房合同	en-xhomeus	lease	en-xhomegb	tenancy agreement	美国公寓出租广告常说 lease，在英国与中介沟通时常见 tenancy agreement。两地也有其他说法。
+大学迎新	en-xunius	freshman	en-xunigb	Freshers’ Week	问英国新生周常见 fresher，美国校园可能说 freshman 或 first-year student。
+办理注册	en-xunius	enroll	en-xunigb	enrol	注册这一动词美国高校常拼成 enroll，英国学校常拼成 enrol。
+临街收运	en-xreuseus	curbside	en-xreuse	kerbside	英国常用 kerbside，美国常用 curbside，在住户通知里都可指路边收运。
+回收中心	en-xreuseus	recycling center	en-xreuse	recycling centre	美国习惯写 center，英国习惯写 centre。地区拼写按分包保留。
+日语退还与转让	ja-xparcel	返品	ja-trade	譲渡	把商品退回店家用返品。周边交易里把物品让给另一个人用譲渡，是否有偿要看约定。
+韩语退货与交换	ko-xparcel	반품	ko-photocard	교환	向商家退回商品叫반품。小卡圈的교환常指彼此交换卡片，在售后窗口还可以指换货。
+日韩租金表达	ja-xrent	敷金	ko-xrent	전세	敷金是日本租赁费用中的保证金项目。전세在韩国指一种以较大保证金替代通常月租的租赁方式。
+日韩单间户型	ja-xrent	1K	ko-xrent	원룸	日本房源的1K通常把一间居室和厨房区分开。韩国的원룸泛指一室型住房，厨房是否隔开还要看户型。
+韩语审批与付款	ko-xoffice	결재	ko-concert	결제	同音。公司把文件交给上级签批用결재，买票时付钱用결제。
+韩语退回与陪伴	ko-xoffice	반려	ko-xpet	반려동물	审批记录中的반려指申请被退回。반려동물中的반려含有陪伴的意思。
+日语没课和请假	ja-xcampus	全休	ja-xoffice	半休	大学生说全休常指课表上整天没课。职场的半休则是请半天假，不能只按字面的一半来推测。
+日韩课间空档	ja-xcampus	空きコマ	ko-xcampus	우주공강	空きコマ泛指课表里空出的课时。相应的韩语常说공강，强调两节课隔得特别久时才夸张地说우주공강。
+日语转录与导出	ja-xaccess	文字起こし	ja-xaudio	書き出し	音声の文字起こし是把录音转成文字。音声の書き出し是把已剪辑的内容导出为音频文件。
+韩语公共自行车	ko-xbike	공공자전거	ko-transit	따릉이	공공자전거是公共自行车的通称。따릉이特指首尔的服务，去别的城市要留意当地名称。
+日韩自行车术语	ja-xbike	シェアサイクル	ko-xbike	공공자전거	日语表达强调多个人共享使用，韩语表达强调公共自行车服务。民营租车和市政租车可能会用不同称呼。
+日韩制衣布边	ja-xsew	縫い代	ko-xsew	시접	两者都指留在缝线之外的缝份。核对纸样时日语会问縫い代込み，韩语会问시접 포함。
+日韩流星叫法	ja-xastro	流れ星	ko-xastro	유성우	日语流れ星常说看到的一颗流星，对应韩语별똥별。韩语유성우指整场流星雨，更接近日语流星群。
+日韩宠物照护	ja-xpet	里親	ko-xpet	임시보호	日本宠物领养信息中的里親指给动物新家的饲主。韩国救助信息中的임시보호指暂时照料，正式领养另用입양。
+韩语两种管家	ko-xpet	집사	ko-xgarden	식집사	在宠物社群里집사多指养猫人。加上与植物相关的식，식집사就是喜欢照料绿植的人。
+日语茶席与茶店	ja-xtea	茶席	ja-kissaten	喫茶店	茶席是点茶、品茶的场合。喫茶店是日常可点咖啡、饮品和简餐的店铺。
+日语同音的炉与浴池	ja-xtea	風炉	ja-xbath	貸切風呂	風炉和風呂都读ふろ。前者是茶席里烧水的炉具，后者出现在旅馆可包用的浴池名称中。
+韩语茶具和陶瓷	ko-xtea	다기	ko-xpottery	도자기	다기按用途指泡茶和喝茶的器具。도자기按材质和工艺指陶瓷，范围包括茶具以外的器物。
+韩语陶器与听众	ko-xpottery	청자	ko-xaudio	청취자	博物馆的청자是青瓷，语言学里同音的청자也可以表示听话人。播客里的收听者通常写청취자。
+日韩钓获和鱼讯	ja-xfishing	釣果	ko-xfishing	입질	釣果指钓获结果，对应韩语조과。입질只说明鱼在咬饵，对应日语アタリ。
+日韩羽毛球混双	ja-xbadminton	混合ダブルス	ko-xbadminton	혼복	日语正式写混合ダブルス，也见ミックスダブルス。韩语正式写혼합복식，熟悉的球友约球时常用简称혼복。
+日韩沐浴设施	ja-xbath	日帰り入浴	ko-xbath	찜질방	日帰り入浴说明不住宿就可使用浴池。찜질방是带汗蒸、休息空间的一类设施，词本身没有说明离场时间。
+日韩棋类定式	ja-xshogi	定跡	ko-xbaduk	정석	日本将棋的典型下法写定跡，读じょうせき。韩国围棋中的정석指局部常用的定型变化，常对应汉字定石。
+日韩棋局复盘	ja-xshogi	感想戦	ko-xbaduk	복기	将棋的感想戦强调对局双方赛后交流。围棋的복기强调重摆走法，也可以独自复盘。
+包裹查询	es-xparcel	seguimiento	es-xparcelmx	rastreo	西班牙邮政常在查询入口写 seguimiento，墨西哥承运商常写 rastreo。两处也能见到另一种说法。
+单号	es-xparcel	número de seguimiento	es-xparcelmx	número de guía	追踪码和运单编号都可用于查件。墨西哥客服问 guía 时通常指运单，具体字段按承运商填写。
+上门取件	es-xparcel	recogida a domicilio	es-xparcelmx	recolección	西班牙常添上 a domicilio 说明上门。墨西哥寄件人预约快递员来收件会用 recolección。
+自提方式	es-xparcel	taquilla	es-xparcelmx	entrega ocurre	前者可以是自助柜，后者指部分墨西哥承运商的网点自取，不能据此推断是柜机。
+退换期限	es-xparcel	días naturales	es-xparcelmx	días hábiles	前者按自然日，后者按工作日。两地都能见到这两种计时方式，阅读售后条款时要看修饰词。
+邮编	es-xparcelmx	CP	pt-xparcel	CEP	墨西哥地址中 CP 常代指 código postal。巴西地址中的 CEP 展开为 Código de Endereçamento Postal。
+免运费	pt-xparcel	frete grátis	pt-xparcelpt	portes grátis	巴西网店多用 frete 表示运费，葡萄牙多用 portes。两边都可在后面加 grátis。
+取货	pt-xparcel	retirada	pt-xparcelpt	levantamento em loja	巴西配送选项里的 retirada 可指自取。葡萄牙写 levantamento em loja 时说明在店内取货。
+取件点	pt-xparcel	agência	pt-xparcelpt	cacifo	巴西邮政的 agência 是服务网点。葡萄牙的 cacifo 可指自提柜，二者对应不同取件设施。
+寄件编号	pt-xparcel	código de rastreamento	pt-xparcelpt	código de envio	查物流时巴西邮政常说 rastreamento，葡萄牙邮政可用 código de envio 指寄件查询码。
+办理时限	pt-xparcel	dias corridos	pt-xparcelpt	dias úteis	前者连续计算自然日，后者只计工作日。两种表达在两地都能使用。
+租房	es-xrent	alquilar	es-xrentmx	rentar	西班牙多用 alquilar，墨西哥多用 rentar。二者都可从出租方或承租方的角度说。
+公寓	es-espana	piso	es-xrentmx	depa	西班牙谈住宅常说 piso。墨西哥朋友间常把 departamento 简称为 depa。
+押金	es-xrent	fianza	es-xrentmx	depósito en garantía	西班牙租约里的 fianza 和墨西哥房源中的 depósito en garantía 常用于讨论租房押金。
+卧室	es-xrentmx	recámara	es-xrentco	alcoba	墨西哥房源常用 recámara 计算卧室，哥伦比亚常见 alcoba。两者都要与起居室分开看。
+电梯	es-xrent	ascensor	es-xrentmx	elevador	同样是住宅电梯，西班牙房源常用 ascensor，墨西哥也常用 elevador。
+月租	es-xrentmx	renta mensual	es-xrentco	canon de arrendamiento	墨西哥的 renta mensual 明说月租。哥伦比亚常把租金称作 canon de arrendamiento，周期另看约定。
+出租房源	es-xrentmx	departamento en renta	es-xrentco	apartamento en arriendo	墨西哥常用 departamento、renta，哥伦比亚常用 apartamento、arriendo。搜索时两个词都要留意。
+管理费用	es-xrentmx	mantenimiento	es-xrentco	cuota de administración	在公寓费用清单里，墨西哥常见 mantenimiento，哥伦比亚常见 cuota de administración。是否包含在租金中需另看说明。
+租房合同	pt-xrent	contrato de aluguel	pt-xrentpt	contrato de arrendamento	在巴西问租房合同可用 aluguel，葡萄牙的住房租约里常见 arrendamento。
+出租人	pt-xrent	locador	pt-xrentpt	senhorio	巴西合同常写 locador，葡萄牙谈出租房屋的人常说 senhorio。
+承租人	pt-xrent	locatário	pt-xrentpt	arrendatário	同样指租客，巴西合同常写 locatário，葡萄牙租约常写 arrendatário。
+月租	pt-xrent	aluguel mensal	pt-xrentpt	renda mensal	葡萄牙租房语境中的 renda 可指房租。巴西谈房租常说 aluguel，谈收入时才常见 renda。
+带家具	pt-xrent	mobiliado	pt-xrentpt	mobilado	巴西房源多用 mobiliado，葡萄牙常用 mobilado。修饰阴性名词时末尾改为 a。
+卫生间	pt-xrent	banheiro	pt-xrentpt	casa de banho	巴西房源常见 banheiro，葡萄牙常用 casa de banho。两地问位置时也能这样说。
+会议链接	pt-xoffice	link da reunião	pt-xofficept	ligação da reunião	巴西办公界面常直接借用 link，葡萄牙界面也常写 ligação。这里指入会链接。
+参加会议	pt-xoffice	participar da reunião	pt-xofficept	participar na reunião	巴西多搭配 participar de，葡萄牙常搭配 participar em。遇到定冠词 a 分别缩合为 da 与 na。
+共享屏幕	pt-xoffice	compartilhar tela	pt-xofficept	partilhar o ecrã	巴西常用 compartilhar 和 tela，葡萄牙常用 partilhar 和 ecrã。界面中冠词有时省略。
+加班	pt-xoffice	horas extras	pt-xofficept	trabalho suplementar	前者常用来统计加班时数，后者是葡萄牙正式文件中对额外工作的常用称呼。
+远程工作	pt-xoffice	trabalho remoto	pt-xofficept	trabalho à distância	两种说法都能表示远程办公。葡萄牙这里保留介词和冠词缩合后的 à。
+会议与考期	es-xoffice	convocatoria	es-xcampus	convocatoria ordinaria	开会时常指召集通知。西班牙高校谈考试时，convocatoria ordinaria 常指常规考试轮次。
+课程	es-xcampus	asignatura	es-xcampusmx	materia	西班牙选课时常说 asignatura。墨西哥高校里 materia 和 asignatura 都能见到。
+本科	es-xcampus	grado	es-xcampusmx	licenciatura	西班牙高校的本科通常称 grado，墨西哥的本科专业常称 licenciatura。这里只比较当地叫法。
+另行考试	es-xcampus	convocatoria extraordinaria	es-xcampusmx	exámenes extraordinarios	西班牙说 convocatoria 时着眼于考期。墨西哥学生口中的 extraordinarios 常省略前面的 exámenes。
+校历	es-xcampus	calendario académico	es-xcampusmx	calendario escolar	大学网站可能用 académico 或 escolar 来标记校历。两个地区都能见到这两种搭配。
+课程	pt-xcampus	disciplina	pt-xcampuspt	unidade curricular	巴西学生口中的一门课常叫 disciplina，葡萄牙选课页面常写 unidade curricular，简称 UC。
+博士阶段	pt-xcampus	doutorado	pt-xcampuspt	doutoramento	巴西常写 doutorado，葡萄牙常写 doutoramento，指博士阶段的学习。
+本科课程	pt-xcampus	curso de graduação	pt-xcampuspt	licenciatura	巴西的 graduação 是本科阶段总称，葡萄牙的 licenciatura 通常是第一阶段学位。巴西的 licenciatura 还常特指师资培养方向。
+校历拼写	pt-xcampus	calendário acadêmico	pt-xcampuspt	calendário académico	巴西常写 acadêmico，葡萄牙常写 académico。录入时要保留不同的重音符号。
+屏幕阅读器	pt-xaccess	leitor de tela	pt-xaccesspt	leitor de ecrã	巴西使用 tela 指屏幕，葡萄牙常用 ecrã。两种短语都可指读屏软件。
+盲文输入	pt-xaccess	teclado em braille	pt-xaccesspt	teclado de braille	相近功能的本地帮助页分别使用 em 和 de。两种搭配都指盲文键盘。
+手语	pt-xaccess	Libras	pt-xaccesspt	LGP	Libras 是巴西手语，LGP 是葡萄牙手语。它们是不同的手语，预约传译时应说明所需语言。
+字幕	pt-ptjogos	legendas	pt-xaccesspt	legendas descritivas	普通字幕常记录对白。描述性字幕还可交代说话者或环境声音。
+屏幕朗读	es-xaccess	lector de pantalla	pt-xaccess	leitor de tela	西语软件常用 lector de pantalla。巴西葡语用 leitor de tela，首词和屏幕的叫法都不同。
+转写与口播	es-xoffice	transcripción	es-xaudio	locución	会议里的 transcripción 是把声音转为文字。节目制作中的 locución 指对着麦克风播读。
+音频剪辑	es-xaudio	mezcla	pt-xaudio	mixagem	西语制作软件常把混音叫 mezcla。巴西葡语常用 mixagem，动词是 mixar。
+节目脚本	es-xaudio	guion	pt-xaudio	roteiro	播客里两者都可表示脚本。西语 guion 也可指连字符，葡语 roteiro 还可指路线或行程。
+音轨与球场	es-xaudio	pistas	es-padel	pista	在剪辑软件里常指多条音轨，在板式网球语境里单数 pista 可指一块球场。
+自行车把	es-xbike	manillar	es-xbikemx	manubrio	西班牙车店常说 manillar，墨西哥常说 manubrio。两者都是骑行时握住的车把。
+轮圈	es-xbike	llanta	es-xbikemx	rin	西班牙维修单中 llanta 常指轮圈，墨西哥常写 rin。墨西哥的 llanta 还常指轮胎。
+轮胎	es-xbike	neumáticos	es-xbikemx	llantas	谈胎压时，西班牙常说 presión de neumáticos，墨西哥常说 presión de llantas。
+辐条	es-xbike	radios	es-xbikemx	rayos	车轮上的辐条在西班牙维修单常写 radios，在墨西哥车店也常见 rayos。
+车把	pt-xbike	guidão	pt-xbikept	guiador	巴西常说 guidão，葡萄牙常说 guiador。同一部件，结尾的拼法和发音有别。
+刹车	pt-xbike	freios	pt-xbikept	travões	巴西修车时问 freios，葡萄牙常说 travões。两词在这里都指制动装置。
+前叉	pt-xbike	garfo	pt-xbikept	forqueta	在单车零件表里都可指前叉。餐桌上也可以用来指叉子。
+座管	pt-xbike	canote	pt-xbikept	espigão de selim	巴西常用 canote，葡萄牙常说 espigão de selim，指支撑车座的管件。
+档位调校	pt-xbike	marchas	pt-xbikept	afinação das mudanças	巴西常用 marchas 指档位，葡萄牙修车时常说 afinação das mudanças 表示调校变速。
+搬家与变速	pt-xrentpt	mudanças	pt-xbikept	afinação de mudanças	葡萄牙搬家公司说 mudanças 时指搬迁或搬运，在单车维修单中则常指变速系统。
+打版	es-xsew	patronaje	pt-xsew	modelagem	服装制版在西班牙常说 patronaje，在巴西服装制作资料中常写 modelagem。
+缝纫机压脚	es-xsew	prensatelas	pt-xsew	calcador	两者都可指压住面料的缝纫机部件。巴西配件目录也常见 sapatilha。
+拉链	es-xsew	cremallera	pt-xsew	zíper	西班牙衣物修改常用 cremallera，巴西常用 zíper。后者保留 í 上的重音。
+银河系	es-xastro	Vía Láctea	pt-xastro	Via Láctea	西语 Vía 的 í 带重音，葡语 Via 的 i 不带重音。两种语言的 Láctea 都保留 á。
+满月	es-xastro	luna llena	pt-xastro	lua cheia	西语说 luna llena，葡语说 lua cheia。两边的形容词都用阴性形式。
+幼犬	es-xpet	cachorro	pt-xpet	filhote	西语 cachorro 常指幼犬。巴西葡语 cachorro 通常泛指狗，明确说幼年时可用 filhote。
+胸背带	es-xpet	arnés	pt-xpet	peitoral	两者都可指牵引宠物用的胸背带。颈圈在西语常写 collar，在巴西葡语则常写 coleira。
+地铁线网	es-argentina	subte	es-xtransitar	red de subte	在布宜诺斯艾利斯，subte 常指地铁，red de subte 则强调多条线路组成的网络。
+乘车票据	es-espana	billete	es-xtransitar	boleto de tren	西班牙常说 billete，阿根廷常说 boleto。特指火车票时可加 de tren。
+素烧	es-xpottery	bizcochado	pt-xpottery	queima de biscoito	西班牙陶艺课常把素烧叫 bizcochado。巴西说 queima de biscoito，其中的 biscoito 指素坯而非点心。
+坯体干湿	es-xpottery	dureza de cuero	pt-xpottery	ponto de couro	两种陶艺课里的说法都借皮革形容半干的坯体，材料仍是陶泥。
+捏塑	es-xpottery	pellizco	pt-xpottery	beliscão	两词本来都能指用手捏一下。在陶艺课上，它们也分别是西语和巴西葡语中常见的手捏成型技法名。
+施釉	es-xpottery	esmaltado	pt-xpottery	esmaltação	两地工作室都能把陶瓷釉叫 esmalte。说施釉这道工序时，西语和葡语的名词词尾不同。
+炻器	es-xpottery	gres	pt-xpottery	grés	同样是在谈炻器或相应泥料。通常西语不加重音，巴西葡语在 e 上标重音。
+育苗	es-xgarden	semillero	pt-xgarden	sementeira	在阳台种植话题中都可以指育苗用的容器。种子本身在西语是 semillas，在葡语是 sementes。
+花盆	es-xgarden	maceta	pt-xgarden	vaso	西语种植对话常用 maceta，巴西葡语常用 vaso。西语里 vaso 还常表示喝水的杯子。
+番茄	es-xgarden	tomates cherry	pt-xgarden	tomate-cereja	西语常借 cherry 形容小番茄，巴西葡语的 tomate-cereja 常用连字符。前者此处是复数，后者是单数。
+罗勒	es-xgarden	albahaca	pt-xgarden	manjericão	西班牙苗圃常写 albahaca，巴西常写 manjericão。选苗时还可核对具体品种。
+阵雨	es-xweather	chubascos	pt-xweather	pancadas de chuva	西语天气预报常用 chubascos。巴西常说 pancadas de chuva，也可依上下文省成 pancadas。
+小雨	es-xweather	llovizna	pt-xweather	garoa	两词都常形容细密的小雨。巴西尤其在圣保罗的日常天气对话中常听到 garoa。
+体感温度	es-xweather	sensación térmica	pt-xweather	sensação térmica	西语的 sensación 在巴西葡语中写作 sensação，两个短语后半部分都是 térmica。
+热浪	es-xweather	ola de calor	pt-xweather	onda de calor	两地气象部门描述持续异常高温时，西语常用 ola，巴西葡语常用 onda。
+查询运单	fr-xparcel	numéro de suivi	fr-xcaparcel	numéro de repérage	法国寄件页面常写 suivi，加拿大邮政常写 repérage。两边都指查物流的号码，和开柜取件码有别。
+投递通知	fr-xparcel	avis de passage	fr-xcaparcel	carte Avis de livraison	法国未能当面投递时常留 avis de passage。加拿大邮政常把取件通知卡称为 carte Avis de livraison。
+寄件面单	fr-xparcel	étiquette d’envoi	fr-xcaparcel	étiquette d’expédition	两者都可指出货面单，法国与加拿大寄递页面常见的用词各有偏好。退货时还要确认是否另有专用面单。
+谁去取件	fr-xparcel	retrait	fr-xcaparcel	cueillette	法国网购的 retrait 常由收件人去网点领取。加拿大快递公司让寄件人预约 cueillette 时，通常是派人上门收走包裹。
+租约中的出租方	fr-xrent	bailleur	fr-xcarent	locateur	法国租约常把出租人写成 bailleur，魁北克租赁文书常写 locateur。后者与指租客的 locataire 只差几个字母。
+退租与转约	fr-xrent	résilier le bail	fr-xcarent	cession de bail	前者指终止租约，后者指由另一名承租人接手租约。讨论提前搬出时先分清想办哪项手续。
+法语中的 congé	fr-xoffice	congé payé	fr-xrent	donner congé	办公室里 congé payé 是带薪休假。租房材料中 donner congé 指正式通知结束租约。
+入学手续	fr-xcampus	inscription administrative	fr-xcacampus	demande d’admission	前者通常是获准入学后注册学籍的手续，后者是提出入学申请。两地交流时先确认申请还是注册阶段。
+大学修课	fr-xcampus	inscription pédagogique	fr-xcacampus	inscription aux cours	法国高校用前者说明选择并登记课程。魁北克高校常直接称为 inscription aux cours。
+大学计时	fr-xcampus	semestre	fr-xcacampus	trimestre	法国高校常按两个 semestre 划分学年。魁北克高校也常称秋季、冬季等教学时段为 trimestre，实际排期看校历。
+法德租房假朋友	fr-xrent	caution	de-xrent	Kaution	法国租约里的 caution 可以指担保人或担保。德国租房所说的 Kaution 通常是可退的押金，法语对应 dépôt de garantie。
+取件通知卡	de-xparcel	Benachrichtigungskarte	de-xchparcel	Abholungseinladung	德国邮递常见通知卡一词，瑞士邮政常用后者明确表示有邮件等待领取。
+自助寄取柜	de-xparcel	Packstation	de-xchparcel	My Post 24	德国 DHL 的自助柜叫 Packstation，瑞士邮政有 My Post 24。两者是各自服务名，寄件时按实际网点填写。
+纸质面单	de-xparcel	Versandlabel	de-xchparcel	Paketetikette	两者都可指寄件面单。瑞士邮政常见 Paketetikette，注意末尾多一个 e。
+搬家动词	de-xrent	umziehen	de-xchrent	zügeln	德国日常说搬家多用 umziehen，瑞士德语区常用 zügeln。后者在别的语境里还可以表示克制。
+租房费用	de-xrent	Miete	de-xchrent	Mietzins	两者都能表示房租。瑞士租约常出现 Mietzins，在涉及调租或附加费用时也常组成长复合词。
+住房押金	de-xrent	Mietkaution	de-xchrent	Mietzinsdepot	德国常说 Mietkaution，瑞士常见 Mietzinsdepot。两者都是租房保证金，和每月房租分开算。
+租金明细	de-xrent	Kaltmiete	de-xatrent	Hauptmietzins	德国租房广告里的 Kaltmiete 和奥地利租约的 Hauptmietzins 都要与附加项目分开核对。比较时还应查看运营费与供暖费。
+住房面积	de-xrent	Wohnfläche	de-xatrent	Nutzfläche	前者强调居住面积，后者指使用面积。比较两地房源时还需问阳台、储物间等是否计入。
+退租时间	de-xrent	Kündigungsfrist	de-xchrent	Kündigungstermin	Frist 问提前多久通知，Termin 问在哪一天可以结束租约。两地都可能在同一份材料里写出这两项。
+病假与报备	de-xoffice	Krankmeldung	de-xatoffice	Krankenstand	德国工作沟通里 Krankmeldung 强调向单位报病。奥地利说 im Krankenstand 通常是在说明本人正休病假。
+病休凭证	de-xoffice	Krankschreibung	de-xatoffice	Krankenstandsbestätigung	德国前者可指开具病休证明，也可指证明本身。奥地利后者特别强调用于证明病休的文件。
+工时补偿	de-xoffice	Freizeitausgleich	de-xatoffice	Zeitausgleich	德国常说 Freizeitausgleich，奥地利常说 Zeitausgleich，都是用休息时间抵补额外工时的说法。
+俄语升学考试	ru-xkzcampus	ЕНТ	ru-xbycampus	ЦТ	两边的俄语材料都有“测试”一词。ЕНТ 是哈萨克斯坦统一国家考试，ЦТ 在白俄罗斯招生中指集中测试。
+成绩与录取	ru-xkzcampus	пороговый балл	ru-xbycampus	проходной балл	пороговый балл 强调需达到的最低门槛。проходной балл 在谈往年录取时多指实际录取分数线。
+校内联系人	ru-xcampus	куратор	ru-xkzcampus	эдвайзер	俄罗斯高校的 куратор 常跟进班组事务。哈萨克斯坦高校的 эдвайзер 更多是帮助学生制订修读计划的学业顾问。
+在校学业记录	ru-xcampus	зачётка	ru-xkzcampus	транскрипт	зачётка 是记录考核结果的成绩册的学生口语。哈萨克斯坦教务语境中的 транскрипт 常指可申请开具的学业记录。
+助学资助	ru-xcampus	стипендия	ru-xkzcampus	образовательный грант	在校生所说的 стипендия 常指发给个人的奖助学金。当地招生材料里的 образовательный грант 通常涉及学费资助名额。
+俄语付费就读	ru-xbycampus	на бюджет	ru-xuzcampus	суперконтракт	白俄罗斯考生说 на бюджет 时在谈公费名额。乌兹别克斯坦的 суперконтракт 指收费高于一般标准的一类合同。
+求学与租住	ru-xuzcampus	стоимость контракта	ru-xrent	договор найма	乌兹别克斯坦报考语境里前者常问付费就读的学费。讨论住房时，后者指租用住房的合同。
+陶艺初烧	fr-xpottery	biscuit	de-xpottery	Schrühbrand	法语 biscuit 在陶艺中常指素烧后的坯体。德语 Schrühbrand 则侧重第一次烧制这道工序。
+陶艺用泥	fr-xpottery	barbotine	ru-xpottery	шликер	这两个词都可指供接合或注浆成形的泥浆。装饰表面时还会听到法语 engobe 和俄语 ангоб。
+茶桌上的糖	de-xtea	Kluntje	ru-xtea	вприкуску	Kluntje 是东弗里斯兰茶杯里的一块冰糖。俄语 вприкуску 描述茶和糖分开入口的一种喝法。
+羽毛球器材	fr-xbadminton	volant	ru-xbadminton	волан	在羽毛球场上两者都指羽毛球本身。法语 volant 在出行话题里也常指方向盘。
+羽毛球与休闲对打	de-xbadminton	Federball	ru-xbadminton	бадминтон	德语 Federball 可以指球本身或休闲对打。俄语 бадминтон 指运动项目，单说球时用 волан。
+修车换线	de-xbike	Schaltzug	fr-xbike	gaines	德语 Schaltzug 指控制变速的线。法语 gaines 指包在线外的套管，报修时要区分内线和外管。
+缝纫机部件	de-xsew	Nähfuß	ru-xsew	лапка	这是德语和俄语里缝纫机压脚的两种说法。俄语 лапка 在动物话题里还可以指小爪子。
+日韩索书号	ja-xlibrary	請求記号	ko-xlibrary	청구기호	日语和韩语的这两个字段都指图书馆的索书号，可结合排架位置查找馆藏。两词里的“请求”都没有费用含义。
+日韩图书荐购	ja-xlibrary	リクエスト	ko-xlibrary	희망도서 신청	大阪市立图书馆用リクエスト称呼读者提出的购书需求。韩国图书馆常把这项服务标成희망도서 신청。
+日语交稿与定稿	ja-doujin	入稿	ja-xtype	校了	入稿表示把制作文件交给印刷方。校了表示校样已经确认，二者在制作流程中的时间点不同。
+日韩校样轮次	ja-xtype	再校	ko-xtype	재교	日语再校和韩语재교都指第二轮校对。前一轮称初校、초교，下一轮称三校、삼교。
+日韩排版字距	ja-xtype	字間	ko-xtype	자간	两个词都可以指字与字的间距。涉及特定一对字符的间隔时，排版师还会说カーニング或커닝。
+日韩大件登记	ja-xreuse	粗大ごみ処理券	ko-xreuse	신고필증	东京世田谷区的粗大ごみ処理券强调处理费凭证。韩国西大门区页面中的신고필증强调完成申报后取得的凭证。
+日韩社区旧物	ja-xreuse	リユース掲示板	ko-xreuse	나눔장터	武藏野市等地的リユース掲示板用来张贴转让或求物信息。韩国的나눔장터常指居民分享、交换或出售旧物的市集。
+办借阅证	es-xlibrary	carné	pt-xlibrary	carteirinha	在西班牙图书馆常说 carné。巴西口语可说 fazer a carteirinha，指办一张借阅证。
+外借服务	es-xlibrary	préstamo domiciliario	pt-xlibrary	empréstimo domiciliar	两地在借阅说明中都用这组词表示读者可把馆藏带回去。询问在馆阅览时可分别说 consulta en sala 和 consulta local。
+等候预约	es-xlibrary	lista de espera	pt-xlibrary	fila de espera	西班牙的图书预约常用 lista 表达候补名单，巴西相同场景也用 fila，强调排队等候。
+数字图书馆	es-xlibrary	eBiblio	pt-xlibrary	BibliON	eBiblio 是西班牙的数字借阅服务，BibliON 是巴西圣保罗州数字图书馆。查找应用时可直接输入服务名。
+印刷出血	es-xtype	sangrado	pt-xtype	sangria	裁切线以外延伸的图文区域，在西班牙印刷店常叫 sangrado，在巴西印刷店常叫 sangria。
+段落缩进	es-xtype	sangría	pt-xtype	recuo da primeira linha	西班牙语排版菜单里的 sangría 指段落缩进。巴西葡语的首行缩进是 recuo da primeira linha，交印时提到 sangria 则指裁切出血。
+排版行距	es-xtype	interlineado	pt-xtype	entrelinha	两者都可表示相邻文字行之间的距离。巴西软件界面也常用 espaçamento entre linhas。
+色彩打样	es-xtype	prueba de color	pt-xtype	prova de cor	印前想核对颜色，可以向西班牙印刷店索取 prueba de color，在巴西相应的说法是 prova de cor。
+社区回收点	es-xreuse	punto limpio	pt-xreuse	ecoponto	在马德里大区询问分类回收站可说 punto limpio，圣保罗市居民常说 ecoponto。两地网点的接收范围各有不同。
+分类收运	es-xreuse	recogida selectiva	pt-xreuse	coleta seletiva	在马德里大区，收运常写作 recogida。在圣保罗市，询问分类收运的时间可说 horário da coleta seletiva。
+建筑废料	es-xreuse	escombros	pt-xreuse	entulho	装修产生的碎料，在马德里大区常用复数 escombros，在圣保罗市可用集合名词 entulho。
+纸和纸板	es-xreuse	papel y cartón	pt-xreuse	papel e papelão	马德里大区回收标识常把纸板写成 cartón，圣保罗市常用 papelão。两种语言的 papel 都是纸张。
+外借处与通票	ru-xlibrary	абонемент	ru-msk	абонемент	在莫斯科交通场景里可能说的是通票。在图书馆找 абонемент，一般是找办理外借的部门。
+节庆面包与校样错字	fr-lille	coquille	fr-xtype	coquille	里尔等法国北部地区的节庆饮食中可指一款甜面包。在编辑核校印样的对话里，通常是指错字或排印失误。
+球场底线与排印基线	de-xbadminton	Grundlinie	de-xtype	Grundlinie	羽毛球场上指底线。字体排印中指字母主体在一行中对齐的基线，带下伸部分的笔画会越过它。
+借阅期限	de-xlibrary	Leihfrist verlängern	ru-xlibrary	продлить книгу	德语可以明确说延长借期。俄语口头问续借时也会直接把书作宾语，字面上的延长指借阅期限。
+预约等书	fr-xlibrary	réserver un document	de-xlibrary	Vormerkung	法语图书馆页面里的 document 可包括书和影音资料。德语 Vormerkung 强调登记预约，常见于已借出、需等候的馆藏。
+馆藏定位	fr-xlibrary	cote	ru-xlibrary	шифр хранения	两种说法都可用于查找纸质馆藏的位置。法语 cote 和俄语 шифр 在这里都和索书号有关，和读者证号要分开。
+字偶与整段字距	fr-xtype	crénage	de-xtype	Laufweite	法语 crénage 关注某一对字母的间距。德语 Laufweite 作用于选中的一段文字，对应法语 interlettrage。
+印刷与字体设计	fr-xtype	typographie	ru-xtype	типография	谈字体选用与文字编排时，法语常用 typographie，俄语则用 типографика。外形相近的 типография 指印刷厂。
+付印确认	fr-xtype	bon à tirer	de-xtype	Druckfreigabe	两者都可用来确认能否付印。法语 BAT 还可以指签认的那份样稿，德语 Druckfreigabe 强调放行决定。
+压痕与折页	fr-xtype	pliage	ru-xtype	биговка	法语 pliage 指把印张折起来，对应俄语 фальцовка。俄语 биговка 指在纸上预先压出折痕的工序。
+退瓶设备	de-xreuse	Pfandautomat	ru-xreuse	фандомат	都指接收空瓶罐的自动设备。德语名称点出了押金，俄语设备名本身并不说明回收后如何结算。
+旧物捐赠与交换	fr-xreuse	donnerie	ru-xreuse	своп	里昂都会区的 donnerie 指旧物捐赠地点。俄语社群所说的 своп 通常指相约交换闲置物品的活动。
+颜色与设施	fr-xreuse	bac jaune	de-xreuse	Gelber Sack	前者在巴黎指黄色收集桶，后者在德国指黄色收集袋。说的是不同形式的容器，颜色并不能说明两地的收集范围相同。
+追踪与字距	en-xparcel	tracking	en-xtype	tracking	查包裹时用来跟踪物流，调排版时指一段文字的整体字距。相邻两个字形的间距还可以查 kerning。
+两种跟踪	en-xastro	tracking	en-xparcel	tracking	赤道仪的跟踪与天体视运动有关，快递的跟踪则会同时提单号和投递状态。
+退货与归还	en-xparcel	returns	en-xlibrary	returns	前者常接退货标签或申请，后者常见于还书口和借阅记录。
+借书与网购	en-xlibrary	check out	en-xmarket	checkout	借书时的动作分写。电商页的结算入口常写成一个词。
+保管与预约	en-xpostus	hold	en-xlibrary	hold	邮寄语境常指暂存邮件，图书馆可用 place a hold 表示排队预约一本书。
+收运与馆藏	en-xreuse	collection	en-xlibrary	collection	谈市政服务时常跟收运日期，图书馆语境则可指一组馆藏。
+上门日期	en-xpostgb	collection day	en-xreuse	collection day	预约寄件时是快递来取包裹的日期，在市政日历里是清运日。
+投递与交回	en-xpostgb	drop-off	en-xreuseus	drop-off	寄件人交寄包裹和居民自行送去回收都能用这个说法。地点名能说明是哪一件事。
+邮件的投递位置	en-xpostca	community mailbox	en-xpostsg	letterbox delivery	加拿大的社区集中信箱是一处设施，新加坡的信箱投递是一种送达方式。
+自取方式	en-xpostau	Parcel Collect	en-xpostgb	parcel locker	澳大利亚邮政的服务名保留大写，英国寄件页面的后者指包裹柜。取件时先辨认网点和柜机。
+订座与候补	en-xrailgb	seat reservation	en-xrailin	WL	查英国车票时前者指座位预订，查看印度铁路订票状态时后者是候补标记。
+成绩与转写	en-xcampus	transcript	en-xoffice	transcript	交学校申请材料时常指成绩单，找会后资料时常指会议语音的文字记录。
+录音文件与逐字稿	en-xoffice	recording	en-xaudio	transcript	复盘会议和剪播客时都可能需要原录制文件和文字稿。约定交付物时注明要听录音还是读文字。
+工作频道与河槽	en-xoffice	channel	en-xwater	channel	团队讨论里按频道找消息，看水文图时按河道位置找断面。
+讨论串与缝线	en-xoffice	thread	en-xsew	thread	群里回复一条消息可形成讨论串，机缝时则要核对线的颜色和粗细。
+焦点	en-xaccess	focus	en-xshots	focus	用键盘切换控件时要找当前焦点，拍照时要看相机对焦的位置。
+裁切	en-xaudio	trim	en-xtype	trim	剪音频时会提起止时间，印刷裁切时会提成品尺寸。
+装帧与包边	en-xtype	binding	en-xsew	binding	书刊制作里指装订方式，缝纫里则是给衣片边缘包边。
+针与引脚	en-xsew	pin	en-xpcb	pin	制衣时拿来暂时固定布料，在电子元件图里查的是引脚编号。
+轮与转盘	en-xbike	wheel	en-xpottery	wheel	车店讨论轮组、轮径，陶艺课谈用转盘拉坯。
+两种分层	en-xprint	layer	en-xgps	layer	看三维打印切片时按高度分层，制图时可按要素类别分图层。
+元件库与图书馆	en-xpcb	library	en-xlibrary	library	做电路板时常在库里找符号或封装，找文献时会谈分馆和馆藏。
+两种网	en-xpcb	net	en-xbadminton	net	电路设计中的网络表示电气连接，羽毛球场上则是分隔双方的球网。
+服务与发球	en-xparcel	service	en-xbadminton	service	选邮递服务时看时效和费用，看羽毛球比赛时留意发球方和发球区。
+小雪	zh-xweather	小雪	zh-xseason	小雪	预报里的小雪描述降雪量级，节气表中的小雪是时令名称。仅凭节气名不能推断当天是否下雪。
+大雪	zh-xweather	大雪	zh-xseason	大雪	“有大雪”在说天气，“过了大雪”在农时对话里也可能指过了这个节气。
+裁剪对象	zh-xsew	裁剪	zh-xgps	裁剪	制衣时按纸样裁布，制图时可按边界裁剪图层。两个场景都保留这个动词。
+静音对象	zh-xoffice	静音	zh-xaudio	静音	开会时提醒参会人关麦，混音时可能只想暂时听不到其中一轨。
+两种以旧换新	zh-xmarket	以旧换新	zh-xreuse	以旧换新	算优惠时看折抵金额，联系回收时还会问旧机何时取走。
+缝制省道	zh-xsew	省道	en-xsew	dart	纸样上的“省”读 sǎng。这里的 dart 是让衣片贴合身体而收去的部分。
+纸样标记	ja-xsew	ダーツ	ko-xsew	다트	纸样上的两个外来词都可指省道，读图时结合腰、胸等部位来判断。
+续借	zh-xlibrary	续借	ja-xlibrary	貸出延長	问能否延长借期可找貸出延長。已归还再借、单纯延长借期在各馆系统中可能是不同入口。
+图书预约与取件	en-xlibrary	place a hold	zh-xlibrary	预约取书	前者重在提交预约，后者还会用来指按通知去指定地点取书。确认到馆状态再出发。
+穿进作品	ja-snovel	異世界転生	ko-webnovel	책빙의	日语标签强调换一个世界重新出生。韩语标签强调进入书中人物的身份，未必经历重新出生。
+网文爽点	ja-snovel	ざまぁ	ko-webnovel	후회물	日语关注曾经轻视主角的人遭到反噬，韩语侧重人物自己的后悔与挽回，两种情节可以同时出现。
+追到断更	ja-sserial	エタる	ko-sserial	연중	日语圈借永远等不到更新来调侃作品没写完，韩语短写直指连载中断。都不宜拿来催正在短暂休息的作者。
+连载存稿	ja-sserial	ストック	ko-sserial	비축분	两者在作者讨论里都可以指提前写好的章节。日语借外来词说库存，韩语强调预先储备的那一部分。
+作者与读者	ja-sserial	感想ありがとうございます	ko-sserial	잘 읽었습니다	日语这句是作者答谢读者留言，韩语这句则是读者向作者致意。两句在同一次交流中可以一来一回。
+同好交友	ja-doujin	繋がりたい	ko-doujin	트친소	日语常把想结识的同好放在「繋がりたい」前面组成标签，韩语短写直接指介绍兴趣、寻找同好的帖子。
+角色偏离设定	ja-doujin	キャラ崩壊	ko-doujin	캐붕	都能说角色表现和设定不一致。发布作品时可作自我提示，直接评价别人的创作时可能听起来像批评。
+解除互关	ja-doujin	ブロ解	ko-doujin	블언블	都是先屏蔽再解除，使互关关系断开。日语取屏蔽和解除的部分读音，韩语取屏蔽和取消屏蔽的外来语缩写。
+成员搭档	ja-oshi	シンメ	ko-idol	관계성	日语常从对称站位说到固定搭档，韩语关注成员的相处方式和关系变化，未必限定两人。
+第一场演出	ja-oshi	初参戦	ko-idol	첫콘후기	日语常说自己第一次去看，韩语说首场演唱会的观后记录。首场的记录者可能已经追了很多场。
+直播通关	ja-vtuber	クリア耐久	ko-chzzk	켠왕	都指以通关为目标持续挑战。日语突出耐久直播形式，韩语从开了游戏就打到最后的说法缩来。
+观众参与	ja-vtuber	リスナー参加型	ko-chzzk	시참방송	日语用听众参与型介绍节目形式，韩语把观众参与压成「시참」。都还要看节目说明选择参与方式。
+学校社团	ja-xcampus	部室	ko-xcampus	동방	日语直接用社团和房间组成词，韩语从「동아리방」取首尾。两边都可以约社团伙伴在这里见面。
+轻松拿分	ja-xcampus	楽単	ko-xcampus	꿀강	日语强调容易获得学分，韩语还可表示课程受益大、体验好。选课时可以再问评分和作业情况。
+求职进展	ja-xoffice	内定	ko-swork	서류합격	日本公司发出录用意向与韩国公司通知申请材料通过是两个阶段。后者通常还有面试等环节。
+准点离开	ja-xoffice	定時ダッシュ	ko-swork	칼퇴	都能打趣准时下班。日语让人想到一到点就冲出去，韩语短写强调卡准下班时间。
+见面报到	ja-stalk	もうすぐ着く	ko-chat	다 왔어	日语表示快到了。韩语也常在快到时使用，但可能已经到了约定地点，碰头时可以再问具体位置。
+打字确认	ja-stalk	りょ	ko-chat	ㅇㅋㅇㅋ	日语保留「了解」开头的音拍，韩语则把两次 OK 的韩文读音写成初声，都是熟人之间的简短确认。
+表示惊讶	ja-smeme	横転	ko-chat	ㄴㅇㄱ	日语用翻倒作夸张反应，韩语用字母的形状模仿惊讶时双臂一上一下的姿势。两者都能在朋友评论区接梗。
+回应同感	ja-smeme	それな	ko-chat	ㅇㄱㄹㅇ	日语直接说就是这样，韩语用初声写出这太真实了。在熟悉的群聊里都能简短附和。
+口语程度	es-espana	mola mazo	es-argentina	re piola	两句都能夸很棒。前者把马德里常用的程度词放在动词后，后者用阿根廷口语的 re 加强后面的评价。
+试探邀请	es-mexico	jalas	es-colombia	quién se anima	墨西哥朋友问一个人来不来，可以直接说 jalas。哥伦比亚组局帖常用后者问一群人谁愿意来。
+手头拮据	es-peru	misio	es-chile	estoy pato	秘鲁朋友可用一个形容词自嘲手头紧。智利的整句借鸭子作比喻，不能照着动物名逐字理解。
+手头拮据	es-argentina	sin un mango	es-peru	sin fichas	两句都能自嘲没钱。阿根廷的 mango 和秘鲁说法中的 fichas 在此都代指钱。
+提议见面	es-colombia	plan parchado	es-espana	de tranquis	哥伦比亚的说法形容不赶场的聚会，西班牙朋友常用后者说这次只想轻松玩玩。
+懂了没有	es-peru	manyas	pt-sminas	fraga	秘鲁西语和米纳斯州一带的葡语里，都能用很短的一句问对方懂不懂。后面接人名或店名时也可能在问认不认识。
+赞同意见	es-argentina	te banco	pt-squebrada	pode pá	前者可以表达支持某人，后者更常用来认可对方刚说的内容。不同圈子里回应的对象有区别。
+地方程度词	es-chile	caleta	pt-squebrada	mó	智利说法可放在动词后表示很多。圣保罗常用 mó 放在名词或形容词前强调程度。
+有空来玩	pt-squebrada	cola lá	es-mexico	jalas	圣保罗的说法先有地点再招呼对方过去。蒙特雷的问句侧重确认参加与否。
+称呼小孩	pt-ptconversa	putos	es-mexico	huerco	葡萄牙本地口语前者可指一群小孩，墨西哥东北部后者可指一个孩子。西语中不能直接借用前者来招呼孩子。
+街坊小馆	pt-sminas	botecos	pt-porto	tascas	米纳斯州朋友找地方喝点东西吃点小菜常说前者。葡萄牙北部谈家常小馆子时常用后者。
+口音称呼	pt-sminas	sotaque mineiro	pt-porto	sotaque do Porto	前者说的是巴西一个州的口音，后者谈葡萄牙一座城市的口音。各地内部都还能再分。
+认同与程度	pt-ptconversa	bué fixe	pt-sminas	bão demais	两句都能夸很棒。前者在葡萄牙常用 bué 放在形容词前，后者用巴西当地读音再加程度词。
+在校测验	es-sfacu	parcial	pt-xcampuspt	frequências	阿根廷学生说单次阶段考常用前者。葡萄牙同学用后者的复数形式泛指几次课内测验。
+补考说法	es-sfacu	recuperatorio	pt-xcampuspt	recurso	前者常指阿根廷学生某次没通过或缺席考试后的补测，后者在葡萄牙可指后续考试机会。实际安排因校而异。
+录取位置	pt-senem	nota de corte	pt-xcampuspt	nota do último colocado	巴西考生常讨论筛选分数线，葡萄牙后者直接指某轮最后一名录取者的分数。用途相近，统计范围可能不同。
+通关说法	es-splatino	me he pasado	pt-jogar	zerar o jogo	西班牙玩家用前者接作品名汇报自己已通关。巴西玩家用后者指把游戏打完，未必拿到白金。
+同形白金	es-splatino	platino	pt-jogar	platino	西语主机论坛里常作名词指白金奖杯。巴葡玩家说 eu platino 时用的是第一人称动词，表示自己会冲白金。
+重玩价值	es-splatino	rejugar	pt-jogar	rejogar	两个动词都说重玩，西语沿用 jugar 的词干，葡语沿用 jogar。拼写相近，键盘候选不能混用。
+容易错过的目标	es-splatino	perdibles	pt-jogar	troféu perdível	西班牙玩家常省去名词直接用复数问有哪些会漏掉的内容。巴葡短语明确指一项可能错过的奖杯。
+中途弃玩	es-splatino	hacer drop	pt-jogar	dropo	前者用西语动词加英语借词，后者直接给借词配上巴葡动词词尾，说自己会弃坑。
+网文试读	es-srelatos	lectores beta	pt-fanfic	leitores beta	西语和葡语作者都用 beta 标明先行试读，读者一词在两种语言中的拼写不同。
+创作初稿	es-srelatos	primer borrador	pt-fanfic	primeiro rascunho	两者都指写出来的第一稿。西语的序数词放在阳性单数名词前会缩短，葡语保留完整词形。
+连载更新	es-srelatos	subir un capítulo	pt-fanfic	capítulo por capítulo	前者强调上传一章的动作，后者描述逐章处理的方式，既可以是发布也可以是阅读。
+网络梗	es-espana	six seven	pt-papo	six seven	西班牙和巴西网友都会用英语数字接梗。要判断是否在认真报数，需看前文有没有具体数量或时间。
+直播间角色	es-sdirectos	viewers	es-argentina	streamers	前者指看直播的人，后者指开播的人。西班牙和阿根廷的网友都可能把这两个英语复数直接放进西语句子。
+同人试读	fr-fanfic	prélecture	de-fanfic	Betalesen	两者都指发文前请人读稿。法语用 prélecture 概括预读，德语写手常把 beta 和 lesen 合成一个名词。
+找人改稿	de-fanfic	Betaleser gesucht	ru-fic	ищу бету	德语招募标题常省去主语和助动词。俄语用第一人称动词 ищу，后面的名词 бета 变成宾格 бету。
+投稿角色	de-fanfic	OCs	ru-fic	ОЖП	德语同好用英语缩写的复数泛指多个原创角色。俄语这里特指原创女性角色，不能直接替换所有 OCs。
+读者催更	fr-fanfic	vivement la suite	ru-spishem	спасибо за продолжение	法语说期待后续，俄语这句是已经看到了续更，向作者道谢。
+连读一本书	fr-livres	d'une traite	de-books	in einem Rutsch	两种说法都可表示一口气读完。法语常接在 lire 后，德语可以和 durchlesen 搭配。
+白金奖杯	fr-splatine	platiner	ru-splatina	выбить платину	法语把拿白金造为一个动词，后接游戏名。俄语用动词加白金奖杯的宾格。
+通关进度	de-zocken	durchgespielt	ru-splatina	прошёл игру	德语完成时可搭配 haben。俄语这句的过去时是阳性，说话者为女性时常改成 прошла игру。
+频道订阅	fr-stream	subs	de-stream	Subs	两边都借用英语复数，德语按名词大写。可以说订阅份数，也可能指订阅的观众。
+直播接话	fr-stream	dans le chat	ru-stream	с чатом	法语说消息出现或发在聊天区里。俄语这组词常说和聊天区的观众交流，介词关系不同。
+账号订阅	de-stream	subben	ru-stream	задонатить	德语是在频道里订阅支持。俄语这里是给主播打一笔赏，不能据此认定建立了订阅关系。
+大学图书馆	fr-xcampus	la BU	de-xcampus	Bib	法国学生常取法语全称的首字母，德国学生常把 Bibliothek 截成一个音节。两者都可用来约自习。
+学年与学期	fr-xcampus	L1	ru-xcampus	на первом курсе	L1 指法国 licence 的第一年，俄语说法在高校语境里泛指大一，不限定法国学制。
+重考	fr-xcampus	rattrapages	de-xcampus	Drittversuch	法语指一轮补考，德语明确是第三次尝试。提到补考时不能自动推断次数。
+技术团队	fr-sboulot	full remote	ru-srabota	на удалёнке	法国岗位交流中 full 明确强调全远程，俄语短语只说远程办公，未必说明每周天数。
+论坛硬译	fr-smoimoi	moimoi	de-smaimai	Michmich	两个社区都故意把 meme 拆成两个 me 来翻译。普通介绍里更容易认出 mème 或 Meme。
+发个赞	fr-smoimoi	haut-vote	de-smaimai	Hochwähli	两地网友都把 upvote 拆开硬译。德语还加了带亲昵感的词尾。
+找旧梗	ru-spikcha	баян	de-smaimai	Wiederpfostierung	俄语说段子或梗已经老了。德语强调有人把内容又发了一次，语义并不完全重合。
+熟人称呼	fr-france	mon reuf	de-sbrudi	Brudi	两者都从兄弟称呼变来。法语倒转音节，德语用亲切的短称，两者都要看熟悉程度。
+地区转写	de-at	ned	de-sdialekt	nöd	在这里都对应标准德语 nicht。奥地利和瑞士各有多种方言写法，不能仅凭一个词认定说话人来自哪里。
+说起工作	fr-quebec	ma job	fr-sboulot	mon taf	魁北克口语常用阴性 ma job，法国朋友常说阳性 mon taf。两种搭配不要混用。
+回应安排	de-at	passt scho	de-sdialekt	alles guet	都能表示没问题。前者也可能是勉强接受，后者常用于回应近况或安慰对方。
+问对方近况	en-gb	you alright	en-australia	how ya going	英国和澳洲朋友碰面时都能用很短的话寒暄。前一句还可能是在关心身体，后一句通常也不用回答怎么去。
+问候后的回话	en-gb	not too bad	en-us	not much	前一句回答自己过得怎么样，后一句常接美式招呼 what's up，表示没什么新鲜事。
+起身告辞	en-gb	right then	en-us	well I suppose	英国做客和美国中西部聚会都能听到含蓄的告辞信号，是否要离开也看说话时的动作。
+接受安排	en-australia	no dramas	en-singapore	can lor	澳洲同事常用前一句让人放心。新加坡朋友用后一句顺势答应时，语调里有时还带点勉强。
+称赞与欢呼	en-australia	you beauty	en-canada	beaut	澳洲朋友遇到好消息时可以直接欢呼。加拿大部分地区还会把喜欢的人或东西夸成 a beaut。
+强调程度	en-us	wicked good	en-gb	dead good	新英格兰一带的 wicked 和英格兰北部等地的 dead 放在 good 前都能表示特别好。
+招呼朋友	en-canada	hey bud	en-india	thanks bhai	前一句常用来开口招呼人，后一句把本地称呼夹进英语里表示感谢。两种称呼都要看熟悉程度。
+校园住宿	en-canada	res	en-india	hosteller	加拿大大学里的 res 通常说的是宿舍，印度学生说 hosteller 时指在宿舍住的人。
+学校内部安排	en-gb	INSET day	en-canada	PA day	英国和安大略等地对学校教职工培训或专业活动日有不同简称，家长常用来讨论孩子当天的安排。
+备考互助	en-gb	revision	en-singapore	mugging	英国学生说普通复习常用前者，新加坡学生用后者时往往强调埋头苦读。
+茶歇邀约	en-gb	fancy a brew	en-india	chai break	英国朋友可以用问句招呼对方来杯茶，印度同事则常用后一个名词短语提议休息聊两句。
+买杯咖啡	en-canada	grab a double double	en-singapore	kopi c kosong	加拿大的点单习惯里会提到两份奶油和糖，新加坡的这一杯则用淡奶、不另加糖。
+转入收费	zh-snovel	入V	ko-sserial	유료화	都可指作品开始收费。中文读者还会问顺V还是倒V，韩语讨论可直接说转收费，起始章节另查作品公告。
+撤下旧章	zh-snovel	倒V	en-sserial	stubbed	倒V常把已发章节转入付费区。英语连载页标 stubbed 时，有些旧章已经从这一页撤下，读者要另找阅读渠道。
+感谢更新	ja-sserial	更新ありがとうございます	en-sserial	thanks for the chapter	日语用礼貌语感谢更新，英语书友常在刚看完的一章下直接致谢。两者都没有要求作者立即发下一章。
+只读不发	ja-sserial	読み専	en-fanfic	silent reader	前者常指自己不在站内发表作品，后者侧重读完不出声、不评论。发过作品的人也能当 silent reader。
+角色理解	ko-doujin	캐해	en-fanfic	canon divergent	韩语同好谈对角色的理解，英语标签指出故事走向偏离原作。前者可以是个人解读，后者常是有意改写。
+网文类型	ja-snovel	なろう系	en-slitrpg	progression fantasy	日语借投稿站名指代一类网文套路。英语书单强调角色变强的过程，两者的分类依据不同。
+异界题材	ja-snovel	異世界転生	ru-spishem	попаданчество	日语这个标签强调在异世界重新出生。俄语题材范围更宽，也容得下主人公穿到其他时代。
+穿越与重生	en-slitrpg	transmigration	ja-snovel	異世界転生	英语网文里可以指意识来到别的身体或世界。日语这个标签特别指出转生，求书时可以再说是否从婴儿写起。
+主角实力	ja-snovel	無双	en-slitrpg	OP MC	日语常形容轻松横扫的剧情表现，英语书单直接给主角贴上实力过强的标签。
+圈内缩写	en-slitrpg	OP MC	fr-smoimoi	OP	英语书单里的 OP 修饰主角，表示过强。法语论坛回帖里单独写 OP 多在说原帖作者。
+反击爽点	ja-snovel	ざまぁ	en-slitrpg	face slapping	前者有看欺人者自食其果的快意。后者往往写主角用事实让人难堪，未必真的动手。
+标明结局	zh-snovel	1V1HE	en-book	HFN	前者把配对人数和圆满结局写在一起。英语 HFN 只说明眼下幸福，不能据此推断配对人数。
+原作与同人	zh-snovel	无CP文	en-fanfic	genfic	两个标签都可能用来寻找少谈恋爱的作品。有没有背景关系和副线要继续看简介及其他标签。
+认同	ja-smeme	それな	ko-smeme	킹정	日语是同辈间顺着上一句表示认同，韩语把认同改成夸张的加强版。给不熟悉的长辈回话时要另选措辞。
+替人说出来	zh-xtalk	嘴替	ja-smeme	わかりみ	中文把说出心声的人叫作嘴替。日语用名词式表达说自己有共鸣，重点落在感受上。
+反问	zh-xtalk	我请问呢	ru-chat	в смысле	中文这句常带无语或质疑。俄语可以真的追问含义，也可以表示惊讶，接在自己话后还能引出解释。
+缩写致歉	zh-xtalk	dbq	en-chat	sry	中文取拼音首字母，英语在 sorry 里省去几个字母。对方在意这件事时，写清歉意和原因更合适。
+熟人招呼	ko-chat	안뇽	en-gb	hiya	韩语把常用问候改得俏皮，多用于熟人。英国英语的 hiya 也能用于日常服务场景。
+寒暄	en-gb	you alright	en-us	howdy	英国碰面时可以用问句打招呼，也可能真的在关心对方。美国南部、西部等地的 howdy 是简短的问候语。
+早安	en-newzealand	Mōrena	ja-stalk	おはようございます	前者保留毛利语长音符，可见于新西兰英语邮件。日语后者带礼貌形式，熟人之间还常省去后半段。
+讲近况	en-philippines	SKL	en-chat	tbf	菲律宾英语的 SKL 常用来引出随口分享。英语 tbf 常引出补充观点或让步，都能放句首但承接的话题不同。
+校园简称	es-sfacu	facu	pt-squebrada	facu	阿根廷西语从 facultad 缩来，巴西葡语从 faculdade 缩来。写法恰好一样，可以保留各自语言的联想搭配。
+新生	de-xcampus	Ersti	pt-xcampuspt	caloiro	德国校园里是对刚入学学生的简称。葡萄牙高校里这个称呼还常与迎新传统一起出现。
+迎新	de-xcampus	Ersti-Woche	pt-xcampuspt	praxe	德语直接说新生周，葡萄牙高校的 praxe 常指特定的传统迎新活动。一般入学说明会也可单独举行。
+求职阶段	ja-xoffice	就活	ru-srabota	собес	日语可指整段求职活动，俄语短写具体指面试。问进度时区分在找工作还是已约到面试。
+地区口语	pt-sminas	bão	en-singapore	swee	都能用来夸不错。前者把米纳斯等地的发音写下来，后者常在新加坡英语里夸事情办得漂亮。
+随口肯定	es-colombia	sisas	pt-ptconversa	ya	两者都可能是朋友间简短的肯定回答。这里分别按哥伦比亚西语和葡萄牙口语解释。
+接数字梗	es-espana	six seven	en-smemes	67	西班牙的社群可以直接借用英语发音来接梗。英语评论区也会只写两个数字，和具体数值靠上下文区分。
+刷气场	pt-papo	farmar aura	en-smemes	aura farming	葡语借来 farm 再变成当地动词，英语使用名词式搭配。都可调侃有人刻意摆出很帅的姿态。
+梗图	fr-smoimoi	moimoi	de-smaimai	Maimai	法语把两个 me 玩笑式地换成两个 moi，德语按拆音改写。是部分社区的趣味拼法，不能代替所有场合的 meme。
+论坛昵称	fr-smoimoi	jlailu	de-smaimai	Lases	两个社区都拿 Reddit 和 read it 的读音关系开玩笑，再按本地语言写成站名昵称。
+硬译笑话	fr-smoimoi	trouduction	de-smaimai	Zangendeutsch	法语故意改写翻译这个词，德语戏称生硬直译的语言风格。读梗时可以留意原来的外语搭配。
+刷白金	es-splatino	platinar	fr-splatine	platiner	西班牙语和法语分别用当地动词词尾表示取得白金奖杯。输入时保留词尾差别，便于后续变位。
+通关与奖杯	pt-jogar	zerada	ru-splatina	выбить платину	巴西葡语单说完成一次通关，俄语这个搭配具体指刷出白金奖杯，完成主线未必就能拿到。
+重玩	pt-jogar	rejogar	ru-splatina	перепройти	葡语是再玩一次，俄语这里多指重新打通一遍。只想回去玩几关时可以说得更具体。
+跑步缩写	fr-scourse	CAP	en-smemes	no cap	法语跑团的三个字母指跑步，英语熟人聊天里 no cap 表示没有吹牛。看是训练记录还是对话回应。
+留言语气	ko-smeme	킹받다	en-smemes	ragebait	韩语常是又好气又好笑的感受。英语后者在评价内容有意激怒别人，已经涉及对动机的判断。
+开发与创作	zh-screator	Vibe Coding	en-dev	vibe coding	中文创作者社群会直接夹用英语短语，英语开发者也用它聊自然语言驱动的编程尝试。按两种输入环境保留写法。
+创作评价	zh-screator	AI味	en-smemes	AI slop	中文可指某些让人联想到生成内容的风格。英语后者有明显贬义，往往还在批评质量。两者都不能单凭观感确认来源。

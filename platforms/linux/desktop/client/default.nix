@@ -25,8 +25,11 @@ stdenv.mkDerivation {
       ../theme/catalog.cmake
       ../theme/catalog.h.in
       ../theme/catalog.json
+      ../theme/presets.json
       ../../../../engine/include/prelude_art.h
       ../../../../engine/include/prelude_colors.h
+      ../../../../engine/include/prelude_presets.h
+      ../../../../engine/include/prelude_preset_data.h
     ];
   };
   cmakeDir = "../platforms/linux/desktop/client";

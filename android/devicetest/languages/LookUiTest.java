@@ -79,7 +79,68 @@ public final class LookUiTest extends Instrumentation {
                         && target.isSelected()==(p.style==Skin.LIQUID),"style retains palette");
             }
         }
-        check(colors==16 && found.size()==Skin.STYLES.length,"complete style gallery");
+        check(colors==16 && found.size()==Skin.FIRST_PRESET,"complete style gallery");
+        presetGallery(c);
+    }
+
+    private void presetGallery(Context c) {
+        Skin.activate(c,Skin.presetId(Skin.FIRST_PRESET+3,2));
+        final Skin.Profile[] clicked=new Skin.Profile[1];
+        ViewGroup plain=LookPicker.styleCards(c,new PreludeUi(c),Skin.activeId(c),576,new LookPicker.OnPick() {
+            public void pick(Skin.Profile p) { clicked[0]=p; }
+        });
+        ((ViewGroup)plain.getChildAt(1)).getChildAt(0).performClick();
+        check(clicked[0]!=null && !Skin.fixed(clicked[0].style),"presets hide the shared palette");
+        HashSet<Integer> found=new HashSet<>();
+        final int[] group={0};
+        ViewGroup gallery=LookPicker.presetCards(c,new PreludeUi(c),Skin.activeId(c),576,0,new LookPicker.OnPick() {
+            public void pick(Skin.Profile p) { clicked[0]=p; }
+        },new PreludeUi.OnPick() { public void pick(int i) { group[0]=i; } });
+        ViewGroup chips=(ViewGroup)((ViewGroup)gallery.getChildAt(0)).getChildAt(0), grid=(ViewGroup)gallery.getChildAt(1);
+        check(chips.getChildCount()==PresetLooks.GROUPS.length,"preset groups");
+        for (int g=0;g<chips.getChildCount();g++) {
+            chips.getChildAt(g).performClick();
+            check(group[0]==g && chips.getChildAt(g).isSelected(),"select preset group");
+            if (g==0) {
+                ViewGroup first=(ViewGroup)((ViewGroup)grid.getChildAt(0)).getChildAt(0);
+                ((android.widget.TextView)first.getChildAt(1)).setText("Long name\nSecond line");
+            }
+            gallery.measure(View.MeasureSpec.makeMeasureSpec(576,View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+            gallery.layout(0,0,576,gallery.getMeasuredHeight());
+            for (int i=0;i<grid.getChildCount();i++) {
+                ViewGroup row=(ViewGroup)grid.getChildAt(i);
+                for (int j=0;j<row.getChildCount();j++) {
+                    check(row.getHeight()>0 && row.getChildAt(j).getHeight()==row.getHeight(),
+                            "equal card heights for translated labels");
+                    check(row.getChildAt(j).performClick(),"clickable preset");
+                    Skin.Profile p=clicked[0];
+                    check(p.palette==2 && LookPicker.groupOf(p.style)==g && found.add(p.style)
+                            && row.getChildAt(j).isSelected()==(p.style==Skin.FIRST_PRESET+3),"preset "+p.name);
+                }
+            }
+        }
+        check(found.size()==PresetLooks.NAMES.length,"complete preset gallery");
+    }
+
+    /** 主要文字、候选、角标和展开面板在各自底色上的对比度。 */
+    private void presetInk(Context c) {
+        for (int mode=1;mode<=2;mode++) {
+            c.getSharedPreferences("settings",0).edit().putInt("theme_mode",mode).apply();
+            for (int style=Skin.FIRST_PRESET;style<Skin.STYLES.length;style++) {
+                String name=Skin.STYLES[style]+" "+mode;
+                PreludeUi ui=new PreludeUi(c,0,style);
+                EditionMaterial look=KeyMaterial.create(ui,Skin.load(c,Skin.get(c,Skin.presetId(style,0)))).edition;
+                int[] k=look.colors;
+                check(ratio(k[EditionLooks.INK],k[EditionLooks.KEY])>=4.5,"key ink "+name);
+                check(ratio(look.barInk(),k[EditionLooks.DECK])>=4.5,"bar ink "+name);
+                check(ratio(ui.text,ui.key)>=4.5 && ratio(ui.text,ui.keyFunc)>=4.5 && ratio(ui.text,ui.bg)>=4.5
+                        && ratio(ui.text,ui.keyPressed)>=4.5,"panel ink "+name);
+                check(ratio(ui.onAccent,ui.accent)>=4.5,"accent ink "+name);
+                check(ratio(ui.dim,ui.key)>=3 && ratio(ui.dim,ui.bg)>=3,"panel detail "+name);
+                check(ratio(look.hint(),k[EditionLooks.KEY])>=3,"key hint "+name);
+            }
+        }
     }
 
     private void perStyle(Context c) {
@@ -112,7 +173,7 @@ public final class LookUiTest extends Instrumentation {
         check(Skin.galleryPalette(c,Skin.LIQUID,7)==7,"switching back to shared color");
     }
 
-    private void previews(Context c) {
+    private void previews(Context c) throws java.io.IOException {
         HashSet<Integer> images=new HashSet<>();
         int height=0;
         for (int mode=1;mode<=2;mode++) {
@@ -128,13 +189,19 @@ public final class LookUiTest extends Instrumentation {
                     int[] pixels=new int[720*(height-top)];
                     b.getPixels(pixels,0,720,0,top,720,height-top);
                     check(images.add(Arrays.hashCode(pixels)),"duplicate keyboard "+mode+" "+p.name);
+                    if (capturePresets && Skin.fixed(style)) {
+                        File png=new File(c.getExternalFilesDir(null),"preset-"+style+"-"+mode+".png");
+                        try (FileOutputStream stream=new FileOutputStream(png)) {
+                            check(b.compress(Bitmap.CompressFormat.PNG,100,stream),"write "+png.getName());
+                        }
+                    }
                 } finally { b.recycle(); }
                 if (style>=Skin.FROSTED) split(LookPicker.preview(c,p));
             }
         }
     }
 
-    private boolean capture;
+    private boolean capture,capturePresets;
     private static double ratio(int ink, int background) {
         double a=android.graphics.Color.luminance(ink), b=android.graphics.Color.luminance(background);
         return (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
@@ -247,6 +314,7 @@ public final class LookUiTest extends Instrumentation {
     @Override public void onCreate(Bundle args) {
         super.onCreate(args);
         capture=args!=null && "yes".equals(args.getString("capture"));
+        capturePresets=args!=null && "yes".equals(args.getString("capturePresets"));
         start();
     }
 
@@ -270,7 +338,7 @@ public final class LookUiTest extends Instrumentation {
             presets(c);
             runOnMainSync(new Runnable() {
                 @Override public void run() {
-                    try { previews(c); picker(c); perStyle(c); transparency(c); custom(c); edition(c); }
+                    try { previews(c); picker(c); presetInk(c); perStyle(c); transparency(c); custom(c); edition(c); }
                     catch (Throwable t) { failure=t; }
                 }
             });

@@ -278,6 +278,12 @@ LOOK(0) LOOK(1) LOOK(2) LOOK(3) LOOK(4) LOOK(5) LOOK(6) LOOK(7) LOOK(8) LOOK(9) 
         item.target = self;
         item.state = i==prefs.look ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    // Presets are chosen in the settings window. Show the active one here.
+    if (pre_is_preset(prefs.look)) {
+        NSMenuItem *item = [list addItemWithTitle:PREString(locale, @(pre_looks[prefs.look].name)) action:NULL keyEquivalent:@""];
+        item.enabled = NO;
+        item.state = NSControlStateValueOn;
+    }
     [list addItem:NSMenuItem.separatorItem];
     NSArray *names = @[PREString(locale, @"跟随系统"),PREString(locale, @"浅色"),PREString(locale, @"深色")];
     for (int i=0; i<3; ++i) {

@@ -18,29 +18,37 @@ typedef struct PreMark {
     int dots;
 } PreMark;
 typedef void (*PreBrush)(void *, PreMark);
-typedef struct PreArt {
-    void *surface;
-    PreBrush draw;
-    int style, dark, quiet;
-    unsigned accent, text;
-    PreColors c;
-    double radius,focus;
-} PreArt;
-
 static inline unsigned pre_mix(unsigned a, unsigned b, int percent) {
     unsigned result=0;
     for (int shift=0;shift<=16;shift+=8)
         result |= ((((a>>shift)&255)*(100-percent)+((b>>shift)&255)*percent+50)/100)<<shift;
     return result;
 }
+#include "prelude_presets.h"
+typedef struct PreArt {
+    void *surface;
+    PreBrush draw;
+    PrePathBrush path; // set by the host, only the presets use it
+    int style, dark, quiet;
+    unsigned accent, text;
+    PreColors c;
+    double radius,focus;
+} PreArt;
 static inline PreArt pre_art(void *surface, PreBrush draw, int style, int accent, int dark, int quiet) {
-    if (style<0 || style>=12) style=0;
+    if (pre_is_preset(style)) {
+        const PreLook *look=&pre_looks[style];
+        const PreColors c=dark?look->dark:look->light;
+        const PreArt a={surface,draw,NULL,style,dark,quiet,pre_preset(style)->mode[dark!=0].accent,c.ink,c,
+                        (double)look->radius,(double)look->focus};
+        return a;
+    }
+    if (style<0 || style>=PRE_PRESET) style=0;
     const PreLook *s=&pre_looks[style];
     if (accent<0 || accent>=16) accent=s->accent;
     const unsigned ink=dark?pre_swatches[accent].dark:pre_swatches[accent].light;
     const unsigned text=(!dark && accent==11 && (style==PRE_LETTER || style==PRE_PIXEL)) ? 0x982911:
         (!dark && style==PRE_LETTER ? pre_mix(ink,s->light.ink,17):ink);
-    PreArt a={surface,draw,style,dark,quiet,ink,text,dark?s->dark:s->light,(double)s->radius,(double)s->focus};
+    PreArt a={surface,draw,NULL,style,dark,quiet,ink,text,dark?s->dark:s->light,(double)s->radius,(double)s->focus};
     return a;
 }
 static inline void pre_shape(const PreArt *a,double x,double y,double w,double h,double r,unsigned color,double stroke){
@@ -73,6 +81,10 @@ static inline PreMark pre_dot_field(const PreArt *a,double w,double h){
 static inline void pre_backdrop(const PreArt *a,double w,double h,double bar){
     const PreColors c=a->c;
     const int s=a->style;
+    if (pre_is_preset(s)) {
+        pre_preset_card(a->surface,a->path,&c,s,a->dark,a->quiet,w,h);
+        return;
+    }
     const unsigned fine=pre_mix(c.base,c.ink,16);
     if (s==PRE_NEON && !a->quiet){
         pre_band(a,1,1,w-2,h-2,a->radius-1,pre_mix(c.base,c.band0,50),c.base,pre_mix(c.base,c.band2,42));
@@ -115,6 +127,15 @@ static inline PreTextInk pre_cell(const PreArt *a,int index,int selected,int hov
     const PreColors c=a->c;
     const int s=a->style;
     const double middle=y+h*.5;
+    if (pre_is_preset(s)) {
+        PreTextInk text={c.muted,c.ink,selected};
+        if (selected) {
+            text.label=text.word=pre_preset_text(&c,s,a->dark,PRE_PICKED);
+            pre_preset_pick(a->surface,a->path,&c,s,a->dark,x,y,w,h);
+            if (hover||down) pre_shape(a,x+1,y+1,w-2,h-2,a->focus,text.word,1.25);
+        } else if (hover||down) pre_shape(a,x,y,w,h,a->focus,pre_mix(c.base,a->accent,down?20:11),0);
+        return text;
+    }
     const int grid=s==PRE_GRID, receipt=s==PRE_LETTER, bare=s==PRE_BARE, pixel=s==PRE_PIXEL;
     unsigned fill=a->accent, foreground=c.onAccent;
     if(s==PRE_TYPEWRITER){

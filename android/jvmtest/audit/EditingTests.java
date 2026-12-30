@@ -10,6 +10,22 @@ import static com.shurufa.ime.PredictionProbe.*;
 
 /** Punctuation insertion, draft edits and native cursor fallbacks on isolated fields. */
 final class EditingTests {
+    /** A controlled editor can apply each commit to the same field value until
+     * the host renders its next frame. Only the last replacement survives. */
+    private static final class Remark extends InputConnection {
+        final String prefix;
+        String payload;
+        int commits;
+        Remark(String prefix) { this.prefix=fixed=prefix; }
+        @Override public boolean commitText(CharSequence s,int position) {
+            fixed=prefix;
+            after="";
+            commits++;
+            payload=s.toString();
+            return super.commitText(s,position);
+        }
+    }
+
     private static void field(String left,String right) {
         check(left.equals(ime.editor.fixed) && right.equals(ime.editor.after),
                 "expected "+left+"|"+right+" got "+ime.editor.fixed+"|"+ime.editor.after);
@@ -27,6 +43,12 @@ final class EditingTests {
             check(TextEditing.closing(l,"左","右").isEmpty(),"interior "+pair);
             check(TextEditing.closing(l,null,"").isEmpty(),"unknown left "+pair);
             check(TextEditing.closing(l,"",null).isEmpty(),"unknown right "+pair);
+            Remark note=new Remark("备注 ");
+            EditorActions editing=new EditorActions();
+            check(editing.type(note,l,"") && note.commits==1 && pair.equals(note.payload)
+                    && note.fixed.equals(note.prefix+l) && note.after.equals(r),"single replacement "+pair);
+            check(editing.type(note,r,"") && note.commits==1 && note.fixed.equals(note.prefix+pair)
+                    && note.after.isEmpty(),"skip only the inserted closer "+pair);
         }
         check(TextEditing.closing("。","","").isEmpty() && TextEditing.closing("'","l","").isEmpty(),
                 "ordinary punctuation and apostrophe");
@@ -56,9 +78,94 @@ final class EditingTests {
         check(TextEditing.rawIndex("ni'hao","64426",4,true)==3,"T9 display to digits");
     }
 
+    private static void filtered() {
+        EditorActions actions=new EditorActions();
+        InputConnection shortField=new InputConnection() {
+            @Override public boolean commitText(CharSequence s,int pos) {
+                return super.commitText(s.subSequence(0,1),pos);
+            }
+        };
+        shortField.fixed="原文";
+        check(actions.type(shortField,"（","") && shortField.fixed.equals("原文（")
+                && shortField.after.isEmpty() && shortField.arrows==0,"one character left, keep the opener");
+        shortField.after="）";
+        check(actions.type(shortField,"）","") && shortField.fixed.equals("原文（）")
+                && shortField.after.equals("）"),"a filtered closer is never tracked");
+        InputConnection blocked=new InputConnection() {
+            @Override public boolean commitText(CharSequence s,int pos) { return true; }
+        };
+        blocked.fixed="保留";
+        check(actions.type(blocked,"【","") && blocked.fixed.equals("保留") && blocked.arrows==0,
+                "field at capacity must not move");
+        blocked.fixed="备注【】【】";
+        check(actions.type(blocked,"【","") && blocked.fixed.equals("备注【】【】") && blocked.after.isEmpty(),
+                "a full field that already ends in the same pair must not move");
+        blocked.fixed="备注【】"; blocked.snapshot=false;
+        check(actions.type(blocked,"【","") && blocked.fixed.equals("备注【】") && blocked.arrows==0,
+                "a legacy editor at capacity must not enter an old pair");
+        blocked.fixed="【】【】";
+        check(actions.type(blocked,"【","") && blocked.fixed.equals("【】【】") && blocked.arrows==0,
+                "an unchanged legacy window is not proof of a write");
+        InputConnection repeated=new InputConnection();
+        repeated.fixed="备注【】【】";
+        check(actions.type(repeated,"【","") && repeated.fixed.equals("备注【】【】【") && repeated.after.equals("】"),
+                "consecutive pairs are still editable when accepted");
+        InputConnection noOffset=new InputConnection();
+        noOffset.unknownOffset=true;
+        noOffset.fixed="行\n🧑🏽‍💻";
+        check(actions.type(noOffset,"{","") && noOffset.fixed.equals("行\n🧑🏽‍💻{")
+                && noOffset.after.equals("}") && noOffset.arrows==1,"relative move with unknown window offset");
+        InputConnection noMove=new InputConnection() {
+            @Override public boolean setSelection(int a,int b) { throw new UnsupportedOperationException(); }
+            @Override public boolean sendKeyEvent(android.view.KeyEvent event) { return false; }
+        };
+        check(actions.type(noMove,"《","") && noMove.fixed.equals("《》") && noMove.after.isEmpty(),
+                "a refused caret move never repeats or deletes either half");
+        InputConnection moved=new InputConnection() {
+            @Override public boolean setSelection(int a,int b) {
+                super.setSelection(a,b);
+                return false;
+            }
+        };
+        moved.after="原文";
+        check(actions.type(moved,"「","") && moved.fixed.equals("「") && moved.after.equals("」原文")
+                && moved.arrows==0,"a rejected but applied selection never moves twice");
+        check(actions.type(moved,"」","") && moved.fixed.equals("「」") && moved.after.equals("原文")
+                && moved.arrows==0,"skipping a closer never jumps over the following text");
+        InputConnection stale=new InputConnection() {
+            @Override public boolean commitText(CharSequence s,int pos) {
+                super.commitText(s,pos);
+                throw new IllegalStateException("host disconnected after accepting an edit");
+            }
+        };
+        check(!actions.type(stale,"【","") && stale.fixed.equals("【】") && stale.arrows==0,
+                "a throwing commit is not replayed");
+        InputConnection placed=new InputConnection() {
+            @Override public boolean commitText(CharSequence s,int pos) {
+                super.commitText(s,pos);
+                return setSelection(fixed.length()-1,fixed.length()-1);
+            }
+        };
+        check(actions.type(placed,"“","") && placed.fixed.equals("“") && placed.after.equals("”")
+                && placed.arrows==0,"host already placed the caret");
+        InputConnection composing=new InputConnection();
+        composing.fixed="很长的备注🧑🏽‍💻";
+        composing.composing="left";
+        check(actions.type(composing,"[","left") && composing.fixed.equals("很长的备注🧑🏽‍💻[")
+                && composing.after.equals("]") && composing.composing.isEmpty(),
+                "replaces a composing span and uses the absolute UTF-16 offset");
+    }
+
     private static void host() throws Exception {
         ime.prefs.putString("mode","qwerty").putBoolean("start_english",false).putBoolean(TextEditing.PAIRS,true);
-        normal(); ime.onKey("（");field("（","）");
+        Remark note=new Remark("");
+        ime.editor=note;
+        android.view.inputmethod.EditorInfo info=new android.view.inputmethod.EditorInfo();
+        info.inputType=TYPE_CLASS_TEXT;
+        ime.onStartInputView(info,false); settled();
+        ime.onKey("（");field("（","）");
+        check(note.commits==1 && "（）".equals(note.payload),"the IME sends one pair to the remark editor");
+        finish();normal();ime.onKey("（");field("（","）");
         type("nihao"); ime.onKey("SPACE"); settled();field("（你好","）");
         ime.onKey("）");field("（你好）","");
         finish();normal();
@@ -67,12 +174,12 @@ final class EditingTests {
             Build.VERSION.SDK_INT=26;
             ime.onKey("[");field("[","]");
             ime.onKey("]");field("[]","");
-            check(ime.editor.arrows==1,"legacy overtype uses a single right arrow");
+            check(ime.editor.arrows==2,"legacy insertion and overtype each use a single arrow");
         } finally { Build.VERSION.SDK_INT=api; }
         finish();normal();ime.editor.permitsSelection=false;
         ime.onKey("“");field("“","”");
         ime.onKey("”");field("“”","");
-        check(ime.editor.arrows==1,"editor rejecting setSelection can skip a generated closer");
+        check(ime.editor.arrows==2,"editor rejecting setSelection can enter and skip a generated closer");
         finish();normal();ime.editor.after="）";ime.onKey("（");field("（","）");
         finish();normal();ime.editor.fixed="左";ime.editor.after="右";ime.onKey("【");field("左【","右");
         finish();normal();ime.editor.after="原文";ime.onKey("「");field("「","」原文");
@@ -81,7 +188,7 @@ final class EditingTests {
         finish();normal();ime.editor.after=null;ime.onKey("【");
         check(ime.editor.fixed.equals("【") && ime.editor.after==null,"editor refused context");
         finish();normal();ime.editor.accepts=false;ime.onKey("{");field("","");
-        ime.editor.accepts=true;ime.editor.acceptsClose=false;ime.onKey("{");field("{","");
+        ime.editor.accepts=true;ime.editor.acceptsClose=false;ime.onKey("{");field("{","}");
         finish();normal();ime.prefs.putBoolean(TextEditing.PAIRS,false);ime.onKey("[");field("[","");
         ime.prefs.putBoolean(TextEditing.PAIRS,true);
         finish();start(PASSWORD,0);type("a(");ime.onCursorMove(-1);field("a","(");
@@ -161,6 +268,7 @@ final class EditingTests {
     static void run() throws Exception {
         int before=checks;
         rules();
+        filtered();
         host();
         trial();
         System.out.println("Symbol pairing / cursor "+(checks-before)+" assertions");

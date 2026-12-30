@@ -82,3 +82,50 @@ Free Fire	es-freefire pt-ff	无	侧重拉美西语和巴西葡语玩家的本地
 城市漫游与碰面	zh-shanghai zh-suzhou zh-changsha zh-qingdao ja-kyoto ko-busan en-singapore fr-marseille fr-lille pt-rio pt-lisboa pt-porto ru-msk ru-spb	无	地标、区名和碰面习惯按城市选取，地铁票卡和路线名称不会自动更新。
 种植与户外生活	zh-garden zh-succulent ru-dacha ru-forest	无	种植、郊外小屋和采集各有本地社群用语，按爱好选取。
 穿搭与造型	ko-fashion	lolitafashion uniform hanfu	韩语包按场合、造型和个人色彩选词，中文既有包侧重特定服装文化。
+快递自提与网购退换	zh-xparcel en-xparcel en-xpostgb en-xpostus en-xpostca en-xpostau en-xpostsg ja-xparcel ko-xparcel es-xparcel es-xparcelmx fr-xparcel fr-xcaparcel de-xparcel de-xchparcel pt-xparcel pt-xparcelpt ru-xparcel	无	区分上门收件、柜机自提和放在指定地点。投递通知、运单及取件编号各有用途。
+租房、搬运与交接	zh-xrent en-xrent en-xhomegb en-xhomeus ja-xrent ko-xrent es-xrent es-xrentmx es-xrentco fr-xrent fr-xcarent de-xrent de-xchrent de-xatrent pt-xrent pt-xrentpt ru-xrent	无	按地区核对押金、租约、户型和交接记录。韩国全租、英国合租、巴西验房有不同说法。
+高校迎新与选课	zh-xcampus en-xcampus en-xunigb en-xunius ja-xcampus ko-xcampus es-xcampus es-xcampusmx fr-xcampus fr-xcacampus de-xcampus pt-xcampus pt-xcampuspt ru-xcampus ru-xkzcampus ru-xbycampus ru-xuzcampus	无	从入学材料到学院、学籍和修课。相同的学年、文凭和考核名在不同教育制度下未必等价。
+团队会议、出勤与休假	zh-xoffice en-xoffice ja-xoffice ko-xoffice es-xoffice fr-xoffice de-xoffice de-xatoffice pt-xoffice pt-xofficept ru-xoffice	无	安排会议、跟进待办和沟通请假。地区休假名称保留本地写法，用词不说明适用条件。
+读屏与数字无障碍	zh-xaccess en-xaccess ja-xaccess ko-xaccess es-xaccess fr-xaccess de-xaccess pt-xaccess pt-xaccesspt ru-xaccess	input-method	对照读屏、键盘焦点、字幕、手语和辅助工具名。按系统与语言选择相应叫法。
+播客录音与声音后期	zh-xaudio en-xaudio ja-xaudio ko-xaudio es-xaudio fr-xaudio de-xaudio pt-xaudio ru-xaudio	music-production editing	区分录制设备、工程文件、音轨剪辑、混音和节目发布，按工作流程查找。
+自行车通勤与检修	zh-xbike en-xbike ja-xbike ko-xbike es-xbike es-xbikemx fr-xbike de-xbike pt-xbike pt-xbikept ru-xbike de-rad ru-bike	cycling	预约修车、说明异响、核对零件和租还共享单车。车店叫法和配件全称可以不同。
+服装制版与机缝	zh-xsew en-xsew ja-xsew ko-xsew es-xsew fr-xsew de-xsew pt-xsew ru-xsew zh-knit	无	查纸样、布纹、缝份和缝纫机部件。中文的面线和省道在制衣时有专门含义。
+天文观测与深空摄影	zh-xastro en-xastro ja-xastro ko-xastro es-xastro fr-xastro de-xastro pt-xastro ru-xastro	astronomy	观测设备、星空和成像条件分开查。天文观测中 seeing 常指视宁度。
+宠物照料、领养与外出	zh-xpet en-xpet ja-xpet ko-xpet es-xpet fr-xpet de-xpet pt-xpet ru-xpet	pets	核对接养、临时照护、用品和带宠物外出的不同表达。按城市和生活场景选择。
+新能源车充换电	zh-xcharge en-xcharge	无	讨论续航、充电站、连接器和计量单位。接口与计费名称有地区差异。
+桌面三维打印	zh-xprint en-xprint	blender	从建模、切片到耗材与成型。部分材料和格式缩写按字面保留。
+空间数据与地图制图	zh-xgps en-xgps	hiking	区分坐标系、地图投影、图层、栅格和野外轨迹等概念。
+天气预报与日常观测	zh-xweather en-xweather es-xweather pt-xweather	无	天气图、风雨和气温。天气预报中的说法与地方农谚分开整理。
+水文测站与流域	zh-xwater en-xwater	无	查河流、水位、流量和集水区。英语资料保留测站惯用的拼写和单位。
+农时、作物与牧场	zh-xfarm en-xfarm en-xdairynz	无	对照中国农时、北美大田术语和新西兰放牧词。月份和季节不跨半球套用。
+印制电路板与电子制作	zh-xpcb en-xpcb	keyboards	从元件符号、封装和走线到加工交付。制作键盘的硬件用语也可参考中文旧包。
+博物馆预约与藏品	zh-xmuseum en-xmuseum	无	参观预约、入馆时段、讲解与馆藏说明。票种和寄存设施按具体场馆核对。
+网购优惠与广告短句	zh-xmarket en-xmarket	无	核对促销门槛、领券和结算。用于转述常见活动话术，不代表活动正在进行。
+陶艺成型、烧制与釉色	zh-xpottery en-xpottery ja-xpottery ko-xpottery es-xpottery fr-xpottery de-xpottery pt-xpottery ru-xpottery	无	对照工作室里拉坯、修坯和施釉的叫法。日语圈足一类专用读音优先用完整复合词。
+节气、农谚和天气顺口溜	zh-xseason zh-xfarm zh-xweather	无	对照节令、田间活动和口传的上下句。保留地域异文，不能据此推算实际天气。
+网游求助、招募与接话	zh-xtalk zh-naruto-lab zh-naruto-echo en-party ja-coop ko-chat es-chat fr-messages de-chat pt-papo ru-chat	party danmaku	查看玩家向陌生人求助和熟人间接梗的不同语气。问候、缩写和语音组队分别按语言选择。
+家庭园艺与育苗	en-xgarden ja-xgarden ko-xgarden es-xgarden fr-xgarden de-xgarden pt-xgarden zh-garden ru-dacha	无	家庭菜地、育苗盘和盆栽。德国市民菜园也会出现协会用语。
+相机对焦与拍摄设置	zh-xshots en-xshots ko-photos	photography	核对菜单、测光、对焦与快门设置。不同品牌对同一功能的叫法有差异。
+垂钓装备与约钓	en-xfishing ja-xfishing ko-xfishing ru-fish	angling	查竿、线、轮、钓法与钓友交流，鱼名和水域各有地区习惯。
+羽毛球与双打约练	en-xbadminton ja-xbadminton ko-xbadminton fr-xbadminton de-xbadminton ru-xbadminton	badminton	区分单打和双打、发球区、球路以及场馆交流。
+茶席、冲泡和茶器	en-xtea ja-xtea ko-xtea de-xtea ru-xtea	tea	按当地茶礼选词。英式红茶、东弗里斯兰茶叙、日本茶道、韩国茶礼与俄式茶炊各有专称。
+观鸟与野外清单	en-xbird	birding	识别、叫声和记录清单可分开查，注意普通鸟名与当地名录的对应。
+温泉、公共浴场和蒸浴	en-xbath ja-xbath ko-xbath ru-xbath ja-sauna	无	日本钱汤、韩国汗蒸房和俄罗斯蒸浴分别收词。英语包用于交流日本旅行。
+铁路订座与城市公交	en-xrailgb en-xrailin es-xtransitar zh-rail zh-metro ja-rail ko-transit fr-transports de-bahn pt-sp ru-rail	无	查英国铁路票种、印度铁路铺位与候补、阿根廷公共交通卡，也可对照其他语种的通勤用词。
+将棋、围棋与棋类对局	ja-xshogi ko-xbaduk zh-go zh-xiangqi zh-chess de-schach ru-chess	board-games	将棋、围棋、象棋和国际象棋各有独立规则。查当地棋谱和对局短语时分开使用。
+图书馆借阅、检索与预约	zh-xlibrary en-xlibrary ja-xlibrary ko-xlibrary es-xlibrary fr-xlibrary de-xlibrary pt-xlibrary ru-xlibrary en-book ja-books ko-webnovel es-lectura fr-livres de-books pt-livros ru-books	无	读者证、馆际互借、续借和预约取书的说法各有不同。电子借阅服务和馆内预约按所在馆查询。
+字体排版、校样与印前	zh-xtype en-xtype ja-xtype ko-xtype es-xtype fr-xtype de-xtype pt-xtype ru-xtype ja-doujin ko-doujin	artist-alley	按本地书写习惯查字距、行距、版心、校样和成品裁切。出血、基线和追踪等术语在不同领域另有含义。
+分类回收与二手物品	zh-xreuse en-xreuse en-xreuseus ja-xreuse ko-xreuse es-xreuse fr-xreuse de-xreuse pt-xreuse ru-xreuse	无	区分分类名称、上门收取和送到回收点的说法。各地收集方式和项目名称不同，词表不提供处置建议。
+奶酪制作与餐桌	fr-xcheese fr-cuisine en-xdairynz	无	从奶酪制作和熟成到食用搭配。奶牛养殖和日常烹饪另列关联包。
+中文网文阅读与写作	zh-snovel	web-fiction novel-review novel-draft novel-craft novel-qidian novel-fanqie novel-jinjiang novel-cultivation novel-infinite novel-system novel-farm novel-romance novel-transmigration novel-fans novel-adapt novel-audio novel-global	可按读者、写手、站点、题材和改编挑选。含英数的章节标签和结局提示收在网文读者标签包。
+网络连载与读者互动	zh-snovel en-sserial en-slitrpg ja-snovel ja-sserial ko-webnovel ko-sserial es-srelatos pt-fanfic fr-fanfic fr-livres de-fanfic de-books ru-spishem ru-fic	web-fiction novel-review novel-draft novel-craft novel-qidian novel-fanqie novel-jinjiang novel-fans novel-global	按各站点的作者操作、读者留言和找书方式整理。不同语种的题材标签并非一一对应。
+同人互评与创作提醒	zh-snovel en-fanfic ja-doujin ko-doujin es-srelatos pt-fanfic fr-fanfic de-fanfic ru-fic	fanworks fanworks-talk novel-fans novel-romance	查看约稿、配对、关系和剧透用语。按社区习惯标注，留意对方是否希望收到修改意见。
+评论区接梗与日常缩写	zh-xtalk en-smemes en-chat ja-smeme ja-stalk ko-smeme ko-chat es-espana es-argentina pt-papo pt-ptconversa fr-smoimoi fr-france fr-quebec de-sbrudi de-smaimai de-sdialekt ru-spikcha ru-chat	net-reaction remix-memes life-rhythm	区分熟人调侃、地区用法和平台梗，避免把同一个语气套到所有语言。
+网游战报与直播聊天	zh-naruto-arena en-party en-stream ja-vtuber ko-chzzk es-splatino es-sdirectos pt-jogar pt-live fr-splatine fr-stream de-zocken de-stream ru-splatina ru-stream	kings-way naruto-duel naruto-memes yanyun-talk outcast-duel	区分观赛复盘、游戏内连麦、通关成就和主播观众的用语。
+国内新游与周年版本	zh-naruto-arena	petit-planet silver-palace outcast-duel azur-promilia phantom-blade kings-way game-trials yanyun-talk naruto-daily	按公开信息区分公测、正式发售、版本更新与测试招募。测试名称和玩家昵称随版本变化。
+跑团、抱石与体能赛	zh-climb en-sclimb en-run fr-scourse fr-grimpe pt-corrida ru-run	running hyrox	约运动、讨论线路、分享装备或复盘完赛表现。注意项目间同形词的含义变化。
+球友约局与轮换	zh-tennis ja-xbadminton ko-xbadminton es-padel en-xbadminton fr-tennis	pickleball badminton table-tennis	拍类运动中的场地、轮换、手感和约球口语。
+手作体验与分享	zh-beads zh-xstitch zh-xpottery zh-wood ja-xpottery ko-xpottery en-xpottery	folk-craft journal	线下工坊的体验活动、原创图纸说明和晒作品用语。传统工艺与体验材料分开解释。
+数字创作与模型交流	zh-screator en-dev pt-sdev ru-srabota en-xprint	agent-work smart-glasses embodied-lab ai-models software-dev	写作者与开发者讨论工具、设备和生成效果时使用。按具体语境区分编程术语和创作圈的昵称。
+天然酵种、烘焙与晒包	en-sbake fr-boulangerie de-backstube	baking	保留不同语言对酵种、发酵和面包成品的称呼。
+校园生活与求职闲聊	zh-xcampus zh-xoffice en-xcampus en-xoffice ja-xcampus ja-xoffice ko-xcampus ko-swork es-sfacu pt-senem pt-xcampuspt fr-xcampus fr-sboulot de-xcampus ru-xcampus ru-srabota	life-rhythm	涉及不同地区的考试、职场缩写、同龄人之间的称呼和打工自嘲。工作邮件与熟人群聊分开使用。

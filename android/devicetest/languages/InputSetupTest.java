@@ -247,8 +247,43 @@ public final class InputSetupTest extends Instrumentation {
         finishSetup();
     }
 
+    private void pickCustomStyle(final int from, int to) {
+        final int[] chosen={-1};
+        runOnMainSync(new Runnable() { public void run() {
+            LookPicker.chooseStyle(new PreludeUi(current),from,new PreludeUi.OnPick() {
+                public void pick(int index) { chosen[0]=index; }
+            });
+        }});
+        int family=LookPicker.groupOf(to);
+        // The onboarding chips underneath have the same labels as the sheet.
+        // Wait for the sheet's own action before matching a group or style.
+        step("@取消",4);
+        tap("@"+(family<0 ? "配色与按键样式" : PresetLooks.GROUPS[family]));
+        step("@取消",4);
+        tap("@"+Skin.STYLES[to]);
+        check(chosen[0]==to,"custom style group resolves to its stored style ID");
+    }
+
     private void finishSetup() {
-        tap("guide.next"); tap("guide.next"); tap("guide.next");
+        tap("guide.next"); tap("guide.next");
+        Context c=getTargetContext();
+        String original=Skin.activeId(c);
+        int palette=PreludeUi.paletteOf(c);
+        int style=Skin.STYLES.length-1;
+        int family=LookPicker.groupOf(style);
+        tap("appearance.presetGroup."+family);
+        tap("appearance.preset."+style);
+        check(Skin.load(c).style==style && PreludeUi.paletteOf(c)==palette,"preset preserves the original palette");
+        recreate();
+        step("appearance.preset."+style,4);
+        check(Skin.load(c).style==style,"selection survives onboarding recreation");
+        pickCustomStyle(0,style);
+        pickCustomStyle(style,0);
+        check(Skin.load(c).style==style,"choosing a custom style does not overwrite the active style");
+        tap("appearance.style.0");
+        check(Skin.load(c).style==0 && PreludeUi.paletteOf(c)==palette,"switch back to configurable colors");
+        Skin.activate(c,original);
+        tap("guide.next");
         step("guide.page.4",4);
         tap("guide.presets"); tap("@百度输入法"); tap("@全部已选键盘");
         check(KeyboardLayout.read(prefs,"english").preset()==KeyboardLayout.UNIFIED,"bulk draft not saved yet");
