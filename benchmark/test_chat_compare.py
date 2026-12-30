@@ -52,6 +52,23 @@ class ChatCompareTest(unittest.TestCase):
         self.assertEqual(results['t9_initial_weighted']['changed_1'], 7)
         self.assertEqual(results['t9_initial_weighted']['old_5'], 0)
 
+    def test_nine_candidate_boundary_with_two_pages(self):
+        hit = ('见了面', 3)
+        others = [('见面', 3)] * 9
+        clients = [Stub(others + [hit]), Stub(others[:8] + [hit])]
+        with patch.object(chat.run, 'DEPTH', 18), patch.object(chat.run, 'Adapter', side_effect=clients):
+            row = chat.compare(['old', 'new'], [self.case])['t9_initial']
+        self.assertEqual((row['old_9'], row['new_9'], row['gained_9']), (0, 1, 1))
+        self.assertEqual((row['old_18'], row['new_18']), (1, 1))
+
+    def test_cutoffs_do_not_double_count_or_exceed_depth(self):
+        for depth in (6, 9):
+            with self.subTest(depth=depth), patch.object(chat.run, 'DEPTH', depth):
+                with patch.object(chat.run, 'Adapter', side_effect=[Stub([('见了面', 3)]), Stub([])]):
+                    row = chat.compare(['old', 'new'], [self.case])['t9_initial']
+                self.assertEqual(row[f'lost_{depth}'], 1)
+                self.assertEqual('old_9' in row, depth == 9)
+
     def test_cpu_is_measured_after_warmup(self):
         sample = dict(self.case, keys='9' * 10)
         with patch.object(chat.run, 'Adapter', side_effect=[Stub([]), Stub([])]), \

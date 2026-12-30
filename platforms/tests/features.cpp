@@ -653,21 +653,24 @@ int main(int argc,char **argv){
         auto old=ime.view().revision;ime.key(PRE_PAGE_DOWN);
         CHECK(ime.view().page==1&&!prelude_choose(ime.s,old,0));
         ime.reset();
-        const char *dictionary="PreludeWords1\t1\t3\t6b82320b759474ad2a645398107680f6128b32260f0855c20b3cac6f5f998515\n"
-             "星河工坊\txing he gong fang\t95\n语音画布\tyu yin hua bu\t85\n端云协同\tduan yun xie tong\t80\n";
+        // The base decoder can already compose 语音画布. Prove the
+        // synthetic homophone is absent before testing the pack alone.
+        ime.type("yuyinhuabu");CHECK(ime.find("玉茵桦布",false)==-1);ime.reset();
+        const char *dictionary="PreludeWords1\t1\t3\t9ccaeab9d0bba3bc08b37ca6a871c3a21253473793b00ec6636c69c2fc00f599\n"
+             "星河工坊\txing he gong fang\t95\n玉茵桦布\tyu yin hua bu\t85\n端云协同\tduan yun xie tong\t80\n";
         const auto wordsPreview=cmd("words.preview",dictionary);
         CHECK(!prelude_command(profile,"words.import",dictionary,"unconfirmed",nullptr));
         cmd("words.import",dictionary,wordsPreview.c_str());
         CHECK(cmd("words.list")==dictionary);
-        ime.reset();ime.type("yuyinhuabu");ime.top("语音画布");
+        ime.reset();ime.type("yuyinhuabu");ime.top("玉茵桦布");
         opt("skip.pinyin.wordPack",1);prelude_refresh(ime.s);
-        CHECK(ime.find("语音画布",false)<0 && std::string(ime.view().preedit)=="yuyinhuabu");
-        opt("inherit.pinyin",1);prelude_refresh(ime.s);ime.top("语音画布");
-        ime.reset();ime.type("yyhb");CHECK(ime.find("语音画布")>=0);
+        CHECK(ime.find("玉茵桦布",false)<0 && std::string(ime.view().preedit)=="yuyinhuabu");
+        opt("inherit.pinyin",1);prelude_refresh(ime.s);ime.top("玉茵桦布");
+        ime.reset();ime.type("yyhb");CHECK(ime.find("玉茵桦布")>=0);
         ime.reset();ime.key(PRE_SET_PINYIN);opt("wordPack",0);
-        ime.type("yuyinhuabu");CHECK(ime.find("语音画布",false)==-1);
+        ime.type("yuyinhuabu");CHECK(ime.find("玉茵桦布",false)==-1);
         ime.reset();opt("wordPack",1);cmd("words.clear");
-        ime.type("yuyinhuabu");CHECK(ime.find("语音画布",false)==-1);
+        ime.type("yuyinhuabu");CHECK(ime.find("玉茵桦布",false)==-1);
         ime.reset();
         CHECK(cmd("phrases.add","pinyin","wxsr","闻弦输入法")=="1");
         ime.type("wxsr");ime.top("闻弦输入法");

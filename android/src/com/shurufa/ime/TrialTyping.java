@@ -9,6 +9,8 @@ import java.util.List;
 
 /** 尺寸页的一次临时试打。仅在自己的串行工作线程访问，完全不连接编辑器和个人记录。 */
 final class TrialTyping {
+    // Bound prediction work independently of the editable spelling.
+    private static final int SEARCH_KEYS = 64, DRAFT_KEYS = 4 * SEARCH_KEYS;
     private final Context context;
     private final boolean correction;
     private Engine engine;
@@ -28,6 +30,7 @@ final class TrialTyping {
     private final ArrayList<String> dialog = new ArrayList<>();
     private List<float[]> ink = Collections.emptyList();
     private Result shown = new Result();
+    private List<Engine.Group> expanded;
     private int englishStart=-1, englishEnd;
     private EnglishEngine english;
     private String englishVersion;
@@ -85,6 +88,19 @@ final class TrialTyping {
         final ArrayList<String> labels = new ArrayList<>(), hints = new ArrayList<>();
         List<String> syllables = Collections.emptyList();
         List<Engine.Candidate> words = Collections.emptyList();
+
+        // Keep the actual text separate from hints such as "是 · s".
+        List<String> displayLabels() {
+            return words.isEmpty() ? labels : ShurufaIME.candidateLabels(words, pinyinInput);
+        }
+    }
+
+    // Only the worker accesses this cache. A new draw or an edit invalidates
+    // both the group indices and the number of keys consumed by a tap.
+    List<Engine.Group> expand(Result visible) {
+        if (visible != shown || engine == null || shown.pinyinInput.isEmpty()) return Collections.emptyList();
+        if (expanded == null) expanded = engine.expandPrefixes(queryKeys(), shown.words);
+        return expanded;
     }
 
     TrialTyping(Context context, boolean correction) {
@@ -105,6 +121,17 @@ final class TrialTyping {
         return chinese && mode.equals("stroke") ? StrokeTable.faces(left) : left;
     }
 
+    private boolean pinyinLayout() {
+        return mode.equals("qwerty") || mode.equals("t9");
+    }
+
+    private String queryKeys() {
+        String code=CodeKeys.query(mode,raw);
+        if (!pinyinLayout() || code.length()<=SEARCH_KEYS) return code;
+        int boundary=code.lastIndexOf('\'',SEARCH_KEYS);
+        return code.substring(0,boundary>=SEARCH_KEYS/2 ? boundary : SEARCH_KEYS);
+    }
+
     private Engine dictionary() throws java.io.IOException {
         if (engine == null) {
             OfficialWords.attach(context);
@@ -115,10 +142,14 @@ final class TrialTyping {
         InterestCatalog.Selection selected = PredictionUpdates.interests(context);
         java.util.Set<String> hidden = WordPack.suppressed;
         if (engine == null || installed != current || interests != selected || suppressed != hidden) {
-            try (InputStream in = context.getAssets().open("lexicon.tsv");
+            try (InputStream in = BundledData.open(context.getAssets().open("lexicon.tsv"));
                  InputStream usage = ShurufaIME.openFrequency(context)) {
                 engine = Engine.forTrial(in, correction, bundled, selected.merge(WordPack.EMPTY,current), usage);
             }
+            ShurufaIME.attachExact(context, engine);
+            try (InputStream in = context.getAssets().open("rare-characters.tsv")) {
+                engine.loadRare(in);
+            } catch (java.io.IOException ignored) { } // Older bundles retain the compact dictionary.
             interests = selected;
             installed = current;
             suppressed = hidden;
@@ -224,8 +255,11 @@ final class TrialTyping {
             return;
         }
         int used = index < shown.words.size() ? shown.words.get(index).consumed : raw.length();
+        pick(shown.labels.get(index), used);
+    }
+
+    private void pick(String value, int used) {
         String remaining=raw.substring(used).replaceFirst("^'+", "");
-        String value=shown.labels.get(index);
         if (remaining.isEmpty()) {
             if (!prefix.isEmpty()) append(prefix);
             typeSymbol(value);
@@ -329,7 +363,18 @@ final class TrialTyping {
             else accept(shown.language.emojis.get(index),true,false);
         } else if (code.startsWith("PICK:")) {
             if (visible != shown) return shown;
-            pick(Integer.parseInt(code.substring(5)));
+            int split=code.indexOf(':',5);
+            if (split < 0) pick(Integer.parseInt(code.substring(5)));
+            else {
+                int group=Integer.parseInt(code.substring(5,split))-1;
+                int index=Integer.parseInt(code.substring(split+1));
+                if (expanded==null || group<0 || group>=expanded.size()) return shown;
+                List<Engine.Candidate> items=expanded.get(group).items;
+                if (index<0 || index>=items.size()) return shown;
+                Engine.Candidate candidate=items.get(index);
+                if (!engine.current(candidate) || candidate.consumed<=0 || candidate.consumed>raw.length()) return shown;
+                pick(candidate.text, candidate.consumed);
+            }
         } else if (code.startsWith("TEXT_AT:")) {
             int tap=Math.max(0,Math.min(text.length(),Integer.parseInt(code.substring(8))));
             int action=CompositionExit.read(prefs,CompositionExit.MOVE);
@@ -474,7 +519,8 @@ final class TrialTyping {
                 if (raw.length() >= 4 || !codes.hasPrefix(raw + letter)) finishWord();
                 if (!codes.hasPrefix(raw + letter)) letter = "";
             } else if (mode.equals("wubi") && raw.length()>=4) return shown;
-            else if (raw.length() >= 32) finishWord();
+            else if (raw.length() >= (pinyinLayout() ? DRAFT_KEYS : 32))
+                finishWord();
             raw = raw.substring(0, cursor) + letter + raw.substring(cursor);
             cursor += letter.length();
         } else {
@@ -501,6 +547,7 @@ final class TrialTyping {
         result.composing = shown(raw,raw.length());
         result.codes=codes();
         shown = result;
+        expanded = null;
         LanguageProfile current = chinese ? LanguageProfile.get(mode) : null;
         result.profile=current; result.keys=raw; result.draftAt=cursor;
         result.strokeCount=ink.size(); result.limit=Math.max(0,englishStart);
@@ -558,7 +605,16 @@ final class TrialTyping {
             e.offerSymbols = prefs.getBoolean("symbol_cand", true);
             result.pinyinInput = raw;
             result.t9 = e.t9;
-            result.words = e.query(CodeKeys.query(mode,raw), false);
+            String query=queryKeys();
+            result.words = e.query(query, false);
+            if (pinyinLayout() && raw.length()>SEARCH_KEYS && raw.charAt(query.length())!='\'') {
+                // The last syllable may cross the window. Only offer
+                // explicit cuts that leave those keys for the next query.
+                ArrayList<Engine.Candidate> pieces=new ArrayList<>();
+                for (Engine.Candidate c : result.words)
+                    if (c.consumed>0 && c.consumed<query.length() && !c.completion && !c.isSymbol()) pieces.add(c);
+                result.words=pieces;
+            }
             if (codes()==null) result.composing = ShurufaIME.displayOf(e, result.words, raw, e.t9);
             if (e.t9) result.syllables = e.t9Syllables(raw, new int[2]);
             for (Engine.Candidate c : result.words) result.labels.add(c.text);

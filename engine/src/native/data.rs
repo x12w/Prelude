@@ -16,7 +16,10 @@ pub(super) fn invalid(s: &'static str) -> io::Error {
 }
 
 pub(super) fn read_blob(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
-    let file = fs::File::open(path)?;
+    read_file(&fs::File::open(path)?, limit)
+}
+
+pub(super) fn read_file(file: &fs::File, limit: usize) -> io::Result<Vec<u8>> {
     let size = file.metadata()?.len();
     if size > limit as u64 {
         return Err(invalid("large resource"));
@@ -42,17 +45,21 @@ pub(super) struct Trie {
     nodes: Vec<Node>,
     pool: Vec<u8>,
     layered: bool,
-    // The dominant reading is loaded lazily for alphabetic input.
+    // Offsets of compound entries and short particle collocations.
+    // Sorted by text, with no copy of the words or session data.
+    compounds: Vec<u32>,
+    // Loaded lazily. Shared by all keyboards for lexical evidence only.
     primary: OnceLock<Vec<(f32, u32)>>,
     // Reverse lookup for the desktop learner. Static readings only, no client
     // or history data in the shared dictionary.
     by_letter: OnceLock<Vec<(char, u16, f32)>>,
 }
 
+pub(super) fn digit(c: u8) -> u8 {
+    b"22233344455566677778889999"[(c - b'a') as usize]
+}
 pub(super) fn t9(s: &str) -> String {
-    s.bytes()
-        .map(|c| b"22233344455566677778889999"[(c - b'a') as usize] as char)
-        .collect()
+    s.bytes().map(|c| digit(c) as char).collect()
 }
 
 fn u32at(buf: &[u8]) -> u32 {
@@ -100,6 +107,7 @@ impl Trie {
         data.drain(..pool_start);
         data.shrink_to_fit();
         let mut end = 0;
+        let mut compounds = Vec::new();
         for (i, pair) in nodes.windows(2).enumerate() {
             let (n, next) = (pair[0], pair[1]);
             if n.syllable as usize >= syllables.len()
@@ -127,6 +135,13 @@ impl Trie {
                 if text.contains(&0) || std::str::from_utf8(text).is_err() {
                     return Err(invalid("invalid word"));
                 }
+                let compound = matches!(size, 12 | 15 | 18)
+                    || (size == 9 && text.ends_with("地".as_bytes()))
+                    || (size == 6
+                        && (text.starts_with("得".as_bytes()) || text.ends_with("得".as_bytes())));
+                if compound && (!layered || row[4] & 128 == 0) {
+                    compounds.push(end as u32);
+                }
                 end += text.len() + 5;
             }
         }
@@ -137,7 +152,9 @@ impl Trie {
         {
             return Err(invalid("trailing pinyin data"));
         }
+        compounds.sort_unstable_by_key(|&offset| Self::compound(&data, offset));
         Ok(Self {
+            compounds,
             syllables,
             digits,
             nodes,
@@ -146,6 +163,17 @@ impl Trie {
             primary: OnceLock::new(),
             by_letter: OnceLock::new(),
         })
+    }
+
+    fn compound(pool: &[u8], offset: u32) -> &[u8] {
+        let row = &pool[offset as usize..];
+        &row[5..5 + (row[4] & 63) as usize]
+    }
+
+    pub(super) fn has_compound(&self, word: &str) -> bool {
+        self.compounds
+            .binary_search_by(|&offset| Self::compound(&self.pool, offset).cmp(word.as_bytes()))
+            .is_ok()
     }
 
     // Index by the same CJK range as the character model. Each entry stores
@@ -165,6 +193,78 @@ impl Trie {
         primary
     }
 
+    pub(super) fn dominant(&self, ch: char) -> Option<(f32, usize)> {
+        let &(prior, node) = self
+            .primary
+            .get_or_init(|| self.primary_readings())
+            .get(Self::index(ch))?;
+        (node != 0).then_some((prior, node as usize))
+    }
+
+    pub(super) fn sound(&self, ch: char) -> Option<u16> {
+        Some(self.nodes[self.dominant(ch)?.1].syllable)
+    }
+
+    // A rare pair can be much more characteristic than two frequent
+    // characters that happen to share the same initials. Compare its
+    // frequency to the geometric mean of the individual frequencies.
+    // This only affects the supplementary words behind the sentence beam.
+    pub(super) fn cohesion(&self, word: &str, prior: f32) -> f32 {
+        let mut sum = 0.;
+        let mut count = 0;
+        for ch in word.chars() {
+            let Some((p, _)) = self.dominant(ch) else {
+                return 0.;
+            };
+            sum += p;
+            count += 1;
+        }
+        (prior - sum / count as f32).clamp(-4., 3.)
+    }
+
+    /// Locate a recently selected word in the trie. A continuation
+    /// still has to spell this exact text, not just a homophone.
+    pub(super) fn selected_node(&self, word: &str) -> Option<usize> {
+        let mut chars = word.chars();
+        let mut node = self.dominant(chars.next()?)?.1;
+        for ch in chars {
+            let id = self.sound(ch)?;
+            node = self.children(node).find(|&(_, i)| i == id)?.0;
+        }
+        Some(node)
+    }
+
+    // Use the word's own frequency at the dominant reading. Other words
+    // at this node are homophones, not evidence for this spelling.
+    pub(super) fn frequent_word(&self, text: &str, floor: f32) -> bool {
+        self.selected_node(text).is_some_and(|node| {
+            self.words(node)
+                .any(|(word, prior)| word == text && prior >= floor)
+        })
+    }
+
+    // The particle/compound table is intentionally sparse for short
+    // entries. Verify the text in the base trie before displacing a
+    // two- or three-character word with a guessed abbreviation.
+    pub(super) fn known_word(&self, text: &str) -> bool {
+        self.has_compound(text)
+            || matches!(text.len(), 6 | 9) && self.selected_node(text)
+                .is_some_and(|node| self.words(node).any(|(word, _)| word == text))
+    }
+
+    // A T9 word such as 西安 supports xi among the many readings of 94.
+    // Only use an intact pronunciation, excluding initials and repairs.
+    pub(super) fn leading_reading(&self, word: &str, mut digits: &str) -> Option<u16> {
+        let mut first = None;
+        for ch in word.chars() {
+            let id = self.sound(ch)?;
+            first.get_or_insert(id);
+            digits = digits.strip_prefix(self.digits[id as usize].as_str())?;
+            digits = digits.strip_prefix('\'').unwrap_or(digits);
+        }
+        first.filter(|_| digits.is_empty())
+    }
+
     fn index(c: char) -> usize {
         (c as usize).wrapping_sub(0x4e00)
     }
@@ -172,6 +272,68 @@ impl Trie {
     fn single(word: &str) -> Option<char> {
         let ch = word.chars().next()?;
         (ch.len_utf8() == word.len()).then_some(ch)
+    }
+
+    /// Prove both halves of an offered alternative still fit the raw
+    /// letters. Only the dominant dictionary reading is used for this
+    /// fallback. No inserted letters or arbitrary last-syllable completions.
+    pub(super) fn aligns(&self, word: &str, keys: &str, repair: bool) -> bool {
+        if word.is_empty()
+            || keys.is_empty()
+            || keys.len() >= 64
+            || !keys.bytes().all(|b| b.is_ascii_lowercase())
+        {
+            return false;
+        }
+        // Bit i means that the previous character can end at byte i.
+        let mut positions = 1u64;
+        let mut full = String::with_capacity(if repair { keys.len() + 1 } else { 0 });
+        for ch in word.chars() {
+            let Some((_, node)) = self.dominant(ch) else {
+                return false;
+            };
+            let syllable = &self.syllables[self.nodes[node].syllable as usize];
+            if repair {
+                full.push_str(syllable);
+            }
+            let mut next = 0u64;
+            while positions != 0 {
+                let i = positions.trailing_zeros() as usize;
+                positions &= positions - 1;
+                let rest = &keys[i..];
+                if !rest.is_empty() && rest.as_bytes()[0] == syllable.as_bytes()[0] {
+                    next |= 1 << (i + 1);
+                    if rest.starts_with(syllable) {
+                        next |= 1 << (i + syllable.len());
+                    }
+                    if matches!(syllable.get(..2), Some("zh" | "ch" | "sh"))
+                        && rest.as_bytes().get(1) == Some(&b'h')
+                    {
+                        next |= 1 << (i + 2);
+                    }
+                }
+            }
+            if next == 0 && !repair {
+                return false;
+            }
+            positions = next;
+        }
+        positions & (1 << keys.len()) != 0
+            || repair && super::correction::one_edit(keys.as_bytes(), full.as_bytes())
+    }
+
+    /// A one-key syllable (e.g. 啊 on 2) is not evidence of a switch
+    /// to initials. At least one character must need an omitted final.
+    pub(super) fn digit_cut(&self, word: &str, keys: &str) -> bool {
+        word.chars().count() == keys.len()
+            && word.chars().zip(keys.bytes()).any(|(ch, digit)| {
+                !self.children(0).any(|(node, id)| {
+                    self.digits[id as usize].as_bytes() == [digit]
+                        && self
+                            .words(node)
+                            .any(|(text, _)| Trie::single(text) == Some(ch))
+                })
+            })
     }
 
     /// How much of the character-only score should yield to the actual
@@ -290,11 +452,11 @@ impl Table {
         self.text[self.starts[i] as usize..self.starts[i + 1] as usize].trim_end()
     }
 
-    pub fn lookup<'a>(
+    pub fn lookup<'a: 'k, 'k>(
         &'a self,
-        key: &'a str,
+        key: &'k str,
         prefix: bool,
-    ) -> impl Iterator<Item = (&'a str, &'a str, u64)> {
+    ) -> impl Iterator<Item = (&'a str, &'a str, u64)> + 'k {
         let n = self.starts.len() - 1;
         let i = self.starts[..n]
             .partition_point(|&pos| self.text[pos as usize..].split_once('\t').unwrap().0 < key);
@@ -342,7 +504,9 @@ pub struct Resources {
     pub(super) keys: super::segments::KeySource,
     pub(super) continuations: super::continuations::Source,
     pub(super) dialogue: Option<super::dialogue::Dialogue>,
+    pub(super) exact: Option<super::exact::ExactWords>,
     pub(super) fields: Option<super::dialogue::Dialogue>,
+    pub(super) classics: Option<super::classics::Classics>,
 }
 
 impl Resources {
@@ -387,9 +551,16 @@ impl Resources {
         // A phone keyboard has far less memory. Its assets are recognizable by
         // the nine-key model, so keep every network quantized next to that.
         let compact = dir.join("nine-initials.bin").try_exists()?;
+        // Validate the optional index before allocating the rest of the
+        // keyboard. Compact bundles release its record pool immediately.
+        let exact = super::exact::ExactWords::load(&dir.join("exact-zh.bin"), compact).ok();
         let words = dir.join("words.bin");
         let words = if model.order() == 5 && words.try_exists()? {
-            Some(Words::load(&words, compact)?)
+            let mut model = Words::load(&words, compact)?;
+            if compact {
+                model.spans = super::phrases::Spans::load(&dir.join("nine-spans.bin")).ok();
+            }
+            Some(model)
         } else {
             None
         };
@@ -424,7 +595,9 @@ impl Resources {
             continuations: super::continuations::Source::new(dir),
             dialogue: super::dialogue::Dialogue::load(&dir.join("dialogue-zh.bin"), &trie, false)
                 .ok(),
+            exact,
             fields: super::dialogue::Dialogue::load(&dir.join("fields-zh.bin"), &trie, true).ok(),
+            classics: super::classics::Classics::load(&dir.join("classics.bin")).ok(),
             trie,
             model,
             words,

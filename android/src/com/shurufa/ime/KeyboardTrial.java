@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -131,7 +132,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                         if (next.pinyinInput.isEmpty() || next.codes != null || next.caret >= 0) pinyin.clear();
                         else line = pinyin.show(next.pinyinInput, line, next.t9);
                         if (next.strokeCount > 0) keys.setHandCandidates(next.labels, next.hints);
-                        else keys.setState(next.prefix+line, next.labels, next.hints);
+                        else keys.setState(next.prefix+line, next.displayLabels(), next.hints);
                         keys.setHighlightFirst(next.englishSuffix.isEmpty());
                         if (keys.isMore()) {
                             if (next.labels.isEmpty() || next.pinyinInput.isEmpty() && next.language==null && !next.shape()) keys.hidePanel();
@@ -221,7 +222,29 @@ final class KeyboardTrial implements KeyboardView.Listener {
         else if (result.language!=null && !result.language.emojis.isEmpty())
             keys.showMore(java.util.Arrays.asList("全部","表情"),
                     java.util.Arrays.<List<String>>asList(result.labels,result.language.emojis),0);
-        else keys.showMore(Collections.singletonList("全部"), Collections.<List<String>>singletonList(result.labels), 0);
+        else {
+            final List<String> all = result.displayLabels();
+            keys.showMore(Collections.singletonList("全部"), Collections.singletonList(all), 0);
+            if (result.pinyinInput.isEmpty() || closed) return;
+            final int ticket = sequence;
+            worker.execute(new Runnable() { public void run() {
+                if (closed) return;
+                final List<Engine.Group> groups = typing.expand(result);
+                if (groups.isEmpty()) return;
+                final ArrayList<String> names = new ArrayList<>();
+                final ArrayList<List<String>> rows = new ArrayList<>();
+                names.add("全部");
+                rows.add(all);
+                for (Engine.Group group : groups) {
+                    names.add(group.label);
+                    rows.add(ShurufaIME.candidateLabels(group.items, result.pinyinInput));
+                }
+                main.post(new Runnable() { public void run() {
+                    if (closed || ticket != sequence || result != shown || !keys.isMore()) return;
+                    keys.showMore(names, rows, 0, false, false);
+                } });
+            } });
+        }
     }
 
     public void onTool(String tool) {
@@ -242,7 +265,10 @@ final class KeyboardTrial implements KeyboardView.Listener {
             if (keys.isMore()) keys.hidePanel();
             else expand(shown);
         } else if (tool.startsWith("more:0:")) onCandidate(Integer.parseInt(tool.substring(7)));
-        else if (tool.startsWith("more:1:")) {
+        else if (tool.startsWith("more:") && !shown.pinyinInput.isEmpty()) {
+            keys.waitForMore();
+            send("PICK:"+tool.substring(5),null);
+        } else if (tool.startsWith("more:1:")) {
             keys.waitForMore();
             send("PICK_EMO:"+tool.substring(7),null);
         }

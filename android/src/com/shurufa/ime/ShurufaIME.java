@@ -574,8 +574,27 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         catch (java.io.IOException ignored) { return null; }
     }
 
+    // The same APK serves the keyboard and the settings preview. Only
+    // share the immutable index, and release it when both engines go away.
+    private static java.lang.ref.WeakReference<ExactWords> bundledExact = new java.lang.ref.WeakReference<>(null);
+
+    static void attachExact(android.content.Context source, Engine engine) {
+        synchronized (ExactWords.class) {
+            ExactWords table = bundledExact.get();
+            if (table == null) {
+                java.io.File cache = null;
+                try { cache = source.getCacheDir(); } catch (SecurityException ignored) {}
+                try (InputStream in = BundledData.open(source.getAssets().open("exact-zh.bin"), cache)) {
+                    table = new ExactWords(in);
+                } catch (java.io.IOException ignored) { return; }
+                bundledExact = new java.lang.ref.WeakReference<>(table);
+            }
+            engine.setExact(table);
+        }
+    }
+
     private static InputStream openCommon(android.content.Context source) {
-        try { return source.getAssets().open("common.tsv"); }
+        try { return BundledData.open(source.getAssets().open("common.tsv")); }
         catch (java.io.IOException ignored) { return null; } // 缺少补充表时使用基础词典。
     }
 
@@ -585,7 +604,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         boolean first=e==null;
         if (first) {
             e=new Engine(userStore(this));
-            try (InputStream lexicon=this.getAssets().open("lexicon.tsv");
+            try (InputStream lexicon=BundledData.open(this.getAssets().open("lexicon.tsv"));
                  InputStream bigram=this.getAssets().open("bigram.tsv");
                  InputStream usage=openFrequency(this);
                  InputStream common=openCommon(this)) { e.load(lexicon,bigram,usage,common); }
@@ -604,6 +623,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             catch (java.io.IOException ignored) { } // 可选口语模型与旧版词典不匹配时沿用原解码。
             try (InputStream data=getAssets().open("dialogue-zh.bin")) { e.loadDialogue(data); }
             catch (java.io.IOException ignored) { } // 保留通用排序和原有口语候选。
+            attachExact(this, e);
             try (InputStream data=getAssets().open("fields-zh.bin")) { e.loadFields(data); }
             catch (java.io.IOException ignored) { } // 场景增量可独立回退到原有对话模型。
             try (InputStream data=getAssets().open("chat-spellings.bin")) { e.loadChatSpellings(data); }
@@ -614,7 +634,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             catch (java.io.IOException ignored) { } // 缺少统计表时沿用原词频和整句重排。
             try (InputStream classics = this.getAssets().open("classics.bin")) { e.loadClassics(classics); }
             catch (java.io.IOException ignored) { } // 成语诗词属于独立补充资源。
-            try (InputStream rare = this.getAssets().open("rare.tsv")) { e.loadRare(rare); }
+            try (InputStream rare = BundledData.open(this.getAssets().open("rare.tsv"))) { e.loadRare(rare); }
             catch (java.io.IOException ignored) { }   // 生僻词补充表缺失时只是找不到生僻词
             e.restorePhrases();
             PredictionUpdates.attach(this, null);
@@ -655,6 +675,10 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                     catch (java.io.IOException ignored) { } // Ordinary nine-key paths still work.
                     try (InputStream data=getAssets().open("nine-order.bin")) { e.loadNineOrder(data); }
                     catch (java.io.IOException ignored) { } // Character scores remain available.
+                    try (InputStream data=getAssets().open("nine-short.bin")) { e.loadNineShort(data); }
+                    catch (java.io.IOException ignored) { } // Full decoder can be used at any length.
+                    try (InputStream data=getAssets().open("nine-phrases.bin")) { e.loadNinePhrases(data); }
+                    catch (java.io.IOException ignored) { } // Optional clause priors.
                 }
             }
             applyPrefs(e);
@@ -2553,7 +2577,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
                 public void run() {
                     try { loadHandModel(ShurufaIME.this); }
                     catch (Throwable cnnErr) {
-                        try { Handwriting h = new Handwriting(); try (InputStream data=getAssets().open("hw.bin")) { h.load(data); } hw = h; }
+                        try { Handwriting h = new Handwriting(); try (InputStream data=BundledData.open(getAssets().open("hw.bin"))) { h.load(data); } hw = h; }
                         catch (Throwable err) { loadError = "手写模型加载失败：" + err; }
                     }
                     hwLoading = false;
@@ -3270,7 +3294,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             return;
         }
         if (!c.prediction && (forInput.isEmpty() || !input.startsWith(forInput))) return;
-        if ((c.completion || c.extra != null || c.isSymbol()) && !forInput.equals(input)) return;
+        if (c.requiresSameInput() && !forInput.equals(input)) return;
         final String in = CodeKeys.query(mode,input);
         String remaining = input.substring(Math.min(c.consumed, input.length()));
         while (remaining.startsWith("'")) remaining = remaining.substring(1);
@@ -4625,8 +4649,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
             view.setPrivacy(false);
             return;
         }
-        ArrayList<String> labels = new ArrayList<>();
-        for (Engine.Candidate c : cands) labels.add(c.text);
+        ArrayList<String> labels = candidateLabels(cands, candsFor);
         computeZhEn();
         labels = new ArrayList<>(withZhEn(labels));
         EmojiSuggestions pool = new EmojiSuggestions();
@@ -4748,6 +4771,29 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
     // 即使两次输入文字和分组标签都相同，旧任务也不能覆盖新一页。
     private volatile MorePage morePage;
 
+    // A correction and a literal first character may have identical text
+    // (qianga → 强 or 强 + a). Mixed input can also have two valid cuts.
+    // The candidate and its tap index remain unchanged.
+    static ArrayList<String> candidateLabels(List<Engine.Candidate> row, String raw) {
+        ArrayList<String> labels = new ArrayList<>(row.size());
+        java.util.HashSet<String> repairs = null;
+        for (Engine.Candidate c : row) {
+            labels.add(c.alternateCut && c.consumed > 0 && c.consumed < raw.length()
+                    ? c.text + " · " + raw.substring(0, c.consumed) : c.text);
+            if (c.corrected && c.consumed == raw.length() && c.text.length() == 1) {
+                if (repairs == null) repairs = new java.util.HashSet<>();
+                repairs.add(c.text);
+            }
+        }
+        if (repairs != null) for (int i = 0; i < row.size(); i++) {
+            Engine.Candidate c = row.get(i);
+            if (c.corrected || c.consumed <= 0 || c.consumed >= raw.length() || !repairs.contains(c.text)) continue;
+            int end = raw.charAt(c.consumed - 1) == '\'' ? c.consumed - 1 : c.consumed;
+            labels.set(i, c.text + " · " + raw.substring(0, end));
+        }
+        return labels;
+    }
+
     private final class MorePage {
         final int seq = querySeq, field = session;
         final KeyboardView host = view;
@@ -4770,9 +4816,7 @@ public final class ShurufaIME extends InputMethodService implements KeyboardView
         }
 
         List<String> texts(Engine.Group g) {
-            List<String> result = new ArrayList<>(g.items.size());
-            for (Engine.Candidate c : g.items) result.add(c.text);
-            return result;
+            return candidateLabels(g.items, raw);
         }
 
         void append(Engine.Group g) {

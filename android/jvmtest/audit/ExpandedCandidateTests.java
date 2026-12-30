@@ -129,6 +129,46 @@ final class ExpandedCandidateTests {
         return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
     }
 
+    private static void choose(String reading, String word) throws Exception {
+        int group = view.groupLabels.indexOf(reading);
+        check(group > 0, "missing " + reading + " in " + view.groupLabels);
+        ime.onTool("moretab:" + group);
+        ime.onTool("more:" + group + ":" + at(group, word));
+        settled();
+    }
+
+    private static void ambiguousOpening() throws Exception {
+        Engine e = ShurufaIME.engine();
+        // xian is also xi + an. T9 has several hundred complete homophones
+        // for these digits. Locking xi must still give all of its characters.
+        for (int mode = 0; mode < 3; mode++) {
+            ime.prefs.putString("mode",mode == 0 ? "qwerty" : "t9");
+            normal();
+            if (mode == 0) type("xian");
+            else for (char d : Engine.toT9("xian").toCharArray()) ime.onKey("T" + d);
+            settled();
+            if (mode == 2) { ime.onKey("PY:xi"); settled(); }
+            ime.onTool("expand"); settled();
+            for (int pass = 0; pass < 2; pass++) {
+                check(view.groupLabels.contains("xian") == (mode != 2),
+                        "respect locked reading " + view.groupLabels);
+                choose("xi", "汐");
+                check(ime.editor.fixed.isEmpty() && e.pendingText().equals("汐")
+                        && view.groupLabels.contains("an"), "retain an after xi");
+                if (pass == 0) {
+                    ime.onKey("DEL"); settled();
+                    check(e.pendingText().isEmpty() && ime.editor.fixed.isEmpty()
+                            && view.groupLabels.contains("xi"), "undo restores the same reading and keys");
+                }
+            }
+            choose("an", "安");
+            check(ime.editor.fixed.equals("汐安") && !view.isMore(), "commit the two parts once");
+            finish();
+            e.user.clear();
+        }
+        ime.prefs.putString("mode","qwerty");
+    }
+
     private static void rarePrefixes() throws Exception {
         Engine e = new Engine();
         e.load(bytes("是\tshi\t1000\n好\thao\t1000\n时\tshi\t80\n"), bytes(""));
@@ -152,6 +192,156 @@ final class ExpandedCandidateTests {
                 "private field rejects stale rare selection");
     }
 
+    private static void correctionAndCut() throws Exception {
+        Engine e = ShurufaIME.engine();
+        normal(); type("qianga"); settled();
+        String automatic = first(), shortLabel = "强 · qiang";
+        int cut = view.candidates.indexOf(shortLabel);
+        check(cut > 0 && view.candidates.contains("强"), "distinguish a repair from its literal opening");
+        ime.onCandidate(cut); settled();
+        check(e.pendingText().equals("强") && view.composing.endsWith("a") && ime.editor.fixed.isEmpty(),
+                "short label picks just qiang");
+        ime.onKey("DEL"); settled();
+        check(e.pendingText().isEmpty() && view.candidates.contains(shortLabel), "undo restores both choices");
+        ime.onTool("expand"); settled();
+        check(at(0,shortLabel) > 0, "same key hint in the expanded grid");
+        ime.onTool("more:0:" + at(0,"强")); settled();
+        check(ime.editor.fixed.equals("强") && e.pendingText().isEmpty(), "the correction still commits all keys");
+        finish();
+        e.user.clear();
+        normal(); type("qianga"); settled();
+        check(first().equals(automatic), "opening the grid did not change the default");
+        ime.onKey("SPACE"); settled();
+        check(ime.editor.fixed.equals(automatic), "space keeps the automatic choice");
+        finish();
+        e.user.clear();
+    }
+
+    private static void mixedFallback() throws Exception {
+        Engine e = ShurufaIME.engine();
+        e.t9 = false;
+        for (String[] test : new String[][]{
+                {"kongh","deqxiang","箜篌"}, {"ryuan","dzhaop","蝾螈"},
+                {"lvb","zhijfang","铝箔"}, {"lci","feigh","鸬鹚"},
+                {"sm","","榫卯"}, {"ry","","蝾螈"}}) {
+            String raw = test[0] + test[1];
+            e.resetSession("example.chat"); e.setContext("");
+            List<Engine.Candidate> quick = e.query(raw,false), ranked = e.rerankCopy(quick);
+            Engine.Candidate pick = null;
+            for (List<Engine.Candidate> row : java.util.Arrays.asList(quick,ranked)) {
+                int index = PredictionTests.text(row).indexOf(test[2]);
+                check(index >= 0 && index < (test[1].isEmpty() ? 200 : 54), "missing short word " + raw);
+                pick = row.get(index);
+                check(pick.consumed == test[0].length(), "short word consumed the following syllable " + raw);
+            }
+            Engine.SelectResult result = e.selectDeferred(raw,pick,false);
+            check(test[1].equals(result.remaining) && test[2].equals(result.commit == null
+                    ? e.pendingText() : result.commit), "mixed prefix selection " + raw);
+        }
+        e.resetSession("example.chat"); e.setContext("");
+    }
+
+    private static void alternateBoundaries() throws Exception {
+        Engine e = ShurufaIME.engine();
+        String raw = "shxinyaoyi";
+        normal(); type(raw); settled();
+        String label = view.candidates.contains("是 · s") ? "是 · s" : "是 · sh";
+        int index = view.candidates.indexOf(label);
+        check(index > 0 && view.candidates.contains("是"), "separate s and sh without changing the glyph");
+        ime.onCandidate(index); settled();
+        String rest = raw.substring(label.endsWith("sh") ? 2 : 1);
+        check(e.pendingText().equals("是") && view.composing.replace("'","").endsWith(rest)
+                && ime.editor.fixed.isEmpty(), "consume only the indicated letters");
+        ime.onKey("DEL"); settled();
+        check(e.pendingText().isEmpty() && view.candidates.contains(label), "undo restores both initial lengths");
+        finish();
+        ime.prefs.putString("mode","t9");
+        normal();
+        for (char digit : ("9" + Engine.toT9("hao")).toCharArray()) ime.onKey("T" + digit);
+        settled(); ime.onTool("expand"); settled();
+        int regular = view.groupLabels.indexOf("x"), extra = view.groupLabels.indexOf("x 生僻");
+        check(regular > 0 && extra > regular, "direct access to the supplemental initial characters");
+        String glyph = view.groups.get(extra).get(0);
+        check(!view.groups.get(regular).contains(glyph), "no repeated initial items in the supplemental tab");
+        choose("x 生僻", glyph);
+        check(e.pendingText().equals(glyph) && view.groupLabels.contains("hao") && ime.editor.fixed.isEmpty(),
+                "supplemental T9 initial leaves the next full spelling");
+        ime.onKey("DEL"); settled();
+        check(e.pendingText().isEmpty() && view.groupLabels.contains("x 生僻"), "undo restores the T9 groups");
+        finish();
+        ime.prefs.putString("mode","qwerty");
+        e.user.clear();
+    }
+
+    private static void abbreviatedPairs() throws Exception {
+        Engine e = ShurufaIME.engine();
+        e.t9 = true;
+        for (String[] example : new String[][]{
+                {"kh","yzxc","箜篌"}, {"lc","zsby","鸬鹚"}, {"ry","zxyz","蝾螈"}}) {
+            e.resetSession("example.chat"); e.setContext("");
+            String suffix = Engine.toT9(example[1]), raw = Engine.toT9(example[0]) + suffix;
+            List<Engine.Candidate> quick = e.query(raw, false), ranked = e.rerankCopy(quick);
+            if (ranked == null) ranked = quick;
+            Engine.Candidate pick = null;
+            for (List<Engine.Candidate> row : java.util.Arrays.asList(quick, ranked)) {
+                List<String> words = PredictionTests.text(row);
+                int index = words.indexOf(example[2]);
+                check(index >= 0 && index < 200 && index == words.lastIndexOf(example[2]),
+                        "unique abbreviated pair " + raw + " " + example[2]);
+                pick = row.get(index);
+                check(pick.consumed == 2, "two initials must consume exactly two keys");
+            }
+            check(e.selectDeferred(raw, pick, false).remaining.equals(suffix)
+                    && e.pendingText().equals(example[2]), "abbreviated pair leaves its suffix");
+            e.undoPendingPick();
+            check(e.pendingText().isEmpty(), "abbreviated pair undo");
+        }
+        e.resetSession("example.chat"); e.setContext("");
+        ime.prefs.putString("mode","t9");
+        normal();
+        for (char digit : Engine.toT9("khyzxc").toCharArray()) ime.onKey("T" + digit);
+        settled(); ime.onTool("expand"); settled();
+        ime.onTool("more:0:" + at(0,"箜篌")); settled();
+        check(e.pendingText().equals("箜篌") && ime.editor.fixed.isEmpty(), "pair tap stays provisional");
+        ime.onKey("DEL"); settled();
+        check(e.pendingText().isEmpty() && view.groups.get(0).contains("箜篌")
+                && ime.editor.fixed.isEmpty(), "pair undo restores the uncommitted digits");
+        finish();
+        ime.prefs.putString("mode","qwerty");
+        e.user.clear();
+    }
+
+    private static void rareInitials() throws Exception {
+        for (boolean nine : new boolean[]{false,true}) {
+            Engine e = new Engine();
+            e.load(bytes("发\tfa\t1000\n好\thao\t1000\n"),bytes(""));
+            e.loadRare(bytes("fiao\t覅\n"));
+            e.t9 = nine;
+            String rest = nine ? "426" : "hao";
+            String raw = (nine ? "3" : "f") + rest;
+            int before = e.entryCount();
+            Engine.Candidate pick = null;
+            for (Engine.Group tab : e.expand(raw)) if (tab.label.equals("f"))
+                for (Engine.Candidate c : tab.items) if (c.text.equals("覅")) pick = c;
+            check(pick != null && pick.consumed == 1 && e.entryCount() == before,
+                    "rare-only reading available by initial " + raw);
+            check(e.selectDeferred(raw + "x",pick,false).remaining.equals(raw + "x")
+                    && e.pendingText().isEmpty(), "a stale initial must not consume an edited key");
+            check(e.selectDeferred(raw,pick,false).remaining.equals(rest) && e.pendingText().equals("覅"),
+                    "only consume the first initial " + raw);
+            e.undoPendingPick();
+            check(e.pendingText().isEmpty() && e.user.recordCount() == 0, "undo leaves no training data");
+            raw = "fiao'" + rest;
+            pick = null;
+            for (Engine.Group tab : e.expand(raw)) if (tab.label.equals("fiao"))
+                for (Engine.Candidate c : tab.items) if (c.text.equals("覅")) pick = c;
+            check(pick != null && e.selectDeferred(raw,pick,false).remaining.equals(rest),
+                    "complete rare opening and separator " + raw);
+            check("覅好".equals(e.selectDeferred(rest,e.query(rest).get(0),false).commit),
+                    "commit a rare-only spelling once");
+        }
+    }
+
     // No dictionary contains every name. Whatever the prediction, each part of
     // a long input can be picked in turn, on the strip or in a reading tab.
     private static void pieceByPiece() throws Exception {
@@ -159,6 +349,8 @@ final class ExpandedCandidateTests {
         String[][] cases = {
                 {"wo zuo tian zai lu xiao chi de fan", "我昨天在陆筱吃的饭"},
                 {"ta shuo ping zhan te bie hao wan", "他说軿谵特别好玩"},
+                {"jin tian wan shang hui jia de shi hou qing bang wo qu chao shi mai yi juan ju yi xi bao xian mo",
+                        "今天晚上回家的时候请帮我去超市买一卷聚乙烯保鲜膜"},
                 {"zhe ge zi nian wu zhe yan dui bu dui", "这个字念吴哲俨对不对"}};
         for (String[] test : cases) for (int mode=0; mode<4; mode++) {
             e.resetSession("example.chat"); e.setContext("");
@@ -259,7 +451,7 @@ final class ExpandedCandidateTests {
             List<Engine.Candidate> row = e.rerankCopy(e.query(raw,false));
             List<String> text = PredictionTests.text(row);
             int head = text.indexOf(test[2].substring(0,1)), repair = text.indexOf(test[2]);
-            check(head>=0 && head<9 && repair>=0 && repair<18,"missing opening repair "+raw);
+            check(head>=0 && head<9 && repair>=0 && repair<18,"missing opening repair "+raw+" "+head+"/"+repair);
             Engine.Candidate phrase = row.get(repair);
             check(phrase.consumed==test[0].length(),"opening repair consumed next syllable "+raw);
             Engine.SelectResult pick = e.selectDeferred(raw,phrase,false);
@@ -282,6 +474,106 @@ final class ExpandedCandidateTests {
         }
         e.t9=false;
         e.setContext("");
+    }
+
+    // Replaying a phrase can change its best nine-key homophone. The learned
+    // opening must remain selectable even when the entire phrase is second
+    // or has dropped out of the sentence beam.
+    private static void learnedCompoundOpening() throws Exception {
+        normal();
+        Engine e = ShurufaIME.engine();
+        boolean review = e.reviewFirst;
+        String raw = Engine.toT9("juyixibaoxianmo"), tail = Engine.toT9("baoxianmo");
+        try {
+            e.user.clear();
+            e.resetSession("example.chat");
+            e.t9 = true;
+            e.setContext("");
+            e.reviewFirst = true;
+            List<String> reviewed = PredictionTests.text(e.query(raw));
+            e.privacy = true;
+            List<String> restricted = PredictionTests.text(e.query(raw));
+            e.reviewFirst = e.privacy = false;
+            long now = System.currentTimeMillis() / 1000;
+            for (int count = 1; count <= 12; count++) {
+                for (String w : new String[]{"聚", "乙烯", "聚乙烯", "保鲜膜", "聚乙烯保鲜膜"})
+                    e.user.learnWord(null, w, "example.chat", now);
+                if (count != 5 && count != 12) continue;
+                for (boolean rerank : new boolean[]{false, true}) {
+                    e.resetSession("example.chat");
+                    e.setContext("");
+                    List<Engine.Candidate> first = e.query(raw, false);
+                    List<String> snapshot = PredictionTests.text(first);
+                    List<Engine.Candidate> row = rerank ? e.rerankCopy(first) : first;
+                    check(row != null && snapshot.equals(PredictionTests.text(first)), "independent learned cuts");
+                    List<String> words = PredictionTests.text(row);
+                    int i = words.indexOf("聚乙烯");
+                    check(i >= 0 && i < 9 && i == words.lastIndexOf("聚乙烯"),
+                            "learned opening stays on the first page " + count + " rerank=" + rerank);
+                    Engine.Candidate selected = row.get(i);
+                    check(selected.consumed == 6 && e.pinyinOf(selected).equals("ju'yi'xi"),
+                            "recovered prefix matches the original digits");
+                    check(tail.equals(e.selectDeferred(raw, selected, false).remaining)
+                            && e.pendingText().equals("聚乙烯"), "learned prefix leaves the exact suffix");
+                    if (!rerank) {
+                        e.undoPendingPick();
+                        check(e.pendingText().isEmpty(), "undo a multi-entry learned opening");
+                    } else {
+                        List<Engine.Candidate> next = e.query(tail);
+                        int j = PredictionTests.text(next).indexOf("保鲜膜");
+                        check(j >= 0 && j < 9 && "聚乙烯保鲜膜".equals(e.select(tail, next.get(j), false).commit),
+                                "finish a learned compound once");
+                    }
+                }
+            }
+            e.resetSession("example.chat");
+            e.setContext("");
+            e.reviewFirst = true;
+            check(reviewed.equals(PredictionTests.text(e.query(raw))), "review mode ignores unapproved counts");
+            e.privacy = true;
+            check(restricted.equals(PredictionTests.text(e.query(raw))), "private opening ignores live counts");
+        } finally {
+            e.cancelPending();
+            e.user.clear();
+            e.privacy = e.t9 = false;
+            e.reviewFirst = review;
+            e.setContext("");
+        }
+    }
+
+    private static void privateDictionaryRerank() throws Exception {
+        normal();
+        Engine e = ShurufaIME.engine();
+        e.user.clear();
+        e.privacy = true;
+        try {
+            for (boolean nine : new boolean[]{false, true}) {
+                e.t9 = nine;
+                for (String code : new String[]{"ningmengsuanna", "ning'meng'suan'na"}) {
+                    String raw = nine ? Engine.toT9(code) : code;
+                    e.setContext("");
+                    List<Engine.Candidate> quick = e.query(raw, false);
+                    List<String> before = PredictionTests.text(quick);
+                    List<Engine.Candidate> ranked = e.rerankCopy(quick);
+                    check(ranked != null && before.equals(PredictionTests.text(quick)),
+                            "private rerank leaves the visible row untouched " + raw);
+                    for (List<Engine.Candidate> row : java.util.Arrays.asList(quick, ranked)) {
+                        List<String> words = PredictionTests.text(row);
+                        int i = words.indexOf("柠檬酸钠");
+                        check(i >= 0 && i < 9 && i == words.lastIndexOf("柠檬酸钠")
+                                && row.get(i).consumed == raw.length(), "private exact term " + raw);
+                    }
+                    int pick = PredictionTests.text(ranked).indexOf("柠檬酸钠");
+                    check("柠檬酸钠".equals(e.select(raw, ranked.get(pick), false).commit),
+                            "private exact term commits once " + raw);
+                }
+            }
+        } finally {
+            e.cancelPending();
+            e.t9 = false;
+            e.privacy = false;
+            e.setContext("");
+        }
     }
 
     private static void exactTermAndBoundary() throws Exception {
@@ -385,13 +677,83 @@ final class ExpandedCandidateTests {
         ime.prefs.putBoolean("instant_learning",false);
     }
 
+    private static TrialTyping.Result trialKeys(TrialTyping trial, String code, boolean nine) throws Exception {
+        TrialTyping.Result row=trial.input("MODE:"+(nine ? "t9" : "qwerty"), null, null);
+        row=trial.input("RESET", row, null);
+        for (char key : (nine ? Engine.toT9(code) : code).toCharArray())
+            row=trial.input((nine ? "T" : "") + key, row, null);
+        return row;
+    }
+
+    private static String trialGroupTap(TrialTyping trial, TrialTyping.Result row, String text, int count) {
+        List<Engine.Group> groups=trial.expand(row);
+        for (int g=0; g<groups.size(); g++) {
+            List<Engine.Candidate> list=groups.get(g).items;
+            for (int j=0; j<list.size(); j++) {
+                Engine.Candidate c=list.get(j);
+                if (c.text.equals(text) && c.consumed==count) return "PICK:"+(g+1)+":"+j;
+            }
+        }
+        throw new AssertionError("missing "+text+" in preview for "+row.keys);
+    }
+
+    private static void trialOpenings() throws Exception {
+        TrialTyping trial=new TrialTyping(ime, true);
+        TrialTyping.Result row=trialKeys(trial,"huafenchi",false);
+        check(row.labels.contains("化粪池"), "offline preview includes the exact term");
+        row=trialKeys(trial, "shxinyaoyi", false);
+        List<String> display=row.displayLabels();
+        int i=display.indexOf("是 · s");
+        if (i<0) i=display.indexOf("是 · sh");
+        check(i>=0 && row.labels.get(i).equals("是"), "trial hint stays out of inserted text");
+        String remaining=row.keys.substring(row.words.get(i).consumed);
+        row=trial.input("PICK:"+i,row,null);
+        check(row.prefix.equals("是") && row.keys.equals(remaining), "trial cut consumes the indicated keys");
+        for (boolean nine : new boolean[]{false,true}) {
+            StringBuilder longCode=new StringBuilder("fiaoyige");
+            for (int word=0; word<13; word++) longCode.append("nihao");
+            row=trialKeys(trial,longCode.toString(),nine);
+            String raw=nine ? Engine.toT9(longCode.toString()) : longCode.toString();
+            check(row.text.isEmpty() && row.keys.equals(raw), "long preview stays editable past key 64");
+            check(!row.words.isEmpty(), "long preview keeps the leading cuts");
+            for (Engine.Candidate c : row.words)
+                check(c.consumed>0 && c.consumed<64, "no guess across the cut");
+            String rareTap=trialGroupTap(trial,row,"覅",4);
+            row=trial.input(rareTap,row,null);
+            check(row.prefix.equals("覅") && row.keys.equals(raw.substring(4)), "preview keeps the full draft tail");
+            row=trial.input("DEL",row,null);
+            check(row.prefix.isEmpty() && row.keys.equals(raw) && row.text.isEmpty(), "undo across the search window");
+            row=trialKeys(trial,"fiaoyige",nine);
+            String tap=trialGroupTap(trial,row,"覅",4);
+            TrialTyping.Result picked=trial.input(tap,row,null);
+            check(picked.prefix.equals("覅") && picked.keys.equals(nine ? Engine.toT9("yige") : "yige"),
+                    "trial group pick keeps unchosen keys, nine="+nine);
+            check(trial.expand(row).isEmpty() && trial.input(tap,row,null)==picked,
+                    "stale expanded page ignored after a pick");
+            int one=picked.labels.indexOf("一个");
+            check(one>=0, "trial suffix candidates");
+            TrialTyping.Result complete=trial.input("PICK:"+one,picked,null);
+            check(complete.text.equals("覅一个") && complete.prefix.isEmpty() && complete.keys.isEmpty(),
+                    "trial commits once, nine="+nine);
+        }
+    }
+
     static void run() throws Exception {
         int before = checks;
         repeatedInitials();
         delayedGroups();
+        ambiguousOpening();
+        correctionAndCut();
         rarePrefixes();
+        rareInitials();
+        mixedFallback();
+        alternateBoundaries();
+        abbreviatedPairs();
         pieceByPiece();
+        learnedCompoundOpening();
+        privateDictionaryRerank();
         exactTermAndBoundary();
+        trialOpenings();
         newPhrase();
         ShurufaIME.engine().user.clear();
         System.out.println("Expanded candidates " + (checks-before) + " assertions");

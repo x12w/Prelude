@@ -16,8 +16,10 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * Optional end-to-end check for an isolated preview emulator. The fixture
@@ -36,7 +38,7 @@ public final class ContextBenchmark extends Instrumentation {
     private String step="launch";
     private boolean matched;
     private Throwable error;
-    private boolean enabled, measure;
+    private boolean enabled, measure, composition;
     private int interval=60;
     private long tappedAt, movedAfter;
     private String timing;
@@ -45,6 +47,7 @@ public final class ContextBenchmark extends Instrumentation {
         super.onCreate(args);
         enabled=args!=null && "true".equals(args.getString("fixture"));
         measure=enabled && "true".equals(args.getString("timing"));
+        composition=enabled && "true".equals(args.getString("composition"));
         start();
     }
 
@@ -127,6 +130,10 @@ public final class ContextBenchmark extends Instrumentation {
 
     private static void tap(View view,int index) throws Exception {
         RectF rect=(RectF)((List<?>)read(Class.forName("com.shurufa.ime.KeyboardView"),view,"candRects")).get(index);
+        tap(view,rect);
+    }
+
+    private static void tap(View view,RectF rect) {
         float x=rect.centerX(), y=rect.centerY();
         long down=SystemClock.uptimeMillis();
         for (int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}) {
@@ -219,8 +226,137 @@ public final class ContextBenchmark extends Instrumentation {
             CharSequence before=ic.getTextBeforeCursor(32,0);
             return before!=null && initial.contentEquals(before);
         });
-        for (int i=0;i<code.length();i++) key(code.substring(i,i+1));
+        for (int i=0;i<code.length();i++) {
+            char c=code.charAt(i);
+            key(c=='\'' ? "SEP" : Character.isDigit(c) ? "T"+c : String.valueOf(c));
+        }
         await("visible spelling "+code,(ime,ic,v)->code.equals(read(ime.getClass(),ime,"candsFor")));
+    }
+
+    private static void scrollMore(View view,float x,float top,float bottom) {
+        long down=SystemClock.uptimeMillis();
+        for (int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_MOVE,MotionEvent.ACTION_UP}) {
+            float y=top+(bottom-top)*(action==MotionEvent.ACTION_DOWN ? .75f : .30f);
+            MotionEvent e=MotionEvent.obtain(down,SystemClock.uptimeMillis(),action,x,y,0);
+            try { view.dispatchTouchEvent(e); } finally { e.recycle(); }
+        }
+    }
+
+    private void chooseWord(String word) throws Throwable {
+        await("choose "+word,(ime,ic,v)->{
+            int i=labels(v).indexOf(word);
+            if (i<0) return false;
+            if (!visible(v,i,word)) {
+                scrollCandidates(v);
+                return false;
+            }
+            tap(v,i);
+            return true;
+        });
+    }
+
+    private void pending(String text,String code) throws Throwable {
+        await("pending "+text+" "+code,(ime,ic,v)->text.equals(read(ime.getClass(),ime,"pendingLocal"))
+                && code.equals(read(ime.getClass(),ime,"input")) && code.equals(read(ime.getClass(),ime,"candsFor")));
+    }
+
+    private void committed(String text) throws Throwable {
+        await("complete "+text,(ime,ic,v)->{
+            CharSequence before=ic.getTextBeforeCursor(text.length()+1,0);
+            return before!=null && text.contentEquals(before) && "".equals(read(ime.getClass(),ime,"input"));
+        });
+    }
+
+    private static void saveLayouts(SharedPreferences p,Set<String> layouts) throws Exception {
+        Class<?> choices=Class.forName("com.shurufa.ime.InputChoices");
+        Method save=choices.getDeclaredMethod(
+                "save",SharedPreferences.class,String.class,Set.class,
+                boolean.class,boolean.class,boolean.class);
+        save.setAccessible(true);
+        if (!Boolean.TRUE.equals(save.invoke(null,p,"zh",layouts,true,true,true)))
+            throw new AssertionError("save layouts");
+    }
+
+    private void switchComposition(boolean nine) throws Throwable {
+        String target=nine ? "t9" : "qwerty";
+        Set<String> layouts=new LinkedHashSet<>();
+        layouts.add("qwerty");
+        if (nine) layouts.add("t9");
+        SharedPreferences settings=getTargetContext().getSharedPreferences("settings",0);
+        saveLayouts(settings,layouts);
+        await("switch "+target,(ime,ic,v)->{
+            ime.getClass().getMethod("onTool",String.class).invoke(ime,"mode:"+target);
+            return target.equals(read(ime.getClass(),ime,"mode"));
+        });
+        // finish() can terminate the test process before queued apply()
+        // calls have reached disk. Flush the original single-layout setup.
+        if (!nine && (!target.equals(settings.getString("input_modes_v1","")) || !settings.edit().commit()))
+            throw new AssertionError("restore keyboard");
+    }
+
+    // Only tap the painted hit maps. A successful query alone does not
+    // verify the matching cut, undo or the remaining text in the editor.
+    private void checkComposition(boolean nine) throws Throwable {
+        String code=nine ? "589494226942666" : "juyixibaoxianmo";
+        String tail=nine ? "226942666" : "baoxianmo";
+        dialogueKeys(code);
+        chooseWord("聚乙烯");
+        pending("聚乙烯",tail);
+        key("DEL");
+        pending("",code);
+        chooseWord("聚乙烯");
+        pending("聚乙烯",tail);
+        chooseWord("保鲜膜");
+        committed("聚乙烯保鲜膜");
+
+        String suffix=nine ? "2664648426326" : "anmingtiandao";
+        dialogueKeys((nine ? "94'" : "xi'")+suffix);
+        Class<?> board=Class.forName("com.shurufa.ime.KeyboardView");
+        await("open readings",(ime,ic,v)->{
+            RectF box=(RectF)read(board,v,"moreRect");
+            if (box.isEmpty()) return false;
+            tap(v,box);
+            return true;
+        });
+        await("select xi",(ime,ic,v)->{
+            List<?> tabs=(List<?>)read(board,v,"moreTabRects");
+            int i=((List<?>)read(board,v,"moreLabels")).indexOf("xi");
+            if (i<0 || i>=tabs.size()) return false;
+            RectF tab=(RectF)tabs.get(i);
+            float bottom=((RectF)read(board,v,"moreDel")).top;
+            if (tab.bottom>bottom) {
+                scrollMore(v,tab.centerX(),(float)read(board,v,"barH"),bottom);
+                return false;
+            }
+            tap(v,tab);
+            return true;
+        });
+        await("tap the opening character",(ime,ic,v)->{
+            int group=(int)read(board,v,"moreSel");
+            step="waiting for xi tab";
+            if (!"xi".equals(((List<?>)read(board,v,"moreLabels")).get(group))) return false;
+            List<?> items=(List<?>)((List<?>)read(board,v,"moreItems")).get(group);
+            int i=items.indexOf("汐");
+            List<?> hits=(List<?>)read(board,v,"moreCellRects");
+            step="waiting for xi hit map";
+            if (i<0 || i>=hits.size() || items!=read(board,v,"laidOutMore")) return false;
+            RectF cell=new RectF((RectF)hits.get(i));
+            float top=(float)read(board,v,"barH");
+            cell.offset(0,top-(float)read(board,v,"panelScroll"));
+            step="scroll xi and tap opening";
+            if (cell.bottom>v.getHeight()) {
+                scrollMore(v,v.getWidth()*.7f,top,v.getHeight());
+                return false;
+            }
+            if (cell.centerY()<=top) return false;
+            tap(v,cell);
+            return true;
+        });
+        pending("汐",suffix);
+        chooseWord("安");
+        pending("汐安",suffix.substring(2));
+        chooseWord("明天到");
+        committed("汐安明天到");
     }
 
     private int commonPosition, recentPosition;
@@ -320,14 +456,8 @@ public final class ContextBenchmark extends Instrumentation {
             init.invoke(null,settings);
         }
         String layouts=settings.getString("input_modes_v1","");
-        if (layouts.isEmpty()) {
-            Method save=choices.getDeclaredMethod(
-                    "save",SharedPreferences.class,String.class,java.util.Set.class,
-                    boolean.class,boolean.class,boolean.class);
-            save.setAccessible(true);
-            if (!Boolean.TRUE.equals(save.invoke(null,settings,"zh",Collections.singleton("qwerty"),
-                    true,true,true))) throw new AssertionError(step);
-        } else if (!"qwerty".equals(layouts)) throw new AssertionError("use a clean emulator");
+        if (layouts.isEmpty()) saveLayouts(settings,Collections.singleton("qwerty"));
+        else if (!"qwerty".equals(layouts)) throw new AssertionError("use a clean emulator");
         fixture("open");
         await("open document",(ime,ic,v)->ends(ic,ContextFixture.TRAIN));
         await("train first",(ime,ic,v)->visible(v,0,"火车站"));
@@ -402,6 +532,19 @@ public final class ContextBenchmark extends Instrumentation {
                 checkDialogue();
                 result.putString("dialogue-editor","ok");
                 result.putString("dialogue-common-recent",commonPosition+" "+recentPosition);
+            }
+            if (composition) {
+                checkComposition(false);
+                result.putString("composition-editor","ok");
+                try {
+                    switchComposition(true);
+                    checkComposition(true);
+                    result.putString("composition-nine","ok");
+                } finally {
+                    String previous=step;
+                    switchComposition(false);
+                    step=previous;
+                }
             }
             result.putString("editor","ok");
             result.putString("protected-editor","ok");

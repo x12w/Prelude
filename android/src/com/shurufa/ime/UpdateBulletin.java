@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("九键简拼更容易猜中整句，长简拼出词更快。在「输入法」中选择语言，试试双拼、注音、笔画等新键盘。");
+        return I18n.t("九键简拼更容易选中整句，长简拼出词更快。试试全键拼音 zhengxing，可选「整形」或「证型」。");
     }
 
     private UpdateBulletin() { }

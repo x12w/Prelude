@@ -1,6 +1,8 @@
 //! Append a cold-start usage prior to the P9R2 beam orders. The output
 //! stores quantized frequency fingerprints and a small index of recurring
 //! combinations of existing word-model IDs. See docs/nine-key-initials.md for the build command.
+mod nine_phrases;
+
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
@@ -100,12 +102,15 @@ impl Vocab {
         })
     }
 
-    fn opening(&self, text: &str) -> Option<(u32, [u16; 4])> {
-        // Use the fewest possible words, up to four. Every character in
-        // a counted clause is a three-byte BMP Han character.
+    fn encode<const N: usize>(&self, text: &str) -> Option<(Vec<u8>, [u16; N])> {
+        // Use the fewest possible words, up to N. Every character in a
+        // counted clause is a three-byte BMP Han character.
         let n = text.len() / 3;
-        let mut tokens = [5usize; 9];
-        let mut next = [0usize; 9];
+        if !(2..=10).contains(&n) {
+            return None;
+        }
+        let mut tokens = [N + 1; 11];
+        let mut next = [0usize; 11];
         tokens[n] = 0;
         for i in (0..n).rev() {
             for j in i + 1..=n.min(i + 5) {
@@ -115,10 +120,10 @@ impl Vocab {
                 }
             }
         }
-        if tokens[0] > 4 {
+        if tokens[0] > N {
             return None;
         }
-        let mut ids = [0; 4];
+        let mut ids = [0; N];
         let mut code = Vec::new();
         let mut i = 0;
         for id in &mut ids[..tokens[0]] {
@@ -133,6 +138,12 @@ impl Vocab {
             }
             i = next[i];
         }
+        Some((code, ids))
+    }
+
+    fn opening(&self, text: &str) -> Option<(u32, [u16; 4])> {
+        let (code, ids) = self.encode(text)?;
+        let n = code.len();
         let mut reachable = [false; 9];
         reachable[0] = true;
         for i in 1..=n {
@@ -277,9 +288,12 @@ fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     let [dir, input] = args.as_slice() else {
         return Err(io::Error::other(
-            "expected ZH_STREAM_DIR NINE_ORDER > output.bin",
+            "expected ZH_STREAM_DIR (NINE_ORDER | --phrases) > output.bin",
         ));
     };
+    if input == "--phrases" {
+        return nine_phrases::write(Path::new(dir));
+    }
     let mut bytes = std::fs::read(input)?;
     if !(bytes.len() == BASE && bytes.starts_with(b"P9R2")
         || bytes.len() >= BASE + 4 && bytes.starts_with(b"P9R3"))

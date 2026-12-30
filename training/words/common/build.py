@@ -12,7 +12,7 @@
 用法：
   python3 training/words/common/build.py --count train.gz counts.tsv
   python3 training/words/common/build.py counts.tsv jieba-dict.txt prediction/common.tsv
-读音取自长尾表，缺少时用 pypinyin 0.55.0。验证、测试分区和 COIG 只用于评测，不参与生成。
+读音先看 readings.tsv 人工核读，随后取长尾表，缺少时用 pypinyin 0.55.0。验证、测试分区和 COIG 只用于评测，不参与生成。
 """
 import argparse
 from bisect import bisect_right
@@ -26,6 +26,7 @@ from pathlib import Path
 import re
 import statistics
 import struct
+import zlib
 
 ROOT = Path(__file__).resolve().parents[3]
 HAN = re.compile('[一-鿿]{2,6}')
@@ -68,13 +69,25 @@ def table(path):
         return [line.rstrip('\n').split('\t') for line in lines]
 
 
+# 新增书面词限定词性，避免把人名、临时量词和聊天残片作为高频用语。
+WRITTEN = frozenset('n v vn a b i l j q s t z'.split())
+EXCLUDE = re.compile('性高潮|色情|性欲|卖身|包养|性交|强暴|杀人犯|谋杀案|自残|性病|白痴|妈逼|混蛋|鸡巴|黄色图片|性行为|暴力色情|强奸|卖淫|嫖娼')
+
+
 def general(path):
     raw = path.read_bytes()
     try:
         text = raw.decode()
     except UnicodeDecodeError:  # jieba 的二进制缓存
-        return marshal.loads(raw)[0]
-    return {r[0]: int(r[1]) for r in (x.split() for x in text.splitlines()) if len(r) > 1}
+        return marshal.loads(raw)[0], set()  # 老缓存没有词性，不扩充书面词
+    counts, written = {}, set()
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) > 1:
+            counts[parts[0]] = int(parts[1])
+        if len(parts) == 3 and parts[2] in WRITTEN:
+            written.add(parts[0])
+    return counts, written
 
 
 def curve(pairs):
@@ -96,11 +109,28 @@ def curve(pairs):
     return scale
 
 
+def frequency_delta(path, prior):
+    """PFQ1 绑定到词典原始字节。行数相同但顺序不同也不能套用权重。"""
+    data = prior.read_bytes()
+    if len(data) < 16:
+        raise ValueError("truncated PFQ1")
+    magic, count, source, crc = struct.unpack('>4sIII', data[:16])
+    delta = memoryview(data)[16:].cast('b')
+    if (magic != b'PFQ1' or count != len(delta) or zlib.crc32(delta) != crc
+            or zlib.crc32(path.read_bytes()) != source):
+        raise ValueError("PFQ1 does not match lexicon")
+    return delta
+
+
 def build(counts, dictionary, dest, raise_margin=.7, new_margin=.5, floor=5):
-    base = table(ROOT / 'data/lexicon.tsv')
-    delta = memoryview((ROOT / 'prediction/frequency-zh.bin').read_bytes()[16:]).cast('b')
+    path = ROOT / 'data/lexicon.tsv'
+    base = table(path)
+    delta = frequency_delta(path, ROOT / 'prediction/frequency-zh.bin')
+    if len(base) != len(delta):
+        raise ValueError('PFQ1 row count does not match lexicon')
     chat = {w: int(n) for w, n in table(counts)}
-    formal = {w: n for w, n in general(dictionary).items() if n > 0 and HAN.fullmatch(w)}
+    counts_by_word, written = general(dictionary)
+    formal = {w: n for w, n in counts_by_word.items() if n > 0 and HAN.fullmatch(w)}
 
     score, rows, readings, homophones = {}, {}, defaultdict(list), defaultdict(list)
     for i, (w, py, f) in enumerate(base):
@@ -175,7 +205,14 @@ def build(counts, dictionary, dest, raise_margin=.7, new_margin=.5, floor=5):
     valid = set((ROOT / 'prediction/syllables.txt').read_text().split())
     fresh = {w for w in long if w not in score}
     fresh.update(w for w in formal if w not in score and chat.get(w, 0) >= 20 and not FRAGMENT.search(w))
+    # 用不同长度的门槛控制同音竞争。分词器给的名义频次 3 不作为用例。
+    additional = {w for w, n in formal.items() if w not in score and w in written
+                  and not FRAGMENT.search(w) and not EXCLUDE.search(w)
+                  and (n >= 40 or len(w) >= 3 and n >= 12 or n >= 5 and chat.get(w, 0) >= 5)}
+    fresh.update(additional)
     curated = {w for w in extra if w not in score}
+    # 人工核读只修正新增词的音节，不能替换基础词典中的有效旧读音。
+    reviewed = dict(table(Path(__file__).with_name('readings.tsv')))
     for w in sorted((fresh | curated) - denied):
         value = cached(w)
         if w in curated:
@@ -183,13 +220,14 @@ def build(counts, dictionary, dest, raise_margin=.7, new_margin=.5, floor=5):
         if value is None or not HAN.fullmatch(w) or (SKIP.search(w) and w not in curated):
             continue
         choices = long.get(w, ())
-        py = choices[0] if len(choices) == 1 else spell(w)
-        if choices and py not in choices or len(py.split()) != len(w) or not valid.issuperset(py.split()):
+        py = reviewed.get(w) or (choices[0] if len(choices) == 1 else spell(w))
+        if ((w not in reviewed and choices and py not in choices)
+                or len(py.split()) != len(w) or not valid.issuperset(py.split())):
             continue
         guess[w] = value
         n = round(math.exp(capped(w, py, value - new_margin)))
         # 更少见的词留在长尾表，按完整拼音精确查找。
-        if n >= 10:
+        if n >= 10 or w in additional and n >= 5:
             out[w, py] = n
     lines = [f'{w}\t{py}\t{n}\n' for (w, py), n in sorted(out.items(), key=lambda r: (-r[1], r[0]))]
     dest.write_text(''.join(lines), encoding='utf-8')

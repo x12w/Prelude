@@ -38,6 +38,7 @@ def replay(client, case, typed=False):
 
 def compare(commands, cases, typed=False):
     result = collections.defaultdict(collections.Counter)
+    cutoffs = (1, 5, 9, run.DEPTH) if run.DEPTH > 9 else (1, 5, run.DEPTH)
     with ExitStack() as stack:
         engines = [stack.enter_context(closing(run.Adapter(cmd))) for cmd in commands]
         for case in cases:
@@ -55,7 +56,7 @@ def compare(commands, cases, typed=False):
                 row['changed'] += weight * (a != b)
                 row['changed_5'] += weight * (a[:5] != b[:5])
                 row['changed_1'] += weight * (a[:1] != b[:1])
-                for n in (1, 5, run.DEPTH):
+                for n in cutoffs:
                     before, after = 0 < old <= n, 0 < new <= n
                     row[f'old_{n}'] += weight * before
                     row[f'new_{n}'] += weight * after

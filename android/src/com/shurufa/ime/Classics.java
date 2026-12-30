@@ -16,11 +16,14 @@ import java.util.Map;
  */
 final class Classics {
     private static final int HEADER = 7, MAX = 16, PINYIN = 26*26, MISS = 1 << 20;
+    static final int FAMILIAR = 85;
+    private enum Match { KEYS, CONTEXT, PREVIOUS_LINE }
     private static final int IDIOM = 0, LINE = 1, TITLE = 2;
     private final ByteBuffer data;
     private final ChatPrior common;
     private final String[] pinyin, digits;
     private final int[] offsets, nextPY, nextNine, nextText;
+    private final long[] prefixDigits;
     private final int[] codeBuckets = new int[PINYIN+64], textBuckets = new int[65536];
 
     static Classics read(InputStream stream, ChatPrior common) throws IOException {
@@ -57,6 +60,7 @@ final class Classics {
         offsets = new int[count];
         nextPY = new int[count];
         nextNine = new int[count];
+        prefixDigits = new long[count];
         nextText = new int[count];
         Arrays.fill(codeBuckets, -1);
         Arrays.fill(textBuckets, -1);
@@ -83,8 +87,27 @@ final class Classics {
             int number = codeKey(digits[syl(i,0)].charAt(0), digits[syl(i,1)].charAt(0), true);
             nextPY[i] = codeBuckets[py];
             nextNine[i] = codeBuckets[number];
+            prefixDigits[i] = nextDigits(i);
             codeBuckets[py] = codeBuckets[number] = i;
         }
+    }
+
+    // The existing buckets use the first two syllable initials.
+    // In pure digit input, most entries in one bucket already
+    // disagree with the second or third keystroke. Keep all possible
+    // continuations for 1+1+1, 1+2, 2+1 and 3 keys. The full matcher
+    // still verifies the reading, truncation and omitted finals.
+    private long nextDigits(int i) {
+        String a = digits[syl(i, 0)], b = digits[syl(i, 1)], c = digits[syl(i, 2)];
+        long pairs = digitPair(b.charAt(0), c.charAt(0));
+        if (b.length() > 1) pairs |= digitPair(b.charAt(0), b.charAt(1));
+        if (a.length() > 1) pairs |= digitPair(a.charAt(1), b.charAt(0));
+        if (a.length() > 2) pairs |= digitPair(a.charAt(1), a.charAt(2));
+        return pairs;
+    }
+
+    private static long digitPair(char left, char right) {
+        return 1L << ((left - '2') * 8 + right - '2');
     }
 
     private int kind(int i) { return data.get(offsets[i]); }
@@ -168,10 +191,11 @@ final class Classics {
             return best;
         }
 
-        boolean tryRow(int i, int start, boolean contextual) {
+        boolean tryRow(int i, int start, Match match) {
+            boolean contextual = match != Match.KEYS;
             int size = length(i)-start, quality = priority(i);
             if (code.length() > size*7) return false;
-            if (!contextual && (size == 3 && quality < 85 && kind(i)!=TITLE || code.length() < size && !complete)) return false;
+            if (!contextual && (size == 3 && quality < FAMILIAR && kind(i)!=TITLE || code.length() < size && !complete)) return false;
             budget = 128;
             int result = advance(i,start,0);
             if (result >= MISS) return false;
@@ -181,7 +205,7 @@ final class Classics {
             if (left > 0) {
                 int matched = size-left;
                 if (!complete || (!contextual && (kind(i)==TITLE || matched<2 || tail
-                        || (omitted>0 && (matched<3 || quality<85))))) return false;
+                        || (omitted>0 && (matched<3 || quality < FAMILIAR))))) return false;
                 if (!contextual && matched == 2) {
                     String opening = text(i,0).substring(0,2);
                     boolean leading = first != null && first.text.equals(opening);
@@ -192,9 +216,13 @@ final class Classics {
             }
             if (!contextual && nine && quality < 45 && (omitted > 0 || tail)) return false;
             if (!contextual && size < 4 && (omitted > 0 || tail)) return false;
+            // The exact preceding line plus a compatible abbreviation
+            // is stronger evidence than a quotation's popularity alone.
+            if (match == Match.PREVIOUS_LINE && size >= 4 && omitted > 0 && left == 0 && !tail)
+                quality = Math.max(quality, FAMILIAR);
             double score = -14.8 + quality*.060 - .87*omitted - (tail ? .9 : 0);
             if (kind(i) == TITLE) score -= 1.2;
-            if (pure) score += quality >= 85 ? 1.2 : -1.8;
+            if (pure) score += quality >= FAMILIAR ? 1.2 : -1.8;
             if (nine && omitted > 0) score -= 3.1;
             if (quality < 45 && omitted > 0) score -= 2.5;
             if (plain && (tail || omitted > 0)) score -= 5.5;
@@ -212,6 +240,11 @@ final class Classics {
             Engine.Candidate c = new Engine.Candidate(word, word, code.length(), score, new int[0], score, false);
             c.extra = reading(i,start);
             c.classic = true;
+            // A direct four-initial match can collide with an everyday word.
+            // A title, idiom, quoted continuation or more literal spelling
+            // must keep the original precedence.
+            if (!contextual && kind(i) == LINE && size == 4 && pure && code.length() == size)
+                c.versePriority = quality;
             c.omitted = tail ? -1 : omitted;
             c.completion = left > 0;
             offer(list,c,limit);
@@ -222,6 +255,10 @@ final class Classics {
             if (code.length() < 4 || code.charAt(0) == '\'') return;
             // At most six possible ends of the first syllable. Each bucket
             // comes from two actual initials, even for mixed or separated input.
+            long pair = nine && code.charAt(0) >= '2' && code.charAt(0) <= '9'
+                    && code.charAt(1) >= '2' && code.charAt(1) <= '9'
+                    && code.charAt(2) >= '2' && code.charAt(2) <= '9'
+                    ? digitPair(code.charAt(1), code.charAt(2)) : 0;
             int visited = 0;
             for (int n=1; n<=6 && n<code.length(); n++) {
                 int j = code.charAt(n) == '\'' ? n+1 : n;
@@ -232,7 +269,7 @@ final class Classics {
                     if ((visited & bit) == 0) {
                         visited |= bit;
                         for (int i=codeBuckets[key]; i>=0; i=nine ? nextNine[i] : nextPY[i])
-                            tryRow(i,0,false);
+                            if (pair == 0 || (prefixDigits[i] & pair) != 0) tryRow(i, 0, Match.KEYS);
                     }
                 }
                 if (n != j) break;
@@ -289,7 +326,7 @@ final class Classics {
             for (int i=textBuckets[key]; i>=0; i=nextText[i]) {
                 if (n > length(i)) continue;
                 boolean quoted = at>0 && before.charAt(at-1)=='《' && end<before.length() && before.charAt(end)=='》';
-                if (n==2 && length(i)==2 && priority(i)<85 && !(kind(i)==TITLE && quoted)) continue;
+                if (n==2 && length(i)==2 && priority(i) < FAMILIAR && !(kind(i)==TITLE && quoted)) continue;
                 int j=0;
                 while (j<n && before.charAt(at+j)==ch(i,j)) j++;
                 if (j != n) continue;
@@ -306,13 +343,15 @@ final class Classics {
                 if (kind(i) == TITLE && at > 0 && "《“「 \n".indexOf(before.charAt(at-1)) < 0) continue;
                 int from = full ? 0 : n;
                 if (search != null) {
-                    if (!search.tryRow(row,from,true)) continue;
+                    boolean previousLine = full && kind(i) == LINE && n >= 4
+                            && (at == 0 || "，。！？；：、,.!?;:《“‘「『 \n\r\t".indexOf(before.charAt(at-1)) >= 0);
+                    if (!search.tryRow(row, from, previousLine ? Match.PREVIOUS_LINE : Match.CONTEXT)) continue;
                 }
                 else {
                     String word = text(row,from);
                     if (WordPack.suppressedWords.contains(word) || WordPack.suppressedWords.contains(text(i,0))) continue;
                     double strength = full ? (kind(i)==TITLE ? .58 : .93) : n >= 3 ? .64 : .28;
-                    if (priority(i)<85 && !quoted) {
+                    if (priority(i) < FAMILIAR && !quoted) {
                         // A rare two-character opening at a sentence boundary
                         // can indicate an idiom. Don't fill a chat row with
                         // long-tail alternatives sharing a common prefix.

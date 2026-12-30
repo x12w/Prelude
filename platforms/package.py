@@ -39,7 +39,7 @@ GUIDE_FILES = ('desktop.md', 'desktop-validation.md', 'keyboard-appearance.md', 
                'cold-native.tsv', 'cold-android.tsv',
                'nine-key-initials.md', 'nine-native.tsv', 'nine-android.tsv', 'nine-latency.tsv')
 EXAMPLES = ('v1.tsv', 'v1.txt', 'v2.tsv', 'v2.txt', 'Prelude.tsv')
-ASSETS = ('pinyin.bin', 'dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin', 'dialogue-keys.bin', 'initials.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+ASSETS = ('pinyin.bin', 'exact-zh.bin', 'dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin', 'classics.bin', 'dialogue-keys.bin', 'initials.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
                'iOS/*.h', 'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
                'Prelude.xcodeproj/xcshareddata/xcschemes/*.xcscheme')
@@ -66,8 +66,12 @@ def assets(base, desktop):
         for name in ('assist.tsv', 'ink.bin', 'shapes.tsv', 'hand-readings.tsv'):
             yield base / name
     else:
+        # prepare.py repacks the initials into the native P9N1 format.
         yield base / 'nine-initials.bin'
-        yield base / 'nine-order.bin'
+        for name in ('nine-order.bin', 'nine-short.bin', 'nine-phrases.bin', 'nine-spans.bin'):
+            if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
+                raise ValueError(f'Unexpected nine-key data: {base / name}')
+            yield base / name
     for name in ('words.bin', 'spelling.bin'):
         yield base / name
     for notice in sorted((ROOT / 'licenses').glob('*.txt')):
@@ -78,9 +82,9 @@ def assets(base, desktop):
     expected = ROOT / ('data/desktop.bin' if desktop else 'prediction/phone.bin')
     if (base / 'sentence.bin').read_bytes() != expected.read_bytes():
         raise ValueError(f'Unexpected character model: {base}')
-    for name in ('dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin'):
+    for name in ('exact-zh.bin', 'dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin', 'classics.bin'):
         if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
-            raise ValueError(f'Unexpected dialogue model: {base / name}')
+            raise ValueError(f'Unexpected prediction data: {base / name}')
     if (base / 'spelling.bin').read_bytes() != (ROOT / 'data/spelling.bin').read_bytes():
         raise ValueError(f'Unexpected spelling model: {base}')
 
@@ -161,11 +165,18 @@ def source():
         'android/src/com/shurufa/ime/DailyCompact.java', 'android/src/com/shurufa/ime/RecurrentNetwork.java',
         'data/lexicon.tsv', 'data/bigram.tsv', 'data/wubi.tsv', 'data/desktop.bin', 'data/spelling.bin',
         'prediction/sentence.bin', 'prediction/phone.bin', 'prediction/daily-zh.bin', 'prediction/aligned-zh.bin',
-        'prediction/nine-initials.bin', 'prediction/nine-order.bin', 'prediction/words.tsv',
+        'prediction/nine-initials.bin', 'prediction/nine-order.bin', 'prediction/nine-short.bin', 'prediction/nine-phrases.bin',
+        'prediction/nine-spans.bin', 'training/spoken/nine_spans.py',
+        'prediction/words.tsv',
         'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
-        'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv', 'prediction/common.tsv',
+        'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv', 'prediction/common.tsv', 'prediction/exact-zh.bin',
         'prediction/homophones.txt', 'training/words/common/homophones.py',
-        'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/fields-zh.bin', 'prediction/dialogue-next.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
+        'training/words/common/exact.py', 'training/words/common/build.py',
+        'training/words/common/cohesion.py', 'training/words/common/initial_counts.rs',
+        'training/words/common/subjects.py', 'training/words/common/naer.tsv',
+        'training/words/common/collocations.tsv', 'training/lexicon_adjust.tsv',
+        'training/words/common/added.txt', 'training/words/common/readings.tsv', 'training/build_lexicon.py',
+        'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/fields-zh.bin', 'prediction/dialogue-next.bin', 'prediction/classics.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
         'training/usage.py', 'training/usage_eval.py', 'android/models/hwcnn_chars.txt', 'android/models/hwcnn.onnx',
         'android/models/en-slots.bin', 'android/models/keys.onnx',
         'prediction/daily-en.bin', 'data/en_words.tsv', 'data/en_bigram.tsv', 'training/languages/english_pack.py',

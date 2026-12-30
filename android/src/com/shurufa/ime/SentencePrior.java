@@ -54,6 +54,51 @@ final class SentencePrior {
         }
     }
 
+    // Dense bigram rows occur at every step of the beam. Mark successors
+    // in 64-bit blocks and recover the original trigram-row ID by rank.
+    // The sorted rows stay authoritative for all other lookups.
+    private static final class PairIndex {
+        private static final int MIN = 32;
+        private static final int CAP = 1 << 17; // At most 1.5 MiB for masks and offsets.
+        private final int[] start;
+        private final long[] bits;
+        private final int[] base;
+        PairIndex(Rows pairs, int count) {
+            int blocks = (count + 63) >>> 6, size = 0;
+            start = new int[count + 1];
+            for (int i = 1; i <= count; i++) {
+                if (pairs.starts[i+1] - pairs.starts[i] < MIN || size + blocks > CAP) {
+                    start[i] = -1;
+                } else {
+                    start[i] = size;
+                    size += blocks;
+                }
+            }
+            bits = new long[size];
+            base = new int[size];
+            for (int i = 1; i <= count; i++) {
+                if (start[i] < 0) continue;
+                int pos = pairs.starts[i];
+                for (int j = pos; j < pairs.starts[i+1]; j++) {
+                    int ch = (pairs.values[j] >>> 8) - 1;
+                    bits[start[i] + (ch >>> 6)] |= 1L << (ch & 63);
+                }
+                for (int j = start[i]; j < start[i] + blocks; j++) {
+                    base[j] = pos;
+                    pos += Long.bitCount(bits[j]);
+                }
+            }
+        }
+        int find(Rows rows, int row, int ch) {
+            int at = start[row];
+            if (at < 0) return rows.find(row, ch);
+            int slot = at + ((ch - 1) >>> 6);
+            long mask = bits[slot], bit = 1L << ((ch - 1) & 63);
+            return (mask & bit) == 0 ? 0 : base[slot] + Long.bitCount(mask & (bit - 1));
+        }
+    }
+    private final PairIndex bigrams;
+
     SentencePrior(InputStream input) throws IOException {
         DataInputStream in = new DataInputStream(new BufferedInputStream(input, 32768));
         if (in.readInt()!=0x57583031) throw new IOException("长句索引版本不兼容");
@@ -72,6 +117,7 @@ final class SentencePrior {
         }
         pairs.read(in, n, triples);
         triples.read(in, n, null);
+        bigrams = new PairIndex(pairs, n);
         if (in.read()!=-1) throw new IOException("长句索引尾部错误");
     }
 
@@ -85,7 +131,18 @@ final class SentencePrior {
         if (n==0) return history;
         int ch=index(word.charAt(n-1));
         int prev=n==1 ? history>>>19 : index(word.charAt(n-2));
-        return ch<<19 | (prev==0 || ch==0 ? 0 : pairs.find(prev, ch));
+        return ch<<19 | (prev==0 || ch==0 ? 0 : bigrams.find(pairs, prev, ch));
+    }
+
+    // Center the character cost around six nats. Unseen characters carry
+    // no evidence and extremely rare ones cannot earn an unlimited boost.
+    double frequencyOverlap(String text) {
+        double total = 0;
+        for (int i = 0; i < text.length(); i++) {
+            int ch = index(text.charAt(i));
+            if (ch != 0) total += 6. - Math.min(10., (single[ch] & 255) / 16.);
+        }
+        return total;
     }
 
     double score(int history, String word) {
@@ -98,7 +155,7 @@ final class SentencePrior {
                 continue;
             }
             int tri=pair==0 ? 0 : triples.find(pair, ch);
-            int bi=last==0 || tri!=0 && i+1==word.length() ? 0 : pairs.find(last, ch);
+            int bi=last==0 || tri!=0 && i+1==word.length() ? 0 : bigrams.find(pairs, last, ch);
             if (tri!=0) cost+=triples.values[tri]&255;
             else {
                 cost+=triples.backoff[pair]&255;

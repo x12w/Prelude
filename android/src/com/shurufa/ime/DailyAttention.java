@@ -52,6 +52,13 @@ final class DailyAttention {
             // Only PLQ3 repeatedly scores branches. DailyPaths caps the tree
             // at 72 states plus history, so its scratch buffer can be reused.
             o.setCPUArenaAllocator(paths);
+            // Fold the fixed dequantized weights in the PLQ3 path model.
+            // Leave the streaming and legacy formats on their original plan.
+            if (paths) {
+                o.addConfigEntry("session.disable_quant_qdq", "1");
+                // Keep fixed tensors out of the growing scratch arena.
+                o.addConfigEntry("session.use_device_allocator_for_initializers", "1");
+            }
             o.setMemoryPatternOptimization(false);
             env=OrtEnvironment.getEnvironment();
             OrtSession created=env.createSession(asset,o);

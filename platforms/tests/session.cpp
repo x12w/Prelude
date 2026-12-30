@@ -122,6 +122,29 @@ static void bursts(PreludeResources *data) {
         reference.type(keys);
         compare();
     }
+    // Typing past the search window must keep the pending result and the
+    // extra keys. Compare both an in-flight and an already collected row.
+    const std::string longKeys = "jintianwanshangchishenmewomendengxiayiqiquchaoshimaidianxigua"
+                                 "ningmengsuannayongwanleme";
+    CHECK(longKeys.size()>65);
+    for (auto *c : {&desk,&reference}) {
+        prelude_reset(c->s);
+        c->type(longKeys.c_str());
+        auto v=c->view();
+        CHECK(v.composing && !*v.commit && std::string(v.preedit)==longKeys);
+    }
+    compare();
+    CHECK(desk.view().count>0);
+    const auto staleWindow=desk.view().revision;
+    for (auto *c : {&desk,&reference}) c->key('n');
+    CHECK(!prelude_choose(desk.s,staleWindow,0));
+    compare();
+    for (auto *c : {&desk,&reference}) {
+        auto v=c->key(PRE_RETURN);
+        CHECK(!v.composing && std::string(v.commit)==longKeys+"n");
+        c->type("woyaoqubeijing");
+    }
+    compare();
     // A pointer from the preceding panel must never select the new input.
     auto old = desk.view().revision;
     desk.key('a');
@@ -595,7 +618,11 @@ int main(int argc, char **argv) {
     touch.expect("64426","你好");
     CHECK(touch.view().total>0);
     touch.pass(' ');
-    touch.expect("94664486","中国");
+    // A touch suggestion does not own the first digit of the next word.
+    touch.type("94664486");
+    CHECK(std::string(touch.view().preedit)=="94664486");
+    touch.select("中国");
+    CHECK(std::string(touch.view().commit)=="中国");
     touch.expect("743663","什么");
     touch.expect("5468426","今天");
     touch.laterPage("94","旖");

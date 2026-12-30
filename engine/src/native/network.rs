@@ -54,7 +54,25 @@ impl Quantized {
 }
 
 impl Quantized {
+    // For long sequences, decode one tile for all batches.
+    #[inline(never)]
     fn tile(&self, index: usize, output: &mut [f32]) {
+        #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx2") {
+            // SAFETY: both the CPU and OS support AVX2.
+            return unsafe { self.tile_avx2(index, output) };
+        }
+        self.unpack(index, output)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx2")]
+    fn tile_avx2(&self, index: usize, output: &mut [f32]) {
+        self.unpack(index, output)
+    }
+
+    #[inline(always)]
+    fn unpack(&self, index: usize, output: &mut [f32]) {
         let scales: &[f32; BLOCK] = self.scales[index * BLOCK..][..BLOCK].try_into().unwrap();
         let weights = &self.rows[index * output.len()..][..output.len()];
         for (dst, src) in output
@@ -63,10 +81,17 @@ impl Quantized {
             .iter_mut()
             .zip(weights.as_chunks::<BLOCK>().0)
         {
-            for k in 0..BLOCK {
-                dst[k] = src[k] as f32 * scales[k];
-            }
+            *dst = Self::decode(src, scales);
         }
+    }
+
+    #[inline(always)]
+    fn decode(src: &[i8; BLOCK], scales: &[f32; BLOCK]) -> [f32; BLOCK] {
+        let mut weights = [0.; BLOCK];
+        for j in 0..BLOCK {
+            weights[j] = src[j] as f32 * scales[j];
+        }
+        weights
     }
 }
 
@@ -132,85 +157,128 @@ impl Projection {
 
     pub(super) fn run(&self, x: &[f32], result: &mut [f32]) {
         #[cfg(target_arch = "x86_64")]
+        if std::is_x86_feature_detected!("avx512f") {
+            // SAFETY: the OS and CPU support AVX512F.
+            return unsafe { self.widest(x, result) };
+        }
+        #[cfg(target_arch = "x86_64")]
         if std::is_x86_feature_detected!("avx2") {
-            // SAFETY: the OS and CPU support AVX2. Both paths use identical
-            // safe slice operations and the same accumulation order.
+            // SAFETY: the OS and CPU support AVX2.
             return unsafe { self.wide(x, result) };
         }
-        self.project(x, result)
+        self.project::<4>(x, result)
     }
 
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
     fn wide(&self, x: &[f32], result: &mut [f32]) {
-        self.project(x, result)
+        self.project::<4>(x, result)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx512f")]
+    fn widest(&self, x: &[f32], result: &mut [f32]) {
+        self.project::<8>(x, result)
     }
 
     #[inline(always)]
-    fn project(&self, x: &[f32], result: &mut [f32]) {
+    fn project<const BATCH: usize>(&self, x: &[f32], result: &mut [f32]) {
         let cols = match &self.weights {
             Tiles::Expanded(w) => w.len(),
             Tiles::Compact(q) => q.rows.len(),
         } / self.size;
+        debug_assert!(x.len().is_multiple_of(cols));
         debug_assert_eq!(x.len() / cols * self.size, result.len());
-        let mut tile = match self.weights {
-            Tiles::Compact(_) => vec![0.; BLOCK * cols],
-            Tiles::Expanded(_) => Vec::new(),
+
+        // A short sequence can reuse each decoded vector in registers.
+        // Only a longer one needs a scratch tile shared by several batches.
+        let mut tile = if matches!(self.weights, Tiles::Compact(_)) && x.len() > BATCH * cols {
+            vec![0.; BLOCK * cols]
+        } else {
+            Vec::new()
         };
         for i in 0..self.size / BLOCK {
-            let w = match &self.weights {
-                Tiles::Expanded(w) => &w[i * BLOCK * cols..][..BLOCK * cols],
+            let offset = i * BLOCK;
+            let start = offset * cols;
+            let len = BLOCK * cols;
+            let weights = match &self.weights {
+                Tiles::Expanded(w) => &w[start..start + len],
+                Tiles::Compact(q) if tile.is_empty() => {
+                    let packed = &q.rows[start..start + len];
+                    let scale: [f32; BLOCK] = q.scales[offset..offset + BLOCK].try_into().unwrap();
+                    self.multiply::<BATCH, _>(offset, cols, x, result, packed, |line| {
+                        Quantized::decode(line, &scale)
+                    });
+                    continue;
+                }
                 Tiles::Compact(q) => {
                     q.tile(i, &mut tile);
                     &tile[..]
                 }
             };
-            let offset = i * BLOCK;
-            let initial: [f32; BLOCK] = self.bias[offset..offset + BLOCK].try_into().unwrap();
-            for (input, out) in x.chunks(4 * cols).zip(result.chunks_mut(4 * self.size)) {
-                if input.len() > cols {
-                    // The same tiled projection works for a tail of two or
-                    // three tokens. Reuse an existing row for each empty
-                    // lane. The output zip below stores only real tokens.
-                    let mut rows = input.chunks_exact(cols);
-                    let a0 = rows.next().unwrap();
-                    let b0 = rows.next().unwrap();
-                    let c0 = rows.next().unwrap_or(a0);
-                    let d0 = rows.next().unwrap_or(b0);
-                    let ws = w.as_chunks::<BLOCK>().0;
-                    let mut a = initial;
-                    let mut b = initial;
-                    let mut c = initial;
-                    let mut d = initial;
-                    for (k, row) in ws.iter().enumerate() {
-                        let x0 = a0[k];
-                        let x1 = b0[k];
-                        let x2 = c0[k];
-                        let x3 = d0[k];
-                        for j in 0..BLOCK {
-                            a[j] += row[j] * x0;
-                            b[j] += row[j] * x1;
-                            c[j] += row[j] * x2;
-                            d[j] += row[j] * x3;
-                        }
-                    }
-                    for (dst, src) in out.chunks_exact_mut(self.size).zip([a, b, c, d]) {
-                        dst[offset..offset + BLOCK].copy_from_slice(&src);
-                    }
-                } else {
-                    for (src, dst) in input
-                        .chunks_exact(cols)
-                        .zip(out.chunks_exact_mut(self.size))
-                    {
-                        let mut a = initial;
-                        for (&v, row) in src.iter().zip(w.as_chunks::<BLOCK>().0) {
+            self.multiply::<BATCH, _>(offset, cols, x, result, weights, |line| *line);
+        }
+    }
+
+    #[inline(always)]
+    fn multiply<const BATCH: usize, T>(
+        &self,
+        offset: usize,
+        cols: usize,
+        x: &[f32],
+        result: &mut [f32],
+        weights: &[T],
+        decode: impl Fn(&[T; BLOCK]) -> [f32; BLOCK],
+    ) {
+        let initial: [f32; BLOCK] = self.bias[offset..offset + BLOCK].try_into().unwrap();
+        let ws = weights.as_chunks::<BLOCK>().0;
+        for (input, out) in x
+            .chunks(BATCH * cols)
+            .zip(result.chunks_mut(BATCH * self.size))
+        {
+            let mut rows = input.chunks_exact(cols);
+            let mut dst = out.chunks_exact_mut(self.size);
+            // Load each vector once for up to four rows (eight with AVX-512).
+            // Keep the column order and multiply/add rounding of the scalar path.
+            macro_rules! accumulate {
+                ($($x:ident $sum:ident),+) => {{
+                    $(
+                        let $x = rows.next().unwrap();
+                        let mut $sum = initial;
+                    )+
+                    for (k, line) in ws.iter().enumerate() {
+                        let line = decode(line);
+                        $(let $x = $x[k];)+
+                        $(
                             for j in 0..BLOCK {
-                                a[j] += v * row[j];
+                                $sum[j] += line[j] * $x;
                             }
-                        }
-                        dst[offset..offset + BLOCK].copy_from_slice(&a);
+                        )+
                     }
+                    $(
+                        dst.next().unwrap()[offset..offset + BLOCK].copy_from_slice(&$sum);
+                    )+
+                }};
+            }
+            match rows.len() {
+                1 => {
+                    let mut a = initial;
+                    for (&v, row) in input.iter().zip(ws) {
+                        let row = decode(row);
+                        for j in 0..BLOCK {
+                            a[j] += v * row[j];
+                        }
+                    }
+                    out[offset..offset + BLOCK].copy_from_slice(&a);
                 }
+                2 => accumulate!(a sa, b sb),
+                3 => accumulate!(a sa, b sb, c sc),
+                4 => accumulate!(a sa, b sb, c sc, d sd),
+                5 => accumulate!(a sa, b sb, c sc, d sd, e se),
+                6 => accumulate!(a sa, b sb, c sc, d sd, e se, f sf),
+                7 => accumulate!(a sa, b sb, c sc, d sd, e se, f sf, g sg),
+                8 => accumulate!(a sa, b sb, c sc, d sd, e se, f sf, g sg, h sh),
+                _ => unreachable!(),
             }
         }
     }
@@ -277,7 +345,7 @@ fn gelu(data: &mut [f32]) {
 /// The compiler does not find the pairwise multiply on its own.
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
-fn dot_avx2(row: &[i8], x: &[i16]) -> i32 {
+fn dot_avx2<const D: usize>(row: &[i8; D], x: &[i16; D]) -> i32 {
     use std::arch::x86_64::*;
     debug_assert!(row.len() == x.len() && row.len().is_multiple_of(16));
     let mut sum = _mm256_setzero_si256();
@@ -295,6 +363,26 @@ fn dot_avx2(row: &[i8], x: &[i16]) -> i32 {
     // SAFETY: the array holds exactly 32 bytes.
     unsafe { _mm256_storeu_si256(lanes.as_mut_ptr().cast(), sum) };
     lanes.iter().sum()
+}
+
+// The sparse projection visits only the characters allowed by the input.
+// Its rows stay in dictionary order. Reuse the dense AVX2 operation with
+// fixed array lengths so all inner vector loads can be unrolled.
+fn sparse_product<const D: usize>() -> impl Fn(&[i8; D], &[i16; D]) -> i32 {
+    #[cfg(target_arch = "x86_64")]
+    let pairs = D.is_multiple_of(16) && std::is_x86_feature_detected!("avx2");
+    move |weights, digits| {
+        #[cfg(target_arch = "x86_64")]
+        if pairs {
+            // SAFETY: AVX2 was detected and both rows contain D elements.
+            return unsafe { dot_avx2(weights, digits) };
+        }
+        weights
+            .iter()
+            .zip(digits)
+            .map(|(&w, &d)| w as i32 * d as i32)
+            .sum()
+    }
 }
 
 // The vocabulary projection is exact integer arithmetic. VNNI accumulates
@@ -318,8 +406,12 @@ fn dot_vnni(row: &[i8], x: &[i16]) -> i32 {
 /// exp(x) for x <= 0 without a libm call. The relative error is below 1e-5.
 #[inline(always)]
 fn exp(x: f32) -> f32 {
-    let t = x.max(-80.) * std::f32::consts::LOG2_E;
-    let whole = (t - 0.5) as i32;
+    // Keep scalar and SIMD reductions identical. max/min also map a
+    // non-finite input into the interval before the integer conversion.
+    let bounded = if x > -80. { x.min(0.) } else { -80. };
+    let t = bounded * std::f32::consts::LOG2_E;
+    // SAFETY: t - 0.5 is finite and in [-116, -0.5], well inside i32.
+    let whole = unsafe { (t - 0.5).to_int_unchecked::<i32>() };
     let z = (t - whole as f32) * std::f32::consts::LN_2;
     let p = 1. + z * (1. + z * (0.5 + z * (1. / 6. + z * (1. / 24. + z * (1. / 120. + z / 720.)))));
     p * f32::from_bits(((whole + 127) << 23) as u32)
@@ -422,6 +514,8 @@ enum Scope<'a> {
 
 pub(super) struct Transformer<const D: usize = DIM> {
     embedding: Quantized,
+    #[cfg(target_arch = "x86_64")]
+    output_pairs: Vec<[i8; 32]>,
     bias: Vec<f32>,
     layers: Vec<Layer>,
     norm: Norm,
@@ -430,6 +524,24 @@ pub(super) struct Transformer<const D: usize = DIM> {
 }
 
 impl Transformer {
+    // VNNI can evaluate 16 words at once. Pair adjacent coordinates
+    // across those words instead of reducing 16 vectors to scalars.
+    // Only the desktop word model pays for this extra int8 layout.
+    #[cfg(target_arch = "x86_64")]
+    fn pack_output(&mut self) {
+        let words = &self.embedding.rows.as_chunks::<DIM>().0[2..];
+        self.output_pairs.reserve(words.len() / 16 * (DIM / 2));
+        for block in words.as_chunks::<16>().0 {
+            for i in (0..DIM).step_by(2) {
+                let mut pair = [0i8; 32];
+                for (dst, word) in pair.as_chunks_mut::<2>().0.iter_mut().zip(block) {
+                    *dst = [word[i], word[i + 1]];
+                }
+                self.output_pairs.push(pair);
+            }
+        }
+    }
+
     pub(super) fn read_tiled(
         mut r: &[u8],
         vocab: usize,
@@ -442,6 +554,14 @@ impl Transformer {
         model.sin = floats(&mut r, (WINDOW + 1) * HEAD / 2)?;
         if !r.is_empty() {
             return Err(invalid("trailing network data"));
+        }
+        #[cfg(target_arch = "x86_64")]
+        if !compact
+            && vocab == output + 2
+            && std::is_x86_feature_detected!("avx512bw")
+            && std::is_x86_feature_detected!("avx512vnni")
+        {
+            model.pack_output();
         }
         Ok(model)
     }
@@ -550,6 +670,8 @@ impl<const D: usize> Transformer<D> {
         let norm = Norm::read(r, D)?;
         Ok(Self {
             embedding,
+            #[cfg(target_arch = "x86_64")]
+            output_pairs: Vec::new(),
             bias,
             layers,
             norm,
@@ -776,6 +898,11 @@ impl<const D: usize> Transformer<D> {
             // SAFETY: the OS and CPU support AVX2. The arithmetic is identical.
             return unsafe { self.normalized_avx2(states, skip) };
         }
+        #[cfg(target_arch = "aarch64")]
+        if std::arch::is_aarch64_feature_detected!("dotprod") {
+            // SAFETY: the hardware dot-product extension was checked above.
+            return unsafe { self.normalized_bytes(states, skip) };
+        }
         self.normalize(states, skip, |row, x| {
             row.iter().zip(x).map(|(&w, &v)| w as i32 * v as i32).sum()
         })
@@ -790,7 +917,114 @@ impl<const D: usize> Transformer<D> {
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx512bw,avx512vnni")]
     fn normalized_vnni(&self, states: &[f32], skip: usize) -> Vec<Distribution<D>> {
-        self.normalize(states, skip, |row, x| dot_vnni(row, x))
+        if skip != 2 || self.output_pairs.is_empty() {
+            return self.normalize(states, skip, |row, x| dot_vnni(row, x));
+        }
+        let mut inputs: Vec<_> = states
+            .as_chunks::<D>()
+            .0
+            .iter()
+            .map(|x| (Distribution::new(x, 0.), vec![0.; self.bias.len()]))
+            .collect();
+        let scales = &self.embedding.scales[skip..];
+        let mut offset = 0;
+        for block in self.output_pairs.chunks_exact(D / 2) {
+            let (batches, rest) = inputs.as_chunks_mut::<4>();
+            for batch in batches {
+                Self::score_block(batch, block, offset, scales, &self.bias);
+            }
+            // Share each weight load for the short final batch as well.
+            // Most keystrokes only introduce a few new prefix states.
+            match rest {
+                [] => {}
+                [one] => {
+                    Self::score_block(std::array::from_mut(one), block, offset, scales, &self.bias)
+                }
+                [_, _] => Self::score_block::<2>(
+                    rest.try_into().unwrap(),
+                    block,
+                    offset,
+                    scales,
+                    &self.bias,
+                ),
+                _ => Self::score_block::<3>(
+                    rest.try_into().unwrap(),
+                    block,
+                    offset,
+                    scales,
+                    &self.bias,
+                ),
+            }
+            offset += 16;
+        }
+        let rows = self.embedding.rows.as_chunks::<D>().0;
+        for (state, values) in &mut inputs {
+            for j in offset..values.len() {
+                values[j] =
+                    dot_vnni(&rows[skip + j], &state.digits) as f32 * state.step * scales[j]
+                        + self.bias[j];
+            }
+        }
+        Self::finish(inputs)
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    #[target_feature(enable = "avx512bw,avx512vnni")]
+    #[inline]
+    fn score_block<const K: usize>(
+        batch: &mut [(Distribution<D>, Vec<f32>); K],
+        weights: &[[i8; 32]],
+        start: usize,
+        scales: &[f32],
+        bias: &[f32],
+    ) {
+        use std::arch::x86_64::*;
+        let mut sums = [_mm512_setzero_si512(); K];
+        for (i, pair) in weights.iter().enumerate() {
+            // SAFETY: a packed pair consists of exactly 32 bytes.
+            let w = _mm512_cvtepi8_epi16(unsafe { _mm256_loadu_si256(pair.as_ptr().cast()) });
+            for (sum, (row, _)) in sums.iter_mut().zip(&*batch) {
+                let [a, b] = row.digits.as_chunks::<2>().0[i];
+                let v = i32::from(a as u16) | (i32::from(b) << 16);
+                *sum = _mm512_dpwssd_epi32(*sum, w, _mm512_set1_epi32(v));
+            }
+        }
+        // The sums fit in i32 (192 * 128 * 8192). Scale after
+        // the integer dot product, in the same order as the scalar path.
+        let s = &scales[start..start + 16];
+        let b = &bias[start..start + 16];
+        // SAFETY: these two slices and the destination are 16 floats each.
+        let scales = unsafe { _mm512_loadu_ps(s.as_ptr()) };
+        let bias = unsafe { _mm512_loadu_ps(b.as_ptr()) };
+        for (sum, (row, out)) in sums.into_iter().zip(batch) {
+            let target = &mut out[start..start + 16];
+            let dot = _mm512_mul_ps(_mm512_cvtepi32_ps(sum), _mm512_set1_ps(row.step));
+            let value = _mm512_add_ps(_mm512_mul_ps(dot, scales), bias);
+            // SAFETY: target has 16 writable floats and does not need alignment.
+            unsafe { _mm512_storeu_ps(target.as_mut_ptr(), value) };
+        }
+    }
+
+    // Express each signed i16 as hi * 128 + lo, with 0 <= lo < 128.
+    // The dense projection uses [-8192,8192], so both parts fit in i8.
+    // Splitting once per block lets LLVM use two independent SDOTs with
+    // the same weights. Recombine in i32 before applying any float scale.
+    #[cfg(any(target_arch = "aarch64", test))]
+    #[cfg_attr(target_arch = "aarch64", target_feature(enable = "dotprod"))]
+    fn normalized_bytes(&self, states: &[f32], skip: usize) -> Vec<Distribution<D>> {
+        self.normalize_prepared(
+            states,
+            skip,
+            |x| (x.map(|v| (v >> 7) as i8), x.map(|v| (v & 127) as i8)),
+            |weights, _, (hi, lo)| {
+                let (mut a, mut b) = (0i32, 0i32);
+                for i in 0..D {
+                    a += i32::from(weights[i]) * i32::from(hi[i]);
+                    b += i32::from(weights[i]) * i32::from(lo[i]);
+                }
+                a * 128 + b
+            },
+        )
     }
 
     #[inline(always)]
@@ -800,16 +1034,22 @@ impl<const D: usize> Transformer<D> {
         skip: usize,
         dot: impl Fn(&[i8; D], &[i16; D]) -> i32,
     ) -> Vec<Distribution<D>> {
+        self.normalize_prepared(states, skip, |_| (), |w, x, _| dot(w, x))
+    }
+
+    #[inline(always)]
+    fn normalize_prepared<T>(
+        &self,
+        states: &[f32],
+        skip: usize,
+        prepare: impl Fn(&[i16; D]) -> T,
+        dot: impl Fn(&[i8; D], &[i16; D], &T) -> i32,
+    ) -> Vec<Distribution<D>> {
         let mut inputs: Vec<_> = states
             .as_chunks::<D>()
             .0
             .iter()
-            .map(|x| {
-                (
-                    Distribution::new(x, 0.),
-                    Vec::with_capacity(self.bias.len()),
-                )
-            })
+            .map(|x| (Distribution::new(x, 0.), vec![0.; self.bias.len()]))
             .collect();
         let rows = &self.embedding.rows.as_chunks::<D>().0[skip..];
         let scales = &self.embedding.scales[skip..];
@@ -817,43 +1057,51 @@ impl<const D: usize> Transformer<D> {
         for (i, block) in rows.chunks(128).enumerate() {
             let start = i * 128;
             for (state, out) in &mut inputs {
+                // Fixed length, no capacity checks on every vocabulary item.
+                let prepared = prepare(&state.digits);
+                let mut target = out[start..].iter_mut();
                 for (j, row) in block.iter().enumerate() {
-                    out.push(
-                        dot(row, &state.digits) as f32 * state.step * scales[start + j]
-                            + self.bias[start + j],
-                    );
+                    *target.next().unwrap() =
+                        dot(row, &state.digits, &prepared) as f32 * state.step * scales[start + j]
+                            + self.bias[start + j];
                 }
             }
         }
-        inputs
-            .into_iter()
-            .map(|(mut state, out)| {
-                // Fixed-size chunks let the compiler vectorize the polynomial
-                // without changing the original eight independent reductions.
-                let (chunks, tail) = out.as_chunks::<8>();
-                let mut maxima = [f32::NEG_INFINITY; 8];
-                for chunk in chunks {
-                    for i in 0..8 {
-                        maxima[i] = maxima[i].max(chunk[i]);
+        Self::finish(inputs)
+    }
+
+    #[inline(always)]
+    fn finish(inputs: Vec<(Distribution<D>, Vec<f32>)>) -> Vec<Distribution<D>> {
+        let mut result = Vec::with_capacity(inputs.len());
+        for (mut state, out) in inputs {
+            // Fixed-size chunks let the compiler vectorize the polynomial
+            // without changing the original eight independent reductions.
+            let (chunks, tail) = out.as_chunks::<8>();
+            let mut maxima = [f32::NEG_INFINITY; 8];
+            for chunk in chunks {
+                for i in 0..8 {
+                    if chunk[i] > maxima[i] {
+                        maxima[i] = chunk[i];
                     }
                 }
-                let peak = maxima
-                    .into_iter()
-                    .chain(tail.iter().copied())
-                    .fold(f32::NEG_INFINITY, f32::max);
-                let mut lanes = [0f32; 8];
-                for chunk in chunks {
-                    for i in 0..8 {
-                        lanes[i] += exp(chunk[i] - peak);
-                    }
+            }
+            let peak = maxima
+                .into_iter()
+                .chain(tail.iter().copied())
+                .fold(f32::NEG_INFINITY, f32::max);
+            let mut lanes = [0f32; 8];
+            for chunk in chunks {
+                for i in 0..8 {
+                    lanes[i] += exp(chunk[i] - peak);
                 }
-                for (sum, v) in lanes.iter_mut().zip(tail) {
-                    *sum += exp(v - peak);
-                }
-                state.z = peak + lanes.iter().sum::<f32>().ln();
-                state
-            })
-            .collect()
+            }
+            for (sum, v) in lanes.iter_mut().zip(tail) {
+                *sum += exp(v - peak);
+            }
+            state.z = peak + lanes.iter().sum::<f32>().ln();
+            result.push(state);
+        }
+        result
     }
 
     pub(super) fn logits(&self, x: &[f32; D], skip: usize) -> impl Fn(usize) -> f32 + '_ {
@@ -871,13 +1119,12 @@ impl Quantized {
         // 192 x 128 x 8192 fits in a signed i32 dot product on every target.
         let step = x.iter().fold(1e-8f32, |a, v| a.max(v.abs())) / 8192.;
         let digits = x.map(|v| (v / step).round_ties_even().clamp(-8192., 8192.) as i16);
+        // Decode these labels many times while scoring a beam of initials.
+        // Select the integer dot product once per state, outside the hot loop.
+        let product = sparse_product();
         let rows = self.rows.as_chunks::<D>().0;
         move |i| {
-            let dot = rows[skip + i]
-                .iter()
-                .zip(&digits)
-                .map(|(&w, &d)| w as i32 * d as i32)
-                .sum::<i32>();
+            let dot = product(&rows[skip + i], &digits);
             dot as f32 * step * self.scales[skip + i] + bias[i]
         }
     }
@@ -908,6 +1155,10 @@ mod tests {
 
     // One layer with arbitrary weights in the PLQ3 layout.
     fn network(compact: bool) -> Transformer {
+        network_with_vocabulary(compact, 16)
+    }
+
+    fn network_with_vocabulary(compact: bool, vocab: usize) -> Transformer {
         let mut bytes = Vec::new();
         let mut seed = 7u32;
         let mut next = move || {
@@ -926,8 +1177,8 @@ mod tests {
                 bytes.extend(0.0007f32.to_le_bytes());
             }
         };
-        floats(&mut bytes, 14, 0., 1.);
-        matrix(&mut bytes, 16, DIM);
+        floats(&mut bytes, vocab - 2, 0., 1.);
+        matrix(&mut bytes, vocab, DIM);
         for _ in 0..2 {
             floats(&mut bytes, DIM, 0.5, 1.);
             floats(&mut bytes, DIM, -0.5, 1.);
@@ -941,7 +1192,7 @@ mod tests {
         floats(&mut bytes, DIM, 0.5, 1.);
         floats(&mut bytes, DIM, -0.5, 1.);
         floats(&mut bytes, (WINDOW + 1) * HEAD, -1., 2.);
-        Transformer::read_tiled(&bytes, 16, 14, 1, compact).unwrap()
+        Transformer::read_tiled(&bytes, vocab, vocab - 2, 1, compact).unwrap()
     }
 
     #[test]
@@ -979,10 +1230,12 @@ mod tests {
 
     #[test]
     fn normalizers_match_the_plain_definition() {
-        let net = network(true);
-        let states: Vec<f32> = (0..3 * DIM).map(|i| (i % 29) as f32 / 9. - 1.5).collect();
+        // Exercise multiple packed blocks, an incomplete vocabulary
+        // block and both full and partial batches of query rows.
+        let net = network_with_vocabulary(false, 149);
+        let states: Vec<f32> = (0..7 * DIM).map(|i| (i % 29) as f32 / 9. - 1.5).collect();
         let rows = net.normalized(&states, 2);
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.len(), 7);
         let scalar = net.normalize(&states, 2, |w, x| {
             w.iter().zip(x).map(|(&a, &b)| a as i32 * b as i32).sum()
         });
@@ -994,6 +1247,9 @@ mod tests {
             }
         };
         check(&rows);
+        #[cfg(not(target_arch = "aarch64"))]
+        check(&net.normalized_bytes(&states, 2));
+        check(&network_with_vocabulary(true, 149).normalized(&states, 2));
         #[cfg(target_arch = "x86_64")]
         if std::is_x86_feature_detected!("avx2") {
             // SAFETY: supported by this CPU and OS, including on VNNI hosts.
@@ -1040,6 +1296,31 @@ mod tests {
     }
 
     #[test]
+    fn sparse_label_products_match_signed_scalar_sums() {
+        fn check<const D: usize>() {
+            let product = sparse_product::<D>();
+            let mut digits = [-8192; D];
+            assert_eq!(product(&[-128; D], &digits), 128 * 8192 * D as i32);
+            for step in 0..17 {
+                let weights = std::array::from_fn(|j| ((j * 101 + step * 17) % 256) as i8);
+                for (j, d) in digits.iter_mut().enumerate() {
+                    *d = ((j * 947 + step * 53) % 16385) as i16 - 8192;
+                }
+                let expected: i32 = weights
+                    .iter()
+                    .zip(digits)
+                    .map(|(&w, d)| i32::from(w) * i32::from(d))
+                    .sum();
+                assert_eq!(product(&weights, &digits), expected);
+            }
+        }
+        check::<35>();
+        check::<96>();
+        check::<128>();
+        check::<192>();
+    }
+
+    #[test]
     fn compact_and_expanded_projections_are_identical() {
         let (size, cols) = (3 * BLOCK, 35);
         let mut bytes: Vec<u8> = (0..size * cols).map(|i| (i * 31 + 23) as u8).collect();
@@ -1054,7 +1335,7 @@ mod tests {
         };
         let expanded = read(false);
         let compact = read(true);
-        for n in 1..=9 {
+        for n in 0..=17 {
             let x: Vec<f32> = (0..cols * n).map(|i| ((i % 17) as f32 - 8.) / 7.).collect();
             let mut reference = vec![0.; size * n];
             for (row, input) in reference.chunks_exact_mut(size).zip(x.chunks_exact(cols)) {
@@ -1067,7 +1348,13 @@ mod tests {
                 }
             }
             for net in [&expanded, &compact] {
-                let mut actual = vec![0.; size * n];
+                let mut actual = vec![f32::NAN; size * n];
+                net.project::<4>(&x, &mut actual);
+                assert_eq!(reference, actual);
+                actual.fill(f32::NAN);
+                net.project::<8>(&x, &mut actual);
+                assert_eq!(reference, actual);
+                actual.fill(f32::NAN);
                 net.run(&x, &mut actual);
                 assert_eq!(reference, actual);
             }
@@ -1108,8 +1395,17 @@ mod tests {
                 }
             }
             let mut actual = vec![0.; n * size];
-            projection.project(x, &mut actual);
+            projection.project::<4>(x, &mut actual);
             assert_eq!(reference, actual);
+            #[cfg(target_arch = "x86_64")]
+            if std::is_x86_feature_detected!("avx2") {
+                // Also exercise AVX2 on hosts where run selects AVX512F.
+                actual.fill(f32::NAN);
+                // SAFETY: guarded by the runtime feature test above.
+                unsafe { projection.wide(x, &mut actual) };
+                assert_eq!(reference, actual);
+            }
+            actual.fill(f32::NAN);
             projection.run(x, &mut actual);
             assert_eq!(reference, actual);
         }

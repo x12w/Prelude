@@ -1,6 +1,6 @@
 use super::{
     calendar,
-    decode::{Keyboard, Predictions, Remainder, Source, Spelling, LIMIT},
+    decode::{Keyboard, Predictions, Remainder, Source, Spelling, COMPOSE_LIMIT, LIMIT},
     desktop::{self, Selection, Settings},
     Choice, Resources,
 };
@@ -185,12 +185,226 @@ struct Segment {
     word: String,
     // Reuse the rest of a sentence only while those exact keys remain.
     remainder: Option<Arc<Remainder>>,
+    // A verified cut can still be useful when the sentence model
+    // did not produce a full reading. Keep it local to this composition.
+    offered_tails: Option<Arc<OfferedTails>>,
+    digits: Option<Arc<super::initials::DigitFrame>>,
+}
+
+struct OfferedTails {
+    keys: String,
+    alternatives: Vec<String>,
+}
+
+impl OfferedTails {
+    // A prefix may start several replies, including alternatives outside
+    // the first page. Keep only their one-digit-per-character endings.
+    fn numeric(row: &[Choice], selected: &Choice, rest: &str) -> Self {
+        let n = selected.consumed + rest.len();
+        let alternatives = row
+            .iter()
+            .take(36)
+            .filter(|c| c.consumed == n && c.hint.is_empty())
+            .filter_map(|c| c.text.strip_prefix(&selected.text))
+            .filter(|tail| tail.chars().count() == rest.len())
+            .take(4)
+            .map(str::to_owned)
+            .collect();
+        Self {
+            keys: rest.to_owned(),
+            alternatives,
+        }
+    }
+
+    // When an offered word shares the selected opening but is not the
+    // winning sentence, validate both sides of that cut independently.
+    fn pinyin(data: &Resources, row: &[Choice], pick: &Choice, code: &str) -> Option<Self> {
+        let (head, keys) = code.split_at(pick.consumed);
+        if keys.len() < 2 || !pick.is_opening(code) || !data.trie.aligns(&pick.text, head, false) {
+            return None;
+        }
+        let alternatives: Vec<_> = row
+            .iter()
+            .take(36)
+            .filter(|c| c.consumed == code.len() && c.hint.is_empty())
+            .filter_map(|c| c.text.strip_prefix(&pick.text))
+            .filter(|rest| rest.chars().count() >= 2 && data.trie.aligns(rest, keys, true))
+            .take(8)
+            .map(str::to_owned)
+            .collect();
+        (!alternatives.is_empty()).then(|| Self {
+            keys: keys.into(),
+            alternatives,
+        })
+    }
+
+    fn restore(&self, choices: &mut Vec<Choice>, nine: bool) {
+        if self.alternatives.is_empty() {
+            return;
+        }
+        let n = self.keys.len();
+        // Pinyin offers extra endings after page two. Protect a further
+        // five pages of short choices (the 45 single-character slots).
+        // Reserving every cut can bury endings under hundreds of items.
+        const PINYIN_GUARD: usize = 7 * PAGE;
+        const _: () = assert!(PINYIN_GUARD <= u64::BITS as usize);
+        let guard = if nine { 2 * PAGE } else { PINYIN_GUARD };
+        let mut cuts = 0u64;
+        for (i, c) in choices.iter().take(guard).enumerate().skip(5) {
+            if c.consumed < n {
+                cuts |= 1 << i;
+            }
+        }
+        // Do not push a matching ending on page one out of view
+        // merely to introduce another possible continuation.
+        let mut slot = if nine {
+            5
+        } else {
+            choices
+                .iter()
+                .take(PAGE)
+                .rposition(|c| self.alternatives.contains(&c.text))
+                .map_or(5, |pos| (pos + 1).max(5))
+        };
+        let limit = if nine { PAGE } else { PAGE.min(slot + 2) };
+        for text in &self.alternatives {
+            if slot == limit {
+                slot = 2 * PAGE;
+            }
+            if let Some(at) = choices.iter().position(|c| c.text == *text) {
+                let c = &choices[at];
+                if at < slot || c.consumed != n || !c.hint.is_empty() {
+                    continue;
+                }
+                choices.remove(at);
+            }
+            choices.insert(slot.min(choices.len()), Choice::new(text, n));
+            slot += 1;
+        }
+        while cuts != 0 {
+            let at = cuts.trailing_zeros() as usize;
+            cuts &= cuts - 1;
+            if let Some(next) = choices[at..].iter().position(|c| c.consumed < n) {
+                choices[at..=at + next].rotate_right(1);
+            }
+        }
+    }
 }
 
 struct Decoded {
     predicted: Predictions,
     choices: Vec<Choice>,
     spelling: Option<Spelling>,
+}
+
+// Extra variants of a sentence should not crowd out the shorter word that
+// splits its leading phrase. Preserve the top five, hints and single keys.
+fn keep_word_boundary(choices: &mut [Choice], keys: usize, data: &Resources) {
+    if choices.len() <= PAGE {
+        return;
+    }
+    let best = &choices[0];
+    if best.consumed != keys || !best.hint.is_empty() || best.text.chars().nth(4).is_none() {
+        return;
+    }
+    let page = &choices[..PAGE];
+    let Some(long) = page.iter().find(|c| {
+        c.consumed < keys
+            && c.hint.is_empty()
+            && c.text.chars().nth(2).is_some()
+            && best.text.starts_with(&c.text)
+    }) else {
+        return;
+    };
+    let Some(at) = choices.iter().take(2 * PAGE).position(|c| {
+        c.consumed < long.consumed
+            && c.hint.is_empty()
+            && c.text.chars().count() == 2
+            && long.text.starts_with(&c.text)
+    }) else {
+        return;
+    };
+    if at < PAGE {
+        return;
+    }
+    // Prefer a second guess at the same boundary. Avoid crowding
+    // out a different whole reading or a variant of the final word.
+    let spare = (5..PAGE).rev().find(|&i| {
+        let c = &page[i];
+        c.consumed == long.consumed
+            && c.hint.is_empty()
+            && c.text.chars().nth(2).is_some()
+            && !best.text.starts_with(&c.text)
+    });
+    let slot = spare.or_else(|| {
+        let short = &choices[at];
+        let length = best.text.chars().count();
+        let (last, _) = best.text.char_indices().next_back()?;
+        let alternative = |c: &Choice| {
+            c.consumed == keys
+                && c.hint.is_empty()
+                && c.text.chars().count() == length
+                && !c.text.starts_with(&best.text[..last])
+                && !data.trie.known_word(&c.text)
+                && !data.fields.as_ref().is_some_and(|f| f.contains(&c.text))
+                && !data.dialogue.as_ref().is_some_and(|d| d.contains(&c.text))
+        };
+        if length == keys {
+            // Only borrow space from a majority of guesses repeating
+            // the same phrase, and only for a known two-key word.
+            if short.consumed != 2
+                || !data.trie.known_word(&short.text)
+                || page
+                    .iter()
+                    .filter(|c| {
+                        c.consumed == keys && c.hint.is_empty() && c.text.starts_with(&long.text)
+                    })
+                    .count()
+                    <= PAGE / 2
+            {
+                return None;
+            }
+            return (5..PAGE).rev().find(|&i| {
+                let c = &page[i];
+                alternative(c) && c.text.starts_with(&long.text)
+            });
+        }
+        // For longer spellings, only exchange a weak assembly of the
+        // same length and opening. Keep other readings of the first
+        // word accessible. Require both a high per-character cost and a
+        // clear gap from the best path in the existing character model.
+        if short.consumed <= 2 || length > keys {
+            return None;
+        }
+        let cost = |c: &Choice| -data.model.score(Default::default(), &c.text).1 / length as f32;
+        let mut threshold = 5.0_f32.max(cost(best) + 2.0);
+        let mut weakest = None;
+        for (i, c) in page.iter().enumerate().skip(5).rev() {
+            if c.text.starts_with(&short.text) && alternative(c) {
+                let score = cost(c);
+                if score > threshold {
+                    weakest = Some(i);
+                    threshold = score;
+                }
+            }
+        }
+        weakest.or_else(|| {
+            // Multiple guesses differing only at the first character
+            // repeat the same suffix. Keep the stronger reading and
+            // offer a verified two-character split in the spare slot.
+            let suffix = &best.text[best.text.chars().next()?.len_utf8()..];
+            let mut repeated = (5..PAGE).rev().filter(|&i| {
+                let c = &page[i];
+                c.text.ends_with(suffix) && alternative(c)
+            });
+            let weaker = repeated.next()?;
+            repeated.next()?;
+            data.trie.known_word(&short.text).then_some(weaker)
+        })
+    });
+    if let Some(slot) = slot {
+        choices.swap(slot, at);
+    }
 }
 
 pub struct Session {
@@ -540,6 +754,22 @@ impl Session {
             && self.segments.is_empty()
             && self.input.starts_with(['v', 'u'])
     }
+    fn special_takes_digit(&self) -> bool {
+        let code = &self.input[1..];
+        if self.cursor == self.input.len() && code.ends_with('=') {
+            return false;
+        }
+        if self.input.starts_with('u') {
+            // Keep numeric strokes and Unicode editable. A hex letter can
+            // itself be a stroke (ud) or part of a component name (udada).
+            return code.is_empty()
+                || code.starts_with('+')
+                || code.bytes().any(|b| b.is_ascii_digit())
+                || self.choices.len() == 1 && code.bytes().all(|b| b.is_ascii_hexdigit());
+        }
+        // Named dates/times and vv searches use the normal page shortcuts.
+        !code.starts_with(|c: char| c.is_ascii_alphabetic())
+    }
     fn normal_user(&self) -> bool {
         !self.touch
             && self.privacy == Privacy::Normal
@@ -608,20 +838,92 @@ impl Session {
             self.context = tail(&self.context).into();
         }
     }
+    // Only initials belonging to the current, still uncommitted cuts.
+    // A manual full spelling for one character contributes one initial.
+    fn picked_initials(&self, numeric: bool) -> String {
+        let mut picked = String::new();
+        if !numeric
+            && !(self.mode == Mode::Pinyin
+                && (1..=3).contains(&self.input.len())
+                && self
+                    .input
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() && !b"aeiouv".contains(&b)))
+        {
+            return picked;
+        }
+        for seg in self.segments.iter().rev() {
+            if numeric && seg.offered_tails.is_none() || !seg.raw.is_ascii() {
+                break;
+            }
+            let n = seg.word.chars().count();
+            if n == seg.raw.len() {
+                let from = n.saturating_sub(3 - picked.len());
+                picked.insert_str(0, &seg.raw[from..]);
+            } else if !numeric
+                && n == 1
+                && seg
+                    .raw
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_lowercase())
+            {
+                picked.insert_str(0, &seg.raw[..1]);
+            } else {
+                break;
+            }
+            if picked.len() == 3 {
+                break;
+            }
+        }
+        picked
+    }
     // Capture only the immutable search inputs. Never let the worker read
     // live editor state, preferences, personal dictionaries or the clipboard.
     fn decoder(&self) -> impl FnOnce() -> Decoded + Send + 'static {
         let data = self.data.clone();
         let input = self.input.clone();
         let ctx = self.context.clone() + &self.prefix();
+        let prefix_start = self.context.len();
+        let spelled_prefix = self.mode == Mode::Pinyin
+            && input.len() == 2
+            && self.segments.last().is_some_and(|s| {
+                s.raw.len() > s.word.chars().count()
+                    && s.raw.contains(['a', 'e', 'i', 'o', 'u', 'v'])
+            });
         let predicted = self.predicted.clone();
         let suffix = self
             .segments
             .last()
             .and_then(|s| s.remainder.clone())
             .filter(|s| s.keys == input);
-        let dialogue =
-            self.segments.is_empty() && self.privacy == Privacy::Normal && self.options.chat;
+        let tails = self
+            .segments
+            .last()
+            .and_then(|s| s.offered_tails.clone())
+            .filter(|tails| tails.keys == input);
+        let digits = self
+            .segments
+            .last()
+            .filter(|_| self.mode == Mode::T9 && tails.is_some())
+            .map(|s| s.raw.clone());
+        let chat = self.privacy == Privacy::Normal && self.options.chat;
+        let dialogue = self.segments.is_empty() && chat;
+        let numeric = digits.is_some();
+        let picked = if chat
+            && (data.exact.is_some() || data.fields.is_some())
+            && !self.segments.is_empty()
+            && !crate::review::sensitive(&ctx)
+        {
+            self.picked_initials(numeric)
+        } else {
+            String::new()
+        };
+        let frame = self
+            .segments
+            .last()
+            .filter(|_| chat && digits.is_some() && self.context.is_empty())
+            .and_then(|s| s.digits.clone());
         let keyboard = if self.mode == Mode::T9 {
             Keyboard::Nine
         } else if self.touch {
@@ -632,13 +934,36 @@ impl Session {
         let width = self.width;
         move || {
             let mut predicted = predicted.unwrap_or_else(|| Predictions::new(&data, &ctx));
-            let source = match suffix.as_deref() {
-                Some(suffix) => Source::Remainder(suffix),
-                None if dialogue => Source::Dialogue,
-                _ => Source::Lexicon,
+            let source = if dialogue {
+                Source::Dialogue
+            } else if prefix_start < ctx.len() {
+                Source::Partial {
+                    suffix: suffix.as_deref(),
+                    digits: digits.as_deref(),
+                    selected: &ctx[prefix_start..],
+                    spelled_prefix,
+                }
+            } else {
+                Source::Lexicon
             };
-            let (choices, spelling) =
+            let (mut choices, spelling) =
                 data.decode(&input, &ctx, keyboard, width, &mut predicted, source);
+            if let Some(tail) = tails {
+                tail.restore(&mut choices, digits.is_some());
+            }
+            if let Some(frame) = frame {
+                data.nine
+                    .continue_digits(&frame, &data, &ctx, &input, &mut choices);
+            }
+            if !picked.is_empty() {
+                data.offer_picked_terms(
+                    &mut choices,
+                    &ctx[prefix_start..],
+                    &picked,
+                    &input,
+                    numeric,
+                );
+            }
             Decoded {
                 predicted,
                 choices,
@@ -651,6 +976,9 @@ impl Session {
         self.predicted = Some(result.predicted);
         self.spelling = result.spelling;
         self.choices = result.choices;
+        if self.mode == Mode::T9 {
+            keep_word_boundary(&mut self.choices, self.input.len(), &self.data);
+        }
         self.decorate();
     }
 
@@ -751,6 +1079,10 @@ impl Session {
     }
     fn decorate(&mut self) {
         let n = self.input.len();
+        // No desktop shortcuts or single-word learning on a partial window.
+        if n > LIMIT && matches!(self.mode, Mode::Pinyin | Mode::T9) {
+            return;
+        }
         if !self.touch && n > 0 && self.segments.is_empty() {
             if self.mode == Mode::Pinyin
                 && self.options.english
@@ -1032,13 +1364,40 @@ impl Session {
                 self.predict_touch();
             }
         } else {
-            self.predicted = None;
+            let predicted = self.predicted.take();
             let cut = self.input.len() - rest.len();
             let remainder = self
                 .spelling
                 .as_ref()
                 .and_then(|s| s.after(&c.text, cut, rest));
+            let offered_tails = if self.input.len() > LIMIT {
+                None
+            } else if self.mode == Mode::Pinyin && cut == c.consumed {
+                OfferedTails::pinyin(&self.data, &self.choices, &c, &self.input).map(Arc::new)
+            } else {
+                (self.mode == Mode::T9
+                    && c.is_opening(&self.input)
+                    && self.input.bytes().all(|c| (b'2'..=b'9').contains(&c))
+                    && self.data.trie.digit_cut(&c.text, &self.input[..cut]))
+                .then(|| Arc::new(OfferedTails::numeric(&self.choices, &c, rest)))
+            };
+            let digits = if offered_tails.is_none() || self.mode != Mode::T9 {
+                None
+            } else if let Some(segment) = self.segments.last() {
+                segment.digits.clone().filter(|_| {
+                    segment
+                        .offered_tails
+                        .as_ref()
+                        .is_some_and(|earlier| earlier.keys == self.input)
+                })
+            } else {
+                predicted
+                    .and_then(|p| p.digits)
+                    .filter(|f| f.accepts(&self.input, ""))
+            };
             self.segments.push(Segment {
+                offered_tails,
+                digits,
                 raw: self.input[..cut].into(),
                 word: c.text,
                 remainder: remainder.map(Arc::new),
@@ -1108,8 +1467,17 @@ impl Session {
         }
     }
 
+    fn draft_keys(&self) -> usize {
+        self.input.len() + self.segments.iter().map(|s| s.raw.len()).sum::<usize>()
+    }
+
     fn at_limit(&self) -> bool {
-        self.input.len() + self.segments.iter().map(|s| s.raw.len()).sum::<usize>() >= LIMIT
+        let limit = if matches!(self.mode, Mode::Pinyin | Mode::T9) && !self.special() {
+            COMPOSE_LIMIT
+        } else {
+            LIMIT
+        };
+        self.draft_keys() >= limit
     }
 
     fn type_char(&mut self, c: char) {
@@ -1142,11 +1510,23 @@ impl Session {
         {
             self.finish(false);
         }
-        if self.at_limit() {
-            if c == '\'' {
-                return;
+        let at_limit = self.at_limit();
+        if at_limit {
+            if !self.segments.is_empty() && matches!(self.mode, Mode::Pinyin | Mode::T9) {
+                // The oldest confirmed piece frees at least one key.
+                // Keep newer selections undoable and the unconfirmed
+                // suffix editable. This automatic boundary is not a
+                // training example, including for the split-off tail.
+                let confirmed = self.segments.remove(0);
+                self.emit(&confirmed.word);
+                self.predicted = None;
+                self.learnable = false;
+            } else {
+                if c == '\'' {
+                    return;
+                }
+                self.finish(false);
             }
-            self.finish(false);
         }
         if self.mode == Mode::Wubi && self.input.len() >= 4 {
             return;
@@ -1154,8 +1534,24 @@ impl Session {
         if self.input.is_empty() && self.segments.is_empty() {
             self.learnable = self.can_learn();
         }
+        // Only the first LIMIT keys and the separator immediately after
+        // them affect the current window. Keep a pending background result
+        // valid when typing beyond it, but invalidate the old tap revision.
+        let unchanged_window = self.cursor > LIMIT
+            && !at_limit
+            && matches!(self.mode, Mode::Pinyin | Mode::T9)
+            && !self.special();
         self.input.insert(self.cursor, c);
         self.cursor += 1;
+        // A long draft can include already selected pieces. Never learn
+        // their concatenation as a single word or as a clipped key sequence.
+        if self.learnable && self.draft_keys() > LIMIT {
+            self.learnable = false;
+        }
+        if unchanged_window {
+            self.selected = 0;
+            return;
+        }
         self.refresh_edit();
         if self.mode == Mode::Wubi
             && self.input.len() == 4
@@ -1448,11 +1844,8 @@ impl Session {
             });
         }
         let letter = char::from_u32(key)?;
-        if self.special()
-            && key < 128
-            && (letter.is_ascii_digit() && !self.input.starts_with("vv")
-                || "+-*/%().:=".contains(letter))
-        {
+        let special = self.special();
+        if special && key < 128 && "+-*/%().:=".contains(letter) {
             return Some(Action::Type(letter));
         }
         if self.mode.foreign()
@@ -1529,11 +1922,20 @@ impl Session {
                 }
             }
             39 if active && self.mode != Mode::Wubi => Action::Separate,
-            50..=57 if self.mode == Mode::T9 && (!visible || active) => Action::Type(letter),
+            // The touch strip can still show next-word suggestions after
+            // committing a sentence. Only a tap selects one of them.
+            50..=57 if self.mode == Mode::T9 => Action::Type(letter),
             49 if self.mode == Mode::T9 && active => Action::Separate,
-            49..=57 if visible && !self.touch && ((key - 49) as usize) < self.page().len() => {
+            49..=57
+                if visible
+                    && !self.touch
+                    && ((key - 49) as usize) < self.page().len()
+                    && !(special && self.special_takes_digit()) =>
+            {
                 Action::Accept(self.page_start() + (key - 49) as usize)
             }
+            // Keep unbound digits in the draft instead of committing the raw code.
+            48..=57 if special && !self.input.starts_with("vv") => Action::Type(letter),
             97..=122 if self.mode != Mode::T9 && mods != 1 => Action::Type(letter),
             33..=126 if active || self.punctuation(letter).is_some() => Action::Literal(letter),
             _ => return None,
@@ -1779,5 +2181,36 @@ impl Session {
         values.push(text.to_string());
         self.panel(values);
         true
+    }
+}
+
+#[cfg(test)]
+mod ending_tests {
+    use super::*;
+
+    #[test]
+    fn offered_endings_keep_expanded_prefixes_on_their_pages() {
+        let mut row: Vec<Choice> = (0..90)
+            .map(|i| Choice::new(&format!("item{i}"), if i < 18 { 3 } else { 1 }))
+            .collect();
+        let endings = OfferedTails {
+            keys: "abc".into(),
+            alternatives: vec!["first".into(), "second".into(), "third".into()],
+        };
+        endings.restore(&mut row, false);
+        assert_eq!((&*row[5].text, &*row[6].text), ("first", "second"));
+        for i in [18, 26, 35, 44, 53, 62] {
+            assert_eq!(row[i].text, format!("item{i}"));
+        }
+        assert_eq!(row[63].text, "third");
+        assert_eq!(row.len(), 93);
+
+        // Repeating a deferred pass cannot introduce duplicates or
+        // remove existing short choices.
+        endings.restore(&mut row, false);
+        assert_eq!(row.len(), 93);
+        for name in &endings.alternatives {
+            assert_eq!(row.iter().filter(|c| c.text == *name).count(), 1);
+        }
     }
 }

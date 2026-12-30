@@ -20,6 +20,8 @@ pub struct Entry {
 pub struct Lexicon {
     pub entries: Vec<Entry>,
     by_initials: HashMap<String, Vec<u32>>,
+    // 仅在展开首字时访问。长尾单字不进入句子搜索，也不改变系统词频。
+    singletons: Vec<u32>,
     /// 每个词的最大词频（多音字合并），用于 unigram
     pub word_freq: HashMap<String, u64>,
     pub total_freq: u64,
@@ -33,6 +35,15 @@ fn initials_key<'a, I: IntoIterator<Item = &'a str>>(sy: I) -> String {
 impl Lexicon {
     pub fn load(path: &Path) -> std::io::Result<Self> {
         let mut lex = Lexicon::default();
+        lex.read(path, false)?;
+        Ok(lex)
+    }
+
+    pub(crate) fn id(&self, word: &str, py: &str) -> Option<u32> {
+        self.index.get(&(word.to_owned(), py.to_owned())).copied()
+    }
+
+    fn read(&mut self, path: &Path, floor: bool) -> std::io::Result<()> {
         for line in BufReader::new(File::open(path)?).lines() {
             let line = line?;
             let mut it = line.split('\t');
@@ -43,9 +54,68 @@ impl Lexicon {
                 continue; // 注音异常的词条（如生僻字无拼音）
             }
             let syl: Vec<String> = py.split(' ').map(str::to_string).collect();
-            lex.add(w, syl, f.parse().unwrap_or(1), false);
+            let freq = f.parse().unwrap_or(1);
+            if floor {
+                let old = self
+                    .id(w, py)
+                    .map_or(0, |id| self.entries[id as usize].freq);
+                if freq > old {
+                    self.add(w, syl, freq - old, false);
+                }
+            } else {
+                self.add(w, syl, freq, false);
+            }
         }
-        Ok(lex)
+        Ok(())
+    }
+
+    pub(crate) fn supplement(&mut self, dir: &Path) -> std::io::Result<()> {
+        let common = dir.join("common.tsv");
+        if common.is_file() {
+            self.read(&common, true)?;
+        }
+        let rare = dir.join("rare.tsv");
+        if rare.is_file() {
+            for line in BufReader::new(File::open(rare)?).lines() {
+                let line = line?;
+                let Some((py, words)) = line.split_once('\t') else {
+                    continue;
+                };
+                if py.is_empty() || py.len() > 6 || !py.bytes().all(|b| b.is_ascii_lowercase()) {
+                    continue;
+                }
+                for word in words.split_whitespace() {
+                    if word.chars().count() != 1 || self.id(word, py).is_some() {
+                        continue;
+                    }
+                    let id = self.entries.len() as u32;
+                    self.entries.push(Entry {
+                        word: word.to_owned(),
+                        syllables: vec![py.to_owned()],
+                        freq: 0,
+                        user: false,
+                    });
+                    self.index.insert((word.to_owned(), py.to_owned()), id);
+                }
+            }
+        }
+        self.singletons = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.syllables.len() == 1 && e.word.chars().count() == 1)
+            .map(|(id, _)| id as u32)
+            .collect();
+        self.singletons
+            .sort_by_key(|&i| std::cmp::Reverse(self.entries[i as usize].freq));
+        Ok(())
+    }
+
+    pub(crate) fn characters<'a>(&'a self, seg: &'a Seg) -> impl Iterator<Item = u32> + 'a {
+        self.singletons
+            .iter()
+            .copied()
+            .filter(|&id| seg.matches(&self.entries[id as usize].syllables[0]))
     }
 
     /// 新增或累加词条。user=true 为用户造词：系统已有的词条不改动（个人偏好由用户模型加权），

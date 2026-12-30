@@ -4,7 +4,7 @@ use super::network::{Branch, Distribution, Transformer, DIM, WINDOW};
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const VOCAB: usize = 16384;
 const MAX_PATH: usize = 18;
@@ -44,9 +44,13 @@ pub(super) struct Words {
     ids: HashMap<String, usize>,
     labels: Vec<String>,
     pub(super) vocabulary_tag: u32,
+    pub(super) spans: Option<super::phrases::Spans>,
     codes: Vec<String>,
     compact: bool,
     network: Transformer,
+    // Only the context-free start token is identical across clients. All
+    // character paths, including their first letter, stay session-local.
+    beginning: OnceLock<Row>,
 }
 
 impl Words {
@@ -93,11 +97,13 @@ impl Words {
             .fold(0u32, |h, c| h.wrapping_mul(31).wrapping_add(c as u32));
         Ok(Self {
             vocabulary_tag,
+            spans: None,
             ids,
             labels,
             codes,
             compact,
             network,
+            beginning: OnceLock::new(),
         })
     }
 
@@ -172,6 +178,37 @@ impl Words {
         }
     }
 
+    // When a longer nine-key sentence has several competing splits,
+    // 36 nodes can leave only two scored paths. Allow the larger tree
+    // only for fully spelled, empty-context numeric phrases.
+    pub(super) fn numeric_sentences(&self, texts: &[&str], cache: &mut Prefixes) -> Vec<f32> {
+        self.path_scores(
+            "",
+            texts,
+            16,
+            cache,
+            if self.compact { 64 } else { MAX_NODES[0] },
+            0,
+        )
+        .0
+    }
+
+    // Long mixed spellings that differ at the start share very few
+    // prefixes. Only on desktop, allow up to 16 extra states if the
+    // normal budget would score fewer than seven competing paths.
+    pub(super) fn mixed_sentences(&self, texts: &[&str], cache: &mut Prefixes) -> Vec<f32> {
+        let floor = if self.compact { 0 } else { 7 };
+        self.path_scores(
+            "",
+            texts,
+            16,
+            cache,
+            MAX_NODES[self.compact as usize],
+            floor,
+        )
+        .0
+    }
+
     /// Log-probability of each text after the context, summed over every way
     /// to divide it into words. Texts share the states of common prefixes.
     /// Later texts have no score once the states exceed the budget.
@@ -182,11 +219,46 @@ impl Words {
         span: usize,
         cache: &mut Prefixes,
     ) -> Vec<f32> {
+        self.path_scores(
+            context,
+            texts,
+            span,
+            cache,
+            MAX_NODES[self.compact as usize],
+            0,
+        )
+        .0
+    }
+
+    // The caller can admit more aligned alternatives without running
+    // the network twice. Return the number of paths that fit the usual
+    // prefix budget so that close calls still favor the primary paths.
+    pub(super) fn digit_initials(&self, texts: &[&str], cache: &mut Prefixes) -> (Vec<f32>, usize) {
+        self.path_scores(
+            "",
+            texts,
+            16,
+            cache,
+            MAX_NODES[self.compact as usize].max(48),
+            0,
+        )
+    }
+
+    fn path_scores(
+        &self,
+        context: &str,
+        texts: &[&str],
+        span: usize,
+        cache: &mut Prefixes,
+        budget: usize,
+        minimum: usize,
+    ) -> (Vec<f32>, usize) {
         let mut tokens = self.history(context, span.min(WINDOW - MAX_PATH));
         let root = tokens.len() - 1;
         let mut tree: Vec<usize> = (0..=root).map(|i| i.saturating_sub(1)).collect();
         let mut nodes = HashMap::new();
         let mut routes = Vec::new();
+        let mut primary = 0;
         for text in texts {
             let chars: Vec<char> = text.chars().collect();
             if chars.is_empty()
@@ -198,7 +270,12 @@ impl Words {
             let fresh = (1..chars.len())
                 .filter(|&i| !nodes.contains_key(&text[..i * 3]))
                 .count();
-            if tokens.len() + fresh > root + MAX_NODES[self.compact as usize] {
+            let limit = if routes.len() < minimum {
+                budget + 16
+            } else {
+                budget
+            };
+            if tokens.len() + fresh > root + limit {
                 break;
             }
             let mut route = vec![root];
@@ -212,6 +289,9 @@ impl Words {
                 route.push(node);
             }
             routes.push(route);
+            if tokens.len() <= root + MAX_NODES[self.compact as usize] {
+                primary = routes.len();
+            }
         }
         // An identical token ancestry has identical positions, word
         // embeddings and attention masks. Only new nodes enter the network.
@@ -227,7 +307,14 @@ impl Words {
                 key.push(tokens[at]);
                 at = tree[at];
             }
-            let known = cache.lookup(&key, i >= root);
+            let known = if i == 0 {
+                self.beginning
+                    .get()
+                    .cloned()
+                    .or_else(|| cache.lookup(&key, root == 0))
+            } else {
+                cache.lookup(&key, i >= root)
+            };
             keys.push(key);
             if let Some((branch, row)) = known {
                 branches.push(branch);
@@ -259,6 +346,9 @@ impl Words {
                 *slot = Some(Arc::new(state));
             }
         }
+        if root == 0 && rows[0].is_some() && self.beginning.get().is_none() {
+            let _ = self.beginning.set((branches[0].clone(), rows[0].clone()));
+        }
         let newest = Arc::new(
             keys.into_iter()
                 .zip(branches.into_iter().zip(rows.iter().cloned()))
@@ -282,7 +372,7 @@ impl Words {
             }
             mass[n].max(1e-100).ln() as f32
         });
-        scores.collect()
+        (scores.collect(), primary)
     }
 
     pub(super) fn next(&self, context: &str) -> Vec<(&str, f32)> {

@@ -120,10 +120,66 @@ final class FrequencyTests {
         System.out.println((nine ? "Nine-key" : "Pinyin")+" exact coverage "+codes.size()+" codes, "+variants+" characters");
     }
 
+    // -DallReadings=true checks every single-character reading in both
+    // shipped tables. The regular audit covers boundaries and collisions.
+    private static void firstReadings(Engine e) throws IOException {
+        Map<String,Set<String>> readings = new TreeMap<>();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(
+                new FileInputStream(new File(System.getProperty("data"),"lexicon.tsv")), "UTF-8"))) {
+            for (String line; (line = in.readLine()) != null;) {
+                if (line.indexOf('\t') != 1) continue;
+                String key = line.substring(2,line.indexOf('\t',2));
+                readings.computeIfAbsent(key,k -> new HashSet<>()).add(line.substring(0,1));
+            }
+        }
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(
+                new FileInputStream(new File(System.getProperty("prediction"),"rare.tsv")), "UTF-8"))) {
+            for (String line; (line = in.readLine()) != null;) {
+                int end = line.indexOf('\t'), space = line.indexOf(' ');
+                if (end < 1 || space >= 0 && space < end) continue;
+                readings.computeIfAbsent(line.substring(0,end),k -> new HashSet<>())
+                        .addAll(Arrays.asList(line.substring(end + 1).split(" ")));
+            }
+        }
+        // Both spellings must also expose characters found only in rare.tsv.
+        for (String key : new String[]{"lve","nve"})
+            readings.computeIfAbsent(Engine.ueSpelling(key),k -> new HashSet<>()).addAll(readings.get(key));
+        if (!Boolean.getBoolean("allReadings")) readings.keySet().retainAll(Arrays.asList(
+                "a","e","o","shi","xi","chua","lue","nue","den","eng","fiao","hng","len","nun"));
+        int before = e.entryCount(), checked = 0;
+        for (int mode = 0; mode < 5; mode++) {
+            e.t9 = mode >= 2;
+            String rest = e.t9 ? Engine.toT9("yige") : "yige";
+            for (Map.Entry<String,Set<String>> reading : readings.entrySet()) {
+                e.resetSession("");
+                String label = e.t9 ? Engine.ueSpelling(reading.getKey()) : reading.getKey();
+                String key = mode == 2 || mode == 3 ? Engine.toT9(label) : label;
+                String code = key + (mode == 0 || mode == 2 ? "" : "'") + rest;
+                List<Engine.Candidate> row = e.query(code,false);
+                check(!row.isEmpty(), "no way to open the grid for " + code);
+                Set<String> seen = new HashSet<>(), missing = new HashSet<>(reading.getValue());
+                for (Engine.Group group : e.expandPrefixes(code,row)) if (group.label.equals(label)) {
+                    for (Engine.Candidate item : group.items) {
+                        int end = item.consumed;
+                        if (end < code.length() && code.charAt(end) == '\'') end++;
+                        check(e.current(item) && seen.add(item.text) && end == code.length() - rest.length(),
+                                "stale, duplicate or misaligned " + code + " " + item.text);
+                        missing.remove(item.text);
+                    }
+                }
+                check(missing.isEmpty(), "missing first reading " + code + " " + label + " " + missing);
+                checked += reading.getValue().size();
+            }
+        }
+        check(e.entryCount() == before, "browsing reading tabs must not add dictionary entries");
+        System.out.println("First readings " + readings.size() + " spellings, " + checked + " character checks");
+    }
+
     static void run(Engine e) throws Exception {
         files();
         e.user.clear();
         e.resetSession("");
+        firstReadings(e);
         for (boolean nine : new boolean[]{false,true}) {
             exact(e,nine);
             e.resetSession("");

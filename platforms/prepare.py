@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / 'prediction'
 DESKTOP_SHA = 'ef00a8f97dc53ef1767a56d4afce1ec6abd249b0499efba9358e7691bec8afbb'
 PHONE_SHA = 'deb8e5cc02039fddbdcbe2ca97bc36fd1ab305db16c77633c19840ef86f77c7a'
+SPANS_SHA = '87a9524959825d60a2dc35ca5ae39cfbdd1e892d2f0cadb829579978a886defa'
 RARE_SHA = '3e0de305ddbcbd517413b54cabcb519e9fe1cbeb997f0c19af9220423faccdb0'
 
 
@@ -284,19 +285,24 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         validate(BASE / 'dialogue-zh.bin', pins['dialogue-zh.bin'])
         validate(BASE / 'fields-zh.bin', pins['fields-zh.bin'])
         validate(BASE / 'dialogue-next.bin', pins['dialogue-next.bin'])
+        validate(BASE / 'classics.bin', pins['classics.bin'])
     validate(BASE / 'rare.tsv', RARE_SHA)
     if common:
         validate(BASE / 'common.tsv', pins['common.tsv'])
+        validate(BASE / 'exact-zh.bin', pins['exact-zh.bin'])
     utilities = bool(utilities or desktop)
     if nine and (not transformer or not initials):
         raise ValueError('--nine requires initials and transformer support')
     if nine:
         validate(BASE / 'nine-initials.bin', pins['nine-initials.bin'])
         validate(BASE / 'nine-order.bin', pins['nine-order.bin'])
+        validate(BASE / 'nine-short.bin', pins['nine-short.bin'])
+        validate(BASE / 'nine-phrases.bin', pins['nine-phrases.bin'])
     if phone:
         if desktop or not nine:
             raise ValueError('--phone requires --nine and excludes --desktop')
         validate(BASE / 'phone.bin', PHONE_SHA)
+        validate(BASE / 'nine-spans.bin', SPANS_SHA)
     if desktop:
         validate(desktop, DESKTOP_SHA)
     words = transformer and bool(desktop or phone)
@@ -328,19 +334,26 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
             build(ROOT, data, tmp)
         english(data, tmp / 'english.bin', pins)
         build_dictionary(data, tmp, chat, frequency, common)
+        if common:
+            shutil.copyfile(BASE / 'exact-zh.bin', tmp / 'exact-zh.bin')
         if chat:
             shutil.copyfile(BASE / 'dialogue-zh.bin', tmp / 'dialogue-zh.bin')
             shutil.copyfile(BASE / 'fields-zh.bin', tmp / 'fields-zh.bin')
             shutil.copyfile(BASE / 'dialogue-next.bin', tmp / 'dialogue-next.bin')
+            shutil.copyfile(BASE / 'classics.bin', tmp / 'classics.bin')
         build_tables(data, tmp)
         build_supplement(tmp, desktop is not None)
         model = desktop or BASE / ('phone.bin' if phone else 'sentence.bin')
         shutil.copyfile(model, tmp / 'sentence.bin')
+        if phone:
+            shutil.copyfile(BASE / 'nine-spans.bin', tmp / 'nine-spans.bin')
         if words:
             pack(BASE / 'daily-zh.bin', data / 'lexicon.tsv', tmp / 'words.bin')
         if nine:
             pack_initials(BASE / 'nine-initials.bin', tmp / 'nine-initials.bin', nine=True)
             shutil.copyfile(BASE / 'nine-order.bin', tmp / 'nine-order.bin')
+            shutil.copyfile(BASE / 'nine-short.bin', tmp / 'nine-short.bin')
+            shutil.copyfile(BASE / 'nine-phrases.bin', tmp / 'nine-phrases.bin')
         if spelling:
             shutil.copyfile(spelling, tmp / 'spelling.bin')
         if letters:
@@ -360,12 +373,17 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         for name, magic, enabled in [('words.bin', b'PWW1', words),
                                      ('dialogue-zh.bin', b'PDL1', chat),
                                      ('fields-zh.bin', b'PFL1', chat),
+                                     ('exact-zh.bin', (b'PXT1', b'PXT2'), common),
                                      ('dialogue-next.bin', b'PDC1', chat),
+                                     ('classics.bin', b'PCL1', chat),
                                      ('spelling.bin', b'PSP1', spelling),
                                      ('initials.bin', b'PIN1', letters),
                                      ('dialogue-keys.bin', b'PDK1', keys),
+                                     ('nine-spans.bin', b'P9G1', phone),
                                      ('nine-initials.bin', b'P9N1', nine),
-                                     ('nine-order.bin', (b'P9R2', b'P9R3'), nine)]:
+                                     ('nine-order.bin', (b'P9R2', b'P9R3'), nine),
+                                     ('nine-short.bin', b'P9S3', nine),
+                                     ('nine-phrases.bin', (b'P9C1', b'P9C2'), nine)]:
             old = dest / name
             if not enabled and old.is_file():
                 with old.open('rb') as src:

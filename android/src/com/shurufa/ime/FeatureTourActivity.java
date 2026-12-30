@@ -439,7 +439,7 @@ public final class FeatureTourActivity extends Activity implements KeyboardGuide
     private String[] example() throws IOException {
         ArrayList<String> words=new ArrayList<>(), syllables=new ArrayList<>();
         ArrayList<short[]> ids=new ArrayList<>();
-        try (BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open("lexicon.tsv"),"UTF-8"),65536)) {
+        try (BufferedReader in=new BufferedReader(new InputStreamReader(BundledData.open(getAssets().open("lexicon.tsv")),"UTF-8"),65536)) {
             for (String row;(row=in.readLine())!=null;) {
                 if (Thread.currentThread().isInterrupted()) return new String[0];
                 if (row.indexOf('\t')!=1) continue;

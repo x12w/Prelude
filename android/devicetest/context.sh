@@ -9,6 +9,17 @@ read_setting() { fixture_device shell settings get "$1" "$2" | tr -d '\r'; }
 test "$(fixture_device shell getprop ro.kernel.qemu | tr -d '\r')" = 1
 test "$(read_setting global airplane_mode_on)" = 1
 ime=com.shurufa.ime.prediction/com.shurufa.ime.ShurufaIME
+# Immediately after a fresh install, the package manager can finish
+# before the input method service has registered the preview. Do not
+# change the device's current IME until the preview is actually present.
+for ((attempt=0; attempt<40; attempt++)); do
+    if fixture_device shell ime list -a -s | tr -d '\r' | grep -Fx "$ime" >/dev/null; then break; fi
+    sleep .2
+done
+if ((attempt==40)); then
+    echo "Preview input method did not register on the test emulator" >&2
+    exit 2
+fi
 original=$(read_setting secure default_input_method)
 hardware=$(read_setting secure show_ime_with_hard_keyboard)
 methods=$(fixture_device shell ime list -s | tr -d '\r')
@@ -27,6 +38,9 @@ restore_emulator() {
     else
         fixture_device shell settings put secure show_ime_with_hard_keyboard "$hardware"
     fi
+    # A headless runner may shut down the guest as soon as the test exits.
+    # Flush the restored single layout, including the preferences rename.
+    if [[ ${COMPOSITION:-false} == true ]]; then fixture_device shell sync; fi
 }
 trap restore_emulator EXIT
 fixture_device shell ime enable "$ime"
@@ -46,8 +60,12 @@ fixture_device shell settings put secure show_ime_with_hard_keyboard 1
 ) &
 watch=$!
 result=$(fixture_device shell am instrument -w -e fixture true -e timing "${TIMING:-false}" \
-    com.shurufa.preview.bench/com.shurufa.ime.ContextBenchmark)
+    -e composition "${COMPOSITION:-false}" com.shurufa.preview.bench/com.shurufa.ime.ContextBenchmark)
 printf '%s\n' "$result"
 wait "$watch"
 watch=
 grep -q 'INSTRUMENTATION_RESULT: editor=ok' <<<"$result"
+if [[ ${COMPOSITION:-false} == true ]]; then
+    grep -q 'INSTRUMENTATION_RESULT: composition-editor=ok' <<<"$result"
+    grep -q 'INSTRUMENTATION_RESULT: composition-nine=ok' <<<"$result"
+fi

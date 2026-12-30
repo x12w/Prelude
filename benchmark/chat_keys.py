@@ -189,13 +189,18 @@ def drama(source, data, out):
             seen.add(text)
             group = 0 if len(text) <= 6 else 1 if len(text) <= 10 else 2
             groups[group].append((digest(text), text, code.translate(T9)))
-    rows = []
+    # Keep the original length-balanced benchmark byte for byte.
+    # The rest is a separate evaluation at the observed length distribution.
+    balanced, remaining = [], []
     for group in groups:
         if len(group) < 1000:
             raise ValueError('去重后的 CPED 样本不足')
-        for _, text, keys in sorted(group)[:1000]:
-            rows.append('\t'.join((f'cped-{len(rows)}', 'cped', 't9_initial', '', keys, ' '.join(keys), text)))
-    write(out, 'test-cped', rows)
+        for i, (_, text, keys) in enumerate(sorted(group)):
+            rows, prefix = (balanced, 'cped') if i < 1000 else (remaining, 'cped-rest')
+            rows.append('\t'.join((f'{prefix}-{len(rows)}', 'cped', 't9_initial', '', keys, ' '.join(keys), text)))
+    write(out, 'test-cped', balanced)
+    if remaining:
+        write(out, 'test-cped-rest', remaining)
 
 
 def build(data, out, per):

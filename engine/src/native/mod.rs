@@ -2,6 +2,7 @@
 #[cfg(target_os = "linux")]
 mod background;
 mod calendar;
+mod classics;
 mod continuations;
 mod correction;
 mod data;
@@ -9,10 +10,12 @@ mod decode;
 pub mod desktop;
 mod dialogue;
 pub mod english;
+pub(crate) mod exact;
 mod initials;
 mod ink;
 mod model;
 mod network;
+mod phrases;
 mod number;
 mod segments;
 mod spelling;

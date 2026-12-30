@@ -234,7 +234,8 @@ public final class InputChoiceTests {
         check(ShurufaIME.engine().neural!=null && ShurufaIME.english()==null && ime.keyPrior()!=null
                 && opened.contains("model.onnx"),"Chinese isolated");
         finish();
-        check(!opened.contains("nine-initials.bin") && !opened.contains("nine-order.bin"),
+        check(!opened.contains("nine-initials.bin") && !opened.contains("nine-order.bin")
+                && !opened.contains("nine-short.bin") && !opened.contains("nine-phrases.bin"),
                 "full keyboard alone should not load digit resources");
         check(InputChoices.save(p,"zh",modes("qwerty","t9"),true,true,true)
                 && InputChoices.activate(p,"t9"),"activate nine-key with candidate predictions");
@@ -243,6 +244,7 @@ public final class InputChoiceTests {
         settled();
         int index=view.candidates.indexOf("我们一起去吃饭吧");
         check(opened.contains("nine-initials.bin") && opened.contains("nine-order.bin")
+                && opened.contains("nine-short.bin") && opened.contains("nine-phrases.bin")
                 && index>=0 && index<5,"deferred nine-key reply "+view.candidates);
         ime.onCandidate(index);
         settled();

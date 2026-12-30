@@ -457,7 +457,10 @@ impl Assist {
         prefs: &Settings,
         adapter: Option<&dyn Desktop>,
     ) -> Vec<Choice> {
-        let code = &raw[1..];
+        // A trailing '=' ends numeric entry so the next digit can select.
+        // Consume it with the query, but keep Return's original spelling.
+        let query = raw.strip_suffix('=').unwrap_or(raw);
+        let code = &query[1..];
         let mut values = vec![];
         if raw.starts_with('u') {
             self.components(code, &mut values);
@@ -489,7 +492,7 @@ impl Assist {
         if !code.is_empty() && (!values.is_empty() || !code.as_bytes()[0].is_ascii_alphabetic()) {
             values.push(code.into());
         }
-        values.push(raw.into());
+        values.push(query.into());
         let mut seen = std::collections::HashSet::new();
         values
             .into_iter()
@@ -596,6 +599,23 @@ impl Assist {
             {
                 break;
             }
+            // Don't hide the only whole phrase behind an icon on a
+            // page of single characters and tap-only completions.
+            let page = opts.page_size.clamp(3, super::PAGE);
+            if mode == Mode::Pinyin
+                && position < page
+                && symbol.is_none()
+                && count == 0
+                && out.get(page - 1).is_some_and(|c| {
+                    c.consumed == raw.len() && c.hint.is_empty() && c.text.chars().count() > 1
+                })
+                && !self.get("zh", &out[0].text).contains(icon)
+                && out[..page - 1].iter().all(|c| {
+                    c.consumed == raw.len() && (!c.hint.is_empty() || c.text.chars().count() == 1)
+                })
+            {
+                position = page;
+            }
             insert(out, position, icon, raw.len());
             count += 1;
             position += 4;
@@ -650,4 +670,35 @@ pub fn otp(text: &str) -> Option<&str> {
         offset = end + text.get(end..)?.chars().next().map_or(0, char::len_utf8);
     }
     result
+}
+
+#[test]
+fn keep_the_only_phrase_visible_alongside_single_characters() {
+    let mut assist = Assist::default();
+    assist
+        .names
+        .entry("py".into())
+        .or_default()
+        .insert("yue".into(), vec!["🈷️".into()]);
+    let mut opts = Settings::default();
+    let mut words: Vec<_> = ["月", "越", "约", "曰", "余额", "悦"]
+        .into_iter()
+        .map(|s| Choice::new(s, 3))
+        .collect();
+    opts.page_size = 5;
+    let mut row = words.clone();
+    assist.enrich(Mode::Pinyin, "yue", &opts, &mut row);
+    assert_eq!(row[4].text, "余额");
+    assert_eq!(row[5].text, "🈷️");
+    assert_eq!(row[6].text, "悦");
+    // An icon associated with the first choice has direct evidence.
+    assist
+        .names
+        .entry("zh".into())
+        .or_default()
+        .insert("月".into(), vec!["🈷️".into()]);
+    assist.enrich(Mode::Pinyin, "yue", &opts, &mut words);
+    assert_eq!(words[4].text, "🈷️");
+    assert_eq!(words[5].text, "余额");
+    assert_eq!(words.len(), 7);
 }

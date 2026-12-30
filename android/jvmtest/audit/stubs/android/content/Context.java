@@ -8,6 +8,7 @@ public class Context {
     public ClipboardManager clipboardService = new ClipboardManager();
     public SharedPreferences prefs = new SharedPreferences();
     public AssetManager getAssets(){return new AssetManager();}
+    public File getCacheDir(){return new File(getFilesDir(),"cache");}
     public File getFilesDir(){return new File(System.getProperty("sandbox"));}
     public SharedPreferences getSharedPreferences(String key,int mode){return prefs;}
     public Object getSystemService(String key){return clipboardService;}

@@ -1,12 +1,32 @@
 //! 交互演示：cargo run --release --bin demo -- ../data [用户状态文件，默认在用户状态目录]
 //!
-//! 输入拼音回车查看候选；输入数字选择；空行查看联想。
+//! 输入拼音回车查看候选。用 :more 翻页或 :more 3 跳到第三页，输入本页序号选择。空行查看联想。
 //! 命令：:ctx 文本  设置上文 | :scene 名称 | :privacy on/off | :alpha 0.5 | :history | :approve 序号 | :revoke 序号 | :save | :q
 
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 
-use shurufa_engine::Engine;
+use shurufa_engine::{pinyin::normalize, Candidate, Engine, Source};
+
+const PAGE: usize = 9;
+
+fn display(row: &[Candidate], raw: &str) -> String {
+    let input = normalize(raw);
+    row.iter()
+        .take(PAGE)
+        .enumerate()
+        .map(|(i, c)| {
+            let mut label = format!("{}.{}", i + 1, c.text);
+            if c.source == Source::Completion {
+                label.push_str("[补]");
+            } else if c.consumed < input.len() {
+                label.push_str(&format!("[{}]", &input[..c.consumed]));
+            }
+            label
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
+}
 
 fn default_state() -> PathBuf {
     let root = std::env::var_os("XDG_STATE_HOME")
@@ -44,6 +64,8 @@ fn main() {
     let stdin = io::stdin();
     let mut input = String::new();
     let mut cands = Vec::new();
+    let mut page = 0usize;
+    let mut expanded = false;
     let mut preview = Vec::new();
     loop {
         print!("{}> ", if input.is_empty() { "" } else { &input });
@@ -55,6 +77,27 @@ fn main() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix(':') {
             let (cmd, arg) = rest.split_once(' ').unwrap_or((rest, ""));
+            if cmd == "more" && !input.is_empty() {
+                if !expanded {
+                    cands = eng.query_expanded(&input);
+                    expanded = true;
+                }
+                let pages = cands.len().div_ceil(PAGE).max(1);
+                page = arg
+                    .trim()
+                    .parse::<usize>()
+                    .map_or(page + 1, |n| n.saturating_sub(1))
+                    .min(pages - 1);
+                println!(
+                    "{}    [第 {}/{} 页]",
+                    display(&cands[page * PAGE..], &input),
+                    page + 1,
+                    pages
+                );
+                continue;
+            }
+            page = 0;
+            expanded = false;
             cands.clear();
             if matches!(
                 cmd,
@@ -123,7 +166,12 @@ fn main() {
             continue;
         }
         if let Ok(k) = line.parse::<usize>() {
-            if let Some(c) = cands.get(k.wrapping_sub(1)).cloned() {
+            let visible = if expanded {
+                &cands[page * PAGE..cands.len().min((page + 1) * PAGE)]
+            } else {
+                cands.as_slice()
+            };
+            if let Some(c) = visible.get(k.wrapping_sub(1)).cloned() {
                 let r = eng.select(&input, &c);
                 if let Some(t) = r.commit {
                     println!("上屏：{t}    （上文：{}）", eng.context());
@@ -142,6 +190,8 @@ fn main() {
             println!("联想：{}", s.join("  "));
             continue;
         }
+        page = 0;
+        expanded = false;
         if input.is_empty() {
             cands.clear();
             continue;
@@ -149,24 +199,7 @@ fn main() {
         let t = std::time::Instant::now();
         cands = eng.query(&input);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        let s: Vec<String> = cands
-            .iter()
-            .take(9)
-            .enumerate()
-            .map(|(i, c)| {
-                format!(
-                    "{}.{}{}",
-                    i + 1,
-                    c.text,
-                    if c.source == shurufa_engine::Source::Completion {
-                        "[补]"
-                    } else {
-                        ""
-                    }
-                )
-            })
-            .collect();
-        println!("{}    [{ms:.1}ms]", s.join("  "));
+        println!("{}    [{ms:.1}ms]  :more 翻页", display(&cands, &input));
     }
     if let Err(error) = eng.save_user(&user_path) {
         eprintln!("本次变更未保存。{error}");

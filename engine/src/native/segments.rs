@@ -21,6 +21,13 @@ const KEYS: usize = 642;
 const STRIDE: usize = 16;
 const DILATION: [usize; 6] = [1, 1, 2, 1, 3, 2];
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Input {
+    Letters,
+    Digits,
+    RankedDigits,
+}
+
 pub(super) struct KeySource {
     path: PathBuf,
     model: OnceLock<Option<Keys>>,
@@ -329,7 +336,7 @@ impl KeySource {
         res: &Resources,
         keys: &str,
         context: &str,
-        nine: bool,
+        input: Input,
         exact: bool,
         out: &mut Vec<Choice>,
     ) -> Option<(String, u64)> {
@@ -342,8 +349,8 @@ impl KeySource {
         }
         // The mobile digit-only encoder has already ranked one character
         // per key. Do not fill the same slots again with a second encoder.
-        let aligned = nine
-            && res.initials.is_none()
+        let nine = input != Input::Letters;
+        let aligned = input == Input::RankedDigits
             && context.is_empty()
             && out
                 .iter()

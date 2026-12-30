@@ -29,6 +29,86 @@ impl Drop for Data {
 }
 
 #[test]
+fn optional_vocabularies_and_expanded_readings() {
+    let dir = Data::new();
+    fs::write(
+        dir.0.join("common.tsv"),
+        "被\tbei\t100\n贻贝\tyi bei\t350\n",
+    )
+    .unwrap();
+    fs::write(dir.0.join("rare.tsv"), "bei\t钡 褙\nbei jing\t背静\n").unwrap();
+    fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../prediction/exact-zh.bin"),
+        dir.0.join("exact-zh.bin"),
+    )
+    .unwrap();
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(dir.0.join("lexicon.tsv"))
+        .unwrap();
+    use std::io::Write;
+    file.write_all("柠\tning\t35\n檬\tmeng\t30\n酸\tsuan\t700\n钠\tna\t40\n宁\tning\t9000\n梦\tmeng\t8000\n算\tsuan\t7000\n那\tna\t6000\n离子\tli zi\t4000\n".as_bytes()).unwrap();
+    drop(file);
+    let mut e = dir.engine();
+    e.config.correction = false;
+    assert_eq!(e.query("bei")[0].text, "被");
+    assert!(e
+        .query("yibei")
+        .iter()
+        .any(|c| c.text == "贻贝" && c.consumed == 5));
+    let code = "ning'meng'suan'na";
+    let row = e.query(code);
+    let item = row.iter().take(9).find(|c| c.text == "柠檬酸钠").unwrap();
+    assert_eq!(e.select(code, item).commit.as_deref(), Some("柠檬酸钠"));
+    e.config.max_candidates = 2;
+    let normal = e.query("beijing");
+    assert_eq!(normal.len(), 2);
+    let expanded = e.query_expanded("beijing");
+    assert_eq!(expanded[0].text, normal[0].text);
+    assert!(expanded.iter().all(|c| c.text != "背静"));
+    for word in ["被", "背", "北", "钡", "褙"] {
+        assert_eq!(
+            expanded
+                .iter()
+                .filter(|c| c.consumed == 3 && c.text == word)
+                .count(),
+            1
+        );
+    }
+    let expanded = e.query_expanded("beilizi");
+    let rare = expanded
+        .iter()
+        .find(|c| c.text == "钡" && c.consumed == 3)
+        .unwrap();
+    let picked = e.select("beilizi", rare);
+    assert_eq!(picked.remaining, "lizi");
+    assert!(picked.commit.is_none());
+    let last = e
+        .query(&picked.remaining)
+        .into_iter()
+        .find(|c| c.text == "离子")
+        .unwrap();
+    assert_eq!(e.select("lizi", &last).commit.as_deref(), Some("钡离子"));
+}
+
+#[test]
+fn ffi_expanded_characters_keep_the_selected_boundary() {
+    let dir = Data::new();
+    fs::write(dir.0.join("rare.tsv"), "bei\t褙\n").unwrap();
+    let path = CString::new(dir.0.to_str().unwrap()).unwrap();
+    let input = CString::new("bei'jing").unwrap();
+    unsafe {
+        let h = shurufa_open(path.as_ptr());
+        let row = take(shurufa_query_expanded(h, input.as_ptr()));
+        let i = row.lines().position(|s| s == "褙\t3").unwrap();
+        let mut committed = std::ptr::null_mut();
+        assert_eq!(take(shurufa_select(h, i as i32, &mut committed)), "jing");
+        assert!(committed.is_null());
+        shurufa_close(h);
+    }
+}
+
+#[test]
 fn full_ue_spelling_is_not_a_correction() {
     let data = Data::new();
     fs::write(
@@ -282,4 +362,43 @@ fn ffi_selects_predictions_once_and_drops_stale_results() {
         assert_eq!(take(shurufa_predict(h, 4)), "");
         shurufa_close(h);
     }
+}
+
+#[test]
+fn demo_picks_a_character_on_the_requested_page() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let dir = Data::new();
+    fs::write(
+        dir.0.join("rare.tsv"),
+        "bei\t钡 褙 杯 碑 悲 贝 悖 备 倍 辈 埤 惫 呗 蓓 卑 陂 碚\n",
+    )
+    .unwrap();
+    let engine = dir.engine();
+    let row = engine.query_expanded("beijing");
+    let index = row
+        .iter()
+        .position(|c| c.text == "碚" && c.consumed == 3)
+        .unwrap();
+    assert!(index >= 9);
+    let page = index / 9 + 1;
+    let key = index % 9 + 1;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_demo"))
+        .arg(&dir.0)
+        .arg(dir.0.join("demo-state.tsv"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "beijing\n:more {page}\n{key}\n1\n:q"
+    )
+    .unwrap();
+    let result = child.wait_with_output().unwrap();
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(result.status.success(), "{text}");
+    assert!(text.contains(&format!("{key}.碚[bei]")), "{text}");
+    assert!(text.contains("上屏：碚京"), "{text}");
 }

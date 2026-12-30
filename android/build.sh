@@ -73,9 +73,15 @@ fi
 cp build/res.apk build/unsigned.apk
 # Older updaters accept at most 64 MiB. These models are read as streams,
 # so deflate them even when aapt would store them for their low savings.
-zip -9qD build/unsigned.apk assets/model.onnx assets/hwcnn.onnx
+zip -9qD build/unsigned.apk assets/{model,hwcnn,keys,dialogue-split}.onnx \
+  assets/{aligned-zh,nine-initials}.bin
+pack_prelude_assets assets build build/unsigned.apk
 (cd build/apk && zip -qrD ../unsigned.apk classes.dex lib)
 "$BT/zipalign" "${ALIGN[@]}" -f 4 build/unsigned.apk build/aligned.apk
+if (( $(stat -c%s build/aligned.apk) > 64 * 1024 * 1024 )); then
+  echo "安装包超出 64 MiB，旧版本无法通过应用内更新安装。" >&2
+  exit 1
+fi
 if [ "$UNSIGNED" = 1 ]; then
   { echo "commit: $(git rev-parse HEAD 2>/dev/null || echo unknown)$(git diff --quiet 2>/dev/null || echo ' (有未提交改动)')"
     echo "unsigned: $(sha256sum build/aligned.apk | cut -d' ' -f1)"; } > build/build-info.txt

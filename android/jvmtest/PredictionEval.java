@@ -115,6 +115,11 @@ public final class PredictionEval {
             if (!Boolean.getBoolean("noDialogue") && Files.isRegularFile(phrases)) try (InputStream in=Files.newInputStream(phrases)) {
                 Engine.class.getDeclaredMethod("loadDialogue",InputStream.class).invoke(e,in);
             } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+            Path exact=Paths.get(args[2],"exact-zh.bin");
+            if (!Boolean.getBoolean("noCommon") && !Boolean.getBoolean("noExact") && Files.isRegularFile(exact))
+                try (InputStream in=Files.newInputStream(exact)) {
+                    Engine.class.getDeclaredMethod("loadExact",InputStream.class).invoke(e,in);
+                } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
             Path fields=Paths.get(args[2],"fields-zh.bin");
             if (!Boolean.getBoolean("noDialogue") && !Boolean.getBoolean("noFields") && Files.isRegularFile(fields))
                 try (InputStream in=Files.newInputStream(fields)) {
@@ -153,6 +158,16 @@ public final class PredictionEval {
                 if (Files.isRegularFile(order) && !Boolean.getBoolean("noNineOrder"))
                     try (InputStream dataIn=Files.newInputStream(order)) {
                         Engine.class.getDeclaredMethod("loadNineOrder",InputStream.class).invoke(e,dataIn);
+                    }
+                Path shortKeys=Paths.get(args[2],"nine-short.bin");
+                if (Files.isRegularFile(shortKeys) && !Boolean.getBoolean("noNineOrder"))
+                    try (InputStream dataIn=Files.newInputStream(shortKeys)) {
+                        Engine.class.getDeclaredMethod("loadNineShort",InputStream.class).invoke(e,dataIn);
+                    }
+                Path clauses=Paths.get(args[2],"nine-phrases.bin");
+                if (Files.isRegularFile(clauses) && !Boolean.getBoolean("noNineOrder"))
+                    try (InputStream dataIn=Files.newInputStream(clauses)) {
+                        Engine.class.getDeclaredMethod("loadNinePhrases",InputStream.class).invoke(e,dataIn);
                     }
                 Path pairs = Paths.get(args[2],"daily-zh-links.bin");
                 if (Files.isRegularFile(pairs) && !Boolean.getBoolean("noLinks"))

@@ -183,6 +183,35 @@ public final class DialogueModelTest {
         find(ranked(e,"khz"),"开会中",5);
     }
 
+    private static void finalPaths(Engine e) {
+        // Multiple segmentations and even different endings in one bucket
+        // cannot establish that the sentence or repair window is full.
+        Engine.EndScores scores = new Engine.EndScores(6, 2);
+        scores.startCut();
+        for (int i = 0; i < 32; i++)
+            scores.sample(String.valueOf((char) (0x4e00 + (i % 8) + (i / 8) * 128)), -2);
+        check(scores.retain(0, -2, false) && scores.retain(0, -8, false), "colliding endings");
+        for (int i = 0; i < 32; i++) scores.sample(String.valueOf((char) (0x4e00 + i)), -2);
+        check(scores.retain(0, -2, false), "equal scores keep stable order");
+        check(!scores.retain(0, -3, false), "strictly dominated path");
+        check(scores.retain(0, -4, true), "linked ending beyond the quota");
+        check(scores.retain(1, -5, false), "independent opening");
+        scores.startCut();
+        check(scores.retain(0, -6, false), "new predecessor at the next cut");
+
+        for (String[] item : new String[][]{{"ni'hao'w", "你好我"}, {"xie'xie'n", "谢谢你"},
+                {"64'426'9", "你好我"}, {"64426'74", "你好是"}, {"644266", "你好吗"}}) {
+            String code = item[0];
+            e.resetSession("");
+            e.t9 = Character.isDigit(code.charAt(0));
+            Engine.Candidate hit = find(ranked(e, code), item[1], 9);
+            check(hit.consumed == code.length() && !hit.completion && !hit.corrected, "last initial " + code);
+            check(item[1].equals(e.selectDeferred(code, hit, false).commit), "last initial commit " + code);
+        }
+        e.t9 = false;
+        e.resetSession("");
+    }
+
     private static void prefixChoices(Engine e) {
         check(Arrays.equals(WordPack.syllableEnds("xi'anrenm",new String[]{"xi","an","ren","min"},false),
                 new int[]{3,5,8,9}),"explicit split with final initial");
@@ -525,13 +554,120 @@ public final class DialogueModelTest {
         check(e.user.recordCount()==count+1,"missing confirmation");
     }
 
+    private static boolean containsReading(ExactWords words,String code,boolean nine,String text) {
+        for (ExactWords.Hit hit:words.lookup(code,nine)) if (text.equals(hit.text)) return true;
+        return false;
+    }
+
+    private static void exactWords(Engine e,Path dir) throws IOException {
+        Path file=dir.resolve("exact-zh.bin");
+        try (InputStream in=Files.newInputStream(file)) {
+            ExactWords words=new ExactWords(in);
+            check(containsReading(words,"5824",true,"鸬鹚") && containsReading(words,"5824",true,"屡次"),
+                    "shared keypad bucket");
+            for (String key:new String[]{"luci","lu'ci","lu'24","5824","58'24","luci'"}) {
+                check(containsReading(words,key,true,"鸬鹚"),"missing reading "+key);
+            }
+            for (String key:new String[]{"lvci","lv'24","l'uci","582'4","lu''ci","lc","lucia"}) {
+                check(!containsReading(words,key,true,"鸬鹚"),"false reading "+key);
+            }
+            check(containsReading(words,"xi'an",false,"西安") && !containsReading(words,"x'ian",false,"西安"),
+                    "manual boundary");
+            check(containsReading(words,"luewei",false,"略微") && containsReading(words,"lvewei",false,"略微"),
+                    "normalized umlaut");
+            java.util.Map<String,Short> syllables = new java.util.HashMap<>();
+            for (String part : new String[]{"bu", "dao", "diao", "yi", "yong"})
+                syllables.put(part, (short) syllables.size());
+            for (String code : new String[]{"ybdiaoy", "ybdyong", "ybudiaoy"}) {
+                ExactWords.Hit hit = words.mixed(code, syllables).stream()
+                        .filter(h -> h.text.equals("异步调用")).findFirst().orElse(null);
+                check(hit != null && hit.reading.equals("yi bu diao yong")
+                        && hit.omitted == (code.equals("ybudiaoy") ? 2 : 3), "mixed syllables " + code);
+            }
+            for (String code : new String[]{"ybdaoy", "yb'diaoy", "ybdi8oy", "异bdiaoy", "yibudiaoyong", "ybdy"})
+                check(words.mixed(code, syllables).stream().noneMatch(h -> h.text.equals("异步调用")),
+                        "false mixed reading " + code);
+            String[] cuts={"yi","dao","su","zhu","she"};
+            ExactWords.Hit pair=words.compounds("yidaosuzhushe",false,cuts,"已到速注射").get(0);
+            check(pair!=null && pair.text.equals("胰岛素注射") && pair.reading.equals("yi dao su/zhu she"),
+                    "compound reading");
+            java.util.List<ExactWords.Hit> other=words.compounds("yidaosuzhushe",false,cuts,pair.text);
+            check(other.isEmpty() || !other.get(0).supported,"displaced an attested pair");
+            for (ExactWords.Hit h:other) check(!h.text.equals(pair.text),"duplicated an attested pair");
+            check(words.compounds("yidaosu'zhushe",false,cuts,"已到速注射").isEmpty(),"manual split joined");
+        }
+        byte[] bytes=Files.readAllBytes(file);
+        reject(e::loadExact,Arrays.copyOf(bytes,bytes.length-1));
+        bytes[bytes.length-1]^=1;
+        reject(e::loadExact,bytes);
+        bytes[bytes.length-2]=bytes[bytes.length-1]=(byte)255;
+        CRC32 crc=new CRC32();
+        crc.update(bytes,12,bytes.length-12);
+        for (int i=0;i<4;i++) bytes[8+i]=(byte)(crc.getValue()>>>(8*(3-i)));
+        reject(e::loadExact,bytes);
+        int learned=e.user.recordCount();
+        for (String[] word:new String[][]{{"yuyinzhuanwenzi","语音转文字","yu'yin'zhuan'wen'zi"},
+                {"ningmengsuanna","柠檬酸钠","ning'meng'suan'na"},{"yibudiaoyong","异步调用","yi'bu'diao'yong"},
+                {"5824","鸬鹚","lu'ci"}}) {
+            String code=word[0];
+            e.t9=Character.isDigit(code.charAt(0));
+            e.resetSession("exact."+code);
+            int limit=e.t9 ? 100 : 9;
+            find(e.query(code,false),word[1],limit);
+            Engine.Candidate pick=find(ranked(e,code),word[1],limit);
+            check(pick.consumed==code.length() && word[2].equals(e.pinyinOf(pick)) && e.current(pick),
+                    "wrong attested reading "+word[1]);
+            Engine.SelectResult result=e.select(code,pick,false);
+            check(word[1].equals(result.commit) && result.remaining.isEmpty(),"whole selection "+word[1]);
+        }
+        e.t9=false;
+        String code="ningmengsuanna", text="柠檬酸钠";
+        String suffix="yongwanle", raw=code+suffix;
+        for (boolean deferred:new boolean[]{false,true}) {
+            e.resetSession("exact.prefix");
+            Engine.Candidate prefix=find(deferred ? ranked(e,raw) : e.query(raw,false),text,11);
+            check(prefix.consumed==code.length() && e.current(prefix),"prefix cut");
+            check(e.selectDeferred(raw+"a",prefix,false).remaining.equals(raw+"a")
+                    && e.pendingText().isEmpty(),"accepted stale long input");
+            Engine.SelectResult part=e.selectDeferred(raw,prefix,false);
+            check(part.commit==null && suffix.equals(part.remaining) && e.pendingText().equals(text),
+                    "long-tail word swallowed raw suffix");
+            Engine.Candidate tail=find(ranked(e,suffix),"用完了",9);
+            e.undoPendingPick();
+            check(e.pendingText().isEmpty() && !e.current(tail),"stale selection after undo");
+            prefix=find(ranked(e,raw),text,11);
+            part=e.selectDeferred(raw,prefix,false);
+            tail=find(ranked(e,part.remaining),"用完了",9);
+            Engine.SelectResult whole=e.selectDeferred(part.remaining,tail,false);
+            check((text+"用完了").equals(whole.commit) && whole.remaining.isEmpty(),"prefix + suffix");
+        }
+        e.resetSession("exact.stale");
+        Engine.Candidate old=find(ranked(e,code),text,9);
+        check(e.select(code+"a",old,false).commit==null,"stale input");
+        e.loadExact(null);
+        check(!e.current(old) && e.select(code,old,false).commit==null,"unloaded index");
+        try (InputStream in=Files.newInputStream(file)) { e.loadExact(in); }
+        Set<String> previous=WordPack.suppressedWords;
+        try {
+            WordPack.suppressedWords=Collections.singleton(text);
+            for (Engine.Candidate c:ranked(e,code)) check(!text.equals(c.text),"suppressed word returned");
+        } finally { WordPack.suppressedWords=previous; }
+        e.privacy=true;
+        Engine.Candidate pick=find(e.query(code,false),text,9);
+        check(text.equals(e.select(code,pick,true).commit) && learned==e.user.recordCount(),"private selection");
+        e.privacy=false;
+        e.resetSession("example.chat");
+    }
+
     public static void main(String[] args) throws Exception {
         Path dir=Paths.get(args[1]);
         Engine e=PredictionEval.load(new String[]{args[0],"",args[1]});
         try {
             corrupt(e,dir);
+            exactWords(e,dir);
             conversions(e);
             inContext(e);
+            finalPaths(e);
             prefixChoices(e);
             commonPrefixes(e);
             completions(e);

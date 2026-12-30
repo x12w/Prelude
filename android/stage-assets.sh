@@ -1,4 +1,10 @@
 #!/usr/bin/env bash
+# The layout preview has a reduced dictionary. Keep just the single
+# syllables for its expanded panel instead of a second 10 MB tail.
+stage_prelude_characters() {
+  LC_ALL=C awk -F '\t' 'index($1," ")==0' "$1" > "$2/rare-characters.tsv"
+}
+
 # Run from android/. Both build paths use the same explicit allowlist.
 stage_prelude_assets() {
   local data="$1" dest="$2" name
@@ -18,17 +24,18 @@ stage_prelude_assets() {
   done
   cp ../prediction/candidates.onnx "$dest/model.onnx"
   cp ../prediction/dialogue-split.onnx "$dest/"
-  cp ../prediction/frequency-zh.bin ../prediction/common.tsv ../prediction/hand-readings.tsv "$dest/"
+  cp ../prediction/frequency-zh.bin ../prediction/common.tsv ../prediction/exact-zh.bin ../prediction/hand-readings.tsv "$dest/"
+  stage_prelude_characters ../prediction/rare.tsv "$dest" || return 1
   cp models/en-slots.bin "$dest/"
   cp ../prediction/shapes.tsv ../prediction/strokes.tsv ../prediction/classics.bin ../prediction/sentence.bin "$dest/"
-  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,dialogue-zh,fields-zh,dialogue-next,chat-spellings,aligned-zh,nine-initials,nine-order}.bin "$dest/"
+  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,dialogue-zh,fields-zh,dialogue-next,chat-spellings,aligned-zh,nine-initials,nine-order,nine-short,nine-phrases}.bin "$dest/"
   # Keep attribution and license terms alongside the resources in both APKs.
   mkdir -p "$dest/licenses"
   cp ../licenses/{daily-en,FlagEmbedding-MIT}.txt "$dest/licenses/"
   cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$dest/"
   cp ../licenses/{onnxruntime-MIT,onnxruntime-ThirdPartyNotices,zinnia-BSD}.txt \
      ../licenses/{CC-BY-4.0,CC-BY-SA-4.0,LGPL-2.1,LGPL-3.0,GPL-3.0}.txt \
-     ../licenses/{THUOCL-MIT,jieba-MIT,phrase-pinyin-data-MIT,pypinyin-MIT,Unicode-License-V3}.txt \
+     ../licenses/{academic-zh,THUOCL-MIT,jieba-MIT,phrase-pinyin-data-MIT,pypinyin-MIT,Unicode-License-V3}.txt \
      ../licenses/{shapes-NOTICE,han-ideographs-CC0,chaizi-CC-BY-3.0}.txt \
      ../licenses/{dictionary-MIT,poetry-MIT,CDial-GPT-MIT,androidx-autofill-Apache-2.0}.txt "$dest/licenses/"
   cp ../prediction/spoken-en.tsv ../prediction/official.tsv ../prediction/spellings.tsv ../prediction/incomplete.tsv ../prediction/chat.tsv ../prediction/chat-links.tsv ../prediction/context.tsv ../prediction/words.tsv ../prediction/rare.tsv emoji/emoji.tsv emoji/emoji-catalog.tsv emoji/emoji-readings.tsv emoji/emoji-en.tsv models/keys.onnx models/hwcnn.onnx models/hwcnn_chars.txt "$dest/"
@@ -85,4 +92,23 @@ final class Endpoints {
     private Endpoints() { }
 }
 JAVA
+}
+
+# Keep the live update under the limit enforced by the installed app (64 MiB).
+# Previews and release builds must exercise the same asset decoding paths.
+pack_prelude_assets() {
+  local src=$1 tmp=$2 apk
+  apk=$(realpath "$3")
+  mkdir -p "$tmp/packed/assets" "$tmp/asset-check"
+  python3 -B tools/pack_assets.py "$src" "$tmp/packed/assets" > "$tmp/packed/list"
+  local names=() files=() name
+  while read -r name; do
+    names+=("$name")
+    files+=("assets/$name")
+  done < "$tmp/packed/list"
+  [[ ${#names[@]} -gt 0 ]] || return 1
+  (cd "$tmp/packed" && zip -q0D "$apk" "${files[@]}")
+  javac --release 17 -encoding UTF-8 -d "$tmp/asset-check" \
+    src/com/shurufa/ime/BundledData.java tools/VerifyAssets.java
+  java -Xmx256m -cp "$tmp/asset-check" com.shurufa.ime.VerifyAssets "$apk" "$src" "${names[@]}"
 }

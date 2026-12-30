@@ -252,6 +252,73 @@ final class DialogueModel {
         return best==null ? null : new Match(best.row,0,best.omitted,code.length(),nine);
     }
 
+    // Daily expressions (kind 3) with corpus evidence and at least
+    // one quarter of the probability mass on the letter initials.
+    boolean dailyReply(String word) {
+        int r = first(word);
+        return r < words.length && words[r].equals(word) && value(r, 0) >> 4 == 3
+                && value(r, 1) > 56 && value(r, 2) >= 64 && value(r, 3) >= 4;
+    }
+
+    // Only independently usable domain terms. First/second/last keys
+    // narrow the bucket, then n initials must match exactly n syllables.
+    List<Match> fieldInitials(String code, boolean nine) {
+        List<Match> hits = new ArrayList<>();
+        int n = code.length();
+        if (!fields || n < 3 || n > maxLength) return hits;
+        int k = key(code.charAt(0), code.charAt(1), code.charAt(n - 1), nine);
+        for (int i = index[k]; i < index[k + 1]; i++) {
+            int r = postings[i];
+            if (words[r].length() != n || value(r, 0) >> 4 != 1) continue;
+            int missing = match(r, 0, code, 0, nine, true);
+            if (missing <= maxLength) offer(hits, new Match(r, 0, missing, n, nine));
+        }
+        return hits;
+    }
+
+    // A cut made by the user can resolve even a repeated pair of
+    // initials. Check the selected reading and every remaining key.
+    List<Match> pickedTerms(String prefix, String[] reading, String code, boolean nine) {
+        int cut = prefix.length(), n = code.length();
+        List<Match> matches = new ArrayList<>();
+        if (!fields || cut == 0 || cut != reading.length || n < 1 || n > 8 || cut + n > maxLength)
+            return matches;
+        scan: for (int r = first(prefix); r < words.length && words[r].startsWith(prefix); r++) {
+            if (words[r].length() != cut + n || value(r, 0) >> 4 != 1) continue;
+            for (int j = 0; j < cut; j++)
+                if (!sounds[symbols[maxLength * r + j]].equals(reading[j])) continue scan;
+            int missing = match(r, cut, code, 0, nine, true);
+            if (missing <= maxLength) offer(matches, new Match(r, cut, missing, n, nine));
+        }
+        return matches;
+    }
+
+    // Four-character PFL1 entries without an approved ending can be
+    // fragments of a longer phrase. Keep them eligible in the usual slots.
+    boolean spelledDigitTerm(String word, String code) {
+        if (!fields || word.length() < 3 || word.length() > 4) return false;
+        int r = first(word);
+        return r < words.length && words[r].equals(word) && value(r, 0) >> 4 == 1
+                && (word.length() == 3 || value(r, 4) != 0)
+                && match(r, 0, code, 0, true, false) == 0;
+    }
+
+    boolean domainTerm(String word) {
+        if (!fields) return false;
+        int r = first(word);
+        return r < words.length && words[r].equals(word) && value(r, 0) >> 4 == 1;
+    }
+
+    boolean contains(String word) {
+        int r = first(word);
+        return r < words.length && words[r].equals(word);
+    }
+
+    boolean spoken(String word) {
+        int r = first(word);
+        return r < words.length && words[r].equals(word) && value(r, 1) >= 40;
+    }
+
     private boolean recent(String word) {
         int row=first(word);
         return row<words.length && words[row].equals(word) && value(row,0)>>4==5;

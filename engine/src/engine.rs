@@ -15,6 +15,7 @@ use std::path::Path;
 use crate::cloud::{CloudPredictor, CloudRequest, NoCloud};
 use crate::lexicon::Lexicon;
 use crate::lm::NgramLm;
+use crate::native::exact::ExactWords;
 use crate::neural::ContextScorer;
 use crate::pinyin::{normalize, Seg, Syllabifier, UE_ALIASES};
 use crate::prediction::{at_start, Hints, Prediction};
@@ -139,6 +140,7 @@ pub struct Engine {
     pub lex: Lexicon,
     lm: NgramLm,
     prediction: Prediction,
+    exact: Option<ExactWords>,
     pub user: UserModel,
     neural: Option<Box<dyn ContextScorer>>,
     cloud: Box<dyn CloudPredictor>,
@@ -155,6 +157,17 @@ impl Engine {
     /// data_dir 需包含 lexicon.tsv、bigram.tsv；若有 lm/model.onnx 则启用神经重排
     pub fn open(data_dir: &Path) -> std::io::Result<Self> {
         let mut lex = Lexicon::load(&data_dir.join("lexicon.tsv"))?;
+        // Standalone bundles may keep all tables together. In a repository
+        // checkout the optional tables live alongside data/ in prediction/.
+        let tables = if data_dir.file_name().is_some_and(|name| name == "data")
+            && !data_dir.join("common.tsv").is_file()
+            && data_dir.with_file_name("prediction").is_dir()
+        {
+            data_dir.with_file_name("prediction")
+        } else {
+            data_dir.to_owned()
+        };
+        lex.supplement(&tables)?;
         let prediction = Prediction::install(&mut lex);
         let lm = NgramLm::load(&data_dir.join("bigram.tsv"))?;
         let syl = Syllabifier::new(lex.syllables());
@@ -165,6 +178,7 @@ impl Engine {
             lex,
             lm,
             prediction,
+            exact: ExactWords::load(&tables.join("exact-zh.bin"), false).ok(),
             user: UserModel::default(),
             neural: None,
             cloud: Box::new(NoCloud),
@@ -193,7 +207,8 @@ impl Engine {
     fn build_syl_prefix_freq(&mut self) {
         let mut sf: HashMap<String, f64> = HashMap::new();
         for e in &self.lex.entries {
-            if e.syllables.len() == 1 {
+            // Display-only long-tail readings have no observed key mass.
+            if e.syllables.len() == 1 && e.freq > 0 {
                 *sf.entry(e.syllables[0].clone()).or_default() += e.freq as f64;
             }
         }
@@ -460,8 +475,135 @@ impl Engine {
             cands.insert(slot.min(cands.len()), prefix);
             slot += 2;
         }
+        self.exact_choices(&input, &mut cands);
+        // Leave one first-page position for the leading character even
+        // when many multi-word paths have higher estimated scores.
+        if let Some(i) = cands
+            .iter()
+            .position(|c| c.consumed < input.len() && c.text.chars().count() == 1 && !c.corrected)
+        {
+            if i >= 9 {
+                let first = cands.remove(i);
+                cands.insert(8, first);
+            }
+        } else if cands.is_empty() {
+            self.append_characters(&input, &mut cands, self.config.max_candidates);
+        }
         cands.truncate(self.config.max_candidates);
         cands
+    }
+
+    // The prototype stores entry IDs for each pending selection. Resolve a
+    // complete PXT1 reading to existing IDs, without registering spellings
+    // or synthetic frequencies in the sentence decoder.
+    fn exact_choices(&self, input: &str, out: &mut Vec<Candidate>) {
+        let Some(table) = &self.exact else { return };
+        let mut slot = if input.len() <= 4 { 5 } else { 2 };
+        for hit in table.lookup(input, false).into_iter().take(6) {
+            let n = input.len();
+            let mut mask = hit.starts;
+            let mut syllables = Vec::new();
+            while mask != 0 {
+                let at = mask.trailing_zeros() as usize;
+                mask &= mask - 1;
+                let end = if mask == 0 {
+                    n
+                } else {
+                    mask.trailing_zeros() as usize
+                };
+                let py = input[at..end].trim_end_matches('\'');
+                let reading = UE_ALIASES
+                    .iter()
+                    .find(|(typed, _)| *typed == py)
+                    .map_or(py, |&(_, r)| r);
+                syllables.push(reading);
+            }
+            let entries = if let Some(id) = self.lex.id(&hit.text, &syllables.join(" ")) {
+                vec![id]
+            } else {
+                let ids: Option<Vec<_>> = hit
+                    .text
+                    .chars()
+                    .zip(&syllables)
+                    .map(|(ch, py)| self.lex.id(&ch.to_string(), py))
+                    .collect();
+                let Some(ids) = ids else { continue };
+                ids
+            };
+            if entries
+                .iter()
+                .any(|&id| self.hidden(&self.lex.entries[id as usize]))
+            {
+                continue;
+            }
+            let candidate = if let Some(i) = out.iter().position(|c| c.text == hit.text) {
+                if i <= slot
+                    || out[i]
+                        .entries
+                        .iter()
+                        .any(|&id| self.lex.entries[id as usize].user)
+                {
+                    continue;
+                }
+                let old = out.remove(i);
+                if !old.corrected && old.consumed == n && old.source != Source::Completion {
+                    old
+                } else {
+                    self.dictionary_pick(hit.text, n, entries)
+                }
+            } else {
+                self.dictionary_pick(hit.text, n, entries)
+            };
+            out.insert(slot.min(out.len()), candidate);
+            slot += if slot < 5 { 2 } else { 3 };
+        }
+    }
+
+    fn dictionary_pick(&self, text: String, consumed: usize, entries: Vec<u32>) -> Candidate {
+        Candidate {
+            revision: self.revision,
+            corrected: false,
+            eval_text: text.clone(),
+            text,
+            consumed,
+            score: 0.,
+            source: Source::Word,
+            entries,
+            lm_part: 0.,
+        }
+    }
+
+    /// 保留 query 的首屏和上限。显式展开时再追加按读音排列的首字，
+    /// 同一汉字消耗的按键数不同时保留两个选项，避免吞掉下一音节。
+    pub fn query_expanded(&self, raw: &str) -> Vec<Candidate> {
+        let mut out = self.query(raw);
+        let input = normalize(raw);
+        if !input.is_empty() {
+            self.append_characters(&input, &mut out, usize::MAX);
+        }
+        out
+    }
+
+    fn append_characters(&self, input: &str, out: &mut Vec<Candidate>, limit: usize) {
+        let mut seen: std::collections::HashSet<_> =
+            out.iter().map(|c| (c.text.clone(), c.consumed)).collect();
+        let lattice = self.syl.lattice(input);
+        for (end, seg) in lattice[0].iter().rev() {
+            if seg.text().is_empty()
+                || matches!(input.as_bytes().get(*end), Some(b'i' | b'u' | b'v'))
+            {
+                continue;
+            }
+            for id in self.lex.characters(seg) {
+                if out.len() >= limit {
+                    return;
+                }
+                let word = &self.lex.entries[id as usize].word;
+                if seen.insert((word.clone(), *end)) {
+                    out.push(self.dictionary_pick(word.clone(), *end, vec![id]));
+                }
+            }
+        }
     }
 
     fn bonus(&self, hints: &Hints, word: &str) -> f64 {

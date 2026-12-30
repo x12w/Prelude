@@ -176,10 +176,17 @@ public final class DeviceBenchmark extends Instrumentation {
                 +info.getTotalPss()+" "+info.getTotalPrivateDirty());
     }
 
+    // Also run against previews that predate the bundled asset codec.
+    private static InputStream bundled(AssetManager assets, String name) throws IOException {
+        InputStream raw = assets.open(name);
+        try { return BundledData.open(raw); }
+        catch (NoClassDefFoundError oldPreview) { return raw; }
+    }
+
     private static void optional(AssetManager assets,Object engine,String name,String method) throws Exception {
         // A single instrumentation APK must be usable with the preceding preview as well.
         if (!Arrays.asList(assets.list("")).contains(name)) return;
-        try (InputStream model=assets.open(name)) {
+        try (InputStream model=bundled(assets,name)) {
             engine.getClass().getDeclaredMethod(method,InputStream.class).invoke(engine,model);
         }
     }
@@ -504,9 +511,9 @@ public final class DeviceBenchmark extends Instrumentation {
         Engine e = new Engine();
         long t0 = System.nanoTime();
         List<String> bundled = Arrays.asList(a.list(""));
-        try (InputStream lex = a.open("lexicon.tsv"); InputStream grams = a.open("bigram.tsv");
+        try (InputStream lex = bundled(a, "lexicon.tsv"); InputStream grams = a.open("bigram.tsv");
              InputStream usage = bundled.contains("frequency-zh.bin") ? a.open("frequency-zh.bin") : null;
-             InputStream common = bundled.contains("common.tsv") ? a.open("common.tsv") : null) {
+             InputStream common = bundled.contains("common.tsv") ? bundled(a, "common.tsv") : null) {
             // Load the same everyday-word floors as the IME and JVM replay.
             // Keep the test APK usable with older preview packages.
             if (common != null) {
@@ -538,6 +545,7 @@ public final class DeviceBenchmark extends Instrumentation {
         optional(a,e,"spoken.bin","loadSpoken");
         optional(a,e,"dialogue-zh.bin","loadDialogue");
         optional(a,e,"fields-zh.bin","loadFields");
+        optional(a,e,"exact-zh.bin","loadExact");
         optional(a,e,"dialogue-next.bin","loadContinuations");
         optional(a,e,"chat-spellings.bin","loadChatSpellings");
         optional(a,e,"aligned-zh.bin","loadAligned");
@@ -546,6 +554,8 @@ public final class DeviceBenchmark extends Instrumentation {
         long beforeNine=System.nanoTime();
         optional(a,e,"nine-initials.bin","loadNineInitials");
         optional(a,e,"nine-order.bin","loadNineOrder");
+        optional(a,e,"nine-short.bin","loadNineShort");
+        optional(a,e,"nine-phrases.bin","loadNinePhrases");
         if (nineOnly) result.putLong("load-nine-ms",(System.nanoTime()-beforeNine)/1000000);
         memory(result,"chinese",e);
         long t3 = System.nanoTime();

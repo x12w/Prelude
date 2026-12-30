@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -78,6 +79,175 @@ final class NineOrder {
         rows=ByteBuffer.wrap(table);
     }
 
+    // A P9C1/P9C2 record refers to at most six labels in the word model.
+    // No tokenizer state or preceding user input is stored here.
+    static final class Reply {
+        final String text;
+        final boolean joined;
+        int weight;
+
+        Reply(String text,int weight,boolean joined) {
+            this.text=text;
+            this.weight=weight;
+            this.joined=joined;
+        }
+    }
+
+    static final class Clauses {
+        // round(16 * log(1 + 6)). Lower weights must never enter the
+        // leading reply comparison or change its runner-up margin.
+        private static final int ESTABLISHED = 31;
+        private static final int STRIDE=19;
+        private final ByteBuffer rows;
+        private final int count,tag;
+
+        Clauses(InputStream source) throws IOException {
+            DataInputStream in=new DataInputStream(source);
+            int magic=in.readInt();
+            boolean packed=magic==0x50394332;
+            if (!packed && magic!=0x50394331) throw new IOException("T9 clause header");
+            count=in.readInt();
+            if (count<1 || count>130000) throw new IOException("T9 clause count");
+            int expected=in.readInt(),size=4+count*STRIDE;
+            int length=packed?in.readInt():size;
+            if (length<4+9*count || length>size) throw new IOException("T9 clause size");
+            byte[] data=new byte[size];
+            int start=size-length;
+            in.readFully(data,start,length);
+            java.util.zip.CRC32 crc=new java.util.zip.CRC32();
+            crc.update(data,start,length);
+            if (in.read()!=-1 || (int)crc.getValue()!=expected) throw new IOException("T9 clause checksum");
+            if (packed) expand(data,start);
+            rows=ByteBuffer.wrap(data);
+            tag=rows.getInt(0);
+            for (int i=0;i<count;i++) {
+                int key=key(i),bits=31-Integer.numberOfLeadingZeros(key);
+                if (bits<6 || bits>30 || bits%3!=0 || (bits<9 && weight(i,0)!=0)
+                        || (weight(i,0)|weight(i,1)|weight(i,2))==0
+                        || i>0 && (key(i-1)>key || key(i-1)==key && weight(i-1,0)<weight(i,0))
+                        || i>=13 && key(i-13)==key) throw new IOException("T9 clause key");
+                boolean pad=false;
+                for (int j=0;j<6;j++) {
+                    int id=id(i,j);
+                    if (j>0 && id==0) pad=true;
+                    else if (pad || id<2 || id>=16384) throw new IOException("T9 clause token");
+                }
+            }
+        }
+
+        // P9C2 drops trailing zeros and marks the last token of each
+        // record. Expand in place once, without a second model buffer.
+        private static void expand(byte[] data,int src) throws IOException {
+            System.arraycopy(data,src,data,0,4);
+            src+=4;
+            for (int dst=4;dst<data.length;dst+=STRIDE) {
+                if (src>data.length-9) throw new IOException("short T9 clause");
+                System.arraycopy(data,src,data,dst,7);
+                src+=7;
+                int end=dst+STRIDE,pos=dst+7;
+                boolean last=false;
+                while (pos<end && !last) {
+                    if (src>data.length-2) throw new IOException("short T9 clause token");
+                    int high=data[src++]&255,low=data[src++]&255;
+                    if ((high&127)==0 && low==0) throw new IOException("zero T9 clause token");
+                    data[pos++]=(byte)(high&127);
+                    data[pos++]=(byte)low;
+                    last=(high&128)!=0;
+                }
+                if (!last || src<end) throw new IOException("bad T9 clause boundary");
+                Arrays.fill(data,pos,end,(byte)0);
+            }
+            if (src!=data.length) throw new IOException("trailing T9 clauses");
+        }
+
+        private int key(int i) { return rows.getInt(4+i*STRIDE); }
+        private int weight(int i,int column) { return rows.get(8+i*STRIDE+column)&255; }
+        private int id(int i,int j) { return rows.getChar(11+i*STRIDE+2*j); }
+
+        private static int code(String keys,int start,int end) {
+            if (end-start>10) return 0;
+            int key=1;
+            for (int i=start;i<end;i++) key=(key<<3)+(keys.charAt(i)-'2');
+            return key;
+        }
+
+        private int first(int key) {
+            int lo=0,hi=count;
+            while (lo<hi) {
+                int mid=(lo+hi)>>>1;
+                if (key(mid)<key) lo=mid+1; else hi=mid;
+            }
+            return lo;
+        }
+
+        private String text(int row,DailyWords words) {
+            StringBuilder out=new StringBuilder();
+            for (int j=0;j<6;j++) {
+                int id=id(row,j);
+                if (id==0) break;
+                out.append(words.word(id));
+            }
+            return out.toString();
+        }
+
+        private static final Comparator<Reply> BY_WEIGHT = new Comparator<Reply>() {
+            @Override public int compare(Reply a, Reply b) {
+                return Integer.compare(b.weight, a.weight);
+            }
+        };
+
+        String fallback(String keys, DailyWords words) {
+            if (tag != words.vocabularyTag) return null;
+            int key = code(keys, 0, keys.length()), i = first(key);
+            if (i == count || key(i) != key || weight(i, 0) == 0 || weight(i, 0) >= ESTABLISHED) return null;
+            String text = text(i, words);
+            return text.length() == keys.length() ? text : null;
+        }
+
+        List<Reply> replies(String keys,DailyWords words,boolean join) {
+            int n=keys.length();
+            if (words==null || tag!=words.vocabularyTag || n<3 || n>16) return Collections.emptyList();
+            int key=code(keys,0,n);
+            ArrayList<Reply> out=new ArrayList<>();
+            for (int i=first(key);i<count && key(i)==key && weight(i,0)>=ESTABLISHED && out.size()<5;i++) {
+                String text=text(i,words);
+                if (text.length()==n) out.add(new Reply(text,weight(i,0),false));
+            }
+            int from=out.size();
+            if (!join || n<7 || from>=3) return out;
+            // The two fragments must share 1..3 actual Han characters,
+            // with at least two more on either side of their overlap.
+            for (int left=3;left<=Math.min(9,n-2);left++) {
+                int a=code(keys,0,left),start=first(a);
+                if (start==count || key(start)!=a) continue;
+                for (int overlap=1;overlap<=Math.min(3,left-2);overlap++) {
+                    int right=left-overlap,b=code(keys,right,n),end=first(b);
+                    if (end==count || key(end)!=b) continue;
+                    for (int i=start;i<count && key(i)==a;i++) {
+                        if (weight(i,1)==0) continue;
+                        String prefix=text(i,words);
+                        if (prefix.length()!=left) continue;
+                        suffixes: for (int j=end;j<count && key(j)==b;j++) {
+                            if (weight(j,2)==0) continue;
+                            String suffix=text(j,words);
+                            if (suffix.length()!=n-right || !prefix.regionMatches(right,suffix,0,overlap)) continue;
+                            String text=prefix+suffix.substring(overlap);
+                            int score=weight(i,1)+weight(j,2)+30*overlap;
+                            for (Reply r:out) if (text.equals(r.text)) {
+                                if (r.joined) r.weight=Math.max(r.weight,score);
+                                continue suffixes;
+                            }
+                            out.add(new Reply(text,score,true));
+                        }
+                    }
+                }
+            }
+            Collections.sort(out.subList(from,out.size()),BY_WEIGHT);
+            if (out.size()>from+2) out.subList(from+2,out.size()).clear();
+            return out;
+        }
+    }
+
     boolean hasUsage() { return usage.length>0; }
 
     List<String> openings(String code,DailyWords words) {
@@ -105,8 +275,22 @@ final class NineOrder {
 
     double support(String text) {
         if (usage.length==0 || text.length()<3 || text.length()>8) return 0;
+        return support(text, 0, text.length());
+    }
+
+    // A frequent opening or ending also supports replies longer than
+    // the standalone usage table. Only probe spans on a close decision.
+    boolean familiarSpan(String text) {
+        for (int start = 0; start + 3 <= text.length(); start++) {
+            for (int end = start + 3; end <= Math.min(start + 5, text.length()); end++)
+                if (support(text, start, end) >= 4) return true;
+        }
+        return false;
+    }
+
+    private double support(String text, int start, int end) {
         long hash=0xcbf29ce484222325L;
-        for (int i=0;i<text.length();i++) hash=(hash^text.charAt(i))*0x100000001b3L;
+        for (int i=start;i<end;i++) hash=(hash^text.charAt(i))*0x100000001b3L;
         long key=hash&0x7fffffffffffff00L;
         int lo=0, hi=usage.length;
         while (lo<hi) {
@@ -145,8 +329,12 @@ final class NineOrder {
     }
 
     void apply(String code,String[] texts,List<Engine.Candidate> pool) {
+        apply(code,texts,pool,null);
+    }
+
+    void apply(String code,String[] texts,List<Engine.Candidate> pool,Integer shortOrder) {
         if (code.length()<3 || code.length()>6 || pool.size()<2) return;
-        int row=rows.getInt(index(code)*4);
+        int row=shortOrder!=null ? shortOrder : rows.getInt(index(code)*4);
         if (row==0 || (row&0xffff0000)!=tag(texts)) return;
         int at=0;
         for (int j=0;j<4;j++) {

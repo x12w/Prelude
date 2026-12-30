@@ -16,7 +16,7 @@ final class PredictionModel {
     static final String START = "*";
     // The common case is a single continuation. A hash table per suffix costs
     // more memory than the counts. General buckets contain at most 24 distinct words.
-    private static final class Bucket {
+    static final class Bucket {
         String[] words = new String[1];
         int[] counts = new int[1];
         int size, total;
@@ -218,9 +218,15 @@ final class PredictionModel {
     }
 
     // Small, capped in-sentence signal. Never update counts during decoding.
+    Bucket transitions(String prev) {
+        return prev == null ? null : links.get(prev);
+    }
+
     double transition(String prev, String word, double lm) {
-        if (prev == null) return 0;
-        Bucket bucket = links.get(prev);
+        return transitionScore(transitions(prev), word, lm);
+    }
+
+    static double transitionScore(Bucket bucket, String word, double lm) {
         if (bucket == null) return 0;
         int n = bucket.count(word);
         if (n == 0) return 0;

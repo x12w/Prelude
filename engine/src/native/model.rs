@@ -16,9 +16,58 @@ struct Node {
 #[derive(Clone, Copy, Default)]
 pub(super) struct History([u32; 4]);
 
+/// Dense bigram rows are visited for every live beam state. Index only
+/// their successors. A rank within a 64-character block gives the same
+/// child as the original sorted level, including its history row ID.
+struct PairIndex {
+    offsets: Vec<u32>,
+    masks: Vec<u64>,
+    bases: Vec<u32>,
+}
+
+impl PairIndex {
+    fn new(chars: &[Node], pairs: &[Node]) -> Self {
+        const MIN: usize = 64;
+        const CAP: usize = 1 << 17;
+        // The first and last records are sentinels.
+        let blocks = (chars.len() - 2).div_ceil(64);
+        let mut offsets = vec![u32::MAX; chars.len() - 1];
+        let mut size = 0;
+        for (row, range) in chars.windows(2).enumerate().skip(1) {
+            if (range[1].first - range[0].first) as usize >= MIN && size + blocks <= CAP {
+                offsets[row] = size as u32;
+                size += blocks;
+            }
+        }
+        let mut masks = vec![0u64; size];
+        let mut bases = vec![0; size];
+        for (row, &offset) in offsets.iter().enumerate() {
+            if offset == u32::MAX {
+                continue;
+            }
+            let offset = offset as usize;
+            let mut first = chars[row].first;
+            for item in &pairs[first as usize..chars[row + 1].first as usize] {
+                let id = item.id as usize - 1;
+                masks[offset + id / 64] |= 1 << (id % 64);
+            }
+            for i in offset..offset + blocks {
+                bases[i] = first;
+                first += masks[i].count_ones();
+            }
+        }
+        Self {
+            offsets,
+            masks,
+            bases,
+        }
+    }
+}
+
 pub(super) struct Model {
     ids: Vec<u16>,
     levels: Vec<Vec<Node>>,
+    pairs: PairIndex,
 }
 
 impl Model {
@@ -93,7 +142,8 @@ impl Model {
         if reader.read(&mut header)? != 0 {
             return Err(invalid("trailing character data"));
         }
-        Ok(Self { ids, levels })
+        let pairs = PairIndex::new(&levels[0], &levels[1]);
+        Ok(Self { ids, levels, pairs })
     }
 
     pub(super) fn order(&self) -> usize {
@@ -116,6 +166,26 @@ impl Model {
         )
     }
 
+    #[inline]
+    fn child(&self, level: usize, row: u32, id: u16) -> Option<usize> {
+        if level == 0 {
+            let offset = self.pairs.offsets[row as usize];
+            if offset != u32::MAX {
+                let key = id as usize - 1;
+                let index = offset as usize + key / 64;
+                let mask = self.pairs.masks[index];
+                let bit = 1u64 << (key % 64);
+                return (mask & bit != 0)
+                    .then(|| (self.pairs.bases[index] + (mask & (bit - 1)).count_ones()) as usize);
+            }
+        }
+        let (first, children) = self.children(level, row);
+        children
+            .binary_search_by_key(&id, |r| r.id)
+            .ok()
+            .map(|i| first + i)
+    }
+
     fn advance(&self, history: &mut History, ch: char) -> i32 {
         let id = self.id(ch);
         if id == 0 {
@@ -129,11 +199,10 @@ impl Model {
             if row == 0 {
                 break;
             }
-            let (first, children) = self.children(level, row);
-            if let Ok(i) = children.binary_search_by_key(&id, |r| r.id) {
-                cost = children[i].cost as i32;
+            if let Some(i) = self.child(level, row, id) {
+                cost = self.levels[level + 1][i].cost as i32;
                 if level + 2 < self.order() {
-                    next.0[level + 1] = (first + i) as u32;
+                    next.0[level + 1] = i as u32;
                 }
             } else {
                 cost += self.levels[level][row as usize].backoff as i32;
@@ -146,6 +215,21 @@ impl Model {
     pub(super) fn score(&self, mut state: History, word: &str) -> (History, f32) {
         let cost: i32 = word.chars().map(|ch| self.advance(&mut state, ch)).sum();
         (state, -(cost as f32) / 16.)
+    }
+
+    /// Character frequency already present in both model scores. Center
+    /// per character so the overlap correction is not a length bonus, and
+    /// cap the effect for rare characters. Unknowns supply no evidence.
+    pub(super) fn frequency_overlap(&self, text: &str) -> f32 {
+        text.chars()
+            .filter_map(|ch| {
+                let id = self.id(ch);
+                (id != 0).then(|| {
+                    let cost = self.levels[0][id as usize].cost as f32 / 16.;
+                    6. - cost.min(10.)
+                })
+            })
+            .sum()
     }
 
     pub(super) fn history(&self, context: &str) -> History {

@@ -84,7 +84,7 @@ endif()
 file(GLOB NOTICES CONFIGURE_DEPENDS "${ROOT}/licenses/*.txt")
 set(RESOURCE_FILES "${ASSETS}/pinyin.bin" "${ASSETS}/sentence.bin" "${ASSETS}/wubi.tsv"
     "${ASSETS}/links.tsv" "${ASSETS}/rare.tsv" "${ASSETS}/english.bin" "${ASSETS}/dialogue-zh.bin"
-    "${ASSETS}/fields-zh.bin" "${ASSETS}/dialogue-next.bin" "${ASSETS}/shapes.tsv" "${ASSETS}/assist.tsv"
+    "${ASSETS}/exact-zh.bin" "${ASSETS}/fields-zh.bin" "${ASSETS}/dialogue-next.bin" "${ASSETS}/classics.bin" "${ASSETS}/shapes.tsv" "${ASSETS}/assist.tsv"
     "${ASSETS}/ink.bin" "${ASSETS}/hand-readings.tsv")
 if(MODEL_DEP)
   list(APPEND RESOURCE_FILES "${ASSETS}/words.bin" ${SPELLING_DEP})
@@ -105,14 +105,14 @@ add_custom_command(OUTPUT ${RESOURCE_FILES}
           "${CMAKE_CURRENT_BINARY_DIR}/model.txt"
           "${PRELUDE_DATA}/lexicon.tsv" "${PRELUDE_DATA}/bigram.tsv" "${PRELUDE_DATA}/wubi.tsv"
           "${ROOT}/android/models/prediction.sha256" "${ROOT}/prediction/sentence.bin"
-          "${ROOT}/prediction/dialogue-zh.bin" "${ROOT}/prediction/fields-zh.bin" "${ROOT}/prediction/dialogue-next.bin"
+          "${ROOT}/prediction/dialogue-zh.bin" "${ROOT}/prediction/fields-zh.bin" "${ROOT}/prediction/dialogue-next.bin" "${ROOT}/prediction/classics.bin"
           "${ROOT}/prediction/chat-spellings.bin" "${ROOT}/prediction/frequency-zh.bin"
           "${ROOT}/prediction/daily-en.bin" "${ROOT}/android/models/keys.onnx"
           "${ROOT}/android/models/en-slots.bin" "${ROOT}/training/languages/english_pack.py"
           "${PRELUDE_DATA}/en_words.tsv" "${PRELUDE_DATA}/en_bigram.tsv"
           "${ROOT}/prediction/context.tsv" "${ROOT}/prediction/words.tsv"
           "${ROOT}/prediction/official.tsv" "${ROOT}/prediction/spellings.tsv"
-          "${ROOT}/prediction/rare.tsv" "${ROOT}/prediction/common.tsv"
+          "${ROOT}/prediction/rare.tsv" "${ROOT}/prediction/common.tsv" "${ROOT}/prediction/exact-zh.bin"
           "${ROOT}/LICENSE" "${ROOT}/THIRD_PARTY_NOTICES.md" ${NOTICES} ${MODEL_DEP}
   VERBATIM)
 add_custom_target(resources ALL DEPENDS ${RESOURCE_FILES})

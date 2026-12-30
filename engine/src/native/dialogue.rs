@@ -50,14 +50,18 @@ fn key(first: u8, second: u8, last: u8, nine: bool) -> usize {
 }
 
 pub(super) fn crc32(payload: &[u8]) -> u32 {
-    let mut table = [0u32; 256];
-    for (i, entry) in table.iter_mut().enumerate() {
-        let mut x = i as u32;
-        for _ in 0..8 {
-            x = (x >> 1) ^ if x & 1 == 0 { 0 } else { 0xedb88320 };
+    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
+    let table = TABLE.get_or_init(|| {
+        let mut table = [0u32; 256];
+        for (i, entry) in table.iter_mut().enumerate() {
+            let mut x = i as u32;
+            for _ in 0..8 {
+                x = (x >> 1) ^ if x & 1 == 0 { 0 } else { 0xedb88320 };
+            }
+            *entry = x;
         }
-        *entry = x;
-    }
+        table
+    });
     !payload
         .iter()
         .fold(!0u32, |x, &b| (x >> 8) ^ table[(x as u8 ^ b) as usize])
@@ -302,6 +306,148 @@ impl Dialogue {
         out.insert(at, choice);
     }
 
+    // Kind 3 has a starting mass of 25 (frequency byte 56). Require
+    // corpus evidence and a confident reading of the letter initials.
+    pub(super) fn daily_reply(&self, word: &str) -> bool {
+        self.rows
+            .binary_search_by(|row| row.text.as_ref().cmp(word))
+            .is_ok_and(|i| {
+                let m = self.rows[i].meta;
+                m[0] >> 4 == 3 && m[1] > 56 && m[2] >= 64 && m[3] >= 4
+            })
+    }
+
+    pub(super) fn contains(&self, word: &str) -> bool {
+        self.rows
+            .binary_search_by(|row| row.text.as_ref().cmp(word))
+            .is_ok()
+    }
+
+    // The ordinary lookup filters out weak abbreviations. Keep a
+    // small shortlist for the expanded panel, verifying every key.
+    pub(super) fn field_initials(&self, trie: &Trie, input: &str, nine: bool) -> Vec<(u16, &str)> {
+        let mut hits: Vec<(u16, &str)> = Vec::new();
+        let raw = input.as_bytes();
+        let n = raw.len();
+        if !self.fields
+            || !(3..=MAX).contains(&n)
+            || raw.iter().all(|&b| b == raw[0])
+            || !raw.iter().all(|&b| {
+                if nine {
+                    (b'2'..=b'9').contains(&b)
+                } else {
+                    b.is_ascii_lowercase() && !b"aeiouv".contains(&b)
+                }
+            })
+        {
+            return hits;
+        }
+        for &id in &self.buckets[key(raw[0], raw[1], raw[n - 1], nine)] {
+            let row = &self.rows[id as usize];
+            if row.meta[0] >> 4 != 1
+                || row.text.len() != n * 3
+                || self.omissions(trie, &row.symbols[..n], raw, nine) > MAX as u8
+                || !crate::review::safe_han(&row.text, MAX)
+            {
+                continue;
+            }
+            let score = u16::from(row.meta[1]) + u16::from(row.meta[if nine { 3 } else { 2 }]) / 3;
+            let i = hits.partition_point(|&(s, _)| s >= score);
+            if i < 4 {
+                hits.insert(i, (score, &row.text));
+                hits.truncate(4);
+            }
+        }
+        hits
+    }
+
+    // A user-confirmed prefix can disambiguate a short or repeated
+    // suffix. Only domain records qualify. The first few keys route
+    // the search, but every selected and remaining key must match.
+    pub(super) fn picked_terms(
+        &self,
+        trie: &Trie,
+        head: &str,
+        keys: &str,
+        input: &str,
+        nine: bool,
+        hits: &mut Vec<(usize, String)>,
+    ) {
+        let cut = keys.len();
+        let n = cut + input.len();
+        if !self.fields
+            || cut == 0
+            || head.len() != 3 * cut
+            || !(1..=8).contains(&input.len())
+            || n > MAX
+        {
+            return;
+        }
+        let first = self.rows.partition_point(|r| r.text.as_ref() < head);
+        let table = if nine { &trie.digits } else { &trie.syllables };
+        for row in self.rows[first..]
+            .iter()
+            .take_while(|r| r.text.starts_with(head))
+        {
+            if row.text.len() != 3 * n || row.meta[0] >> 4 != 1 {
+                continue;
+            }
+            let initials = row.symbols[..n]
+                .iter()
+                .map(|&i| table[self.sounds[i as usize].spelling].as_bytes()[0]);
+            if initials.eq(keys.bytes().chain(input.bytes()))
+                && crate::review::safe_han(&row.text, MAX)
+            {
+                let score = 192 + 32 * (cut - 1) + row.meta[1] as usize;
+                hits.push((score, row.text[head.len()..].to_owned()));
+            }
+        }
+    }
+
+    // PFL1 also contains partial conversation starters. For four
+    // characters require an approved one-character ending (meta[4]).
+    pub(super) fn spelled_digit_term(&self, trie: &Trie, word: &str, code: &str) -> Option<u64> {
+        if !self.fields || !matches!(word.len(), 9 | 12) {
+            return None;
+        }
+        let index = self
+            .rows
+            .binary_search_by(|r| r.text.as_ref().cmp(word))
+            .ok()?;
+        let row = &self.rows[index];
+        let len = usize::from(row.meta[0] & 15);
+        if row.meta[0] >> 4 != 1 || !(3..=4).contains(&len) || len == 4 && row.meta[4] == 0 {
+            return None;
+        }
+        let mut rest = code;
+        let mut starts = 0u64;
+        for &id in &row.symbols[..len] {
+            starts |= 1 << (code.len() - rest.len());
+            rest = rest.strip_prefix(trie.digits[self.sounds[id as usize].spelling].as_str())?;
+        }
+        rest.is_empty().then_some(starts)
+    }
+
+    // PFL1 also holds chat replies and context-only suffixes. Only its
+    // domain class supplies independent evidence for an abbreviated term.
+    pub(super) fn domain_term(&self, word: &str) -> Option<&str> {
+        if !self.fields {
+            return None;
+        }
+        let i = self
+            .rows
+            .binary_search_by(|row| row.text.as_ref().cmp(word))
+            .ok()?;
+        let row = &self.rows[i];
+        (row.meta[0] >> 4 == 1).then_some(&row.text)
+    }
+
+    pub(super) fn curated(&self, word: &str) -> bool {
+        self.rows
+            .binary_search_by(|row| row.text.as_ref().cmp(word))
+            .is_ok_and(|i| self.rows[i].meta[0] >> 4 >= 3)
+    }
+
     fn recent(&self, word: &str) -> bool {
         self.rows
             .binary_search_by(|row| row.text.as_ref().cmp(word))
@@ -523,8 +669,24 @@ impl Dialogue {
                 } else {
                     32 - 4 * missing as i32
                 };
+                // A reviewed reply that agrees with the visible prefix
+                // can finish a stalled numeric lattice. Compete with other
+                // replies on the same confidence scale. Never replace a
+                // complete conversion or an explicit syllable boundary.
+                let finishes = nine
+                    && opening
+                    && !exact
+                    && pure
+                    && edited
+                    && skip == 0
+                    && n >= 4
+                    && confidence >= 32
+                    && out.first().is_some_and(|c| {
+                        c.consumed < n && c.hint.is_empty() && text.starts_with(&c.text)
+                    });
                 let strength = freq
                     + weight
+                    + if finishes { confidence } else { 0 }
                     + if nine && pure && edited && n > 3 {
                         12
                     } else {
@@ -541,6 +703,8 @@ impl Dialogue {
                     + 18 * skip as i32;
                 let lead = if full {
                     !(compact && exact) && tail >= 3 && (edited || freq >= 70 || ending >= 100)
+                } else if finishes {
+                    true
                 } else if exact || nine || stem {
                     false
                 } else if pure {

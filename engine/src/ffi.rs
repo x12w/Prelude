@@ -75,6 +75,20 @@ pub unsafe extern "C" fn shurufa_query(h: *mut Handle, input: *const c_char) -> 
     out(fmt(&h.last))
 }
 
+/// 展开原查询的同音首字。结果与 shurufa_query 格式相同，按输入码消耗量区分切法。
+/// # Safety
+/// 指针合法，input 为以 NUL 结尾的 UTF-8 字符串。
+#[no_mangle]
+pub unsafe extern "C" fn shurufa_query_expanded(
+    h: *mut Handle,
+    input: *const c_char,
+) -> *mut c_char {
+    let h = &mut *h;
+    h.last_input = cstr(input).to_string();
+    h.last = h.engine.query_expanded(&h.last_input);
+    out(fmt(&h.last))
+}
+
 /// 选中上次查询结果中的第 index 个候选。返回剩余输入码；整段完成时 *committed 指向上屏文本（需释放），否则为 NULL。
 /// 约定：一次选择后上次的候选列表即失效（重复选择、越界返回原输入且 *committed 为 NULL）；部分上屏后请对返回的剩余输入码重新 query。
 /// # Safety

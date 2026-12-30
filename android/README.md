@@ -2,6 +2,11 @@
 
 面向 Android 8.0 及以上版本，使用 Java 预测引擎和 ONNX Runtime Android 1.22.0。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
 
+## 0.2.21 Beta（versionCode 76）
+
+- 九键简拼从空白对话开始也能预测更多日常整句。长简拼复用中间结果，选过的短码组合更容易在下一次输入时找到。
+- 新增离线整词索引，补充常用词和专业词。输入 `zhengxing` 可以选择「整形」或「证型」，先选「正」后仍能接着选 `xing`。[试打步骤](../docs/whats-new.md)
+
 ## 0.2.20 Beta（versionCode 75）
 
 - 在对应语言下启用双拼、注音、笔画、五十音、韩语组合键或其他新增版型。老用户原有的启用状态和切换列表会保留。[版型与试打样例](../docs/keyboard-guide-and-testing.md#新增版型试打)
@@ -234,7 +239,9 @@
 
 ## 构建与测试
 
-在仓库根目录运行，准备 JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的基础词表、二元组、手写数据、五笔和英文数据，以及 `lm/vocab.txt`。Android 构建从仓库读取 [候选模型](../prediction/candidates.onnx)和[按键模型](models/keys.onnx)。`data/lm/model.onnx` 仍供基础引擎和旧版本对照使用。构建校验运行库、源码包、[预测资源](models/prediction.sha256)以及[内置词表和常用拼写](../docs/word-pack-format.md#应用内置版本)的 SHA-256。
+在仓库根目录运行，准备 Python 3.9 或更高版本、JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的基础词表、二元组、手写数据、五笔和英文数据，以及 `lm/vocab.txt`。Android 构建从仓库读取 [候选模型](../prediction/candidates.onnx)和[按键模型](models/keys.onnx)。`data/lm/model.onnx` 仍供基础引擎和旧版本对照使用。构建校验运行库、源码包、[预测资源](models/prediction.sha256)以及[内置词表和常用拼写](../docs/word-pack-format.md#应用内置版本)的 SHA-256。
+
+为兼容旧版更新器的 64 MiB 上限，正式包和预览包都会[无损压缩五项内置资源](../docs/builtin-data-formats.md#android-安装包内的压缩)。构建时先校验原文件，再用应用的解码器逐字节比对。发布前还需检查签名后的 APK 大小。
 
 ```bash
 M=https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0

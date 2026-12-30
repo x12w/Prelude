@@ -278,6 +278,19 @@ public final class UserModel {
         return new double[][]{{pu, tu}, {pb, tb}, {ps, ts}};
     }
 
+    // Reuse decayed transitions without registering a new phrase. Distinct
+    // word counts alone do not show that a path is familiar at the start.
+    synchronized boolean learnedOpening(int[] path, List<String> words, long now) {
+        if (path.length < 2) return false;
+        String prev = PredictionModel.START;
+        for (int id : path) {
+            String word = words.get(id);
+            if (!uni.containsKey(word) || eff(bi.get(prev + "\u0001" + word), now) < .5) return false;
+            prev = word;
+        }
+        return true;
+    }
+
     /** Only reweight words that are already proposed at the beginning of a
      * sentence. A name picked in a conversation cannot create a new starter. */
     synchronized double openingPreference(String word, long now) {
