@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -38,6 +39,8 @@ public:
     void reset();
     // Keep the connection and the chosen input method for the next field.
     void clear();
+    // A pane switch can leave a visible popup without a toolkit focus-out.
+    void onTerminalFocus(std::function<void(Edit)> deliver);
     void context(const std::string &before);
     // The application was given the text of the last edit.
     void delivered();
@@ -57,6 +60,7 @@ public:
     void paint(_cairo *cr) const;
     bool paint(void *pixels, int w, int h, int stride, double scale) const;
 private:
+    std::optional<Edit> yieldToTerminal();
     struct Data;
     std::unique_ptr<Data> data_;
 };

@@ -22,6 +22,7 @@ pub enum Action {
 pub struct Keys {
     pending: Vec<u8>,
     paste: Option<Vec<u8>>,
+    pub focus: Option<super::tty::FocusReport>,
 }
 
 impl Keys {
@@ -65,6 +66,10 @@ impl Keys {
                 return None;
             }
             let sequence = std::mem::take(&mut self.pending);
+            if let Some(report) = super::tty::FocusReport::parse(&sequence) {
+                self.focus = Some(report);
+                return None;
+            }
             let code = match sequence.as_slice() {
                 START_PASTE => {
                     self.paste = Some(Vec::new());

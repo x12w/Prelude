@@ -1,5 +1,6 @@
 //! Linux terminal ownership and restoration. All writes for the UI go to
 //! stderr. The command's stdout remains a pipe of committed UTF-8 text.
+use super::attachment::Attachment;
 use std::{
     io::{self, IsTerminal, Write},
     mem::MaybeUninit,
@@ -58,6 +59,142 @@ pub fn size() -> libc::winsize {
 }
 
 pub struct Raw(pub libc::termios);
+
+pub const FOCUS_ON: &[u8] = b"\x1b[?1004h";
+const FOCUS_OFF: &[u8] = b"\x1b[?1004l";
+
+pub enum FocusReport {
+    Change(bool),
+    Previous(bool),
+}
+
+impl FocusReport {
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        match bytes {
+            b"\x1b[I" => Some(Self::Change(true)),
+            b"\x1b[O" => Some(Self::Change(false)),
+            b"\x1b[?1004;1$y" | b"\x1b[?1004;3$y" => Some(Self::Previous(true)),
+            b"\x1b[?1004;0$y" | b"\x1b[?1004;2$y" | b"\x1b[?1004;4$y" => {
+                Some(Self::Previous(false))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Keep the PTY's input mode independent of the desktop's current mode.
+/// On a real console, SSH or an unrecognised display there is no local
+/// request to make. The child still owns any reports it subscribed to.
+pub struct Reports<W: Write> {
+    focus: prelude_platform::terminal_focus::Focus,
+    zellij: bool,
+    attached: Option<Attachment>,
+    previous: Option<bool>,
+    visible: bool,
+    changed: bool,
+    out: W,
+}
+
+impl<W: Write> Reports<W> {
+    pub fn listen(mut out: W) -> io::Result<Option<Self>> {
+        let set = |name| std::env::var_os(name).is_some_and(|s| !s.is_empty());
+        let term = std::env::var("TERM").unwrap_or_default();
+        if term == "linux" || set("SSH_TTY") || set("SSH_CONNECTION") || set("SSH_CLIENT") {
+            return Ok(None);
+        }
+        let Some(focus) = prelude_platform::terminal_focus::Focus::for_display() else {
+            return Ok(None);
+        };
+        let zellij = set("ZELLIJ_PANE_ID") && !set("TMUX");
+        // Ask before enabling, so an outer shell that had subscribed
+        // continues to receive its own reports when we leave.
+        out.write_all(b"\x1b[?1004$p")?;
+        out.write_all(FOCUS_ON)?;
+        out.flush()?;
+        let mut reports = Self {
+            focus,
+            zellij,
+            attached: None,
+            previous: None,
+            visible: true,
+            changed: false,
+            out,
+        };
+        // These emulators report subsequent changes but need not send
+        // the initial FocusIn. Raw::enter checked the foreground group.
+        // Other emulators must positively report focus first.
+        let active = if set("TMUX") {
+            super::attachment::tmux_focused().unwrap_or(false)
+        } else {
+            set("KONSOLE_VERSION")
+                || set("KONSOLE_DBUS_SESSION")
+                || zellij
+                || set("KITTY_WINDOW_ID")
+                || term == "xterm-kitty"
+        };
+        if active {
+            reports.update(true);
+        }
+        Ok(Some(reports))
+    }
+
+    /// A later reply belongs to a child that issued its own query.
+    pub fn consume(&mut self, report: FocusReport, forward: bool) -> bool {
+        match report {
+            FocusReport::Previous(on) if self.previous.is_none() => {
+                self.previous = Some(on);
+                true
+            }
+            FocusReport::Previous(_) => false,
+            FocusReport::Change(focused) => {
+                self.update(focused);
+                !forward
+            }
+        }
+    }
+
+    fn update(&mut self, focused: bool) {
+        if !focused {
+            self.attached = None;
+        } else if self.zellij && self.attached.is_none() {
+            self.attached = Attachment::current();
+        }
+        let claim = focused && !self.detached();
+        self.focus.set(claim);
+        self.changed |= self.visible != claim;
+        self.visible = claim;
+    }
+
+    fn detached(&mut self) -> bool {
+        self.attached.as_mut().is_some_and(|a| !a.attached())
+    }
+
+    // A pane can remain visible while the user types in another pane
+    // of the same window. Erase the panel, never the composition.
+    pub fn foreground(&mut self, dirty: &mut bool) -> bool {
+        if self.detached() {
+            self.update(false);
+        }
+        *dirty |= std::mem::take(&mut self.changed);
+        self.visible
+    }
+
+    pub fn watching(&self) -> bool {
+        self.attached.is_some()
+    }
+}
+
+impl<W: Write> Drop for Reports<W> {
+    fn drop(&mut self) {
+        self.focus.set(false);
+        let _ = self.out.write_all(if self.previous == Some(true) {
+            FOCUS_ON
+        } else {
+            FOCUS_OFF
+        });
+        let _ = self.out.flush();
+    }
+}
 
 impl Raw {
     pub fn enter(pty: bool) -> io::Result<Self> {

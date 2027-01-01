@@ -195,6 +195,7 @@ class Context final : public QPlatformInputContext {
 
 public:
     Context() {
+        client_.onTerminalFocus([this](Edit edit) { apply(std::move(edit)); });
         refresh_.setInterval(160);
         connect(&refresh_, &QTimer::timeout, this, [this] {
             if (!allowed()) { clear(); return; }

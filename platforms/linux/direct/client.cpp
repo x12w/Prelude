@@ -3,6 +3,7 @@
 #include "ribbon.h"
 #include "../labels.h"
 #include "../paste.h"
+#include "../terminal_focus.h"
 #include <xkbcommon/xkbcommon-keysyms.h>
 #define XK(name) XKB_KEY_##name
 #include "../keymap.h"
@@ -11,6 +12,7 @@
 #include <cstring>
 #include <utility>
 #include <glib.h>
+#include <glib-unix.h>
 
 namespace prelude::direct {
 namespace {
@@ -59,12 +61,35 @@ struct Client::Data {
     int hover = Ribbon::None, pressed = Ribbon::None;
     uint64_t pressedRevision = 0;
     Clock::time_point notice{}, retry{};
+    std::function<void()> yield;
+    std::optional<TerminalFocusWatch> terminal;
+    guint terminalEvent = 0;
+
+    ~Data() { disconnectWatch(); }
+    void disconnectWatch() {
+        if (terminalEvent) g_source_remove(std::exchange(terminalEvent, 0));
+    }
+    void watch() {
+        if (!yield || terminal) return;
+        if (terminal.emplace().fd() < 0) return;
+        terminalEvent = g_unix_fd_add(terminal->fd(), G_IO_IN, [](int, GIOCondition, gpointer ctx) -> gboolean {
+            auto *d = static_cast<Data *>(ctx);
+            if (d->terminal->claimed()) {
+                // A toolkit callback may synchronously destroy this client.
+                auto notify = d->yield;
+                notify();
+            }
+            return G_SOURCE_CONTINUE;
+        }, this);
+    }
 
     bool visible() const {
         const auto &v = current.view;
         return link && (v.composing || v.count || current.methods || notice > Clock::now());
     }
     void close() {
+        disconnectWatch();
+        terminal.reset();
         link.reset();
         current = {};
         keys = {};
@@ -121,6 +146,11 @@ Client::Client(bool resident) : data_(std::make_unique<Data>(resident)) {
     if (resident) data_->link.reset(prelude_link_open(true, 8000));
 }
 Client::~Client() = default;
+void Client::onTerminalFocus(std::function<void(Edit)> deliver) {
+    data_->yield = [this, deliver = std::move(deliver)] {
+        if (auto edit = yieldToTerminal()) deliver(std::move(*edit));
+    };
+}
 void Client::reset() {
     data_->settingsPress.reset();
     data_->close();
@@ -141,7 +171,21 @@ void Client::delivered() {
     if (d.resident && d.link) d.event(Ack, 0, 0, d.current.view.revision);
 }
 
+std::optional<Edit> Client::yieldToTerminal() {
+    // This also applies when the inner shell is in direct mode. Let
+    // Ctrl+Space reach the terminal and never arm a desktop Shift tap.
+    auto &d = *data_;
+    d.keys = {};
+    d.settingsPress.reset();
+    // Even an expired notice may not have been erased on screen yet.
+    if (d.visible() || d.notice != Clock::time_point{}) {
+        clear();
+        return Edit{}; // hide stale preedit, leave this key unhandled
+    }
+    return {};
+}
 std::optional<Edit> Client::key(uint32_t sym, uint32_t mask, bool release) {
+    if (prelude_tui_focused()) return yieldToTerminal();
     std::optional<Edit> edit;
     data_->keys.translateKey(sym, mask, release, [&](unsigned code, unsigned mods) {
         if (code == ' ' && (mods & ~PRE_CAPS) == PRE_CTRL) {
@@ -180,6 +224,7 @@ std::optional<Edit> Client::finish() {
 }
 std::optional<Edit> Client::refresh() {
     if (!data_->link) return {};
+    if (prelude_tui_focused()) return yieldToTerminal();
     return data_->event(View);
 }
 std::optional<Edit> Client::page(bool next) {
@@ -212,6 +257,7 @@ bool Client::hover(int x, int y) {
 bool Client::layout(int width, bool dark) {
     auto &d = *data_;
     if (!d.visible()) return false;
+    d.watch();
     const auto &v = d.current.view;
     const auto &a = d.current.appearance;
     auto &r = d.ribbon;

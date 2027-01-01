@@ -1,5 +1,6 @@
 //! A line editor, and a pseudoterminal with an input method over it. No
 //! global keyboard access, shell evaluation or terminal input injection.
+mod attachment;
 mod config;
 mod console;
 mod display;
@@ -172,14 +173,19 @@ pub fn line(mut input: Box<dyn Input>, ascii: bool, look: Look) -> io::Result<Ex
 fn compose(input: &mut dyn Input, screen: &Screen) -> io::Result<Option<String>> {
     let mut line = Line::new(input)?;
     let mut keys = Keys::default();
+    let mut reports = tty::Reports::listen(io::stderr())?;
     let mut panel = tty::Panel::open()?;
     let mut dirty = true;
     while tty::stopped() == 0 {
         dirty |= tty::resized();
+        let foreground = reports.as_mut().is_none_or(|r| r.foreground(&mut dirty));
         if dirty {
             let size = tty::size();
             let height = usize::from(size.ws_row.saturating_sub(1)).clamp(1, 14);
-            panel.paint(screen.rows(&line, size.ws_col.into(), height), height)?;
+            panel.paint(
+                screen.rows(&line, size.ws_col.into(), height, foreground),
+                height,
+            )?;
             dirty = false;
         }
         let mut fds = [libc::pollfd {
@@ -202,6 +208,11 @@ fn compose(input: &mut dyn Input, screen: &Screen) -> io::Result<Option<String>>
         } else {
             None
         };
+        if let Some(reports) = &mut reports {
+            if let Some(focus) = keys.focus.take() {
+                reports.consume(focus, false);
+            }
+        }
         if let Some(action) = action {
             match line.apply(input, action)? {
                 line::Result::Continue => {}

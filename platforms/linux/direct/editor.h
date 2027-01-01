@@ -60,7 +60,9 @@ class Editor {
     }
 
 public:
-    explicit Editor(Surface &panel, bool allowLearning) : client_(allowLearning), panel_(panel) {}
+    explicit Editor(Surface &panel, bool allowLearning) : client_(allowLearning), panel_(panel) {
+        client_.onTerminalFocus([this](const Edit &edit) { apply(edit); });
+    }
     ~Editor() { if (timer_) g_source_remove(timer_); }
     Field *focus() const { return focus_; }
 

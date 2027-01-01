@@ -55,8 +55,10 @@ fn help() -> String {
     if cfg!(target_os = "linux") {
         out.push_str(
             "The TUI runs your shell or COMMAND. Ctrl+Space, or Ctrl+] outside full-screen\n\
-             programs, turns the input method on and off. It starts the shared service when\n\
-             needed. With --line or a redirected stdout it edits one line instead.\n\
+             programs, turns the input method on and off. On supported desktops the focused\n\
+             TUI handles input until you switch away or exit, preserving the desktop mode.\n\
+             It starts the shared service when needed. With --line or a redirected stdout\n\
+             it edits one line instead.\n\
              --styles lists the appearances. config changes every option in the terminal,\n\
              in the same files as the desktop settings.\n",
         );

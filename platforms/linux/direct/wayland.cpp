@@ -294,6 +294,7 @@ class Wayland final : public Endpoint {
 public:
     bool connect(bool inherited) {
         if (!display_) return false;
+        client_.onTerminalFocus([this](const Edit &edit) { apply(edit); });
         registry_ = wl_display_get_registry(display_.get());
         static const wl_registry_listener listener{
             [](void *p, wl_registry *, uint32_t id, const char *name, uint32_t v) { self(p).global(id, name, v); },

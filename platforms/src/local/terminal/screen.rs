@@ -644,7 +644,7 @@ impl Screen {
         panel
     }
 
-    pub fn rows(&self, line: &Line, cols: usize, height: usize) -> Vec<String> {
+    pub fn rows(&self, line: &Line, cols: usize, height: usize, foreground: bool) -> Vec<String> {
         let cells = cols.saturating_sub(2).clamp(1, 96);
         let mut rows = Vec::new();
         if line.help {
@@ -679,7 +679,7 @@ impl Screen {
                 selected: self.paint(&frame.theme, Style::Flat).selected,
                 ..Paint::default()
             };
-            let has_items = !frame.candidates.is_empty();
+            let has_items = foreground && !frame.candidates.is_empty();
             if height >= 4 {
                 rows.push(self.title(frame, cells));
             }
@@ -761,7 +761,7 @@ mod tests {
         let printable = |r: &str| r.chars().all(safe) && (!screen.ascii || r.is_ascii());
         for columns in 12..108 {
             for height in 1..=5 {
-                let rows = screen.rows(line, columns, height);
+                let rows = screen.rows(line, columns, height, true);
                 assert!(rows.len() <= height);
                 assert!(rows
                     .iter()

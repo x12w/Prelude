@@ -24,6 +24,7 @@ struct Session {
     int caret = 0;
     bool secret = false, discreet = false, fresh = true, table = false, note = false;
     guint timer = 0;
+    Session() { client.onTerminalFocus([this](const Edit &edit) { apply(edit); }); }
 
     void hide() {
         if (timer) g_source_remove(std::exchange(timer, 0));

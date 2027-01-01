@@ -5,7 +5,7 @@ use super::{
     line::safe,
     look::{overdue, Probe},
     session::{Session, Surroundings},
-    tokens::Tokens,
+    tokens::{Kind, Tokens},
     tty, Screen,
 };
 use std::{
@@ -143,15 +143,18 @@ fn relay(
         return Err(io::Error::last_os_error());
     }
     let mut size = tty::size();
+    let mut reports = tty::Reports::listen(io::stdout())?;
     let mut window = Window {
         master,
         outgoing: VecDeque::new(),
         display: Display::new(io::stdout().lock(), size.ws_row, size.ws_col)?,
     };
+    window.display.track_focus = reports.is_some();
     let mut tokens = Tokens::default();
     tokens.extend(&probe.typed);
     let mut late = probe.late.clone();
     let started = Instant::now();
+    let mut expires = started;
     let mut buffer = [0; 16384];
     let mut dirty = true;
     let mut drawn = Instant::now();
@@ -163,9 +166,14 @@ fn relay(
             dirty = true;
         }
         dirty |= session.tick();
+        let foreground = reports.as_mut().is_none_or(|r| r.foreground(&mut dirty));
         if dirty {
             screen.refresh();
-            let panel = session.panel(screen, size.ws_row.into(), size.ws_col.into());
+            let panel = if foreground {
+                session.panel(screen, size.ws_row.into(), size.ws_col.into())
+            } else {
+                None
+            };
             window.display.show(panel)?;
             dirty = false;
             drawn = Instant::now();
@@ -184,8 +192,11 @@ fn relay(
             },
         ];
         let mut wait = Duration::from_millis(500);
+        if reports.as_ref().is_some_and(tty::Reports::watching) {
+            wait = super::attachment::CHECK;
+        }
         if tokens.waiting() && read_more {
-            wait = wait.min(ESCAPE);
+            wait = wait.min(expires.saturating_duration_since(Instant::now()));
         }
         if window.display.pending() {
             wait = wait.min(Duration::from_millis(2));
@@ -222,16 +233,25 @@ fn relay(
                 break;
             }
             tokens.extend(&buffer[..n]);
+            expires = Instant::now() + ESCAPE;
         } else if fds[0].revents != 0 {
             break;
         }
         if !read_more {
             continue;
         }
-        // Without an input method a lone Esc needs no second look, so a modal
-        // editor reacts at once.
-        while let Some(token) = tokens.next(!input) {
+        // A focus report can be split even immediately after its Esc.
+        let flush = Instant::now() >= expires;
+        while let Some(token) = tokens.next(flush) {
             if started.elapsed() < LATE && overdue(&mut late, &token.raw) {
+                continue;
+            }
+            if token.kind == Kind::Report
+                && reports.as_mut().is_some_and(|reports| {
+                    tty::FocusReport::parse(&token.raw)
+                        .is_some_and(|report| reports.consume(report, window.display.child_focus()))
+                })
+            {
                 continue;
             }
             if session.take(&token, &mut window)? {
@@ -241,7 +261,7 @@ fn relay(
                 window.outgoing.extend(token.raw);
             }
         }
-        if !session.active() {
+        if reports.is_none() && !session.active() {
             if let Some(token) = tokens.escape_only() {
                 window.outgoing.extend(token.raw);
             }
@@ -260,6 +280,17 @@ pub fn run(
 ) -> io::Result<ExitCode> {
     let (master, mut child) = launch(args, original)?;
     let result = relay(&master, &mut child, session, screen, probe);
+    // A short-lived program can close its last slave descriptor just
+    // before returning. Do not race its normal exit with a master HUP
+    // (status 129 would also abort an outer shell running with set -e).
+    if result.is_ok() && tty::stopped() == 0 {
+        for _ in 0..10 {
+            if child.try_wait()?.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
     drop(master);
     // Closing the master hangs up the child session. Reap it also on a
     // lost outer terminal or a failed PTY operation.

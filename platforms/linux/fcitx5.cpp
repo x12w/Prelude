@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <memory>
 #include <vector>
+#include <utility>
+#include "terminal_focus.h"
 #ifdef PRELUDE_EMBEDDED
 #include "desktop/preferences.h"
 #include "catalog.h"
@@ -45,6 +47,7 @@ struct State final : InputContextProperty {
     EnglishAnchor observed;
     uint64_t observedRevision = 0;
     bool pendingErase = false;
+    bool terminal = false;
     bool sentInline = false;
     int privacy = PRE_NORMAL;
     bool privateMode = false;
@@ -211,7 +214,9 @@ class Engine final : public InputMethodEngine {
     Instance *instance_;
     std::unique_ptr<PreludeResources, decltype(&prelude_unload)> data_;
     FactoryFor<State> factory_;
-    std::unique_ptr<HandlerTableEntry<EventHandler>> capabilities_, surrounding_;
+    std::unique_ptr<HandlerTableEntry<EventHandler>> capabilities_, surrounding_, terminal_;
+    TerminalFocusWatch focusWatch_;
+    std::unique_ptr<EventSourceIO> focusChanged_;
 #ifdef PRELUDE_EMBEDDED
     prelude::Preferences prefs_;
     prelude::CandidatePanel panel_{instance_, prefs_};
@@ -315,6 +320,40 @@ public:
         reloadConfig();
 #endif
         instance_->inputContextManager().registerProperty("preludeSession", &factory_);
+        if (focusWatch_.fd() >= 0) {
+            focusChanged_ = instance_->eventLoop().addIOEvent(focusWatch_.fd(), IOEventFlag::In,
+                [this](EventSource *, int, IOEventFlags) {
+                    if (!focusWatch_.claimed()) return true;
+                    auto *ic = instance_->lastFocusedInputContext();
+                    if (!ic || !ic->hasFocus() || ic->inputPanel().empty()) return true;
+#ifndef PRELUDE_EMBEDDED
+                    if (instance_->inputMethod(ic) != "prelude") return true;
+#endif
+                    ic->reset();
+                    return true;
+                });
+        }
+        // Fcitx processes switch shortcuts before the engine's keyEvent.
+        // Filter without accepting so the original event reaches the PTY.
+        terminal_ = instance_->watchEvent(EventType::InputContextKeyEvent, EventWatcherPhase::PreInputMethod,
+            [this](Event &event) {
+                auto &key = static_cast<KeyEvent &>(event);
+                auto *ic = key.inputContext();
+                if (instance_->inputMethod(ic) != "prelude") {
+#ifdef PRELUDE_EMBEDDED
+                    if (prelude_tui_focused()) key.filter();
+#endif
+                    return;
+                }
+                auto *state = ic->propertyFor(&factory_);
+                if (!prelude_tui_focused()) {
+                    state->terminal = false;
+                    return;
+                }
+                key.filter();
+                if (!std::exchange(state->terminal, true))
+                    resetState(ic);
+            });
         capabilities_ = instance_->watchEvent(EventType::InputContextCapabilityChanged, EventWatcherPhase::Default,
             [this](Event &event) {
                 auto *ic = static_cast<InputContextEvent &>(event).inputContext();

@@ -49,11 +49,16 @@ int exercise(wl_display *display, const char *home, Send emit) {
         if (!focus("foot-focused") || !type({KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_SPACE}) ||
             !stroke(KEY_SPACE, true)) return 14;
         if (!focus("kate-focused") || !type({KEY_A, KEY_B, KEY_C}) || !stroke(KEY_S, true)) return 15;
-        if (!focus("tui-focused") || !stroke(KEY_RIGHTBRACE, true)) return 16;
+        if (!focus("before-tui") || !stroke(KEY_LEFTSHIFT)) return 16;
+        if (!focus("tui-focused") || !type({KEY_LEFTSHIFT, KEY_A, KEY_B, KEY_C, KEY_SPACE}) ||
+            !stroke(KEY_RIGHTBRACE, true)) return 16;
         std::this_thread::sleep_for(150ms);
         if (!type({KEY_N, KEY_I, KEY_H, KEY_A, KEY_O})) return 16;
         std::filesystem::create_directory(base / "tui-draft");
-        if (!focus("tui-confirm") || !stroke(KEY_SPACE)) return 16;
+        if (!focus("other-focused") || !type({KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_SPACE})) return 17;
+        if (!focus("tui-confirm") || !stroke(KEY_SPACE) || !stroke(KEY_SPACE, true) ||
+            !type({KEY_A, KEY_B, KEY_C, KEY_SPACE})) return 18;
+        if (!focus("after-tui") || !type({KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_SPACE})) return 19;
         return 0;
     }
     const bool dolphin = std::filesystem::exists(base / "dolphin");

@@ -36,6 +36,8 @@ mod script_rules;
 #[cfg(not(target_os = "ios"))]
 mod scripts;
 mod store;
+#[cfg(target_os = "linux")]
+pub mod terminal_focus;
 #[cfg(any(target_os = "ios", test))]
 mod touch;
 #[cfg(target_os = "ios")]

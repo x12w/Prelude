@@ -39,7 +39,15 @@ struct State {
     std::string draft;
     int caret = 0;
 
-    explicit State(GtkIMContext *ic) : context(ic) {}
+    explicit State(GtkIMContext *ic) : context(ic) {
+        client.onTerminalFocus([this](Edit edit) {
+            // Skip the popover fade when the TUI is already painting.
+            g_object_ref(context);
+            if (window) gtk_widget_set_visible(window, false);
+            apply(std::move(edit));
+            g_object_unref(context);
+        });
+    }
     ~State() { setTarget(nullptr, false); }
 
     void hide() {

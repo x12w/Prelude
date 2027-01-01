@@ -112,24 +112,46 @@ def main(stack):
     (home / "kate-focused").touch()
     until(lambda: file.read_text().strip() == "abc", "literal text after returning to Kate")
     mode("direct")
-    # The GUI stays in direct mode while Ctrl+] activates only the TUI.
-    # Record the bytes seen inside its child PTY, not the outer terminal.
+    # Start with desktop Pinyin active. Both TUI modes must own the
+    # foreground terminal without changing the language of the desktop.
+    (home / "before-tui").touch()
+    mode("pinyin")
     path = home / "tui-input"
-    open_window("konsole", ["--separate", "--workdir", home, "-e", local, "tui", "--connect",
-                             "--private", "--style", "card", "--colors", "nord", "--",
-                             "bash", "-ec", 'stty raw -echo; exec cat >"$1"', "tui-test", path], path)
+    after = home / "outer-input"
+    expected = "abc 你好abc ".encode()
+    # After the child sees exactly the expected number of bytes, return
+    # to a plain shell in the *same* window, without a focus change.
+    open_window("konsole", ["--separate", "--workdir", home, "-e", "bash", "-ec",
+                            '"$@"; stty raw -echo; exec cat >"$HOME/outer-input"',
+                            "outer", local, "tui", "--connect", "--private", "--style", "card",
+                            "--colors", "nord", "--", "bash", "-ec",
+                            'stty raw -echo; exec dd bs=1 count="$1" >"$2" 2>/dev/null',
+                            "inner", str(len(expected)), path], path)
     (home / "tui-focused").touch()
     until(lambda: (home / "tui-draft").exists(), "TUI draft")
     time.sleep(.25)
-    assert not path.read_bytes(), path.read_bytes()
+    assert path.read_bytes() == b"abc ", path.read_bytes()
+    mode("pinyin")
     if frame := os.environ.get("PRELUDE_TEST_TUI_FRAME"):
         subprocess.run(["spectacle", "-b", "-n", "-f", "-o", home / "terminal.png"], check=True, timeout=5)
         with open(frame, "xb") as output:
             output.write((home / "terminal.png").read_bytes())
+    other = home / "other"
+    plain = open_window("foot", ["-T", "Plain terminal", "bash", "-ec",
+                                 'stty raw -echo; exec cat >"$1"', "plain", other], other)
+    (home / "other-focused").touch()
+    until(lambda: other.read_bytes() == "你好".encode(), "GUI while TUI in background")
+    stop(plain)
+    until(lambda: sum(b"wl_keyboard" in line and b".enter(" in line
+                      for line in (home / "konsole.log").read_bytes().splitlines()) >= 2, "TUI refocus")
+    time.sleep(.25)
     (home / "tui-confirm").touch()
-    until(lambda: path.read_bytes() == "你好".encode(), "TUI confirmation")
-    mode("direct")
-    print("OK: Kate → Konsole → foot → Kate → TUI, cold login, one service and isolated drafts")
+    until(after.is_file, "return to outer shell")
+    assert path.read_bytes() == expected, path.read_bytes()
+    mode("pinyin")
+    (home / "after-tui").touch()
+    until(lambda: after.read_bytes() == "你好".encode(), "GUI after TUI exit")
+    print("OK: Kate → Konsole → foot → Kate → TUI → foot → TUI → shell, one service and isolated drafts")
 
 
 if __name__ == "__main__":

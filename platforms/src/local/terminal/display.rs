@@ -27,6 +27,8 @@ struct Scanner {
     drawing: [bool; 2],
     shifted: bool,
     sync: bool,
+    child_focus: bool,
+    rearm_focus: bool,
 }
 
 const LINES: [&str; 31] = [
@@ -75,6 +77,7 @@ impl Scanner {
                         _ => {
                             if b == b'c' {
                                 *self = Self::default();
+                                self.rearm_focus = true;
                             }
                             out.extend_from_slice(&[27, b]);
                         }
@@ -89,6 +92,14 @@ impl Scanner {
                 State::Csi if (0x40..=0x7e).contains(&b) => {
                     self.state = State::Ground;
                     let csi = std::mem::take(&mut self.csi);
+                    if matches!(b, b'h' | b'l')
+                        && csi.strip_prefix(b"?").is_some_and(|modes| {
+                            modes.split(|&x| x == b';').any(|mode| mode == b"1004")
+                        })
+                    {
+                        self.child_focus = b == b'h';
+                        self.rearm_focus = !self.child_focus;
+                    }
                     match (csi.as_slice(), b) {
                         (b"?2026", b'h') => self.sync = true,
                         (b"?2026", b'l') => self.sync = false,
@@ -147,6 +158,7 @@ pub struct Display<W: Write> {
     /// First row and height of the panel on the terminal.
     covered: Option<(u16, u16)>,
     panel: Option<Panel>,
+    pub track_focus: bool,
 }
 
 fn cells(rows: u16, cols: u16) -> (NonZeroU16, NonZeroU16) {
@@ -173,11 +185,16 @@ impl<W: Write> Display<W> {
             scratch: vec![],
             covered: None,
             panel: None,
+            track_focus: false,
         })
     }
 
     pub fn full_screen(&self) -> bool {
         self.copy.screen().alternate_screen()
+    }
+
+    pub fn child_focus(&self) -> bool {
+        self.scanner.child_focus
     }
 
     /// The current line up to the cursor, and whether anything follows it.
@@ -285,6 +302,12 @@ impl<W: Write> Display<W> {
         frame.extend_from_slice(bytes);
         self.scratch.clear();
         self.scanner.feed(bytes, &mut self.scratch);
+        // A full-screen child can turn off focus tracking when it exits.
+        // Restore our subscription only at a safe sequence boundary.
+        if self.track_focus && self.scanner.rearm_focus && self.scanner.state == State::Ground {
+            frame.extend_from_slice(super::tty::FOCUS_ON);
+            self.scanner.rearm_focus = false;
+        }
         self.copy.process(&self.scratch);
         // The caller redraws the panel once the output pauses.
         self.out.write_all(&frame)?;
@@ -372,6 +395,24 @@ mod tests {
         Scanner::default().feed(bytes, &mut plain);
         p.process(&plain);
         p
+    }
+
+    #[test]
+    fn keep_our_focus_subscription_across_full_screen_programs() {
+        let mut d = Display::new(Vec::new(), 24, 80).unwrap();
+        d.track_focus = true;
+        for byte in b"\x1b[?1049;1004h" {
+            d.child(&[*byte]).unwrap();
+        }
+        assert!(d.child_focus());
+        d.child(b"\x1b[?1004l\x1b[?104").unwrap();
+        assert!(!d.child_focus());
+        assert!(d.out.ends_with(b"\x1b[?104"));
+        d.child(b"9l").unwrap();
+        assert!(d.out.ends_with(super::super::tty::FOCUS_ON));
+        d.child(b"\x1b[?1004h\x1bc").unwrap();
+        assert!(!d.child_focus());
+        assert!(d.out.ends_with(super::super::tty::FOCUS_ON));
     }
 
     /// The terminal ends up exactly as if the panel had never existed, for

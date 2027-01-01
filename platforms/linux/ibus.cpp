@@ -5,6 +5,7 @@
 #include <memory>
 #define XK(name) IBUS_KEY_##name
 #include "keys.h"
+#include "terminal_focus.h"
 
 namespace {
 constexpr char SERVICE[] = "org.freedesktop.IBus.Prelude";
@@ -17,9 +18,16 @@ struct State {
     uint64_t shown = 0;
     int privacy = PRE_NORMAL;
     bool focused = false;
+    bool terminal = false;
     bool sentInline = false;
     guint timeout = 0;
     guint prediction = 0;
+    guint terminalEvent = 0;
+    std::unique_ptr<TerminalFocusWatch> watch;
+    void stopWatch() {
+        if (terminalEvent) { g_source_remove(terminalEvent); terminalEvent = 0; }
+        watch.reset();
+    }
     void stopPrediction() {
         if (prediction) {
             g_source_remove(prediction);
@@ -30,7 +38,7 @@ struct State {
     void stopNotice() {
         if (timeout) { g_source_remove(timeout); timeout = 0; }
     }
-    ~State() { stopPrediction(); stopNotice(); prelude_destroy(session); }
+    ~State() { stopWatch(); stopPrediction(); stopNotice(); prelude_destroy(session); }
 };
 
 struct PreludeEngine { IBusEngine parent; State *state; };
@@ -178,6 +186,12 @@ void contentType(IBusEngine *engine, guint purpose, guint hints) {
 
 gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
     auto &state = get(engine);
+    if (prelude_tui_focused()) {
+        if (!state.terminal) reset(engine);
+        state.terminal = true;
+        return FALSE;
+    }
+    state.terminal = false;
     if (state.privacy == PRE_SECURE) return FALSE;
     const bool release = mask & IBUS_RELEASE_MASK;
     if (release && sym != IBUS_KEY_Shift_L && sym != IBUS_KEY_Shift_R) return FALSE;
@@ -247,6 +261,7 @@ void prelude_engine_class_init(PreludeEngineClass *cls) {
     base->focus_out = [](IBusEngine *engine) {
         auto &state = get(engine);
         state.focused = false;
+        state.stopWatch();
         state.stopPrediction();
         reset(engine);
     };
@@ -255,7 +270,20 @@ void prelude_engine_class_init(PreludeEngineClass *cls) {
         ibus_engine_get_content_type(engine, &purpose, &hints);
         contentType(engine, purpose, hints);
         reset(engine);
-        get(engine).focused = true;
+        auto &state = get(engine);
+        state.focused = true;
+        if (!state.watch) {
+            state.watch = std::make_unique<TerminalFocusWatch>();
+            if (state.watch->fd() >= 0) {
+                state.terminalEvent = g_unix_fd_add(state.watch->fd(), G_IO_IN,
+                    [](int, GIOCondition, gpointer data) -> gboolean {
+                        auto *engine = IBUS_ENGINE(data);
+                        auto &state = get(engine);
+                        if (state.watch->claimed() && state.focused) reset(engine);
+                        return G_SOURCE_CONTINUE;
+                    }, engine);
+            }
+        }
     };
     base->page_up = navigate<PRE_PAGE_UP>;
     base->page_down = navigate<PRE_PAGE_DOWN>;

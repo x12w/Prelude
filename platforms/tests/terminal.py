@@ -23,16 +23,18 @@ def dimensions(fd, rows, cols):
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
 
-def until(fd, token):
+def until(fd, token, *, after=None):
     seen = b""
     end = time.monotonic() + 12
-    while token not in seen and time.monotonic() < end:
+    def matched():
+        return token in (seen.partition(after)[2] if after else seen)
+    while not matched() and time.monotonic() < end:
         if select.select([fd], [], [], 0.2)[0]:
             piece = os.read(fd, 16384)
             if not piece:
                 break
             seen += piece
-    assert token in seen, (token, seen[-300:])
+    assert matched(), (after, token, seen[-300:])
     return seen
 
 
@@ -206,6 +208,92 @@ sys.exit(17)
         os.write(master, b"abc\n")
         assert b"abc" not in until(master, b"DONE")
         assert proc.wait(timeout=5) == 17
+
+
+def desktop():
+    # No real display, session bus, GUI or keyboard. Check the same kernel
+    # lock the outer input module would query, only after the child has
+    # acknowledged the bytes preceding each focus transition.
+    display = "prelude-test"
+    env = {"WAYLAND_DISPLAY": display}
+    path = Path(os.environ["XDG_RUNTIME_DIR"]) / ("prelude-tui-" + display.encode().hex())
+
+    def claimed():
+        with path.open("r+b") as lock:
+            try:
+                fcntl.lockf(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+
+    child = r"""
+import os, tty
+tty.setraw(0)
+def expect(data, ack):
+    received = b""
+    while len(received) < len(data):
+        received += os.read(0, len(data) - len(received))
+    assert received == data, (data, received)
+    os.write(1, ack)
+os.write(1, b"READY")
+expect(b"a", b"STARTED")
+expect(b"b", b"LOST")
+expect(b"\x1b[200~\x1b[I\x1d\x1b[201~", b"PASTED")
+expect(b"c", b"\x1b[?1049h\x1b[?1;1004h\x1b[?1004$pSUBSCRIBED")
+expect(b"\x1b[?1004;1$y\x1b[O\x1b[I", b"RECEIVED\x1b[?1004l\x1b[?1049l")
+expect(b"d", b"RESTORED")
+expect(b"e", b"FINISHED")
+"""
+    with terminal("--", sys.executable, "-c", child, env=env, child=True) as (master, _, proc):
+        assert b"\x1b[?1004h" in until(master, b"READY")
+        assert not claimed()  # unknown terminal without a positive reply
+        os.write(master, b"\x1b[?1004;2$y\x1b[Ia")
+        until(master, b"STARTED")
+        assert claimed()
+        os.write(master, b"\x1b")
+        time.sleep(.004)
+        os.write(master, b"[Ob")
+        until(master, b"LOST")
+        assert not claimed()
+        os.write(master, b"\x1b[200~\x1b[I\x1d\x1b[201~")
+        until(master, b"PASTED")
+        assert not claimed()
+        os.write(master, b"c")
+        until(master, b"SUBSCRIBED")
+        os.write(master, b"\x1b[?1004;1$y\x1b[O\x1b[I")
+        assert b"RECEIVED" in until(master, b"\x1b[?1004h")
+        assert claimed()
+        os.write(master, b"\x1b[Od")
+        until(master, b"RESTORED")
+        assert not claimed()
+        os.write(master, b"\x1b[Ie")
+        until(master, b"\x1b[?1004l")
+        assert proc.wait(timeout=5) == 0 and not claimed()
+
+    # Redirected text contains only the committed word. Konsole does not
+    # have to send the first FocusIn. Restore an existing subscription.
+    with terminal(env={**env, "KONSOLE_VERSION": "1"}) as (master, _, proc):
+        until(master, "闻弦".encode())
+        assert claimed()
+        os.write(master, b"\x1b[?1004;1$ynihao")
+        # A partial spelling such as "nih" can also suggest 你好.
+        until(master, b"[1 " + HELLO, after=b"nihao|")
+        os.write(master, b"\x1b[O")
+        assert HELLO not in until(master, b"Ctrl+T", after=b"nihao|")
+        assert not claimed()
+        os.write(master, b"\x1b[I")
+        until(master, b"[1 " + HELLO)
+        assert claimed()
+        os.write(master, b" \r")
+        until(master, b"\x1b[?1004h")
+        assert proc.communicate(timeout=5)[0] == HELLO
+        assert proc.returncode == 0 and not claimed()
+
+    with terminal(env={**env, "KONSOLE_VERSION": "1", "SSH_TTY": "/dev/pts/1"}) as (master, _, proc):
+        assert b"\x1b[?1004" not in until(master, "闻弦".encode())
+        assert not claimed()
+        proc.terminate()
+        proc.wait(timeout=5)
 
 
 def themed():
@@ -393,10 +481,13 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="prelude-tty-") as tmp:
         os.environ.update(HOME=tmp, XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=str(Path(tmp) / "config"),
                           XDG_CONFIG_DIRS=str(Path(tmp) / "system"), XDG_DATA_HOME=str(Path(tmp) / "data"))
-        for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS", "IBUS_ADDRESS", "PRELUDE_SOCKET", "PRELUDE_TUI"):
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS", "IBUS_ADDRESS",
+                    "PRELUDE_SOCKET", "PRELUDE_TUI", "KONSOLE_VERSION", "KONSOLE_DBUS_SESSION", "KITTY_WINDOW_ID",
+                    "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "TMUX", "TMUX_PANE", "ZELLIJ_PANE_ID"):
             os.environ.pop(key, None)
         standalone()
         child()
+        desktop()
         themed()
         styled()
         remote()
