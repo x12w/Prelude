@@ -97,7 +97,7 @@ final class ChatPrior {
                     throw new IOException("短语校验失败");
                 Reply reply = new Reply(s,ids,level);
                 data.addReply(code,reply);
-                data.addReply(Engine.toT9(code),reply);
+                data.addReply(KeyGeometry.toT9(code),reply);
                 last = s;
             }
             if (r.readLine() != null) throw new IOException("聊天词频有多余记录");

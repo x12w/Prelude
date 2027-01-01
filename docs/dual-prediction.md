@@ -209,6 +209,8 @@ done
 
 有对应的训练输出时，使用 NumPy 和 Python 版 ONNX Runtime（这次用 1.32）检查导出精度。第一行直接检查训练目录，第二行检查用这组权重打包的 APK，`APK` 指向它的路径。不同轮次的训练结果不能混用。
 
+APK 中的 `model.onnx` 可以是原始文件，也可以是 [`PBA1` 类型 5 封装](builtin-data-formats.md#android-安装包内的压缩)。检查程序用[独立的解码模块](../training/bundled_model.py)还原后再交给 ONNX Runtime，并核对类型、长度、四列数据、结尾和 CRC32。还原后的封装模型最多 16 MiB，数据损坏或超限时直接报错。解码自测只用标准库和合成数据，可单独运行：`python3 -B training/test_bundled_model.py`。
+
 ```bash
 python3 training/check_prediction_onnx.py --lm "$WORK/lm" --keys "$WORK/keys"
 python3 training/check_prediction_onnx.py --lm "$WORK/lm" --keys "$WORK/keys" --apk "$APK"

@@ -13,6 +13,7 @@ class Card {
     ULONG_PTR token = 0;
     PreCard layout{};
     PreludeAppearance appearance{};
+    PreKeyStyle custom{};
     HFONT normal = nullptr, strong = nullptr, caption = nullptr;
     double scale = 1;
     int em = 0;
@@ -29,7 +30,8 @@ public:
     void mixedText(HDC, RECT, const std::wstring &, HFONT, int, COLORREF) const;
     void clear();
     void update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeView &view,
-                PreludeAppearance prefs, int size, int language, bool methods);
+                PreludeAppearance prefs, int size, int language, bool methods,
+                const PreKeyStyle *style = nullptr);
     void draw(HDC dc, int x = 0, int y = 0) const;
     int width() const;
     int height() const;

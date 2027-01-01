@@ -18,7 +18,6 @@ import android.widget.EditText;
 import android.widget.TextView;
 import java.io.File;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
@@ -271,16 +270,15 @@ public final class RecordUiTest extends Instrumentation {
         File uFile=new File(c.getFilesDir(),"user.tsv"),eFile=new File(c.getFilesDir(),"en_user.tsv");
         check(disposable && "ranchu".equals(Build.HARDWARE) && Build.VERSION.SDK_INT>=30
                 && c.getPackageName().equals("com.shurufa.ime.prediction")
-                && LanguagePacks.BASE.startsWith("https://preview.invalid/"),"fresh disposable emulator required");
+                && (c.checkSelfPermission("android.permission.INTERNET")==android.content.pm.PackageManager.PERMISSION_DENIED
+                || LanguagePacks.BASE.startsWith("https://preview.invalid/")),"fresh disposable emulator required");
         check(!uFile.exists() && !eFile.exists() && !RecordLock.hasPassword(c),"existing records or lock");
         automation=getUiAutomation();
         I18n.change(c,locale);
         c.getSharedPreferences("settings",0).edit().putBoolean("onboarded",true).putBoolean("lock_bio",false).commit();
         RecordLock.setPassword(c,LOCK);
-        final UserModel u=ShurufaIME.userStore(c);
-        Method store=ShurufaIME.class.getDeclaredMethod("englishStore",Context.class);
-        store.setAccessible(true);
-        final EnglishEngine en=(EnglishEngine)store.invoke(null,c);
+        final UserModel u=LocalRecords.userStore(c);
+        final EnglishEngine en=LocalRecords.englishStore(c);
         check(u.recordCount()==0 && u.wordCount()==0 && en.userWordCount()==0,"empty fixture");
         ReviewHistory.Row r=u.learnSentence("星河工坊","xing he/gong fang",null);
         u.learnSentence("测试文字","ce shi wen zi",r);

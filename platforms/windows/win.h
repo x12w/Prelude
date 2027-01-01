@@ -4,7 +4,7 @@
 #include <inputscope.h>
 #include <wrl/client.h>
 
-#include "prelude_platform.h"
+#include "engine.h"
 #include "card.h"
 #include <algorithm>
 #include <atomic>
@@ -20,6 +20,11 @@ inline constexpr wchar_t Name[] = L"闻弦输入法";
 extern HINSTANCE module;
 extern std::atomic<long> locks;
 std::wstring path();
+std::wstring folder();
+
+// Take a reference returned through a raw out parameter. ComPtr::Attach adds
+// another one in the headers of MinGW-w64 11, and every key would leak it.
+template <class T> void adopt(ComPtr<T> &to, T *from) { *to.ReleaseAndGetAddressOf() = from; }
 HRESULT createService(REFIID iid, void **out);
 
 struct Object {
@@ -45,8 +50,8 @@ inline std::wstring wide(const char *s) {
     return result;
 }
 
-inline bool inlineDraft(const PreludeSession *s, const PreludeView &v) {
-    return v.composing && !prelude_panel_preedit(s) &&
+inline bool inlineDraft(engine::Session *s, const PreludeView &v) {
+    return v.composing && !engine::look(s).panelPreedit &&
            (v.mode == PRE_PINYIN || v.mode == PRE_WUBI || v.mode == PRE_JAPANESE || v.mode == PRE_KOREAN);
 }
 
@@ -79,6 +84,7 @@ struct PanelHost {
 class Panel {
     PanelHost &host;
     HWND window = nullptr;
+    HWND owner = nullptr;
     WNDPROC base = nullptr;
     Card card;
     static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
@@ -87,6 +93,8 @@ public:
     explicit Panel(PanelHost &h) : host(h) {}
     ~Panel();
     void hide();
-    bool show(PreludeSession *, const PreludeView &view, RECT anchor, bool modeChanged);
+    // Windows only shows a panel above a sandboxed application if the panel
+    // is owned by the window that has the insertion point.
+    bool show(engine::Session *, const PreludeView &view, RECT anchor, HWND editor, bool modeChanged);
 };
 } // namespace prelude

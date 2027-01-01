@@ -7,6 +7,7 @@
 //! --word-scores: one context per line, emit ranked word probabilities.
 //! --keystrokes: type through real sessions, reporting first and subsequent key costs.
 //! --check-dictionary <data>: check exact single characters, T9 and Wubi codes.
+use shurufa_engine::keys;
 use shurufa_engine::native::{key, Resources, Session};
 use std::{
     collections::BTreeMap,
@@ -60,7 +61,7 @@ fn invalid(message: &str) -> io::Error {
 fn digits(code: &str) -> io::Result<String> {
     code.bytes()
         .map(|b| match b {
-            b'a'..=b'z' => Ok(b"22233344455566677778889999"[(b - b'a') as usize] as char),
+            b'a'..=b'z' => Ok(keys::digit(b) as char),
             b'\'' => Ok('\''),
             _ => Err(invalid("invalid T9 source")),
         })

@@ -176,7 +176,10 @@ int main(int argc, char **argv) {
     client.type("kafei");
     CHECK(panel.candidateList() && panel.candidateList()->candidate(0).text().toString()=="咖啡");
     client.send(FcitxKey_Escape);
+    // Some GTK editors filter an unhandled native key twice.
     client.send(FcitxKey_Shift_L);
+    client.send(FcitxKey_Shift_L);
+    client.send(FcitxKey_Shift_L,KeyState::Shift,true);
     client.send(FcitxKey_Shift_L,KeyState::Shift,true);
     CHECK(!client.send(FcitxKey_x));
     client.send(FcitxKey_Shift_L);

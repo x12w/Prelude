@@ -11,6 +11,7 @@ Use --population reopen --mode all for a disjoint set and a fresh session per pa
 import argparse
 import ctypes as c
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -216,6 +217,8 @@ def main():
     args.add_argument("--population", choices=["corrections", "everyday", "reopen"], default="corrections")
     args.add_argument("--size", type=int, help="smaller sample for a smoke test")
     args.add_argument("--mode", choices=["both", "all", "exact", "adaptive", "trained"], default="both")
+    args.add_argument("--digests", action="store_true",
+                      help="Include hashes of each ordered sample and its complete rank vector")
     opt = args.parse_args()
     if opt.size is not None and not 1 <= opt.size <= 2048:
         args.error("--size must be between 1 and 2048")
@@ -234,7 +237,8 @@ def main():
         ime = Client(lib, opt.models, tmp / "profile")
         try:
             groups = select(ime, bank, opt.population != "corrections", opt.size)
-            print("population mode group spelling n top1 top5 top9 top18", flush=True)
+            extra = ["sample_sha256", "ranks_sha256"] if opt.digests else []
+            print("population mode group spelling n top1 top5 top9 top18", *extra, flush=True)
             modes = {"both": ("exact", "adaptive"),
                      "all": ("exact", "adaptive", "trained")}.get(opt.mode, (opt.mode,))
             baseline = ime.history("list")
@@ -247,7 +251,11 @@ def main():
                 for name, items in zip(("selected", "control"), groups):
                     for kind, ranks in scores(ime, items).items():
                         totals = [sum(0 < r <= k for r in ranks) for k in (1, 5, 9, 18)]
-                        print(opt.population, mode, name, kind, len(ranks), *totals, flush=True)
+                        # Equal totals can hide different sets of eligible
+                        # commits or changes in opposite directions.
+                        digests = ([hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+                                    for rows in (items, ranks)] if opt.digests else [])
+                        print(opt.population, mode, name, kind, len(ranks), *totals, *digests, flush=True)
                 if ime.history("list") != baseline:
                     raise RuntimeError("Evaluation modified the selection history")
         finally:

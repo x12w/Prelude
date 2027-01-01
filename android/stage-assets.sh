@@ -9,6 +9,7 @@ stage_prelude_characters() {
 stage_prelude_assets() {
   local data="$1" dest="$2" name
   mkdir -p "$dest"
+  python3 -B tools/build_symbols.py --check || return 1
   # Keep both packaging paths strict even where the Python source checks are not installed.
   awk -F '\t' '
     NR==1 && $0!="# zh\ten\tja\tko\tes\tfr\tde\tpt\tru" { exit 1 }
@@ -17,7 +18,10 @@ stage_prelude_assets() {
     END { if (NR<2) exit 1 }
   ' i18n/ui.tsv || { echo "检查 android/i18n/ui.tsv 的语言列和重复文案。" >&2; return 1; }
   cp i18n/ui.tsv "$dest/"
-  # Only browse metadata and examples. Bodies and glossaries are requested by the user.
+  mkdir -p "$dest/extensions"
+  cp ../extensions/examples/*.tsv "$dest/extensions/"
+  # Browse metadata and examples. Complete packs are still downloaded on request.
+  # topics-zh below contains a small shared vocabulary gated by the selected pack digest.
   python3 -B ../training/words/domains/stage_android.py "$dest/interests" --locales || return 1
   for name in lexicon.tsv bigram.tsv lm/vocab.txt wubi.tsv hw.bin en_words.tsv en_bigram.tsv; do
     cp "$data/$name" "$dest/"
@@ -28,10 +32,10 @@ stage_prelude_assets() {
   stage_prelude_characters ../prediction/rare.tsv "$dest" || return 1
   cp models/en-slots.bin "$dest/"
   cp ../prediction/shapes.tsv ../prediction/strokes.tsv ../prediction/classics.bin ../prediction/sentence.bin "$dest/"
-  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,dialogue-zh,fields-zh,dialogue-next,chat-spellings,aligned-zh,nine-initials,nine-order,nine-short,nine-phrases}.bin "$dest/"
+  cp ../prediction/{daily-zh,daily-en,daily-zh-links,daily-initials,spoken,dialogue-zh,fields-zh,semantic-zh,topics-zh,dialogue-next,chat-spellings,aligned-zh,nine-initials,nine-order,nine-short,nine-phrases}.bin "$dest/"
   # Keep attribution and license terms alongside the resources in both APKs.
   mkdir -p "$dest/licenses"
-  cp ../licenses/{daily-en,FlagEmbedding-MIT}.txt "$dest/licenses/"
+  cp ../licenses/{daily-en,FlagEmbedding-MIT,android-decoder}.txt "$dest/licenses/"
   cp ../LICENSE ../THIRD_PARTY_NOTICES.md "$dest/"
   cp ../licenses/{onnxruntime-MIT,onnxruntime-ThirdPartyNotices,zinnia-BSD}.txt \
      ../licenses/{CC-BY-4.0,CC-BY-SA-4.0,LGPL-2.1,LGPL-3.0,GPL-3.0}.txt \
@@ -108,7 +112,9 @@ pack_prelude_assets() {
   done < "$tmp/packed/list"
   [[ ${#names[@]} -gt 0 ]] || return 1
   (cd "$tmp/packed" && zip -q0D "$apk" "${files[@]}")
-  javac --release 17 -encoding UTF-8 -d "$tmp/asset-check" \
-    src/com/shurufa/ime/BundledData.java tools/VerifyAssets.java
+  # The loader and its checks must build on any JDK. VerifyAssets looks up the
+  # optional allocation counter at run time and logs whether it was measured.
+  javac --release 17 --limit-modules java.base -encoding UTF-8 -d "$tmp/asset-check" \
+    src/com/shurufa/ime/Bundled*.java tools/VerifyAssets.java
   java -Xmx256m -cp "$tmp/asset-check" com.shurufa.ime.VerifyAssets "$apk" "$src" "${names[@]}"
 }

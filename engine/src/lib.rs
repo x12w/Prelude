@@ -16,6 +16,7 @@
 pub mod cloud;
 pub mod engine;
 pub mod ffi;
+pub use shurufa_decoder::{keys, learning, spelling};
 pub mod lexicon;
 pub mod lm;
 pub mod native;

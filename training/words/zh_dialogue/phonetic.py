@@ -6,9 +6,11 @@ import struct
 import pypinyin
 from pypinyin import lazy_pinyin
 
-from common import HAN, HERE, read, require
+from common import HAN, HERE, ROOT, read, require
 
-NINE = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
+NINE = str.maketrans(
+    'abcdefghijklmnopqrstuvwxyz', (ROOT / 'prediction/t9.txt').read_text('ascii').strip()
+)
 TYPES = ('组合', 'daily', 'casual')
 
 

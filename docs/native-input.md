@@ -1,6 +1,10 @@
 # 闻弦 · 桌面与 iOS 预览版
 
+**本地扩展**　[导入与恢复指南](extensions.md)介绍如何更换候选窗配色、在 iOS 切换键位，以及单独更换预测模型和词库。
+
 **第一次使用**　先看[桌面版使用指南](desktop.md)和[实测范围](desktop-validation.md)。Linux、Windows、macOS 的图形设置都可以试打、管理输入方式和轮换顺序、分开设置预测、更新语言资源、挑选兴趣词库、手写识字与调整外观。已启用输入法时按 `Ctrl + Shift + F10` 打开。
+
+**更换中文模型和词库**　桌面设置打开「预测引擎 → 通用设置 → 中文预测资源」，iOS 宿主打开「资源 → 导入手机资源包」。选择含 `prediction.sha256` 的可信文件夹，当前组合保留原有候选。制作资源、切换时机和恢复步骤见[资源切换指南](runtime-architecture.md)。
 
 新构建的拼音资源还包含[日常对话与近期用语](dialogue-prediction.md)。例如可用 `wzaidtshang` 找“我在地铁上”，输入 `shoucuo` 可以在同音词中找“手搓”。已有安装需更新引擎和对应资源。
 
@@ -14,8 +18,8 @@
 
 | 平台 | 从哪里开始 | 验证范围 |
 | --- | --- | --- |
-| Linux / Ubuntu 24.04 amd64 | `deb/` 中的数据、设置工具和一个框架包 | 在独立的 Ubuntu 24.04 环境安装 DEB，Fcitx 5、IBus 分别通过 GTK 3 和 Qt 6 输入实测 |
-| Linux / NixOS | [导入闻弦模块](nix.md)，选择 `type = "prelude"` | 独立版在虚拟 KWin 6.8 会话和 Xvfb 中实测 GTK 3、Qt 6、Chrome，以及 xterm 的 XIM 输入 |
+| Linux / Ubuntu 24.04 amd64 | 默认安装 `prelude-ime-*.deb`，Fcitx 5 和 IBus 插件单独提供 | 在隔离的 Ubuntu 24.04 环境中构建和测试，其他发行版按本机依赖重新构建 |
+| Linux / NixOS | [导入闻弦模块](nix.md)，选择 `type = "prelude"` | 独立服务在虚拟 KWin 6.8 会话及 Xvfb 中实测 GTK 3/4、Qt、Kate、Konsole 和 xterm 的 XIM 输入 |
 | Windows x64、x86 | `Prelude-Windows.zip` | 在 Wine WoW64 下用 COM 测试宿主分别加载两种位数的 DLL。未在原生 Windows 桌面实测 |
 | macOS 12 及以上 | `Prelude-macOS.zip` 或 `Prelude-Xcode.zip` 中的 `PreludeMac` 方案 | macOS SDK 交叉编译并链接 Intel 和 Apple 芯片双架构，尚无 macOS 实机输入测试 |
 | iOS / iPadOS 15 及以上 | Xcode 工程的 `Prelude` 方案 | arm64 真机、arm64 和 x86_64 模拟器核心静态库。UIKit 代码用 Mac Catalyst SDK 编译检查，仍需 Xcode 签名与设备测试 |
@@ -73,26 +77,40 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 
 ## Linux
 
-闻弦拼音在独立版、Fcitx 5 和 IBus 中会先显示输入的字母，再在后台计算候选。连续编辑时，只保留每个输入框最新的待计算内容。按空格、数字选词或翻页会使用当前拼音的结果。按回车交给应用原文，按 Esc 可立即取消。切换焦点、进入密码框或修改隐私设置后，旧结果不能再选词或写入新输入框。
+### 全桌面独立服务
 
-独立版托管的 Fcitx 拼音和双拼也会把未确认的拼音标为临时文字。输入框重建时，支持此标记的客户端不会自动提交拼音尾串。例如输入到「你hao」后失焦，Qt 可以保留「你」。主动按回车、选择候选和手动切换仍按插件的设定处理。
+默认使用[闻弦独立服务](portability.md#不经过-fcitx-的全桌面输入)，无需安装 Fcitx 或 IBus。未设置其他输入法的 Plasma 桌面安装系统包后重新登录即可。安装到个人目录或从原输入法主动切换时，运行一次 `prelude-session --enable`，然后重新登录。无需逐个启动应用。
 
-### 独立版试用
+终端的 `prelude-local tui` 与桌面共用同一个 `prelude-local serve`。终端内切换使用 Ctrl+]，可用 `prelude-local tui --styles` 预览样式。停用桌面不会终止已有终端。
+
+`prelude-session --check` 查看服务已接通的接口。`prelude --check-input` 报告设置程序实际使用的 Qt 模块和当前 GTK 环境。`prelude-session --disable` 可撤销登录设置。
+
+下文「Fcitx 兼容版」是可选的旧版 `prelude-service`，它保留 Fcitx 核心库与插件。Nix 用 `prelude-with-addons` 构建，NixOS 选择 `backend = "compat"`。
+
+详见[独立服务和终端接入](portability.md)。`prelude-local tui` 支持 Linux 虚拟控制台，`prelude-run` 可让单个 Qt 6 或 GTK 3 / 4 程序直接连接独立服务。在 KDE 里若只有某些软件的切换框或候选样式没有生效，先[检查实际加载的客户端](portability.md#kde-应用显示了另一套候选框)。
+
+闻弦拼音在兼容版、Fcitx 5 和 IBus 中会先显示输入的字母，再在后台计算候选。连续编辑时，只保留每个输入框最新的待计算内容。按空格、数字选词或翻页会使用当前拼音的结果。按回车交给应用原文，按 Esc 可立即取消。切换焦点、进入密码框或修改隐私设置后，旧结果不能再选词或写入新输入框。
+
+兼容版托管的 Fcitx 拼音和双拼也会把未确认的拼音标为临时文字。输入框重建时，支持此标记的客户端不会自动提交拼音尾串。
+
+<a id="独立版试用"></a>
+
+### Fcitx 兼容版
 
 1. 从应用菜单打开「闻弦」，或运行 `prelude`。点击「点此试打」，输入 `nihao` 后按空格。试打使用本地引擎，不会切换系统输入法。
-2. 在 KDE Plasma 6 的 Wayland 会话里，先完成当前输入框里的组词，再点「启用独立版」。闻弦备份 KWin 的输入法选择，再请 KWin 启动 `prelude-service` 并交付 Wayland 输入接口。若约 10 秒内没有检测到服务就绪，应用会尝试恢复原设置。关闭窗口后仍可输入。
+2. 在 KDE Plasma 6 的 Wayland 会话里，先完成当前输入框里的组词，再点「启用兼容版」。闻弦备份 KWin 的输入法选择，再请 KWin 启动 `prelude-service` 并交付 Wayland 输入接口。若约 10 秒内没有检测到服务就绪，应用会尝试恢复原设置。关闭窗口后仍可输入。
 3. 打开「系统与快捷键」，点击「在这里测试当前系统输入法」。这是实际使用系统输入法的 Qt 文本框，离开此页会清空内容。需要时按 `Ctrl + 空格` 切换中文。输入 `rengong` 后按空格，选中「人工」时候选窗收起。继续输入 `zhineng`，就能选「智能」。单按 Shift 切换英文直通。
 4. 在「短语与记录 → 个人短语」保存简码和短语，例如 `yx` 对应「有空再聊」。全键拼音输入完整简码后，个人短语排在首位。隐私模式暂停使用个人短语和前文。试打不会增加学习次数。实际选词学习需在「预测引擎」中开启。
 5. 想切回去时，打开「系统与快捷键 → 恢复原输入法」。也可在 KDE 系统设置的「虚拟键盘」中直接选择原来的输入法。卸载前请先切回去，再移除软件包或启动入口。
 
-独立版将闻弦引擎直接编入服务，动态链接 Fcitx 5 核心库并复用其 Wayland、D-Bus、XIM 等模块。运行时由同一个进程提供 `org.wenxian.Prelude.Service` 和 `org.fcitx.Fcitx5`。无需加载旧版 `libprelude.so`。请勿同时自启另一个 Fcitx 5 进程。桌面原有的 GTK、Qt 输入模块和 `XMODIFIERS=@im=fcitx` 可继续使用。
+兼容版将闻弦引擎直接编入服务，动态链接 Fcitx 5 核心库并复用其 Wayland、D-Bus、XIM 等模块。运行时由同一个进程提供 `org.wenxian.Prelude.Service` 和 `org.fcitx.Fcitx5`。无需加载旧版 `libprelude.so`。请勿同时自启另一个 Fcitx 5 进程。桌面原有的 GTK、Qt 输入模块和 `XMODIFIERS=@im=fcitx` 可继续使用。
 
 - **KWin 原生输入**由合成器负责焦点、按键、光标位置和文本提交。闻弦候选窗支持鼠标选词、翻页、横竖排和深浅色。定位异常时可在「键盘外观」中关闭「闻弦候选窗」。
-- **Qt、GTK 直连**继续由应用定位弹窗。配套的 Qt 5、Qt 6、GTK 3 和 GTK 4 输入模块与原生窗口复用相同的排版和绘制代码。NixOS 模块和 `prelude-with-addons` 自带这些模块。升级后请重新打开应用。使用独立版托管的 Fcitx 拼音和双拼也支持候选栏内组词，选词和上屏规则由对应引擎决定。
+- **Qt、GTK 直连**继续由应用定位弹窗。配套的 Qt 5、Qt 6、GTK 3 和 GTK 4 输入模块与原生窗口复用相同的排版和绘制代码。NixOS 模块和 `prelude-with-addons` 自带这些模块。升级后请重新打开应用。使用兼容版托管的 Fcitx 拼音和双拼也支持候选栏内组词，选词和上屏规则由对应引擎决定。
 - **X11** 下，先退出原有的 Fcitx 5，再在闻弦中点「启动服务」。可用「停止服务」释放接口。XIM 等无法可靠提供前文的应用只提供可安全追加的英文补全。Qt 客户端若暂时撤回修改正文的能力，也可能只提供追加补全。
 - **其他桌面**的 Wayland 输入接口和启动方式各异。应用只对 KWin 提供自动切换。GNOME 等环境可继续选择下文的框架版。
 
-独立版把外观、隐私与旧版简码写到 `$XDG_CONFIG_HOME/prelude/desktop.json`，短语以明文保存。KWin 备份位于同目录的 `previous-input-method.json`。兼容模块使用 `$XDG_CONFIG_HOME/prelude/compat/` 和 `$XDG_DATA_HOME/prelude/compat/`，可读取已有的 Fcitx 5 配置作为初始值。首次加载设置失败时，应用保留原文件并开启隐私模式。未设置 XDG 路径时使用 `~/.config` 和 `~/.local/share`。原有的退格撤销、切换及关闭行为继续与 `prelude-settings` 共用。
+兼容版把外观、隐私与旧版简码写到 `$XDG_CONFIG_HOME/prelude/desktop.json`，短语以明文保存。KWin 备份位于同目录的 `previous-input-method.json`。兼容模块使用 `$XDG_CONFIG_HOME/prelude/compat/` 和 `$XDG_DATA_HOME/prelude/compat/`，可读取已有的 Fcitx 5 配置作为初始值。首次加载设置失败时，应用保留原文件并开启隐私模式。未设置 XDG 路径时使用 `~/.config` 和 `~/.local/share`。原有的退格撤销、切换及关闭行为继续与 `prelude-settings` 共用。
 
 ### 候选窗外观
 
@@ -110,15 +128,28 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 - **试打**　在「试打与输入」输入 `wanxia`。切到「外观」改配色，再回来可以接着选词。输入框内容只在试打窗口内使用。字号可设为 10 至 22 pt。横排空间不足时自动换行，竖排的大字号列表会随方向键滚动。
 - **系统输入**　KWin 原生候选窗和试打共用排版、点击和翻页区域。按住后移出原选项再松开可取消。真实候选由引擎生成，可能与外观示例不同。[查看 KWin 150% 缩放下的真实候选窗](images/appearance-linux-candidates.png)
 - **透明效果**　预览取自内置山水图。实际背景模糊由合成器处理，闻弦不截取应用画面。开启「减少透明度」、处于隐私或敏感输入环境、系统停用模糊或缺少对应协议时，候选窗使用实色。密码框直接透传。
-- **兼容窗口**　配套 Qt、GTK 模块和独立版私有 ClassicUI（含 XIM）复用候选栏排版，使用实色背景。关闭「闻弦候选窗」后，独立版会让当前框架或客户端按自己的兼容样式显示。其他 Fcitx 5 进程、IBus、自带输入模块的应用或无法访问配套模块的沙盒可能使用自己的主题。
+- **兼容窗口**　配套 Qt、GTK 模块和兼容版私有 ClassicUI（含 XIM）复用候选栏排版，使用实色背景。关闭「闻弦候选窗」后，兼容版会让当前框架或客户端按自己的兼容样式显示。其他 Fcitx 5 进程、IBus、自带输入模块的应用或无法访问配套模块的沙盒可能使用自己的主题。
 
 已有的 `desktop.json` 可直接使用。未指定样式和强调色时默认磨砂透明与海洋蓝。新字段 `style` 和 `accent` 保存稳定的名称，`reduceTransparency` 保存布尔值。`rememberAccent` 和 `savedAccents` 保存按样式选色的开关和颜色名称。旧的明暗模式、排列方式、个人短语和隐私选项会保留。材料与配色定义见[外观色表](../platforms/linux/desktop/theme/catalog.json)。
 
 ### Ubuntu 24.04
 
+在生成的 DEB 目录中，安装全桌面输入、设置和终端可执行 `sudo apt install ./prelude-ime-*.deb`。请使用只包含同一版本、适配本机架构的软件包目录。默认推荐中文字体。若系统禁用推荐依赖且缺少中文字形，请另装 `fonts-noto-cjk` 或现有的中文字体包。重新登录后运行 `prelude-session --check`。GNOME Wayland 可在「系统与快捷键」点击「启用 GNOME 扩展与原生输入」。[各桌面说明](portability.md#在各桌面启用)列出了扩展版本与 Sway 启动方式。
+
+仅需终端时安装数据和本地服务包。以 amd64 为例，需要单个图形程序接入时再执行最后两行。
+
+```sh
+sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-local_*_amd64.deb
+prelude-local tui
+sudo apt install ./prelude-ime-direct_*_amd64.deb
+prelude-run --temporary -- kate --block -n --startanon
+```
+
+**可选的桌面框架插件**。想沿用原有的 Fcitx 5 或 IBus 时，使用[插件构建](#fcitx-5-与-ibus-插件)生成的包。
+
 安装后可在应用菜单搜索「闻弦」，或运行 `prelude`。随插件安装的图形设置不会再启动一套独立输入服务。剪贴板功能默认关闭，使用时需有 `xclip` 或 `wl-clipboard`。
 
-本地预览包版本为 `0.1.0~preview3`。升级时请将数据包、设置工具及已安装的插件一起更新。如同时安装了两个插件，需把两个插件放进同一条安装命令。
+本地预览包默认版本为 `0.1.0~preview6`。如分别发布独立服务和只含兼容插件的两套包，可用 `PRELUDE_DEB_VERSION` 区分版本。两套包的设置工具接入方式不同，请按选定的方案安装同版本的依赖。升级时请将数据包、设置工具及已安装的插件一起更新。如同时安装了两个插件，需把两个插件放进同一条安装命令。
 
 检查桌面正在使用 Fcitx 5 还是 IBus，在 `deb/` 目录运行对应的一条命令。
 
@@ -132,27 +163,24 @@ sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./
 
 保存正在编辑的内容，重新登录桌面。在 Fcitx 5 配置工具里添加“闻弦 / Prelude”。使用 IBus 时在 GNOME 的“键盘 → 输入源”或 `ibus-setup` 的中文列表中添加“闻弦”。框架提供候选面板、选词和光标附近的预编辑显示，显示效果会随桌面和主题而异。
 
-卸载时先从列表移除输入法，再用 `sudo apt remove fcitx5-prelude` 或 `sudo apt remove ibus-prelude`。两种框架都不用后可移除 `prelude-ime-data` 和 `prelude-ime-tools`。其他发行版可从源码构建，避免混装不同发行版的动态库。
+卸载时先从列表移除输入法，再用 `sudo apt remove fcitx5-prelude` 或 `sudo apt remove ibus-prelude`。两种框架都不用后可移除 `prelude-ime-tools`。独立服务也不用后再移除 `prelude-ime-desktop`、`prelude-ime-direct`、`prelude-ime-local` 和共享的 `prelude-ime-data`。其他发行版可从源码构建，避免混装不同发行版的动态库。
 
 ### NixOS
 
 含训练集或没有 Git 元数据的工作目录请使用 `nix develop -f nix/local.nix devShell` 或 `nix build -f nix/local.nix default`，避免 Nix 整体导入目录。
 
-使用 flakes 时，导入 `inputs.prelude.nixosModules.install` 即可选用独立版。新用户重新登录后可直接输入。Qt 和 GTK 默认直连闻弦，Plasma 6 同时提供原生 Wayland 接入。已有个人配置优先。兼容插件、外观、启动和接入选项见[闻弦的 Nix 与 NixOS 配置](nix.md)。也可以在干净的 Git 检出或解压后的源码包中执行 `nix run .` 打开设置试打。
+使用 flakes 时，导入 `inputs.prelude.nixosModules.install` 即可选用独立服务。Plasma 6 提供原生 Wayland 接入，Qt 优先使用配套模块，GTK 默认使用原生输入。个人配置优先。参见[闻弦的 Nix 与 NixOS 配置](nix.md)。
 
 #### 不使用 flakes 的旧版构建方式
 
-Nix 的插件版默认启用图形设置。按需设置 `withSettings = false` 可构建无界面的插件。独立版始终包含图形界面。
+Nix 默认构建独立服务及图形设置。设置 `withSettings = false;` 可省去界面。
 
-在完整源码目录里构建只含独立版的包。保留生成的链接以便下次登录时 KWin 仍能找到它。
+在完整源码目录里构建默认独立服务包。保留生成的链接以便下次登录时 KWin 仍能找到它。
 
 ```sh
 nix-build -o result-prelude -E 'let pkgs = import <nixpkgs> {}; in
-  pkgs.callPackage ./platforms/linux {
-    withDesktop = true;
-    withFcitx5 = false;
-    withIBus = false;
-  }'
+  pkgs.callPackage ./platforms/linux { }'
+./result-prelude/bin/prelude-session --enable
 ./result-prelude/bin/prelude
 ```
 
@@ -163,26 +191,24 @@ nix-build -o result-prelude -E 'let pkgs = import <nixpkgs> {}; in
 {
   i18n.inputMethod.fcitx5.addons = [
     (pkgs.callPackage ./Prelude-Native-Source/platforms/linux {
-      withDesktop = true;
-      withIBus = false;
-      compatAddons = with pkgs; [ qt6Packages.fcitx5-chinese-addons fcitx5-rime fcitx5-lua ];
+      withFcitx5 = true;
     })
   ];
 }
 ```
 
-`compatAddons` 可选，用来保留已有的其他输入引擎。只构建 Fcitx 5 插件时传 `{ withIBus = false; }`。使用 IBus 时将包加入 `i18n.inputMethod.ibus.engines`，参数改为 `{ withFcitx5 = false; }`。若 plasma-manager 固定了 `kwinrc` 的 `Wayland.InputMethod`，请将该键设为 `{ persistent = true; }`，让手动切换的选择在系统重建后保留。
+使用 IBus 时将包加入 `i18n.inputMethod.ibus.engines`，参数改为 `{ withIBus = true; }`。要构建内嵌旧运行时的桌面应用，请另用 `{ withDesktop = true; }`，通过 `compatAddons` 选择兼容插件。
 
 ## Windows
 
 先解压并以普通用户运行 `PreludeSettings.exe` 即可试打，无需注册或管理员权限。同目录的 `prelude-settings.exe` 用于命令行操作。以下步骤用于实际启用系统输入。
 
-1. 完整解压 `Prelude-Windows.zip`。将 `Prelude-Windows` 目录放到稳定、普通用户不能改写的位置，例如 `C:\Program Files\Prelude-Windows`。保留两个 DLL、`data` 子目录和脚本之间的相对路径。
-2. 在管理员终端运行该目录中的 `register.cmd`。64 位 Windows 同时注册 x64 和 x86 组件。脚本只注册输入服务，输入语言和默认键盘仍由用户选择。
+1. 完整解压 `Prelude-Windows.zip`。将 `Prelude-Windows` 目录放到稳定、普通用户不能改写的位置，例如 `C:\Program Files\Prelude-Windows`。保留两个 DLL、`PreludeServer.exe`、`data` 子目录和脚本之间的相对路径。
+2. 在管理员终端运行该目录中的 `register.cmd`。64 位 Windows 同时注册 x64 和 x86 组件。脚本注册输入服务，并允许应用容器读取两个 DLL，输入语言和默认键盘仍由用户选择。
 3. 打开系统“时间和语言 → 语言和区域”，在“中文（简体）”的语言选项中添加“闻弦输入法”。重新打开目标程序，使用 Win + 空格切换。必要时退出登录再进入。
-4. 卸载前切换到其他输入法，在语言选项中移除闻弦，再以管理员身份运行原目录中的 `unregister.cmd`。关闭仍加载 DLL 的程序之后才可移动或删除目录。
+4. 卸载前切换到其他输入法，在语言选项中移除闻弦，再以管理员身份运行原目录中的 `unregister.cmd`，它也会结束后台的 `PreludeServer.exe`。关闭仍加载 DLL 的程序之后才可移动或删除目录。
 
-预览版面向传统 Windows 桌面程序。组词和候选显示在随插入点移动的浮窗里，确认后经 TSF 编辑会话写入选区。尚未验证 ARM64 原生程序、受限应用与远程桌面。
+所有程序共用一个[后台服务](portability.md#windows-的共享服务)，由第一个使用闻弦的程序启动。组词和候选显示在随插入点移动的浮窗里，确认后经 TSF 编辑会话写入选区。已声明支持商店应用，但尚未在真实 Windows 上验证，未签名的 DLL 也可能被系统拦下。同样未验证 ARM64 原生程序与远程桌面。
 
 ## macOS 和 iOS
 
@@ -222,7 +248,7 @@ xcodebuild -project Prelude.xcodeproj -scheme Prelude -configuration Debug \
 
 ## 输入范围与隐私
 
-桌面支持全拼、五笔 86、英文直通与英文预测，按需扩展七个语言包。桌面手写是设置中的本地识字板。系统键盘以实体按键为主，未移植 Android 的自由拖动键盘、悬浮分体和按键手势。iOS 键盘沿用全拼、九键、五笔和英文，宿主支持英文资源与外观管理。
+桌面支持全拼、五笔 86、英文直通与英文预测，按需扩展七个语言包。桌面手写是设置中的本地识字板。系统键盘以实体按键为主，未移植 Android 的自由拖动键盘、悬浮分体和按键手势。iOS 键盘沿用全拼、九键、五笔和英文，宿主分为试打、输入、外观和资源四页，可管理中文预测与英文资源。
 
 - 组词和上下文属于当前输入会话，临时前文最多 64 个字符。切换输入框或隐私级别时清理组词、候选和前文。宿主不提供光标前文字时，长上下文联想可能较弱。
 - 当系统明确标记密码或安全输入时，桌面端放行按键。Linux 和 Windows 另对明确标记的敏感或私密输入框停用前文读取。宿主未正确告知字段类型时，输入法无法自行识别全部敏感内容。
@@ -245,7 +271,7 @@ xcodebuild -project Prelude.xcodeproj -scheme Prelude -configuration Debug \
 | 补充词表 | 11,915 条单字读音，含九键映射 | 586,838 条单字和词组读音，按完整拼音查找 |
 | 资源目录大小 | 约 18.4 MiB | 约 63.7 MiB |
 
-键盘模型只在 8 键及以上、含元音且未手动分词的字母输入中启用。日常短码和纯声母受它的帮助较少。词库仍决定拼音与候选能否匹配，五笔走独立查表路径。所有推理在 CPU 上完成。Windows 每个加载输入服务的进程各自持有资源，进程内的会话共享只读数据。表中为文件体积，内存占用另计。
+键盘模型只在 8 键及以上、含元音且未手动分词的字母输入中启用。日常短码和纯声母受它的帮助较少。词库仍决定拼音与候选能否匹配，五笔走独立查表路径。所有推理在 CPU 上完成。Windows 的所有程序共用后台服务持有的一份资源。表中为文件体积，内存占用另计。
 
 ### 预测效果
 
@@ -297,7 +323,9 @@ xcodebuild -project Prelude.xcodeproj -scheme Prelude -configuration Debug \
 
 ### Linux 编译和测试
 
-#### 独立应用
+默认构建和桌面 DEB 的依赖、安装与会话检查见[全桌面独立服务](portability.md#不经过-fcitx-的全桌面输入)。以下两个小节仅适用于可选兼容方案。
+
+#### 兼容版应用
 
 Nix 构建会自动取得与运行库匹配的 Fcitx 5 源码。直接使用 CMake 时，请解压与 `Fcitx5Core` 版本相同的 [fcitx5 源码](https://github.com/fcitx/fcitx5/releases)，把 `FCITX_SOURCE` 设为源码树的绝对路径。应用把上游通常内置在可执行文件里的键盘模块编译成动态库。CMake 会核对版本，本次测试使用 5.1.23。
 
@@ -322,15 +350,17 @@ PRELUDE_QT_CLIENT="$PWD/build/prelude/linux/desktop/prelude-qt-test" \
 
 上述客户端测试需要相应的 GTK 3 和 Qt 6 输入模块、Xvfb、xdotool、D-Bus、busctl、fcitx5-remote 和 Python GI。它们检查两个服务名是否属于闻弦进程，以及旧插件是否未加载。直接构建使用系统兼容模块。若模块单独安装到另一前缀，可指定 `-DPRELUDE_COMPAT_PREFIX=/path/to/prefix`。
 
-**独立版配套候选窗**　NixOS 模块自动构建并安装。其他发行版可从 `platforms/linux/desktop/client` 单独构建 `libprelude-panel`（C++20、Cairo、PangoCairo）。按下表在相应源码根目录用 `patch -p1` 应用同目录里的补丁。配置这三个项目时，将库的安装前缀加入 `CMAKE_PREFIX_PATH`。
+**兼容版配套候选窗**　NixOS 选择 `backend = "compat"` 时自动构建并安装。其他发行版可从 `platforms/linux/desktop/client` 单独构建 `libprelude-panel`（C++20、Cairo、PangoCairo）。在下表中对应的源码根目录运行 `patch -p1` 应用补丁。配置这些项目时，把安装该库的前缀加入 `CMAKE_PREFIX_PATH`。构建 Fcitx5 GTK 时，另传入 `-DPRELUDE_SCALE_SOURCE=/绝对路径/platforms/linux/desktop`，并安装 GDK Wayland、Wayland 协议文件和 `wayland-scanner`，以便 GTK 3 复用独立服务的分数缩放绘制。
 
 | 上游源码 | 补丁 | 使用场景 |
 | --- | --- | --- |
-| Fcitx 5.1.23 | `fcitx5-core.patch` | 独立版私有运行时的 ClassicUI，含 XIM 和 X11 服务端窗口 |
+| Fcitx 5.1.23 | `fcitx5-core.patch` | 兼容版私有运行时的 ClassicUI，含 XIM 和 X11 服务端窗口 |
 | Fcitx5 Qt 5.1.16 | `fcitx5-qt.patch` | Qt 5 和 Qt 6 应用直连窗口 |
 | Fcitx5 GTK 5.1.7 | `fcitx5-gtk.patch` | GTK 3 和 GTK 4 应用直连窗口 |
 
 保留系统框架与用户配置。把私有运行时的前缀用作 `PRELUDE_COMPAT_PREFIX`，将配套输入模块放入应用可发现的插件路径。服务端和客户端仍由框架选择窗口位置与按键通路，外观由闻弦控制。关闭「闻弦候选窗」后恢复各自的兼容绘制。
+
+跨进程换表测试使用独立的配置、显示和会话总线。将 `PRELUDE_TEST_PREDICTIONS` 设为已准备好的资源目录，再执行 `bash platforms/tests/gtk-test.sh desktop`。测试会在临时目录建立一个五笔词表，检查输入中切换、下一次组合、拒绝损坏文件和恢复内置数据，原目录保持不变。
 
 验证配套模块时加上 `PRELUDE_TEST_BRIDGE=1`，X11 测试会检查弹窗是否落在屏幕内，并在真实窗口里点击翻页、返回和选词。仅验证框架插件时无须此参数。
 
@@ -357,14 +387,17 @@ Ubuntu 上需要 `build-essential`、`cmake`、`pkg-config`、`libfcitx5core-dev
 
 ```sh
 cmake -S platforms -B build/linux -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX="$PWD/build/stage" -DPRELUDE_INTEGRATION=ON
+  -DCMAKE_INSTALL_PREFIX="$PWD/build/stage" -DPRELUDE_INTEGRATION=ON \
+  -DPRELUDE_FCITX5=ON -DPRELUDE_IBUS=ON
 cmake --build build/linux --parallel 4
 cmake --install build/linux
 ctest --test-dir build/linux --output-on-failure
 ```
 
-- 只构建一种框架时加 `-DPRELUDE_IBUS=OFF` 或 `-DPRELUDE_FCITX5=OFF`。测试宿主从上面配置的前缀加载插件，务必先安装到该测试前缀。Nix 上如果编译器没有自动设置运行时库路径，可加 `-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON`。
-- Debian 系发行版安装 `dpkg-dev` 后可运行 `bash platforms/linux/package-deb.sh`。脚本在临时目录用 `DESTDIR` 打包，默认生成 `dist/native/deb/` 下的数据、工具和两个框架包。安装时选择数据、工具和当前框架。若仅需要命令行工具，可在打包时设置 `PRELUDE_SETTINGS_GUI=OFF`。
+- 只构建一种框架时保留对应的 `-DPRELUDE_FCITX5=ON` 或 `-DPRELUDE_IBUS=ON`。测试宿主从上面配置的前缀加载插件，务必先安装到该测试前缀。Nix 上如果编译器没有自动设置运行时库路径，可加 `-DCMAKE_INSTALL_RPATH_USE_LINK_PATH=ON`。
+- 单选框架插件时直接使用内嵌引擎，不构建本地服务或桌面登录项。还要 TUI 时指定 `-DPRELUDE_LOCAL=ON`。若要同时提供独立桌面，请加 `-DPRELUDE_SESSION=ON`。可用 `-DPRELUDE_SETTINGS_GUI=OFF` 省去图形设置。
+- Debian 系发行版安装 `dpkg-dev` 后可用 `PRELUDE_FCITX5=ON bash platforms/linux/package-deb.sh dist/fcitx-deb` 单独打包 Fcitx 5，换成 `PRELUDE_IBUS=ON` 即为 IBus。两者同时指定可生成双插件包。DEB 入口保留旧简写，单独用 `PRELUDE_GLOBAL=OFF` 选择双插件。只想关闭桌面会话请用 `PRELUDE_SESSION=OFF`。参见[选择 Linux 组件](portability.md#选择-linux-组件)。
+- 需要通过 IBus 连接本地服务，可选 `PRELUDE_IBUS_CLIENT=ON`，对应 `ibus-prelude-local` 和 `prelude-local.xml`。它与内嵌引擎的 `ibus-prelude`、`prelude.xml` 可分别安装，独立桌面不依赖这两个包。
 - 安装系统包后，按框架运行 `bash platforms/tests/gtk-test.sh fcitx` 或 `bash platforms/tests/gtk-test.sh ibus`。脚本在独立的 Xvfb、D-Bus 和临时用户目录里向 GTK 3 输入框发送测试按键。Ubuntu 另需 `python3-gi gir1.2-gtk-3.0 xvfb xauth xdotool dbus-x11` 和对应的 `fcitx5-frontend-gtk3` 或 `ibus-gtk3`。
 - `-DPRELUDE_LIGHT=ON` 只打包 WX01 和轻量补充表。此时电脑仍使用 24 路搜索，对应评测中的 `wide`。`-DPRELUDE_SPELLING=OFF` 只关闭按键模型。缺少 `data/desktop.bin` 会退回 WX01。切换配置请使用空的安装目录，避免旧资源残留。
 
@@ -382,6 +415,8 @@ foreach ($arch in @("win64", "win32")) {
     cmake --install build/$arch --config Release --prefix "$PWD/build/$arch-stage"
 }
 Copy-Item build/win32-stage/Prelude32.dll build/win64-stage/
+# 仅供 32 位 Windows 使用，64 位系统中的 32 位程序连接 PreludeServer.exe
+Copy-Item build/win32-stage/PreludeServer32.exe build/win64-stage/
 # 让合并包的设置工具也能在 32 位 Windows 以及 64 位系统的 WoW64 环境中运行
 Copy-Item build/win32-stage/prelude-settings.exe build/win64-stage/ -Force
 Copy-Item build/win32-stage/PreludeSettings.exe build/win64-stage/ -Force

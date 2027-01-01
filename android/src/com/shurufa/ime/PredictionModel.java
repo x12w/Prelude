@@ -13,7 +13,7 @@ import java.util.Map;
  * A reviewed model is rebuilt from a bounded snapshot, never merged back into its input. */
 final class PredictionModel {
     static final PredictionModel EMPTY = new PredictionModel();
-    static final String START = "*";
+    static final String START = LearningPolicy.START;
     // The common case is a single continuation. A hash table per suffix costs
     // more memory than the counts. General buckets contain at most 24 distinct words.
     static final class Bucket {
@@ -130,50 +130,31 @@ final class PredictionModel {
         weight.put(key, Math.min(512, (previous == null ? 0 : previous) + n));
     }
 
-    /** Use the segmentation actually selected. For legacy rows recover it from the system lexicon. */
+    /** Use the selected segmentation. For legacy rows recover it from the system lexicon. */
     static PredictionModel train(ReviewHistory.Snapshot data, Engine engine) {
+        return train(data, engine, DecoderBackend.LEARNING);
+    }
+
+    static PredictionModel train(ReviewHistory.Snapshot data, Engine engine, LearningPolicy policy) {
         if (data.selected.isEmpty()) return EMPTY;
         PredictionModel model = new PredictionModel();
         Map<String, Integer> weight = new HashMap<>();
+        LearningPolicy.Samples samples = new LearningPolicy.Samples() {
+            @Override public void phrase(String text, String reading, int n) {
+                collect(weight, text, reading, n);
+            }
+            @Override public void next(String before, String word, int n) {
+                model.add(before, word, n);
+            }
+        };
         for (ReviewHistory.Row row : data.selected) {
-            String text = row.text;
-            if (!ReviewHistory.eligible(text)) continue;
-            double age = Math.max(0L, data.trainedAt - row.approvedAt) / (double) ReviewHistory.DAY;
-            int n = (int) Math.round(64 * Math.pow(.5, age / 30));
-            if (n == 0) continue;
-            String reading = row.reading.isEmpty() ? engine.inferReading(text) : row.reading;
-            collect(weight, text, reading, n);
-            // Only connect consecutive IME commits when both rows are still authorized.
+            if (!row.approved() || !policy.eligible(row.text)) continue;
+            String reading = row.reading;
+            if (reading.isEmpty() && engine != null) reading = engine.inferReading(row.text);
             ReviewHistory.Row prev = data.preceding.get(row);
-            if (prev != null && ReviewHistory.eligible(prev.text)) {
-                double prevAge = Math.max(0L, data.trainedAt - prev.approvedAt) / (double) ReviewHistory.DAY;
-                int count = Math.min(n, (int) Math.round(64 * Math.pow(.5, prevAge / 30)));
-                int end = reading.isEmpty() ? Math.min(text.length(), 4) : reading.split("/")[0].split(" ").length;
-                String target = text.substring(0, end);
-                for (int length = 1; length <= Math.min(5, prev.text.length()); ++length)
-                    model.add(prev.text.substring(prev.text.length()-length), target, count);
-            }
-            int start = 0;
-            // Unknown pronunciations can contribute to continuations, never to pinyin lookup.
-            String[] chunks = reading.isEmpty() ? new String[0] : reading.split("/");
-            for (String chunk : chunks) {
-                int end = start + chunk.split(" ").length;
-                if (end > text.length()) break;
-                // A word selected inside a longer sentence is weaker evidence than an
-                // explicit standalone choice. Never invent cross-boundary pinyin.
-                if (end - start < text.length()) collect(weight, text.substring(start, end), chunk, n / 8);
-                if (start == 0 && end <= 4) model.add(START, text.substring(0, end), n);
-                for (int i = Math.max(1, start); i < end; i++) {
-                    for (int size = 1; size <= Math.min(5, i); size++)
-                        model.add(text.substring(i-size,i), text.substring(i,end), n);
-                }
-                start = end;
-            }
-            if (chunks.length == 0) {
-                for (int i = 1; i < text.length(); i++) {
-                    model.add(text.substring(Math.max(0, i - 5), i), text.substring(i, Math.min(i + 2, text.length())), n);
-                }
-            }
+            if (prev != null && !policy.eligible(prev.text)) prev = null;
+            policy.examples(row.text, reading, row.approvedAt,
+                    prev == null ? null : prev.text, prev == null ? 0 : prev.approvedAt, data.trainedAt, samples);
         }
         List<WordPack.Term> entries = new ArrayList<>();
         for (Map.Entry<String, Integer> e : weight.entrySet()) {
@@ -247,7 +228,83 @@ final class PredictionModel {
         if (old == null || score > old) map.put(key, score);
     }
 
+    // A typed continuation needs the reading of the suffix as it occurs
+    // in the source term. Looking it up as a standalone word loses both
+    // out-of-vocabulary terms and contextual readings of polyphonic characters.
+    static final class Ending {
+        final String word, reading;
+        final double weight;
+        final int entry, prefixChars;
+
+        Ending(String word, int entry, double weight) {
+            this.word = word;
+            this.entry = entry;
+            this.reading = null;
+            this.prefixChars = 0;
+            this.weight = weight;
+        }
+
+        Ending(WordPack.Term term, int n, String word, double weight) {
+            int start = 0;
+            for (int i = 0; i < n; i++) start += term.syllables[i].length()+1;
+            this.word = word;
+            this.reading = term.reading.substring(start);
+            this.prefixChars = n;
+            this.entry = -1;
+            this.weight = weight;
+        }
+    }
+
+    // Bound the number of alternatives even when many selected packs
+    // share a prefix. A second spelling of the same text gets no extra slot.
+    static final class Endings {
+        final String code;
+        final boolean nine;
+        final Ending[] best = new Ending[3];
+
+        Endings(String code, boolean nine) {
+            this.code = code;
+            this.nine = nine;
+        }
+
+        void offer(WordPack.Term term, int n, double mass) {
+            int at = 0;
+            while (at < best.length && best[at] != null && mass <= best[at].weight) at++;
+            if (at == best.length || !term.continues(n, code, nine)) return;
+            String suffix = term.word.substring(n);
+            if (WordPack.suppressedWords.contains(suffix) || WordPack.suppressedWords.contains(term.word)) return;
+            for (int i = 0; i < at; i++) if (suffix.equals(best[i].word)) return;
+            // Preserve the order of ties. A stronger spelling replaces an older
+            // copy of the same word, even if their ranks differ.
+            Ending insert = new Ending(term, n, suffix, mass);
+            for (; at < best.length; at++) {
+                Ending old = best[at];
+                best[at] = insert;
+                if (old == null || suffix.equals(old.word)) break;
+                insert = old;
+            }
+        }
+    }
+
+    static Endings continuations(WordPack general, WordPack selected, String ctx, String code, boolean nine) {
+        if (ctx.isEmpty() || code.isEmpty() || code.length() > WordPack.MAX_CODE || atStart(ctx)
+                || general.terms.isEmpty() && selected.terms.isEmpty()) return null;
+        Endings result = new Endings(code, nine);
+        addEndings(selected, ctx, null, true, result);
+        addEndings(general, ctx, null, false, result);
+        // An isolated word prefix can justify a third strong alternative.
+        // A phrase at the end of a longer sentence may already be complete.
+        Ending third = result.best[2];
+        if (third != null && (third.prefixChars != ctx.length() || third.weight < .04)) result.best[2] = null;
+        return result.best[0] == null ? null : result;
+    }
+
     static void addEndings(WordPack pack, String ctx, Map<String, Double> hints, boolean strong) {
+        addEndings(pack, ctx, hints, strong, null);
+    }
+
+    private static void addEndings(WordPack pack, String ctx, Map<String, Double> hints,
+                                   boolean strong, Endings typed) {
         if (pack.terms.isEmpty()) return;
         for (int n = 1; n <= Math.min(ctx.length(), 7); n++) {
             List<WordPack.Term> matches = pack.after(ctx.substring(ctx.length()-n));
@@ -259,7 +316,15 @@ final class PredictionModel {
                 if (n==1 && term.word.length()>2 && (!strong || term.official)) continue;
                 double p = (n == 1 ? .011 : n == 2 ? .067 : .16) * (strong ? 1.6 : 1);
                 p *= (term.weight / 30.0) / Math.sqrt(matches.size());
-                boost(hints, term.word.substring(n), Math.min(.65, p));
+                if (typed == null) boost(hints, term.word.substring(n), Math.min(.65, p));
+                else {
+                    // A lone shared character at the end of a longer phrase
+                    // easily crosses word boundaries. With many packs enabled
+                    // require specific support, and never use it for a lone Han.
+                    boolean overlap = n == 1 && ctx.length() > 1;
+                    if (overlap && (term.word.length() == 2 || p < .015)) continue;
+                    if (p >= .002) typed.offer(term, n, Math.min(.65, p));
+                }
             }
         }
     }

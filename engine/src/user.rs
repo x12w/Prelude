@@ -20,8 +20,7 @@ pub struct Stat {
 
 impl Stat {
     fn effective(&self, now: u64, half_life: f64) -> f64 {
-        let age = now.saturating_sub(self.last) as f64;
-        self.count * 0.5f64.powf(age / half_life)
+        crate::learning::decayed(self.count, now.saturating_sub(self.last), half_life)
     }
     fn bump(&mut self, now: u64, half_life: f64) {
         self.count = self.effective(now, half_life) + 1.0;
@@ -46,7 +45,7 @@ pub struct UserModel {
 impl Default for UserModel {
     fn default() -> Self {
         UserModel {
-            half_life_secs: 30.0 * 86400.0,
+            half_life_secs: crate::learning::MONTH_SECONDS as f64,
             uni: HashMap::new(),
             bi: HashMap::new(),
             scene: HashMap::new(),

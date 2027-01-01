@@ -2,6 +2,8 @@
 // and data/, and shares the same profile, verifier, renderer and engine.
 #include "input.h"
 #include "settings_io.h"
+#include "prelude_settings.h"
+#include "prelude_settings.hpp"
 #include "handwriting.h"
 #include "settings_art.h"
 #include <commctrl.h>
@@ -34,9 +36,7 @@ const char *const subtitles[] = {
     "选择切换、收起和退格的行为，管理剪贴板访问权限。",
     "选择一个示例，进入试打区继续输入。可随时清空并重试。"
 };
-const int modeIds[] = {0, 4, 2, 5, 6, 7, 8, 9, 10, 11};
-const Text examples[] = {L"nihao", L"hello", L"wqiy", L"konnichiha", L"dkssudgktpdy",
-                         L"hola", L"bonjour", L"hallo", L"ola", L"ghbdtn"};
+const auto &modeIds = pre_desktop_modes;
 enum Kind { Plain, Primary, Nav, Toggle, Field, Combo, Grid, Trial, Preview, Choice, Chip, InkCell };
 struct Widget {
     HWND handle;
@@ -48,8 +48,9 @@ struct Widget {
 struct Label { int x, y, w, h; Text text; int font; bool faint; };
 struct Job {
     std::thread worker;
-    std::string kind, id, channel;
-    Result result;
+    std::string kind, id, channel, part;
+    PreUpdate result{};
+    bool local() const { return kind.starts_with("prediction.") || kind.starts_with("style."); }
     ~Job() { if (worker.joinable()) worker.join(); }
 };
 class Settings {
@@ -64,14 +65,15 @@ class Settings {
     bool news = false, plainSample = false;
     int lookGroup = -1; // 0 for the built-in looks, then the preset groups
     int sampleIndex = 0;
-    std::map<std::string, int> prefs;
+    std::string componentKey;
+    DesktopSettings config;
+    PackCatalog packs;
     std::vector<Widget> widgets;
     std::vector<Label> labels;
-    std::vector<int> methods;
     Choices categories;
-    Table data;
+    EntryCatalog entries;
     std::vector<int> shown;
-    Row english;
+    PreEnglish english{};
     Card card;
     SettingsArt art;
     std::vector<std::pair<HWND, RECT>> borders;
@@ -79,9 +81,11 @@ class Settings {
     double scale = 1;
     int page = Home, section = 0, lang = 0, category = 0, activePhrase = 0, guide = 0;
     bool shift = false, drawing = false, error = false, dark = false, rebuild = false;
-    Text message, draft, filter, sample;
+    Text message, filter, sample;
     std::string selected, termPack;
-    Text termTitle, termQuery, pendingCode, pendingPhrase;
+    Text termTitle, termQuery;
+    // In-memory until the phrase is added or the settings window closes.
+    Text pendingCode, pendingPhrase;
     int termKind = 0, restricted = PRE_PINYIN;
     COLORREF fg = 0, muted = 0, bg = 0, tile = 0, tint = 0, line = 0, accent = 0, onAccent = 0, brand = 0;
     int px(int x) const { return int(std::round(x * scale)); }
@@ -89,7 +93,7 @@ class Settings {
     int dy(int y) const { return offsetY + px(y); }
     RECT rect(int x, int y, int w, int h) const { return {dx(x), dy(y), dx(x + w), dy(y + h)}; }
     static COLORREF rgb(unsigned hex) { return RGB(hex >> 16, (hex >> 8) & 255, hex & 255); }
-    int get(const std::string &key) { return prefs[key]; }
+    int get(const std::string &key) { return config.values[key]; }
     bool enabled(int mode) { return get(std::string("enable.") + pre_code(mode)); }
     bool installed(int mode) { return get(std::string("installed.") + pre_code(mode)); }
     Text method(int id) { return ui(pre_name(id)); }
@@ -98,18 +102,7 @@ class Settings {
         return prelude_view(trial.get(), &view) ? view.mode : 0;
     }
     void read() {
-        auto settings = request("settings");
-        if (!settings) { note(ui("无法读取本地配置。请检查文件权限和格式。"), true); return; }
-        prefs.clear();
-        for (auto &r : rows(settings, 2)) prefs[r[0]] = std::atoi(r[1].c_str());
-        methods.assign(std::begin(modeIds), std::end(modeIds));
-        std::stable_sort(methods.begin(), methods.end(), [&](int a, int b) {
-            auto order = [&](int m) {
-                int n = get(std::string("order.") + pre_code(m));
-                return n ? n : 50;
-            };
-            return order(a) < order(b);
-        });
+        if (!config.reload()) { note(ui("无法读取本地配置。请检查文件权限和格式。"), true); return; }
         if (trial) prelude_refresh(trial.get());
     }
     void note(Text text = {}, bool failed = false) {
@@ -127,7 +120,7 @@ class Settings {
                  ui("无法保存。请先安装语言，并至少保留一种可用的输入方式。"), true);
             return false;
         }
-        if (key == "beta") english.clear();
+        if (key == "beta") english = {};
         note(ui("已保存"));
         refresh();
         return true;
@@ -135,11 +128,10 @@ class Settings {
     void go(int next, int tab = 0) {
         termPack.clear(); termTitle.clear(); termQuery.clear();
         if (page != next || section != tab) {
-            pendingCode.clear(); pendingPhrase.clear();
             selected.clear(); filter.clear(); lang = category = guide = 0;
             news=false;
             if (page == Handwriting) { pen.clear(window); pen.output.clear(); }
-            if (page == Home) { draft.clear(); prelude_reset(trial.get()); }
+            if (page == Home) prelude_trial_clear(trial.get());
         }
         page = next; section = tab;
         note();
@@ -235,14 +227,17 @@ class Settings {
             box(buf, bounds, tile, GetFocus()==field ? accent : line);
         text(buf, rect(27, 644, 148, 35), get("private") ? ui("隐私模式已开启") : L"Windows  ·  TSF", muted, 1);
         text(buf, rect(Left, 25, Body, 44), ui(pages[page]), fg, 3);
-        text(buf, rect(Left, 71, Body, 26), ui(subtitles[page]), muted, 0);
+        const auto hint = page == Library && section == PRE_MODELS
+            ? ui("从本机导入中文资源，在线更新英语资源。") : ui(subtitles[page]);
+        text(buf, rect(Left, 71, Body, 26), hint, muted, 0);
         if (page==Handwriting) {
             box(buf, rect(Left,123,348,348), tile, line, 16);
             pen.draw(buf, board(), line, fg, px(5));
         }
         for (const auto &l : labels)
             text(buf, rect(l.x, l.y, l.w, l.h), l.text, l.faint ? muted : fg, l.font);
-        const Text status = job ? ui("正在连接官方服务器并校验签名…") :
+        const Text status = job ? (job->local() ? (job->id.empty() ? ui("正在恢复内置资源…") : ui("正在验证本地资源…"))
+                                                 : ui("正在连接官方服务器并校验签名…")) :
             !message.empty() ? message : ui("Ctrl + Shift + G   切换输入方式       Ctrl + Shift + F10   打开设置");
         text(buf, rect(Left, 647, Body, 34), status,
              error ? rgb(dark ? 0xffb4b4 : 0xa3312d) : message.empty() ? muted : accent, 1);
@@ -354,7 +349,7 @@ class Settings {
         }
         if (!demo) {
             RECT lineBox{px(20), px(10), r.right - px(20), px(60)};
-            Text t = draft;
+            Text t = wide(prelude_trial_text(trial.get()));
             const bool showDraft = inlineDraft(trial.get(), v);
             if (showDraft) {
                 auto raw = wide(v.preedit);
@@ -370,9 +365,8 @@ class Settings {
                 card.clear();
                 const int y = r.bottom / 2;
                 if (t.empty()) {
-                    const auto i = std::find(std::begin(modeIds), std::end(modeIds), v.mode);
-                    Text tip = i == std::end(modeIds) ? ui("英文直通") :
-                        ui("输入 ") + examples[i-std::begin(modeIds)] + ui(" 试一试");
+                    const auto sample = pre_mode_info(v.mode).example;
+                    Text tip = *sample ? ui("输入 ") + wide(sample) + ui(" 试一试") : ui("英文直通");
                     art.mark(dc, (r.right - px(53))/2, y-px(74),px(53),0,accent);
                     text(dc,{0,y-px(14),r.right,y+px(23)},tip,fg,2,DT_CENTER);
                 } else {
@@ -575,56 +569,23 @@ class Settings {
         SelectObject(dc, previous); DeleteObject(image); DeleteDC(dc);
     }
 
-    void deliver() {
-        PreludeView view{};
-        if (!prelude_view(trial.get(), &view)) return;
-        const char *prefix = nullptr;
-        int edit = prelude_english_edit(trial.get(), &prefix);
-        if (edit == PRE_EN_REPLACE || edit == PRE_EN_APPEND) {
-            const auto word = wide(prefix);
-            if (!draft.ends_with(word)) { prelude_reset(trial.get()); return; }
-            if (edit == PRE_EN_REPLACE) draft.resize(draft.size() - word.size());
-        }
-        draft += wide(view.commit);
-        if (draft.size() > 2048) {
-            draft.erase(0, draft.size() - 1024);
-            if (IS_LOW_SURROGATE(draft.front())) draft.erase(0, 1);
-        }
-        if (input && page == Home) InvalidateRect(input, nullptr, FALSE);
-    }
     bool type(unsigned key, unsigned mods = 0) {
         auto s = trial.get();
         if (!s || !key) return false;
         prelude_privacy(s, PRE_NORMAL);
-        PreludeView before{};
-        prelude_view(s, &before);
-        const bool typing = prelude_english_edit(s, nullptr) == PRE_EN_TYPING;
-        if (!typing && !before.composing && key > 32 && key < 127 && !(mods & PRE_CTRL) && prelude_can_context(s)) {
-            prelude_context(s, utf8(draft).c_str());
-            if (before.mode == PRE_ENGLISH_PREDICT) prelude_english_anchor(s);
-        }
-        if (prelude_key(s, key, mods)) {
-            deliver();
-            if (before.mode != currentMode()) refresh();
-            return true;
-        }
-        if (key == PRE_BACKSPACE && !draft.empty() && !mods) {
-            draft.resize(previousUnit(draft, draft.size()));
-            if (!typing || !prelude_key(s, PRE_ENGLISH_ERASED, 0)) prelude_reset(s);
-        } else if (key >= 32 && key < 127 && !(mods & ~(PRE_CAPS | PRE_SHIFT))) {
-            prelude_reset(s);
-            draft += wchar_t(key);
-        } else return false;
-        InvalidateRect(input, nullptr, FALSE);
-        return true;
+        const int before = currentMode();
+        const unsigned literal = key >= 32 && key < 127 ? key : 0;
+        const bool handled = prelude_trial_key(s, key, mods, literal);
+        if (input && page == Home) InvalidateRect(input, nullptr, FALSE);
+        if (before != currentMode()) refresh();
+        return handled;
     }
     void trySample(int mode, const Text &s) {
         if (!trial || !enabled(mode)) {
             note(ui("请先在「输入方式」中启用对应输入法。"), true);
             return;
         }
-        prelude_reset(trial.get());
-        draft.clear();
+        prelude_trial_clear(trial.get());
         prelude_key(trial.get(), PRE_SET_MODE + mode, 0);
         sample = s;
         go(Home);
@@ -638,7 +599,7 @@ class Settings {
         Choices choices;
         std::vector<int> ids;
         int index = 0;
-        for (int m : methods) if (enabled(m) && installed(m)) {
+        for (int m : config.available) {
             if (m == mode) index = int(ids.size());
             ids.push_back(m);
             choices.push_back(method(m));
@@ -648,7 +609,7 @@ class Settings {
         button(Left + 192, 116, 138, ui("下一输入法"), [this] { type(PRE_NEXT_MODE); });
         button(Left + 342, 116, 130, ui("切换标点"), [this] { type(PRE_PUNCTUATION); });
         button(Left + Body - 114, 116, 114, ui("清空"), [this] {
-            prelude_reset(trial.get()); draft.clear();
+            prelude_trial_clear(trial.get());
             SetFocus(input); InvalidateRect(input, nullptr, FALSE);
         });
         const bool tall = get("vertical");
@@ -657,17 +618,16 @@ class Settings {
         label(Left, examplesTop, Body, ui("输入示例"), 2);
         if (!tall) {
             label(Left, 538, Body, ui("常用功能"), 2);
-            const Page links[] = {Words, Handwriting, Toolbox, Looks};
+            const Page links[] = {Prediction, Words, Handwriting, Looks};
             for (int i = 0; i < 4; ++i) {
                 Page dest = links[i];
                 button(Left+i*183, 579, 173, ui(pages[dest]), [this,dest]{ go(dest); });
             }
         }
         int n = 0;
-        const auto methodIt = std::find(std::begin(modeIds), std::end(modeIds), mode);
-        if (methodIt != std::end(modeIds)) {
-            int i = int(methodIt - modeIds);
-            button(Left, examplesTop+41, 173, examples[i], [this, mode, i] { trySample(mode, examples[i]); }, true);
+        const Text example = wide(pre_mode_info(mode).example);
+        if (!example.empty()) {
+            button(Left, examplesTop+41, 173, example, [this, mode, example] { trySample(mode, example); }, true);
             ++n;
         }
         for (const auto &v : {L"v12.5*4", L"uriyue", L"vvzhu"}) {
@@ -682,14 +642,13 @@ class Settings {
     void methodPage() {
         table(114, 401, {{ui("顺序"), 66}, {ui("输入方式"), 135}, {ui("状态"), 116}, {ui("快捷切换"), 120}, {ui("资源"), 120}, {ui("键盘示例"), 132}});
         int chosen = 0;
-        for (int m : methods) {
+        for (int m : config.ordered) {
             auto code = std::string(pre_code(m));
             auto order = get("order." + code);
-            int i = int(std::find(std::begin(modeIds), std::end(modeIds), m) - modeIds);
             int line = row({order ? std::to_wstring(order) : L"—", method(m),
                 !installed(m) ? ui("待下载") : !enabled(m) ? ui("已停用") : get("default") == m ? ui("默认输入法") : ui("已启用"),
                 !installed(m) || !enabled(m) ? L"—" : get("cycle." + code) ? ui("已加入") : ui("跳过"),
-                m < 5 ? ui("离线可用") : installed(m) ? ui("已下载") : ui("按需下载"), examples[i]}, m);
+                m < 5 ? ui("离线可用") : installed(m) ? ui("已下载") : ui("按需下载"), wide(pre_mode_info(m).example)}, m);
             if (selected == code) chosen = line;
         }
         select(chosen);
@@ -718,103 +677,122 @@ class Settings {
         });
         button(Left+425, 601, 180, ui("单独设置预测"), [this] {
             int mode = current();
-            if (mode >= 0) { restricted = mode; go(Prediction, 1); }
+            if (mode >= 0) { restricted = mode; go(Prediction, PRE_PER_METHOD); }
         });
     }
     void exclusions() {
-        label(Left, 113, 123, ui("输入方式"),2);
+        label(Left, 175, 194, ui("输入方式"), 2);
         Choices names;
+        const auto &methods = config.ordered;
         for (int mode : methods) names.push_back(method(mode));
         auto it = std::find(methods.begin(), methods.end(), restricted);
-        picker(Left+125, 112, 181, names, int(it-methods.begin()), [this](int i) {
-            restricted = methods.at(i); note(); refresh();
+        picker(Left+204, 173, 240, names, int(it-methods.begin()), [this](int i) {
+            restricted = config.ordered.at(i); note(); refresh();
         });
-        button(Left+535,112,188,ui("返回通用设置"),[this]{ go(Prediction); });
-        label(Left, 171, Body, ui("默认沿用通用设置。打开下方开关可单独停用功能，不影响其他输入方式。"),0,true);
-        label(Left, 231, Body, ui("在「")+method(restricted)+ui("」中停用"),2);
-        const std::pair<const char *, const wchar_t *> flags[] = {
-            {"context",ui("不读取光标前的文字")},
-            {"learn",ui("不记录或使用选词习惯")}, {"phrases",ui("不使用个人短语")},
-            {"emoji",ui("不推荐表情")}, {"symbols",ui("不推荐符号")},
-            {"interests",ui("不使用兴趣词库")}, {"wordPack",ui("不使用个人词库")}};
+        label(Left, 228, Body, ui("默认沿用通用设置。打开下方开关可单独停用功能，不影响其他输入方式。"), 1, true);
+        label(Left, 273, Body, ui("在「")+method(restricted)+ui("」中停用"), 2);
         const std::string code = pre_code(restricted);
         int i = 0;
-        for (auto &[key,title] : flags) {
-            if (restricted != PRE_PINYIN && std::string_view(key) == "wordPack") continue;
-            toggle(Left+(i%2)*368,280+(i/2)*61,356,title,"skip."+code+"."+key);
+        for (const auto &limit : pre_method_limits) {
+            if (limit.pinyinOnly && restricted != PRE_PINYIN) continue;
+            toggle(Left+(i%2)*368, 318+(i/2)*57, 356, ui(limit.label), "skip."+code+"."+limit.key);
             ++i;
         }
-        button(Left,553,198,ui("恢复通用设置"),[this,code]{
+        button(Left, 560, 224, ui("恢复通用设置"), [this, code] {
             if (ask(ui("仅清除此输入方式的限制，保留个人短语和选词记录。继续吗？"))) set("inherit."+code,1);
         });
     }
-    void prediction() {
-        if (section) { exclusions(); return; }
+    void personalization() {
         const bool normal = !get("private");
-        toggle(Left, 116, 356, ui("用选词记录优化预测"), "learn", normal);
-        toggle(Left + 368, 116, 356, ui("跨拼法与前缀匹配"), "adaptive", normal && get("learn"));
-        label(Left, 177, 202, ui("最近选词加权"));
-        std::vector<int> hours{0, 1, 6, 24, 168};
+        label(Left, 177, Body, ui("个性化预测"), 2);
+        toggle(Left, 224, 356, ui("用选词记录优化预测"), "learn", normal);
+        toggle(Left+368, 224, 356, ui("跨拼法与前缀匹配"), "adaptive", normal && get("learn"));
+        label(Left, 294, 202, ui("最近选词加权"));
+        const std::vector<int> hours{0, 1, 6, 24, 168};
         auto at = std::find(hours.begin(), hours.end(), get("suggestHours"));
-        auto recent = picker(Left + 211, 175, 142, {ui("按频次"), ui("1 小时"), ui("6 小时"), ui("24 小时"), ui("7 天")},
-               at == hours.end() ? 3 : int(at - hours.begin()), [this, hours](int i) { set("suggestHours", hours.at(i)); });
+        auto recent = picker(Left+211, 292, 142, {ui("按频次"), ui("1 小时"), ui("6 小时"), ui("24 小时"), ui("7 天")},
+               at == hours.end() ? 3 : int(at-hours.begin()), [this, hours](int i) { set("suggestHours", hours.at(i)); });
         EnableWindow(recent, normal && get("learn"));
-        button(Left + 368, 175, 356, ui("选词记录与训练"), [this] { go(Words, 1); });
-        const std::pair<const char *, const wchar_t *> flags[] = {
-            {"context", ui("参考光标前的文字")}, {"private", ui("全局隐私模式")},
-            {"emoji", ui("Emoji 候选")}, {"symbols", ui("符号候选")},
-            {"english", ui("中文输入中提示英文")}, {"readings", ui("显示生僻字读音")},
-            {"chat", ui("口语与简拼增强")}, {"clock", ui("日期、时间候选")},
-            {"tools", ui("v / u 工具与表情检索")}, {"interests", ui("使用兴趣词库")},
-            {"phrases", ui("使用自定义短语")}
-        };
-        int i = 0;
-        for (auto &[key, name] : flags) {
-            toggle(Left + (i % 2) * 368, 222 + (i / 2) * 54, 356, name, key);
-            ++i;
-        }
-        label(Left + 368, 501, 208, ui("候选数量"));
-        picker(Left + 587, 499, 132, {L"3", L"4", L"5", L"6", L"7", L"8", L"9"}, get("pageSize") - 3,
-               [this](int i) { set("pageSize", i + 3); });
-        button(Left, 554, Body, ui("按输入方式"), [this]{ restricted = get("default"); go(Prediction, 1); });
+        button(Left+368, 292, 356, ui("选词记录与训练"), [this] { go(Words, 1); });
         const auto tip = !normal ? ui("学习默认关闭。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。")
             : get("learn") && get("adaptive") ? ui("用 jiagou 选过「加购」后，输入 jg 或 jiag 也能找到。关闭后只匹配相同输入码。")
             : ui("启用后仅在本机保存输入方式、编码、选词、改选标记、次数和时间。");
-        label(Left, 607, Body, tip, 1, true);
+        label(Left, 347, Body, tip, 1, true);
+        label(Left, 401, Body, ui("短语与记录"), 2);
+        toggle(Left, 448, 356, ui("使用兴趣词库"), "interests", normal);
+        toggle(Left+368, 448, 356, ui("使用自定义短语"), "phrases", normal);
+        button(Left, 519, 228, ui("兴趣词库"), [this] { go(Library, PRE_INTERESTS); });
+        button(Left+246, 519, 228, ui("自定义短语"), [this] { go(Words); });
+        button(Left+492, 519, 228, ui("个人词库"), [this] { go(Words, 2); });
+    }
+    void prediction() {
+        tabs({ui("通用设置"), ui("个性化"), ui("按输入方式")});
+        if (section == PRE_PER_METHOD) { exclusions(); return; }
+        if (section == PRE_PERSONALIZATION) { personalization(); return; }
+        label(Left, 179, 394, ui("候选与上下文"), 2);
+        button(Left+425, 176, 299, ui("中文预测资源"), [this] { go(Library, PRE_MODELS); });
+        int i = 0;
+        for (const auto &item : pre_general_switches) {
+            const bool allow = std::string_view(item.key)!="context" || !get("private");
+            toggle(Left+(i%2)*368, 233+(i/2)*62, 356, ui(item.label), item.key, allow);
+            ++i;
+        }
+        label(Left+368, 489, 208, ui("候选数量"));
+        picker(Left+587, 487, 132, {L"3", L"4", L"5", L"6", L"7", L"8", L"9"}, get("pageSize")-3,
+               [this](int i) { set("pageSize", i+3); });
+        if (get("private"))
+            label(Left, 554, Body, ui("学习默认关闭。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。"), 1, true);
     }
 
     std::string channel() { return get("beta") ? "beta" : "stable"; }
     std::string family() { return section ? "interests" : "languages"; }
-    void download(const std::string &kind, const std::string &id = {}) {
+    void startJob(const std::string &kind, const std::string &id = {}, const std::string &part = {}) {
         if (job) { note(ui("请等待当前下载完成。")); return; }
         job = std::make_unique<Job>();
         job->kind = kind;
         job->id = id;
+        job->part = part;
         job->channel = channel();
         note();
         try {
             job->worker = std::thread([j = job.get(), target = window] {
-                j->result = take(prelude_download(nullptr, j->kind.c_str(), j->channel.c_str(),
-                                                 j->id.c_str(), fetch, nullptr));
+                if (j->local()) {
+                    auto bundled = j->part.empty() ? std::string{} : utf8(directory() + L"data");
+                    j->result.ok = request(j->kind, j->id, j->part, bundled).has_value();
+                } else {
+                    j->result = prelude_sync(nullptr, j->kind.c_str(), j->channel.c_str(),
+                                             j->id.c_str(), fetch, nullptr);
+                }
                 PostMessageW(target, Downloaded, 0, 0);
             });
-        } catch (...) { job.reset(); note(ui("无法启动下载。"), true); }
+        } catch (...) {
+            const bool local = job->local();
+            job.reset();
+            note(local ? ui("切换失败，请检查资源和文件权限。") : ui("无法启动下载。"), true);
+        }
     }
     void downloaded() {
         if (!job) return;
         job->worker.join();
-        const bool ok = job->result.has_value(), check = job->id.empty();
-        if (ok && job->kind == "english" && job->channel == channel()) english = split(*job->result, '\t');
+        const bool ok = job->result.ok, check = job->id.empty();
+        if (ok && job->kind == "english" && job->channel == channel()) english = job->result.english;
         if (ok && !check && page == Library && job->kind == family()) selected = job->id;
-        note(!ok ? ui("无法完成更新。请检查网络、频道和资源版本。未校验的文件不会安装。") :
+        if (!ok && job->kind.starts_with("style."))
+            note(ui("未更改样式，请检查文件类型、版本和存储空间。"), true);
+        else if (job->local())
+            note(ok ? ui("已核验并刷新本地资源") : ui("切换失败，请检查资源和文件权限。"), !ok);
+        else note(!ok ? ui("无法完成更新。请检查网络、频道和资源版本。未校验的文件不会安装。") :
              check ? ui("已校验最新目录。") : ui("已完成下载和校验。可在列表查看启用状态。"), !ok);
         job.reset();
         refresh();
     }
     void tabs(const Choices &names) {
+        const int width = page == Prediction ? 176 : 126;
         for (int i = 0; i < int(names.size()); ++i) {
-            button(Left + 136 * i, 111, 126, names[i], [this, i] {
-                if (section != i) { pendingCode.clear(); pendingPhrase.clear(); }
+            button(Left + (width + 10) * i, 111, width, names[i], [this, i] {
+                if (section != i) {
+                    if (page == Prediction && i == PRE_PER_METHOD) restricted = get("default");
+                }
                 section = i;
                 lang = category = guide = 0;
                 filter.clear(); selected.clear();
@@ -822,60 +800,52 @@ class Settings {
             }, section == i);
         }
     }
-    static Text lower(Text t) {
-        if (!t.empty()) CharLowerBuffW(t.data(), DWORD(t.size()));
-        return t;
+    int packResults() {
+        const auto group = category ? utf8(categories.at(category)) : std::string{};
+        int chosen = 0;
+        for (size_t index : packs.filter(utf8(value(search)), lang, group, guide)) {
+            const auto &p = packs.entries()[index];
+            Text state = ui(p.state.c_str());
+            if (p.newer) state += ui(" · 可更新");
+            auto i = row({wide(p.title.c_str()), wide(p.locale.c_str()), wide(p.group.c_str()), state,
+                          wide(p.version.c_str()), std::to_wstring(p.kib) + L" KB"}, int(index));
+            if (p.key == selected) chosen = i;
+        }
+        return chosen;
+    }
+    int entryResults() {
+        const bool terms = page == Library || section == 2;
+        const char *mode = !terms && lang > 0 && size_t(lang) <= std::size(modeIds)
+                          ? pre_code(modeIds[lang - 1]) : nullptr;
+        int chosen = 0;
+        for (size_t n : entries.filter(utf8(value(search)), mode, page == Library ? termKind : 0)) {
+            const auto r = entries.at(n);
+            if (terms) {
+                row({wide(r.text), ui(r.label), wide(r.code), wide(r.note)}, int(n));
+            } else {
+                Text name = wide(r.mode);
+                for (int m : modeIds) if (std::string_view(r.mode) == pre_code(m)) name = method(m);
+                Choices cells{name, wide(r.code), wide(r.text), section ? std::to_wstring(r.count) : L""};
+                if (section) cells.push_back(*r.label ? ui(r.label) : L"—");
+                auto i = row(cells, int(n));
+                if (selected == r.record_key) chosen = i;
+            }
+        }
+        return chosen;
     }
     void results() {
         if (!list || !search) return;
-        const auto q = lower(value(search));
         SendMessageW(list, WM_SETREDRAW, FALSE, 0);
         ListView_DeleteAllItems(list);
         shown.clear();
-        int chosen = 0;
-        for (int n = 0; n < int(data.size()); ++n) {
-            auto &r = data[n];
-            if ((page == Library && !termPack.empty()) || (page == Words && section==2)) {
-                int type = r[0] == "word" ? 1 : r[0] == "phrase" ? 2 : 3;
-                if (page == Library && termKind && termKind != type) continue;
-                auto key = r[2];
-                std::erase(key, ' ');
-                if (!q.empty() && lower(wide((r[1]+" "+r[2]+" "+r[3]+" "+key).c_str())).find(q)==Text::npos) continue;
-                row({wide(r[1].c_str()), type == 1 ? ui("词语") : type == 2 ? ui("短语") : ui("特殊写法"),
-                    wide(r[2].c_str()), wide(r[3].c_str())}, n);
-            } else if (page == Library) {
-                const char *tags[] = {"", "zh", "en", "ja", "ko", "es", "fr", "de", "pt", "ru"};
-                if (lang && !r[1].starts_with(tags[lang])) continue;
-                if (category && wide(r[3].c_str()) != categories.at(category)) continue;
-                int local = std::atoi(r[8].c_str()), available = std::atoi(r[7].c_str());
-                if (guide && (!local || (guide == 2 && (available <= local || r[11] == "0")))) continue;
-                if (!q.empty() && lower(wide((r[0] + " " + r[2] + " " + r[3] + " " + r[4]).c_str())).find(q) == Text::npos) continue;
-                Text state = !local ? (r[11] == "0" ? ui("不可用") : ui("未下载")) :
-                    r[9] == "1" ? ui("已启用") : ui("已停用");
-                if (local && available > local && r[11] == "1") state += ui(" · 可更新");
-                Text version = local ? L"v" + std::to_wstring(local) : L"—";
-                if (available && available != local) version += L" → v" + std::to_wstring(available);
-                auto i = row({wide(r[2].c_str()), wide(r[1].c_str()), wide(r[3].c_str()), state, version,
-                                 std::to_wstring((std::atol(r[5].c_str()) + 1023) / 1024) + L" KB"}, n);
-                if (r[0] == selected) chosen = i;
-            } else {
-                if (lang && r[0] != pre_code(modeIds[lang - 1])) continue;
-                if (!q.empty() && lower(wide((r[1] + " " + r[2]).c_str())).find(q) == Text::npos) continue;
-                Text name = wide(r[0].c_str());
-                for (int m : modeIds) if (r[0] == pre_code(m)) name = method(m);
-                Choices cells{name, wide(r[1].c_str()), wide(r[2].c_str()), section ? wide(r[3].c_str()) : L""};
-                if (section) cells.push_back(r[5] == "2" ? ui("已训练") : r[5] == "1" ? ui("待训练") : L"—");
-                auto i = row(cells, n);
-                if ((section ? r[0]+"\t"+r[1]+"\t"+r[2] : r[1]) == selected) chosen = i;
-            }
-        }
+        int chosen = page == Library && termPack.empty() ? packResults() : entryResults();
         select(chosen);
         SendMessageW(list, WM_SETREDRAW, TRUE, 0);
         RedrawWindow(list, nullptr, nullptr, RDW_ERASE | RDW_INVALIDATE | RDW_ALLCHILDREN);
         if (!drawing) note(std::to_wstring(shown.size()) + ui(" 条匹配结果"));
     }
     void glossary() {
-        data = rows(request("packs.terms", "interests", termPack), 4);
+        entries.load("interests", termPack);
         button(Left, 111, 135, ui("返回词库"), [this] {
             termPack.clear(); termQuery.clear(); termTitle.clear(); note(); refresh();
         });
@@ -886,57 +856,95 @@ class Settings {
                [this](int i){ termKind = i; results(); });
         table(218, 336, {{ui("词条"), 165}, {ui("类型"), 80}, {ui("读音"), 152}, {ui("释义"), 285}});
         results();
-        label(Left, 578, 380, data.empty() ? ui("读取失败，请重新下载此词库。") :
-              ui("共 ") + std::to_wstring(data.size()) + ui(" 条。选中后可复制原文。"), 1, true);
+        label(Left, 578, 380, !entries.size() ? ui("读取失败，请重新下载此词库。") :
+              ui("共 ") + std::to_wstring(entries.size()) + ui(" 条。选中后可复制原文。"), 1, true);
         button(Left+397, 576, 160, ui("查看完整释义"), [this] {
             int i = current(); if (i < 0) return;
-            const auto &r = data.at(i);
-            Text body = wide(r[1].c_str());
-            if (!r[2].empty()) body += L"\n" + wide(r[2].c_str());
-            if (!r[3].empty()) body += L"\n\n" + wide(r[3].c_str());
+            const auto r = entries.at(i);
+            Text body = wide(r.text);
+            if (*r.code) body += L"\n" + wide(r.code);
+            if (*r.note) body += L"\n\n" + wide(r.note);
             MessageBoxW(window, body.c_str(), termTitle.c_str(), MB_OK);
         });
         button(Left+567, 576, 157, ui("复制词条"), [this] {
             int i = current(); if (i < 0) return;
-            bool ok = copy(window, wide(data.at(i)[1].c_str()));
+            bool ok = copy(window, wide(entries.at(i).text));
             note(ok ? ui("已复制词条。") : ui("剪贴板正忙。"), !ok);
         }, true);
     }
+    void predictionComponent(const ExtensionCatalog &catalog) {
+        const auto &parts = catalog.entries;
+        if (catalog.selected < 0) return;
+        Choices titles;
+        for (const auto &p : parts) {
+            auto label = wide(prelude_ui_label(displayLanguage, p.title.c_str()));
+            titles.push_back((p.active ? L"✓  " : L"") + label + L"  ·  " + wide(p.format.c_str()));
+        }
+        const int index = catalog.selected;
+        const auto &entry = parts[index];
+        label(Left, 366, 145, ui("单项替换"));
+        picker(Left+148, 364, 279, titles, index, [this, parts](int i) {
+            if (i >= 0 && i < int(parts.size())) { componentKey = parts[i].key; refresh(); }
+        });
+        button(Left+439, 364, 112, ui("导入"), [this, key = entry.key, title = titles[index]] {
+            if (job) return;
+            const auto path = chooseResource(window, title);
+            if (!path.empty() && ask(ui("仅保存所选文件的本机副本。请只使用可信来源的文件。")))
+                startJob("prediction.set", path, key);
+        }, false, !job);
+        button(Left+563, 364, 161, ui("恢复此项"), [this, key = entry.key] {
+            if (!job && ask(ui("使用当前资源包中的版本，保留其他单项设置。")))
+                startJob("prediction.unset", {}, key);
+        }, false, !job && entry.active);
+    }
+    void modelPacks() {
+        const ExtensionCatalog catalog("prediction", componentKey);
+        const bool bundled = catalog.readable && catalog.selectionDigest.empty();
+        label(Left, 175, Body, ui("中文预测资源"), 2);
+        label(Left, 211, Body, !catalog.readable ? ui("无法读取本地配置。请检查文件权限和格式。") :
+              bundled ? Text(ui("随应用提供")) : L"SHA-256  "+wide(catalog.selectionDigest.substr(0,12).c_str())+L"…");
+        label(Left, 245, Body, ui("选择含 prediction.sha256 的文件夹。切换后，正在输入的内容仍使用原资源。"), 1, true, 46);
+        button(Left, 302, 168, ui("导入"), [this] {
+            if (job) return;
+            const auto path = chooseResource(window, ui("中文预测资源"), true);
+            if (!path.empty() && ask(ui("请只导入含 prediction.sha256 的可信文件夹。验证通过后会替换整包并重置所有单项选择，保留个人数据。")))
+                startJob("prediction.install", path);
+        }, true, !job);
+        button(Left+182, 302, 184, ui("恢复内置资源"), [this] {
+            if (!job && ask(Text(ui("恢复内置中文资源？"))+L"\n"+ui("将移除导入的中文资源包和所有单项替换，保留个人数据。")))
+                startJob("prediction.restore");
+        }, false, !job && !bundled);
+
+        predictionComponent(catalog);
+        if (!english.current) english = prelude_english_status(nullptr);
+        label(Left, 433, Body, ui("英语 · 词库、候选预测和按键模型"), 2);
+        if (english.current) {
+            label(Left, 476, Body, english.damaged ? ui("已下载资源损坏，正在使用离线版") :
+                  !english.downloaded ? ui("当前使用随应用分发的离线版") : ui("当前版本    v") + std::to_wstring(english.current));
+            label(Left, 517, Body, !english.checked ? ui("检查更新以获取所选频道的最新版本。") :
+                  !english.available ? ui("该频道暂无可用更新。") : ui("频道版本    v") + std::to_wstring(english.available) +
+                  (!english.compatible ? ui("    不兼容或低于已安装版本") : L""));
+        }
+        picker(Left, 573, 146, {ui("稳定频道"), ui("测试频道")}, get("beta"), [this](int v) { set("beta", v); });
+        button(Left+158, 573, 151, ui("检查更新"), [this] { startJob("english"); }, false, !job);
+        button(Left+321, 573, 168, ui("下载并安装"), [this] { startJob("english", "en"); }, true, !job);
+        button(Left+501, 573, 210, ui("恢复内置资源"), [this] {
+            if (!job && ask(ui("要移除下载的英语资源并恢复内置版本吗？"))) {
+                bool ok = request("english.restore").has_value();
+                english = {}; note(ok ? ui("已恢复内置版。") : ui("恢复失败。"), !ok); refresh();
+            }
+        }, false, !job);
+    }
     void library() {
         if (!termPack.empty()) { glossary(); return; }
-        tabs({ui("语言包"), ui("兴趣词库"), ui("英文资源")});
-        picker(Left + 449, 111, 126, {ui("稳定频道"), ui("测试频道")}, get("beta"), [this](int v) { set("beta", v); });
-        button(Left + 589, 111, 135, ui("检查更新"), [this] { download(section == 2 ? "english" : family()); }, true);
-        if (section == 2) {
-            if (english.empty()) {
-                auto local = request("english.status");
-                if (local) english = split(*local, '\t');
-            }
-            label(Left, 209, Body, ui("英语 · 词库、候选预测和按键模型"), 2);
-            if (english.size() >= 4) {
-                label(Left, 257, Body, english[3] != "0" ? ui("已下载资源损坏，正在使用离线版") :
-                    english[0] == "1" ? ui("当前使用随应用分发的离线版") : ui("当前版本    v") + wide(english[0].c_str()));
-                label(Left, 302, Body, english.size() < 5 ? ui("检查更新以获取所选频道的最新版本。") :
-                     english[1] == "0" ? ui("该频道暂无可用更新。") : ui("频道版本    v") + wide(english[1].c_str()) +
-                     (english[4] == "0" ? ui("    不兼容或低于已安装版本") : L""));
-            }
-            button(Left, 364, 168, ui("下载并安装"), [this] { download("english", "en"); }, true);
-            button(Left + 182, 364, 184, ui("恢复内置资源"), [this] {
-                if (!job && ask(ui("要移除下载的英语资源并恢复内置版本吗？"))) {
-                    bool ok = request("english.restore").has_value();
-                    english.clear(); note(ok ? ui("已恢复内置版。") : ui("恢复失败。"), !ok); refresh();
-                }
-            });
-            return;
-        }
-        auto raw = request("packs.list", family(), "", channel());
-        data = rows(raw, 12);
-        // Only the built-in language group is an app label. Topic names
-        // and all other resource metadata stay as provided by the catalog.
-        if (!section) for (auto &pack : data) pack[3] = utf8(ui("语言包"));
+        tabs({ui("语言包"), ui("兴趣词库"), ui("预测模型")});
+        if (section == PRE_MODELS) { modelPacks(); return; }
+        picker(Left+449, 111, 126, {ui("稳定频道"), ui("测试频道")}, get("beta"), [this](int v) { set("beta", v); });
+        button(Left+589, 111, 135, ui("检查更新"), [this] { startJob(family()); }, true);
+        const bool readable = packs.load(family(), channel(), utf8(ui("语言包")));
         categories = {ui("全部分类")};
-        for (auto &r : data) {
-            Text group = wide(r[3].c_str());
+        for (const auto &r : packs.entries()) {
+            Text group = wide(r.group.c_str());
             if (std::find(categories.begin(), categories.end(), group) == categories.end()) categories.push_back(group);
         }
         if (category >= int(categories.size())) category = 0;
@@ -948,7 +956,7 @@ class Settings {
         picker(Left + 582, 165, 142, {ui("全部状态"), ui("已下载"), ui("可更新")}, guide, [this](int i){guide = i; results();});
         table(218, 301, {{ui("名称"), 191}, {ui("语言"), 74}, {ui("分类"), 112}, {ui("状态"), 127}, {ui("版本"), 94}, {ui("大小"), 90}});
         results();
-        if (data.empty()) label(Left, 528, Body, raw ? ui("当前没有本地目录。选择频道后点击「检查更新」。") :
+        if (packs.entries().empty()) label(Left, 528, Body, readable ? ui("当前没有本地目录。选择频道后点击「检查更新」。") :
                                ui("无法读取目录，请重新检查更新。"), 0, true);
         else label(Left, 528, Body, ui("选择资源下载或更新。停用会保留文件，删除后可以再次下载。"), 1, true);
         int n = 0;
@@ -959,25 +967,25 @@ class Settings {
             int action = n;
             button(Left + n++ * step, 576, step - 10, name, [this, action] {
                 int i = current(); if (i < 0) return;
-                auto &r = data.at(i);
-                selected = r[0];
+                const auto &r = packs.entries().at(i);
+                selected = r.key;
                 if (action == 5) {
-                    if (r[8] == "0") { note(ui("请先下载选中的词库。"), true); return; }
-                    termPack = r[0]; termTitle = wide(r[2].c_str()); termKind = 0;
+                    if (!r.local) { note(ui("请先下载选中的词库。"), true); return; }
+                    termPack = r.key; termTitle = wide(r.title.c_str()); termKind = 0;
                     termQuery.clear(); note(); refresh(); return;
                 }
                 if (action == 4) {
-                    Text desc = wide(r[4].c_str()) + L"\n\n" + wide((r[1] + "   " + r[3] + "   " + r[0]).c_str());
-                    if (r[6] != "0") desc += ui("\n词条数    ") + wide(r[6].c_str());
-                    if (r[8] != "0") desc += ui("\n安装来源    ") + wide(r[10].c_str());
-                    MessageBoxW(window, desc.c_str(), wide(r[2].c_str()).c_str(), MB_OK);
+                    Text desc = wide(r.description.c_str()) + L"\n\n" + wide((r.locale + "   " + r.group + "   " + r.key).c_str());
+                    if (r.count) desc += ui("\n词条数    ") + std::to_wstring(r.count);
+                    if (r.local) desc += ui("\n安装来源    ") + wide(r.channel.c_str());
+                    MessageBoxW(window, desc.c_str(), wide(r.title.c_str()).c_str(), MB_OK);
                 } else if (job) note(ui("请先等待下载完成。"));
                 else if (!action) {
-                    if (r[11] == "1") download(family(), selected);
+                    if (r.available) startJob(family(), selected);
                     else note(ui("此频道没有可安全安装的版本，请检查更新。"), true);
-                } else if (r[8] == "0") note(ui("请先下载选中的资源。"), true);
+                } else if (!r.local) note(ui("请先下载选中的资源。"), true);
                 else {
-                    if (action == 3 && !ask(ui("确定从本机删除「") + wide(r[2].c_str()) + ui("」吗？"))) return;
+                    if (action == 3 && !ask(ui("确定从本机删除「") + wide(r.title.c_str()) + ui("」吗？"))) return;
                     auto ok = request(action == 1 ? "packs.enable" : action == 2 ? "packs.disable" : "packs.delete",
                                       family(), selected, channel());
                     if (ok) { note(ui("已更新资源状态。")); refresh(); }
@@ -987,17 +995,16 @@ class Settings {
         }
     }
     void personalDictionary() {
-        auto info = request("words.status");
-        Row status = info ? split(*info,'\t') : Row{};
-        const bool loaded = status.size()==4;
-        const Text title = loaded ? ui("个人词库 v")+wide(status[0].c_str())+L" · "+wide(status[1].c_str())+ui(" 词") :
-            info ? ui("尚未导入个人词库") : ui("词库损坏，请移除本机副本并重新导入");
+        const bool readable = entries.load("words");
+        const auto version = entries.summary().version;
+        const bool loaded = version != 0;
+        const Text title = loaded ? ui("个人词库 v")+std::to_wstring(version)+L" · "+std::to_wstring(entries.size())+ui(" 词") :
+            readable ? ui("尚未导入个人词库") : ui("词库损坏，请移除本机副本并重新导入");
         label(Left, 173, 392, title, 2);
         toggle(Left+402, 160, 322, ui("参与拼音预测"), "wordPack", loaded && !get("private"));
         label(Left, 211, Body, ui("选择 Android 通用的 PreludeWords1 文件。最多 5,000 词、512 KB。再次导入更高版本即可更新。"), 1, true);
         search = widget(Field, Left+421, 113, 302, 33, filter, [this]{ filter=value(search); results(); });
         SendMessageW(search, EM_SETCUEBANNER, TRUE, LPARAM(ui("搜索词条、拼音或权重")));
-        data = rows(request("words.terms"), 4);
         table(258, 294, {{ui("词条"),199},{ui("类型"),86},{ui("读音"),276},{ui("权重"),120}});
         results();
         for(int i=0;i<2;++i) {
@@ -1011,19 +1018,19 @@ class Settings {
         }
         button(Left+366,576,173,ui("复制词条"),[this]{
             int i=current(); if (i<0) return;
-            bool ok = copy(window,wide(data.at(i)[1].c_str()));
+            bool ok = copy(window,wide(entries.at(i).text));
             note(ok ? ui("已复制词条。") : ui("剪贴板正忙。"), !ok);
         },false,loaded);
         button(Left+549,576,173,ui("移除词库"),[this]{
             if (!ask(ui("从本机移除个人词库？原始文件、个人短语和记录会保留。"))) return;
             if (request("words.clear")) { filter.clear(); note(ui("已移除本机副本。")); refresh(); }
             else note(ui("无法移除词库。"), true);
-        },false,loaded || !info);
+        },false,loaded || !readable);
     }
     void trainingControls() {
         const bool learning = get("learn") && !get("private");
-        auto status = rows(request("history.status"), 3);
-        const bool hasEntries = !status.empty() && status[0][0] != "0";
+        const auto &status = entries.summary();
+        const bool hasEntries = status.approved != 0;
         toggle(Left, 158, 289, ui("仅使用已训练的记录"), "reviewOnly", learning);
         label(Left+302, 166, 136, ui("自动训练"), 1);
         const std::vector<int> days{0,1,7,30};
@@ -1037,10 +1044,9 @@ class Settings {
             refresh();
         },true,learning && hasEntries);
         Text state = ui("请检查选词记录、学习开关和文件权限。");
-        if (!status.empty()) {
-            const auto &r = status[0];
-            state = Text(ui("已训练")) + L"  " + wide(r[1].c_str()) + L" / " + wide(r[0].c_str());
-            std::time_t stamp = std::strtoll(r[2].c_str(),nullptr,10);
+        if (status.index) {
+            state = Text(ui("已训练")) + L"  " + std::to_wstring(status.trained) + L" / " + std::to_wstring(status.approved);
+            std::time_t stamp = static_cast<std::time_t>(status.trained_at);
             std::tm date{}; wchar_t buf[32]{};
             if (stamp > 0 && localtime_s(&date, &stamp) == 0 && std::wcsftime(buf,32,L"%Y-%m-%d %H:%M",&date))
                 state += Text(L"    ·    ") + ui("上次训练") + L"  " + buf;
@@ -1051,17 +1057,17 @@ class Settings {
             if (!ask(ui("清除训练授权和权重，保留选词记录？"))) return;
             if (!request("history.reset")) note(ui("操作未完成，请检查文件和权限。"),true);
             refresh();
-        },false,hasEntries || status.empty());
+        },false,hasEntries || !status.index);
         table(265,196,{{ui("输入方式"),130},{ui("编码"),155},{ui("内容"),208},{ui("次数"),74},{ui("训练"),128}});
         for (bool add : {true,false}) {
             button(Left+(add?0:147),475,137,add?ui("加入训练"):ui("移出训练"),[this,add]{
                 int i = current(); if (i < 0) return;
-                const auto &r = data.at(i);
-                selected = r[0]+"\t"+r[1]+"\t"+r[2];
-                auto result = request(add?"history.approve":"history.revoke",r[0],r[1],r[2]);
+                const auto r = entries.at(i);
+                selected = r.record_key;
+                auto result = request(add?"history.approve":"history.revoke", r.mode, r.code, r.text);
                 note(result ? ui("已保存") : ui("请检查选词记录、学习开关和文件权限。"),!result);
                 refresh();
-            },false,add ? learning && !data.empty() : hasEntries);
+            },false,add ? learning && entries.size() : hasEntries);
         }
         label(Left+302,479,422,ui("周期到期后，下次确认选词时更新。"),1,true);
     }
@@ -1069,9 +1075,8 @@ class Settings {
         tabs({ui("自定义短语"), ui("选词记录"), ui("个人词库")});
         if (section==2) { personalDictionary(); return; }
         const auto name = std::string(section ? "history." : "phrases.");
-        auto raw = request(name + (section ? "review" : "list"));
-        data = rows(raw, section ? 6 : 3);
-        if (!raw) note(ui("本地文件格式错误。请先检查原始文件。"), true);
+        if (!entries.load(section ? "history" : "phrases"))
+            note(ui("本地文件格式错误。请先检查原始文件。"), true);
         Choices names;
         for (int m : modeIds) names.push_back(method(m));
         auto all = names; all.insert(all.begin(), ui("全部输入方式"));
@@ -1085,18 +1090,19 @@ class Settings {
             SendMessageW(code, EM_SETCUEBANNER, TRUE, LPARAM(ui("编码，如 wxsr")));
             SendMessageW(phrase, EM_SETCUEBANNER, TRUE, LPARAM(ui("短语，如 闻弦输入法")));
             button(Left + 618, 168, 106, ui("添加"), [this] {
-                selected = utf8(value(code));
-                if (!request("phrases.add", pre_code(modeIds[activePhrase]), selected, utf8(value(phrase)))) {
-                    note(ui("请检查编码和短语。拼音请使用小写字母。"), true);
+                auto saved = request("phrases.save", pre_code(modeIds[activePhrase]), utf8(value(code)), utf8(value(phrase)));
+                if (!saved) {
+                    note(ui("无法保存，请检查输入方式、简码和短语"), true);
                     return;
                 }
+                selected = std::move(*saved);
                 pendingCode.clear(); pendingPhrase.clear();
                 note(ui("已添加短语。")); lang = 0; filter.clear(); refresh();
             }, true);
             table(220, 297, {{ui("输入方式"), 136}, {ui("编码"), 196}, {ui("内容"), 284}, {L"", 78}});
         } else trainingControls();
         results();
-        label(Left, 524, Body, ui("本机共 ") + std::to_wstring(data.size()) + ui(" 条。导入会合并条目，导出包含本页全部输入方式。"), 1, true);
+        label(Left, 524, Body, ui("本机共 ") + std::to_wstring(entries.size()) + ui(" 条。导入会合并条目，导出包含本页全部输入方式。"), 1, true);
         int n = 0;
         for (auto &title : {ui("导入 TSV"), ui("导出 TSV"), ui("移除选中"), ui("清空本页")}) {
             int action = n;
@@ -1112,8 +1118,8 @@ class Settings {
                 Result result;
                 if (action == 2) {
                     int i = current(); if (i < 0) return;
-                    auto &r = data[i];
-                    result = request(name + "remove", r[0], r[1], r[2]);
+                    const auto r = entries.at(i);
+                    result = request(name + "remove", r.mode, r.code, r.text);
                 } else if (ask(section ? ui("清空所有输入方式的本地选词记录？无法撤销。") :
                                          ui("清空所有输入方式的自定义短语？无法撤销。"))) result = request(name + "clear");
                 else return;
@@ -1123,20 +1129,54 @@ class Settings {
         }
     }
 
+    bool styleSelector() {
+        const ExtensionCatalog catalog("style");
+        const auto &entries = catalog.entries;
+        Choices names{ui("内置样式")};
+        const int active = catalog.selected + 1;
+        for (const auto &row : entries)
+            names.push_back(wide(row.title.c_str()) + L" · v" + std::to_wstring(row.version) + L" · " + wide(row.key.c_str()));
+        const int y = active ? 465 : 374;
+        if (active) label(Left, y+1, 147, ui("样式扩展"));
+        else {
+            // Built-in looks and each preset group share the two rows of buttons below.
+            Choices groups{ui("内置样式")};
+            for (auto name : pre_preset_groups) groups.push_back(Text(ui("风格预设")) + L" · " + ui(name));
+            if (lookGroup < 0) lookGroup = pre_is_preset(get("look")) ? pre_preset(get("look"))->group + 1 : 0;
+            picker(Left, y, 230, groups, lookGroup, [this](int i) { lookGroup = i; refresh(); });
+            names[0] = ui("样式扩展");
+        }
+        auto styles = picker(Left+(active ? 152 : 241), y, active ? 279 : 214, names, active, [this, entries](int i) {
+            if (job) return;
+            if (i) startJob("style.activate", entries.at(i-1).key);
+            else startJob("style.pause");
+        });
+        EnableWindow(styles, !job && !entries.empty());
+        button(Left+(active ? 443 : 466), y, active ? 155 : 143, ui("导入样式"), [this] {
+            if (job) return;
+            const auto path = chooseResource(window, ui("导入样式"));
+            if (!path.empty()) startJob("style.install", path);
+        }, false, !job && catalog.readable);
+        button(Left+(active ? 610 : 619), y, active ? 114 : 105, catalog.readable ? ui("删除") : ui("清空"),
+               [this, id = active ? entries.at(active-1).key : std::string{}] {
+            if (job) return;
+            auto title = id.empty() ? ui("清空损坏的扩展库？") : ui("移除样式？");
+            if (ask(Text(title) + L"\n" + ui("只删除应用内的副本。")))
+                startJob(id.empty() ? "style.reset" : "style.remove", id);
+        }, false, !job && (active || !catalog.readable));
+        return active != 0;
+    }
     void looks() {
-        input = widget(Preview, Left, 111, Body, 302, ui("候选窗预览，方向键选择，Page Up 和 Page Down 翻页"));
+        const bool custom = styleSelector();
+        input = widget(Preview, Left, 111, Body, custom ? 339 : 249, ui("候选窗预览，方向键选择，Page Up 和 Page Down 翻页"));
         button(Left+619,528,104,plainSample ? ui("配套背景") : ui("纯色背景"),[this] {
             plainSample = !plainSample;
             note(ui("仅切换预览的背景")); refresh();
         });
-        Choices groups{ui("内置样式")};
-        for (auto name : pre_preset_groups) groups.push_back(Text(ui("风格预设")) + L" · " + ui(name));
-        if (lookGroup < 0) lookGroup = pre_is_preset(get("look")) ? pre_preset(get("look"))->group + 1 : 0;
-        picker(Left + Body - 322, 30, 322, groups, lookGroup, [this](int i) { lookGroup = i; refresh(); });
         const int look = get("look"), end = int(std::size(pre_looks));
         const bool preset = pre_is_preset(look);
         const int columns = lookGroup ? 4 : 6, step = (Body + 9) / columns;
-        for (int i = 0, slot = 0; i < end; ++i) {
+        if (!custom) for (int i = 0, slot = 0; i < end; ++i) {
             if (lookGroup != (pre_is_preset(i) ? pre_preset(i)->group + 1 : 0)) continue;
             widget(Choice, Left + slot % columns * step, 427 + (slot / columns) * 48, step - 9, 40, ui(pre_looks[i].name),
                 [this, i] { set("look", i); }, look == i, i);
@@ -1144,17 +1184,19 @@ class Settings {
         }
         Choices swatches{ui("推荐强调色")};
         for (auto &color : pre_swatches) swatches.push_back(ui(color.name));
-        accentPicker = picker(Left, 528, 204, swatches, get("accent"), [this](int i){ set("accent", i); });
-        EnableWindow(accentPicker, !preset);
+        if (!custom) {
+            accentPicker = picker(Left, 528, 204, swatches, get("accent"), [this](int i){ set("accent", i); });
+            EnableWindow(accentPicker, !preset);
+        }
         picker(Left + 217, 528, 160, {ui("跟随系统"), ui("浅色"), ui("深色")}, get("theme"),
                [this](int i){ set("theme", i); });
         Choices sizes;
         for (int n = 10; n <= 22; ++n) sizes.push_back(std::to_wstring(n) + L" pt");
         label(Left + 390, 530, 117, ui("候选字号"));
         picker(Left + 518, 528, 95, sizes, get("fontSize") - 10, [this](int i){ set("fontSize", i + 10); });
-        toggle(Left, 583, 232, ui("按样式记住颜色"), "rememberAccent");
+        if (!custom) toggle(Left, 583, 232, ui("按样式记住颜色"), "rememberAccent");
         toggle(Left + 245, 583, 232, ui("竖向排列候选词"), "vertical");
-        toggle(Left + 490, 583, 232, ui("减少装饰"), "quiet");
+        if (!custom) toggle(Left + 490, 583, 232, ui("减少装饰"), "quiet");
     }
     void tools() {
         const Choices names = {ui("表情"), ui("人物"), ui("情感与爱心"), ui("动物与自然"), ui("食物与饮料"), ui("旅行与地点"),
@@ -1189,13 +1231,13 @@ class Settings {
     void chooseStroke(size_t i) {
         if (i >= pen.choices.size()) return;
         if (pen.output.size() >= 256) { note(ui("已满 256 个字，请先复制并清空。"), true); return; }
-        pen.output += wide(pen.choices[i][0].c_str());
+        pen.output += wide(pen.choices[i].text.c_str());
         pen.clear(window); note(); refresh();
     }
     void inkPage() {
         for (int i=0; i<12; ++i) {
             auto cell = widget(InkCell, Left+366+122*(i%3), 123+89*(i/3), 114, 81,
-                size_t(i) < pen.choices.size() ? wide(pen.choices[i][0].c_str()) : Text{},
+                size_t(i) < pen.choices.size() ? wide(pen.choices[i].text.c_str()) : Text{},
                 [this,i]{chooseStroke(i);}, false, i);
             if (size_t(i) >= pen.choices.size()) EnableWindow(cell,FALSE);
         }
@@ -1226,12 +1268,12 @@ class Settings {
         box(dc, r, active || !i ? tint : tile, active ? accent : line);
         const auto &row = pen.choices[i];
         RECT glyph = r, reading = r;
-        if (get("readings") && !row[1].empty()) {
+        if (get("readings") && !row.reading.empty()) {
             glyph.bottom -= px(17);
             reading.top += px(45);
-            text(dc, reading, wide(row[1].c_str()), muted, 1, DT_CENTER);
+            text(dc, reading, wide(row.reading.c_str()), muted, 1, DT_CENTER);
         }
-        text(dc, glyph, wide(row[0].c_str()), !i ? accent : fg, 3, DT_CENTER);
+        text(dc, glyph, wide(row.text.c_str()), !i ? accent : fg, 3, DT_CENTER);
     }
     void system() {
         const Choices choices{ui("选中首选项"), ui("保留原始输入"), ui("舍弃剩余输入")};
@@ -1297,7 +1339,8 @@ class Settings {
         SendMessageW(window, WM_SETREDRAW, FALSE, 0);
         for (auto &w : widgets) DestroyWindow(w.handle);
         list = input = search = code = phrase = accentPicker = nullptr;
-        borders.clear(); widgets.clear(); data.clear(); labels.clear(); shown.clear(); card.clear();
+        borders.clear(); widgets.clear(); entries.clear(); labels.clear(); shown.clear(); card.clear();
+        packs = {};
         read(); visuals();
         for (int i = 0; i < PageCount; i++)
             widget(Nav, 13, 100 + i * 48, 160, 44, ui(pages[i]), [this, i]{go(i);}, i == page, i);
@@ -1360,8 +1403,8 @@ class Settings {
             auto i = card.hit(GET_X_LPARAM(msg.lParam) - (r.right - card.width()) / 2,
                               GET_Y_LPARAM(msg.lParam) - px(61));
             const int before = currentMode();
-            if (i >= 0 && prelude_choose(trial.get(), card.revision, i)) {
-                deliver();
+            if (i >= 0 && prelude_trial_choose(trial.get(), card.revision, i)) {
+                InvalidateRect(input, nullptr, FALSE);
                 if (before != currentMode()) refresh();
             } else if (i == PRE_PREV_HIT || i == PRE_NEXT_HIT) type(i == PRE_PREV_HIT ? PRE_PAGE_UP : PRE_PAGE_DOWN);
             return true;
@@ -1518,6 +1561,9 @@ public:
         if (!RegisterClassW(&wc)) return 1;
         resources.reset(prelude_load_user(utf8(directory() + L"data").c_str(), nullptr));
         trial.reset(prelude_create(resources.get(), PRE_TRIAL));
+        prelude_trial_boundary(trial.get(), [](const char *text, size_t end) {
+            return previousUnit(wide(text), end);
+        });
         auto dpi = GetDpiForSystem();
         RECT r{0,0,MulDiv(Width, dpi, 96),MulDiv(Height, dpi, 96)}, work{};
         SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -1546,6 +1592,12 @@ public:
 } // namespace prelude::settings
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
-    prelude::settings::Settings app;
-    return app.run(instance, show);
+    const auto com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    int result;
+    {
+        prelude::settings::Settings app;
+        result = app.run(instance, show);
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    return result;
 }

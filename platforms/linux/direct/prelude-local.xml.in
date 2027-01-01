@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component>
+  <name>org.freedesktop.IBus.PreludeLocal</name>
+  <description>Prelude input method, served by prelude-local</description>
+  <exec>"@CMAKE_INSTALL_FULL_BINDIR@/prelude-ibus"</exec>
+  <version>0.1.0</version>
+  <author>Prelude</author>
+  <license>Apache-2.0</license>
+  <engines>
+    <engine>
+      <name>prelude-local</name>
+      <longname>闻弦 · Prelude（独立服务）</longname>
+      <description>Prelude Chinese and English input, standalone service</description>
+      <language>zh_CN</language>
+      <license>Apache-2.0</license>
+      <icon>@CMAKE_INSTALL_FULL_DATADIR@/icons/hicolor/48x48/apps/prelude.png</icon>
+      <layout>default</layout>
+      <symbol>弦</symbol>
+    </engine>
+  </engines>
+</component>

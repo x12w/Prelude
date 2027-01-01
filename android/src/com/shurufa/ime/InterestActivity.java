@@ -31,7 +31,6 @@ import java.util.Set;
 
 /** A single draft spans category browsing, overlapping combinations, word previews and search. */
 public final class InterestActivity extends Activity {
-    static final int REQUEST=146;
     static final int CATEGORIES=0,BUNDLES=1,CHOSEN=2,DOWNLOADED=3;
     private static final int ROOT=0,GROUP=1,PACK=2;
     private static final String ALL="*";
@@ -54,7 +53,7 @@ public final class InterestActivity extends Activity {
     }
 
     static void open(Activity host,String code) {
-        host.startActivityForResult(new Intent(host,InterestActivity.class).putExtra("language",code),REQUEST);
+        host.startActivityForResult(new Intent(host,InterestActivity.class).putExtra("language",code),SettingsRequest.INTERESTS);
     }
 
     static String region(String tag) {

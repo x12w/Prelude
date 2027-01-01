@@ -30,7 +30,7 @@ def main():
     if args.platform in ('all', 'ios'):
         sdks.append('iphoneos')
     (OUT / 'include').mkdir(parents=True, exist_ok=True)
-    for header in ('prelude.h', 'prelude_platform.h', 'prelude_colors.h', 'prelude_art.h', 'prelude_presets.h', 'prelude_preset_data.h', 'prelude_card.h'):
+    for header in ('prelude.h', 'prelude_platform.h', 'prelude_colors.h', 'prelude_style.h', 'prelude_art.h', 'prelude_presets.h', 'prelude_preset_data.h', 'prelude_modes.h', 'prelude_settings.h', 'prelude_card.h'):
         shutil.copyfile(ROOT / 'engine/include' / header, OUT / 'include' / header)
     env = dict(os.environ, MACOSX_DEPLOYMENT_TARGET='12.0', IPHONEOS_DEPLOYMENT_TARGET='15.0')
     # The shared loader verifies local receipts. Build the library only,

@@ -340,9 +340,7 @@ public final class PredictionProbe {
 
     static void publishing() throws Exception {
         Engine e = ShurufaIME.engine();
-        Field habits = ShurufaIME.class.getDeclaredField("habits");
-        habits.setAccessible(true);
-        InputHabits h = (InputHabits) habits.get(null);
+        InputHabits h = HabitStore.current(ime);
         int count = h.events;
         normal(); ime.editor.accepts=false;
         enter("nihao"); enter("hello");
@@ -365,7 +363,7 @@ public final class PredictionProbe {
         for (String op : new String[]{"tap","SPACE","，","deferred","switch","t9"}) {
             boolean t9 = op.equals("t9");
             ime.prefs.putString("mode", t9 ? "t9" : "qwerty");
-            ShurufaIME.installUpdate(WordPack.EMPTY,null,-1,false); settled();
+            PredictionDelivery.words(WordPack.EMPTY,false); settled();
             normal();
             if (t9) for (char digit:Engine.toT9("banwei").toCharArray()) ime.onKey("T"+digit);
             else type("banwei");
@@ -376,7 +374,7 @@ public final class PredictionProbe {
                 ime.onKey("CLEAR");
                 gate=pause(); type("banwei"); ime.onKey("SPACE");
             }
-            ShurufaIME.installUpdate(pack,null,-1,false); Handler.drain();
+            PredictionDelivery.words(pack,false); Handler.drain();
             if (op.equals("switch")) {
                 finish();
                 check(ime.editor.fixed.isEmpty(), "no commit on field switch");
@@ -392,7 +390,7 @@ public final class PredictionProbe {
             ime.prefs.putString("mode","qwerty");
             normal(); type("banwei"); settled();
             check(first().equals("班味"), "next composition uses latest snapshot " + op + " " + first());
-            ShurufaIME.installUpdate(WordPack.EMPTY,null,-1,true); settled();
+            PredictionDelivery.words(WordPack.EMPTY,true); settled();
             check(!first().equals("班味"), "revoked pack invalidates active candidates");
             finish(); e.user.clear();
         }
@@ -417,8 +415,8 @@ public final class PredictionProbe {
         ime.clipboardService.simulate(new ClipData("sensitive",true));
         ime.onTool("clipboard"); flush();
         check(view.clips.isEmpty(), "no flagged clip");
-        check(ShurufaIME.clipPreview("\u0014-\u0014-\u0014-").equals("[表情][表情][表情]")
-                && ShurufaIME.clipPreview("[拥抱]🤗").equals("[拥抱]🤗"), "face markers are readable only in preview");
+        check(KeyboardLabels.clipPreview("\u0014-\u0014-\u0014-").equals("[表情][表情][表情]")
+                && KeyboardLabels.clipPreview("[拥抱]🤗").equals("[拥抱]🤗"), "face markers are readable only in preview");
         // 控制符与后一个字符合为表情标记，不能对上屏内容调用 trim()。
         for (String raw : Arrays.asList("[拥抱][拥抱][拥抱]", "\u0014-\u0014-\u0014-",
                 "\u0014-[拥抱][拥抱]", " \t\\n\r\n[拥抱]🤗  ", "\u0014\r\u0014\t\u0014\n")) {

@@ -12,8 +12,10 @@ import sys
 import tempfile
 import zlib
 if __package__:
+    from .prediction_files import INDEX, inventory
     from .words import canonical, pack, pack_dialogue, pack_initials
 else:
+    from prediction_files import INDEX, inventory
     from words import canonical, pack, pack_dialogue, pack_initials
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -246,7 +248,7 @@ def build_tables(data, out):
 def build_supplement(out, phrases):
     # Exact lookups only. A bit at each syllable boundary preserves explicit
     # separators without generating every possible combination of apostrophes.
-    t9 = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
+    t9 = str.maketrans('abcdefghijklmnopqrstuvwxyz', (BASE / 't9.txt').read_text('ascii').strip())
     items = []
     for reading, words in rows(BASE / 'rare.tsv'):
         parts = reading.split()
@@ -353,7 +355,8 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
             pack_initials(BASE / 'nine-initials.bin', tmp / 'nine-initials.bin', nine=True)
             shutil.copyfile(BASE / 'nine-order.bin', tmp / 'nine-order.bin')
             shutil.copyfile(BASE / 'nine-short.bin', tmp / 'nine-short.bin')
-            shutil.copyfile(BASE / 'nine-phrases.bin', tmp / 'nine-phrases.bin')
+            if words:
+                shutil.copyfile(BASE / 'nine-phrases.bin', tmp / 'nine-phrases.bin')
         if spelling:
             shutil.copyfile(spelling, tmp / 'spelling.bin')
         if letters:
@@ -365,6 +368,12 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
         (tmp / 'licenses').mkdir()
         for path in (ROOT / 'licenses').glob('*.txt'):
             shutil.copyfile(path, tmp / 'licenses' / path.name)
+        groups = {'base', 'rare'}
+        groups.update(group for group, enabled in (
+            ('common', common), ('short', nine), ('clauses', nine and words), ('spans', phone),
+            ('chat', chat), ('words', words), ('spelling', spelling),
+            ('letters', letters), ('keys', keys), ('nine', nine)) if enabled)
+        index = inventory(tmp, groups, phone=phone)
         for file in sorted(tmp.rglob('*')):
             if file.is_file():
                 path = dest / file.relative_to(tmp)
@@ -383,13 +392,17 @@ def stage(data, dest, desktop=None, transformer=True, spelling=None, initials=Tr
                                      ('nine-initials.bin', b'P9N1', nine),
                                      ('nine-order.bin', (b'P9R2', b'P9R3'), nine),
                                      ('nine-short.bin', b'P9S3', nine),
-                                     ('nine-phrases.bin', (b'P9C1', b'P9C2'), nine)]:
+                                     ('nine-phrases.bin', (b'P9C1', b'P9C2'), nine and words)]:
             old = dest / name
             if not enabled and old.is_file():
                 with old.open('rb') as src:
                     ours = src.read(4).startswith(magic)
                 if ours:
                     old.unlink()
+        # A reader observing a partially rebuilt directory must reject it.
+        # Replace the manifest only after the last file has been published.
+        (tmp / INDEX).write_bytes(index)
+        os.replace(tmp / INDEX, dest / INDEX)
     model = '5-gram' if desktop or phone else '3-gram'
     if words:
         model += ' + words'

@@ -10,12 +10,12 @@ namespace prelude::settings {
 class Pen {
     ULONG_PTR revision = 0;
     std::thread worker;
-    Result result;
+    std::vector<InkCandidate> result;
 public:
     static constexpr UINT Ready = WM_APP + 12;
     static constexpr UINT_PTR Timer = 31;
     std::vector<float> points;
-    Table choices;
+    std::vector<InkCandidate> choices;
     Text output;
     bool down = false;
 
@@ -53,16 +53,15 @@ public:
         KillTimer(w, Timer);
         if (points.empty() || down) return;
         worker = std::thread([this, w, resources, seq=revision, sample=points] {
-            result = take(prelude_handwriting(resources, sample.data(), sample.size()/3));
+            result = recognizeInk(resources, sample);
             PostMessageW(w, Ready, seq, 0);
         });
     }
     bool complete(WPARAM seq) {
         if (!worker.joinable()) return false;
         worker.join();
-        if (seq != revision) { result.reset(); return false; }
-        choices = rows(result, 2);
-        result.reset();
+        if (seq != revision) { result.clear(); return false; }
+        choices = std::move(result);
         return true;
     }
     void draw(HDC dc, RECT board, COLORREF line, COLORREF ink, int width) const {

@@ -2,7 +2,10 @@ package com.shurufa.ime;
 
 import android.os.Build;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.SurroundingText;
 import java.util.concurrent.CountDownLatch;
 
 import static android.text.InputType.TYPE_CLASS_TEXT;
@@ -20,6 +23,8 @@ final class DragAndTapTests {
         mirrored();
         refusals();
         delayed();
+        leftWhileMoving();
+        leftSpan();
         practice();
         ime.prefs.edit().remove(CompositionExit.MOVE).apply();
         System.out.println("PASS "+(checks-start)+" live range, permission and relocation checks");
@@ -255,7 +260,7 @@ final class DragAndTapTests {
         finish();
     }
 
-    private static final class Editor extends InputConnection {
+    private static class Editor extends InputConnection {
         boolean ignoreRange, failMark, failResume;
         int limit=Integer.MAX_VALUE;
         @Override public boolean setSelection(int a,int b) {
@@ -276,11 +281,15 @@ final class DragAndTapTests {
 
     private static Editor editor() throws Exception {
         Editor editor=new Editor();
+        open(editor);
+        return editor;
+    }
+
+    private static void open(Editor editor) throws Exception {
         editor.fixed="AB"; editor.after="CD";
         EditorInfo info=new EditorInfo(); info.inputType=TYPE_CLASS_TEXT;
         ime.editor=editor;
         ime.onStartInputView(info,false); settled();
-        return editor;
     }
 
     private static void refusals() throws Exception {
@@ -344,6 +353,185 @@ final class DragAndTapTests {
             else if (test==1) field("abc你好d","e");
             else field("","");
             finish();
+        }
+    }
+
+    /** The application leaves this field inside the given call, counted from
+     * the moment it is armed. Any later call except endBatchEdit is late. */
+    private static final class Leaving extends Editor {
+        static final int ACCEPT=0, REFUSE=1, THROW=2;
+        final Runnable host;
+        final int when, result;
+        boolean armed, left, taken, quietAfterCommit;
+        int calls, late;
+
+        Leaving(Runnable host,int when,int result) { this.host=host; this.when=when; this.result=result; }
+
+        private void step() {
+            if (left) { late++; return; }
+            if (!armed || ++calls!=when) return;
+            armed=false;
+            host.run();
+            left=true;
+        }
+        /** The answer to the write during which the field was left. */
+        private boolean wrote(boolean ok) {
+            boolean before=left;
+            step();
+            if (before || !left) return ok;
+            if (result==THROW) throw new IllegalStateException("closed while writing");
+            return ok && result==ACCEPT;
+        }
+        private void looked() { if (left || !taken || !quietAfterCommit) step(); }
+
+        @Override public boolean beginBatchEdit() { boolean ok=super.beginBatchEdit(); step(); return ok; }
+        @Override public boolean setSelection(int a,int b) { return wrote(super.setSelection(a,b)); }
+        @Override public boolean finishComposingText() { return wrote(super.finishComposingText()); }
+        @Override public boolean setComposingText(CharSequence word,int at) { return wrote(super.setComposingText(word,at)); }
+        @Override public boolean commitText(CharSequence text,int at) {
+            boolean ok=wrote(super.commitText(text,at));
+            if (!left) taken=true;
+            return ok;
+        }
+        @Override public SurroundingText getSurroundingText(int a,int b,int flags) {
+            SurroundingText s=super.getSurroundingText(a,b,flags); looked(); return s;
+        }
+        @Override public ExtractedText getExtractedText(ExtractedTextRequest r,int flags) {
+            ExtractedText s=super.getExtractedText(r,flags); looked(); return s;
+        }
+        @Override public CharSequence getTextBeforeCursor(int n,int flags) {
+            if (left) late++;
+            return super.getTextBeforeCursor(n,flags);
+        }
+        @Override public CharSequence getTextAfterCursor(int n,int flags) {
+            if (left) late++;
+            return super.getTextAfterCursor(n,flags);
+        }
+        @Override public CharSequence getSelectedText(int flags) {
+            if (left) late++;
+            return super.getSelectedText(flags);
+        }
+    }
+
+    /** With a new session, or with only the connection replaced so far. */
+    private static Runnable leave(InputConnection next,boolean session,boolean typed) {
+        return () -> {
+            if (session) ime.onFinishInput();
+            ime.editor=next;
+            if (!session) return;
+            EditorInfo info=new EditorInfo(); info.inputType=TYPE_CLASS_TEXT;
+            ime.onStartInputView(info,false);
+            if (typed) type("ni");
+        };
+    }
+
+    private static void leftWhileMoving() throws Exception {
+        ime.prefs.putBoolean("record_chinese",true).putInt(CompositionExit.MOVE,CompositionExit.FIRST);
+        for (int result=Leaving.ACCEPT;result<=Leaving.THROW;result++) for (boolean session:new boolean[]{true,false}) {
+            leaving("nihao",true,false,session,false,result);
+            leaving("nihao",true,true,session,false,result);
+        }
+        leaving("nihao",true,false,true,true,Leaving.ACCEPT);
+        leaving("nihao",true,true,true,true,Leaving.ACCEPT);
+        ime.prefs.putString("mode","wubi");
+        for (int result=Leaving.ACCEPT;result<=Leaving.THROW;result++) for (boolean session:new boolean[]{true,false}) {
+            leaving("w",true,false,session,false,result);
+            // An exception from a plain commit is still reported to the caller.
+            if (result!=Leaving.THROW) leaving("w",false,false,session,false,result);
+        }
+        ime.prefs.putString("mode","qwerty");
+        ShurufaIME.engine().user.clear();
+    }
+
+    /** Leave at every editor call in turn, then once not at all. */
+    private static void leaving(String keys,boolean tap,boolean deferred,boolean session,boolean typed,int result) throws Exception {
+        UserModel history=ShurufaIME.engine().user;
+        boolean pinyin=keys.equals("nihao");
+        for (int when=1;;when++) {
+            String label=keys+" tap="+tap+" deferred="+deferred+" session="+session+" typed="+typed+" result="+result+" call="+when;
+            history.clear();
+            InputConnection next=new InputConnection();
+            next.fixed="new"; next.after="!";
+            Leaving old=new Leaving(leave(next,session,typed),when,result);
+            old.quietAfterCommit=true;
+            open(old);
+            CountDownLatch gate=deferred ? pause() : null;
+            String word="你好";
+            try {
+                type(keys);
+                if (!deferred) { settled(); word=first(); }
+                check(!word.isEmpty() && ime.hasDraft(),"draft before leaving "+label);
+                if (tap) old.setSelection(3,3);
+                if (!deferred) old.armed=true;
+                if (tap) ime.onUpdateSelection(2,2,3,3,-1,-1); else ime.onKey("SPACE");
+                if (deferred) old.armed=true;
+            } finally { if (gate!=null) gate.countDown(); }
+            settled();
+            old.armed=false;
+            String text=old.fixed+old.composing+old.selected+old.after;
+            check(old.late==0,"calls to the editor after it was left: "+old.late+" "+label);
+            check(old.batch==0,"every batch is ended "+label);
+            check(text.equals("ABCD") || text.equals("AB"+word+"CD"),"at most one commit "+text+" "+label);
+            if (!old.left) {
+                check(when>1,"commit observed "+label);
+                if (tap) field("AB"+word+"C","D"); else field("AB"+word,"CD");
+                check(!ime.hasDraft() && (!pinyin || !history.records().isEmpty()),"normal receipt kept "+label);
+                finish();
+                break;
+            }
+            check(next.fixed.equals("new") && next.after.equals("!") && next.composing.isEmpty() && next.batches==0,
+                    "new field untouched "+next.fixed+"["+next.composing+"]"+next.after+" "+label);
+            // Leaving at the last caret move comes after a valid receipt.
+            if (!old.taken) check(history.records().isEmpty(),"old word learned "+label);
+            if (typed) {
+                check(ime.hasDraft() && view.composing.replace("'","").equals("ni") && !view.candidates.isEmpty(),
+                        "draft of the new session kept "+view.composing+" "+label);
+                ime.onKey("ENTER"); settled();
+                check(next.fixed.equals("newni") && next.after.equals("!"),"new session still types "+next.fixed+" "+label);
+            } else if (session) check(!ime.hasDraft(),"old draft in the new session "+label);
+            finish();
+        }
+        history.clear();
+    }
+
+    private static Leaving span(int when,int result) {
+        Leaving e=new Leaving(() -> { },when,result);
+        e.fixed="AB"; e.after="CD";
+        e.setComposingText("teh",1);
+        return e;
+    }
+
+    /** Mirrored words need a downloaded keyboard in the service. Check both
+     * edits directly, including the way back after a refused composition. */
+    private static void leftSpan() {
+        for (int result=Leaving.ACCEPT;result<=Leaving.THROW;result++) {
+            for (boolean refuse:new boolean[]{false,true}) for (int when=1;;when++) {
+                String label="keep refuse="+refuse+" result="+result+" call="+when;
+                Leaving e=span(when,result);
+                EditorRelocation.Origin origin=EditorRelocation.Origin.read(e,"teh");
+                check(e.setSelection(6,6),"host moves the caret");
+                EditorRelocation move=EditorRelocation.at(e,origin,"teh",6);
+                check(move!=null,"relocatable span");
+                e.failResume=refuse;
+                e.armed=true;
+                boolean moved=move.apply(e,"",true,new CommitTrail(),() -> !e.left,null);
+                check(e.late==0 && e.batch==0,"stale span edit "+e.late+" "+label);
+                if (e.left) { check(!moved,"left editor is no success "+label); continue; }
+                check(moved!=refuse && e.fixed.equals(refuse ? "ABtehC" : "ABC")
+                        && e.composing.equals(refuse ? "" : "teh") && e.after.equals("D"),"span moved or put back "+label);
+                break;
+            }
+            for (int when=1;;when++) {
+                String label="inside result="+result+" call="+when;
+                Leaving e=span(when,result);
+                EditorRelocation.Origin origin=EditorRelocation.Origin.read(e,"teh");
+                e.armed=true;
+                boolean edited=origin.editInside(e,"tehx",1,() -> !e.left);
+                check(e.late==0 && e.batch==0,"stale edit inside a word "+e.late+" "+label);
+                if (e.left) continue;
+                check(edited && e.fixed.equals("AB") && e.composing.equals("tehx") && e.after.equals("CD"),"edited in place "+label);
+                break;
+            }
         }
     }
 

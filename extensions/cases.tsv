@@ -1,0 +1,53 @@
+ok	PreludeLayout1	pack-1	1	换位\nqwerty	y z	z y\n
+ok	PreludeLayout1	pack-1	1	换位\r\nqwerty	y z	z y\r\n
+ok	PreludeLayout1	pack-1	1	换位\nqwerty	y z	z y\nt9	T1 T2 T3	T3 T1 T2\n
+ok	PreludeLayout1	pack-1	1	换位\nstroke	S1 S6	S6 S1\n
+ok	PreludeLayout1	reach	1	加宽\nqwerty	q w	q w	110 90\n
+ok	PreludeLayout1	reach	1	加宽\nt9	T1 T2 T3	T3 T2 T1	105 90 105\n
+ok	PreludeLayout1	layout-aaaaaaaaaaaaaaaaaaaaaaaaa	999999999	012345678901234567890123456789123456789🌱\nqwerty	y z	z y\n
+bad	PreludeLayout1	layout-aaaaaaaaaaaaaaaaaaaaaaaaa-	999999999	012345678901234567890123456789123456789🌱\nqwerty	y z	z y\n
+bad	PreludeLayout1	layout-aaaaaaaaaaaaaaaaaaaaaaaaa	1000000000	012345678901234567890123456789123456789🌱\nqwerty	y z	z y\n
+bad	PreludeLayout1	layout-aaaaaaaaaaaaaaaaaaaaaaaaa	999999999	012345678901234567890123456789123456789🌱1\nqwerty	y z	z y\n
+bad	PreludeLayout2	a	1	中间有空格\nqwerty	y z	z y\n
+ok	PreludeLayout1	a	1	A 中文 ✨\nqwerty	y z	z y\n
+bad	PreludeLayout1	reach	1	加宽\nqwerty	q w	w q	111 90\n
+bad	PreludeLayout1	reach	1	加宽\nqwerty	q w	w q	89 110\n
+bad	PreludeLayout1	reach	1	加宽\nqwerty	q w	q w	100 100\n
+bad	PreludeLayout1	reach	1	加宽\nqwerty	q w	w q	100\n
+bad	PreludeLayout1	reach	1	加宽\nqwerty	q w	w q	110 90 95\n
+bad	PreludeLayout1	reach	1	加宽\nqwerty	q w	w q	110 90	a\n
+bad	PreludeLayout1	reach	1	加宽\nqwerty	q DEL	DEL q	110 90\n
+ok	PreludeLayout1	pack-1	1	换位\nqwerty	DEL COMMA DOT ENTER	ENTER DOT COMMA DEL\n
+ok	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#c0c0c0	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	0	2\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y z	z y
+bad	PreludeLayout1	pack-1	1	<img>\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	1	　\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y z	z y\n\n
+bad	﻿PreludeLayout1	pack-1	1	换位\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y z	z y\nqwerty	a b	b a\n
+bad	PreludeLayout1	pack-1	1	‮X\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	1	 test\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	1	XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	012	换位\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	0	换位\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	2147483649	换位\nqwerty	y z	z y\n
+bad	PreludeLayout1	../test	1	换位\nqwerty	y z	z y\n
+bad	PreludeLayout1	pack-1	1	换位\nbad	y z	z y\n
+bad	PreludeLayout1	pack-1	1	换位\nt9	y z	z y\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y  z	z y\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	z z	z y\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y z	y y\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y z	y z\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y z	z x\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	SEND paste	paste SEND\n
+bad	PreludeLayout1	pack-1	1	换位\nqwerty	y z	y z z\n
+bad	PreludeLayout9	pack-1	1	换位\nqwerty	y z	z y\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#101010	#ffffff	#c0c0c0	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	0	2\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#c0c0c0	#111111	#f5f5f5	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	0	2\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#222222	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	0	2\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#c0c0c0	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#111111	#111111\nshape	0	2\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#c0c0c0	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nurl	0	2\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#c0c0c0	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	25	2\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#c0c0c0	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	0	3\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#fc0c0c0	#111111	#005544	#ffffff\ndark	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	0	2\n
+bad	PreludeStyle1	style-1	1	Spring\nlight	#e5e5e5	#ffffff	#c0c0c0	#111111	#005544	#ffffff\nlight	#101010	#202020	#303030	#eeeeee	#88ccaa	#111111\nshape	0	2\n

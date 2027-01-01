@@ -6,7 +6,7 @@ const ORDER: usize = 5;
 const SUFFIX: usize = 1 << (3 * ORDER);
 const FIRST: usize = (SUFFIX - 1) / 7;
 const ROWS: usize = FIRST + SUFFIX;
-const T9: &[u8; 26] = b"22233344455566677778889999";
+const T9: &[u8] = include_bytes!("../../prediction/t9.txt");
 
 pub struct Usage {
     counts: Vec<[[u32; 9]; 2]>,

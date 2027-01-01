@@ -280,7 +280,7 @@ public final class DeleteTests {
         check(view.composing.isEmpty(),"reselecting cannot reactivate a stale draft");
         // The first dictionary load may finish between clear and undo. A raw
         // draft has no pending choice from the previous engine to invalidate.
-        Field decoder=ShurufaIME.class.getDeclaredField("shared"); decoder.setAccessible(true);
+        Field decoder=DecoderResources.class.getDeclaredField("shared"); decoder.setAccessible(true);
         Engine loaded=ShurufaIME.engine();
         check(loaded!=null,"cold-start fixture has a decoder");
         try {
@@ -333,8 +333,7 @@ public final class DeleteTests {
     private static List<String> rows() { return ShurufaIME.engine().user.historyNewestFirst(); }
 
     private static Properties keys() throws Exception {
-        Field f=ShurufaIME.class.getDeclaredField("habits"); f.setAccessible(true);
-        return counts(((InputHabits)f.get(null)).keys);
+        return counts(HabitStore.current(ime).keys);
     }
 
     private static Properties counts(KeyCounts keys) {

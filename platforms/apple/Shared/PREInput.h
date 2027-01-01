@@ -3,6 +3,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+#if TARGET_OS_OSX
+@interface PREInkCandidate : NSObject
+@property(nonatomic, readonly) NSString *text, *reading;
+@end
+#endif
+
 // Snapshots own their strings so host callbacks can re-enter the controller.
 @interface PREState : NSObject
 #if TARGET_OS_OSX
@@ -22,14 +28,23 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface PREInput : NSObject
 - (nullable instancetype)initWithOptions:(unsigned)options;
+#if TARGET_OS_IOS
+- (BOOL)selectionChanged;
+- (nullable PREInput *)newSessionWithOptions:(unsigned)options;
+#endif
 - (PREState *)state;
 - (void)reset;
 - (BOOL)canUseContext;
 #if TARGET_OS_OSX
+- (unsigned)contextRequest:(unsigned)key modifiers:(unsigned)modifiers;
+- (NSString *)trialText;
+- (BOOL)trialKey:(unsigned)key modifiers:(unsigned)modifiers;
+- (BOOL)trialChoice:(NSInteger)index revision:(uint64_t)revision;
+- (void)clearTrial;
 - (BOOL)canPaste;
 - (void)acknowledge:(uint64_t)revision;
 - (nullable PREState *)clipboard:(NSString *)text;
-- (nullable NSString *)handwritten:(NSData *)sample;
+- (NSArray<PREInkCandidate *> *)handwritten:(NSData *)sample;
 - (NSArray<NSString *> *)assist:(NSString *)query;
 #endif
 - (void)setPrivacy:(int)level;

@@ -1,6 +1,14 @@
 # Prelude / 闻弦 · Android
 
-面向 Android 8.0 及以上版本，使用 Java 预测引擎和 ONNX Runtime Android 1.22.0。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
+面向 Android 8.0 及以上版本，由 Java 管理输入会话和 ONNX Runtime Android 1.22.0，可通过 JNI 使用[公共 Rust 解码库](../docs/decoder-unification.md)。键盘支持离线解码。应用更新、词库更新和通用模型更新分别管理。
+
+支持在设置首页的「词库与模型」中[更换本地长句模型和扩展词库](../docs/runtime-architecture.md)。中文选词和输入习惯的设置见[个人学习](../docs/prediction-updates.md)。
+
+## 0.2.23 Beta（versionCode 78）
+
+- 在首页打开[键盘扩展](../docs/extensions.md)，分别试用键位和样式。内置六个示例，包括「海盐薄荷」和「杏仁朱砂」两款样式。
+- 在「词库与模型」单独更换长句模型、整词索引和个人词库。切换输入框时，已确认的文字只交给原输入框。[试用步骤](../docs/whats-new.md)
+- 接入[共享解码器](../docs/decoder-unification.md)和两份内置[中文语境模型](../docs/prediction-updates.md#中文语境预测)，结合上文和已启用的兴趣词库调整候选顺序。
 
 ## 0.2.22 Beta（versionCode 77）
 
@@ -245,9 +253,29 @@
 
 ## 构建与测试
 
+[解码器构建脚本](decoder/build.sh)支持三种选择，预览包和正式包使用相同的环境变量。
+
+| `PRELUDE_DECODER` | 行为 |
+| --- | --- |
+| `auto`（默认） | 找到 Rust、NDK 和所需目标时编译共享库。缺少工具链时保留 Java 兼容构建。编译或链接失败会终止打包 |
+| `rust` | 所有目标都必须包含 `libprelude_decoder.so`。适合正式验证和对照测试 |
+| `java` | 只使用 Java 兼容实现，便于无 NDK 构建和回归定位 |
+
+Rust 构建需要 `cargo`、`rustc`、Android NDK 以及 `aarch64-linux-android` 标准库，预览包还需要 `x86_64-linux-android`。可用 `ANDROID_NDK_HOME` 指定 NDK，未指定时也会检查 `ANDROID_NDK_ROOT` 和 SDK 下的 `ndk/`。应用最低 API 为 26。打包脚本会检查原生库的 16 KiB 对齐。索引或模型可以在运行时替换，后端在进程初始化时确定。
+
+在仓库根目录执行 `bash android/jvmtest/audit/decoder-layers.sh`，可用 JDK 17 或更高版本单独检查依赖方向。脚本隔离编译解码接口、后端、装载入口、词包、历史、归档和用户档案，再用 `jdeps` 核对这些类只依赖 `java.base`。无需 SDK、模型或词库。下方两轮完整审计也会执行此检查。
+
+```bash
+# 使用相同的语料、词库和 ONNX Runtime 桌面版运行两轮审计
+PRELUDE_TEST_DECODER=java bash android/jvmtest/audit/run.sh "$PWD/data" "$PWD/android/jvmtest/onnxruntime-1.20.0.jar"
+PRELUDE_TEST_DECODER=rust bash android/jvmtest/audit/run.sh "$PWD/data" "$PWD/android/jvmtest/onnxruntime-1.20.0.jar"
+```
+
+第二轮会为当前计算机编译 JNI 库，额外运行 `-Xcheck:jni` 和两套实现的逐项比较。普通 JVM 工具默认仍使用 Java。单独测试 JNI 时，可执行 `PRELUDE_DECODER=rust bash android/decoder/build.sh "$out" host` 并向 JVM 传入 `-Dprelude.decoder=rust -Djava.library.path="$out"`。检查项目见[解码器验证](../docs/decoder-unification.md#如何验证)。
+
 在仓库根目录运行，准备 Python 3.9 或更高版本、JDK 17 或更高版本、Android SDK Platform 35、Build Tools 35.0.0、`zip`、`unzip` 和 `readelf`。`ANDROID_HOME` 指向 SDK 根目录。数据目录需包含 [stage-assets.sh](stage-assets.sh) 列出的基础词表、二元组、手写数据、五笔和英文数据，以及 `lm/vocab.txt`。Android 构建从仓库读取 [候选模型](../prediction/candidates.onnx)和[按键模型](models/keys.onnx)。`data/lm/model.onnx` 仍供基础引擎和旧版本对照使用。构建校验运行库、源码包、[预测资源](models/prediction.sha256)以及[内置词表和常用拼写](../docs/word-pack-format.md#应用内置版本)的 SHA-256。
 
-为兼容旧版更新器的 64 MiB 上限，正式包和预览包都会[无损压缩五项内置资源](../docs/builtin-data-formats.md#android-安装包内的压缩)。构建时先校验原文件，再用应用的解码器逐字节比对。发布前还需检查签名后的 APK 大小。
+为兼容旧版更新器的 64 MiB 上限，正式包和预览包都会[无损压缩部分内置资源](../docs/builtin-data-formats.md#android-安装包内的压缩)。构建需要带 `lzma` 模块的 Python。构建时先校验原文件，再用应用的解码器逐字节比对。比对不依赖特定厂商的 JVM。内存分配回归只在 JVM 提供线程分配计数时测量，否则日志的 `Allocation check` 一行会注明跳过原因。发布前还需检查签名后的 APK 大小。
 
 ```bash
 M=https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0
@@ -412,7 +440,7 @@ JVM 评测（`jvmtest/`）：九键整句 top1 64.3% / top3 72.7%（全拼 76.0%
 ## 0.1.22（按 0.1.21 复核报告修复 + 候选长度匹配与过渡动画）
 - learnCap 实际改为 1.0（62420e3 里 sed 没匹配上，源码仍是 1.2，说明文字有误）。
 - 编辑框原有文字只用于本轮推理：学习用的前词必须是本输入框里刚上屏的词（Engine.sessionWord/prevLearnable），不再把预填文字末尾的词写进搭配。
-- 敏感字样（ReviewHistory.BLOCK：密码、验证码、证件、地址、手机号等）不写入历史、词频、搭配、场景和自造词，不只是不能授权。
+- 敏感字样（见 [ReviewHistory](src/com/shurufa/ime/ReviewHistory.java) 和 [公共过滤规则](../engine/decoder/src/review.rs)，密码、验证码、证件、地址、手机号等）不写入历史、词频、搭配、场景和自造词，不只是不能授权。
 - 分选成词后快删：只减去这次计数、删除新造词条（UserModel.removePhrase），不再调用全局忘词，旧词频和授权保留。
 - 退格的撤回判断移进输出队列，排在前面的上屏完成后再判断，避免撤回前一个词。
 - 即时调频说明改为"选词后提高该词的排序，重复选择影响更大"。

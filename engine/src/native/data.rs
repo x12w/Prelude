@@ -1,35 +1,21 @@
 //! Portable, read-only indexes. The OS input method owns one copy, shared by
 //! all its clients. No paths in a client process are searched for user data.
+use super::files::{PredictionFile, PredictionFiles};
 use super::initials::{Initials, NineSource};
 use super::model::Model;
 use super::spelling::Spelling;
 use super::words::Words;
 use std::{
     fs,
-    io::{self, Read},
+    io,
     path::Path,
     sync::{Arc, OnceLock},
 };
 
-pub(super) fn invalid(s: &'static str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, s)
-}
+pub(super) use shurufa_decoder::binary::{invalid, read_file};
 
 pub(super) fn read_blob(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
     read_file(&fs::File::open(path)?, limit)
-}
-
-pub(super) fn read_file(file: &fs::File, limit: usize) -> io::Result<Vec<u8>> {
-    let size = file.metadata()?.len();
-    if size > limit as u64 {
-        return Err(invalid("large resource"));
-    }
-    let mut data = Vec::with_capacity(size as usize);
-    file.take(limit as u64 + 1).read_to_end(&mut data)?;
-    if data.len() > limit {
-        return Err(invalid("large resource"));
-    }
-    Ok(data)
 }
 
 #[derive(Clone, Copy)]
@@ -55,19 +41,14 @@ pub(super) struct Trie {
     by_letter: OnceLock<Vec<(char, u16, f32)>>,
 }
 
-pub(super) fn digit(c: u8) -> u8 {
-    b"22233344455566677778889999"[(c - b'a') as usize]
-}
-pub(super) fn t9(s: &str) -> String {
-    s.bytes().map(|c| digit(c) as char).collect()
-}
+pub(super) use crate::keys::{digit, t9};
 
 fn u32at(buf: &[u8]) -> u32 {
     u32::from_le_bytes(buf[..4].try_into().unwrap())
 }
 
 impl Trie {
-    fn parse(mut data: Vec<u8>) -> io::Result<Self> {
+    pub(super) fn parse(mut data: Vec<u8>) -> io::Result<Self> {
         let layered = data.starts_with(b"PYP2");
         if data.len() < 12 || (!layered && &data[..4] != b"PYP1") {
             return Err(invalid("bad pinyin header"));
@@ -248,8 +229,10 @@ impl Trie {
     // two- or three-character word with a guessed abbreviation.
     pub(super) fn known_word(&self, text: &str) -> bool {
         self.has_compound(text)
-            || matches!(text.len(), 6 | 9) && self.selected_node(text)
-                .is_some_and(|node| self.words(node).any(|(word, _)| word == text))
+            || matches!(text.len(), 6 | 9)
+                && self
+                    .selected_node(text)
+                    .is_some_and(|node| self.words(node).any(|(word, _)| word == text))
     }
 
     // A T9 word such as 西安 supports xi among the many readings of 94.
@@ -418,7 +401,7 @@ pub(super) struct Table {
 }
 
 impl Table {
-    fn load(path: &Path) -> io::Result<Self> {
+    pub(super) fn load(path: &Path, role: PredictionFile) -> io::Result<Self> {
         let text = String::from_utf8(read_blob(path, 16 << 20)?)
             .map_err(|_| invalid("invalid text table encoding"))?;
         if text.is_empty() || text.contains('\0') {
@@ -431,9 +414,21 @@ impl Table {
             let mut fields = row.trim_end().split('\t');
             let key = fields.next().unwrap_or("");
             let word = fields.next().unwrap_or("");
-            if key < prev
+            let valid_code = match role {
+                PredictionFile::Wubi => {
+                    key.len() <= 4 && key.bytes().all(|b| b.is_ascii_lowercase())
+                }
+                PredictionFile::Rare => key
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || (b'2'..=b'9').contains(&b)),
+                PredictionFile::Links => !key.chars().any(char::is_control),
+                _ => false,
+            };
+            if !valid_code
+                || key < prev
                 || key.is_empty()
                 || word.is_empty()
+                || word.chars().any(char::is_control)
                 || word.len() > 256
                 || fields.next().and_then(|s| s.parse::<u64>().ok()).is_none()
                 || fields.next().is_some()
@@ -482,34 +477,113 @@ impl Table {
 
 type Shortcuts = std::collections::HashMap<String, String>;
 
-/// Models are immutable. The optional, explicitly supplied phrase table is
-/// shared between sessions and replaced atomically on settings changes.
-pub struct Resources {
-    pub(super) desktop: std::sync::OnceLock<Box<dyn super::desktop::Desktop>>,
+/// Process integrations have a different lifetime from prediction weights.
+/// They survive replacement, including the host’s learning and privacy policy.
+pub(super) struct Services {
+    pub(super) desktop: OnceLock<Box<dyn super::desktop::Desktop>>,
     pub(super) assist: super::desktop::Assist,
-    shortcuts: std::sync::OnceLock<std::sync::RwLock<Shortcuts>>,
+    shortcuts: OnceLock<std::sync::RwLock<Shortcuts>>,
     pub(super) english: super::english::EnglishSource,
-    pub(super) exits: std::sync::OnceLock<Box<dyn Fn(bool) -> super::ExitAction + Send + Sync>>,
-    pub(super) undo_pick: std::sync::OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
-    pub(super) trie: Trie,
-    pub(super) repairs: super::correction::Repairs,
-    pub(super) model: Model,
-    pub(super) links: Table,
-    pub(super) wubi: Table,
-    pub(super) rare: Option<Table>,
-    pub(super) words: Option<Words>,
-    pub(super) spelling: Option<Spelling>,
-    pub(super) initials: Option<Initials>,
-    pub(super) nine: NineSource,
-    pub(super) keys: super::segments::KeySource,
-    pub(super) continuations: super::continuations::Source,
-    pub(super) dialogue: Option<super::dialogue::Dialogue>,
-    pub(super) exact: Option<super::exact::ExactWords>,
-    pub(super) fields: Option<super::dialogue::Dialogue>,
-    pub(super) classics: Option<super::classics::Classics>,
+    pub(super) exits: OnceLock<Box<dyn Fn(bool) -> super::ExitAction + Send + Sync>>,
+    pub(super) undo_pick: OnceLock<Box<dyn Fn() -> bool + Send + Sync>>,
+}
+
+impl Services {
+    pub(super) fn new(dir: &Path) -> Arc<Self> {
+        Arc::new(Self {
+            shortcuts: OnceLock::new(),
+            desktop: OnceLock::new(),
+            assist: super::desktop::Assist::load(dir),
+            english: super::english::EnglishSource::new(dir),
+            exits: OnceLock::new(),
+            undo_pick: OnceLock::new(),
+        })
+    }
+
+    pub(super) fn shortcut(&self, keys: &str) -> Option<String> {
+        self.shortcuts.get()?.read().ok()?.get(keys).cloned()
+    }
+
+    /// One exact lowercase key sequence and one short single-line phrase per
+    /// row. Reject malformed updates without partially replacing the old table.
+    pub fn set_shortcuts(&self, rows: &str) -> bool {
+        if rows.len() > 256 * 1024 {
+            return false;
+        }
+        let mut next = Shortcuts::new();
+        for line in rows.lines() {
+            let Some((key, word)) = line.split_once('\t') else {
+                return false;
+            };
+            if key.is_empty()
+                || key.len() > 32
+                || !key.bytes().all(|b| b.is_ascii_lowercase())
+                || word.trim().is_empty()
+                || word.chars().count() > 64
+                || word.chars().any(char::is_control)
+                || next.len() >= 1000
+                || next.insert(key.into(), word.into()).is_some()
+            {
+                return false;
+            }
+        }
+        let Ok(mut current) = self.shortcuts.get_or_init(Default::default).write() else {
+            return false;
+        };
+        *current = next;
+        true
+    }
+}
+
+/// A process-local cache key. Keeping one of these does not keep a dictionary
+/// alive. Comparing the token, rather than a borrowed address or the host's
+/// current version, also works with two simultaneous hosts or compositions.
+#[derive(Clone, Debug)]
+pub struct DictionaryId(Arc<()>);
+
+impl PartialEq for DictionaryId {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for DictionaryId {}
+
+impl DictionaryId {
+    pub(super) fn new() -> Self {
+        Self(Arc::new(()))
+    }
+}
+
+/// An immutable prediction snapshot. Session-local state is never stored here.
+pub struct Resources {
+    pub(super) sources: PredictionFiles,
+    pub(super) validated: bool,
+    pub(super) dictionary: DictionaryId,
+    pub(super) services: Arc<Services>,
+    pub(super) trie: Arc<Trie>,
+    pub(super) repairs: Arc<super::correction::Repairs>,
+    pub(super) model: Arc<Model>,
+    pub(super) links: Arc<Table>,
+    pub(super) wubi: Arc<Table>,
+    pub(super) rare: Option<Arc<Table>>,
+    pub(super) words: Option<Arc<Words>>,
+    pub(super) spelling: Option<Arc<Spelling>>,
+    pub(super) initials: Option<Arc<Initials>>,
+    pub(super) nine: Arc<NineSource>,
+    pub(super) keys: Arc<super::segments::KeySource>,
+    pub(super) continuations: Arc<super::continuations::Source>,
+    pub(super) dialogue: Option<Arc<super::dialogue::Dialogue>>,
+    pub(super) exact: Option<Arc<super::exact::ExactWords>>,
+    pub(super) fields: Option<Arc<super::dialogue::Dialogue>>,
+    pub(super) classics: Option<Arc<super::classics::Classics>>,
 }
 
 impl Resources {
+    pub fn dictionary_id(&self) -> &DictionaryId {
+        &self.dictionary
+    }
+
     /// Alternatives for a particular character, with their dictionary priors.
     /// Built only when an opted-in desktop has an actual record to align.
     pub fn pronunciations(&self, ch: char) -> impl Iterator<Item = (&str, f32)> {
@@ -547,105 +621,31 @@ impl Resources {
     }
 
     pub fn load(dir: &Path) -> io::Result<Arc<Self>> {
-        let model = Model::load(&dir.join("sentence.bin"))?;
-        // A phone keyboard has far less memory. Its assets are recognizable by
-        // the nine-key model, so keep every network quantized next to that.
-        let compact = dir.join("nine-initials.bin").try_exists()?;
-        // Validate the optional index before allocating the rest of the
-        // keyboard. Compact bundles release its record pool immediately.
-        let exact = super::exact::ExactWords::load(&dir.join("exact-zh.bin"), compact).ok();
-        let words = dir.join("words.bin");
-        let words = if model.order() == 5 && words.try_exists()? {
-            let mut model = Words::load(&words, compact)?;
-            if compact {
-                model.spans = super::phrases::Spans::load(&dir.join("nine-spans.bin")).ok();
-            }
-            Some(model)
-        } else {
-            None
-        };
-        let trie = Trie::parse(read_blob(&dir.join("pinyin.bin"), 32 << 20)?)?;
-        let rare = dir.join("rare.tsv");
-        let rare = if rare.try_exists()? {
-            Some(Table::load(&rare)?)
-        } else {
-            None
-        };
-        let spelling = dir.join("spelling.bin");
-        let spelling = if model.order() == 5 && spelling.try_exists()? {
-            Some(Spelling::load(&spelling, &trie, &model, compact)?)
-        } else {
-            None
-        };
-        let initials = dir.join("initials.bin");
-        let initials = match &spelling {
-            Some(s) if initials.try_exists()? => Some(Initials::load(&initials, s)?),
-            _ => None,
-        };
-        Ok(Arc::new(Self {
-            shortcuts: std::sync::OnceLock::new(),
-            desktop: std::sync::OnceLock::new(),
-            assist: super::desktop::Assist::load(dir),
-            english: super::english::EnglishSource::new(dir),
-            exits: std::sync::OnceLock::new(),
-            undo_pick: std::sync::OnceLock::new(),
-            repairs: super::correction::Repairs::new(&trie),
-            // A missing or invalid optional phrase table must not disable typing.
-            keys: super::segments::KeySource::new(dir),
-            continuations: super::continuations::Source::new(dir),
-            dialogue: super::dialogue::Dialogue::load(&dir.join("dialogue-zh.bin"), &trie, false)
-                .ok(),
-            exact,
-            fields: super::dialogue::Dialogue::load(&dir.join("fields-zh.bin"), &trie, true).ok(),
-            classics: super::classics::Classics::load(&dir.join("classics.bin")).ok(),
-            trie,
-            model,
-            words,
-            spelling,
-            initials,
-            nine: NineSource::new(dir),
-            rare,
-            links: Table::load(&dir.join("links.tsv"))?,
-            wubi: Table::load(&dir.join("wubi.tsv"))?,
-        }))
+        Self::read(dir, Services::new(dir), false)
+    }
+
+    /// Validate a staged local pack, including optional and deferred networks.
+    pub fn validate_predictions(dir: &Path) -> io::Result<()> {
+        Self::read(dir, Services::new(dir), true).map(drop)
+    }
+
+    /// An installed upgrade is all-or-nothing. At initial startup a damaged
+    /// optional supplement can still be skipped to keep the keyboard usable.
+    pub(super) fn read(dir: &Path, services: Arc<Services>, strict: bool) -> io::Result<Arc<Self>> {
+        Self::read_files(&PredictionFiles::new(dir), services, strict, None)
+    }
+
+    /// Validate dependencies as a set before the host publishes any component.
+    pub fn validate_files(files: &PredictionFiles) -> io::Result<()> {
+        Self::read_files(files, Services::new(&files.base), true, None).map(drop)
     }
 
     pub fn order(&self) -> usize {
         self.model.order()
     }
 
-    pub(super) fn shortcut(&self, keys: &str) -> Option<String> {
-        self.shortcuts.get()?.read().ok()?.get(keys).cloned()
-    }
-
-    /// One exact lowercase key sequence and one short single-line phrase per
-    /// row. Reject malformed updates without partially replacing the old table.
     pub fn set_shortcuts(&self, rows: &str) -> bool {
-        if rows.len() > 256 * 1024 {
-            return false;
-        }
-        let mut next = Shortcuts::new();
-        for line in rows.lines() {
-            let Some((key, word)) = line.split_once('\t') else {
-                return false;
-            };
-            if key.is_empty()
-                || key.len() > 32
-                || !key.bytes().all(|b| b.is_ascii_lowercase())
-                || word.trim().is_empty()
-                || word.chars().count() > 64
-                || word.chars().any(char::is_control)
-                || next.len() >= 1000
-                || next.insert(key.into(), word.into()).is_some()
-            {
-                return false;
-            }
-        }
-        let Ok(mut current) = self.shortcuts.get_or_init(Default::default).write() else {
-            return false;
-        };
-        *current = next;
-        true
+        self.services.set_shortcuts(rows)
     }
 
     pub fn has_word_model(&self) -> bool {
@@ -658,5 +658,22 @@ impl Resources {
 
     pub fn has_initials_model(&self) -> bool {
         self.initials.is_some()
+    }
+}
+
+/// A missing optional component is deliberate. A present but malformed one
+/// rejects a replacement so an update cannot silently downgrade prediction.
+pub(super) fn optional<T>(
+    path: &Path,
+    strict: bool,
+    load: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<Option<T>> {
+    if !strict {
+        return Ok(load(path).ok());
+    }
+    if path.try_exists()? {
+        load(path).map(Some)
+    } else {
+        Ok(None)
     }
 }

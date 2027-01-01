@@ -14,3 +14,6 @@ crate-type = ["rlib"]
 
 [features]
 neural = []
+
+[dependencies]
+shurufa-decoder = { path = "../../engine/decoder" }

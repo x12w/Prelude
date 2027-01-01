@@ -1,0 +1,7 @@
+{
+  "uuid": "prelude@wenxian.org",
+  "name": "Prelude Input Method",
+  "description": "Connect focused text inputs to Prelude and show the session's candidate panel.",
+  "shell-version": ["46", "51"],
+  "version": 1
+}

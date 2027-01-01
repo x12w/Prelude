@@ -194,6 +194,55 @@ static void bursts(PreludeResources *data) {
 }
 #endif
 
+static void trialEditor(PreludeResources *data) {
+    Client real(data), trial(data, PRE_TRIAL);
+    CHECK(!prelude_trial_text(real.s));
+    CHECK(!prelude_trial_key(real.s, 'x', 0, 'x'));
+    CHECK(!real.view().composing);
+    auto text = [&] { return std::string(prelude_trial_text(trial.s)); };
+    auto press = [&](unsigned key) {
+        CHECK(prelude_trial_key(trial.s, key, 0, key < 127 ? key : 0));
+    };
+    CHECK(prelude_context_request(real.s, 'n', 0) == PRE_CONTEXT_READ);
+    CHECK(!prelude_context_request(real.s, 'n', PRE_CTRL));
+    CHECK(!prelude_context_request(real.s, PRE_BACKSPACE, 0));
+    CHECK(text().empty());
+    for (char c : std::string("nihao")) press(c);
+    const auto revision = trial.view().revision;
+    CHECK(!prelude_trial_choose(trial.s, revision - 1, 0) && text().empty());
+    CHECK(prelude_trial_choose(trial.s, revision, 0) && text() == "你好");
+    CHECK(!prelude_trial_choose(trial.s, revision, 0));
+    prelude_reset(trial.s);
+    CHECK(text() == "你好");
+    press(PRE_BACKSPACE);
+    CHECK(text() == "你");
+    prelude_trial_clear(trial.s);
+    CHECK(text().empty() && !trial.view().composing);
+    press(PRE_SET_ENGLISH);
+    press('Q');
+    CHECK(prelude_trial_key(trial.s, 0, 0, 0x1f642));
+    CHECK(text() == "Q🙂");
+    prelude_trial_boundary(trial.s, [](const char *, size_t end) -> size_t {
+        CHECK(end == 3);
+        return 1;
+    });
+    press(PRE_BACKSPACE);
+    CHECK(text() == "Q");
+    prelude_trial_boundary(trial.s, nullptr);
+    prelude_trial_clear(trial.s);
+    press(PRE_SET_ENGLISH_PREDICT);
+    CHECK(prelude_context_request(trial.s, 'y', 0) == (PRE_CONTEXT_READ | PRE_CONTEXT_START_ENGLISH));
+    press('y'); press('o'); press('x'); press(PRE_BACKSPACE);
+    CHECK(text() == "yo");
+    CHECK(prelude_english_edit(trial.s, nullptr) == PRE_EN_TYPING);
+    press(PRE_TAB);
+    CHECK(text() == "you ");
+    prelude_privacy(trial.s, PRE_SECURE);
+    CHECK(!prelude_trial_key(trial.s, 'x', 0, 'x'));
+    CHECK(!(prelude_context_request(trial.s, 'x', 0) & PRE_CONTEXT_READ));
+    CHECK(text() == "you ");
+}
+
 static void english(PreludeResources *data) {
     Client desk(data), touch(data,PRE_TOUCH|PRE_LIGHT);
     CHECK(desk.key(PRE_TOGGLE).mode==PRE_ENGLISH);
@@ -357,6 +406,22 @@ int main(int argc, char **argv) {
     boundaries(argv[1]);
     auto *data=prelude_load_user(argv[1],""); // do not access a user's updates
     CHECK(data);
+    CHECK(!prelude_prediction_generation(nullptr) && !prelude_reload_predictions(nullptr,argv[1]));
+    CHECK(prelude_prediction_generation(data)==1);
+    {
+        Client first(data);
+        first.type("nihao");
+        auto v = first.view();
+        CHECK(!prelude_reload_predictions(data,""));
+        CHECK(prelude_prediction_generation(data)==1);
+        CHECK(prelude_reload_predictions(data,argv[1])==2);
+        CHECK(first.view().revision==v.revision && std::string(v.words[0])=="你好");
+        CHECK(prelude_choose(first.s,v.revision,0));
+        CHECK(std::string(first.view().commit)=="你好");
+        CHECK(prelude_reload_predictions(data,nullptr)==3);
+        first.expect("nihao","你好");
+    }
+    trialEditor(data);
     english(data);
 #ifdef __linux__
     bursts(data);

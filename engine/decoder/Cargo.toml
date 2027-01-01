@@ -1,0 +1,7 @@
+[package]
+name = "shurufa-decoder"
+version = "0.1.0"
+edition = "2021"
+description = "Shared phonetic search, candidate ranking and local learning rules"
+license = "Apache-2.0"
+publish = false

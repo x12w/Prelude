@@ -281,6 +281,7 @@ final class InterestCatalog {
             words=data.terms;
             require(data.version==item.version && words.size()==item.count,"Dictionary index mismatch");
             examples();
+            for (WordPack.Term term:words) term.topic=item.id;
             if (cut==bytes.length) return;
             Set<String> terms=new HashSet<>();
             for (WordPack.Term term:words) terms.add(term.word);
@@ -290,6 +291,7 @@ final class InterestCatalog {
                 require(terms.remove(note[0]) && note[1].length()<=512,"Glossary entry");
                 definitions.put(note[0],note[1]);
             }
+            for (WordPack.Term term:words) term.gloss=definitions.get(term.word);
         }
     }
 
@@ -386,7 +388,7 @@ final class InterestCatalog {
     /** Keep no references to the picker's search or preview data in the IME. */
     static final class Selection {
         static final Selection NONE=new Selection(Collections.<WordPack.Term>emptyList(),"",0,
-                Collections.<String,InterestLexicon>emptyMap());
+                Collections.<String,InterestLexicon>emptyMap(),Collections.<WordPack.Topic>emptyList());
         private final Map<String,InterestLexicon> foreign;
         InterestLexicon forLanguage(String code) {
             InterestLexicon found=foreign.get(code);
@@ -395,14 +397,17 @@ final class InterestCatalog {
         final List<WordPack.Term> words;
         final String digest;
         final int packCount;
-        private Selection(List<WordPack.Term> words,String digest,int packCount,Map<String,InterestLexicon> foreign) {
+        private final List<WordPack.Topic> topics;
+        private Selection(List<WordPack.Term> words,String digest,int packCount,Map<String,InterestLexicon> foreign,
+                          List<WordPack.Topic> topics) {
+            this.topics=Collections.unmodifiableList(topics);
             this.foreign=foreign;
             this.words=Collections.unmodifiableList(words);
             this.digest=digest;
             this.packCount=packCount;
         }
         WordPack merge(WordPack local,WordPack official) {
-            return WordPack.merge(local,official,words,digest);
+            return WordPack.merge(local,official,words,digest,topics);
         }
     }
 
@@ -528,12 +533,14 @@ final class InterestCatalog {
         // Same ordering and conflict rule as training/words/domains/domain.py, independent of tap order.
         Map<String,WordPack.Term> best=new LinkedHashMap<>();
         Map<String,InterestLexicon.Builder> extra=new LinkedHashMap<>();
+        List<WordPack.Topic> topics=new ArrayList<>();
         StringBuilder digests=new StringBuilder();
         int count=0;
         for (Content p:installed.values()) if (ids.contains(p.item.id)) {
             count++;
             digests.append(p.item.sha);
             if ("zh".equals(p.item.code)) {
+                topics.add(new WordPack.Topic(p.item.id,p.item.sha,p.words));
                 for (WordPack.Term t:p.words) best.put(t.word,prefer(best.get(t.word),t));
             } else {
                 InterestLexicon.Builder b=extra.get(p.item.code);
@@ -549,7 +556,7 @@ final class InterestCatalog {
             byCode.put(lex.language,lex);
         }
         return new Selection(new ArrayList<>(best.values()),
-                WordPack.sha256(digests.toString().getBytes(StandardCharsets.UTF_8)),count,byCode);
+                WordPack.sha256(digests.toString().getBytes(StandardCharsets.UTF_8)),count,byCode,topics);
     }
 
     static String normalize(String text) { return normalize(text,true); }

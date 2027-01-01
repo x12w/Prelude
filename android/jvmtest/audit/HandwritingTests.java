@@ -49,8 +49,46 @@ final class HandwritingTests {
         return i;
     }
 
+    private static void coldVisualQueue() throws Exception {
+        // Hold the first trace inside the visual queue. Only the latest
+        // complete trace should survive, without touching the decoder.
+        List<Runnable> decoder=new ArrayList<>();
+        HandwritingWorker worker=new HandwritingWorker(ime,decoder::add);
+        CountDownLatch entered=new CountDownLatch(1), release=new CountDownLatch(1), done=new CountDownLatch(1);
+        List<String> delivered=new ArrayList<>();
+        List<float[]> ink=shape(EARTH,3,false);
+        HandwritingWorker.Request blocked=new HandwritingWorker.Request() {
+            public boolean getAsBoolean() {
+                entered.countDown();
+                try { release.await(10,java.util.concurrent.TimeUnit.SECONDS); }
+                catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                return false;
+            }
+            public void completed(List<String> labels,String issue) { delivered.add("cancelled"); }
+        };
+        HandwritingWorker.Request latest=new HandwritingWorker.Request() {
+            public boolean getAsBoolean() { return true; }
+            public void completed(List<String> labels,String issue) {
+                if (issue==null) delivered.addAll(labels);
+                done.countDown();
+            }
+        };
+        worker.recognize(ink,240,"",true,blocked);
+        try {
+            check(entered.await(10,java.util.concurrent.TimeUnit.SECONDS),"independent visual queue");
+            worker.recognize(shape(FIRE,3,true),-1,"",true,latest);
+            worker.recognize(ink,240,"",true,latest);
+        } finally { release.countDown(); }
+        check(done.await(10,java.util.concurrent.TimeUnit.SECONDS) && delivered.contains("垚")
+                && delivered.size()==15 && decoder.isEmpty(),"only latest visual result "+delivered);
+        worker.recognize(ink,240,"我",true,blocked);
+        worker.recognize(ink,240,"",false,blocked);
+        check(decoder.size()==2,"contextual and warm requests stay on the decoder queue");
+    }
+
     static void pad() throws Exception {
-        Handwriting.Readings table = ShurufaIME.readings();
+        coldVisualQueue();
+        Handwriting.Readings table = ShapeResources.readings();
         check(!view.candidates.isEmpty() && table.get("一").isEmpty(),"ordinary character");
         check(table.hints(Arrays.asList("晟","好","龘","🐖","+","焱","两个")).equals(
                 Arrays.asList("shèng/chéng","","dá","","","yàn","")),"labels are not text");
@@ -118,7 +156,7 @@ final class HandwritingTests {
         mixed.subList(0,3).clear();
         mixed.addAll(ox.subList(0,4));
         List<String> sentinel = new ArrayList<>(Arrays.asList("一","二"));
-        ShurufaIME.loadHandModel(ime).suggestRepeated(mixed,table.repeats,sentinel);
+        ShapeResources.loadHandModel(ime).suggestRepeated(mixed,table.repeats,sentinel);
         check(sentinel.equals(Arrays.asList("一","二")),"mixed components are not repeated");
 
         draw(ox,false);

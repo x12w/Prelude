@@ -562,7 +562,7 @@ public final class DialogueModelTest {
     private static void exactWords(Engine e,Path dir) throws IOException {
         Path file=dir.resolve("exact-zh.bin");
         try (InputStream in=Files.newInputStream(file)) {
-            ExactWords words=new ExactWords(in);
+            ExactWords words=DecoderBackend.open(in);
             check(containsReading(words,"5824",true,"鸬鹚") && containsReading(words,"5824",true,"屡次"),
                     "shared keypad bucket");
             for (String key:new String[]{"luci","lu'ci","lu'24","5824","58'24","luci'"}) {
@@ -588,13 +588,13 @@ public final class DialogueModelTest {
                 check(words.mixed(code, syllables).stream().noneMatch(h -> h.text.equals("异步调用")),
                         "false mixed reading " + code);
             String[] cuts={"yi","dao","su","zhu","she"};
-            ExactWords.Hit pair=words.compounds("yidaosuzhushe",false,cuts,"已到速注射").get(0);
+            ExactWords.Hit pair=words.compounds("yidaosuzhushe",false,cuts,"已到速注射",Collections.emptySet()).get(0);
             check(pair!=null && pair.text.equals("胰岛素注射") && pair.reading.equals("yi dao su/zhu she"),
                     "compound reading");
-            java.util.List<ExactWords.Hit> other=words.compounds("yidaosuzhushe",false,cuts,pair.text);
+            java.util.List<ExactWords.Hit> other=words.compounds("yidaosuzhushe",false,cuts,pair.text,Collections.emptySet());
             check(other.isEmpty() || !other.get(0).supported,"displaced an attested pair");
             for (ExactWords.Hit h:other) check(!h.text.equals(pair.text),"duplicated an attested pair");
-            check(words.compounds("yidaosu'zhushe",false,cuts,"已到速注射").isEmpty(),"manual split joined");
+            check(words.compounds("yidaosu'zhushe",false,cuts,"已到速注射",Collections.emptySet()).isEmpty(),"manual split joined");
         }
         byte[] bytes=Files.readAllBytes(file);
         reject(e::loadExact,Arrays.copyOf(bytes,bytes.length-1));

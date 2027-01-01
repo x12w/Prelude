@@ -18,8 +18,13 @@ final class KeyboardLayout {
     static final int WIDTH = 1080, ROW = 100;
     static final String[] MODES = {"qwerty", "t9", "double", "stroke", "zhuyin", "wubi", "hand", "fullhand", "english"};
     static final String[] NAMES = {"全键拼音", "九键拼音", "双拼", "笔画", "注音", "五笔", "手写", "全屏手写", "英文"};
-    static final String[] LINES = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
-    static final String[] T9_LETTERS = {"", "分词", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"};
+    static final String[] LINES = TypingRules.QWERTY.clone();
+    static final String[] T9_LETTERS = new String[TypingRules.T9.length + 2];
+    static {
+        T9_LETTERS[0] = "";
+        T9_LETTERS[1] = "分词";
+        System.arraycopy(TypingRules.T9, 0, T9_LETTERS, 2, TypingRules.T9.length);
+    }
     static final String PAD = "PAD", RAIL = "RAIL";
     private static final String PREFIX = "keyboard_size_canvas_";
     // 仅定义键位。预设编号不引用外观和符号方案，保存时仍存实际矩形。

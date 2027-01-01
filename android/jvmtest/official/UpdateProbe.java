@@ -499,8 +499,71 @@ public final class UpdateProbe {
         vocab=good; vocabSha=WordPack.sha256(vocab);
     }
 
+    static void assetCache() throws Exception {
+        Path assets=Files.createDirectory(root.resolve("cache-assets")), cache=root.resolve("isolated-cache");
+        Context app=new Context(root.resolve("isolated").toFile());
+        app.getAssets().root=assets.toFile();
+        byte[] plain={1,2,3,4,5}, rebuilt="cached index".getBytes(UTF_8);
+        Files.write(assets.resolve("plain.bin"),plain);
+        check(Arrays.equals(ModelAssets.bytes(app,"plain.bin"),plain) && !Files.exists(cache),
+                "ordinary assets never create a cache directory");
+        check(app.getCacheDir().toPath().equals(cache) && Files.isDirectory(cache),"cache beside files, inside the test directory");
+        // 只有 PBA1 头，没有正文：必须命中缓存目录里的副本才能读出。
+        java.util.zip.CRC32 crc=new java.util.zip.CRC32(); crc.update(rebuilt,0,rebuilt.length);
+        try (DataOutputStream out=new DataOutputStream(Files.newOutputStream(assets.resolve(PredictionSpec.EXACT.asset)))) {
+            out.writeInt(0x50424131); out.writeByte(1); out.writeInt(rebuilt.length); out.writeInt((int)crc.getValue());
+        }
+        Files.write(cache.resolve("prelude-exact-zh.bin"),rebuilt);
+        check(Arrays.equals(ModelAssets.bytes(app,PredictionSpec.EXACT.asset),rebuilt),"exact index read from the cache directory");
+        // 缓存命中仍按流读取，不为它另建整份数组。
+        check("stream:cached index".equals(builtin(app)),"cache hit stays a stream");
+        Path index=assets.resolve(PredictionSpec.EXACT.asset);
+        Files.write(index,"plain index".getBytes(UTF_8));
+        check("stream:plain index".equals(builtin(app)),"plain asset stays a stream");
+        byte[] packed=planes("decoded index 16".getBytes(UTF_8));
+        Files.write(index,packed);
+        check("array:decoded index 16".equals(builtin(app)),"decoded asset handed over as an array");
+        packed[12]^=1;
+        Files.write(index,packed);
+        check(builtin(app)==null,"damaged asset reaches neither decoder");
+        check(app.getFilesDir().list().length==0,"asset cache never touches user files");
+    }
+
+    /** 走正式的内置加载路径，返回实际调用的解码入口和读到的内容。 */
+    static String builtin(Context app) {
+        String[] seen={null};
+        new LocalPrediction<String>(PredictionSpec.EXACT) {
+            String decode(InputStream in) throws IOException {
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                for (int b;(b=in.read())>=0;) out.write(b);
+                return "stream:"+new String(out.toByteArray(),UTF_8);
+            }
+            @Override String decode(byte[] bytes) { return "array:"+new String(bytes,UTF_8); }
+            public void apply(Engine engine,String value) { seen[0]=value; }
+        }.attach(app,null);
+        return seen[0];
+    }
+
+    /** 最小的 PBA1 类型 5 文件，原文长度须为 4 的倍数。 */
+    static byte[] planes(byte[] raw) throws IOException {
+        java.util.zip.CRC32 crc=new java.util.zip.CRC32(); crc.update(raw,0,raw.length);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try (DataOutputStream out=new DataOutputStream(bytes)) {
+            out.writeInt(0x50424131); out.writeByte(5); out.writeInt(raw.length); out.writeInt((int)crc.getValue());
+            for (int plane=0;plane<4;plane++) {
+                ByteArrayOutputStream body=new ByteArrayOutputStream();
+                try (OutputStream deflate=new java.util.zip.DeflaterOutputStream(body)) {
+                    for (int i=plane;i<raw.length;i+=4) deflate.write(raw[i]);
+                }
+                out.writeInt(body.size()); body.writeTo(out);
+            }
+        }
+        return bytes.toByteArray();
+    }
+
     public static void main(String[] args) throws Exception {
         root=Paths.get(args[0]);
+        assetCache();
         model=Files.readAllBytes(Paths.get(args[1],"lm/model.onnx"));
         vocab=Files.readAllBytes(Paths.get(args[1],"lm/vocab.txt"));
         modelSha=WordPack.sha256(model); vocabSha=WordPack.sha256(vocab);

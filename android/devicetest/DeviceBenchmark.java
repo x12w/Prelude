@@ -1,9 +1,14 @@
 package com.shurufa.ime;
 
 import android.app.Instrumentation;
+import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.res.AssetManager;
 import android.os.Bundle;
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -22,14 +27,36 @@ public final class DeviceBenchmark extends Instrumentation {
         "这个", "北京", "你在", "更新", "我们", "项目进度"};
     private static final String[] TASKS = {"basic", "rerank", "start", "next", "pack-middle", "pack-repeated"};
 
-    private byte[] read(AssetManager a, String name) throws IOException {
+    // The app's own reader, without its private cache. Every run rebuilds the
+    // exact-word index and leaves the installed preview's files alone.
+    private Context packaged() {
+        return new ContextWrapper(getTargetContext()) {
+            @Override public File getCacheDir() { throw new SecurityException("uncached benchmark"); }
+        };
+    }
+
+    private static byte[] read(Context c, String name) throws IOException {
+        try { return ModelAssets.bytes(c, name); }
+        catch (NoClassDefFoundError release) { /* 0.2.22 and earlier. */ }
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[16384];
-        try (InputStream in = a.open(name)) {
+        try (InputStream in = bundled(c, name)) {
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
         }
         return out.toByteArray();
+    }
+
+    // Match PredictionEval's frozen offline configuration without consulting
+    // preferences, downloads or the currently active keyboard profile.
+    private String installBundled(Context c, Engine e, List<String> bundled) throws IOException {
+        if (!bundled.contains("official.tsv")) return "none";
+        byte[] bytes = read(c, "official.tsv");
+        int[] version = new int[1];
+        java.util.TreeMap<String, int[]> rows = WordPack.rows2(bytes, version);
+        String digest = WordPack.sha256(bytes);
+        e.install(WordPack.fromRows2(version[0], digest, rows));
+        return digest;
     }
 
     private byte[] syntheticPack() {
@@ -154,8 +181,39 @@ public final class DeviceBenchmark extends Instrumentation {
         engine.t9=false;
     }
 
-    private boolean dailyOnly, memory, spokenOnly, nineOnly;
+    private boolean dailyOnly, memory, spokenOnly, nineOnly, decoderOnly, learned, switchIndex, assetBytes;
     private Object[] retained;
+
+    // RSS high-water mark is cumulative from process creation. Measure on
+    // each side of the replay, outside both the load and per-key timers.
+    private static void residentMemory(Bundle result, String stage) {
+        long resident = -1, peak = -1;
+        try (BufferedReader in = new BufferedReader(new FileReader("/proc/self/status"))) {
+            for (String line; (line = in.readLine()) != null;) {
+                if (!line.startsWith("VmRSS:") && !line.startsWith("VmHWM:")) continue;
+                String[] fields = line.split("\\s+");
+                if (fields.length != 3 || !"kB".equals(fields[2])) return;
+                if (fields[0].equals("VmRSS:")) resident = Long.parseLong(fields[1]);
+                else peak = Long.parseLong(fields[1]);
+            }
+        } catch (IOException | SecurityException | NumberFormatException unavailable) {
+            return; // PSS remains available on devices that restrict procfs.
+        }
+        if (resident > 0 && peak >= resident) result.putString("rss-kib-" + stage, resident + " " + peak);
+    }
+
+    // Start in a fresh process, before any engine, so VmHWM belongs to this
+    // read. Compare two packages that both contain ModelAssets.
+    private void assetBytes(Bundle result) throws IOException {
+        String counter = "art.gc.bytes-allocated";
+        residentMemory(result, "before-model");
+        long before = Long.parseLong(android.os.Debug.getRuntimeStat(counter));
+        byte[] model = read(packaged(), "model.onnx");
+        long after = Long.parseLong(android.os.Debug.getRuntimeStat(counter));
+        residentMemory(result, "model");
+        result.putLong("model-allocated-kib", (after - before) / 1024);
+        result.putInt("model-bytes", model.length);
+    }
 
     // Run separately from the timing trials. Keep the same engines alive before
     // and after collection, including JNI sessions whose last use was earlier.
@@ -176,17 +234,22 @@ public final class DeviceBenchmark extends Instrumentation {
                 +info.getTotalPss()+" "+info.getTotalPrivateDirty());
     }
 
-    // Also run against previews that predate the bundled asset codec.
-    private static InputStream bundled(AssetManager assets, String name) throws IOException {
-        InputStream raw = assets.open(name);
-        try { return BundledData.open(raw); }
-        catch (NoClassDefFoundError oldPreview) { return raw; }
+    // ModelAssets is the only reader in current packages. The same test APK
+    // also measures older ones: 0.2.21 and 0.2.22 have the codec without
+    // ModelAssets, and anything else stores every asset as is.
+    private static InputStream bundled(Context c, String name) throws IOException {
+        try { return ModelAssets.open(c, name); }
+        catch (NoClassDefFoundError | NoSuchMethodError older) {
+            InputStream raw = c.getAssets().open(name);
+            try { return BundledData.open(raw); }
+            catch (NoClassDefFoundError unpacked) { return raw; }
+        }
     }
 
-    private static void optional(AssetManager assets,Object engine,String name,String method) throws Exception {
+    private static void optional(Context c,Object engine,String name,String method) throws Exception {
         // A single instrumentation APK must be usable with the preceding preview as well.
-        if (!Arrays.asList(assets.list("")).contains(name)) return;
-        try (InputStream model=bundled(assets,name)) {
+        if (!Arrays.asList(c.getAssets().list("")).contains(name)) return;
+        try (InputStream model=bundled(c,name)) {
             engine.getClass().getDeclaredMethod(method,InputStream.class).invoke(engine,model);
         }
     }
@@ -284,7 +347,8 @@ public final class DeviceBenchmark extends Instrumentation {
         }
     }
 
-    private void daily(Engine e, AssetManager assets, Bundle result) throws Exception {
+    private void daily(Engine e, Context c, Bundle result) throws Exception {
+        AssetManager assets=c.getAssets();
         String[] contexts={
             "明天下午开完会之后我再给你发个", "路上车很多，过马路的时候一定要注意",
             "今天晚上加班回来我想好好休息", "晚上的电影开场之前我们先去吃",
@@ -301,13 +365,13 @@ public final class DeviceBenchmark extends Instrumentation {
         try (InputStream words=assets.open("en_words.tsv");InputStream pairs=assets.open("en_bigram.tsv")) {
             en.load(words,pairs);
         }
-        optional(assets,en,"daily-en.bin","loadDaily");
-        optional(assets,en,"spoken-en.tsv","loadChat");
+        optional(c,en,"daily-en.bin","loadDaily");
+        optional(c,en,"spoken-en.tsv","loadChat");
         memory(result,"english",e,en);
         boolean trained=Arrays.asList(assets.list("")).contains("daily-zh.bin");
         result.putBoolean("daily",trained);
-        try (KeyPredictor keys=new KeyPredictor(read(assets,"keys.onnx"))) {
-            optional(assets,keys,"daily-initials.bin","loadInitials");
+        try (KeyPredictor keys=new KeyPredictor(read(c,"keys.onnx"))) {
+            optional(c,keys,"daily-initials.bin","loadInitials");
             memory(result,"keys",e,en,keys);
             long[] cn=new long[160], us=new long[160], stroke=new long[160], repeat=new long[160];
             for (int i=-40;i<cn.length;i++) {
@@ -506,14 +570,95 @@ public final class DeviceBenchmark extends Instrumentation {
         result.putInt("all-count",all);
     }
 
+    // Replay the same keys in the previous preview and the current one.
+    // No field contents, IME preferences or real profile are consulted.
+    static ExactWords currentIndex(Engine e) throws Exception {
+        java.lang.reflect.Field exact = Engine.class.getDeclaredField("exactWords");
+        exact.setAccessible(true);
+        Object index = exact.get(e);
+        if (index == null) throw new AssertionError("Index not loaded");
+        return (ExactWords)index;
+    }
+
+    static String decoderName(Engine e) throws Exception {
+        return currentIndex(e).getClass().getSimpleName();
+    }
+
+    private void decoder(Engine e, Bundle result) throws Exception {
+        residentMemory(result, "loaded");
+        result.putString("decoder", decoderName(e));
+        String[] keys = {
+            "nihao", "zaishenme", "beijing", "xi'an", "shurufa", "mingtianjian",
+            "ybdiaoy", "ybdy", "womshangjdao", "yidaosuzhushe", "luewei", "zhongguoren",
+            "jintianxiayu", "gongzuo", "qingshouwen", "xiexie", "xiawukaihui", "xuexiao",
+            "5824", "lu'24", "58'24", "924", "746", "654", "995",
+            "64426", "2345464", "94664486", "7487832", "942986", "5468426", "6442662"
+        };
+        String[] contexts = {"", "我在", "今天下午", "异步调用线程池任务队列", "", "明天", "大家好"};
+        e.reviewFirst = false;
+        if (learned) {
+            long time = System.currentTimeMillis() / 1000 - 86400;
+            for (String word : new String[]{"输入法", "异步调用", "中国人", "北京", "今天", "谢谢"})
+                for (int i = 0; i < 3; i++) e.user.learnWord(null, word, "", time);
+        }
+        result.putInt("learned", e.user.wordCount());
+        int count = 0;
+        java.util.zip.CRC32 candidates = new java.util.zip.CRC32();
+        for (int round = -1; round < 3; round++) {
+            StringBuilder samples = new StringBuilder();
+            for (int i = 0; i < keys.length; i++) {
+                String code = keys[i];
+                e.cancelPending();
+                e.resetSession("bench" + round + "/" + i);
+                e.t9 = code.matches(".*[2-9].*");
+                e.setContext(contexts[i % contexts.length]);
+                for (int end = 1; end <= code.length(); end++) {
+                    String prefix = code.substring(0, end);
+                    long cpu = android.os.Debug.threadCpuTimeNanos();
+                    long start = System.nanoTime();
+                    List<Engine.Candidate> raw = e.query(prefix, false);
+                    long visible = System.nanoTime();
+                    List<Engine.Candidate> ranked = e.rerankCopy(raw);
+                    long done = System.nanoTime();
+                    cpu = android.os.Debug.threadCpuTimeNanos() - cpu;
+                    if (e.neural.lastError != null) throw new AssertionError("Prediction failure");
+                    if (round < 0) continue;
+                    if (samples.length() > 0) samples.append(',');
+                    samples.append((visible-start)/1000).append('/').append((done-start)/1000)
+                            .append('/').append(cpu/1000);
+                    count++;
+                    List<Engine.Candidate> page = ranked == null ? raw : ranked;
+                    candidates.update(Math.min(9, page.size()));
+                    for (int k = 0; k < Math.min(9, page.size()); k++) {
+                        Engine.Candidate c = page.get(k);
+                        candidates.update(c.text.getBytes(StandardCharsets.UTF_8));
+                        candidates.update(0);
+                        candidates.update(c.consumed);
+                    }
+                }
+            }
+            if (round >= 0) {
+                Bundle status = new Bundle();
+                status.putString("decoder-us", samples.toString());
+                sendStatus(1, status);
+            }
+        }
+        result.putLong("candidate-crc", candidates.getValue());
+        result.putInt("key-count", count);
+        memory = true;
+        memory(result, "decoder", e);
+        residentMemory(result, "decoder");
+    }
+
     private void bench(Bundle result) throws Exception {
-        AssetManager a = getTargetContext().getAssets();
+        Context c = packaged();
+        AssetManager a = c.getAssets();
         Engine e = new Engine();
         long t0 = System.nanoTime();
         List<String> bundled = Arrays.asList(a.list(""));
-        try (InputStream lex = bundled(a, "lexicon.tsv"); InputStream grams = a.open("bigram.tsv");
+        try (InputStream lex = bundled(c, "lexicon.tsv"); InputStream grams = a.open("bigram.tsv");
              InputStream usage = bundled.contains("frequency-zh.bin") ? a.open("frequency-zh.bin") : null;
-             InputStream common = bundled.contains("common.tsv") ? bundled(a, "common.tsv") : null) {
+             InputStream common = bundled.contains("common.tsv") ? bundled(c, "common.tsv") : null) {
             // Load the same everyday-word floors as the IME and JVM replay.
             // Keep the test APK usable with older preview packages.
             if (common != null) {
@@ -525,41 +670,52 @@ public final class DeviceBenchmark extends Instrumentation {
             } else e.load(lex, grams);
         }
         long t1 = System.nanoTime();
-        try (InputStream context = a.open("context.tsv"); InputStream words = a.open("words.tsv");
+        try (InputStream context = bundled(c, "context.tsv"); InputStream words = a.open("words.tsv");
              InputStream rules = a.open("spellings.tsv"); InputStream partial = a.open("incomplete.tsv")) {
             e.loadPrediction(context, words);
             e.loadSpellings(rules);
             e.incompleteRanker = IncompleteRanker.read(partial, false);
             try (InputStream chat = a.open("chat.tsv")) { e.loadChat(chat); }
-            try (InputStream pairs = a.open("chat-links.tsv")) { e.loadLinks(pairs); }
-            try (InputStream prior = a.open("sentence.bin")) { e.loadSentencePrior(prior); }
-            try (InputStream text = a.open("classics.bin")) { e.loadClassics(text); }
-            try (InputStream shapes = a.open("shapes.tsv")) { ShapeIndex.load(shapes); }
+            try (InputStream pairs = bundled(c, "chat-links.tsv")) { e.loadLinks(pairs); }
+            try (InputStream prior = bundled(c, "sentence.bin")) { e.loadSentencePrior(prior); }
+            try (InputStream text = bundled(c, "classics.bin")) { e.loadClassics(text); }
+            try (InputStream shapes = bundled(c, "shapes.tsv")) { ShapeIndex.load(shapes); }
         }
-        optional(a,e,"rare.tsv","loadRare");
+        optional(c,e,"rare.tsv","loadRare");
         long t2 = System.nanoTime();
-        e.neural = new Neural(read(a, "model.onnx"), new String(read(a, "vocab.txt"), StandardCharsets.UTF_8));
+        e.neural = new Neural(read(c, "model.onnx"), new String(read(c, "vocab.txt"), StandardCharsets.UTF_8));
         memory(result,"dictionary",e);
-        optional(a,e,"daily-zh.bin","loadDaily");
-        optional(a,e,"daily-zh-links.bin","loadDailyLinks");
-        optional(a,e,"spoken.bin","loadSpoken");
-        optional(a,e,"dialogue-zh.bin","loadDialogue");
-        optional(a,e,"fields-zh.bin","loadFields");
-        optional(a,e,"exact-zh.bin","loadExact");
-        optional(a,e,"dialogue-next.bin","loadContinuations");
-        optional(a,e,"chat-spellings.bin","loadChatSpellings");
-        optional(a,e,"aligned-zh.bin","loadAligned");
-        optional(a,e,"dialogue-split.onnx","loadSegments");
+        optional(c,e,"daily-zh.bin","loadDaily");
+        optional(c,e,"daily-zh-links.bin","loadDailyLinks");
+        optional(c,e,"spoken.bin","loadSpoken");
+        optional(c,e,"dialogue-zh.bin","loadDialogue");
+        optional(c,e,"fields-zh.bin","loadFields");
+        optional(c,e,"exact-zh.bin","loadExact");
+        optional(c,e,"dialogue-next.bin","loadContinuations");
+        optional(c,e,"semantic-zh.bin","loadSemantics");
+        optional(c,e,"topics-zh.bin","loadTopics");
+        optional(c,e,"chat-spellings.bin","loadChatSpellings");
+        optional(c,e,"aligned-zh.bin","loadAligned");
+        optional(c,e,"dialogue-split.onnx","loadSegments");
         if (nineOnly) memory(result,"before-nine",e);
         long beforeNine=System.nanoTime();
-        optional(a,e,"nine-initials.bin","loadNineInitials");
-        optional(a,e,"nine-order.bin","loadNineOrder");
-        optional(a,e,"nine-short.bin","loadNineShort");
-        optional(a,e,"nine-phrases.bin","loadNinePhrases");
+        optional(c,e,"nine-initials.bin","loadNineInitials");
+        optional(c,e,"nine-order.bin","loadNineOrder");
+        optional(c,e,"nine-short.bin","loadNineShort");
+        optional(c,e,"nine-phrases.bin","loadNinePhrases");
         if (nineOnly) result.putLong("load-nine-ms",(System.nanoTime()-beforeNine)/1000000);
+        if (decoderOnly)
+            result.putString("official-sha256", installBundled(c, e, bundled));
         memory(result,"chinese",e);
         long t3 = System.nanoTime();
         result.putString("load-ms", (t1-t0)/1000000 + " " + (t2-t1)/1000000 + " " + (t3-t2)/1000000);
+        if (decoderOnly) {
+            try {
+                decoder(e, result);
+            }
+            finally { e.loadDaily(null); e.neural.close(); }
+            return;
+        }
         if (chatKeys!=null) {
             try { timedChat(e,result); }
             finally { e.loadDaily(null); e.neural.close(); }
@@ -576,12 +732,12 @@ public final class DeviceBenchmark extends Instrumentation {
             return;
         }
         if (dailyOnly) {
-            daily(e,a,result);
+            daily(e,c,result);
             e.neural.close();
             return;
         }
-        try (KeyPredictor keys = new KeyPredictor(read(a,"keys.onnx"))) {
-            optional(a,keys,"daily-initials.bin","loadInitials");
+        try (KeyPredictor keys = new KeyPredictor(read(c,"keys.onnx"))) {
+            optional(c,keys,"daily-initials.bin","loadInitials");
             result.putLong("load-keys-ms",(System.nanoTime()-t3)/1000000);
             extended(e, keys, result);
         }
@@ -625,6 +781,10 @@ public final class DeviceBenchmark extends Instrumentation {
 
     @Override public void onCreate(Bundle args) {
         chatKeys=args==null ? null : args.getString("chatKeys");
+        switchIndex=args!=null && "true".equals(args.getString("switchIndex"));
+        assetBytes=args!=null && "true".equals(args.getString("assetBytes"));
+        decoderOnly=args!=null && "true".equals(args.getString("decoder"));
+        learned=args!=null && "true".equals(args.getString("learned"));
         nineOnly=args!=null && "true".equals(args.getString("nine"));
         spokenOnly=args!=null && "true".equals(args.getString("spoken"));
         memory=args!=null && "true".equals(args.getString("memory"));
@@ -634,7 +794,9 @@ public final class DeviceBenchmark extends Instrumentation {
     @Override public void onStart() {
         Bundle result = new Bundle();
         try {
-            bench(result);
+            if (switchIndex) IndexSwitchTest.run(read(packaged(), "exact-zh.bin"), result);
+            else if (assetBytes) assetBytes(result);
+            else bench(result);
             finish(-1, result);
         } catch (Throwable e) {
             result.putString("failure", e.toString());

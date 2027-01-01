@@ -30,6 +30,9 @@ final class WordPack {
         final String[] syllables;
         final int weight;
         boolean official;   // 来自官方新词：先验略低，不抢常用词首选
+        // Set once by the catalog after checking a Chinese pack. A local import
+        // or official overlay has neither. Never consult unselected packs.
+        String topic, gloss;
         int since;          // 官方词包 v2：首次加入的内容版本（0=未知/非官方）
         Term(String word, String reading, int weight) {
             this.word = word;
@@ -42,14 +45,36 @@ final class WordPack {
             initials = abbr.toString();
         }
 
+        // A suffix can be selected before all its syllables have been typed.
+        // Check the original reading, including initials and mixed spellings.
+        boolean continues(int from, String code, boolean nine) {
+            return from > 0 && matchesPrefix(from, code, nine);
+        }
+
+        boolean starts(String code, boolean nine) {
+            if (code.length()>=full.length()) return false;
+            for (int i=0;i<code.length();i++) {
+                char c=code.charAt(i);
+                if (nine ? c<'2' || c>'9' : c<'a' || c>'z') return false;
+            }
+            return matchesPrefix(0, code, nine);
+        }
+
+        private boolean matchesPrefix(int from, String code, boolean nine) {
+            if (from >= syllables.length || code.isEmpty()) return false;
+            char initial = initials.charAt(from);
+            if (code.charAt(0) != (nine ? KeyGeometry.t9Digit(initial) : initial)) return false;
+            return code.length() == 1 || initialCount(code, syllables, true, nine, null, from, true) >= 0;
+        }
+
         // Explicit boundaries can only separate whole syllables. In T9 a locked
         // syllable is literal text, the remaining syllables are digits.
         int matchFull(String code, int start, boolean t9) {
             int at = start;
             for (String syl : syllables) {
                 if (at >= code.length()) return -1;
-                String key = t9 && Character.isDigit(code.charAt(at)) ? Engine.toT9(syl) : syl;
-                if (!code.startsWith(key, at) && !matchesUe(code, at, key)) return -1;
+                String key = t9 && Character.isDigit(code.charAt(at)) ? KeyGeometry.toT9(syl) : syl;
+                if (!code.startsWith(key, at) && !SpellingMatcher.matchesUe(code, at, key)) return -1;
                 at += key.length();
                 if (at < code.length() && code.charAt(at) == '\'') at++;
             }
@@ -63,11 +88,26 @@ final class WordPack {
     // null 表示旧版快照，沿用内置表。明确的 0 条快照表示停用全部适配。
     final SpellingRules spellings;
     final List<Term> terms;
+    // Preserve the verified senses of selected Chinese packs independently
+    // of the winning pronunciation used by the literal decoder.
+    static final class Topic {
+        final String id, digest;
+        final List<Term> entries;
+        Topic(String id, String digest, List<Term> entries) {
+            this.id=id;
+            this.digest=digest;
+            this.entries=Collections.unmodifiableList(entries);
+        }
+    }
+    final List<Topic> selectedTopics;
     private final Map<String, Term> words = new HashMap<>();
     private final Map<String, List<Term>> leading = new HashMap<>();
     private final Map<String, List<Term>> byFirst = new HashMap<>();
     private final Map<String, List<Term>> index = new HashMap<>();
     private final Map<String, List<Term>> prefixes = new HashMap<>();
+    static final int TOPIC_LIMIT=512;
+    private final Map<String, List<Term>> topics = new HashMap<>();
+    private final List<Term> domainTerms = new ArrayList<>();
     private final Map<String, List<Term>> continuations = new HashMap<>();
 
     WordPack(int version, String digest, List<Term> terms) {
@@ -79,6 +119,12 @@ final class WordPack {
     }
 
     private WordPack(int version, String digest, List<Term> terms, boolean v2, SpellingRules spellings) {
+        this(version,digest,terms,v2,spellings,Collections.<Topic>emptyList());
+    }
+
+    private WordPack(int version, String digest, List<Term> terms, boolean v2, SpellingRules spellings,
+                     List<Topic> selectedTopics) {
+        this.selectedTopics=selectedTopics;
         this.spellings = spellings;
         this.version = version;
         this.digest = digest;
@@ -95,14 +141,18 @@ final class WordPack {
         // broad leading bucket here, since a long unique spelling can share its head.
         for (Term t : ordered) {
             if (!words.containsKey(t.word)) words.put(t.word, t);
+            if (t.topic != null) {
+                domainTerms.add(t);
+                add(topics, t.topic, t, terms.size());
+            }
             indexCode(index, t.full, t);
             add(byFirst, t.full.substring(0, 1), t, terms.size());
             String head = t.full.substring(0, 2);
             add(leading, head, t, terms.size());
             String first = t.syllables[0];
-            String alias = Engine.ueSpelling(first);
+            String alias = SpellingMatcher.ueSpelling(first);
             if (!alias.equals(first)) add(leading, alias.substring(0, 2), t, terms.size());
-            add(leading, Engine.toT9(head), t, terms.size());
+            add(leading, KeyGeometry.toT9(head), t, terms.size());
         }
         for (Term t : ordered) {
             if (!t.initials.equals(t.full)) indexCode(index, t.initials, t);
@@ -125,21 +175,32 @@ final class WordPack {
         add(target, key, t, MATCH_LIMIT);
         // u、v 同在九键的 8 上，数字索引只收录一次。
         if (t.reading.contains("ve")) {
-            String alias = Engine.ueSpelling(key);
+            String alias = SpellingMatcher.ueSpelling(key);
             if (!alias.equals(key)) add(target, alias, t, MATCH_LIMIT);
         }
-        add(target, Engine.toT9(key), t, MATCH_LIMIT);
-    }
-
-    private static boolean matchesUe(String code, int at, String syllable) {
-        return syllable.equals("nve") && code.startsWith("nue",at)
-                || syllable.equals("lve") && code.startsWith("lue",at);
+        add(target, KeyGeometry.toT9(key), t, MATCH_LIMIT);
     }
 
     private static void add(Map<String, List<Term>> table, String key, Term t, int limit) {
         List<Term> list = table.get(key);
         if (list == null) { list = new ArrayList<>(1); table.put(key, list); }
         if (list.size() < limit) list.add(t);
+    }
+
+    boolean hasTopics() { return !domainTerms.isEmpty(); }
+
+    // Bound semantic retrieval independently of the exact spelling index.
+    // Prefer an explicit topic anchor for large selections. With a typed
+    // reading, a moderate collection can still narrow by the actual key.
+    List<Term> related(String left,boolean typed) {
+        if (domainTerms.size() <= TOPIC_LIMIT) return domainTerms;
+        for (int end = left.length(); end > 1 && end > left.length()-16; end--) {
+            for (int i = Math.max(0, end-8); i < end-1; i++) {
+                Term t = byWord(left.substring(i, end));
+                if (t != null && t.topic != null) return topics.get(t.topic);
+            }
+        }
+        return typed && domainTerms.size()<=4*TOPIC_LIMIT ? domainTerms : Collections.emptyList();
     }
 
     Term byWord(String word) { return words.get(word); }
@@ -150,13 +211,27 @@ final class WordPack {
     List<Term> mixedMatches(String code) {
         List<Term> exact = matches(code);
         if (code.length() < 2 || code.length() > MAX_CODE || exact.size() >= MATCH_LIMIT) return exact;
+        List<Term> bucket = get(byFirst, code.substring(0, 1));
+        if (bucket.isEmpty()) return exact;
         List<Term> result = exact;
-        for (Term t : get(byFirst, code.substring(0, 1))) {
-            if (code.length() < t.syllables.length || code.length() > t.full.length()+t.syllables.length-1
-                    || exact.contains(t) || initialCount(code, t.syllables) <= 0) continue;
-            if (result == exact) result = new ArrayList<>(exact);
-            result.add(t);
-            if (result.size() == MATCH_LIMIT) break;
+        // The first-letter bucket can be much larger than the result limit.
+        // Keep priority order and stop as soon as the page is filled.
+        String[][] readings = new String[Math.min(MATCH_LIMIT, bucket.size())][];
+        for (int at = 0; at < bucket.size(); at += MATCH_LIMIT) {
+            int count = Math.min(readings.length, bucket.size() - at);
+            for (int i = 0; i < count; i++) {
+                Term t = bucket.get(at + i);
+                readings[i] = code.length() >= t.syllables.length
+                        && code.length() <= t.full.length() + t.syllables.length - 1
+                        && !exact.contains(t) ? t.syllables : null;
+            }
+            char[] omissions = DecoderBackend.SPELLING.abbreviations(code, readings, count);
+            for (int i = 0; i < count; i++) {
+                if (omissions[i] == 0) continue;
+                if (result == exact) result = new ArrayList<>(exact);
+                result.add(bucket.get(at + i));
+                if (result.size() == MATCH_LIMIT) return result;
+            }
         }
         return result;
     }
@@ -182,7 +257,7 @@ final class WordPack {
     // Follow the same minimum-omission path as the decoder. A greedy prefix
     // length breaks mixed initials, explicit separators and locked T9 syllables.
     static int[] syllableEnds(String code, String[] syllables, boolean nine) {
-        if (code.length() > 160) return null;
+        if (code.length() > SpellingMatcher.MAX_KEYS) return null;
         int[] ends = new int[syllables.length];
         return initialCount(code, syllables, true, nine, ends) < 0 ? null : ends;
     }
@@ -194,8 +269,8 @@ final class WordPack {
         int at = 0;
         for (int i = 0; i < syllables.length - 1 && at < code.length(); i++) {
             String s = syllables[i];
-            if (nine && Character.isDigit(code.charAt(at))) s = Engine.toT9(s);
-            if (s.isEmpty() || !code.startsWith(s, at) && !matchesUe(code, at, s)) break;
+            if (nine && Character.isDigit(code.charAt(at))) s = KeyGeometry.toT9(s);
+            if (s.isEmpty() || !code.startsWith(s, at) && !SpellingMatcher.matchesUe(code, at, s)) break;
             at += s.length();
             if (at < code.length() && (code.charAt(at) == '\'' || nine && code.charAt(at) == '1')) at++;
             ends[i] = at;
@@ -205,57 +280,16 @@ final class WordPack {
 
     private static int initialCount(String code, String[] syllables, boolean allowTail, boolean nine,
                                     int[] ends) {
-        int n = code.length();
-        if (syllables.length == 0 || n < syllables.length || n > 7 * syllables.length) return -1;
-        int[] reach = new int[n+1];
-        byte[] steps = ends == null ? null : new byte[syllables.length * (n+1)];
-        reach[0] = 1; // 0 不可达，其他值为最少省略数加一
-        int hi = 0;
-        for (int k = 0; k < syllables.length; k++) {
-            String s = syllables[k];
-            if (s.isEmpty()) return -1;
-            // Sentence models also accept the leading vowel of a
-            // zero-initial syllable (e.g. a for ai), even in mixed input.
-            boolean initial = s.length()>1 && ("bpmfdtnlgkhjqxzcsrwy".indexOf(s.charAt(0))>=0
-                    || ends != null && "aoe".indexOf(s.charAt(0))>=0);
-            boolean retroflex = s.startsWith("zh") || s.startsWith("ch") || s.startsWith("sh");
-            int next = -1;
-            for (int i = hi; i >= k; i--) {
-                int value = reach[i];
-                if (value == 0) continue;
-                reach[i] = 0;
-                if (i == n) continue;
-                // A nine-key code can contain a locked text syllable followed by digits.
-                String segment = nine && Character.isDigit(code.charAt(i)) ? Engine.toT9(s) : s;
-                if (code.charAt(i) != segment.charAt(0)) continue;
-                for (int len = 1; len <= s.length(); len++) {
-                    boolean full = len == s.length();
-                    boolean tail = allowTail && k == syllables.length-1 && i+len == n && len >= 2;
-                    if (!full && !tail && !(initial && (len == 1 || (len == 2 && retroflex)))) continue;
-                    if (!code.regionMatches(i, segment, 0, len)
-                            && !(full && matchesUe(code, i, segment))) continue;
-                    int end = i + len;
-                    if (end < n && (code.charAt(end) == '\'' || nine && code.charAt(end) == '1')) end++;
-                    int v = full ? value : value + 1;
-                    if (reach[end] == 0 || v < reach[end]) {
-                        reach[end] = v;
-                        if (steps != null) steps[k * (n+1) + end] = (byte)(end - i);
-                    }
-                    next = Math.max(next, end);
-                }
-            }
-            if (next < 0) return -1;
-            hi = next;
-        }
-        if (steps != null && reach[n] > 0) {
-            int end = n;
-            for (int k = syllables.length-1; k >= 0; k--) {
-                ends[k] = end;
-                end -= steps[k * (n+1) + end];
-            }
-        }
-        return reach[n]-1;
+        return initialCount(code, syllables, allowTail, nine, ends, 0, false);
     }
+
+    // Only tap-only offers (including a suffix at a nonzero offset) may
+    // stop on an earlier syllable. Normal decoder paths still need all of them.
+    private static int initialCount(String code, String[] syllables, boolean allowTail, boolean nine,
+                                    int[] ends, int from, boolean prefix) {
+        return DecoderBackend.SPELLING.path(code, syllables, allowTail, nine, ends, from, prefix);
+    }
+
     List<Term> completions(String code) { return get(prefixes, code); }
     List<Term> after(String key) { return get(continuations, key); }
 
@@ -272,7 +306,7 @@ final class WordPack {
     }
 
     WordPack withSpellings(SpellingRules table) {
-        return table == spellings ? this : new WordPack(version, digest, terms, v2, table);
+        return table == spellings ? this : new WordPack(version, digest, terms, v2, table, selectedTopics);
     }
 
     /** 官方词的先验略低于用户主动选入的词。 */
@@ -312,6 +346,11 @@ final class WordPack {
 
     // File limits still apply to each source. Build just one search index for the union.
     static WordPack merge(WordPack local, WordPack official, List<Term> interests, String interestDigest) {
+        return merge(local,official,interests,interestDigest,Collections.<Topic>emptyList());
+    }
+
+    static WordPack merge(WordPack local, WordPack official, List<Term> interests, String interestDigest,
+                          List<Topic> sources) {
         if (interests.isEmpty()) {
             if (official.terms.isEmpty()) return local.withSpellings(official.spellings);
             if (local.terms.isEmpty() && suppressed.isEmpty()) return official;
@@ -323,7 +362,7 @@ final class WordPack {
         for (Term t : interests) if (!sup.contains(t.word + "\t" + t.reading) && seen.add(t.word)) all.add(t);
         for (Term t : official.terms) if (!sup.contains(t.word + "\t" + t.reading) && seen.add(t.word)) all.add(t);
         String digest = local.digest + "+" + official.digest + (interests.isEmpty() ? "" : "+" + interestDigest);
-        return new WordPack(local.version, digest, all, false, official.spellings);
+        return new WordPack(local.version, digest, all, false, official.spellings, sources);
     }
 
     static byte[] readBytes(InputStream in) throws IOException {
@@ -492,31 +531,6 @@ final class WordPack {
     }
 
     static boolean validReading(String text, String reading) {
-        if (reading == null || reading.length() > 6 * text.length() + text.length() - 1) return false;
-        String[] syllables = reading.split(" ", -1);
-        if (text.length() != syllables.length) return false;
-        for (String syl : syllables) if (!SYLLABLES.contains(syl)) return false;
-        return true;
+        return SpellingMatcher.validReading(text, reading);
     }
-
-    private static final HashSet<String> SYLLABLES = new HashSet<>(java.util.Arrays.asList((
-            "a ai an ang ao ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu ca cai can cang "
-            + "cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan "
-            + "chuang chui chun chuo ci cong cou cu cuan cui cun cuo da dai dan dang dao de dei deng di dia "
-            + "dian diao die ding diu dong dou du duan dui dun duo e ei en er fa fan fang fei fen feng fo fou "
-            + "fu ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo ha hai han "
-            + "hang hao he hei hen heng hm hng hong hou hu hua huai huan huang hui hun huo ji jia jian jiang "
-            + "jiao jie jin jing jiong jiu ju juan jue jun ka kai kan kang kao ke kei ken keng kong kou ku kua "
-            + "kuai kuan kuang kui kun kuo la lai lan lang lao le lei len leng li lia lian liang liao lie lin "
-            + "ling liu lo long lou lu luan lun luo lv lve m ma mai man mang mao me mei men meng mi mian miao "
-            + "mie min ming miu mo mou mu n na nai nan nang nao ne nei nen neng ng ni nian niang niao nie nin "
-            + "ning niu nong nou nu nuan nuo nv nve o ou pa pai pan pang pao pei pen peng pi pian piao pie pin "
-            + "ping po pou pu qi qia qian qiang qiao qie qin qing qiong qiu qu quan que qun ran rang rao re "
-            + "ren reng ri rong rou ru rua ruan rui run ruo sa sai san sang sao se sen seng sha shai shan "
-            + "shang shao she shei shen sheng shi shou shu shua shuai shuan shuang shui shun shuo si song sou "
-            + "su suan sui sun suo ta tai tan tang tao te tei teng ti tian tiao tie ting tong tou tu tuan tui "
-            + "tun tuo wa wai wan wang wei wen weng wo wu xi xia xian xiang xiao xie xin xing xiong xiu xu "
-            + "xuan xue xun ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun za zai zan zang zao ze "
-            + "zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan "
-            + "zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo").split(" ")));
 }

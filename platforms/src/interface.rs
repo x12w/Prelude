@@ -6,7 +6,7 @@ use std::{
     sync::OnceLock,
 };
 
-const TAGS: [&str; 9] = ["zh", "en", "ja", "ko", "es", "fr", "de", "pt", "ru"];
+pub(crate) const TAGS: [&str; 9] = ["zh", "en", "ja", "ko", "es", "fr", "de", "pt", "ru"];
 const TABLE: &str = include_str!("ui.tsv");
 type Catalog = HashMap<String, [CString; TAGS.len() - 1]>;
 
@@ -29,7 +29,7 @@ fn catalog() -> &'static Catalog {
     })
 }
 
-fn resolve(value: i32, system: &str) -> i32 {
+pub(crate) fn resolve(value: i32, system: &str) -> i32 {
     if value == TAGS.len() as i32 {
         let base = system.split(['-', '_', '.', '@']).next().unwrap_or("");
         return TAGS
@@ -54,6 +54,14 @@ pub unsafe extern "C" fn prelude_ui_locale(value: i32, system: *const c_char) ->
         CStr::from_ptr(system).to_str().unwrap_or("")
     };
     resolve(value, system)
+}
+
+/// The label in another language. `None` for Chinese, and for names that are
+/// the same everywhere.
+#[cfg(all(feature = "local", target_os = "linux"))]
+pub(crate) fn label(language: i32, key: &str) -> Option<&'static str> {
+    let column = usize::try_from(language - 1).ok()?;
+    catalog().get(key)?.get(column)?.to_str().ok()
 }
 
 /// # Safety

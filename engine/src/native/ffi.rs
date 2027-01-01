@@ -1,60 +1,21 @@
 //! C adapter for engine/include/prelude.h. Opaque handles must originate here.
 //! The older query/select ABI in crate::ffi is unchanged.
-use super::{Privacy, Resources, Session, PAGE};
+use super::{
+    editor::{Previous, Trial},
+    PredictionRuntime, Privacy, Session, PAGE,
+};
 use std::{
     ffi::{c_char, CStr, CString},
     panic::{catch_unwind, AssertUnwindSafe},
     path::Path,
     ptr,
-    sync::Arc,
 };
 
-pub struct Shared(
-    Arc<Resources>,
-    #[cfg(target_os = "linux")] std::sync::OnceLock<Option<Arc<super::background::Worker>>>,
-);
-
-impl Shared {
-    pub fn configure_desktop(&self, desktop: impl super::desktop::Desktop + 'static) {
-        let _ = self.0.desktop.set(Box::new(desktop));
-    }
-    pub fn symbol_names(&self, code: &str) -> impl Iterator<Item = (&str, &str)> {
-        self.0.assist.symbol_names(code)
-    }
-    pub fn expressions(&self, key: &str) -> Vec<String> {
-        self.0.assist.lookup(key)
-    }
-    pub fn reading(&self, word: &str) -> Option<&str> {
-        self.0.assist.reading(word)
-    }
-
-    pub fn handwritten(&self, points: &[f32]) -> Option<Vec<char>> {
-        self.0.assist.handwritten(points)
-    }
-
-    pub fn configure_undo_pick(&self, enabled: impl Fn() -> bool + Send + Sync + 'static) {
-        let _ = self.0.undo_pick.set(Box::new(enabled));
-    }
-
-    pub fn configure_exits(
-        &self,
-        read: impl Fn(bool) -> super::ExitAction + Send + Sync + 'static,
-    ) {
-        let _ = self.0.exits.set(Box::new(read));
-    }
-
-    /// Called once by the platform loader before handing this handle to an IME.
-    pub fn configure_english(
-        &self,
-        path: std::path::PathBuf,
-        reader: fn(&Path) -> std::io::Result<super::english::English>,
-    ) {
-        self.0.english.configure(path, reader);
-    }
-}
+pub use super::Shared;
 
 pub struct Handle {
     session: Session,
+    trial: Option<Box<Trial>>,
     preedit: CString,
     commit: CString,
     english_prefix: CString,
@@ -79,6 +40,15 @@ pub struct View {
 }
 
 impl Handle {
+    fn trial_event(&mut self, f: impl FnOnce(&mut Trial, &mut Session) -> bool) -> i32 {
+        let Some(mut trial) = self.trial.take() else {
+            return 0;
+        };
+        let result = self.update(|session| f(&mut trial, session));
+        self.trial = Some(trial);
+        result
+    }
+
     fn update(&mut self, f: impl FnOnce(&mut Session) -> bool) -> i32 {
         let last = self.session.revision;
         let panel = self.session.panel_preedit();
@@ -89,12 +59,7 @@ impl Handle {
             }
             if self.session.revision != last {
                 self.commit = CString::new(self.session.commit.as_bytes()).unwrap();
-                let prefix = self
-                    .session
-                    .english_pick
-                    .as_ref()
-                    .map_or(&self.session.appended, |(word, _)| word);
-                self.english_prefix = CString::new(prefix.as_bytes()).unwrap();
+                self.english_prefix = CString::new(self.session.english_edit().1).unwrap();
                 self.page = self
                     .session
                     .page()
@@ -135,14 +100,43 @@ pub unsafe extern "C" fn prelude_load(dir: *const c_char) -> *mut Shared {
     if path.is_empty() {
         return ptr::null_mut();
     }
-    match catch_unwind(|| Resources::load(Path::new(path))) {
-        Ok(Ok(data)) => Box::into_raw(Box::new(Shared(
-            data,
-            #[cfg(target_os = "linux")]
-            Default::default(),
-        ))),
+    match catch_unwind(|| PredictionRuntime::load(Path::new(path))) {
+        Ok(Ok(data)) => Box::into_raw(Box::new(Shared::new(data))),
         _ => ptr::null_mut(),
     }
+}
+
+/// # Safety
+/// The caller retains data throughout the call. dir must be null or a
+/// NUL-terminated UTF-8 path to an immutable prepared directory.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_reload_predictions(
+    data: *const Shared,
+    dir: *const c_char,
+) -> u64 {
+    let Some(data) = data.as_ref() else { return 0 };
+    catch_unwind(AssertUnwindSafe(|| {
+        let source = if dir.is_null() {
+            None
+        } else {
+            let path = CStr::from_ptr(dir).to_str().ok()?;
+            if path.is_empty() {
+                return None;
+            }
+            Some(Path::new(path))
+        };
+        data.predictions().reload(source).ok()
+    }))
+    .ok()
+    .flatten()
+    .unwrap_or(0)
+}
+
+/// # Safety
+/// data is NULL or a live handle returned by prelude_load.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_prediction_generation(data: *const Shared) -> u64 {
+    data.as_ref().map_or(0, |d| d.predictions().snapshot().0)
 }
 
 /// # Safety
@@ -161,12 +155,13 @@ pub unsafe extern "C" fn prelude_create(data: *const Shared, options: u32) -> *m
     let Some(data) = data.as_ref() else {
         return ptr::null_mut();
     };
-    let mut session = Session::new(data.0.clone(), options & 1 != 0, options & 2 != 0);
+    let mut session = data.session(options & 1 != 0, options & 2 != 0);
     if options & 4 != 0 {
         session.as_trial();
     }
     Box::into_raw(Box::new(Handle {
         session,
+        trial: (options & 4 != 0).then(Box::default),
         preedit: CString::default(),
         commit: CString::default(),
         english_prefix: CString::default(),
@@ -194,12 +189,7 @@ pub unsafe extern "C" fn prelude_english_edit(s: *const Handle, prefix: *mut *co
             .as_ref()
             .map_or(std::ptr::null(), |h| h.english_prefix.as_ptr());
     }
-    let Some(h) = s.as_ref() else { return 0 };
-    match &h.session.english_pick {
-        Some((_, true)) => 3,
-        Some((_, false)) => 2,
-        None => i32::from(!h.session.appended.is_empty()),
-    }
+    s.as_ref().map_or(0, |h| h.session.english_edit().0)
 }
 
 /// # Safety
@@ -222,7 +212,7 @@ pub unsafe extern "C" fn prelude_set_shortcuts(data: *const Shared, rows: *const
     catch_unwind(AssertUnwindSafe(|| {
         CStr::from_ptr(rows)
             .to_str()
-            .is_ok_and(|s| data.0.set_shortcuts(s)) as i32
+            .is_ok_and(|s| data.predictions().services.set_shortcuts(s)) as i32
     }))
     .unwrap_or(0)
 }
@@ -369,6 +359,68 @@ pub unsafe extern "C" fn prelude_test(s: *const Handle, key: u32, mods: u32) -> 
 }
 
 /// # Safety
+/// s must be a live session or NULL. Returns the PRE_CONTEXT_* flags.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_context_request(s: *const Handle, key: u32, mods: u32) -> u32 {
+    s.as_ref()
+        .map_or(0, |h| h.session.context_request(key, mods))
+}
+
+/// # Safety
+/// s must be NULL or exclusively owned. previous must be safe to use until
+/// session destruction. It borrows the text and must not re-enter the session.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_trial_boundary(s: *mut Handle, previous: Option<Previous>) {
+    if let Some(trial) = s.as_mut().and_then(|h| h.trial.as_mut()) {
+        trial.previous = previous;
+    }
+}
+
+/// # Safety
+/// s must be a live session or NULL. The returned text is borrowed until the
+/// next mutation. A regular session never records or exposes a document.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_trial_text(s: *const Handle) -> *const c_char {
+    s.as_ref()
+        .and_then(|h| h.trial.as_ref())
+        .map_or(ptr::null(), |t| t.c_str())
+}
+
+/// # Safety
+/// s must be NULL or an exclusively owned session.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_trial_clear(s: *mut Handle) {
+    if let Some(h) = s.as_mut() {
+        h.trial_event(|t, s| {
+            t.clear(s);
+            true
+        });
+    }
+}
+
+/// # Safety
+/// s must be NULL or an exclusively owned session. literal is the Unicode
+/// scalar to insert for unhandled printable keys, or 0 for no fallback.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_trial_key(
+    s: *mut Handle,
+    key: u32,
+    mods: u32,
+    literal: u32,
+) -> i32 {
+    s.as_mut()
+        .map_or(0, |h| h.trial_event(|t, s| t.key(s, key, mods, literal)))
+}
+
+/// # Safety
+/// s must be NULL or an exclusively owned session.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_trial_choose(s: *mut Handle, revision: u64, index: i32) -> i32 {
+    s.as_mut()
+        .map_or(0, |h| h.trial_event(|t, s| t.choose(s, revision, index)))
+}
+
+/// # Safety
 /// s is NULL or an exclusively owned live session.
 #[no_mangle]
 pub unsafe extern "C" fn prelude_key(s: *mut Handle, key: u32, mods: u32) -> i32 {
@@ -384,7 +436,7 @@ pub unsafe extern "C" fn prelude_watch_predictions(data: *const Shared, s: *mut 
     let (Some(data), Some(h)) = (data.as_ref(), s.as_mut()) else {
         return -1;
     };
-    let Some(worker) = data.1.get_or_init(super::background::Worker::start) else {
+    let Some(worker) = data.worker() else {
         return -1;
     };
     h.session.watch_predictions(worker.clone())
@@ -445,16 +497,16 @@ pub unsafe extern "C" fn prelude_view(s: *const Handle, out: *mut View) -> i32 {
         return 0;
     };
     let sess = &h.session;
-    let (choices, selected) = sess.displayed();
+    let state = sess.snapshot();
     let mut v = View {
-        revision: sess.revision,
-        mode: sess.mode as i32,
-        punctuation: sess.punctuation as i32,
-        composing: sess.composing() as i32,
-        cursor: sess.caret() as i32,
-        total: choices.len() as i32,
-        page: (selected / sess.page_size()) as i32,
-        highlighted: (selected % sess.page_size()) as i32,
+        revision: state.revision,
+        mode: state.mode as i32,
+        punctuation: state.punctuation as i32,
+        composing: state.composing as i32,
+        cursor: state.caret as i32,
+        total: state.total as i32,
+        page: state.page as i32,
+        highlighted: state.highlighted as i32,
         count: h.page.len() as i32,
         preedit: h.preedit.as_ptr(),
         commit: h.commit.as_ptr(),

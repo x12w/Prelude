@@ -1,21 +1,14 @@
 //! Physical keyboard input for PLP1. Keep the original ASCII keystrokes in
 //! the composition so editing, cancellation and caret movement stay reversible.
+use crate::script_rules::{
+    CONSONANTS, KANA, LEAD, LOOKAHEAD, MAX_ROMAJI, SHIFTED, SIMPLE_VOWELS, TRAIL, VOWEL,
+};
 use std::{collections::HashMap, sync::OnceLock};
-
-const LEAD: &str = "rRseEfaqQtTdwWczxvg";
-const VOWELS: [&str; 21] = [
-    "k", "o", "i", "O", "j", "p", "u", "P", "h", "hk", "ho", "hl", "y", "n", "nj", "np", "nl", "b",
-    "m", "ml", "l",
-];
-const TAIL: [&str; 28] = [
-    "", "r", "R", "rt", "s", "sw", "sg", "e", "f", "fr", "fa", "fq", "ft", "fx", "fv", "fg", "a",
-    "q", "qt", "t", "T", "d", "w", "c", "z", "x", "v", "g",
-];
 
 fn normalized_ko(raw: &str) -> String {
     raw.chars()
         .map(|c| {
-            if "QWERTOP".contains(c) {
+            if SHIFTED.contains(c) {
                 c
             } else {
                 c.to_ascii_lowercase()
@@ -35,8 +28,8 @@ fn strokes(word: &str) -> String {
         if ('가'..='힣').contains(&c) {
             let i = c as usize - 0xac00;
             out.push(LEAD.as_bytes()[i / 588] as char);
-            out.push_str(VOWELS[i / 28 % 21]);
-            out.push_str(TAIL[i % 28]);
+            out.push_str(VOWEL[i / 28 % 21]);
+            out.push_str(TRAIL[i % 28]);
         } else {
             out.push(c);
         }
@@ -52,7 +45,7 @@ fn korean(raw: &str) -> String {
     let vowel = |i: usize| {
         s.as_bytes()
             .get(i)
-            .is_some_and(|b| b"koiOjpuPhynbml".contains(b))
+            .is_some_and(|b| SIMPLE_VOWELS.as_bytes().contains(b))
     };
     let mut result = String::new();
     while i < s.len() {
@@ -61,32 +54,27 @@ fn korean(raw: &str) -> String {
         if let Some(l) = lead {
             i += 1;
             if !vowel(i) {
-                result.push(
-                    "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
-                        .chars()
-                        .nth(l)
-                        .unwrap(),
-                );
+                result.push(CONSONANTS.chars().nth(l).unwrap());
                 continue;
             }
         }
         let Some(v) = (1..=2)
             .rev()
-            .find_map(|len| VOWELS.iter().position(|&x| s.get(i..i + len) == Some(x)))
+            .find_map(|len| VOWEL.iter().position(|&x| s.get(i..i + len) == Some(x)))
         else {
             result.push(key);
             i += 1;
             continue;
         };
-        i += VOWELS[v].len();
+        i += VOWEL[v].len();
         if let Some(l) = lead {
             let tail = (1..=2)
                 .rev()
                 .filter(|&len| !vowel(i + len))
-                .find_map(|len| TAIL.iter().position(|&x| s.get(i..i + len) == Some(x)))
+                .find_map(|len| TRAIL.iter().position(|&x| s.get(i..i + len) == Some(x)))
                 .unwrap_or(0);
             result.push(char::from_u32((0xac00 + l * 588 + v * 28 + tail) as u32).unwrap());
-            i += TAIL[tail].len();
+            i += TRAIL[tail].len();
         } else {
             result.push(char::from_u32(0x314f + v as u32).unwrap());
         }
@@ -94,27 +82,23 @@ fn korean(raw: &str) -> String {
     result
 }
 
-fn kana() -> &'static HashMap<String, String> {
-    static MAP: OnceLock<HashMap<String, String>> = OnceLock::new();
-    MAP.get_or_init(||{
-        let mut result=HashMap::new();
-        for (start,letters) in " k g s z t d n h b p m y r w x xy".split(' ').zip(
-            "あいうえお かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてと だぢづでど なにぬねの はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも や_ゆ_よ らりるれろ わゐ_ゑを ぁぃぅぇぉ ゃ_ゅ_ょ".split(' ')){
-            for (suffix,c) in "aiueo".chars().zip(letters.chars()){
-                if c!='_'{result.insert(format!("{start}{suffix}"),c.to_string());}
+struct Kana {
+    text: &'static str,
+    consumed: usize,
+}
+
+fn kana() -> &'static HashMap<&'static str, Kana> {
+    static MAP: OnceLock<HashMap<&str, Kana>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let mut map = HashMap::new();
+        for (rules, lookahead) in [(KANA, false), (LOOKAHEAD, true)] {
+            for entry in rules.split_ascii_whitespace() {
+                let (keys, text) = entry.split_once('=').unwrap();
+                let consumed = if lookahead { 1 } else { keys.len() };
+                map.insert(keys, Kana { text, consumed });
             }
         }
-        for pair in "shiし chiち tsuつ jiじ fuふ xtuっ xtsuっ nん nnん n'ん vuゔ xwaゎ -ー xkaゕ xkeゖ thiてぃ dhiでぃ twuとぅ dwuどぅ fiふぃ faふぁ feふぇ foふぉ wiうぃ weうぇ sheしぇ jeじぇ cheちぇ vaゔぁ viゔぃ veゔぇ voゔぉ".split(' '){
-            let (key,value)=pair.split_at(pair.find(|c:char|!c.is_ascii()).unwrap());
-            result.insert(key.into(),value.into());
-        }
-        for (stem,letter) in "ky gy sh j ch dy ny hy by py my ry sy zy ty jy cy".split(' ').zip("きぎしじちぢにひびぴみりしじちじち".chars()){
-            for (a,b) in "auo".chars().zip("ゃゅょ".chars()){result.insert(format!("{stem}{a}"),format!("{letter}{b}"));}
-        }
-        for (key,val) in result.clone(){
-            if let Some(tail)=key.strip_prefix('x'){result.insert(format!("l{tail}"),val);}
-        }
-        result
+        map
     })
 }
 
@@ -124,36 +108,17 @@ fn japanese(raw: &str) -> String {
         return s;
     }
     let map = kana();
-    let mut out = String::new();
+    let mut out = String::with_capacity(s.len());
     let mut rest = s.as_str();
     while !rest.is_empty() {
-        let c = rest.as_bytes()[0] as char;
-        let next = rest.as_bytes().get(1).copied().unwrap_or_default() as char;
-        if c == 'm' && "bpm".contains(next)
-            || c == 'n'
-                && next == 'n'
-                && rest
-                    .as_bytes()
-                    .get(2)
-                    .is_some_and(|b| b"aiueoy".contains(b))
-        {
-            out.push('ん');
-            rest = &rest[1..];
-            continue;
-        }
-        if c == next && c.is_ascii_lowercase() && !"aeioun".contains(c) {
-            out.push('っ');
-            rest = &rest[1..];
-            continue;
-        }
-        if let Some((len, label)) = (1..=rest.len().min(4))
+        if let Some(rule) = (1..=rest.len().min(MAX_ROMAJI))
             .rev()
-            .find_map(|i| map.get(&rest[..i]).map(|m| (i, m)))
+            .find_map(|len| map.get(&rest[..len]))
         {
-            out.push_str(label);
-            rest = &rest[len..];
+            out.push_str(rule.text);
+            rest = &rest[rule.consumed..];
         } else {
-            out.push(c);
+            out.push(rest.as_bytes()[0] as char);
             rest = &rest[1..];
         }
     }

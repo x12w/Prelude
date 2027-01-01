@@ -322,6 +322,19 @@ impl Keys {
 }
 
 impl KeySource {
+    pub(super) fn prepare(&self, trie: &Trie, initials: Option<&Initials>) -> io::Result<()> {
+        let model =
+            super::data::optional(&self.path, true, |path| Keys::load(path, trie, initials))?;
+        if model.is_none()
+            && initials.is_none()
+            && self.path.with_file_name("initials.bin").try_exists()?
+        {
+            return Err(invalid("unpaired initials model"));
+        }
+        let _ = self.model.set(model);
+        Ok(())
+    }
+
     pub(super) fn new(dir: &Path) -> Self {
         Self {
             path: dir.join("dialogue-keys.bin"),
@@ -363,9 +376,9 @@ impl KeySource {
         }
         let model = self
             .model
-            .get_or_init(|| Keys::load(&self.path, &res.trie, res.initials.as_ref()).ok())
+            .get_or_init(|| Keys::load(&self.path, &res.trie, res.initials.as_deref()).ok())
             .as_ref()?;
-        let encoder = res.initials.as_ref().or(model.mobile.as_ref())?;
+        let encoder = res.initials.as_deref().or(model.mobile.as_ref())?;
         let split = if letters {
             let tokens: Vec<_> = keys.bytes().map(|b| (b - b'a') as usize).collect();
             Split {

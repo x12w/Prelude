@@ -1,0 +1,215 @@
+//! A line editor, and a pseudoterminal with an input method over it. No
+//! global keyboard access, shell evaluation or terminal input injection.
+mod config;
+mod console;
+mod display;
+mod keys;
+mod line;
+mod look;
+mod pty;
+mod screen;
+mod session;
+mod tokens;
+mod tty;
+
+use crate::protocol::{Candidate, Frame, Input};
+use crate::theme::Theme;
+use keys::Keys;
+use line::Line;
+pub use look::{Look, Wish};
+use look::{Preset, Probe, Style};
+use screen::Screen;
+use std::{
+    ffi::OsString,
+    io::{self, IsTerminal, Write},
+    process::ExitCode,
+};
+use unicode_width::UnicodeWidthStr;
+
+/// Called for the first word and again after the service went away.
+pub type Opener = Box<dyn FnMut() -> io::Result<Box<dyn Input>>>;
+
+/// Set for the child. A second layer would convert every key twice.
+const NESTED: &str = "PRELUDE_TUI";
+
+fn finish(result: ExitCode) -> ExitCode {
+    match tty::stopped() {
+        0 => result,
+        signal => ExitCode::from((128 + signal) as u8),
+    }
+}
+
+/// How to draw, and what the command line said about it.
+#[derive(Default)]
+pub struct Window {
+    pub ascii: bool,
+    pub look: Look,
+    pub wish: Wish,
+    pub learn: bool,
+    /// Tell at the start how to turn the input method on.
+    pub greet: bool,
+}
+
+pub fn nested() -> bool {
+    std::env::var_os(NESTED).is_some()
+}
+
+/// Every option of the input method, in the terminal.
+pub fn configure(ascii: bool) -> io::Result<ExitCode> {
+    config::run(ascii)?;
+    Ok(finish(ExitCode::SUCCESS))
+}
+
+pub fn run(open: Opener, window: Window, command: Vec<OsString>) -> io::Result<ExitCode> {
+    if nested() {
+        return Err(io::Error::other(
+            "this terminal already runs inside prelude-local tui",
+        ));
+    }
+    let raw = tty::Raw::enter(true)?;
+    let probe = Probe::ask(&mut io::stdout().lock())?;
+    let mut screen = Screen::new(window.ascii, window.look, window.wish, &probe);
+    let mut session = session::Session::new(open, window.learn, window.greet);
+    Ok(finish(pty::run(
+        &command,
+        &raw.0,
+        &mut session,
+        &mut screen,
+        &probe,
+    )?))
+}
+
+/// Show every shape in the chosen colors, and the names of the rest.
+pub fn styles(ascii: bool, look: Look) -> io::Result<ExitCode> {
+    let probe = match tty::Raw::enter(true) {
+        Ok(_raw) => Probe::ask(&mut io::stdout().lock())?,
+        Err(_) => Probe::default(),
+    };
+    let cols = usize::from(tty::size().ws_col);
+    let mut out = io::stdout().lock();
+    let mut used = 0;
+    for (id, name) in Theme::names() {
+        let cell = 15 + 14;
+        if used + cell > cols && used != 0 {
+            writeln!(out)?;
+            used = 0;
+        }
+        let pad = |s: &str, cells: usize| " ".repeat(cells.saturating_sub(s.width()));
+        write!(out, "{id}{}{name}{}", pad(id, 15), pad(name, 14))?;
+        used += cell;
+    }
+    writeln!(out)?;
+    writeln!(out)?;
+    for preset in Preset::all() {
+        let (style, name) = (preset.look().style.names().1, preset.name());
+        let pad = " ".repeat(15 - preset.id.len());
+        let gap = " ".repeat(15usize.saturating_sub(name.width()));
+        writeln!(out, "  {}{pad}{name}{gap}{style}", preset.id)?;
+    }
+    writeln!(out)?;
+    for (style, id, name) in Style::ALL {
+        let mark = if style == look.style { "*" } else { " " };
+        writeln!(out, "{mark} {id}  {name}\n")?;
+        let screen = Screen::new(ascii, Look { style, ..look }, Wish::default(), &probe);
+        for row in screen.choices(&sample(), cols.saturating_sub(4), 6).rows {
+            writeln!(out, "    {row}\x1b[0m")?;
+        }
+        writeln!(out)?;
+    }
+    writeln!(
+        out,
+        "--preset ID | --style ID --colors auto|ID。用 prelude-local config 预览并保存。"
+    )?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn sample() -> Frame {
+    let words = ["你好", "拟好", "你号", "你", "尼", "你好吗", "泥"];
+    Frame {
+        v: 1,
+        theme: Theme::default(),
+        ui_language: 0,
+        handled: true,
+        revision: 0,
+        mode: "pinyin".into(),
+        punctuation: true,
+        composing: true,
+        panel_preedit: true,
+        methods: false,
+        caret: 5,
+        preedit: "nihao".into(),
+        commit: String::new(),
+        page: 0,
+        page_size: words.len(),
+        total: 21,
+        highlighted: 0,
+        candidates: words
+            .map(|text| Candidate {
+                text: text.into(),
+                hint: String::new(),
+            })
+            .into(),
+    }
+}
+
+pub fn line(mut input: Box<dyn Input>, ascii: bool, look: Look) -> io::Result<ExitCode> {
+    let screen = Screen::new(ascii, look, Wish::default(), &Probe::default());
+    let raw = tty::Raw::enter(false)?;
+    let line = compose(input.as_mut(), &screen)?;
+    drop(raw);
+    Ok(finish(if let Some(line) = line {
+        let mut out = io::stdout().lock();
+        out.write_all(line.as_bytes())?;
+        if out.is_terminal() {
+            out.write_all(b"\n")?;
+        }
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(130)
+    }))
+}
+
+fn compose(input: &mut dyn Input, screen: &Screen) -> io::Result<Option<String>> {
+    let mut line = Line::new(input)?;
+    let mut keys = Keys::default();
+    let mut panel = tty::Panel::open()?;
+    let mut dirty = true;
+    while tty::stopped() == 0 {
+        dirty |= tty::resized();
+        if dirty {
+            let size = tty::size();
+            let height = usize::from(size.ws_row.saturating_sub(1)).clamp(1, 14);
+            panel.paint(screen.rows(&line, size.ws_col.into(), height), height)?;
+            dirty = false;
+        }
+        let mut fds = [libc::pollfd {
+            fd: 0,
+            events: libc::POLLIN,
+            revents: 0,
+        }];
+        let escaping = keys.waiting_for_escape();
+        tty::poll(&mut fds, if escaping { 55 } else { 200 })?;
+        let action = if fds[0].revents & libc::POLLIN != 0 {
+            let mut b = [0u8; 1];
+            if tty::read(&mut b)? == 0 {
+                return Ok(None);
+            }
+            keys.push(b[0])
+        } else if fds[0].revents != 0 {
+            return Ok(None);
+        } else if escaping {
+            keys.timed_out()
+        } else {
+            None
+        };
+        if let Some(action) = action {
+            match line.apply(input, action)? {
+                line::Result::Continue => {}
+                line::Result::Send => return Ok(Some(std::mem::take(&mut line.text))),
+                line::Result::Cancel => return Ok(None),
+            }
+            dirty = true;
+        }
+    }
+    Ok(None)
+}

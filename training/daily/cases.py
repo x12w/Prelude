@@ -13,7 +13,9 @@ from sources import LOCALES
 
 SEED = 310992
 LETTERS = re.compile('[a-z]+')
-T9 = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
+T9 = str.maketrans(
+    'abcdefghijklmnopqrstuvwxyz', (Path(__file__).resolve().parents[2] / 'prediction/t9.txt').read_text('ascii').strip()
+)
 
 
 def positions(code, row, rng):

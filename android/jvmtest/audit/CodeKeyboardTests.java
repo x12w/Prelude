@@ -334,7 +334,7 @@ public final class CodeKeyboardTests {
 
     /** Exercise the time between the first key and delivery of the stroke table. */
     private static void coldStrokes() throws Exception {
-        Field table=ShurufaIME.class.getDeclaredField("strokes");
+        Field table=ShapeResources.class.getDeclaredField("strokes");
         table.setAccessible(true);
         final String wo="3121534";
         mode("wubi"); // The next keyboard can be warm when strokes are cold.

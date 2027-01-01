@@ -49,7 +49,7 @@ final class ChatSpellings {
                     for (int b=0;b<p.length();b++) {
                         char c=p.charAt(b);
                         alpha=31*alpha+c;
-                        digits=31*digits+Engine.t9Digit(c);
+                        digits=31*digits+KeyGeometry.t9Digit(c);
                     }
                 }
             }
@@ -113,7 +113,7 @@ final class ChatSpellings {
                 String py=names.get(sy);
                 for (int k=0;k<py.length();k++) {
                     char c=py.charAt(k);
-                    if (pos==code.length() || code.charAt(pos++)!=(nine ? Engine.t9Digit(c) : c)) continue rows;
+                    if (pos==code.length() || code.charAt(pos++)!=(nine ? KeyGeometry.t9Digit(c) : c)) continue rows;
                 }
             }
             if (pos!=code.length()) continue;

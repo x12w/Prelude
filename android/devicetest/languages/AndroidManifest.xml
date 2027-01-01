@@ -17,6 +17,8 @@
         android:targetPackage="com.shurufa.ime.prediction" />
     <instrumentation android:name="com.shurufa.ime.InterestUiTest"
         android:targetPackage="com.shurufa.ime.prediction" />
+    <instrumentation android:name="com.shurufa.ime.KeyboardAccessUiTest"
+        android:targetPackage="com.shurufa.ime.prediction" />
     <instrumentation android:name="com.shurufa.ime.WindowUiTest"
         android:targetPackage="com.shurufa.ime.prediction" />
     <instrumentation android:name="com.shurufa.ime.LookUiTest"

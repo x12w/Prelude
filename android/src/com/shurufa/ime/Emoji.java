@@ -66,7 +66,7 @@ final class Emoji {
                     indexTerm(tones,first,t[1]);
                 }
                 indexTerm(codes,t[4],t[1]);
-                if (t[4].length()>=6) indexTerm(codes,Engine.toT9(t[4]),t[1]);
+                if (t[4].length()>=6) indexTerm(codes,KeyGeometry.toT9(t[4]),t[1]);
             }
         } catch (NumberFormatException malformed) { throw new java.io.IOException("表情分组错误",malformed); }
         String[][] ordered=defaults();
@@ -114,7 +114,7 @@ final class Emoji {
         animalNames.add(noun);
         animalCodes.put(code, noun);
         if (code.length() >= 3) {
-            String digits = Engine.toT9(code);
+            String digits = KeyGeometry.toT9(code);
             // Never choose between two unrelated animals sharing a nine-key code.
             animalCodes.put(digits, animalCodes.containsKey(digits) ? "" : noun);
         }
@@ -463,7 +463,7 @@ final class Emoji {
             String code = reading.replace(" ", "");
             if (code.length() < 4) continue;
             indexTerm(index, code, w);
-            if (code.length() >= 6) indexTerm(index, Engine.toT9(code), w);
+            if (code.length() >= 6) indexTerm(index, KeyGeometry.toT9(code), w);
             // u 与 v 在九键上同码，字母索引需要同时保留标准读音和旧词表读音。
             if (code.contains("nu") || code.contains("lu")) {
                 String[] syllables = reading.split(" ");
@@ -487,7 +487,7 @@ final class Emoji {
                     String code=line.substring(0,tab), term=line.substring(tab+1);
                     if (!terms.contains(term)) continue;
                     indexTerm(index,code,term);
-                    if (code.length()>=6) indexTerm(index,Engine.toT9(code),term);
+                    if (code.length()>=6) indexTerm(index,KeyGeometry.toT9(code),term);
                 }
             } catch (java.io.IOException unavailable) { /* Keep the dictionary readings. */ }
         }

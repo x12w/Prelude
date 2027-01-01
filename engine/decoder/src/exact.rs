@@ -1,8 +1,8 @@
 //! Word vocabulary (PXT1 and PXT2) with a secondary index for short input. No word, prefix or user entry is
 //! added to the search lattice. Only a matching bucket is materialized.
-use super::{
-    data::{invalid, read_file, t9},
-    dialogue::crc32,
+use crate::{
+    binary::{crc32, invalid, read_file},
+    keys::{digit, t9},
 };
 use std::{fs::File, io, path::Path};
 #[cfg(not(unix))]
@@ -10,6 +10,19 @@ use std::{
     io::{Read, Seek, SeekFrom},
     sync::Mutex,
 };
+
+#[path = "embedded.rs"]
+mod embedded;
+#[path = "initial.rs"]
+pub mod initial;
+#[path = "preference.rs"]
+mod preference;
+pub use preference::{Fluency, Head};
+#[path = "ranking.rs"]
+mod ranking;
+use ranking::{initial_base, initial_priority};
+#[path = "terms.rs"]
+pub mod terms;
 
 const BUCKETS: usize = 65536;
 // Each reference points into the same validated record pool. The
@@ -30,7 +43,7 @@ const SUPPORTED: u8 = 32;
 const NOMINAL: u8 = 64;
 const TOPIC: u8 = 128;
 
-pub(crate) struct ExactWords {
+pub struct ExactWords {
     association: Vec<[i8; FEATURES + 2]>,
     register: Vec<i8>,
     sounds: Vec<[String; 2]>,
@@ -59,88 +72,33 @@ enum Records {
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) struct Hit {
+pub struct Hit {
     pub text: String,
     pub starts: u64,
+    // Preserve the reading, including homographs. No extra strings are
+    // allocated in the search loop or in the compact file-backed decoder.
+    record: u32,
     pub weight: u8,
-    pub(super) references: u8,
-    pub(super) familiar: u8,
-    pub(super) traffic: u8,
+    pub references: u8,
+    pub familiar: u8,
+    pub traffic: u8,
     // Computed on fresh lookup results, never stored in the shared index.
-    pub(super) context_fit: u16,
+    pub context_fit: i16,
     pub known: bool,
     pub supported: bool,
-    pub(super) nominal: bool,
-    pub(super) topic: bool,
+    pub nominal: bool,
+    pub topic: bool,
 }
 
-pub(super) struct Compound {
+pub struct Compound {
     pub text: String,
     pub starts: u64,
+    pub records: [u32; 2],
     pub confirmed: bool,
     pub technical: bool,
     pub topical: bool,
     pub references: u8,
-    pub(super) score: i32,
-}
-
-fn initial_base(weight: u8, supported: bool, nominal: bool, topic: bool, known_three: bool) -> u8 {
-    weight.min(80)
-        + 12 * supported as u8
-        + 7 * nominal as u8
-        + 9 * topic as u8
-        + 4 * known_three as u8
-}
-
-fn initial_priority(base: u8, references: u8, familiar: u8, traffic: u8) -> u8 {
-    let field = if references == 0 {
-        0
-    } else {
-        (14 + 9 * references) * (4 - traffic) / 4
-    };
-    let chat = if familiar == 0 { 0 } else { 11 + 7 * familiar };
-    base + field + chat
-}
-
-impl Hit {
-    // A syllable, a specialist label and a word absent from the main
-    // dictionary are each worth one doubling of frequency. When another
-    // opening scores about as well, avoid repeating the leading sentence.
-    pub(super) fn prefix_score(&self, margin: u8, head: &str) -> i32 {
-        let units = self.starts.count_ones() as i32 + self.topic as i32 + (!self.known) as i32
-            - head.starts_with(&self.text) as i32;
-        i32::from(self.weight) + 8 * units + i32::from(margin.min(12))
-    }
-
-    pub(super) fn base_score(&self) -> u8 {
-        initial_base(
-            self.weight,
-            self.supported,
-            self.nominal,
-            self.topic,
-            self.known && self.text.len() == 9,
-        )
-    }
-
-    pub(super) fn term_score(&self) -> u8 {
-        initial_priority(self.base_score(), self.references, 0, 0)
-    }
-
-    pub(super) fn initial_score(&self) -> u8 {
-        initial_priority(
-            self.base_score(),
-            self.references,
-            self.familiar,
-            self.traffic,
-        )
-    }
-
-    fn prior(&self) -> i32 {
-        i32::from(self.weight.min(84)) / 3
-            + 8 * self.supported as i32
-            + 5 * self.nominal as i32
-            + 13 * self.topic as i32
-    }
+    pub score: i32,
 }
 
 fn short(b: &[u8]) -> usize {
@@ -159,11 +117,7 @@ fn initial_hash(keys: impl Iterator<Item = u8>, long: bool) -> u32 {
     for ch in keys {
         letters = letters.wrapping_mul(31).wrapping_add(ch as u32);
         if long {
-            let digit = if ch.is_ascii_digit() {
-                ch
-            } else {
-                b"22233344455566677778889999"[(ch - b'a') as usize]
-            };
+            let digit = if ch.is_ascii_digit() { ch } else { digit(ch) };
             digits = (digits << 3) + (digit - b'2') as u32;
         }
     }
@@ -227,13 +181,13 @@ fn insert_scored(row: &mut [u32], at: usize, score: u32) {
     }
 }
 
-fn digit_words(
+fn digit_refs(
     bytes: &[u8],
     pool: usize,
     sounds: &[[String; 2]],
     pairs: &[(char, u16)],
     pair_mask: usize,
-) -> (Vec<[u16; 4]>, Vec<u32>) {
+) -> (Vec<u32>, Vec<u32>) {
     let digits = pairs
         .iter()
         .map(|&(_, py)| sounds[py as usize][1].as_bytes()[0] - b'2')
@@ -295,10 +249,27 @@ fn digit_words(
             + 30 * (tag & TOPIC != 0) as u32;
         insert_scored(row, at, score);
     }
+    // Replace the ranking byte with a first-character filter. Check
+    // the actual text and keys on disk only for matching fingerprints.
+    for item in &mut fields {
+        if *item != 0 {
+            let at = (*item & ADDRESS) as usize;
+            let head = pairs[short(&bytes[at + 2..]) & pair_mask].0;
+            *item = (*item & ADDRESS) | u32::from(head as u8) << 24;
+        }
+    }
+    (refs, fields)
+}
+
+fn opening_text(
+    bytes: &[u8],
+    refs: Vec<u32>,
+    pairs: &[(char, u16)],
+    pair_mask: usize,
+) -> Vec<[u16; 4]> {
     // Retain just the selected Han scalars. Otherwise every prefix
     // would cost dozens of unrelated reads from the file-backed pool.
-    let openings = refs
-        .into_iter()
+    refs.into_iter()
         .map(|value| {
             let mut text = [0; 4];
             if value != 0 {
@@ -310,17 +281,7 @@ fn digit_words(
             }
             text
         })
-        .collect();
-    // Replace the ranking byte with a first-character filter. Check
-    // the actual text and keys on disk only for matching fingerprints.
-    for item in &mut fields {
-        if *item != 0 {
-            let at = (*item & ADDRESS) as usize;
-            let head = pairs[short(&bytes[at + 2..]) & pair_mask].0;
-            *item = (*item & ADDRESS) | u32::from(head as u8) << 24;
-        }
-    }
-    (openings, fields)
+        .collect()
 }
 
 fn initial_refs(
@@ -381,7 +342,7 @@ fn initial_refs(
 }
 
 impl ExactWords {
-    pub(crate) fn load(path: &Path, compact: bool) -> io::Result<Self> {
+    pub fn load(path: &Path, compact: bool) -> io::Result<Self> {
         let file = File::open(path)?;
         let bytes = read_file(&file, MAX_BYTES + 12)?;
         Self::parse(bytes, compact.then_some(file))
@@ -530,7 +491,8 @@ impl ExactWords {
         }
         let (initial_offsets, initials) = initial_refs(&bytes, pool, &sounds, &pairs, pair_mask);
         let (openings, field_openings) = if source.is_some() {
-            digit_words(&bytes, pool, &sounds, &pairs, pair_mask)
+            let (refs, fields) = digit_refs(&bytes, pool, &sounds, &pairs, pair_mask);
+            (opening_text(&bytes, refs, &pairs, pair_mask), fields)
         } else {
             (Vec::new(), Vec::new())
         };
@@ -615,7 +577,13 @@ impl ExactWords {
 
     // Both layouts hash the digits. Check the actual spelling as well as
     // every explicit boundary before returning a word, even for T9.
-    pub(crate) fn lookup(&self, input: &str, nine: bool) -> Vec<Hit> {
+    pub fn lookup(&self, input: &str, nine: bool) -> Vec<Hit> {
+        self.lookup_keys(input, nine, false)
+    }
+
+    // Some keyboards lock a complete syllable to letters while the rest
+    // remains numeric. Never mix the two encodings inside a syllable.
+    fn lookup_keys(&self, input: &str, nine: bool, locked: bool) -> Vec<Hit> {
         let mut hits = Vec::new();
         if !(2..=56).contains(&input.len()) {
             return hits;
@@ -624,7 +592,7 @@ impl ExactWords {
         for c in input.bytes() {
             let digit = match c {
                 b'\'' => continue,
-                b'a'..=b'z' if !nine => b"22233344455566677778889999"[(c - b'a') as usize],
+                b'a'..=b'z' if !nine || locked => digit(c),
                 b'2'..=b'9' if nine => c,
                 _ => return hits,
             };
@@ -642,7 +610,8 @@ impl ExactWords {
             let Some(body) = bytes.get(at + 2..end) else {
                 return Vec::new();
             };
-            let weight = bytes[at + 1];
+            let rec = &bytes[at..end];
+            let offset = self.offsets[bucket] + at as u32;
             let ids = body.as_chunks::<2>().0.iter();
             at = end;
             let mut pos = 0;
@@ -651,14 +620,11 @@ impl ExactWords {
                 let Some(&(_, id)) = self.pairs.get(short(pair) & self.pair_mask) else {
                     return Vec::new();
                 };
-                let sound = &self.sounds[id as usize][nine as usize];
                 let keys = &input[pos..];
-                if !keys.starts_with(sound)
-                    && !matches!(
-                        (sound.as_str(), keys.get(..3)),
-                        ("lve", Some("lue")) | ("nve", Some("nue"))
-                    )
-                {
+                let digits =
+                    nine && (!locked || keys.as_bytes().first().is_some_and(u8::is_ascii_digit));
+                let sound = &self.sounds[id as usize][digits as usize];
+                if !crate::spelling::spelled(keys, sound, false) {
                     continue 'record;
                 }
                 starts |= 1 << pos;
@@ -668,47 +634,55 @@ impl ExactWords {
                 }
             }
             if pos == input.len() {
-                hits.push(Hit {
-                    context_fit: 0,
-                    text: ids
-                        .map(|p| self.pairs[short(p) & self.pair_mask].0)
-                        .collect(),
-                    starts,
-                    weight,
-                    references: if self.pair_mask == 0x3fff {
-                        body[0] >> 6
-                    } else {
-                        0
-                    },
-                    familiar: if self.pair_mask == 0x3fff {
-                        body[2] >> 6
-                    } else {
-                        0
-                    },
-                    traffic: if self.pair_mask == 0x3fff && body.len() >= 6 {
-                        body[4] >> 6
-                    } else {
-                        0
-                    },
-                    known: tag & KNOWN != 0,
-                    supported: tag & SUPPORTED != 0,
-                    nominal: tag & NOMINAL != 0,
-                    topic: tag & TOPIC != 0,
-                });
+                hits.push(self.materialize(rec, offset, starts));
             }
         }
         hits
     }
 
-    pub(super) fn digit_openings(&self, code: &str) -> impl Iterator<Item = String> + '_ {
+    // All callers have checked the record bounds and pair IDs. Keep PXT1
+    // and PXT2 flag extraction identical across full, mixed and short keys.
+    fn materialize(&self, rec: &[u8], offset: u32, starts: u64) -> Hit {
+        let tag = rec[0];
+        let extended = self.pair_mask == 0x3fff;
+        Hit {
+            text: rec[2..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| self.pairs[short(p) & self.pair_mask].0)
+                .collect(),
+            starts,
+            record: offset,
+            weight: rec[1],
+            references: if extended { rec[2] >> 6 } else { 0 },
+            familiar: if extended && rec.len() >= 8 {
+                rec[4] >> 6
+            } else {
+                0
+            },
+            traffic: if extended && rec.len() >= 8 {
+                rec[6] >> 6
+            } else {
+                0
+            },
+            context_fit: 0,
+            known: tag & KNOWN != 0,
+            supported: tag & SUPPORTED != 0,
+            nominal: tag & NOMINAL != 0,
+            topic: tag & TOPIC != 0,
+        }
+    }
+
+    pub fn digit_openings(&self, code: &str) -> impl Iterator<Item = String> + '_ {
         self.digit_bucket(code, false)
     }
 
-    pub(super) fn short_terms(&self, code: &str) -> impl Iterator<Item = String> + '_ {
+    pub fn short_terms(&self, code: &str) -> impl Iterator<Item = String> + '_ {
         self.digit_bucket(code, true)
     }
 
-    pub(super) fn indexed_opening(&self, code: &str, text: &str) -> bool {
+    pub fn indexed_opening(&self, code: &str, text: &str) -> bool {
         self.digit_entries(code, false)
             .iter()
             .take_while(|row| row[0] != 0)
@@ -741,7 +715,10 @@ impl ExactWords {
         }
     }
 
-    pub(super) fn can_follow(&self, ch: char, key: u8) -> bool {
+    pub fn can_follow(&self, ch: char, key: u8) -> bool {
+        if !key.is_ascii_lowercase() {
+            return false;
+        }
         self.continuations
             .get((ch as usize).wrapping_sub(0x4e00))
             .is_none_or(|&mask| mask & (1 << (key - b'a')) != 0)
@@ -750,13 +727,13 @@ impl ExactWords {
     // One full syllable followed by initials uses the same bucket as
     // plain initials. Verify the entire opening before limiting the set:
     // otherwise unrelated homographs can crowd out the requested reading.
-    pub(super) fn initials(&self, input: &str, nine: bool, first: usize) -> Vec<Hit> {
+    pub fn initials(&self, input: &str, nine: bool, first: usize) -> Vec<Hit> {
         self.initials_window(input, nine, first, FIELD_LIMIT)
     }
 
     // Only after the technical-context gate. Avoid extra disk reads for
     // ordinary short codes, mixed spellings and user-selected prefixes.
-    pub(super) fn field_initials(&self, input: &str) -> Vec<Hit> {
+    pub fn field_initials(&self, input: &str) -> Vec<Hit> {
         self.initials_window(input, true, 1, FIELD_WINDOW)
     }
 
@@ -789,7 +766,7 @@ impl ExactWords {
     // Mandarin syllables without an onset can be abbreviated with the
     // first letter of their final (e.g. an, er, ou). Only try this as an
     // alternative to an incomplete mixed reading. Still check every label.
-    pub(super) fn vowel_initials(&self, input: &str) -> Vec<Hit> {
+    pub fn vowel_initials(&self, input: &str) -> Vec<Hit> {
         let n = input.len();
         if !(3..=8).contains(&n)
             || !input.bytes().all(|c| c.is_ascii_lowercase())
@@ -808,7 +785,13 @@ impl ExactWords {
     // Spell out one or more syllables anywhere in a mixed abbreviation.
     // Visit long syllables first and keep both the depth and work bounded.
     // Every valid partition probes the existing index, never a second trie.
-    pub(super) fn mixed(&self, input: &str, syllables: &[String]) -> Vec<Hit> {
+    pub fn mixed(&self, input: &str, syllables: &[String]) -> Vec<Hit> {
+        self.mixed_with(input, |_, s| {
+            syllables.binary_search_by(|x| x.as_str().cmp(s)).is_ok()
+        })
+    }
+
+    fn mixed_with(&self, input: &str, valid: impl Fn(usize, &str) -> bool) -> Vec<Hit> {
         let len = input.len();
         if !(4..=24).contains(&len) || !input.bytes().all(|ch| ch.is_ascii_lowercase()) {
             return Vec::new();
@@ -822,11 +805,7 @@ impl ExactWords {
                 edges[i] = 1 << 1;
             }
             for j in i + 2..=len.min(i + 6) {
-                if edges[j] != 0
-                    && syllables
-                        .binary_search_by(|s| s.as_str().cmp(&input[i..j]))
-                        .is_ok()
-                {
+                if edges[j] != 0 && valid(i, &input[i..j]) {
                     edges[i] |= 1 << (j - i);
                 }
             }
@@ -860,7 +839,7 @@ impl ExactWords {
 
     // A confirmed prefix narrows the dictionary before the shortlist is
     // truncated. No previous message is part of the search key.
-    pub(super) fn picked_terms(&self, prefix: &str, input: &str, nine: bool) -> Vec<Hit> {
+    pub fn picked_terms(&self, prefix: &str, input: &str, nine: bool) -> Vec<Hit> {
         let n = input.len();
         let mut best = Vec::new();
         let min = if nine { 2 } else { 3 };
@@ -970,31 +949,7 @@ impl ExactWords {
             }) {
                 continue;
             }
-            let hit = Hit {
-                context_fit: 0,
-                text: ids.map(|id| self.pairs[id].0).collect(),
-                starts,
-                weight: rec[1],
-                references: if self.pair_mask == 0x3fff {
-                    rec[2] >> 6
-                } else {
-                    0
-                },
-                familiar: if self.pair_mask == 0x3fff && n >= 3 {
-                    rec[4] >> 6
-                } else {
-                    0
-                },
-                traffic: if self.pair_mask == 0x3fff && n >= 3 {
-                    rec[6] >> 6
-                } else {
-                    0
-                },
-                known: tag & KNOWN != 0,
-                supported: tag & SUPPORTED != 0,
-                nominal: tag & NOMINAL != 0,
-                topic: tag & TOPIC != 0,
-            };
+            let hit = self.materialize(rec, offset, starts);
             if best.iter().any(|h| h.text == hit.text) {
                 continue;
             }
@@ -1011,237 +966,30 @@ impl ExactWords {
         }
     }
 
-    // Reuse the PXT2 coordinates on the final shortlist, normalizing each
-    // character first. The editor projection lives only on this stack.
-    fn direction(&self, text: &str) -> [f32; FEATURES] {
-        let mut out = [0.0f32; FEATURES];
-        for ch in text.chars().rev().take(32) {
-            let Some(row) = self.association.get((ch as usize).wrapping_sub(0x4e00)) else {
-                continue;
-            };
-            let norm = row[..FEATURES]
-                .iter()
-                .map(|&x| i32::from(x).pow(2))
-                .sum::<i32>();
-            if norm == 0 {
-                continue;
-            }
-            let scale = (norm as f32).sqrt().recip();
-            for (a, &x) in out.iter_mut().zip(row) {
-                *a += scale * f32::from(x);
-            }
-        }
-        let norm = out.iter().map(|x| x * x).sum::<f32>().sqrt();
-        if norm > 0. {
-            for x in &mut out {
-                *x *= norm.recip();
-            }
-        }
-        out
-    }
-
-    fn register_score(&self, text: &str) -> i32 {
-        text.chars()
-            .filter_map(|c| self.register.get((c as usize).wrapping_sub(0x4e00)))
-            .map(|&v| i32::from(v))
-            .sum()
-    }
-
-    pub(super) fn specialist(&self, text: &str) -> bool {
-        self.register_score(text) >= 16 * text.chars().count() as i32
-    }
-
-    // Use the same per-character register as contextual scoring, but
-    // require evidence on both sides of a proposed homophone substitution.
-    pub(super) fn technical_pair(&self, head: &str, other: &str, embedded: bool) -> bool {
-        let n = head.chars().count() as i32;
-        if self.register.is_empty()
-            || n < (if embedded { 5 } else { 4 })
-            || n != other.chars().count() as i32
-        {
-            return false;
-        }
-        let original = self.register_score(head);
-        if original < n * 12 {
-            return false;
-        }
-        let proposed = self.register_score(other);
-        proposed >= n * 24 && (!embedded || proposed >= original + n * 6)
-    }
-
-    pub(super) fn field_context(&self, text: &str) -> bool {
-        if self.register.is_empty() || text.len() < 18 {
-            return false;
-        }
-        let mut count = 0;
-        let mut grade = 0;
-        for ch in text.chars().rev().take(32) {
-            if let Some(&weight) = self.register.get((ch as usize).wrapping_sub(0x4e00)) {
-                count += 1;
-                grade += i32::from(weight);
-            }
-        }
-        count >= 6 && grade >= 14 * count.max(12)
-    }
-
-    pub(super) fn contextualize(
-        &self,
-        hits: &mut Vec<Hit>,
-        text: &str,
-        initials: bool,
-        short_digits: bool,
-    ) -> bool {
-        if hits.is_empty() || !self.field_context(text) {
-            return false;
-        }
-        let context = self.direction(text);
-        let recent = if initials {
-            text.char_indices()
-                .rev()
-                .nth(31)
-                .map_or(text, |(i, _)| &text[i..])
-        } else {
-            ""
-        };
-        let (mut stem, mut other_stem, mut repeated) = (-999, -999, 0);
-        let (mut best, mut runner, mut top) = (-999, -999, 0);
-        let limit = if short_digits {
-            hits.len()
-        } else {
-            hits.len().min(16)
-        };
-        for i in 0..limit {
-            let candidate = &hits[i];
-            let right = self.direction(&candidate.text);
-            let sim = context.iter().zip(right).map(|(a, b)| a * b).sum::<f32>();
-            let score = i32::from(candidate.term_score())
-                + (sim * if initials { 96. } else { 48. } + 0.5).floor() as i32;
-            if short_digits {
-                // An adjacent pair is stronger evidence than scattered
-                // matches, especially for frequent fragments ending in 的.
-                let mut fit = score;
-                let mut prev = None;
-                for ch in candidate.text.chars() {
-                    if let Some(at) = recent.rfind(ch) {
-                        fit += 6;
-                        if prev.is_some_and(|c: char| recent[..at].ends_with(c)) {
-                            fit += 32;
-                        }
-                    }
-                    prev = Some(ch);
-                }
-                if candidate.text.ends_with('的') {
-                    fit -= 32;
-                }
-                hits[i].context_fit = fit.max(0) as u16;
-                continue;
-            }
-            // An abbreviation may repeat the beginning of a nearby
-            // technical term. Track this independently so a tie cannot
-            // invalidate an already confident semantic match.
-            let same = initials
-                && candidate.text.len() >= 9
-                && candidate.text.get(..6).is_some_and(|s| recent.contains(s));
-            if same && candidate.references > 0 {
-                if score > stem {
-                    other_stem = stem;
-                    stem = score;
-                    repeated = i;
-                } else if hits[repeated].text != candidate.text {
-                    other_stem = other_stem.max(score);
-                }
-            }
-            if score > best {
-                runner = best;
-                best = score;
-                top = i;
-            } else if hits[top].text != candidate.text {
-                runner = runner.max(score);
-            }
-            if initials && score >= 42 {
-                hits[i].context_fit = score as u16 + if same { 32 } else { 0 };
-            }
-        }
-        if short_digits {
-            // Keep a well-attested common interpretation within reach.
-            let common = (hits[0].references >= 2
-                && hits[0].initial_score() >= 100
-                && !hits[0].text.ends_with('的'))
-            .then(|| hits[0].text.clone());
-            hits.sort_by_key(|h| std::cmp::Reverse(h.context_fit));
-            let fit = hits[0].context_fit;
-            let lead = fit >= 42 && hits.get(1).is_none_or(|h| fit >= h.context_fit + 5);
-            if let Some(i) = common
-                .and_then(|text| hits.iter().position(|h| h.text == text))
-                .filter(|&i| i > 1)
-            {
-                hits[1..=i].rotate_right(1);
-            }
-            hits.truncate(FIELD_LIMIT);
-            return lead;
-        }
-        // For more specific codes the prefix only breaks a semantic tie.
-        if best - runner < 5
-            && stem >= 42
-            && stem - other_stem >= 5
-            && stem + 32 >= (if repeated == top { runner } else { best }) + 5
-        {
-            top = repeated;
-        } else if best < (if initials { 42 } else { 32 })
-            || best - runner < (if initials { 5 } else { 4 })
-        {
-            return false;
-        }
-        hits[..=top].rotate_right(1);
-        true
-    }
-
-    // All hits in this stage are validated PXT readings. Project each
-    // component once, then reuse it across the Cartesian product. The
-    // factors are 1024 / sqrt(length), rounded to integers as on Android.
-    fn project(&self, word: &str) -> Features {
-        const LENGTH_SCALE: [i32; 9] = [0, 0, 724, 591, 512, 458, 418, 387, 362];
-        let mut sum = [0i16; FEATURES + 2];
-        if self.association.is_empty() {
-            return sum;
-        }
-        let scale = LENGTH_SCALE[word.len() / 3];
-        for ch in word.chars() {
-            let row = &self.association[ch as usize - 0x4e00];
-            for (x, v) in sum.iter_mut().zip(row) {
-                *x += i16::from(*v);
-            }
-        }
-        sum.map(|v| ((i32::from(v) * scale + 512) >> 10) as i16)
-    }
-
-    fn affinity(a: &Features, b: &Features) -> i32 {
-        let mut score = 24 * i32::from(a[FEATURES] + b[FEATURES + 1]);
-        for k in 0..FEATURES {
-            score += i32::from(a[k]) * i32::from(b[k]);
-        }
-        // Both vectors have scale 24. Convert log odds to eight ranking
-        // points per unit. Limit the effect of a single rare character.
-        ((score + 36).div_euclid(72)).clamp(-32, 56)
-    }
-
     // A complete reading may describe two terms that were never seen
     // together. For T9, a stronger homophone can even hide their boundary.
     // Look up both halves, never recursively join a generated alternative.
-    pub(super) fn compounds(
+    pub fn compounds(&self, input: &str, nine: bool, starts: u64, head: &str) -> Vec<Compound> {
+        self.join(input, nine, starts, head, false, |_| false).0
+    }
+
+    fn join(
         &self,
         input: &str,
         nine: bool,
         starts: u64,
         head: &str,
-    ) -> Vec<Compound> {
+        locked: bool,
+        excluded: impl Fn(&str) -> bool,
+    ) -> (Vec<Compound>, bool) {
         let mut best: Vec<Compound> = Vec::new();
+        let mut retain_evidence = false;
         if !(4..=9).contains(&starts.count_ones())
             || !(8..=32).contains(&input.len())
             || input.contains('\'')
             || !input.is_ascii()
         {
-            return best;
+            return (best, false);
         }
         let mut attested = None;
         let mut decisive = false;
@@ -1251,11 +999,11 @@ impl ExactWords {
             if !nine && starts & (1 << cut) == 0 {
                 continue;
             }
-            let first = self.lookup(&input[..cut], nine);
+            let first = self.lookup_keys(&input[..cut], nine, locked);
             if first.is_empty() {
                 continue;
             }
-            let last = self.lookup(&input[cut..], nine);
+            let last = self.lookup_keys(&input[cut..], nine, locked);
             if last.is_empty() {
                 continue;
             }
@@ -1264,12 +1012,13 @@ impl ExactWords {
                 *v = self.project(&b.text);
             }
             for (i, a) in first.iter().take(COMPONENTS).enumerate() {
-                if a.weight < 13 {
+                if a.weight < 13 || excluded(&a.text) {
                     continue;
                 }
                 let left = self.project(&a.text);
                 for (j, (b, other)) in last.iter().zip(&right).enumerate() {
                     if b.weight < 13
+                        || excluded(&b.text)
                         || a.text == b.text
                         || b.text.ends_with(['的', '了', '呢', '吗', '啊', '吧'])
                     {
@@ -1317,6 +1066,9 @@ impl ExactWords {
                         continue;
                     }
                     let text = format!("{}{}", a.text, b.text);
+                    if excluded(&text) {
+                        continue;
+                    }
                     if let Some(j) = best.iter().position(|c| c.text == text) {
                         if score <= best[j].score {
                             continue;
@@ -1355,6 +1107,7 @@ impl ExactWords {
                     best.insert(
                         pos,
                         Compound {
+                            records: [a.record, b.record],
                             text,
                             starts: mask,
                             score,
@@ -1408,150 +1161,10 @@ impl ExactWords {
                         && related
                         && attested.is_none()
                         && self.technical_pair(head, &c.text, false));
+            // A sentence decoder can still use the original references.
+            // A display-only join inherits them only if it passed the gate.
+            retain_evidence = eligible && !c.technical;
         }
-        best
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn shipped() -> Vec<u8> {
-        std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../prediction/exact-zh.bin"))
-            .unwrap()
-    }
-
-    #[test]
-    fn full_readings_check_every_letter_and_boundary() {
-        let table = ExactWords::parse(shipped(), None).unwrap();
-        let has =
-            |key: &str, nine, word: &str| table.lookup(key, nine).iter().any(|h| h.text == word);
-        for (py, word) in [
-            ("lu'ci", "鸬鹚"),
-            ("lvci", "屡次"),
-            ("luewei", "略微"),
-            ("lvewei", "略微"),
-            ("yuyinzhuanwenzi", "语音转文字"),
-            ("ningmengsuanna", "柠檬酸钠"),
-            ("yibudiaoyong", "异步调用"),
-        ] {
-            assert!(has(py, false, word), "{py}");
-            assert!(has(&t9(&py.replace('\'', "")), true, word), "{py}");
-        }
-        // tan + s + e(r) + j + z uses a vowel as a single initial.
-        let tan = [String::from("tan")];
-        assert!(table
-            .mixed("tansejz", &tan)
-            .iter()
-            .any(|h| h.text == "碳酸二甲酯" && h.starts == 0b1111001));
-        for bad in ["tansajz", "tansijz", "tansujz", "tansvjz", "tansjz"] {
-            assert!(!table
-                .mixed(bad, &tan)
-                .iter()
-                .any(|h| h.text == "碳酸二甲酯"));
-        }
-        let syllables = ["bu", "dao", "diao", "yi", "yong"].map(String::from);
-        // Every expanded syllable, including the final one, has to match.
-        // A shared initial hash by itself is insufficient.
-        for (keys, starts) in [
-            ("ybdiaoy", 0b1000111),
-            ("ybdyong", 0b1111),
-            ("ybudiaoy", 0b10001011),
-        ] {
-            let hits = table.mixed(keys, &syllables);
-            assert_eq!(
-                hits.iter().find(|h| h.text == "异步调用").unwrap().starts,
-                starts
-            );
-        }
-        for bad in [
-            "ybdaoy",
-            "yb'diaoy",
-            "ybdi8oy",
-            "异bdiaoy",
-            "yibudiaoyong",
-            "ybdy",
-        ] {
-            assert!(
-                !table
-                    .mixed(bad, &syllables)
-                    .iter()
-                    .any(|h| h.text == "异步调用"),
-                "{bad}"
-            );
-        }
-        // Both are on 5824. The bucket alone cannot choose a reading.
-        assert!(has("5824", true, "鸬鹚") && has("5824", true, "屡次"));
-        assert!(!has("luci", false, "屡次") && !has("lvci", false, "鸬鹚"));
-        assert!(!has("582'4", true, "鸬鹚"));
-        for key in ["x'ian", "xia'n", "xi''an", "'xian", "xa", "xianm", "西安"] {
-            assert!(!has(key, false, "西安"), "{key}");
-        }
-        for (key, starts) in [("xian", 0b101), ("xi'an", 0b1001), ("xi'an'", 0b1001)] {
-            let hits = table.lookup(key, false);
-            assert_eq!(
-                hits.iter().find(|h| h.text == "西安").unwrap().starts,
-                starts
-            );
-            assert!(hits.windows(2).all(|pair| pair[0].weight >= pair[1].weight));
-        }
-        // Letter inputs follow displayed cuts. An already attested pair
-        // cannot be demoted by another join, nor can a join cross a separator.
-        let starts = 1 | 1 << 2 | 1 << 5 | 1 << 7 | 1 << 10;
-        let pairs = table.compounds("yidaosuzhushe", false, starts, "已到速注射");
-        assert_eq!(pairs[0].text, "胰岛素注射");
-        assert_eq!(pairs[0].starts, starts);
-        let alternatives = table.compounds("yidaosuzhushe", false, starts, &pairs[0].text);
-        assert!(alternatives.first().is_none_or(|c| !c.confirmed));
-        assert!(alternatives.iter().all(|c| c.text != pairs[0].text));
-        assert!(table
-            .compounds("yidaosu'zhushe", false, starts, "已到速注射")
-            .is_empty());
-    }
-
-    #[test]
-    fn compact_lookup_reuses_the_open_file_and_checks_each_read() {
-        let temp = std::env::temp_dir().join(format!("prelude-exact-{}.bin", std::process::id()));
-        let mut source = File::options()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .unwrap();
-        use std::io::Write;
-        source.write_all(&shipped()).unwrap();
-        let table = ExactWords::load(&temp, true).unwrap();
-        let resident = ExactWords::load(&temp, false).unwrap();
-        for (reading, nine) in [
-            ("yuyinzhuanwenzi", false),
-            ("xi'an", false),
-            ("5824", true),
-            ("luewei", false),
-        ] {
-            assert_eq!(table.lookup(reading, nine), resident.lookup(reading, nine));
-        }
-        // A truncated file must not invalidate the in-memory tables or
-        // leak a partially decoded bucket to another composition.
-        source.set_len(12).unwrap();
-        assert!(table.lookup("5824", true).is_empty());
-        assert!(!resident.lookup("5824", true).is_empty());
-        drop(table);
-        drop(source);
-        std::fs::remove_file(temp).unwrap();
-    }
-
-    #[test]
-    fn corrupt_index_is_rejected_before_use() {
-        let mut bytes = shipped();
-        assert!(ExactWords::parse(bytes[..12].to_vec(), None).is_err());
-        *bytes.last_mut().unwrap() ^= 1;
-        assert!(ExactWords::parse(bytes.clone(), None).is_err());
-        // Also exercise internal bounds independently of the checksum.
-        let len = bytes.len();
-        bytes[len - 2..].copy_from_slice(&u16::MAX.to_be_bytes());
-        let crc = crc32(&bytes[12..]);
-        bytes[8..12].copy_from_slice(&crc.to_be_bytes());
-        assert!(ExactWords::parse(bytes, None).is_err());
+        (best, retain_evidence)
     }
 }

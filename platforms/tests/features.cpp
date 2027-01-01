@@ -1,6 +1,7 @@
 // End-to-end desktop behavior through the same ABI used by the three hosts.
 // Always use a new, disposable profile. No access to an existing keyboard.
 #include "prelude_platform.h"
+#include "prelude_settings.hpp"
 #include "prelude_card.h"
 #include <chrono>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <string>
 #include <tuple>
+#include <vector>
 #if defined(__linux__) && !defined(__ANDROID__)
 #include <poll.h>
 #endif
@@ -237,6 +239,14 @@ static void learning(const char *models,const fs::path &dir) {
         CHECK(cmd("history.train").rfind("1\t1\t",0)==0);
         CHECK(cmd("history.list")==before);
         CHECK(cmd("history.review").ends_with("\t2\n"));
+        prelude::EntryCatalog records;
+        CHECK(records.load("history", "", profile));
+        CHECK(records.summary().trained == 1 && records.summary().approved == 1 && records.summary().trained_at);
+        auto matched = records.filter(" JIAGOU ", "pinyin");
+        CHECK(matched.size() == 1 && records.filter("jiagou", "wubi").empty());
+        const auto rec = records.at(matched[0]);
+        CHECK(rec.last && rec.count && rec.approved && std::string(rec.label) == "已训练");
+        CHECK(std::string(rec.text) == "加购" && std::string(rec.code) == "jiagou");
         prelude_refresh(reopened.s);reopened.top("加购");
         const auto stale=reopened.view().revision;
         opt("skip.pinyin.learn",1);
@@ -246,6 +256,9 @@ static void learning(const char *models,const fs::path &dir) {
         opt("private",1);CHECK(!prelude_command(profile,"history.train","","",""));
         opt("private",0);
         CHECK(approved("history.revoke")=="0\t0\t0");
+        CHECK(records.at(matched[0]).approved && records.summary().trained == 1);
+        CHECK(records.load("history", "", profile) && records.summary().approved == 0);
+        CHECK(!records.at(records.filter("加购").at(0)).approved);
         CHECK(!prelude_choose(reopened.s,stale,0));
         CHECK(reopened.find("加购",false)<0);
         approved("history.approve");
@@ -426,6 +439,82 @@ static void checkLegacySettings(const fs::path &path){
     fs::remove_all(path);
 }
 
+static void packCatalog(const fs::path &path) {
+    const auto user = path.string();
+    const auto *dir = user.c_str();
+    std::vector<std::string> keys;
+    auto append = [](void *ctx, const PrePack *row) {
+        CHECK(row->local == 7 && !row->remote && !row->available && !row->newer);
+        CHECK(std::string(row->title) == row->key && std::string(row->version) == "v7");
+        CHECK(std::string(row->state) == "已停用" && std::string(row->group) == "Languages");
+        static_cast<std::vector<std::string> *>(ctx)->emplace_back(row->key);
+    };
+    CHECK(!prelude_packs_open(dir, "unknown", "stable", nullptr, append, &keys));
+    auto *empty = prelude_packs_open(dir, "interests", "beta", nullptr, append, &keys);
+    CHECK(empty && keys.empty());
+    prelude_packs_close(empty);
+    // Missing old receipts must not hide removable packs. Editing the index
+    // on disk must not retarget search results in an already open window.
+    const auto file = path / "packages-v1.json";
+    std::ofstream(file) << R"({"version":1,"sources":{},"installed":{"languages:ja":{"version":7,)"
+                        << R"("channel":"stable","receipt":")" << std::string(64, '0')
+                        << R"("}},"maximum":{},"revoked":{}})";
+    auto *packs = prelude_packs_open(dir, "languages", "stable", "Languages", append, &keys);
+    CHECK(packs && keys == std::vector<std::string>{"ja"});
+    std::ofstream(file) << "bad";
+    CHECK(!prelude_packs_open(dir, "languages", "stable", nullptr, append, &keys));
+    auto select = [](void *ctx, size_t i) { CHECK(i == 0); ++*static_cast<int *>(ctx); };
+    int matches = 0;
+    prelude_packs_filter(packs, " JA ", 0, "Languages", 1, select, &matches);
+    CHECK(matches == 1);
+    prelude_packs_filter(packs, "", 0, "", 2, select, &matches);
+    prelude_packs_filter(packs, "", 0, "", 3, select, &matches);
+    prelude_packs_filter(packs, "", 10, "", 0, select, &matches);
+    CHECK(matches == 1);
+    prelude_packs_close(packs);
+    prelude_packs_close(nullptr);
+    fs::remove(file);
+}
+
+static void extensionCatalog(const char *profile) {
+    struct Results { int count = 0; int exact = -1; };
+    Results rows;
+    auto append = [](void *context, const PreExtension *entry) {
+        auto &collected = *static_cast<Results *>(context);
+        CHECK(entry->key && *entry->key && entry->title && *entry->title);
+        CHECK(!entry->active && !entry->version && !*entry->digest && *entry->format);
+        if (std::string(entry->key) == "exact") collected.exact = collected.count;
+        ++collected.count;
+    };
+    auto status = prelude_catalog(profile, "style", nullptr, append, &rows);
+    CHECK(status.readable && status.selected == -1 && !rows.count && !*status.selection_digest);
+    status = prelude_catalog(profile, "invalid", nullptr, append, &rows);
+    CHECK(!status.readable && status.selected == -1 && !rows.count && !*status.selection_digest);
+    status = prelude_catalog(profile, "prediction", "exact", append, &rows);
+    CHECK(status.readable && rows.count >= 12 && rows.exact >= 0 && status.selected == rows.exact);
+    CHECK(!*status.selection_digest);
+    struct Snapshot {
+        int rows = 0, modes = 0, usable = 0;
+    } config;
+    auto option = [](void *context, const char *key, int32_t) {
+        auto &s = *static_cast<Snapshot *>(context);
+        CHECK(key && *key);
+        ++s.rows;
+    };
+    auto method = [](void *context, int32_t mode, int32_t usable) {
+        auto &s = *static_cast<Snapshot *>(context);
+        CHECK(mode != PRE_ENGLISH && mode != PRE_T9);
+        if (!s.modes) CHECK(mode == PRE_PINYIN);
+        ++s.modes;
+        s.usable += usable;
+    };
+    CHECK(prelude_read_settings(profile, &config, option, method));
+    CHECK(config.rows > 40 && config.modes == PRE_RUSSIAN - 1 && config.usable == 3);
+    CHECK(!prelude_read_settings(profile, &config, nullptr, method));
+    CHECK(!prelude_layout_open(profile));
+    prelude_layout_close(nullptr);
+}
+
 int main(int argc,char **argv){
     panelGeometry();
     CHECK(argc==2||argc==3);
@@ -433,6 +522,21 @@ int main(int argc,char **argv){
     CHECK(fs::create_directory(path));
     const std::string dir=path.string();
     const char *profile=dir.c_str();
+    extensionCatalog(profile);
+    const auto local = prelude_english_status(profile);
+    CHECK(local.current == 1 && !local.downloaded && !local.damaged && !local.checked);
+    size_t reads = 0;
+    auto refuse = [](void *ctx, const char *path, uint8_t *, size_t cap) -> size_t {
+        CHECK(std::string(path) == "/prelude/languages/v1/stable/manifest.json" && cap);
+        ++*static_cast<size_t *>(ctx);
+        return 0;
+    };
+    CHECK(!prelude_sync(profile,"english","invalid","",refuse,&reads).ok && reads == 0);
+    CHECK(!prelude_sync(profile,"english","stable","ko",refuse,&reads).ok && reads == 0);
+    CHECK(!prelude_sync(profile,"english","stable","",refuse,&reads).ok && reads == 1);
+    CHECK(!prelude_download(profile,"english","stable","en",refuse,&reads) && reads == 2);
+    CHECK(!prelude_sync(profile,"english","stable","en",nullptr,nullptr).ok);
+    packCatalog(path);
     checkLegacySettings(path / "upgrade");
     learning(argv[1],path/"learning");
     auto *data=prelude_load_user(argv[1],profile);
@@ -574,13 +678,28 @@ int main(int argc,char **argv){
         ime.reset();ime.type("nue");CHECK(ime.find("虐")>=0);
         ime.reset();ime.type("lue");CHECK(ime.find("略")>=0);
         ime.reset();ime.type("v12.5*4");ime.top("50");CHECK(std::string(ime.key(' ').commit)=="50");
+        ime.type("v12.5x4=");CHECK(std::string(ime.key('2').commit)=="12.5x4=50");
         ime.type("v1/0");CHECK(std::string(ime.key(PRE_RETURN).commit)=="v1/0");
-        ime.type("uriyue");CHECK(ime.find("明")>=0);
-        ime.reset();ime.type("u+4e0c");int y=ime.find("丌");CHECK(y>=0);CHECK(*ime.view().hints[y]);
+        ime.type("uriyue");ime.top("明");
+        CHECK(std::string(ime.key('1').commit)=="明" && !ime.view().composing);
+        ime.type("ud");ime.top("丶");CHECK(std::string(ime.key('1').commit)=="丶");
+        ime.type("uriyue");CHECK(!*ime.key('9').commit);
+        ime.key(PRE_BACKSPACE);CHECK(std::string(ime.key('2').commit)=="昌");
+        ime.type("uhspn");ime.top("木");
+        ime.key(PRE_PAGE_DOWN);CHECK(ime.view().page==1 && ime.view().count>=2);
+        const std::string stroke=ime.view().words[1];
+        CHECK(std::string(ime.key('2').commit)==stroke);
+        ime.type("u1234=");CHECK(std::string(ime.key('1').commit)=="木");
+        ime.type("u+4e0c");int y=ime.find("丌");CHECK(y>=0);CHECK(*ime.view().hints[y]);
         ime.reset();ime.type("u+1f416");ime.top("🐖");
+        ime.key('=');CHECK(std::string(ime.key('1').commit)=="🐖");
         ime.reset();ime.type("vvywz");CHECK(ime.view().count>3);
         ime.reset();ime.type("v20240229");CHECK(ime.view().count>=3);
+        ime.key('=');CHECK(std::string(ime.key('2').commit)=="2024-02-29");
         ime.reset();ime.type("vsj");CHECK(std::string(ime.view().words[0]).find(':')!=std::string::npos);
+        CHECK(ime.view().count>=2);
+        const std::string secondTime=ime.view().words[1];
+        CHECK(std::string(ime.key('2').commit)==secondTime && !ime.view().composing);
         ime.reset();ime.key(';',PRE_CTRL|PRE_SHIFT);CHECK(ime.view().count>0);
         ime.type("zhu");CHECK(std::string(ime.view().preedit)=="zhu");
         CHECK(ime.find("🐖")>=0);
@@ -657,15 +776,34 @@ int main(int argc,char **argv){
         auto old=ime.view().revision;ime.key(PRE_PAGE_DOWN);
         CHECK(ime.view().page==1&&!prelude_choose(ime.s,old,0));
         ime.reset();
-        // The base decoder can already compose 语音画布. Prove the
-        // synthetic homophone is absent before testing the pack alone.
+        // The base model can independently compose 语音画布. Use a
+        // distinctive homophone and prove it was absent before import.
         ime.type("yuyinhuabu");CHECK(ime.find("玉茵桦布",false)==-1);ime.reset();
         const char *dictionary="PreludeWords1\t1\t3\t9ccaeab9d0bba3bc08b37ca6a871c3a21253473793b00ec6636c69c2fc00f599\n"
              "星河工坊\txing he gong fang\t95\n玉茵桦布\tyu yin hua bu\t85\n端云协同\tduan yun xie tong\t80\n";
-        const auto wordsPreview=cmd("words.preview",dictionary);
+        const prelude::WordPreview wordsPreview(dictionary, profile);
+        CHECK(wordsPreview && wordsPreview.version == 1 && wordsPreview.count == 3);
+        CHECK(wordsPreview.sample == "星河工坊、玉茵桦布、端云协同" && wordsPreview.digest.size() == 64);
+        CHECK(wordsPreview.approval == cmd("words.preview",dictionary));
+        CHECK(!prelude::WordPreview(std::string(dictionary) + '\0', profile));
+        CHECK(!prelude::WordPreview(std::string(524289, 'a'), profile));
         CHECK(!prelude_command(profile,"words.import",dictionary,"unconfirmed",nullptr));
-        cmd("words.import",dictionary,wordsPreview.c_str());
+        auto newer = std::string(dictionary);
+        newer.replace(newer.find("\t1\t"), 3, "\t2\t");
+        CHECK(prelude::WordPreview(newer, profile));
+        CHECK(!prelude_command(profile,"words.import",newer.c_str(),wordsPreview.approval.c_str(),nullptr));
+        CHECK(cmd("words.list").empty());
+        cmd("words.import",dictionary,wordsPreview.approval.c_str());
         CHECK(cmd("words.list")==dictionary);
+        prelude::EntryCatalog terms;
+        CHECK(terms.load("words", "", profile) && terms.size() == 3 && terms.summary().version == 1);
+        CHECK(std::string(terms.summary().sample) == "星河工坊、玉茵桦布、端云协同");
+        const auto term = terms.at(1);
+        CHECK(std::string(term.text) == "玉茵桦布" && std::string(term.code) == "yu yin hua bu");
+        CHECK(std::string(term.label) == "词语" && std::string(term.note) == "权重 85");
+        CHECK(term.record_key && !*term.record_key);
+        CHECK(terms.filter(" YUYIN ", nullptr, 1) == std::vector<size_t>{1});
+        CHECK(terms.filter("yu yin", nullptr, 2).empty() && !terms.at(3).text);
         ime.reset();ime.type("yuyinhuabu");ime.top("玉茵桦布");
         opt("skip.pinyin.wordPack",1);prelude_refresh(ime.s);
         CHECK(ime.find("玉茵桦布",false)<0 && std::string(ime.view().preedit)=="yuyinhuabu");
@@ -674,6 +812,9 @@ int main(int argc,char **argv){
         ime.reset();ime.key(PRE_SET_PINYIN);opt("wordPack",0);
         ime.type("yuyinhuabu");CHECK(ime.find("玉茵桦布",false)==-1);
         ime.reset();opt("wordPack",1);cmd("words.clear");
+        CHECK(terms.filter("权重 85") == std::vector<size_t>{1});
+        CHECK(terms.load("words", "", profile) && !terms.size() && !terms.summary().version);
+        CHECK(!terms.load("interests", "not-installed", profile) && !terms.summary().index);
         ime.type("yuyinhuabu");CHECK(ime.find("玉茵桦布",false)==-1);
         ime.reset();
         CHECK(cmd("phrases.add","pinyin","wxsr","闻弦输入法")=="1");
@@ -687,6 +828,29 @@ int main(int argc,char **argv){
         opt("inherit.pinyin",1);ime.reset();
         CHECK(!prelude_command(profile,"phrases.import","abc\t安全\nmalformed",nullptr,nullptr));
         CHECK(cmd("phrases.list")=="pinyin\twxsr\t闻弦输入法\n");
+        CHECK(terms.load("phrases", "", profile) && terms.size() == 1);
+        CHECK(terms.filter(" WXSR ", "pinyin") == std::vector<size_t>{0});
+        CHECK(std::string(terms.at(0).mode) == "pinyin" && std::string(terms.at(0).text) == "闻弦输入法");
+        // Restoring selection must distinguish duplicate codes and methods.
+        const std::string original = terms.at(0).record_key;
+        CHECK(!original.empty() && !*terms.at(0).note);
+        CHECK(!prelude_command(profile,"phrases.add","pinyin","WXSR","严格格式"));
+        CHECK(!prelude_command(profile,"history.save","pinyin","wxsr","不写历史"));
+        CHECK(cmd("phrases.save","pinyin"," WXSR ","闻弦输入法") == original);
+        const auto variant = cmd("phrases.save","pinyin","WXsr","闻弦");
+        const auto other = cmd("phrases.save","wubi"," WXSR","闻弦");
+        CHECK(original != variant && variant != other && other != original);
+        CHECK(terms.load("phrases","",profile) && terms.size() == 3);
+        for (size_t i = 0; i < terms.size(); ++i) {
+            const auto item = terms.at(i);
+            CHECK(std::string(item.code) == "wxsr");
+            const auto &expected = std::string(item.mode) == "wubi" ? other :
+                std::string(item.text) == "闻弦" ? variant : original;
+            CHECK(expected == item.record_key);
+        }
+        cmd("phrases.remove","pinyin","wxsr","闻弦");
+        cmd("phrases.remove","wubi","wxsr","闻弦");
+        CHECK(cmd("phrases.list") == "pinyin\twxsr\t闻弦输入法\n");
         opt("learn",1);opt("pageSize",9);
         ime.type("ni");ime.top("你");
         const std::string second=ime.view().words[1];CHECK(!second.empty());
@@ -745,6 +909,14 @@ int main(int argc,char **argv){
     const float pen[]={9,45,1,88,42,0,52,6,1,49,91,0};
     char *hand=prelude_handwriting(data,pen,4);
     CHECK(hand && std::string(hand).rfind("十\t\n",0)==0);
+    const auto ink = prelude::recognizeInk(data, std::vector<float>(pen, pen + 12));
+    CHECK(!ink.empty() && ink.front().text == "十" && ink.front().reading.empty());
+    std::string legacyInk;
+    for (const auto &candidate : ink) legacyInk += candidate.text + "\t" + candidate.reading + "\n";
+    CHECK(legacyInk == hand);
+    CHECK(prelude::recognizeInk(data, {}).empty() && prelude::recognizeInk(data, {1,2}).empty());
+    CHECK(prelude::recognizeInk(nullptr, {1,2,1}).empty());
+    CHECK(!prelude_ink_candidates(data,pen,4,nullptr,nullptr));
     prelude_free_text(hand);
     CHECK(!prelude_handwriting(data,nullptr,4));
     CHECK(!prelude_handwriting(data,pen,8193));

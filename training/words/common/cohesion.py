@@ -27,7 +27,9 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT))
 from training.words.common import exact, subjects, titles
 
-KEYS = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
+KEYS = str.maketrans(
+    'abcdefghijklmnopqrstuvwxyz', (ROOT / 'prediction/t9.txt').read_text('ascii').strip()
+)
 KNOWN, SUPPORTED, NOMINAL, TOPIC = 16, 32, 64, 128
 DIM = 12
 SCALE = 24

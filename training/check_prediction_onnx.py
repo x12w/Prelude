@@ -2,7 +2,8 @@
 """Check both exported networks against local training outputs on synthetic IDs.
 
 Without --apk this reads the ONNX files in the specified training directories.
-With --apk it checks the exact bytes loaded by the Android input method.
+With --apk it checks the exact bytes loaded by the Android input method,
+after undoing the packaging of model.onnx where present.
 """
 import argparse
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 import onnxruntime as ort
 import torch
 
+from bundled_model import read_model
 from tiny_lm import BOS, ExportWrapper, load
 from train_keys import CONTEXT, PINYIN, ENGLISH, T9, Keys, LastPosition
 
@@ -58,7 +60,7 @@ def compare(lm_path, key_path, apk):
             if lm_path:
                 if z.read("assets/vocab.txt") != (lm_path / "vocab.txt").read_bytes():
                     raise ValueError("APK vocabulary differs from the training vocabulary")
-                decoder = session(z.read("assets/model.onnx"))
+                decoder = session(read_model(z))
             predictor = session(z.read("assets/keys.onnx"))
     else:
         if lm_path:

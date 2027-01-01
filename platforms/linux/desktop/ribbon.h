@@ -1,4 +1,5 @@
 #pragma once
+#include "prelude_style.h"
 #include <cairo.h>
 #include <memory>
 #include <string>
@@ -13,6 +14,7 @@ struct Ribbon {
     int caret = -1; // UTF-8 byte offset in title, negative for an ordinary label
     std::vector<Item> items;
     int selected = 0, page = 0, pages = 1, fontSize = 13;
+    PreKeyStyle custom{};
     int style = 0, accent = 0, maxWidth = 752;
     bool dark = false, vertical = false, translucent = false, quiet = false;
     bool pageCountKnown = true;

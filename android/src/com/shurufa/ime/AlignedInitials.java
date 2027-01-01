@@ -126,10 +126,10 @@ final class AlignedInitials implements AutoCloseable {
             if (id==0) continue;
             String name=names.get(py[0]);
             char initial=name.charAt(0);
-            ok[digitsOnly ? Engine.t9Digit(initial)-'2' : initial-'a'].set(id);
+            ok[digitsOnly ? KeyGeometry.t9Digit(initial)-'2' : initial-'a'].set(id);
             if (extra!=null) {
-                ok[26+Engine.t9Digit(initial)-'2'].set(id);
-                Integer exact=keys.get("+"+name), digits=keys.get("+"+Engine.toT9(name));
+                ok[26+KeyGeometry.t9Digit(initial)-'2'].set(id);
+                Integer exact=keys.get("+"+name), digits=keys.get("+"+KeyGeometry.toT9(name));
                 if (exact!=null) ok[exact].set(id);
                 if (digits!=null) ok[digits].set(id);
             }
@@ -345,9 +345,9 @@ final class AlignedInitials implements AutoCloseable {
             if (tail && i==row.length-1) {
                 char c=s.charAt(0);
                 if (c<'a' || c>'z') return null;
-                row[i]=nine ? 26+Engine.t9Digit(c)-'2' : c-'a';
+                row[i]=nine ? 26+KeyGeometry.t9Digit(c)-'2' : c-'a';
             } else {
-                Integer id=keys.get("+"+(nine ? Engine.toT9(s) : s));
+                Integer id=keys.get("+"+(nine ? KeyGeometry.toT9(s) : s));
                 if (id==null) return null;
                 row[i]=id;
             }

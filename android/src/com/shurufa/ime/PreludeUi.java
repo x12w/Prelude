@@ -68,15 +68,33 @@ public final class PreludeUi {
     public PreludeUi(Context c) { this(c, paletteOf(c)); }
 
     /** 指定配色（外观方案预览用） */
-    public PreludeUi(Context c, int pal) { this(c, pal, 0); }
+    public PreludeUi(Context c, int pal) { this(c, pal, null); }
 
-    PreludeUi(Context c, int pal, int look) {
+    // An imported palette belongs to the keyboard, never to settings or dialogs.
+    PreludeUi(Context c, int pal, KeyboardExtension style) { this(c, pal, style, 0); }
+
+    /** 键盘用：风格预设自带颜色，面板、气泡和图标跟随它。设置页仍用用户选的配色。 */
+    PreludeUi(Context c, int pal, KeyboardExtension style, int look) {
         I18n.load(c);
         language=I18n.current();
         ctx = c;
         dp = c.getResources().getDisplayMetrics().density;
         dark = isDark(c);
         palette = pal >= 0 && pal < COLORS.length ? pal : 0;
+        if (style != null) {
+            KeyboardExtension.Colors colors = dark ? style.dark : style.light;
+            keyboard = bg = colors.background;
+            key = card = surface = colors.key;
+            keyFunc = field = tonal = colors.modifier;
+            text = onTonal = colors.ink;
+            dim = blend(text, keyboard, .19f);
+            accent = colors.accent;
+            onAccent = colors.onAccent;
+            danger = dark ? 0xFFFFB4AC : 0xFFB52C27;
+            keyPressed = blend(key, accent, .18f);
+            accentPressed = blend(accent, onAccent, .12f);
+            return;
+        }
         if (Skin.fixed(look)) {
             int[] colors = PresetMaterial.palette(look, dark);
             keyboard = bg = colors[EditionLooks.DECK];

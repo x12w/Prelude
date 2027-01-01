@@ -2,6 +2,7 @@
 // machine's input profile. The small test host can also deny an edit lock.
 #include <initguid.h>
 #include "win.h"
+#include <sddl.h>
 #include <bit>
 #include <filesystem>
 #include <fstream>
@@ -194,11 +195,15 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
         CHECK(keys->OnTestKeyUp(this, VK_SHIFT, 0, &eaten) == S_OK && eaten);
         CHECK(keys->OnKeyUp(this, VK_SHIFT, 0, &eaten) == S_OK && eaten);
     }
-    void click() {
+    static HWND shown() {
         HWND panel = nullptr;
         do {
             panel = FindWindowExW(nullptr, panel, L"Static", L"");
         } while (panel && (GetWindowThreadProcessId(panel, nullptr) != GetCurrentThreadId() || !IsWindowVisible(panel)));
+        return panel;
+    }
+    void click() {
+        HWND panel = shown();
         CHECK(panel && IsWindowVisible(panel) && (GetWindowLongPtrW(panel, GWL_EXSTYLE) & WS_EX_NOACTIVATE));
         RECT r{};
         GetClientRect(panel, &r);
@@ -271,6 +276,44 @@ struct Host final : ITfThreadMgr, ITfKeystrokeMgr, ITfContext, ITfInsertAtSelect
 #undef STUB
 };
 
+// The shared service of a separate engine process. It has to run from the
+// folder of the DLL, with the private profile of this test.
+struct Server {
+    std::filesystem::path program;
+    PROCESS_INFORMATION process{};
+    static std::wstring pipe() {
+        HANDLE token = nullptr;
+        alignas(TOKEN_USER) BYTE data[256];
+        DWORD size = 0, id = 0;
+        wchar_t *sid = nullptr;
+        CHECK(OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token));
+        CHECK(GetTokenInformation(token, TokenUser, data, sizeof data, &size));
+        CHECK(ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER *>(data)->User.Sid, &sid));
+        CHECK(ProcessIdToSessionId(GetCurrentProcessId(), &id));
+        auto name = L"\\\\.\\pipe\\prelude-input-v1-" + std::to_wstring(id) + L"-" + sid;
+        LocalFree(sid);
+        CloseHandle(token);
+        return name;
+    }
+    void start() {
+        STARTUPINFOW info{};
+        info.cb = sizeof info;
+        CHECK(!WaitNamedPipeW(pipe().c_str(), 1)); // quit an installed service first
+        CHECK(CreateProcessW(program.c_str(), nullptr, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &info, &process));
+        for (int i = 0; !WaitNamedPipeW(pipe().c_str(), 1); ++i) {
+            CHECK(i < 2000 && WaitForSingleObject(process.hProcess, 10) == WAIT_TIMEOUT);
+        }
+    }
+    void stop() {
+        if (!process.hProcess) return;
+        TerminateProcess(process.hProcess, 0);
+        WaitForSingleObject(process.hProcess, INFINITE);
+        CloseHandle(process.hProcess);
+        CloseHandle(process.hThread);
+        process = {};
+    }
+};
+
 int main(int argc, char **argv) {
     namespace fs = std::filesystem;
     // Tests must never consult or mutate the installed user's profile.
@@ -281,6 +324,15 @@ int main(int argc, char **argv) {
     CHECK(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)));
     HMODULE dll = LoadLibraryW(sizeof(void *) == 4 ? L"Prelude32.dll" : L"Prelude.dll");
     CHECK(dll);
+    wchar_t self[MAX_PATH]{};
+    CHECK(GetModuleFileNameW(dll, self, MAX_PATH));
+    static Server server;
+    server.program = fs::path(self).replace_filename(sizeof(void *) == 4 ? L"PreludeServer32.exe" : L"PreludeServer.exe");
+    const bool shared = fs::exists(server.program);
+    if (shared) {
+        std::atexit([] { server.stop(); });
+        server.start();
+    }
     CHECK(FindResourceW(dll, MAKEINTRESOURCEW(1), RT_GROUP_ICON));
     auto factoryFor = std::bit_cast<decltype(&DllGetClassObject)>(GetProcAddress(dll, "DllGetClassObject"));
     auto idle = std::bit_cast<decltype(&DllCanUnloadNow)>(GetProcAddress(dll, "DllCanUnloadNow"));
@@ -428,6 +480,34 @@ int main(int argc, char **argv) {
     host.keys->OnSetFocus(FALSE);
     CHECK(host.key('V') && host.key('1') && host.key('2') && host.key(VK_OEM_MINUS));
     CHECK(host.key('3') && host.key(VK_SPACE) && host.text == L"9");
+    {
+        // The panel belongs to the editor's window and goes away with it.
+        host.keys->OnSetFocus(FALSE);
+        HWND editor = CreateWindowExW(0, L"Edit", L"", WS_OVERLAPPED | WS_VISIBLE, 0, 0, 200, 80,
+                                      nullptr, nullptr, nullptr, nullptr);
+        CHECK(editor && (::SetFocus(editor), ::GetFocus() == editor));
+        CHECK(host.key('N'));
+        HWND panel = host.shown();
+        CHECK(panel && GetWindow(panel, GW_OWNER) == editor);
+        DestroyWindow(editor);
+        CHECK(!IsWindow(panel) && host.key('H') && host.key(VK_ESCAPE));
+    }
+    if (shared) {
+        // Losing the service drops the draft and the key meant for it. The
+        // next service continues with the same document.
+        host.text.clear();
+        CHECK(host.key('N') && host.key('H'));
+        server.stop();
+        const int before = host.writes;
+        CHECK(host.key(VK_RETURN) && host.text.empty() && host.writes == before);
+        server.start();
+        CHECK(!host.key(VK_RETURN));
+        CHECK(host.key('N') && host.key('H') && host.key(VK_SPACE) && host.text == L"你好");
+        // An idle connection may have ended unnoticed.
+        server.stop();
+        server.start();
+        CHECK(host.key('N') && host.key('H') && host.key(VK_SPACE) && host.text == L"你好你好");
+    }
     host.readonly = true;
     CHECK(!host.key('C'));
     host.readonly = false;
@@ -445,6 +525,7 @@ int main(int argc, char **argv) {
     }
     FreeLibrary(dll);
     CoUninitialize();
+    server.stop();
     fs::remove_all(dir);
     puts("Windows TSF service, edit locks, delayed clicks, privacy and unload OK");
 }

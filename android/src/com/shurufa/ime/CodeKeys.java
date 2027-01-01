@@ -28,6 +28,12 @@ abstract class CodeKeys {
         return ("zhuyin".equals(mode) ? Bopomofo.KEYS.show(input) : input).replace("'","");
     }
 
+    /** Recover physical keys at a composition boundary, including a T9 lock. */
+    static String original(String mode, String input) {
+        if ("t9".equals(mode)) return KeyGeometry.toT9(input.replace("'", ""));
+        return coded(mode) || "stroke".equals(mode) ? literal(mode, input) : input;
+    }
+
     /** The decoder treats a final separator as a request to match nothing beyond it and ranks whole
      * words lower. The mark only matters to the next key, so leave it out of a query. */
     static String query(String mode,String input) {

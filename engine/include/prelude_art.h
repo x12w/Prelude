@@ -2,11 +2,14 @@
 // The host measures and draws all actual text, hit areas and focus feedback.
 #pragma once
 #include "prelude_colors.h"
+#include "prelude_style.h"
 #include <math.h>
 
 enum PreMaterial {
     PRE_FROSTED, PRE_GLASS, PRE_CAPS_STYLE, PRE_CONTRAST, PRE_PORCELAIN,
-    PRE_LETTER, PRE_BARE, PRE_GRID, PRE_BONBON, PRE_TYPEWRITER, PRE_PIXEL, PRE_NEON
+    PRE_LETTER, PRE_BARE, PRE_GRID, PRE_BONBON, PRE_TYPEWRITER, PRE_PIXEL, PRE_NEON,
+    // 12 and up are the presets in prelude_presets.h.
+    PRE_EXTERNAL = 999 // synthesized palette, never an index into pre_looks
 };
 // Pixel terminal uses one repeating 1 x 1 dot, including on high-DPI
 // displays. Pass the whole field to the renderer instead of constructing
@@ -32,14 +35,14 @@ typedef struct PreArt {
     int style, dark, quiet;
     unsigned accent, text;
     PreColors c;
-    double radius,focus;
+    double radius,focus,border;
 } PreArt;
 static inline PreArt pre_art(void *surface, PreBrush draw, int style, int accent, int dark, int quiet) {
     if (pre_is_preset(style)) {
         const PreLook *look=&pre_looks[style];
         const PreColors c=dark?look->dark:look->light;
         const PreArt a={surface,draw,NULL,style,dark,quiet,pre_preset(style)->mode[dark!=0].accent,c.ink,c,
-                        (double)look->radius,(double)look->focus};
+                        (double)look->radius,(double)look->focus,0};
         return a;
     }
     if (style<0 || style>=PRE_PRESET) style=0;
@@ -48,13 +51,35 @@ static inline PreArt pre_art(void *surface, PreBrush draw, int style, int accent
     const unsigned ink=dark?pre_swatches[accent].dark:pre_swatches[accent].light;
     const unsigned text=(!dark && accent==11 && (style==PRE_LETTER || style==PRE_PIXEL)) ? 0x982911:
         (!dark && style==PRE_LETTER ? pre_mix(ink,s->light.ink,17):ink);
-    PreArt a={surface,draw,NULL,style,dark,quiet,ink,text,dark?s->dark:s->light,(double)s->radius,(double)s->focus};
+    PreArt a={surface,draw,NULL,style,dark,quiet,ink,text,dark?s->dark:s->light,(double)s->radius,(double)s->focus,1};
+    return a;
+}
+// Preserve the user's base appearance outside the overlay. Every painter
+// consumes the same colour roles, with no format parsing in the render loop.
+static inline PreArt pre_with_style(PreArt a, const PreKeyStyle *style) {
+    if (!style || !style->enabled) return a;
+    const uint32_t *p = a.dark ? style->dark : style->light;
+    a.style = PRE_EXTERNAL;
+    a.c.base = a.c.deck = p[0];
+    a.c.key = p[1];
+    a.c.modifier = a.c.side = p[2];
+    a.c.ink = a.c.deckInk = a.c.command = a.c.muted = p[3];
+    a.c.edge = pre_mix(p[0], p[3], 32);
+    a.accent = p[4];
+    a.text = p[3];
+    a.c.onAccent = p[5];
+    a.radius = a.focus = style->radius;
+    a.border = style->border;
     return a;
 }
 static inline void pre_shape(const PreArt *a,double x,double y,double w,double h,double r,unsigned color,double stroke){
     if (w<=0 || h<=0) return;
     PreMark m={x,y,w,h,fmin(fmin(w,h)*.5,fmax(r,0)),stroke,color,color,color,0};
     a->draw(a->surface,m);
+}
+static inline void pre_card_edge(const PreArt *a, double w, double h) {
+    const double b = a->border;
+    if (b > 0) pre_shape(a, b/2, b/2, w-b, h-b, a->radius, a->c.edge, b);
 }
 static inline void pre_band(const PreArt *a,double x,double y,double w,double h,double r,unsigned left,unsigned mid,unsigned right){
     PreMark m={x,y,w,h,r,0,left,mid,right,0};

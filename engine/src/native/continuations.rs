@@ -24,9 +24,15 @@ pub(super) struct Source {
 }
 
 impl Source {
-    pub(super) fn new(dir: &Path) -> Self {
+    pub(super) fn prepare(&self) -> io::Result<()> {
+        let model = super::data::optional(&self.path, true, Continuations::load)?;
+        let _ = self.model.set(model);
+        Ok(())
+    }
+
+    pub(super) fn new(path: PathBuf) -> Self {
         Self {
-            path: dir.join("dialogue-next.bin"),
+            path,
             model: OnceLock::new(),
             sounds: OnceLock::new(),
         }

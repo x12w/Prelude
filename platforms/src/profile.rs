@@ -13,35 +13,23 @@ use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::Mutex,
-    time::SystemTime,
 };
 
-// Atomic replacement can preserve both length and modification time. Detect
-// same-sized imports too, including edits by a different settings process.
-pub(crate) type Stamp = Option<(SystemTime, u64, u64)>;
-pub fn stamp(path: &Path) -> Stamp {
-    let meta = path.metadata().ok()?;
-    #[cfg(unix)]
-    let identity = std::os::unix::fs::MetadataExt::ino(&meta);
-    #[cfg(windows)]
-    let identity = std::os::windows::fs::MetadataExt::creation_time(&meta);
-    #[cfg(not(any(unix, windows)))]
-    let identity = 0;
-    Some((meta.modified().ok()?, meta.len(), identity))
-}
+pub(crate) use crate::file::{stamp, Stamp};
+
 // Older Linux releases store privacy, Wubi and a short list of
 // personal abbreviations alongside the appearance. An IBus or Fcitx client
 // must honor those settings even before the first settings-window launch.
 #[cfg(target_os = "linux")]
 #[derive(Default)]
-struct Legacy {
+pub(crate) struct Legacy {
     path: Option<PathBuf>,
     stamp: Stamp,
     shortcuts: std::collections::BTreeMap<String, String>,
 }
 #[cfg(target_os = "linux")]
 impl Legacy {
-    fn path(dir: &Path) -> Option<PathBuf> {
+    pub(crate) fn path(dir: &Path) -> Option<PathBuf> {
         if crate::default_directory().as_deref() != Some(dir) {
             return None;
         }
@@ -84,6 +72,16 @@ impl Legacy {
         if !managed && flag("wubi", false)? && options.enabled.contains(&Mode::Wubi) {
             options.default = Mode::Wubi;
         }
+        Self::visit_shortcuts(&settings, |key, word| {
+            self.shortcuts.insert(key.to_owned(), word.to_owned());
+        })
+    }
+
+    pub(crate) fn visit_shortcuts(
+        settings: &serde_json::Value,
+        mut accept: impl FnMut(&str, &str),
+    ) -> std::io::Result<()> {
+        use crate::catalog::invalid;
         if let Some(values) = settings.get("shortcuts") {
             let rows = values
                 .as_object()
@@ -102,7 +100,7 @@ impl Legacy {
                 {
                     return Err(invalid("invalid shortcut"));
                 }
-                self.shortcuts.insert(key.to_owned(), word.to_owned());
+                accept(key, word);
             }
         }
         Ok(())
@@ -275,7 +273,7 @@ pub struct Profile {
     symbols: HashMap<&'static str, HashMap<String, String>>,
 }
 impl Profile {
-    pub fn new(dir: PathBuf, resources: &shurufa_engine::native::ffi::Shared) -> Self {
+    pub fn new(dir: PathBuf, resources: &shurufa_engine::native::Shared) -> Self {
         let symbols = Mode::ALL
             .into_iter()
             .filter(|m| m.foreign())
@@ -446,7 +444,10 @@ impl Desktop for Profile {
 }
 
 fn local_time() -> Option<Clock> {
-    let t: libc::time_t = personal::now().try_into().ok()?;
+    // Infer the timestamp type from the platform's localtime ABI. musl
+    // is transitioning away from libc's explicit time_t alias.
+    #[cfg(any(unix, windows))]
+    let t = personal::now().try_into().ok()?;
     let mut out = std::mem::MaybeUninit::<libc::tm>::uninit();
     // SAFETY: both arguments point to live, properly aligned local variables.
     // Only read the result after a successful conversion.

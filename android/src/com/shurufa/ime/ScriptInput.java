@@ -1,5 +1,7 @@
 package com.shurufa.ime;
 
+import static com.shurufa.ime.TypingRules.*;
+
 import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.Locale;
@@ -8,17 +10,13 @@ import java.util.Map;
 /** Deterministic composition and the matching keystroke representation used in training. */
 final class ScriptInput {
     private ScriptInput() {}
-    private static final String LEAD = "rRseEfaqQtTdwWczxvg";
-    private static final String L = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ";
-    private static final String[] VOWELS = "k o i O j p u P h hk ho hl y n nj np nl b m ml l".split(" ");
-    private static final String[] TAIL = " r R rt s sw sg e f fr fa fq ft fx fv fg a q qt t T d w c z x v g".split(" ");
 
     static boolean canType(LanguageProfile p,String code) {
         if (code.length()!=1) return false;
         char c = code.charAt(0);
         if (p.japanese()) return c>='a' && c<='z' || c>='ぁ' && c<='ゖ' || c>='ァ' && c<='ヶ'
                 || c=='ー' || c=='゛' || c=='\'' || c=='-';
-        if (p.korean()) return !p.style.isEmpty() && JamoKeys.owns(code) || (c>='a' && c<='z') || "QWERTOP".indexOf(c)>=0;
+        if (p.korean()) return !p.style.isEmpty() && JamoKeys.owns(code) || (c>='a' && c<='z') || SHIFTED.indexOf(c)>=0;
         return Character.isLetter(c);
     }
 
@@ -115,9 +113,9 @@ final class ScriptInput {
         for (int i = 0; i < s.length(); i++) {
             int v = s.charAt(i) - 0xac00;
             if (v >= 0 && v < 11172) {
-                out.append(LEAD.charAt(v / 588)).append(VOWELS[v / 28 % 21]).append(TAIL[v % 28]);
-            } else if (L.indexOf(s.charAt(i)) >= 0) out.append(LEAD.charAt(L.indexOf(s.charAt(i))));
-            else if (s.charAt(i) >= 'ㅏ' && s.charAt(i) <= 'ㅣ') out.append(VOWELS[s.charAt(i)-'ㅏ']);
+                out.append(LEAD.charAt(v / 588)).append(VOWEL[v / 28 % 21]).append(TRAIL[v % 28]);
+            } else if (CONSONANTS.indexOf(s.charAt(i)) >= 0) out.append(LEAD.charAt(CONSONANTS.indexOf(s.charAt(i))));
+            else if (s.charAt(i) >= 'ㅏ' && s.charAt(i) <= 'ㅣ') out.append(VOWEL[s.charAt(i)-'ㅏ']);
             else out.append(s.charAt(i));
         }
         return out.toString();
@@ -125,13 +123,13 @@ final class ScriptInput {
 
     static String jamo(char key) {
         int lead = LEAD.indexOf(key);
-        if (lead >= 0) return String.valueOf(L.charAt(lead));
-        int v = find(VOWELS, String.valueOf(key));
+        if (lead >= 0) return String.valueOf(CONSONANTS.charAt(lead));
+        int v = find(VOWEL, String.valueOf(key));
         return String.valueOf(v < 0 ? key : (char) (0x314f + v));
     }
 
     static char koreanKey(char key, boolean shift) {
-        return shift && "qwertop".indexOf(key) >= 0 ? Character.toUpperCase(key) : key;
+        return shift && SHIFTED.indexOf(Character.toUpperCase(key)) >= 0 ? Character.toUpperCase(key) : key;
     }
 
     static String initials(String s) {
@@ -149,7 +147,7 @@ final class ScriptInput {
     }
 
     private static boolean vowel(String raw, int i) {
-        return i < raw.length() && "koiOjpuPhynbml".indexOf(raw.charAt(i)) >= 0;
+        return i < raw.length() && SIMPLE_VOWELS.indexOf(raw.charAt(i)) >= 0;
     }
 
     private static String korean(String raw) {
@@ -158,12 +156,12 @@ final class ScriptInput {
         for (int i = 0; i < n; ) {
             int leading = LEAD.indexOf(raw.charAt(i));
             if (leading >= 0 && !vowel(raw, i+1)) {
-                result.append(L.charAt(leading)); i++; continue;
+                result.append(CONSONANTS.charAt(leading)); i++; continue;
             }
             if (leading >= 0) i++;
-            int v = i+1 < n ? find(VOWELS, raw.substring(i,i+2)) : -1;
+            int v = i+1 < n ? find(VOWEL, raw.substring(i,i+2)) : -1;
             if (v != -1) i += 2;
-            else { v = find(VOWELS, raw.substring(i, i+1)); i++; }
+            else { v = find(VOWEL, raw.substring(i, i+1)); i++; }
             if (v < 0) { result.append(raw.charAt(i-1)); continue; }
             if (leading == -1) {
                 result.append((char)(0x314f+v)); continue;
@@ -171,21 +169,25 @@ final class ScriptInput {
             // A following vowel moves the last part of a double final to the next onset.
             int trailing = 0;
             if (i < n && !vowel(raw,i+1)) {
-                int t = i+1 < n && !vowel(raw,i+2) ? find(TAIL, raw.substring(i,i+2)) : -1;
+                int t = i+1 < n && !vowel(raw,i+2) ? find(TRAIL, raw.substring(i,i+2)) : -1;
                 if (t > 0) { trailing = t; i += 2; }
-                else if ((t = find(TAIL, raw.substring(i,i+1))) > 0) { trailing = t; i++; }
+                else if ((t = find(TRAIL, raw.substring(i,i+1))) > 0) { trailing = t; i++; }
             }
             result.append((char) (0xac00 + leading*588 + v*28 + trailing));
         }
         return result.toString();
     }
 
+    private static char hiragana(char c) {
+        return c >= 'ァ' && c <= 'ヶ' ? (char)(c - 96) : c;
+    }
+
     static String kana(String s, boolean katakana) {
         StringBuilder out = new StringBuilder();
-        int diff = katakana ? 96 : -96;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
-            if (katakana ? c >= 'ぁ' && c <= 'ゖ' : c >= 'ァ' && c <= 'ヶ') c += diff;
+            if (!katakana) c = hiragana(c);
+            else if (c >= 'ぁ' && c <= 'ゖ') c += 96;
             out.append(c);
         }
         return out.toString();
@@ -193,49 +195,62 @@ final class ScriptInput {
 
     // The romaji transducer is only initialized when a Japanese pack is in use.
     private static final class Kana {
-        static final Map<String,String> to = new HashMap<>(), from = new HashMap<>();
+        final String text;
+        final int consumed;
+
+        Kana(String text, int consumed) {
+            this.text = text;
+            this.consumed = consumed;
+        }
+
+        static final Map<String,Kana> to = new HashMap<>();
+        // Only kana with a two-character rule need a second row. Dictionary
+        // lookups avoid allocating substrings or building the table per pack.
+        static final char FIRST = 'ぁ';
+        static final String[] single = new String['ー' - FIRST + 1];
+        static final String[][] contractions = new String[single.length][];
+        static final String[][] context = new String[single.length][];
         static final String[] variants = ("あぁ いぃ うぅゔ えぇ おぉ かが きぎ くぐ けげ こご さざ しじ すず せぜ そぞ " +
                 "ただ ちぢ つっづ てで とど はばぱ ひびぴ ふぶぷ へべぺ ほぼぽ やゃ ゆゅ よょ わゎ").split(" ");
         static final String[] flick = {"あいうえお","かきくけこ","さしすせそ","たちつてと","なにぬねの",
                 "はひふへほ","まみむめも","や「ゆ」よ","らりるれろ","゛゛゛゛゛","わをんー〜","、。？！…"};
         static final String ids = "akstnhmyrzwp";
-        private static void row(String prefix, String s, String vowels) {
-            for (int i = 0; i < s.length(); i++) if (s.charAt(i) != ' ')
-                pair(prefix + vowels.charAt(i), s.substring(i,i+1));
+
+        static String keys(char c) {
+            int i = c - FIRST;
+            return i >= 0 && i < single.length ? single[i] : null;
         }
-        private static void pair(String keys, String kana) {
-            to.put(keys, kana);
-            from.put(kana, keys);
+        static String lookup(String[][] index, char c, char next) {
+            int i = c - FIRST, j = next - FIRST;
+            if (i < 0 || i >= index.length || index[i] == null || j < 0 || j >= single.length)
+                return null;
+            return index[i][j];
         }
-        static {
-            String[] rows = ("あいうえお かきくけこ がぎぐげご さしすせそ ざじずぜぞ たちつてと だぢづでど なにぬねの " +
-                    "はひふへほ ばびぶべぼ ぱぴぷぺぽ まみむめも や_ゆ_よ らりるれろ わゐ_ゑを ぁぃぅぇぉ ゃ_ゅ_ょ").split(" ");
-            String[] starts = " k g s z t d n h b p m y r w x xy".split(" ");
-            for (int i = 0; i < rows.length; i++) row(starts[i], rows[i].replace('_',' '), "aiueo");
-            String[] pairs = ("shiし chiち tsuつ jiじ fuふ xtuっ nん vuゔ xwaゎ -ー xkaゕ xkeゖ " +
-                    "thiてぃ dhiでぃ twuとぅ dwuどぅ fiふぃ faふぁ feふぇ foふぉ wiうぃ weうぇ " +
-                    "sheしぇ jeじぇ cheちぇ vaゔぁ viゔぃ veゔぇ voゔぉ").split(" ");
-            for (String p : pairs) {
-                int j = 0;
-                while (p.charAt(j) < 128) j++;
-                pair(p.substring(0,j), p.substring(j));
+
+        private static void forward(String rules, boolean lookAhead) {
+            for (String entry : rules.split(" ")) {
+                int cut = entry.indexOf('=');
+                to.put(entry.substring(0, cut), new Kana(entry.substring(cut+1), lookAhead ? 1 : cut));
             }
-            String[] blends = "ky gy sh j ch dy ny hy by py my ry".split(" ");
-            for (int i = 0; i < blends.length; i++) {
-                String stem = "きぎしじちぢにひびぴみり".substring(i,i+1);
-                for (int j = 0; j < 3; j++) {
-                    String comb = stem + "ゃゅょ".charAt(j);
-                    pair(blends[i] + "auo".charAt(j), comb);
-                    if (i >= 2 && i <= 4) {
-                        to.put(new String[]{"sy","zy","ty"}[i-2] + "auo".charAt(j), comb);
-                        if (i == 3 || i == 4) to.put((i == 3 ? "jy" : "cy") + "auo".charAt(j), comb);
-                    }
+        }
+
+        private static void reverse(String rules, String[][] index) {
+            for (String entry : rules.split(" ")) {
+                int cut = entry.indexOf('='), i = entry.charAt(0) - FIRST;
+                String spelling = entry.substring(cut+1);
+                if (cut == 1) single[i] = spelling;
+                else {
+                    if (index[i] == null) index[i] = new String[single.length];
+                    index[i][entry.charAt(1) - FIRST] = spelling;
                 }
             }
-            to.put("xtsu","っ"); to.put("ltsu","っ"); to.put("ltu","っ");
-            to.put("nn","ん"); to.put("n'","ん");
-            for (String k : new java.util.ArrayList<>(to.keySet()))
-                if (k.startsWith("x")) to.put("l"+k.substring(1), to.get(k));
+        }
+
+        static {
+            forward(KANA, false);
+            forward(LOOKAHEAD, true);
+            reverse(REVERSE_KANA, contractions);
+            reverse(BEFORE_KANA, context);
         }
     }
 
@@ -247,10 +262,10 @@ final class ScriptInput {
     static String modifyKana(String s) {
         if (s.isEmpty()) return s;
         char last = s.charAt(s.length()-1);
-        boolean katakana = last >= 'ァ' && last <= 'ヶ';
-        if (katakana) last -= 96;
+        char normalized = hiragana(last);
+        boolean katakana = last != normalized;
         for (String group : Kana.variants) {
-            int index = group.indexOf(last);
+            int index = group.indexOf(normalized);
             if (index >= 0) {
                 char next = group.charAt((index+1) % group.length());
                 return s.substring(0,s.length()-1) + (char)(katakana ? next+96 : next);
@@ -260,20 +275,17 @@ final class ScriptInput {
     }
 
     static String roma(String text) {
-        String s = kana(text,false);
-        StringBuilder b = new StringBuilder();
-        int n = s.length();
+        int n = text.length();
+        StringBuilder b = new StringBuilder(n * 2);
         for (int i = 0; i < n; i++) {
-            String one = s.substring(i,i+1);
-            String after = i+1 < n ? s.substring(i+1,i+2) : "";
-            String v = Kana.from.get(one + after);
-            if (!after.isEmpty() && v != null) { b.append(v); i++; continue; }
-            String next = Kana.from.get(after);
-            if (one.equals("っ") && next != null && "aeioun-".indexOf(next.charAt(0)) < 0)
-                b.append(next.charAt(0));
-            else if (one.equals("ん") && next != null && "aiueoy".indexOf(next.charAt(0)) >= 0)
-                b.append("nn");
-            else b.append(Kana.from.containsKey(one) ? Kana.from.get(one) : one);
+            char one = hiragana(text.charAt(i));
+            char after = i+1 < n ? hiragana(text.charAt(i+1)) : 0;
+            String pair = Kana.lookup(Kana.contractions, one, after);
+            if (pair != null) { b.append(pair); i++; continue; }
+            String keys = Kana.lookup(Kana.context, one, after);
+            if (keys == null) keys = Kana.keys(one);
+            if (keys == null) b.append(one);
+            else b.append(keys);
         }
         return b.toString();
     }
@@ -283,19 +295,13 @@ final class ScriptInput {
         String s = raw.toLowerCase(Locale.ROOT);
         int n = s.length();
         for (int i = 0; i < n; ) {
-            char c = s.charAt(i), next = i+1 < n ? s.charAt(i+1) : 0;
-            if (c == 'm' && (next == 'b' || next == 'p' || next == 'm')) { b.append("ん"); i++; continue; }
-            if (c == next && c >= 'a' && c <= 'z' && "aeioun".indexOf(c) < 0) {
-                b.append("っ"); i++; continue;
+            Kana match = null;
+            for (int j = Math.min(i + MAX_ROMAJI, n); j > i; j--) {
+                match = Kana.to.get(s.substring(i, j));
+                if (match != null) break;
             }
-            if (c == 'n' && next == 'n' && i+2 < n && "aiueoy".indexOf(s.charAt(i+2)) >= 0) {
-                b.append("ん"); i++; continue;
-            }
-            String v = null;
-            int j = Math.min(i+4, n);
-            for (; j > i; j--) if ((v = Kana.to.get(s.substring(i,j))) != null) break;
-            if (v == null) { b.append(c); i++; }
-            else { b.append(v); i = j; }
+            if (match == null) b.append(s.charAt(i++));
+            else { b.append(match.text); i += match.consumed; }
         }
         return b.toString();
     }

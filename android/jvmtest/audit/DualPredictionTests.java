@@ -339,7 +339,7 @@ final class DualPredictionTests {
 
     private static Properties savedKeys() {
         Properties data=new Properties();
-        InputHabits.load(ShurufaIME.habitsFile(ime)).keys.write(data);
+        InputHabits.load(HabitStore.file(ime)).keys.write(data);
         return data;
     }
 
@@ -375,7 +375,7 @@ final class DualPredictionTests {
         ime.prefs.putBoolean("instant_learning",true);
         start(TYPE_CLASS_TEXT,PRIVATE); enter("nihao"); finish();
         check(savedKeys().isEmpty(),"private mode never learns");
-        WubiTable wb=ShurufaIME.loadWubi(ime);
+        WubiTable wb=ShapeResources.loadWubi(ime);
         check(wb.nextLetterPrior("")==null && wb.nextLetterPrior("wqvb")==null
                 && wb.nextLetterPrior("?")==null, "no shape prior without a usable prefix");
         float[] distribution=wb.nextLetterPrior("wqv");

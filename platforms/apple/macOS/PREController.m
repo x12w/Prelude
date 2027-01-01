@@ -193,13 +193,11 @@ unsigned PRECode(NSEvent *event, unsigned mods) {
         }
     }
     PREState *before = _input.state;
-    BOOL start = before.mode == PRE_ENGLISH_PREDICT && before.englishEdit != PRE_EN_TYPING &&
-                 !(mods & PRE_CTRL) && ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'));
-    if (_input.canUseContext && !before.composing && (!before.words.count || start) && before.englishEdit != PRE_EN_TYPING && before.mode != PRE_ENGLISH &&
-        !(mods & PRE_CTRL) && key > 32 && key < 127) [_input contextBefore:context(client)];
-    if (start) {
+    unsigned request = [_input contextRequest:key modifiers:mods];
+    if (request & PRE_CONTEXT_READ) [_input contextBefore:context(client)];
+    if (request & PRE_CONTEXT_START_ENGLISH) {
         _englishStart = NSNotFound;
-        if (_input.canUseContext) @try {
+        if (request & PRE_CONTEXT_READ) @try {
             NSRange selection = [client selectedRange];
             if (selection.location != NSNotFound && !selection.length) {
                 _englishStart = selection.location;
@@ -305,9 +303,10 @@ LOOK(0) LOOK(1) LOOK(2) LOOK(3) LOOK(4) LOOK(5) LOOK(6) LOOK(7) LOOK(8) LOOK(9) 
     SEL actions[] = { @selector(pinyin:), @selector(english:), @selector(wubi:), NULL,
         @selector(predictEnglish:), @selector(ja:), @selector(ko:), @selector(es:), @selector(fr:),
         @selector(de:), @selector(pt:), @selector(ru:) };
-    NSDictionary *options = PREPreferences();
+    PREDesktopOptions *config = [PREDesktopOptions read];
+    NSDictionary *options = config.values;
     const int locale = PRELocale([options[@"uiLanguage"] intValue]);
-    NSMutableArray<NSNumber *> *modes = [PREModes(options, YES) mutableCopy];
+    NSMutableArray<NSNumber *> *modes = [config.available mutableCopy] ?: [NSMutableArray array];
     if (!modes.count) [modes addObject:@(PRE_PINYIN)];
     [modes addObject:@(PRE_ENGLISH)];
     for (NSNumber *mode in modes) {

@@ -58,7 +58,7 @@ final class DialogueModel {
                 if (c<'a' || c>'z' || c!=py.charAt(j)) throw new IOException("对话读音错误");
             }
             sounds[i]=py;
-            digits[i]=Engine.toT9(py);
+            digits[i]=KeyGeometry.toT9(py);
             if (py.length()==2 && py.charAt(1)=='u' && Engine.usesUmlaut(ch,py.charAt(0))) alternate[i]='v';
             if (py.equals("nve") || py.equals("lve")) alternate[i]='u';
         }

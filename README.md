@@ -2,6 +2,22 @@
 
 闻弦是一款以离线预测为主的输入法。Android 版内置全键拼音、九键拼音、双拼、注音、笔画、五笔、手写和英文。日语、韩语、西班牙语、法语、德语、葡萄牙语和俄语键盘可单独下载。界面语言与打字用的键盘可以自由组合。
 
+[键位、样式与预测文件扩展](docs/extensions.md) · [跨端公共模块](docs/shared-architecture.md) · [系统架构](docs/architecture.md) · [前端界面架构](docs/frontend-architecture.md)
+
+## Linux 桌面和终端
+
+- 图形设置和终端设置共用样式分组。终端预设可以单独试用，按 `Esc` 取消预览。两处同时打开时，保存一个选项会保留另一处的修改。[外观设置](docs/keyboard-appearance.md)
+
+- [Linux 全桌面输入](docs/portability.md#不经过-fcitx-的全桌面输入)默认使用闻弦独立服务，可选 Fcitx 5 或 IBus。使用 NixOS 安装模块或在未配置输入法的 Plasma 上安装桌面 DEB 后，重新登录即可。个人安装先运行一次 `prelude-session --enable`。
+- [终端输入](docs/portability.md#用终端输入)用 `prelude-local tui` 启动带输入法的 shell。按 Ctrl+] 切换，输入 `nihao` 后按空格。只编辑一行可用 `prelude-local tui --line`。桌面和终端可以共享一个服务，终端保留独立布局。
+- [共享解码器与兼容策略](docs/decoder-unification.md)说明 Android 和原生端如何共用搜索、排序与学习逻辑。
+
+## Android 0.2.23 Beta
+
+- 在首页打开[键盘扩展](docs/extensions.md)，分别试用键位和样式。内置六个示例，包括「海盐薄荷」和「杏仁朱砂」两款样式。
+- 在「词库与模型」单独更换长句模型、整词索引和个人词库。切换输入框时，已确认的文字只交给原输入框。[试用步骤](docs/whats-new.md)
+- 接入[共享解码器](docs/decoder-unification.md)和两份内置[中文语境模型](docs/prediction-updates.md#中文语境预测)，结合上文和已启用的兴趣词库调整候选顺序。
+
 ## Android 0.2.22 Beta
 
 - 修复了部分备注框开启成对符号补全后只留下右半个符号的问题。一对符号一次写入，确认后再移动光标。[试打步骤](docs/whats-new.md)
@@ -72,7 +88,7 @@
 
 ## Android 0.2.11 Beta
 
-- 在「输入法」或「预测引擎」选择输入语言，打开[兴趣词库](docs/interest-dictionaries.md)。九种语言共 742 个词库、301 个组合，可按地区和主题查找。手动保存的短语可在「快速输入」使用。线上可下载内容以当前频道的签名目录为准。
+- 在「输入法」或「预测引擎」选择输入语言，打开[兴趣词库](docs/interest-dictionaries.md)。本地目录含九种语言共 1,023 个词库、486 个组合，可按地区和主题查找。手动保存的短语可在「快速输入」使用。线上可下载内容以当前频道的签名目录为准。
 - 中文、英文的「聊天用语优先」可以分别开关。[口语与流行语评测](training/spoken/README.md)包含无上文简拼、混拼、九键、英文补全和按空格纠错的对照结果。
 
 ## Android 0.2.10 Beta
@@ -199,7 +215,7 @@
 
 [Android 构建与版本说明](android/README.md) · [预测、训练与隐私](docs/prediction-updates.md) · [词库格式](docs/word-pack-format.md) · [组件与数据来源](THIRD_PARTY_NOTICES.md)
 
-Android 键盘使用 Java 引擎和 ONNX Runtime。桌面和 iOS 使用 [Rust 原生输入会话](engine/src/native/mod.rs) 和 [C 接口](engine/include/prelude.h)。下文介绍独立的 Rust 命令行原型和早期实验。另见[架构草案](docs/architecture.md)、[0.1.21 历史评测](docs/prediction-evaluation.md)和[复现说明](docs/prediction-reproduce.md)。
+Android、桌面和 iOS 共用[中文解码库](engine/decoder/src/lib.rs)，统一整词搜索、候选比较和部分学习规则。Android 通过 JNI 接入，保留 Java 句子模型、ONNX Runtime 和无 NDK 的兼容构建。参见[共享范围与兼容方案](docs/decoder-unification.md)。桌面和 iOS 使用 [Rust 原生输入会话](engine/src/native/mod.rs) 和 [C 接口](engine/include/prelude.h)。下文介绍独立的 Rust 命令行原型和早期实验。另见[系统架构](docs/architecture.md)、[0.1.21 历史评测](docs/prediction-evaluation.md)和[复现说明](docs/prediction-reproduce.md)。
 
 ## 命令行原型快速开始
 
@@ -254,10 +270,14 @@ cargo test --release
 ## 目录
 
 ```
-engine/      Rust 预测引擎（lib + C ABI + demo/eval）
-android/     Android 键盘、设置、后台更新与回归工具
-prediction/  两端的内置预测表、可编辑词源与可选词库
-training/    数据构建、小型 Transformer 训练/微调/导出
-docs/        架构文档
+android/     Java 输入引擎、系统键盘、设置、后台更新与回归工具
+engine/      公共解码库、Rust 原生输入会话、C 接口和独立命令行原型
+platforms/   桌面与 iOS 的系统适配、界面、用户配置和资源转换
+prediction/  内置预测表、模型、可编辑词源与可选词库
+training/    数据构建、模型训练、微调与导出
+benchmark/   输入质量、延迟和跨引擎对照评测
+nix/         Nix 构建与系统集成
+extensions/  键位和样式示例、Java 与 Rust 共用的格式测试
+docs/        使用指南、架构、数据格式和验证记录
 data/        生成的数据与模型（不入库）
 ```

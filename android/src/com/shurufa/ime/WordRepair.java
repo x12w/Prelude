@@ -11,7 +11,6 @@ final class WordRepair {
     private final int[] head = new int[MASK + 1], next;
     private final List<short[]> readings;
     private final List<String> names;
-    private static final String[] ADJACENT = neighbours();
 
     WordRepair(List<short[]> readings, List<String> names, int size) {
         this.readings = readings;
@@ -34,17 +33,6 @@ final class WordRepair {
     }
 
     private static int bucket(int h) { return (h ^ (h >>> 16)) & MASK; }
-
-    private static String[] neighbours() {
-        String[] rows = new String[26];
-        for (char a = 'a'; a <= 'z'; a++) {
-            StringBuilder near = new StringBuilder();
-            for (char b = 'a'; b <= 'z'; b++)
-                if (a != b && Engine.keyDistance(a, b) <= 1.2) near.append(b);
-            rows[a - 'a'] = near.toString();
-        }
-        return rows;
-    }
 
     static final class Match {
         final int id;
@@ -86,7 +74,7 @@ final class WordRepair {
                 buf[i + 1] = buf[i];
                 buf[i] = c;
             }
-            String near = ADJACENT[c - 'a'];
+            String near = KeyGeometry.neighbours(c);
             for (int j = 0; j < near.length(); j++) {
                 buf[i] = near.charAt(j);
                 lookup(buf, n, i, 2.85, out);

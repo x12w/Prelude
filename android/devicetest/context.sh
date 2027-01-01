@@ -3,6 +3,10 @@
 # A newly configured preview uses Chinese QWERTY for this check.
 set -euo pipefail
 serial=${1:?pass an explicit emulator serial}
+if [[ ${KEY_TIMING:-false} == true && ( ${TIMING:-false} == true || ${COMPOSITION:-false} == true ) ]]; then
+    echo "Run the key timing fixture separately" >&2
+    exit 2
+fi
 [[ "$serial" =~ ^emulator-[0-9]+$ ]] || exit 2
 fixture_device() { adb -s "$serial" "$@"; }
 read_setting() { fixture_device shell settings get "$1" "$2" | tr -d '\r'; }
@@ -40,7 +44,7 @@ restore_emulator() {
     fi
     # A headless runner may shut down the guest as soon as the test exits.
     # Flush the restored single layout, including the preferences rename.
-    if [[ ${COMPOSITION:-false} == true ]]; then fixture_device shell sync; fi
+    if [[ ${COMPOSITION:-false} == true || ${KEY_TIMING:-false} == true ]]; then fixture_device shell sync; fi
 }
 trap restore_emulator EXIT
 fixture_device shell ime enable "$ime"
@@ -60,10 +64,16 @@ fixture_device shell settings put secure show_ime_with_hard_keyboard 1
 ) &
 watch=$!
 result=$(fixture_device shell am instrument -w -e fixture true -e timing "${TIMING:-false}" \
-    -e composition "${COMPOSITION:-false}" com.shurufa.preview.bench/com.shurufa.ime.ContextBenchmark)
+    -e composition "${COMPOSITION:-false}" -e keyTiming "${KEY_TIMING:-false}" \
+    com.shurufa.preview.bench/com.shurufa.ime.ContextBenchmark)
 printf '%s\n' "$result"
 wait "$watch"
 watch=
+if [[ ${KEY_TIMING:-false} == true ]]; then
+    grep -q 'INSTRUMENTATION_RESULT: p50-p95-key-paint-qwerty-ms=' <<<"$result"
+    grep -q 'INSTRUMENTATION_RESULT: p50-p95-key-paint-t9-ms=' <<<"$result"
+    exit
+fi
 grep -q 'INSTRUMENTATION_RESULT: editor=ok' <<<"$result"
 if [[ ${COMPOSITION:-false} == true ]]; then
     grep -q 'INSTRUMENTATION_RESULT: composition-editor=ok' <<<"$result"

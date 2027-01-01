@@ -1,10 +1,15 @@
 package com.shurufa.ime;
 
 import android.view.inputmethod.InputConnection;
+import java.util.function.BooleanSupplier;
 
 /** A tap is reported after the application has already moved the caret.
  * Never commit a pending word to that new caret by accident. Positions are
- * absolute UTF-16 offsets, as used by InputConnection. */
+ * absolute UTF-16 offsets, as used by InputConnection.
+ *
+ * Any call to the editor can close it before returning. Edits take a check
+ * named live. Once it is false nothing is read, written or put back, and only
+ * an open batch is still ended. */
 final class EditorRelocation {
     static final int EDGE=48;
 
@@ -48,13 +53,14 @@ final class EditorRelocation {
          * After a tap within the word, publish both the edited word and its
          * inner caret in a single batch. Never use a filtered length as an
          * absolute offset in a different word. */
-        boolean editInside(InputConnection ic,String span,int caret) {
+        boolean editInside(InputConnection ic,String span,int caret,BooleanSupplier live) {
             boolean batch=false;
             try {
                 batch=ic.beginBatchEdit();
-                if (!ic.setComposingText(span,1)) return false;
+                if (!live.getAsBoolean()) return false;
+                if (!ic.setComposingText(span,1) || !live.getAsBoolean()) return false;
                 EditorDeletion.Snapshot s=EditorDeletion.read(ic,EDGE+span.length());
-                if (!matches(s,span) || s.selected() || s.start()!=start+span.length()) return false;
+                if (!live.getAsBoolean() || !matches(s,span) || s.selected() || s.start()!=start+span.length()) return false;
                 return ic.setSelection(start+caret,start+caret);
             } catch (RuntimeException | AbstractMethodError unsupported) { return false; }
             finally {
@@ -93,21 +99,22 @@ final class EditorRelocation {
         return destination.matches(s) && origin.matches(s,span);
     }
 
-    private void rollback(InputConnection ic) {
+    private void rollback(InputConnection ic,BooleanSupplier live) {
         int start=origin.start;
-        if (!ic.setSelection(start,start)) return;
+        if (!ic.setSelection(start,start) || !live.getAsBoolean()) return;
         EditorDeletion.Snapshot s=EditorDeletion.read(ic,EDGE);
-        if (s!=null && !s.selected() && s.start()==start && origin.matches(s,"")
-                && ic.commitText(span,1)) ic.setSelection(tap,tap);
+        if (live.getAsBoolean() && s!=null && !s.selected() && s.start()==start && origin.matches(s,"")
+                && ic.commitText(span,1) && live.getAsBoolean()) ic.setSelection(tap,tap);
     }
 
     /** When keeping a mirrored word, its previous range has already been
      * removed. Restore it if the new location refuses the composition, but
      * never insert a second copy after an ambiguous or filtered write. */
-    private boolean resume(InputConnection ic,int target) {
+    private boolean resume(InputConnection ic,int target,BooleanSupplier live) {
         EditorDeletion.Snapshot position=EditorDeletion.read(ic,EDGE);
+        if (!live.getAsBoolean()) return false;
         if (position==null || position.selected() || position.start()!=target) {
-            rollback(ic);
+            rollback(ic,live);
             return false;
         }
         try { ic.setComposingText(span,1); }
@@ -115,30 +122,37 @@ final class EditorRelocation {
             // Verify the result even on failure. Some bridges throw after
             // forwarding the operation to the editor.
         }
+        if (!live.getAsBoolean()) return false;
         EditorDeletion.Snapshot check=EditorDeletion.read(ic,EDGE+span.length());
+        if (!live.getAsBoolean()) return false;
         if (position.replaced(check,position.from,position.to,span)) return true;
-        if (new EditorDeletion.Guard(position).matches(check)) rollback(ic);
+        if (new EditorDeletion.Guard(position).matches(check)) rollback(ic,live);
         return false;
     }
 
     /** Recheck both ends at delivery. An asynchronous prediction can arrive
-     * after another tap, a host-side edit or the sending of a message. */
-    boolean apply(InputConnection ic,String word,boolean keep,CommitTrail trail,Runnable accepted) {
-        if (!unchanged(ic)) return false;
+     * after another tap, a host-side edit or the sending of a message. Always
+     * false if the editor was left on the way, whatever it has taken. */
+    boolean apply(InputConnection ic,String word,boolean keep,CommitTrail trail,BooleanSupplier live,Runnable accepted) {
+        if (!unchanged(ic) || !live.getAsBoolean()) return false;
         int start=origin.start;
         boolean batch=false, parked=false;
         try {
             batch=ic.beginBatchEdit();
-            if (!span.isEmpty()) ic.finishComposingText();
-            if (!ic.setSelection(start,end())) return false;
+            if (!live.getAsBoolean()) return false;
+            if (!span.isEmpty()) {
+                ic.finishComposingText();
+                if (!live.getAsBoolean()) return false;
+            }
+            if (!ic.setSelection(start,end()) || !live.getAsBoolean()) return false;
             parked=true;
             // Some rich editors report success but ignore the requested range.
             EditorDeletion.Snapshot selected=EditorDeletion.read(ic,EDGE);
-            if (selected==null || selected.start()!=start || selected.end()!=end()
+            if (!live.getAsBoolean() || selected==null || selected.start()!=start || selected.end()!=end()
                     || !origin.matches(selected,span)) return false;
-            if (!ic.commitText(word,1)) return false;
+            if (!ic.commitText(word,1) || !live.getAsBoolean()) return false;
             EditorDeletion.Snapshot after=EditorDeletion.read(ic,EDGE+word.length());
-            if (after==null || after.selected() || after.start()<start) return false;
+            if (!live.getAsBoolean() || after==null || after.selected() || after.start()<start) return false;
             int inserted=after.start()-start;
             if (inserted>word.length() || !origin.matches(after,word.substring(0,inserted))) return false;
             // Filters and length limits may shorten the commit. Never count
@@ -149,21 +163,28 @@ final class EditorRelocation {
                 // if the final word was inserted at the old composition site.
                 trail.replace(Origin.outside(selected,start,span.length()),after,word.substring(0,inserted));
             }
-            if (inserted==word.length() && accepted!=null) accepted.run();
+            if (inserted==word.length() && accepted!=null) {
+                accepted.run();
+                if (!live.getAsBoolean()) return false;
+            }
             int target=CompositionExit.target(tap,start,end(),inserted);
             if (target>start && target<start+inserted) {
                 int at=target-start;
                 // An alternate spelling may be replaced by a joined glyph.
                 target=start+TextEditing.move(word,TextEditing.move(word,at,-1),1);
             }
-            if (target!=after.start() && !ic.setSelection(target,target)) {
-                if (keep) rollback(ic);
-                return false;
+            if (target!=after.start()) {
+                boolean moved=ic.setSelection(target,target);
+                if (!live.getAsBoolean()) return false;
+                if (!moved) {
+                    if (keep) rollback(ic,live);
+                    return false;
+                }
             }
-            return keep ? resume(ic,target) : inserted==word.length();
+            return keep ? resume(ic,target,live) : inserted==word.length();
         } catch (RuntimeException | AbstractMethodError unsupported) { return false; }
         finally {
-            if (parked) try { ic.setSelection(tap,tap); } catch (RuntimeException | AbstractMethodError ignored) { }
+            if (parked && live.getAsBoolean()) try { ic.setSelection(tap,tap); } catch (RuntimeException | AbstractMethodError ignored) { }
             if (batch) try { ic.endBatchEdit(); } catch (RuntimeException | AbstractMethodError ignored) { }
         }
     }

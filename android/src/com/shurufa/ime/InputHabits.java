@@ -248,6 +248,21 @@ final class InputHabits {
         return h;
     }
 
+    // A reset of one language must preserve unsaved counts for the other.
+    // Write the proposed state before changing counts or undo receipts.
+    synchronized void saveCleared(File f,boolean english) throws IOException {
+        InputHabits next=new InputHabits();
+        if (english) {
+            next.setValues(values());
+            next.events=events;
+        }
+        Properties counts=new Properties();
+        keys.write(counts);
+        next.keys.read(counts);
+        next.keys.clearLanguage(english);
+        next.save(f);
+    }
+
     void save(File f) throws IOException {
         Properties p = new Properties();
         keys.write(p);

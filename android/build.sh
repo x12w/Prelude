@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 不依赖 Gradle/NDK 的手工打包脚本（正式包默认使用稳定语言资源）。
+# 不依赖 Gradle。可用 NDK 和 Rust 时打包公共解码器，PRELUDE_DECODER=rust 强制要求。
 # 需要 Android SDK Platform 35、Build Tools 35.0.0、JDK 17+、readelf。
 # 使用新版平台编译下载前台服务，设备最低仍为 Android 8。保留 Ubuntu 的旧版 dx 工具路径。
 # 用法：./build.sh [data 目录] [onnxruntime-android-1.22.0.aar] [onnxruntime-android-1.22.0-sources.jar]
@@ -44,6 +44,7 @@ stage_prelude_assets "$DATA" assets
 
 unzip -oq "$AAR" -d build/ort
 cp build/ort/jni/arm64-v8a/*.so build/apk/lib/arm64-v8a/
+bash decoder/build.sh build/apk/lib arm64-v8a
 # 16 KB 页面：每个 LOAD 段对齐至少 0x4000
 for so in build/apk/lib/arm64-v8a/*.so; do
   for al in $(readelf -lW "$so" | awk '/LOAD/ { print $NF }'); do
@@ -73,8 +74,8 @@ fi
 cp build/res.apk build/unsigned.apk
 # Older updaters accept at most 64 MiB. These models are read as streams,
 # so deflate them even when aapt would store them for their low savings.
-zip -9qD build/unsigned.apk assets/{model,hwcnn,keys,dialogue-split}.onnx \
-  assets/{aligned-zh,nine-initials}.bin
+zip -9qD build/unsigned.apk assets/{hwcnn,keys,dialogue-split}.onnx \
+  assets/{aligned-zh,nine-initials,semantic-zh}.bin
 pack_prelude_assets assets build build/unsigned.apk
 (cd build/apk && zip -qrD ../unsigned.apk classes.dex lib)
 "$BT/zipalign" "${ALIGN[@]}" -f 4 build/unsigned.apk build/aligned.apk

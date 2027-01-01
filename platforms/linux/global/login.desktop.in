@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Prelude Input Method
+Name[zh_CN]=闻弦输入法
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/prelude-session" @login_action@
+Terminal=false
+NoDisplay=true
+StartupNotify=false
+X-GNOME-Autostart-enabled=true

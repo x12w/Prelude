@@ -5,13 +5,15 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 ## 桌面与 iOS 预览版
 
 - Linux 可构建独立应用、Fcitx 5 插件和 IBus 引擎。Windows 使用系统 TSF 和 COM。Apple 工程使用 InputMethodKit、AppKit 与 UIKit。图标复用项目的 Android 启动图和矢量图形。
-- Linux 独立版动态链接 [Fcitx 5](https://github.com/fcitx/fcitx5) 的核心库。随应用构建的动态库 `libprelude-keyboard.so` 使用同版本的键盘模块和 Wayland 窗口封装，保留上游 LGPL-2.1-or-later 许可。安装目录 `share/prelude/licenses/fcitx5/` 包含许可、版本与对应源码地址。可用同版本上游源码重新构建此库。设置界面使用 Qt 6，候选窗使用 Wayland、Cairo 和 Pango。用 wayland-scanner 生成的 input-method-v1 客户端源自 wayland-protocols，原始协议和 Intel Corporation 的许可声明随附在 `share/prelude/licenses/wayland-protocols/`。构建时如启用 ext-background-effect-v1，其 XML 和版权声明也安装到该目录。旧版 KWin 的可选模糊接口来自 Plasma Wayland Protocols，协议及 LGPL-2.1-or-later 声明安装在 `share/prelude/licenses/plasma-wayland-protocols/`。
+- Linux 虚拟终端可按需读取 [GNU Unifont 18.0.02](https://unifoundry.com/pub/unifont/unifont-18.0.02/font-builds/) 的标准 BMP 点阵字体显示候选。原文件按 [SIL OFL 1.1](licenses/unifont-OFL-1.1.txt) 分发。
+- Linux 默认会话由 `prelude-local` 和 `prelude-global` 提供输入。Qt 5/6、GTK 3/4 适配器使用各自的输入接口，候选窗由 Cairo 和 Pango 绘制。X11 使用 XCB、xkbcommon 和 [xcb-imdkit](https://github.com/fcitx/xcb-imdkit) 的 XIM 协议库。Wayland 客户端由 wayland-scanner 生成。input-method-v1、xdg-shell、fractional-scale 和 viewporter 的原始许可随 XML 安装至 `share/prelude/licenses/wayland-protocols/`。input-method-v2、virtual-keyboard-v1 与 wlr-layer-shell 的 [XML 和版权声明](platforms/linux/direct/protocol/) 同时安装至 `share/prelude/licenses/wlroots/`。TUI 使用的 vt100、vte 和 arrayvec 的 MIT 许可与署名见[原生组件许可](licenses/native-verifier.txt)。
+- Linux 兼容版动态链接 [Fcitx 5](https://github.com/fcitx/fcitx5) 的核心库。随应用构建的动态库 `libprelude-keyboard.so` 使用同版本的键盘模块和 Wayland 窗口封装，保留上游 LGPL-2.1-or-later 许可。安装目录 `share/prelude/licenses/fcitx5/` 包含许可、版本与对应源码地址。可用同版本上游源码重新构建此库。设置界面使用 Qt 6，候选窗使用 Wayland、Cairo 和 Pango。用 wayland-scanner 生成的 input-method-v1 客户端源自 wayland-protocols，原始协议和 Intel Corporation 的许可声明随附在 `share/prelude/licenses/wayland-protocols/`。如构建时启用 ext-background-effect-v1、fractional-scale-v1 或 viewporter，也会将对应 XML 和版权声明安装到该目录。旧版 KWin 的可选模糊接口来自 Plasma Wayland Protocols，协议及 LGPL-2.1-or-later 声明安装在 `share/prelude/licenses/plasma-wayland-protocols/`。
 - Linux 外观预览的日景和夜景取自本项目的《闻弦输入法 · 跨平台外观设计》交互稿。预览用的缩小图和配色数据随源码提供。
 - `pinyin.bin` 合并下文列出的基础拼音词典、项目词表、官方新词和读音规则。`links.tsv` 合并上下文与二元搭配。五笔 86 单独存放于 `wubi.tsv`，沿用下文 rime-wubi 的署名与 LGPL-3.0 许可。[转换程序](platforms/prepare.py) 把列重排为编码、词、权重，并按编码排序，允许独立替换。
 - 原生资源中的 `rare.tsv` 来自下文生僻词补充表。按拼音、单字九键编码重排并附音节边界，保留原有许可和署名。轻量版仅使用单字部分。
 - 轻量版复用 Android 的 WX01 整句索引。桌面 WX05 索引、iOS 使用的精简 WX05 索引 `phone.bin` 和 PSP1 按键模型来自项目中文训练分区。PWW1 词预测模型由内置 `daily-zh.bin` 的已量化权重和词典读音重新打包。[日常用语与长句预测](#日常用语与长句预测) 中的中文数据来源和限制同样适用。仅供本地预览与效果评估，LCCC 原始对话的商业使用权限未明确。
 - 桌面版的 PIN1 与 Android 的 PIS1 同源，使用 PSP1 的标签顺序。英文 PLE1 复用下文的英文词频、二元组和 Android 的两套英文权重。转换时只保留推理所需的表格、参数和署名。
-- 原生资源校验器和设置工具使用 [Cargo.lock](platforms/Cargo.lock) 固定依赖。各版本的 MIT 和 BSD-3-Clause 条款、署名见[原生组件许可](licenses/native-verifier.txt)。
+- 原生资源校验器、设置工具和本地输入服务使用 [Cargo.lock](platforms/Cargo.lock) 固定依赖。各版本的 MIT 和 BSD-3-Clause 条款、署名见[原生组件许可](licenses/native-verifier.txt)。
 - 随包提供模型、词表、许可和署名。训练对话原文、测试样本、个人历史及上游训练用模型均不包含在输入法中。
 
 下表列出安卓测试包和数据包用到的第三方内容。从 0.1.51 起，APK 内的 `assets/THIRD_PARTY_NOTICES.md`、`assets/LICENSE` 和 `assets/licenses/` 提供署名、来源与许可文本。转换脚本可在 [Prelude 源码库](https://github.com/x12w/Prelude) 中找到。
@@ -21,6 +23,7 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 | 组件 | 版本 / 来源 | 许可 | 在本项目中的用途和修改 | 状态 |
 | --- | --- | --- | --- | --- |
 | 生僻词补充表 `prediction/rare.tsv` | [mozillazg/phrase-pinyin-data](https://github.com/mozillazg/phrase-pinyin-data) large_pinyin.txt v0.20.1（SHA-256 `6d88cd05…be3d2b`）+ [pypinyin](https://pypi.org/project/pypinyin/) 0.53.0 pinyin_dict + 万象词库主表之外的长尾词（见下行） | MIT（licenses/phrase-pinyin-data-MIT.txt、licenses/pypinyin-MIT.txt）；长尾部分 CC BY 4.0（licenses/CC-BY-4.0.txt） | training/build_rare.py 去声调、只留基础词典没有的 (词, 拼音)，词限 2–6 字且字都在基础词典字集里；单字取基本区全部读音。长尾取万象第 21.5–45 万名（training/build_lexicon.py --tail-out）。只在完整拼音精确匹配时列在候选最后和展开选词表里 | 已附许可原文 |
+| Android Rust 解码器的 JNI 适配层 | [jni-rs 0.21.1](https://crates.io/crates/jni/0.21.1) 和 [Cargo.lock](android/decoder/Cargo.lock) 中的依赖 | MIT、Apache-2.0 等，见[版本与许可文本](licenses/android-decoder.txt) | 编译为 `libprelude_decoder.so`，只在启用 Rust 的构建中使用 | 可选 |
 | 系统行内填充样式 | [AndroidX Autofill 1.3.0](https://developer.android.com/jetpack/androidx/releases/autofill#1.3.0) [Google Maven 原包](https://dl.google.com/dl/android/maven2/androidx/autofill/autofill/1.3.0/autofill-1.3.0.aar) | Apache 2.0 | 仓库保留原始 AAR。构建时核对 SHA-256 并使用其中的 classes.jar 生成样式，系统负责渲染 | 原包内的[许可证](licenses/androidx-autofill-Apache-2.0.txt)也随应用分发 |
 | ONNX Runtime（Android） | com.microsoft.onnxruntime:onnxruntime-android 1.22.0（Maven Central），AAR SHA-256 `04a4617a…7dbfe2` | MIT | 原生库原样打包；Java 层用同版本 sources.jar 以 Java 8 字节码重新编译，代码未改动 | 随包附 [MIT 许可](licenses/onnxruntime-MIT.txt)和[第三方声明](licenses/onnxruntime-ThirdPartyNotices.txt)，来自 [v1.22.0](https://github.com/microsoft/onnxruntime/tree/v1.22.0) |
 | 万象词库 `data/lexicon.tsv` 主表 | [amzxyz/rime-wanxiang-data](https://github.com/amzxyz/rime-wanxiang-data) 提交 `aea2b289f60833f1a34c75a4cf16ecb42062802e`：dicts/zi、jichu、duoyin（主表），diming、mingren（实体层）；各文件 SHA-256 见 [构建器](training/build_lexicon.py) | 数据 CC BY 4.0（licenses/CC-BY-4.0.txt），署名：amzxyz 及万象词库贡献者。只用数据文件，未使用该仓库的程序代码 | training/build_lexicon.py：去声调、只留 2–6 字、按词频截取（多字词 21.5 万 + 实体 1 万）、换算到引擎词频刻度、按 jieba 修补偏低词、按 training/lexicon_adjust.tsv 互换 12 对疑似错位的同音词权重并压低语料偏置词 | 已附许可原文，设置页“开源组件与数据”列出了署名 |
@@ -45,6 +48,8 @@ Prelude 自研代码（`engine/`、`platforms/`、`android/`、`training/`）以
 | 中文后缀统计 | [irvin/cc0-sentences](https://github.com/irvin/cc0-sentences) 提交 `b473f2a3ee52920dce26d86cc02117479e257c18` 和 [Common Voice 句子来源说明](https://github.com/common-voice/common-voice#licensing-and-content-source) 提交 `d0e798bd58863940558aba849b68c48a29265cc9` | 所选句子按上游 CC0 声明使用 | 12 份文本去重、转简、统计重复后缀关系，与自编搭配合成 `prediction/context.tsv`。Rust 也内置此表 | 文件清单与逐文件 SHA-256 见 [构建器](training/build_prediction.py)，原始快照不随包分发 |
 
 ## 日常用语与长句预测
+
+Android 的[中文跨词预测](docs/prediction-updates.md#中文语境预测)模型 `semantic-zh.bin` 使用下表 LCCC-base、CC0 中文句子、MASSIVE 和 CrossWOZ 的中文训练分区。文件包含字表和量化的双编码器参数，沿用相应来源的署名和使用限制。配套的 `topics-zh.bin` 用上述训练分区拟合常规候选的排序权重。共享词、读音、局部释义和主题线索来自项目中文兴趣词库与[跨包词义登记表](training/words/locale_domains/social/reuse.tsv)。词义关联与上下文投影使用下表 BGE 模型离线计算。分级线索还使用 Qwen3-0.6B-Base 对词库构造的提示离线打分。键盘只在启用了相符版本的兴趣词库时使用对应索引。
 
 [中文对话候选](docs/dialogue-prediction.md)的 `dialogue-zh.bin`、`dialogue-next.bin`、`dialogue-split.onnx` 和 `aligned-zh.bin` 复用下表中 LCCC-base、CC0 中文句子、MASSIVE 和 CrossWOZ 的训练分区。桌面及 iOS 资源中的 `dialogue-keys.bin` 和 `initials.bin` 由对应模型转换。沿用这些来源的使用限制，LCCC 原始对话的商业使用权限仍未明确。应用只带预测所需的词条、量化统计及模型参数。CS-Dialogue、ASCEND 和 [CPED 测试分区](https://github.com/scutcyr/CPED/tree/1e4b81c28a123f22387e06664f37e5dc9322380f)在本轮仅作离线对照。
 
@@ -77,8 +82,8 @@ Android 0.2.11 Beta 的[口语预测](training/spoken/README.md)延续下表及�
 | Zhu 等，[CrossWOZ](https://github.com/thu-coai/CrossWOZ/tree/df82c9fdff91b9b130f2d6b89110d3870ba6260e)，[Apache 2.0](LICENSE) | 仅取众包用户请求，过滤、分词并编码为训练样本 |
 | Hyunwoo Kim 等，[SODA](https://huggingface.co/datasets/allenai/soda)，[CC BY 4.0](licenses/CC-BY-4.0.txt) | 英语合成日常对话。按发言切句、过滤、去重并转换成词和按键序列 |
 | [Tatoeba 英语贡献者](licenses/daily-en.txt)，[原始导出](https://downloads.tatoeba.org/exports/per_language/eng/)，[CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/) | 仅使用有作者的句子，经清洗和分词后训练英文模型。作者名单另随包提供 |
-| 北京智源人工智能研究院，[BGE-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5)，[MIT](licenses/FlagEmbedding-MIT.txt) | 仅离线编码固定词表，用相似度调整训练中出现的共现词对。安装包不含编码器及其向量矩阵 |
-| 阿里云通义千问团队，[Qwen3-0.6B-Base](https://huggingface.co/Qwen/Qwen3-0.6B-Base/tree/da87bfb608c14b7cf20ba1ce41287e8de496c0cd)、[Qwen3-1.7B-Base](https://huggingface.co/Qwen/Qwen3-1.7B-Base/tree/ea980cb0a6c2ae4b936e82123acc929f1cec04c1)，[Apache 2.0](LICENSE) | 本地蒸馏实验。用公开训练语料的左侧文字得到候选分布，参与小模型训练。教师模型、分词器和逐句输出不随输入法分发 |
+| 北京智源人工智能研究院，[BGE-small-zh-v1.5](https://huggingface.co/BAAI/bge-small-zh-v1.5)，[MIT](licenses/FlagEmbedding-MIT.txt) | 离线编码固定词表和项目整理的释义，用相似度调整共现词对、提取话题词义线索，并以训练前文拟合小型量化投影。安装包不含教师编码器及原始向量矩阵 |
+| 阿里云通义千问团队，[Qwen3-0.6B-Base](https://huggingface.co/Qwen/Qwen3-0.6B-Base/tree/da87bfb608c14b7cf20ba1ce41287e8de496c0cd)、[Qwen3-1.7B-Base](https://huggingface.co/Qwen/Qwen3-1.7B-Base/tree/ea980cb0a6c2ae4b936e82123acc929f1cec04c1)，[Apache 2.0](LICENSE) | 本地蒸馏实验。用公开训练语料的左侧文字得到候选分布，参与小模型训练。0.6B 版还用于离线计算中文词条、释义与候选线索的关联强度。教师模型、分词器和逐句输出不随输入法分发 |
 
 下列来源只用于离线评测。报告保留汇总统计。数据清洗、文字占位符和分词只在训练工作目录内进行，原话、说话人资料和音频不打包。
 

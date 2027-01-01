@@ -33,7 +33,7 @@ final class DailyLetters {
             if (n>0) {
                 char c=(char)spelling[WIDTH*j];
                 ++start[c-'a'+1];
-                if (initials!=null) ++start[27+Engine.t9Digit(c)-'2'];
+                if (initials!=null) ++start[27+KeyGeometry.t9Digit(c)-'2'];
             } else spelling[WIDTH*j]=0;
         }
         for (int j=1;j<start.length;j++) start[j]+=start[j-1];
@@ -43,13 +43,13 @@ final class DailyLetters {
             char c=(char)spelling[WIDTH*j];
             if (c==0) continue;
             ids[at[c-'a']++]=(char)j;
-            if (initials!=null) ids[at[26+Engine.t9Digit(c)-'2']++]=(char)j;
+            if (initials!=null) ids[at[26+KeyGeometry.t9Digit(c)-'2']++]=(char)j;
         }
     }
 
     void addFirst(float[] keys,int id,boolean nine,float weight) {
         char c=(char)spelling[WIDTH*id];
-        if (c!=0) keys[nine ? Engine.t9Digit(c)-'2' : c-'a']+=weight;
+        if (c!=0) keys[nine ? KeyGeometry.t9Digit(c)-'2' : c-'a']+=weight;
     }
 
     // A mismatch is -1. A completed spelling is -2 minus the number of
@@ -58,7 +58,7 @@ final class DailyLetters {
         for (int j=0;j<=prefix.length();j++) {
             char c=(char)text[offset+j];
             if (c==0) return -2-j;
-            if (nine) c=Engine.t9Digit(c);
+            if (nine) c=KeyGeometry.t9Digit(c);
             if (j==prefix.length()) return c-(nine ? '2' : 'a');
             if (c!=prefix.charAt(j)) break;
         }
@@ -80,7 +80,7 @@ final class DailyLetters {
         double scale=mass*(initial ? .35 : .40)/(255*255);
         for (int j=0;j<26;j++) {
             int v=onsets[26*id+j]&255;
-            keys[nine ? Engine.t9Digit((char)('a'+j))-'2' : j]+=scale*v*v;
+            keys[nine ? KeyGeometry.t9Digit((char)('a'+j))-'2' : j]+=scale*v*v;
         }
         return 0;
     }

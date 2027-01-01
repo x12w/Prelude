@@ -1,5 +1,5 @@
 //! 历史只保存在本地。授权使用不可变记录的身份，列表滚动不会误选同一行号的新记录。
-use crate::prediction::Hints;
+use crate::{learning, prediction::Hints};
 use std::io::{self, Write};
 use std::sync::Arc;
 
@@ -10,63 +10,7 @@ pub struct Record {
     approved_at: u64,
 }
 
-pub fn eligible(text: &str) -> bool {
-    safe_han(text, 16)
-}
-
-// Longer generated predictions still use the same exclusions. The history
-// size limit is deliberately independent of the prediction window.
-pub(crate) fn safe_han(text: &str, max_len: usize) -> bool {
-    // Each character in this range occupies exactly three UTF-8 bytes.
-    if !(2..=max_len).contains(&(text.len() / 3))
-        || !text.chars().all(|c| ('一'..='鿿').contains(&c))
-    {
-        return false;
-    }
-    !sensitive(text)
-}
-
-// Context can include punctuation and ASCII, while a stored phrase cannot.
-// Both paths use the same exclusions.
-pub fn sensitive(text: &str) -> bool {
-    if text.is_empty() {
-        return false;
-    }
-    // A desktop profile may validate thousands of saved choices at once.
-    // Test only exclusions starting at the current character. Keep the same
-    // literal substring semantics, including overlapping terms.
-    type Exclusions = std::collections::BTreeMap<char, Vec<&'static str>>;
-    static EXCLUSIONS: std::sync::OnceLock<Exclusions> = std::sync::OnceLock::new();
-    let words = EXCLUSIONS.get_or_init(|| {
-        let mut map = Exclusions::new();
-        for word in include_str!("../../prediction/exclusions.txt")
-            .trim()
-            .split('|')
-        {
-            if let Some(first) = word.chars().next() {
-                map.entry(first).or_default().push(word);
-            }
-        }
-        map
-    });
-    let numerals = "零〇一二三四五六七八九两兩幺壹贰叁肆伍陆柒捌玖";
-    let (mut prev, mut repeated, mut digits) = ('\0', 0, 0);
-    for (at, c) in text.char_indices() {
-        if words
-            .get(&c)
-            .is_some_and(|terms| terms.iter().any(|w| text[at..].starts_with(w)))
-        {
-            return true;
-        }
-        repeated = if c == prev { repeated + 1 } else { 1 };
-        digits = if numerals.contains(c) { digits + 1 } else { 0 };
-        if repeated >= 3 || digits >= 3 {
-            return true;
-        }
-        prev = c;
-    }
-    false
-}
+pub use shurufa_decoder::review::{eligible, safe_han, sensitive};
 
 impl Record {
     pub fn text(&self) -> &str {
@@ -125,7 +69,7 @@ impl History {
         if now == 0
             || row.approved() == approve
             || !eligible(&row.text)
-            || (approve && self.selected.len() >= 512)
+            || (approve && self.selected.len() >= learning::REVIEW_LIMIT)
         {
             return false;
         }
@@ -150,13 +94,10 @@ impl History {
         let Some(row) = self.rows.last_mut() else {
             return;
         };
-        let syllables = include_str!("../../prediction/syllables.txt");
-        let valid = reading.split([' ', '/']).count() == row.text.chars().count()
-            && reading
-                .split([' ', '/'])
-                .all(|s| syllables.split_whitespace().any(|py| py == s));
+        let valid = learning::valid_reading(&row.text, reading);
         let at = timestamp_ms.parse::<u64>().unwrap_or(0) / 1000;
-        let allowed = at != 0 && self.selected.len() < 512 && eligible(&row.text);
+        let allowed =
+            at != 0 && self.selected.len() < learning::REVIEW_LIMIT && eligible(&row.text);
         *row = Arc::new(Record {
             text: row.text.clone(),
             reading: if valid { reading.into() } else { String::new() },
@@ -186,28 +127,24 @@ impl History {
         let mut evidence = Hints::new();
         for row in &self.selected {
             // 按过去的整周衰减。查询不会写回计数，也不会扩大授权范围。
-            let days = (now.saturating_sub(row.approved_at) / 604800) as f64 * 7.0;
-            let n = 0.5f64.powf(days / 30.0);
+            let age = now.saturating_sub(row.approved_at) / 604800 * 604800;
+            let n = learning::decayed(1., age, learning::MONTH_SECONDS as f64);
             if n < 1.0 / 128.0 {
                 continue;
             }
             if !next && row.phrase() {
                 *evidence.entry(row.text.clone()).or_default() += 0.07 * n;
             }
-            let first = row
-                .reading
-                .split('/')
+            let first = learning::boundaries(&row.reading)
                 .next()
-                .unwrap_or_default()
-                .split(' ')
-                .count();
+                .map_or(0, |(_, end, _)| end);
             if start && next && !row.reading.is_empty() && first <= 4 {
                 let word = row.text.chars().take(first).collect::<String>();
                 *evidence.entry(word).or_default() += 0.22 * n;
             } else if !start {
                 // 只取授权行内部的转移，绝不拼接任意两条记录。
-                for (pos, _) in row.text.char_indices().skip(1) {
-                    let k = row.text[..pos]
+                for (before, after) in learning::continuations(&row.text, &row.reading) {
+                    let k = before
                         .chars()
                         .rev()
                         .zip(text.chars().rev())
@@ -216,17 +153,7 @@ impl History {
                     if k == 0 {
                         continue;
                     }
-                    let used = row.text[..pos].chars().count();
-                    let end = row
-                        .reading
-                        .split('/')
-                        .scan(0, |a, b| {
-                            *a += b.split(' ').count();
-                            Some(*a)
-                        })
-                        .find(|&end| end > used)
-                        .unwrap_or(used + 2);
-                    let word = row.text[pos..].chars().take((end - used).min(8)).collect();
+                    let word = after.chars().take(8).collect();
                     *evidence.entry(word).or_default() += (if k == 1 { 0.11 } else { 0.7 }) * n;
                 }
             }
@@ -235,24 +162,5 @@ impl History {
             let v = scores.entry(key).or_default();
             *v = v.max(val.min(0.9));
         }
-    }
-}
-
-#[cfg(test)]
-mod exclusion_tests {
-    #[test]
-    fn indexed_exclusions_still_match_substrings_at_character_boundaries() {
-        for word in include_str!("../../prediction/exclusions.txt")
-            .trim()
-            .split('|')
-        {
-            assert!(!word.is_empty());
-            for s in [word.to_owned(), format!("开始{word}"), format!("a{word}🙂")] {
-                assert!(super::sensitive(&s), "{s}");
-            }
-        }
-        assert!(super::sensitive("壹二三"));
-        assert!(super::sensitive("哈哈哈"));
-        assert!(!super::sensitive("哈哈今天几点见"));
     }
 }

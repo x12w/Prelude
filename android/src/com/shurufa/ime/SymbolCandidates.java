@@ -32,83 +32,24 @@ final class SymbolCandidates {
                     if (c == '\'') continue;
                 }
                 char py = spelling.charAt(j++);
-                if (c != py && !(t9 && c == Engine.t9Digit(py))) return false;
+                if (c != py && !(t9 && c == KeyGeometry.t9Digit(py))) return false;
             }
             return j == spelling.length();
         }
     }
 
-    private static void put(String text, String... names) {
-        for (String name : names) {
-            String key = name.replace(" ", "");
-            Rule rule = new Rule(text, name);
-            if (letters.put(key, rule) != null) throw new IllegalArgumentException(name);
-            String t9 = Engine.toT9(key);
-            List<Rule> options = digits.get(t9);
-            if (options == null) digits.put(t9, options = new ArrayList<>());
-            options.add(rule);
-        }
-    }
-
     static {
-        put("+", "jia", "jia hao");
-        put("-", "jian", "jian hao");
-        put("×", "cheng", "cheng yi", "cheng hao");
-        put("÷", "chu", "chu yi", "chu hao");
-        put("=", "deng yu", "deng hao", "deng yu hao");
-        put("%", "bai fen bi", "bai fen hao", "bai fen zhi");
-        put("^", "ci fang", "ci fang hao", "mi yun suan", "cha ru hao", "mi hao", "mi fu hao", "cha ru fu", "cha ru fu hao", "tuo zi fu", "jian jiao hao");
-        put("‰", "qian fen bi", "qian fen hao", "qian fen zhi");
-        put("±", "zheng fu", "zheng fu hao", "jia jian hao");
-        put("≠", "bu deng yu", "bu deng hao");
-        put("≈", "yue deng yu", "jin si deng yu", "yue deng hao");
-        put(">", "da yu", "da yu hao");
-        put("<", "xiao yu", "xiao yu hao");
-        put("≥", "da yu deng yu", "da yu huo deng yu", "bu xiao yu");
-        put("≤", "xiao yu deng yu", "xiao yu huo deng yu", "bu da yu");
-        put("√", "gen hao", "ping fang gen");
-        put("∞", "wu qiong", "wu qiong da");
-        put("π", "yuan zhou lv", "yuan zhou lu");
-        put("²", "ping fang");
-        put("³", "li fang");
-        put("㎡", "ping fang mi");
-        put("°", "du shu", "du shu fu hao");
-        put("℃", "she shi du");
-        put("℉", "hua shi du");
-        put("¥", "ren min bi", "ren min bi fu hao");
-        put("$", "mei yuan", "mei yuan fu hao");
-        put("€", "ou yuan");
-        put("£", "ying bang");
-        put("@", "ai te");
-        put("#", "jing hao", "jing zi hao");
-        put("*", "xing hao");
-        put("&", "he hao");
-        put("/", "xie gang", "zheng xie gang");
-        put("\\", "fan xie gang");
-        put("_", "xia hua xian");
-        put("|", "shu xian", "shu gang", "guan dao fu");
-        put("`", "fan yin hao", "chong yin fu");
-        put("~", "bo lang hao", "bo lang xian");
-        put("，", "dou hao");
-        put("。", "ju hao");
-        put("、", "dun hao");
-        put("：", "mao hao");
-        put("；", "fen hao");
-        put("？", "wen hao");
-        put("！", "tan hao", "gan tan hao", "jing tan hao");
-        put("……", "sheng lue hao", "sheng lve hao");
-        put("——", "po zhe hao");
-        put("·", "jian ge hao");
-        put("（", "zuo kuo hao");
-        put("）", "you kuo hao");
-        put("“", "zuo yin hao");
-        put("”", "you yin hao");
-        put("←", "zuo jian tou", "xiang zuo jian tou");
-        put("→", "you jian tou", "xiang you jian tou");
-        put("↑", "shang jian tou", "xiang shang jian tou");
-        put("↓", "xia jian tou", "xiang xia jian tou");
-        put("✓", "dui gou", "da gou");
-        put("✗", "cuo hao", "da cha");
+        for (String[] row : SymbolData.pinyin()) {
+            for (int i = 1; i < row.length; i++) {
+                String name = row[i], key = name.replace(" ", "");
+                Rule rule = new Rule(row[0], name);
+                if (letters.put(key, rule) != null) throw new IllegalArgumentException(name);
+                String t9 = KeyGeometry.toT9(key);
+                List<Rule> options = digits.get(t9);
+                if (options == null) digits.put(t9, options = new ArrayList<>());
+                options.add(rule);
+            }
+        }
     }
 
     static void insert(List<Engine.Candidate> result, String input, boolean t9) {
@@ -119,7 +60,7 @@ final class SymbolCandidates {
             match = letters.get(code);
             if (match == null || !match.matches(input, false)) return;
         } else {
-            List<Rule> choices = digits.get(Engine.toT9(code));
+            List<Rule> choices = digits.get(KeyGeometry.toT9(code));
             if (choices == null) return;
             for (Rule item : choices) {
                 if (item.matches(input, true)) { match = item; break; }

@@ -4,6 +4,21 @@
 
 #if TARGET_OS_OSX
 #import "prelude_card.h"
+
+@implementation PREInkCandidate
+- (instancetype)initWithText:(const char *)text reading:(const char *)reading {
+    if ((self = [super init])) {
+        _text = @(text);
+        _reading = @(reading);
+    }
+    return self;
+}
+@end
+
+static void appendInk(void *context, const char *text, const char *reading) {
+    NSMutableArray *items = (__bridge NSMutableArray *)context;
+    [items addObject:[[PREInkCandidate alloc] initWithText:text reading:reading]];
+}
 #endif
 
 @implementation PREState
@@ -67,29 +82,89 @@
 }
 @end
 
+// A worker session and its keyboard must decode against the same selection.
+// A hidden iOS keyboard can release the previous owner before loading again.
+@interface PREInputResources : NSObject
+@property(nonatomic, readonly) PreludeResources *handle;
+#if TARGET_OS_IOS
+@property(nonatomic, readonly) NSString *selection;
+#endif
+@end
+
+@implementation PREInputResources
+- (instancetype)init {
+    if (!(self = [super init])) return nil;
+    NSString *dir = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"data"];
+#if TARGET_OS_IOS
+    _selection = PREProfileCommand(@"prediction.status", nil) ?: @"bundled";
+#endif
+    _handle = prelude_load_user(dir.fileSystemRepresentation, PREDataDirectory().fileSystemRepresentation);
+    return _handle ? self : nil;
+}
+- (void)dealloc { prelude_unload(_handle); }
+@end
+
+#if TARGET_OS_OSX
+static size_t PREPrevious(const char *text, size_t end) {
+    return [@(text) rangeOfComposedCharacterSequenceAtIndex:end - 1].location;
+}
+#endif
+
 @implementation PREInput {
     PreludeSession *_session;
-    PreludeResources *_data;
+    PREInputResources *_resources;
+}
+
+- (instancetype)initWithOptions:(unsigned)options resources:(PREInputResources *)resources {
+    if (!(self = [super init])) return nil;
+    _resources = resources;
+    _session = prelude_create(resources.handle, options);
+#if TARGET_OS_OSX
+    if (options & PRE_TRIAL) prelude_trial_boundary(_session, PREPrevious);
+#endif
+    return _session ? self : nil;
 }
 
 - (instancetype)initWithOptions:(unsigned)options {
-    if (!(self = [super init])) return nil;
-    static PreludeResources *data;
+#if TARGET_OS_IOS
+    return [self initWithOptions:options resources:[PREInputResources new]];
+#else
+    static PREInputResources *resources;
     static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        NSString *dir = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"data"];
-        data = prelude_load_user(dir.fileSystemRepresentation, PREEnglishDirectory().fileSystemRepresentation);
-    });
-    _data = data;
-    _session = prelude_create(data, options);
-    return _session ? self : nil;
+    dispatch_once(&once, ^{ resources = [PREInputResources new]; });
+    return [self initWithOptions:options resources:resources];
+#endif
 }
+
+#if TARGET_OS_IOS
+- (BOOL)selectionChanged {
+    NSString *current = PREProfileCommand(@"prediction.status", nil);
+    return current && ![_resources.selection isEqualToString:current];
+}
+- (PREInput *)newSessionWithOptions:(unsigned)options {
+    return [[PREInput alloc] initWithOptions:options resources:_resources];
+}
+#endif
 
 - (void)dealloc { prelude_destroy(_session); }
 - (PREState *)state { return [[PREState alloc] initWithSession:_session changed:NO]; }
 - (void)reset { prelude_reset(_session); }
 - (BOOL)canUseContext { return prelude_can_context(_session); }
 #if TARGET_OS_OSX
+- (unsigned)contextRequest:(unsigned)key modifiers:(unsigned)modifiers {
+    return prelude_context_request(_session, key, modifiers);
+}
+- (NSString *)trialText {
+    const char *text = prelude_trial_text(_session);
+    return text ? @(text) : @"";
+}
+- (BOOL)trialKey:(unsigned)key modifiers:(unsigned)modifiers {
+    return prelude_trial_key(_session, key, modifiers, key >= 32 && key < 127 ? key : 0);
+}
+- (BOOL)trialChoice:(NSInteger)index revision:(uint64_t)revision {
+    return index >= 0 && index < PRE_PAGE_SIZE && prelude_trial_choose(_session, revision, (int)index);
+}
+- (void)clearTrial { prelude_trial_clear(_session); }
 - (BOOL)canPaste { return prelude_can_paste(_session); }
 - (void)acknowledge:(uint64_t)revision { prelude_acknowledge(_session, revision); }
 
@@ -97,16 +172,16 @@
     if (text.length > 16384 || ![self canPaste] || !prelude_clipboard(_session, text.UTF8String)) return nil;
     return self.state;
 }
-- (NSString *)handwritten:(NSData *)sample {
-    if (!sample.length || sample.length % (3 * sizeof(float))) return nil;
-    char *result = prelude_handwriting(_data, sample.bytes, sample.length / (3 * sizeof(float)));
-    NSString *text = result ? @(result) : nil;
-    prelude_free_text(result);
-    return text;
+- (NSArray<PREInkCandidate *> *)handwritten:(NSData *)sample {
+    if (!sample.length || sample.length % (3 * sizeof(float))) return @[];
+    NSMutableArray *items = [NSMutableArray array];
+    if (!prelude_ink_candidates(_resources.handle, sample.bytes, sample.length / (3 * sizeof(float)),
+                                appendInk, (__bridge void *)items)) return @[];
+    return [items copy];
 }
 
 - (NSArray<NSString *> *)assist:(NSString *)query {
-    char *result = prelude_assist(_data, query.UTF8String);
+    char *result = prelude_assist(_resources.handle, query.UTF8String);
     NSString *s = result ? @(result) : nil;
     prelude_free_text(result);
     return s.length ? [s componentsSeparatedByString:@"\n"] : @[];

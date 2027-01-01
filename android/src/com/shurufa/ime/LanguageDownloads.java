@@ -61,7 +61,7 @@ final class LanguageDownloads {
             String label=interests ? I18n.t("兴趣词库") : I18n.t("语言包");
             n.createNotificationChannel(new NotificationChannel(channel,label,NotificationManager.IMPORTANCE_LOW));
             Intent open=interests ? new Intent(context,InterestActivity.class).putExtra("language",interestLanguage) :
-                    new Intent(context,SettingsActivity.class).putExtra("tab",1).putExtra("language",code);
+                    new Intent(context,SettingsActivity.class).putExtra(SettingsTab.EXTRA,SettingsTab.INPUT.id).putExtra("language",code);
             open.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
             PendingIntent pending=PendingIntent.getActivity(context,id,open,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             n.notify(id,new Notification.Builder(context,channel).setSmallIcon(R.drawable.ic_download)

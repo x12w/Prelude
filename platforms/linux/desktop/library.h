@@ -18,12 +18,23 @@ public:
     bool busy() const { return running_; }
     QString status() const { return status_; }
     int revision() const { return revision_; }
-    Q_INVOKABLE QVariantList rows(const QString &name) const;
-    Q_INVOKABLE QVariantList terms(const QString &id) const;
-    Q_INVOKABLE QStringList english() const;
+    Q_INVOKABLE QVariantMap entryCatalog(const QString &name, const QString &id) const;
+    Q_INVOKABLE QVariantList filterEntries(const QVariant &snapshot, const QString &text,
+                                           const QString &mode, int kind) const;
+    Q_INVOKABLE QVariantMap entry(const QVariant &match) const;
+    Q_INVOKABLE QVariantMap packCatalog(const QString &family, const QString &languageGroup) const;
+    Q_INVOKABLE QVariantList filterPacks(const QVariant &snapshot, const QString &text, int language,
+                                         const QString &group, int scope) const;
+    Q_INVOKABLE QVariantMap english() const;
+    Q_INVOKABLE QVariantMap componentCatalog(const QString &preferred) const;
+    Q_INVOKABLE QVariantMap styleCatalog() const;
+    Q_INVOKABLE void installStyle(const QUrl &file);
+    Q_INVOKABLE void installComponent(const QString &key, const QUrl &file);
+    Q_INVOKABLE void revertComponent(const QString &key);
+    Q_INVOKABLE void installPrediction(const QUrl &directory);
+    Q_INVOKABLE void restorePrediction();
     Q_INVOKABLE bool edit(const QString &op, const QString &a, const QString &b, const QString &c);
-    Q_INVOKABLE QStringList personalWords() const;
-    Q_INVOKABLE QStringList previewWords(const QUrl &file);
+    Q_INVOKABLE QVariantMap previewWords(const QUrl &file);
     Q_INVOKABLE bool transfer(const QString &name, bool exporting, const QUrl &file, const QString &approved);
     Q_INVOKABLE void update(const QString &which, const QString &id, bool install);
     Q_INVOKABLE void reload();
@@ -33,6 +44,7 @@ signals:
     void changed();
     void notice(QString text);
 private:
+    void start(const QStringList &args, const QString &status);
     void end(bool ok);
     QProcess download_;
     bool running_ = false;

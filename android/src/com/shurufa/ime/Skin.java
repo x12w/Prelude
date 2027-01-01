@@ -306,6 +306,12 @@ final class Skin {
     // —— 键盘读取 ——
     static Skin load(Context c) { migrate(c); return load(c, get(c, activeId(c))); }
 
+    // A portable theme suspends the base skin, including any photos, without
+    // rewriting its preferences or decoding unused bitmaps.
+    static Skin unstyled(Context c) {
+        return new Skin(false, version(c), new Profile(), false, true);
+    }
+
     static Skin load(Context c, Profile p) {
         if (p == null) p = get(c, DEFAULT);
         Skin s = new Skin(!p.builtin(), version(c), p, prefs(c).getBoolean(REDUCE_TRANSPARENCY, false),

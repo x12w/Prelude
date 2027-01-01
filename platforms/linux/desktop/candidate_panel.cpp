@@ -2,10 +2,14 @@
 #include "client/style.h"
 #include "pinyin_preedit.h"
 #include "prelude_platform.h"
+#include <cstring>
 #include "preferences.h"
 #include "ribbon.h"
 #include "catalog.h"
 #include "panel_blur.h"
+#include "panel_scale.h"
+#include "panel_buffer.h"
+#include "panel_input.h"
 #include "input-method-client.h"
 
 #include <fcitx-utils/dbus/bus.h>
@@ -20,10 +24,7 @@
 #include <wayland_public.h>
 #include <wl_surface.h>
 #include <wayland-cursor.h>
-#include <fcntl.h>
 #include <linux/input-event-codes.h>
-#include <sys/mman.h>
-#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -47,71 +48,26 @@ template<class Panel> std::string modeNotice(const Panel &panel) {
     return {};
 }
 
-// Never reuse mapped memory until the compositor releases its wl_buffer.
-struct Frame {
-    Window *owner = nullptr;
-    wl_buffer *buffer = nullptr;
-    void *pixels = MAP_FAILED;
-    size_t bytes = 0;
-    int width = 0, height = 0;
-    bool busy = false;
-    ~Frame() { reset(); }
-    void reset() {
-        if (buffer) wl_buffer_destroy(buffer);
-        buffer = nullptr;
-        if (pixels != MAP_FAILED) munmap(pixels, bytes);
-        pixels = MAP_FAILED;
-    }
-    bool allocate(Window *window, wl_shm *shm, int w, int h) {
-        if (buffer && w == width && h == height) return true;
-        reset();
-        owner = window;
-        width = w;
-        height = h;
-        bytes = size_t(w) * h * 4;
-        const int fd = memfd_create("prelude-panel", MFD_CLOEXEC | MFD_ALLOW_SEALING);
-        if (fd < 0) return false;
-        if (ftruncate(fd, bytes) == 0) {
-            // Some compositors import wl_shm buffers through udmabuf, which
-            // requires a file whose size cannot shrink under the mapping.
-            fcntl(fd, F_ADD_SEALS, F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL);
-            pixels = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-        }
-        if (pixels != MAP_FAILED) {
-            if (auto *pool = wl_shm_create_pool(shm, fd, int(bytes))) {
-                buffer = wl_shm_pool_create_buffer(pool, 0, w, h, 4 * w, WL_SHM_FORMAT_ARGB8888);
-                wl_shm_pool_destroy(pool);
-            }
-        }
-        close(fd);
-        static const wl_buffer_listener listener{released};
-        if (buffer) wl_buffer_add_listener(buffer, &listener, this);
-        return buffer;
-    }
-    static void released(void *data, wl_buffer *);
-};
+using Frame = PanelBuffer<Window>;
 
-class Window {
+class Window : private PanelInput::Target {
     wl_registry *registry_ = nullptr;
     wl_compositor *compositor_ = nullptr;
     wl_shm *shm_ = nullptr;
     wl_seat *seat_ = nullptr;
-    wl_pointer *pointer_ = nullptr;
-    wl_touch *touch_ = nullptr;
-    wl_cursor_theme *cursors_ = nullptr;
-    wl_surface *cursor_ = nullptr;
+    PanelInput input_{*this};
     wl_surface *surface_ = nullptr;
     std::unique_ptr<wayland::WlSurface> ownedSurface_;
     zwp_input_panel_v1 *panel_ = nullptr;
     zwp_input_panel_surface_v1 *overlay_ = nullptr;
     std::array<Frame, 3> frames_;
     uint32_t compositorId_ = 0, seatId_ = 0, shmId_ = 0, panelId_ = 0;
-    bool kwin_ = false, inside_ = false, pending_ = false, failed_ = false;
-    int scale_ = 1, hover_ = Ribbon::None, pointerX_ = 0, pointerY_ = 0;
-    double scroll_ = 0;
+    bool kwin_ = false, pending_ = false, failed_ = false;
+    int hover_ = Ribbon::None;
     Ribbon ribbon_;
-    int pressed_ = Ribbon::None, touchId_ = -1;
-    bool insidePress_ = false, allowBlur_ = false;
+    int pressed_ = Ribbon::None;
+    bool allowBlur_ = false;
+    PanelScale scale_{[this] { if (surface_) repaint(); }};
     PanelBlur blur_{[this] { if (allowBlur_ && surface_) repaint(); }};
     TrackableObjectReference<InputContext> context_;
     std::weak_ptr<CandidateList> list_;
@@ -126,15 +82,13 @@ class Window {
         } else if (type == "wl_seat" && !seat_ && version >= 4) {
             seatId_ = id;
             seat_ = static_cast<wl_seat *>(wl_registry_bind(registry, id, &wl_seat_interface, 4));
-            static const wl_seat_listener listener{
-                [](void *p, wl_seat *, uint32_t caps) { static_cast<Window *>(p)->capabilities(caps); },
-                [](void *, wl_seat *, const char *) {}};
-            wl_seat_add_listener(seat_, &listener, this);
+            input_.listen(seat_);
         } else if (type == "zwp_input_panel_v1") {
             panelId_ = id;
         } else if (type.starts_with("org_kde_kwin_")) {
             kwin_ = true;
         }
+        scale_.global(registry, id, type);
         blur_.global(registry, id, type);
         // On KWin we are the same client as the keyboard grab, on the socket
         // supplied by the compositor. Never open a second display connection.
@@ -143,6 +97,7 @@ class Window {
     }
 
     void remove(uint32_t id) {
+        scale_.remove(id);
         blur_.remove(id);
         if (id == seatId_ || id == panelId_ || id == compositorId_ || id == shmId_) {
             failed_ = true;
@@ -150,137 +105,23 @@ class Window {
         }
     }
 
-    void capabilities(uint32_t caps) {
-        if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer_) {
-            pointer_ = wl_seat_get_pointer(seat_);
-            // Seat v4 has no frame/axis-source events.
-            static const wl_pointer_listener pointerListener = [] {
-                wl_pointer_listener l{};
-                l.enter = [](void *p, wl_pointer *, uint32_t serial, wl_surface *s, wl_fixed_t x, wl_fixed_t y) {
-                    auto &self = *static_cast<Window *>(p);
-                    self.inside_ = s && s == self.surface_;
-                    if (self.inside_) {
-                        self.setCursor(serial);
-                        self.motion(x, y);
-                    }
-                };
-                l.leave = [](void *p, wl_pointer *, uint32_t, wl_surface *s) {
-                    auto &self = *static_cast<Window *>(p);
-                    if (!s || s != self.surface_) return;
-                    self.inside_ = false;
-                    self.scroll_ = 0;
-                    self.hover_ = Ribbon::None;
-                    if (self.touchId_ < 0) self.cancelPress();
-                    self.repaint();
-                };
-                l.motion = [](void *p, wl_pointer *, uint32_t, wl_fixed_t x, wl_fixed_t y) {
-                    static_cast<Window *>(p)->motion(x, y);
-                };
-                l.button = [](void *p, wl_pointer *, uint32_t, uint32_t, uint32_t button, uint32_t state) {
-                    auto &self = *static_cast<Window *>(p);
-                    if (!self.inside_ || button != BTN_LEFT || self.touchId_ >= 0) return;
-                    if (state == WL_POINTER_BUTTON_STATE_PRESSED)
-                        self.press(self.ribbon_.hit(self.pointerX_, self.pointerY_), -1);
-                    else self.release();
-                };
-                l.axis = [](void *p, wl_pointer *, uint32_t, uint32_t axis, wl_fixed_t value) {
-                    auto &self = *static_cast<Window *>(p);
-                    if (!self.inside_ || axis != WL_POINTER_AXIS_VERTICAL_SCROLL) return;
-                    self.scroll_ += wl_fixed_to_double(value);
-                    if (std::abs(self.scroll_) >= 10) {
-                        const auto hit = self.scroll_ > 0 ? Ribbon::Next : Ribbon::Previous;
-                        self.scroll_ = 0;
-                        self.activate(hit);
-                    }
-                };
-                return l;
-            }();
-            wl_pointer_add_listener(pointer_, &pointerListener, this);
-        } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && pointer_) {
-            wl_pointer_release(std::exchange(pointer_, nullptr));
-            inside_ = false;
-            if (touchId_ < 0) cancelPress();
-        }
-        if ((caps & WL_SEAT_CAPABILITY_TOUCH) && !touch_) {
-            touch_ = wl_seat_get_touch(seat_);
-            static const wl_touch_listener touchListener = [] {
-                wl_touch_listener l{};
-                l.down = [](void *p, wl_touch *, uint32_t, uint32_t, wl_surface *s, int32_t id,
-                            wl_fixed_t x, wl_fixed_t y) {
-                    auto &self = *static_cast<Window *>(p);
-                    if (s && s == self.surface_ && self.pressed_ == Ribbon::None)
-                        self.press(self.ribbon_.hit(wl_fixed_to_int(x), wl_fixed_to_int(y)), id);
-                };
-                l.up = [](void *p, wl_touch *, uint32_t, uint32_t, int32_t id) {
-                    auto &self = *static_cast<Window *>(p);
-                    if (self.touchId_ == id) self.release();
-                };
-                l.motion = [](void *p, wl_touch *, uint32_t, int32_t id, wl_fixed_t x, wl_fixed_t y) {
-                    auto &self = *static_cast<Window *>(p);
-                    if (self.touchId_ != id) return;
-                    const bool inside = self.pressed_ == self.ribbon_.hit(wl_fixed_to_int(x), wl_fixed_to_int(y));
-                    if (std::exchange(self.insidePress_, inside) != inside) self.repaint();
-                };
-                l.frame = [](void *, wl_touch *) {};
-                l.cancel = [](void *p, wl_touch *) {
-                    auto &self = *static_cast<Window *>(p);
-                    if (self.touchId_ >= 0) {
-                        self.cancelPress();
-                        self.repaint();
-                    }
-                };
-                return l;
-            }();
-            wl_touch_add_listener(touch_, &touchListener, this);
-        } else if (!(caps & WL_SEAT_CAPABILITY_TOUCH) && touch_) {
-            wl_touch_release(std::exchange(touch_, nullptr));
-            if (touchId_ >= 0) cancelPress();
-        }
-    }
-
-    void setCursor(uint32_t serial) {
-        if (!cursors_) cursors_ = wl_cursor_theme_load(nullptr, 24, shm_);
-        if (!cursors_) return;
-        auto *cursor = wl_cursor_theme_get_cursor(cursors_, "left_ptr");
-        if (!cursor || !cursor->image_count) return;
-        if (!cursor_) cursor_ = wl_compositor_create_surface(compositor_);
-        auto *image = cursor->images[0];
-        wl_pointer_set_cursor(pointer_, serial, cursor_, image->hotspot_x, image->hotspot_y);
-        wl_surface_attach(cursor_, wl_cursor_image_get_buffer(image), 0, 0);
-        wl_surface_damage_buffer(cursor_, 0, 0, image->width, image->height);
-        wl_surface_commit(cursor_);
-    }
-
-    void motion(wl_fixed_t x, wl_fixed_t y) {
-        if (!inside_) return;
-        pointerX_ = wl_fixed_to_int(x);
-        pointerY_ = wl_fixed_to_int(y);
-        const int hit = ribbon_.hit(pointerX_, pointerY_);
-        if (touchId_ < 0) insidePress_ = pressed_ == hit;
+    void motion(int x, int y) override {
+        const int hit = ribbon_.hit(x, y);
         if (std::exchange(hover_, hit) != hit) repaint();
     }
-
-    void cancelPress() {
-        pressed_ = Ribbon::None;
-        touchId_ = -1;
-        insidePress_ = false;
-    }
-
-    void press(int hit, int touch) {
-        if (hit == Ribbon::None || pending_) return;
-        pressed_ = hit;
-        touchId_ = touch;
-        insidePress_ = true;
+    bool press(int x, int y) override {
+        if (pending_) return false;
+        pressed_ = ribbon_.hit(x, y);
+        if (pressed_ == Ribbon::None) return false;
         repaint();
+        return true;
     }
-
-    void release() {
-        if (pressed_ == Ribbon::None) return;
-        const int hit = insidePress_ ? pressed_ : Ribbon::None;
-        cancelPress();
-        if (hit != Ribbon::None) activate(hit);
+    void release(int x, int y) override {
+        const int hit = std::exchange(pressed_, Ribbon::None);
+        if (hit != Ribbon::None && hit == ribbon_.hit(x, y)) activate(hit);
         if (visible()) repaint();
     }
+    void page(bool next) override { activate(next ? Ribbon::Next : Ribbon::Previous); }
 
     void activate(int hit) {
         auto *ic = context_.get();
@@ -297,17 +138,13 @@ class Window {
 
     bool paintFrame(Frame &frame) {
         ribbon_.translucent = allowBlur_ && blur_.available();
-        auto recording = ribbon_.record(hover_, insidePress_ ? pressed_ : Ribbon::None);
-        const int width = ribbon_.width * scale_, height = ribbon_.height * scale_;
+        auto recording = ribbon_.record(hover_, hover_ == pressed_ ? pressed_ : Ribbon::None);
+        const auto [width, height, ratio] = scale_.configure(surface_, ribbon_.width, ribbon_.height);
         if (!frame.allocate(this, shm_, width, height) ||
-            !recording.paint(frame.pixels, width, height, width * 4, scale_)) return false;
+            !recording.paint(frame.pixels, width, height, width * 4, ratio)) return false;
         blur_.apply(compositor_, ribbon_.translucent ? surface_ : nullptr, ribbon_.width, ribbon_.height,
                     looks::materials[ribbon_.style].radius);
-        frame.busy = true;
-        wl_surface_set_buffer_scale(surface_, scale_);
-        wl_surface_attach(surface_, frame.buffer, 0, 0);
-        wl_surface_damage_buffer(surface_, 0, 0, width, height);
-        wl_surface_commit(surface_);
+        frame.present(surface_);
         return true;
     }
 
@@ -323,10 +160,7 @@ public:
     }
     ~Window() {
         hide();
-        capabilities(0);
-        if (cursor_) wl_surface_destroy(cursor_);
-        if (cursors_) wl_cursor_theme_destroy(cursors_);
-
+        input_.clear();
         if (panel_) zwp_input_panel_v1_destroy(panel_);
         if (seat_) wl_seat_destroy(seat_);
         if (shm_) wl_shm_destroy(shm_);
@@ -337,11 +171,12 @@ public:
     bool visible() const { return surface_; }
     bool owns(InputContext *ic) const { return context_.get() == ic; }
     void hide() {
-        pending_ = inside_ = false;
-        cancelPress();
+        pending_ = false;
+        input_.hide();
+        pressed_ = Ribbon::None;
+        scale_.clear();
         blur_.clear();
         hover_ = Ribbon::None;
-        scroll_ = 0;
         ribbon_ = {};
         context_.unwatch();
         list_.reset();
@@ -367,7 +202,7 @@ public:
         if (pending_) repaint();
         else if (!visible()) frame.reset();
     }
-    bool show(InputContext *ic, Instance *instance, const Preferences &prefs, bool dark) {
+    bool show(InputContext *ic, Instance *instance, const Preferences &prefs, bool dark, const PreKeyStyle &custom) {
         auto &input = ic->inputPanel();
         auto list = input.candidateList();
         const auto notice = modeNotice(input);
@@ -379,26 +214,26 @@ public:
             // surface. ClassicUI expects wl_surface user data to be a
             // WlSurface. Its own nested userData() stays null for our panel.
             ownedSurface_ = std::make_unique<wayland::WlSurface>(surface_);
-            ownedSurface_->preferredBufferScale().connect([this](int32_t scale) {
-                const int next = std::clamp(scale, 1, 4);
-                if (std::exchange(scale_, next) != next) repaint();
-            });
+            input_.show(surface_, compositor_, shm_);
+            scale_.attach(surface_);
+            ownedSurface_->preferredBufferScale().connect([this](int32_t scale) { scale_.integer(scale); });
             overlay_ = zwp_input_panel_v1_get_input_panel_surface(panel_, surface_);
             zwp_input_panel_surface_v1_set_overlay_panel(overlay_);
         }
         context_ = ic->watch();
         if (list_.lock() != list) {
             hover_ = Ribbon::None;
-            cancelPress();
+            pressed_ = Ribbon::None;
         }
         list_ = list;
         ribbon_ = {};
         ribbon_.dark = prefs.theme == 2 || (prefs.theme == 0 && dark);
         ribbon_.vertical = prefs.vertical;
         ribbon_.style = prefs.style;
+        ribbon_.custom = custom;
         ribbon_.quiet = prefs.quiet;
         ribbon_.accent = prefs.accent;
-        allowBlur_ = looks::materials[prefs.style].blur && !prefs.reduceTransparency && !prefs.privateMode &&
+        allowBlur_ = !custom.enabled && looks::materials[prefs.style].blur && !prefs.reduceTransparency && !prefs.privateMode &&
                      !ic->capabilityFlags().test(CapabilityFlag::Sensitive);
         ribbon_.fontSize = prefs.fontSize;
         ribbon_.title = notice.empty() ? input.auxUp().toString() : notice;
@@ -424,16 +259,14 @@ public:
     }
 };
 
-void Frame::released(void *data, wl_buffer *) {
-    auto &frame = *static_cast<Frame *>(data);
-    frame.owner->released(frame);
-}
+
 } // namespace
 
 struct CandidatePanel::Impl {
     Instance *instance;
     const Preferences &prefs;
     StylePublisher publisher;
+    PreKeyStyle custom{};
     std::map<std::string, std::shared_ptr<Window>> displays;
     std::unique_ptr<HandlerTableEntry<WaylandConnectionCreated>> opened;
     std::unique_ptr<HandlerTableEntry<WaylandConnectionClosed>> closed;
@@ -444,7 +277,7 @@ struct CandidatePanel::Impl {
     void publish() {
         publisher.publish({1, uint8_t(prefs.style), uint8_t(prefs.accent), uint8_t(prefs.fontSize),
                            uint8_t(prefs.theme == 2 || (prefs.theme == 0 && dark)), uint8_t(prefs.vertical),
-                           uint8_t(prefs.quiet), uint8_t(prefs.nativePanel)});
+                           uint8_t(prefs.quiet), uint8_t(prefs.nativePanel)}, custom);
     }
 
     Impl(Instance *app, const Preferences &options) : instance(app), prefs(options) {
@@ -537,6 +370,7 @@ CandidatePanel::CandidatePanel(Instance *app, const Preferences &prefs)
 CandidatePanel::~CandidatePanel() = default;
 void CandidatePanel::reload() {
     impl_->panelPreedit = prelude_option(nullptr, "panelPreedit", -1) == 1;
+    impl_->custom = prelude_keyboard_style(nullptr);
     impl_->publish();
 }
 
@@ -544,6 +378,11 @@ void CandidatePanel::prepare(InputContext *ic, bool candidates) {
     impl_->prepare(ic, candidates);
 }
 void CandidatePanel::Impl::prepare(InputContext *ic, bool candidates) {
+    const auto latest = prelude_keyboard_style(nullptr);
+    if (std::memcmp(&custom, &latest, sizeof(custom)) != 0) {
+        custom = latest;
+        publish();
+    }
     if (ic->frontendName() != "wayland") return;
     auto it = displays.find(ic->display());
     if (it == displays.end()) return;
@@ -561,7 +400,7 @@ void CandidatePanel::Impl::prepare(InputContext *ic, bool candidates) {
     ic->inputPanel().setCustomInputPanelCallback(
         [this, weak = std::weak_ptr(window)](InputContext *context) {
             auto overlay = weak.lock();
-            if (overlay && overlay->show(context, instance, prefs, dark)) return;
+            if (overlay && overlay->show(context, instance, prefs, dark, custom)) return;
             if (overlay) overlay->hide();
             if (auto *ui = dynamic_cast<UserInterface *>(instance->addonManager().addon("classicui")))
                 ui->update(UserInterfaceComponent::InputPanel, context);

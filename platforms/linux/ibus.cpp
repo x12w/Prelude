@@ -194,11 +194,7 @@ gboolean keyEvent(IBusEngine *engine, guint sym, guint, guint mask) {
     prelude_view(state.session, &before);
     if (before.mode == PRE_PINYIN && sym >= IBUS_KEY_a && sym <= IBUS_KEY_z) watchPrediction(engine);
     bool typing = prelude_english_edit(state.session, nullptr) == PRE_EN_TYPING;
-    if (needsContext(before, typing, sym, mask, release)) {
-        auto text = surrounding(engine);
-        if (text.available) prelude_context(state.session, text.before.c_str());
-        if (before.mode == PRE_ENGLISH_PREDICT) state.english.start(state.session, text);
-    }
+    prepareContext(state.session, state.english, sym, mask, release, [engine] { return surrounding(engine); });
     if (!state.keys.dispatch(state.session, sym, mask & ~IBUS_RELEASE_MASK, release)) {
         if (typing && !release && state.focused && sym == IBUS_KEY_BackSpace && !(mask & ~0x12u) &&
             state.english.erased(state.session, surrounding(engine))) {

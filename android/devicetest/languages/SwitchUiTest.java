@@ -593,12 +593,8 @@ public final class SwitchUiTest extends Instrumentation {
     // Issue the keys (including Space) *before* waiting, so a cold start
     // must preserve the pending input. Keep the usual warm deadlines.
     private void awaitChineseAssets() {
-        if (ShurufaIME.engine()!=null || !"zh".equals(InputChoices.owner(mode()))) return;
-        long start=SystemClock.uptimeMillis();
-        while (ShurufaIME.engine()==null && SystemClock.uptimeMillis()-start<30000)
-            SystemClock.sleep(40);
-        coldWaitMs+=SystemClock.uptimeMillis()-start;
-        check(ShurufaIME.engine()!=null,"Chinese engine did not load on "+mode());
+        if (DecoderResources.chineseReady() || !"zh".equals(InputChoices.owner(mode()))) return;
+        coldWaitMs+=ChineseAssets.awaitDecoder();
     }
 
     private void chooseWord(final String typed,final String word,boolean space) {

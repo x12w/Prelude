@@ -13,6 +13,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use crate::cloud::{CloudPredictor, CloudRequest, NoCloud};
+pub use crate::keys::{key_distance, key_pos};
 use crate::lexicon::Lexicon;
 use crate::lm::NgramLm;
 use crate::native::exact::ExactWords;
@@ -298,20 +299,7 @@ impl Engine {
             self.config.w_user_bi,
             self.config.w_scene,
         ];
-        let p_sys = lm.exp();
-        let mut mix = 0.0;
-        let mut rest = 1.0;
-        for ((p, n), w_max) in self
-            .user
-            .probs(prev, w, &self.scene, now)
-            .into_iter()
-            .zip(ws)
-        {
-            let lam = w_max * n / (n + h);
-            mix += lam * p;
-            rest -= lam;
-        }
-        (rest * p_sys + mix).ln() - lm
+        crate::learning::gain(lm, self.user.probs(prev, w, &self.scene, now), ws, h)
     }
 
     /// 用户造词：隐私模式下不可见；用户模型里已没有这个词（忘词/清空）时也不可见
@@ -977,14 +965,8 @@ impl Engine {
             if c == b'\'' {
                 continue;
             }
-            for d in b'a'..=b'z' {
-                if d == c {
-                    continue;
-                }
+            for d in crate::keys::alphabetical_neighbours(c).bytes() {
                 let dist = key_distance(c as char, d as char);
-                if dist > 1.2 {
-                    continue;
-                }
                 let mut v = b.clone();
                 v[i] = d;
                 let v = s(&v);
@@ -1369,22 +1351,4 @@ fn by_score(a: &Candidate, b: &Candidate) -> std::cmp::Ordering {
     b.score
         .total_cmp(&a.score)
         .then_with(|| a.text.cmp(&b.text))
-}
-
-const KB_ROWS: [&str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-const KB_OFFSET: [f64; 3] = [0.0, 0.5, 1.5];
-
-/// 字母在 QWERTY 键盘上的位置（键宽为单位）
-pub fn key_pos(c: char) -> Option<(f64, f64)> {
-    KB_ROWS
-        .iter()
-        .enumerate()
-        .find_map(|(r, row)| row.find(c).map(|i| (i as f64 + KB_OFFSET[r], r as f64)))
-}
-
-pub fn key_distance(a: char, b: char) -> f64 {
-    match (key_pos(a), key_pos(b)) {
-        (Some(p), Some(q)) => ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2)).sqrt(),
-        _ => 9.0,
-    }
 }

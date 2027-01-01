@@ -14,6 +14,14 @@ crate-type = ["staticlib", "rlib"]
 name = "prelude-settings"
 path = "src/main.rs"
 
+[[bin]]
+name = "prelude-local"
+path = "src/local/main.rs"
+required-features = ["local"]
+
+[features]
+local = ["dep:serde", "dep:unicode-width", "dep:vt100"]
+
 [dependencies]
 shurufa-engine = { path = "core", default-features = false }
 base64 = "0.22"
@@ -21,7 +29,12 @@ p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 sha2 = "0.10"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde_json = "1"
+serde = { version = "1", features = ["derive"], optional = true }
 libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+unicode-width = { version = "0.2", optional = true }
+vt100 = { version = "0.18", optional = true }
 
 [profile.release]
 lto = "thin"

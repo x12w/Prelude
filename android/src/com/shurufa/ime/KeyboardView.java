@@ -51,6 +51,8 @@ public final class KeyboardView extends View {
 
     // —— 自定义皮肤 ——
     private Skin skin;
+    private KeyboardExtension layoutExtension, styleExtension;
+    private final KeyboardBinding extensions = new KeyboardBinding(this);
     private KeyMaterial material;
     private EditionMaterial edition() { return material == null ? null : material.edition; }
     private boolean themedBar() {
@@ -79,7 +81,7 @@ public final class KeyboardView extends View {
     /** 风格预设自带颜色，其余样式跟随配色。 */
     private PreludeUi colors() {
         int palette = previewProfile != null ? previewProfile.palette : PreludeUi.paletteOf(getContext());
-        return new PreludeUi(getContext(), palette, skin == null ? 0 : skin.style);
+        return new PreludeUi(getContext(), palette, previewProfile != null ? null : styleExtension, skin == null ? 0 : skin.style);
     }
 
     /** 浅色/深色模式改了：重新取色 */
@@ -92,7 +94,7 @@ public final class KeyboardView extends View {
 
     public void reloadSkin() {
         if (previewProfile != null) { setPreview(previewProfile); return; }
-        skin = Skin.load(getContext());
+        skin = styleExtension == null ? Skin.load(getContext()) : Skin.unstyled(getContext());
         theme = colors();
         material = KeyMaterial.create(theme, skin);
         refreshDock();
@@ -101,7 +103,7 @@ public final class KeyboardView extends View {
 
     /** 设置页预览：固定显示某套方案（配色 + 图片），不跟随当前方案 */
     private Skin.Profile previewProfile;
-    private boolean trial;
+    private boolean trial, stillPreview;
     boolean fixedTrial;
     private KeyboardCanvas editor;
 
@@ -127,6 +129,11 @@ public final class KeyboardView extends View {
         layout(getWidth());
         invalidate();
     }
+    void setStillPreview() {
+        stillPreview = true;
+        setTrial();
+    }
+
     public void setPreview(Skin.Profile p) {
         previewProfile = p;
         skin = Skin.load(getContext(), p);
@@ -164,7 +171,10 @@ public final class KeyboardView extends View {
 
     @Override protected void onWindowVisibilityChanged(int visibility) {
         super.onWindowVisibilityChanged(visibility);
-        if (visibility != VISIBLE) { cancelTouch(); resetMotion(); return; }
+        if (visibility != VISIBLE) {
+            if (access != null) access.reset();
+            cancelTouch(); resetMotion(); return;
+        }
         refreshMotionScale();
         Context ctx = getContext();
         if (previewProfile != null) return;
@@ -608,6 +618,22 @@ public final class KeyboardView extends View {
         reloadKeys();
     }
 
+    boolean hasUnfinishedInput() { return listener != null && listener.hasDraft(); }
+
+    void useExtensions(KeyboardExtension layout, KeyboardExtension style) {
+        if (styleExtension != style) {
+            styleExtension = style;
+            reloadSkin();
+            reloadTheme();
+        }
+        if (layoutExtension != layout) {
+            layoutExtension = layout;
+            if (access != null) access.reset();
+            reloadLayout();
+            shapeChanged();
+        }
+    }
+
     /** 草稿仅在试打视图生效，绝不写回实际输入法配置。 */
     void showDraft(KeyboardLayout draft) {
         if (!trial) return;
@@ -637,7 +663,7 @@ public final class KeyboardView extends View {
             KeyboardLayout target = KeyboardLayout.read(prefs,active);
             splitSource=splitEnabled && canSplit(target);
             KeyboardLayout custom=splitSource ? KeyboardSplit.custom(prefs,target) : null;
-            keyboard = custom!=null ? custom : alignedLayout(target);
+            keyboard = KeyboardOverlay.apply(custom != null ? custom : alignedLayout(target), layoutExtension);
             standard = keyboard.standard();
         }
         keys.clear();
@@ -963,6 +989,7 @@ public final class KeyboardView extends View {
     public boolean isCapsLock() { return capitals.locked(); }
     public boolean isShift() { return capitals.upper(); }
     public void setPrivacy(boolean on) {
+        if (access != null && privacyOn != on) access.reset();
         if (on && !privacyOn) {
             if (deletion.armed()) cancelTouch();
             setRecentEmoji(null);
@@ -977,6 +1004,7 @@ public final class KeyboardView extends View {
     private boolean secure = false;
     /** 密码框：不显示按键气泡、输入行和候选 */
     public void setSecure(boolean on) {
+        if (access != null) access.reset();
         cancelTouch();
         if (secure != on) {
             secure = on;
@@ -1532,6 +1560,7 @@ public final class KeyboardView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
+        extensions.afterFrame();
         boolean roundBottom=panes==null && floatingOn && (!useSplit() || splitMovable());
         if (panes!=null) {
             c.save();
@@ -1568,6 +1597,7 @@ public final class KeyboardView extends View {
             c.drawRect(edge,barH,getWidth()-edge,getHeight(),paint);
         }
         if (panes!=null || roundBottom) c.restore();
+        if (access != null) access.draw(c, dp);
     }
 
     private final KeyboardMotion motion = new KeyboardMotion();
@@ -1837,7 +1867,8 @@ public final class KeyboardView extends View {
             textPaint.setTypeface(Typeface.DEFAULT);
             textPaint.setTextSize(13 * dp);
             textPaint.setColor(barDim());
-            String hint = getParent() instanceof KeyboardDock && ((KeyboardDock) getParent()).constrained()
+            String hint = stillPreview ? I18n.t("预览")
+                    : getParent() instanceof KeyboardDock && ((KeyboardDock) getParent()).constrained()
                     ? I18n.t("已适配屏幕高度") : I18n.t("试打不留记录");
             float left = toolRects[0].right;
             float room = getWidth() - 92 * dp - left;
@@ -2204,8 +2235,21 @@ public final class KeyboardView extends View {
         paint.setColor(down ? theme.keyPressed : function ? theme.keyFunc : theme.key);
         paint.setAlpha(alpha);
         if (material != null) material.key(c, r, paint.getColor(), function, false, down, alpha != 255);
+        else if (styleExtension != null) drawExtensionKey(c, r);
         else c.drawRoundRect(r, radius * dp, radius * dp, paint);
         paint.setAlpha(255);
+    }
+
+    private void drawExtensionKey(Canvas c, RectF rect) {
+        float radius = styleExtension.radius * dp;
+        c.drawRoundRect(rect, radius, radius, paint);
+        if (styleExtension.border > 0) {
+            stroke.setColor(PreludeUi.blend(paint.getColor(), theme.text, .27f));
+            stroke.setAlpha(paint.getAlpha());
+            stroke.setStrokeWidth(styleExtension.border * dp);
+            c.drawRoundRect(rect, radius, radius, stroke);
+            stroke.setAlpha(255);
+        }
     }
 
     private void drawKey(Canvas c, Key k, boolean isPressed) {
@@ -2217,7 +2261,8 @@ public final class KeyboardView extends View {
         int surface = highlighted ? theme.accent : k.func ? theme.keyFunc : theme.key;
         if (isPressed) surface = highlighted ? theme.accentPressed : theme.keyPressed;
         int keyStyle = skin != null ? skin.style : 0;
-        if (material != null) rad = material.radius(k.rect);
+        if (styleExtension != null) rad = styleExtension.radius * dp;
+        else if (material != null) rad = material.radius(k.rect);
         else if (keyStyle == 2) rad = Math.min(k.rect.height() / 2f, rad * 1.9f);   // 圆润：大圆角
         else if (keyStyle == 3) rad = Math.min(k.rect.height() / 3f, (k.func || space ? 9 : 5) * dp);
         else if (keyStyle == Skin.CLASSIC) {
@@ -2299,7 +2344,8 @@ public final class KeyboardView extends View {
                     c.drawRoundRect(k.rect.left, k.rect.top + dp, k.rect.right, k.rect.bottom + 1.2f * dp, rad, rad, paint);
                 }
                 paint.setColor(surface);
-                c.drawRoundRect(k.rect, rad, rad, paint);
+                if (styleExtension != null) drawExtensionKey(c, k.rect);
+                else c.drawRoundRect(k.rect, rad, rad, paint);
             }
         }
         if (shiftKey && isShift() && !isCapsLock()) {
@@ -2705,14 +2751,14 @@ public final class KeyboardView extends View {
             }
             boolean detail=h>=42*dp;
             String name=detail ? I18n.name(code) :
-                    code.toUpperCase(java.util.Locale.ROOT)+" · "+SettingsActivity.methodName(id);
+                    code.toUpperCase(java.util.Locale.ROOT)+" · "+KeyboardLabels.methodName(id);
             textPaint.setTypeface(PreludeUi.MEDIUM);
             textPaint.setTextSize(Math.min(15*dp,h*.56f));
             fitLabel(name,w-9*dp);
             textPaint.setColor(selected ? theme.onTonal : theme.text);
             c.drawText(name,rect.centerX()-textPaint.measureText(name)/2,centerY(rect)-(detail ? 8*dp : 0),textPaint);
             if (detail) {
-                String subtitle=SettingsActivity.methodName(id);
+                String subtitle=KeyboardLabels.methodName(id);
                 textPaint.setTextSize(11*dp);
                 fitLabel(subtitle,w-10*dp);
                 textPaint.setColor(!selected ? theme.dim : theme.accent);
@@ -2849,7 +2895,7 @@ public final class KeyboardView extends View {
             paint.setColor(theme.key);
             c.drawRoundRect(r, 16 * dp, 16 * dp, paint);
             textPaint.setColor(theme.text);
-            CharSequence el = TextUtils.ellipsize((q ? s : ShurufaIME.clipPreview(s)).replace('\n', ' '), new TextPaint(textPaint), r.width() - 32 * dp, TextUtils.TruncateAt.END);
+            CharSequence el = TextUtils.ellipsize((q ? s : KeyboardLabels.clipPreview(s)).replace('\n', ' '), new TextPaint(textPaint), r.width() - 32 * dp, TextUtils.TruncateAt.END);
             c.drawText(el.toString(), r.left + 16 * dp, centerY(r), textPaint);
             y += 56 * dp;
         }
@@ -3143,7 +3189,216 @@ public final class KeyboardView extends View {
         alternate = null;
     }
 
+    // Build the accessibility surface only for a real keyboard. Key hit
+    // targets come from the painted layout, with no likelihood adjustment.
+    private KeyboardAccess access;
+    @Override public android.view.accessibility.AccessibilityNodeProvider getAccessibilityNodeProvider() {
+        if (listener == null || editor != null || trial || previewProfile != null) return null;
+        if (access == null) access = new KeyboardAccess(this, new KeyboardAccess.Surface() {
+            public void describe(KeyboardAccess tree) { describeKeyboard(tree); }
+        });
+        return access;
+    }
+
+    @Override public boolean dispatchHoverEvent(MotionEvent event) {
+        KeyboardAccess provider = (KeyboardAccess)getAccessibilityNodeProvider();
+        return provider != null && provider.hover(event) || super.dispatchHoverEvent(event);
+    }
+
+    private Runnable keyAction(String code) {
+        return new Runnable() {
+            public void run() {
+                feedback(code);
+                if ("BACK".equals(code)) hidePanel();
+                else listener.onKey(code);
+            }
+        };
+    }
+
+    private Runnable toolAction(String code) {
+        return new Runnable() {
+            public void run() { feedback(null); listener.onTool(code); }
+        };
+    }
+
+    // Keys are already in screen-local coordinates. The candidate strip
+    // and expanded list use a single logical surface spanning both banks.
+    private RectF physical(RectF source) {
+        if (panes == null) return source;
+        RectF rect = new RectF(source);
+        boolean right = rect.centerX() >= panes.pane;
+        if (!rect.intersect(right ? panes.pane : 0, 0, right ? 2*panes.pane : panes.pane, barH+panes.keyHeight))
+            rect.setEmpty();
+        else rect.offset(panes.barOrigin(right), panes.barY(right));
+        return rect;
+    }
+
+    private void describeKeyboard(KeyboardAccess tree) {
+        if (keyboard == null || editor != null || previewProfile != null || trial || getWidth() == 0) return;
+        if (isEmoji()) {
+            expressions.describe(tree, secure || privacyOn);
+            return;
+        }
+        if (showingCandidates()) describeCandidates(tree);
+        else {
+            for (int i = 0; i < toolRects.length; i++) {
+                if (toolRects[i].isEmpty()) continue;
+                String title = I18n.t(KeyboardTools.TITLES[i]);
+                if (i == KeyboardTools.MODE) title += " · " + modeLabel();
+                tree.add("tool:"+TOOLS[i], title, physical(toolRects[i]), toolAction(TOOLS[i]));
+            }
+            if (!toolMore.isEmpty()) tree.add("nextTools", I18n.t("更多"), physical(toolMore), new Runnable() {
+                public void run() { toolStart = toolNext; layoutTools(getWidth()); invalidate(); }
+            });
+        }
+        switch (panel) {
+            case PANEL_KEYS:
+                for (java.util.Map.Entry<String, Key> e : keys.entrySet()) describeKey(tree, e.getKey(), e.getValue());
+                if (!t9Col.isEmpty() && !secure && !privacyOn) {
+                    List<String> items = railItems();
+                    boolean punctuation = items.isEmpty();
+                    if (punctuation) items = java.util.Arrays.asList(t9Punct);
+                    for (int i = 0; i < Math.min(items.size(), t9Rects.size()); i++) {
+                        RectF r = new RectF(t9Rects.get(i));
+                        if (!r.intersect(t9Col)) continue;
+                        String value = items.get(i);
+                        String code = punctuation ? KeyboardSymbols.literal(value) :
+                                STROKE_MARKS.contains(value) ? value : "PY:"+value;
+                        tree.add("rail:"+code, value, r, keyAction(code));
+                    }
+                }
+                break;
+            case PANEL_NUMBERS:
+                for (int i=0; i<numberPad.size(); i++) describeKey(tree, "number"+i, numberPad.get(i));
+                break;
+            case PANEL_MORE: describeExpanded(tree); break;
+            case PANEL_MODE:
+                tree.add("languagesBack", I18n.t("返回"), modeBack, keyAction("BACK"));
+                tree.add("languages", I18n.t("管理"), languageAction, toolAction("languages"));
+                for (int i=0; i<Math.min(modeRects.size(),languageItems.size()); i++) {
+                    String id = languageItems.get(i);
+                    tree.add("mode:"+id, KeyboardLabels.methodName(id), modeRects.get(i), toolAction("mode:"+id));
+                }
+                if (languagePages > 1) {
+                    tree.add("prevLang", I18n.t("上一页"), previousLanguages, languagePageAction(-1));
+                    tree.add("nextLang", I18n.t("下一页"), nextLanguages, languagePageAction(1));
+                }
+                break;
+            case PANEL_SYM: describeSymbols(tree); break;
+            case PANEL_VOICE: voice.describe(tree, listener); break;
+            case PANEL_CLIP:
+            case PANEL_QUICK:
+                // A clipboard row and a saved phrase can contain personal
+                // information. Never put their text into the virtual tree.
+                tree.add("return", I18n.t("返回"), clipBack, panel == PANEL_CLIP ? toolAction("clipboard") : keyAction("BACK"));
+                break;
+        }
+    }
+
+    private void describeKey(KeyboardAccess tree, String slot, Key key) {
+        Runnable hold = null;
+        if (!secure && key.hold != null)
+            hold = keyAction(key.code.equals("SHIFT") ? key.hold : KeyboardSymbols.literal(key.hold));
+        else if (!secure && key.code.equals("LANG")) hold = toolAction("mode");
+        tree.add("key:"+panel+":"+slot+":"+key.code, KeyboardLabels.keyName(key.code, key.label, isCapsLock(), isShift()),
+                key.rect, keyAction(key.code), hold);
+    }
+
+    private Runnable languagePageAction(int step) {
+        return new Runnable() {
+            public void run() { languagePage = (languagePage + step + languagePages) % languagePages; invalidate(); }
+        };
+    }
+
+    private void describeCandidates(KeyboardAccess tree) {
+        tree.add("hide", I18n.t("收起键盘"), physical(hideRect), toolAction("hide"));
+        if (toolsOn()) tree.add("tools", I18n.t("工具栏"), physical(toolsRect), toolAction("tools"));
+        if (secure || privacyOn) return;
+        if (moreW() > 0) tree.add("expand", I18n.t(isMore() ? "收起候选" : "展开候选"), physical(moreRect), toolAction("expand"));
+        if (holdingCands || paintedLabels == null || paintedCode == null) return;
+        for (int i=0; i<Math.min(paintedLabels.size(),candRects.size()); i++) {
+            RectF r = new RectF(candRects.get(i));
+            if (!r.intersect(0, 0, candListRight, barH)) continue;
+            KeyboardMotion.Press press = new KeyboardMotion.Press(paintedLabels, paintedHints, paintedCode, i);
+            if (press.resolve(candidates, hints, composing) < 0) continue;
+            String label = press.hint.isEmpty() ? press.label : press.label+" · "+press.hint;
+            tree.add("word:"+press.code+"\0"+press.label+"\0"+press.hint, label, physical(r), new Runnable() {
+                public void run() {
+                    int at = press.resolve(candidates, hints, composing);
+                    if (at >= 0 && !secure && !privacyOn && !holdingCands) listener.onCandidate(at);
+                }
+            });
+        }
+    }
+
+    private void describeExpanded(KeyboardAccess tree) {
+        tree.add("moreBack", I18n.t("返回"), physical(moreBack), toolAction("expand"));
+        tree.add("moreDelete", I18n.t("删除"), physical(moreDel), keyAction("DEL"));
+        if (secure || privacyOn || moreLoading || moreSel >= moreItems.size()) return;
+        for (int i=0; i<Math.min(moreTabRects.size(),moreLabels.size()); i++) {
+            final int index = i;
+            RectF tab = new RectF(moreTabRects.get(i));
+            if (!tab.intersect(0, barH, moreLeftW(), moreDel.top)) continue;
+            tree.add("category:"+moreLabels.get(i), I18n.t(moreLabels.get(i)), physical(tab), new Runnable() {
+                public void run() { selectMoreTab(index); }
+            });
+        }
+        List<String> choices = moreItems.get(moreSel);
+        if (laidOutMore != choices) return;
+        for (int i=firstMoreAt(panelScroll); i<Math.min(choices.size(),moreCellRects.size()); i++) {
+            RectF r = new RectF(moreCellRects.get(i));
+            if (r.top >= panelScroll + moreViewport()) break;
+            r.offset(0, barH - panelScroll);
+            if (!r.intersect(moreLeftW(),barH,barWidth(),barH+moreViewport())) continue;
+            tree.add("more:"+moreSel+":"+composing+"\0"+choices.get(i), choices.get(i), physical(r), toolAction("more:"+moreSel+":"+i));
+        }
+    }
+
+    private void selectMoreTab(int index) {
+        moreSel = index;
+        panelScroll = 0;
+        laidOutMore = null;
+        moreCellRects.clear();
+        feedback(null);
+        listener.onTool("moretab:"+index);
+        invalidate();
+    }
+
+    private void describeSymbols(KeyboardAccess tree) {
+        for (int i=0;i<symBottom.size();i++) describeKey(tree,"symbol"+i,symBottom.get(i));
+        for (int i=0;i<Math.min(SYM_TABS.length,symTabRects.size());i++) {
+            final int tab = i;
+            tree.add("symTab:"+tab, I18n.t(SYM_TABS[tab]), symTabRects.get(i), new Runnable() {
+                public void run() { selectSymbolTab(tab); }
+            });
+        }
+        String[] symbols = panelSymbols();
+        for (int i=0; i<Math.min(symbols.length, symRects.size()); i++) {
+            RectF r = new RectF(symRects.get(i));
+            if (!r.intersect(0, barH+40*dp, getWidth(), symBottom.isEmpty() ? getHeight() : symBottom.get(0).rect.top)) continue;
+            String value = symbols[i];
+            tree.add("symbol:"+value, value, r, keyAction("zh".equals(symbolLanguage) ? KeyboardSymbols.literal(value) : value));
+        }
+    }
+
+    private void selectSymbolTab(int index) {
+        if (index == SYM_TABS.length-1) { listener.onTool("emoji"); return; }
+        symTab = index;
+        pressedSym = -1;
+        symRects.clear();
+        panelScroll = 0;
+        invalidate();
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (getContext() instanceof InputMethodService && !trial && previewProfile == null)
+            extensions.attach();
+    }
+
     @Override protected void onDetachedFromWindow() {
+        extensions.detach();
+        if (access != null) access.reset();
         cancelTouch();
         showToolsNow();
         resetMotion();
@@ -3162,6 +3417,11 @@ public final class KeyboardView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        extensions.touch(e.getActionMasked());
+        return handleTouch(e);
+    }
+
+    private boolean handleTouch(MotionEvent e) {
         if (editor != null) return editor.touch(e);
         int am = e.getActionMasked();
         if (heldSwitchPointer>=0) {
@@ -3353,8 +3613,7 @@ public final class KeyboardView extends View {
                         if (moreBack.contains(x, y) && moreBack.contains(downX, downY)) { feedback(null); listener.onTool("expand"); }
                         else if (!moreLoading && x < moreLeftW()) {
                             for (int i = 0; i < moreTabRects.size(); i++) if (moreTabRects.get(i).contains(x, y) && y < moreDel.top) {
-                                moreSel = i; panelScroll = 0; laidOutMore = null; moreCellRects.clear();
-                                feedback(null); listener.onTool("moretab:" + i); break;
+                                selectMoreTab(i); break;
                             }
                         } else if (pressedMore >= 0 && pressedMore == moreAt(x, y)) {
                             feedback(null);
@@ -3442,11 +3701,7 @@ public final class KeyboardView extends View {
                         else if (!k.code.equals("DEL")) listener.onKey(k.code);
                     } else if (!dragging) {
                         for (int i = 0; i < symTabRects.size(); i++) if (symTabRects.get(i).contains(x, y)) {
-                            if (i == SYM_TABS.length - 1) { listener.onTool("emoji"); break; }
-                            symTab = i;
-                            pressedSym = -1;
-                            symRects.clear();
-                            panelScroll = 0;
+                            selectSymbolTab(i);
                             break;
                         }
                         String[] items = panelSymbols();

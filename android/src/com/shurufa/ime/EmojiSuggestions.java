@@ -138,6 +138,14 @@ final class EmojiSuggestions {
         return out;
     }
 
+    List<String> insert(CandidateRow row, List<String> recent, int firstPosition) {
+        if (empty()) return Collections.emptyList();
+        Ranked matches = rank(recent, row.size(), firstPosition);
+        for (int i = 0; i < matches.inline.size(); i++)
+            row.insert(matches.positions[i], CandidateRow.Kind.EMOJI, matches.inline.get(i));
+        return matches.all;
+    }
+
     boolean empty() { return hits.isEmpty(); }
 
     private void weighRecent(List<String> recent) {

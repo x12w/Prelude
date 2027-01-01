@@ -3,6 +3,10 @@
 use super::{
     data::Trie,
     dialogue::Reading,
+    exact::{
+        initial::{self, colloquial, InitialHead, InitialMode, InitialOrder, Reply},
+        Fluency,
+    },
     model::{History, Model},
     segments::Input,
     Resources,
@@ -37,6 +41,8 @@ const RANKED: usize = 45;
 const WORD_FLOOR: f32 = -14.4;
 const WORD_RANGE: f32 = 1.7;
 const COMMON_WORD: f32 = WORD_FLOOR + WORD_RANGE;
+// Require a stronger prior when making room on the first page.
+pub(super) const HIGH_FREQUENCY: f32 = -10.3;
 // Preserve exact single characters even when the sentence beam is full.
 // The largest T9 syllable group in the pinned dictionary has 419 readings.
 const EXACT_LIMIT: usize = 512;
@@ -99,11 +105,6 @@ struct Edge<'a> {
     lexical: f32,
     penalty: f32,
     starts: u64,
-}
-
-fn colloquial(s: &str) -> bool {
-    s.starts_with(['我', '你', '咱', '您', '谁', '哎', '哦', '嗯'])
-        || s.ends_with(['吧', '吗', '呢', '呀', '啊', '哦', '啦', '么', '嘛'])
 }
 
 /// The compact trie omits some legitimate homophones. A known reading
@@ -2859,7 +2860,7 @@ impl Resources {
                 context,
                 input,
                 choices.first(),
-                self.words.as_ref().map(|w| (w, &mut forecast.rows)),
+                self.words.as_deref().map(|w| (w, &mut forecast.rows)),
             ) {
                 if dialogue && result.frame.is_some() {
                     forecast.digits = result.frame.map(std::sync::Arc::new);
@@ -4493,42 +4494,27 @@ impl Resources {
             let start = context.char_indices().nth_back(31).map_or(0, |(p, _)| p);
             return !rival.ends_with(&text[end..]) && context[start..].contains(&text[end..]);
         }
-        if row[0].consumed > 4 {
-            return cost <= 4.
-                && text
-                    .strip_suffix(['吧', '吗', '呢', '呀', '啊', '哦', '啦', '嘛'])
-                    .is_some_and(|stem| self.trie.known_word(stem));
+        let other = row
+            .get(1)
+            .filter(|c| c.consumed == 4 && c.hint.is_empty())
+            .map(|c| c.text.as_str());
+        match initial::short_reply(text, other) {
+            Reply::None => false,
+            Reply::Quantity => true,
+            Reply::CheckStem => {
+                cost <= 4.
+                    && text
+                        .char_indices()
+                        .next_back()
+                        .is_some_and(|(i, _)| self.trie.known_word(&text[..i]))
+            }
+            Reply::CheckModifier => {
+                text.get(..6).is_some_and(|s| self.trie.known_word(s))
+                    && text
+                        .get(6..)
+                        .is_some_and(|s| self.dialogue.as_ref().is_some_and(|d| d.contains(s)))
+            }
         }
-        let Some(other) = row.get(1).filter(|c| c.consumed == 4 && c.hint.is_empty()) else {
-            return false;
-        };
-        let mut left = text.chars();
-        let mut right = other.text.chars();
-        let Some(first) = left.next() else {
-            return false;
-        };
-        if right.next() != Some(first) {
-            return false;
-        }
-        let (Some(a), Some(b), Some(modifier)) = (left.next(), right.next(), left.next()) else {
-            return false;
-        };
-        if a != b {
-            let numerals = "一二两三四五六七八九十几";
-            return numerals.contains(a)
-                && numerals.contains(b)
-                && !numerals.contains(first)
-                && "天年次个件本份杯周点块种张只".contains(modifier)
-                && right.next() == Some(modifier)
-                && left.as_str() == right.as_str();
-        }
-        "还很太挺".contains(modifier)
-            && right.next() != Some(modifier)
-            && !text.ends_with(['是', '了', '的', '没', '在', '有'])
-            && text.get(..6).is_some_and(|s| self.trie.known_word(s))
-            && text
-                .get(6..)
-                .is_some_and(|s| self.dialogue.as_ref().is_some_and(|d| d.contains(s)))
     }
 
     // A term spelled by one initial per character need not be a
@@ -4620,17 +4606,10 @@ impl Resources {
         let technical = !nine && !mixed && n >= 4 && best.references != 0 && best.traffic < 2;
         let short = !nine && !mixed && n <= 4;
         let conversational = short
-            && choices.first().is_some_and(|c| {
-                c.text
-                    .starts_with(['我', '你', '他', '她', '它', '咱', '谁', '您', '嗯'])
-                    || c.text
-                        .ends_with(['吧', '啊', '呢', '吗', '呀', '哦', '嘛', '啦', '么', '了'])
-            });
-        // Competing readings share an input. Use a larger required margin
-        // for short, ambiguous codes than for a well-attested longer term.
-        let margin = hits.get(1).map_or(u8::MAX, |other| {
-            best.initial_score().saturating_sub(other.initial_score())
-        });
+            && choices
+                .first()
+                .is_some_and(|c| initial::conversational(&c.text));
+        let margin = best.initial_margin(hits.get(1));
         // Remember the spelling already confirmed by the field model.
         // Borrow its label from the immutable dictionary, so reordering the
         // page needs neither a cloned choice nor a second model query.
@@ -4718,31 +4697,6 @@ impl Resources {
                 if self.trie.known_word(&c.text) || known_homophone(&c.text) {
                     return false;
                 }
-                if nine {
-                    if n >= 6 && best.topic && best.weight >= 22 && margin >= 14 && cost > 5.5 {
-                        return true;
-                    }
-                    if n >= 5
-                        && context.is_empty()
-                        && c.consumed == n
-                        && cost >= 3.4
-                        && (best.references > 0 || best.supported && best.nominal)
-                        && margin
-                            >= (if c.text.len() < 3 * n || n >= 7 {
-                                12
-                            } else {
-                                24
-                            })
-                        && best.initial_score() >= 52
-                        && (!colloquial(&c.text) || margin >= 48)
-                        && self.nine.unattested(&c.text)
-                        && !self.dialogue.as_ref().is_some_and(|d| d.curated(&c.text))
-                        && !hits.iter().any(|h| h.text == c.text)
-                    {
-                        preferred = Some((c.text.clone(), best.text.clone()));
-                    }
-                    return false;
-                }
                 if mixed {
                     // Do not let a weakly supported domain homophone
                     // override two established words on the same keys.
@@ -4766,110 +4720,56 @@ impl Resources {
                     if !varied && context.is_empty() && c.consumed == n {
                         opening_cost = Some(cost);
                     }
-                    if margin >= 6 && cost > (if on_page { 3.8 } else { 4.65 }) {
-                        return true;
+                }
+                let mode = if nine {
+                    InitialMode::Digits {
+                        shorter: c.text.len() < 3 * n,
                     }
-                    // Several readings can match a whole first syllable
-                    // followed by initials. Ease the margin only for an
-                    // attested term competing with a weak assembly.
-                    if best.text.len() < 9
-                        || best.text.len() == 9 && (!best.topic || best.references < 2)
-                        || best.initial_score() < 28
-                        || colloquial(&c.text)
-                        || c.text.ends_with(['个', '话', '的', '了', '是'])
-                        || c.text.get(..6) == best.text.get(..6) && c.text.len() >= 6
-                        || varied
-                            && best.references < 2
-                            && best.familiar < 1
-                            && best.initial_score() < 42
-                        || !(best.supported
-                            || best.known
-                            || best.topic
-                            || best.references > 0
-                            || best.weight >= 24)
-                        || hits.iter().any(|h| h.text == c.text)
-                    {
-                        return false;
-                    }
-                    return if best.topic || best.references > 0 {
-                        margin >= 3 && cost > 3.35
-                    } else {
-                        margin >= 6 && cost > 3.8
-                    };
-                }
-                if n == 3 {
-                    return best.references >= 2
-                        && best.familiar >= 2
-                        && best.known
-                        && margin >= 12
-                        && cost > 4.2;
-                }
-                if n >= 5 {
-                    if best.traffic == 0 || technical {
-                        return margin >= 4 && cost > 3.1;
-                    }
-                    let established = best.known
-                        || best.supported
-                        || best.nominal && (n >= 6 || best.weight >= 24);
-                    return margin
-                        >= (if best.supported && (best.nominal || best.topic) {
-                            6
-                        } else {
-                            10
-                        })
-                        && cost > (if established { 3.35 } else { 4. });
-                }
-                let spoken = best.familiar > 0;
-                let common = conversational
-                    || c.text
-                        .starts_with(['这', '那', '哪', '想', '要', '就', '不', '没', '真', '有']);
-                let attested = best.known
-                    || best.supported
-                    || best.topic
-                    || best.references > 0
-                    || best.weight >= 25
-                    || best.familiar >= 2;
-                if !spoken && !on_page && best.references < 2 && (common || best.traffic != 0) {
-                    if cost <= (if common { 4.8 } else { 4. }) {
-                        return false;
-                    }
-                } else if attested
-                    && !common
-                    && (spoken || best.traffic < 2)
-                    && margin >= (if spoken { 4 } else { 6 })
-                    && cost > (if best.traffic == 0 { 3.6 } else { 4. })
-                {
-                    return true;
-                }
-                if !(technical
-                    || best.topic && best.weight >= 13
-                    || best.weight >= 30 && (best.supported || best.nominal))
-                {
-                    return false;
-                }
-                let floor = if conversational && !on_page {
-                    4.8
-                } else if technical {
-                    3.5
-                } else if on_page {
-                    3.75
-                } else if best.supported && (best.known || best.topic) {
-                    3.95
-                } else {
-                    4.8
-                };
-                let required = if technical {
-                    4
-                } else if best.supported && (best.topic || best.nominal) {
-                    if on_page {
-                        6
-                    } else {
-                        8
+                } else if mixed {
+                    InitialMode::Mixed {
+                        all_initials: false,
                     }
                 } else {
-                    10
+                    // The compact path has no separate generated-reply marker.
+                    InitialMode::Letters { ranked_reply: true }
                 };
-                margin >= required && cost > floor
+                let head = InitialHead {
+                    text: &c.text,
+                    keys: n,
+                    cost: Fluency::Compact(cost),
+                    mode,
+                    corrected: false,
+                    on_page,
+                };
+                match best.initial_order(margin, head) {
+                    InitialOrder::Keep => false,
+                    InitialOrder::Lead => true,
+                    InitialOrder::CheckDigits => {
+                        if context.is_empty()
+                            && c.consumed == n
+                            && self.nine.unattested(&c.text)
+                            && !self.dialogue.as_ref().is_some_and(|d| d.curated(&c.text))
+                            && !hits.iter().any(|h| h.text == c.text)
+                        {
+                            preferred = Some((c.text.clone(), best.text.clone()));
+                        }
+                        false
+                    }
+                    InitialOrder::CheckMixed => {
+                        // This host can also recognize a three-character
+                        // topic when several independent references agree.
+                        !(best.text.len() < 9
+                            || best.text.len() == 9 && (!best.topic || best.references < 2)
+                            || colloquial(&c.text)
+                            || c.text.ends_with(['个', '话', '的', '了', '是'])
+                            || c.text.get(..6) == best.text.get(..6) && c.text.len() >= 6
+                            || varied
+                                && best.references < 2
+                                && best.familiar < 1
+                                && best.initial_score() < 42
+                            || hits.iter().any(|h| h.text == c.text))
+                    }
+                }
             });
         let mut added = 0;
         let mut place = if nine {
@@ -5148,7 +5048,7 @@ impl Resources {
             let mut score = 0;
             for h in &hits {
                 let priority = if context.is_empty() {
-                    h.term_score() as u16
+                    i16::from(h.term_score())
                 } else {
                     h.context_fit
                 };
@@ -5416,7 +5316,7 @@ impl Resources {
         edges[len] = 1;
         while !step.word.is_empty() {
             prefix = prefix.strip_suffix(step.word)?;
-            edges[prefix.len() / 3] = step.word.len() / 3;
+            edges[prefix.len() / 3] = (step.word.len() / 3) as u8;
             step = &beams[step.prev][step.rank];
         }
         if !prefix.is_empty() {
@@ -5425,16 +5325,13 @@ impl Resources {
         // For a numeric spelling also verify the letters. Ambiguous
         // polyphones whose primary sound disagrees keep their old order.
         let mut letters = String::new();
-        let mut offsets = [0usize; 15];
         let mut mask = path.starts;
-        for (i, ch) in word.chars().enumerate() {
-            offsets[i] = mask.trailing_zeros() as usize;
+        for ch in word.chars() {
+            let start = mask.trailing_zeros() as usize;
             mask &= mask - 1;
             if nine {
                 let id = self.trie.sound(ch)? as usize;
-                if offsets[i] != letters.len()
-                    || !input[offsets[i]..].starts_with(&self.trie.digits[id])
-                {
+                if start != letters.len() || !input[start..].starts_with(&self.trie.digits[id]) {
                     return None;
                 }
                 letters.push_str(&self.trie.syllables[id]);
@@ -5443,97 +5340,17 @@ impl Resources {
         if nine && letters.len() != input.len() {
             return None;
         }
-        offsets[len] = input.len();
         let code = if nine { &letters } else { input };
-        let mut high = 0;
-        let mut runner = 0;
-        let mut best = String::new();
-        let mut budget = 24;
-        'spans: for width in 3..len.min(7) {
-            for i in 0..=len - width {
-                let j = i + width;
-                if edges[i] == 0 || edges[j] == 0 || edges[i] >= width {
-                    continue;
+        let result: Result<_, std::convert::Infallible> =
+            table.embedded(word, code, path.starts, &edges[..=len], |joined, i, j| {
+                if self.trie.known_word(&word[3 * i..3 * j]) {
+                    return Ok(f64::NEG_INFINITY);
                 }
-                if budget == 0 {
-                    break 'spans;
-                }
-                budget -= 1;
-                let hits = table.lookup(&code[offsets[i]..offsets[j]], false);
-                let before = &word[3 * i..3 * j];
-                if hits.is_empty()
-                    || self.trie.known_word(before)
-                    || hits.iter().any(|h| h.text == before)
-                {
-                    continue;
-                }
-                let singles = edges[i..j].iter().filter(|&&k| k == 1).count().min(2);
-                let longest = edges[i..j].iter().copied().max()?;
-                let common = 20
-                    + 12 * (width as i32 - 3)
-                    + 4 * singles as i32
-                    + 12 * (width - longest >= 2) as i32
-                    + 5 * (i == 0 || j == len) as i32;
-                let aligned = (path.starts & ((1u64 << offsets[j]) - 1)) >> offsets[i];
-                for (z, h) in hits.iter().take(3).enumerate() {
-                    if h.starts != aligned
-                        || h.weight < 12 && !h.supported && h.references == 0
-                        || width == 3
-                            && h.text
-                                .ends_with(['的', '了', '着', '过', '吧', '啊', '呢', '吗', '呀'])
-                    {
-                        continue;
-                    }
-                    let mut score = common
-                        + i32::from(h.weight.min(80)) / 3
-                        + 12 * h.supported as i32
-                        + 8 * h.nominal as i32
-                        + 14 * h.topic as i32
-                        + 7 * i32::from(h.references)
-                        - 10 * z as i32;
-                    if score < 17 {
-                        continue;
-                    }
-                    let joined = [&word[..3 * i], &h.text, &word[3 * j..]].concat();
-                    if !crate::review::safe_han(&joined, len) {
-                        continue;
-                    }
-                    let delta = self.model.score(History::default(), &joined).1 - baseline;
-                    // Don't spend a slot changing just a final function
-                    // word to a less likely homophone of the same reading.
-                    if delta < 0.
-                        && width == 3
-                        && j == len
-                        && h.text.starts_with(&before[..6])
-                        && before
-                            .ends_with(['是', '的', '了', '着', '过', '吧', '啊', '呢', '吗', '呀'])
-                    {
-                        continue;
-                    }
-                    score += (2. * delta.clamp(-15., 4.)) as i32;
-                    if score > high {
-                        if joined != best {
-                            runner = high;
-                        }
-                        best = joined;
-                        high = score;
-                    } else if joined != best {
-                        runner = runner.max(score);
-                    }
-                }
-            }
-        }
-        (high >= 25).then_some(super::exact::Compound {
-            technical: (62..94).contains(&high)
-                && high - runner >= 12
-                && table.technical_pair(word, &best, true),
-            text: best,
-            starts: path.starts,
-            confirmed: high >= 94 && high - runner >= 18,
-            topical: high >= 40,
-            references: 0,
-            score: high,
-        })
+                Ok(f64::from(
+                    self.model.score(History::default(), joined).1 - baseline,
+                ))
+            });
+        result.ok()?.map(|(replacement, _)| replacement)
     }
 
     fn whole_syllable(&self, input: &str, nine: bool) -> bool {
@@ -5766,11 +5583,11 @@ impl Resources {
         let Some(best) = hits.first() else {
             return hits;
         };
-        let length = best.starts.count_ones();
         let take_lead = context.is_some()
             && (n >= 5 || field)
             && !input.contains('\'')
             && choices.first().is_some_and(|head| {
+                use super::exact::{Fluency, Head};
                 let size = head.text.chars().count() as u32;
                 if head.consumed != n
                     || !head.hint.is_empty()
@@ -5784,93 +5601,27 @@ impl Resources {
                 if field {
                     return true;
                 }
-                let aligned = spelling.as_ref().is_some_and(|s| s.starts == best.starts);
+                let known = self.trie.has_compound(&head.text);
                 let score = self.model.score(History::default(), &head.text).1 / size as f32;
-                let strong = best.known || best.supported;
-                // Several similar dictionary readings can all be better
-                // than the current assembly. Defer to an existing field
-                // term or conversation entry when it backs the head.
-                let specialist = context == Some("")
-                    && length >= 4
-                    && size >= 4
-                    && score < -4.8
-                    && best.weight >= 12
-                    && !self.trie.has_compound(&head.text)
-                    && table.specialist(&best.text)
-                    && !self.fields.as_ref().is_some_and(|f| f.contains(&head.text))
-                    && !self
-                        .dialogue
-                        .as_ref()
-                        .is_some_and(|d| d.contains(&head.text));
-                let corroborated = t9 && best.known && best.supported && best.weight >= 44;
-                if let Some(rival) = hits.iter().find(|h| {
-                    h.text == head.text && !(corroborated && h.topic && !h.known && h.weight <= 8)
-                }) {
-                    if specialist
-                        && best.references > rival.references
-                        && !rival.known
-                        && !rival.supported
-                        && rival.familiar == 0
-                    {
-                        return true;
-                    }
-                    // Prefer corroborated written usage to a chat fragment only
-                    // with a clear margin. Nine keys mix more readings.
-                    if !aligned
-                        || !best.known
-                        || !best.supported
-                        || rival.supported
-                        || best.weight < 44
-                    {
-                        return false;
-                    }
-                    let lead = best.weight.saturating_sub(hits[1].weight);
-                    let gap = best.weight.saturating_sub(rival.weight);
-                    return score < -4.8 && !t9 && gap >= 14
-                        || lead >= (if t9 { 10 } else { 6 }) && (score < -4.8 || gap >= 16);
-                }
-                if specialist {
-                    return true;
-                }
-                // All available regular choices are assembled fragments.
-                // Compare whole-reading evidence even across boundaries,
-                // without disturbing fluent conversations or a known word.
-                if length >= 3
-                    && n >= 7
-                    && score < -4.2
-                    && hits.get(1).is_none_or(|other| {
-                        (strong || best.nominal) && best.weight >= other.weight.saturating_add(3)
-                    })
-                    && !self.trie.has_compound(&head.text)
-                {
-                    return true;
-                }
-                if hits
-                    .get(1)
-                    .is_some_and(|other| best.weight < other.weight.saturating_add(10))
-                {
-                    return false;
-                }
-                if length == 2 {
-                    return aligned
-                        && strong
-                        && best.weight >= 30
-                        && score < -5.8
-                        && (!t9 || n >= 7);
-                }
-                // A known compound can realign a weak assembly. Without
-                // corroboration keep the boundaries shown by the sentence.
-                if t9
-                    && length >= 3
-                    && n >= 8
-                    && hits.len() == 1
-                    && (strong || best.nominal)
-                    && !self.trie.has_compound(&head.text)
-                    && (score < -4.2 || strong && length >= 4)
-                {
-                    return true;
-                }
-                (aligned || strong && n >= 8) && (score < -4.8 || strong && length >= 4)
+                table.prefer_term(
+                    &hits,
+                    Head {
+                        text: &head.text,
+                        keys: n,
+                        nine: t9,
+                        aligned: spelling.as_ref().is_some_and(|s| s.starts == best.starts),
+                        fluency: Fluency::Compact(score),
+                        assembled: true,
+                        known_compound: known,
+                        allow_realign: !known,
+                        allow_specialist: context == Some("")
+                            && !self.fields.as_ref().is_some_and(|f| f.contains(&head.text))
+                            && !self
+                                .dialogue
+                                .as_ref()
+                                .is_some_and(|d| d.contains(&head.text)),
+                    },
+                )
             });
         let short = n <= 4 || t9 && n < 7;
         let single = context == Some("") && self.whole_syllable(input, t9);
@@ -5891,7 +5642,7 @@ impl Resources {
                         // weight of 64 denotes about 255 observations.
                         let common = !t9
                             && hit.weight < 64
-                            && self.trie.frequent_word(&choices[at].text, -10.3);
+                            && self.trie.frequent_word(&choices[at].text, HIGH_FREQUENCY);
                         promote(choices, &hit.text, n, 9);
                         if !common {
                             choices[at..10].rotate_left(1);
@@ -6272,7 +6023,7 @@ impl Resources {
         let (tails, count) = self.trie.suffixes(input, t9);
         let mut cuts = self
             .trie
-            .opening_cuts(input, t9, first, tails, self.rare.as_ref());
+            .opening_cuts(input, t9, first, tails, self.rare.as_deref());
         // Avoid filling a page with candidates that would strand an
         // i/u/v. Keep explicit, aligned and repairable spellings.
         let mut repairs = [None; LIMIT];

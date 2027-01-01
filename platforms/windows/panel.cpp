@@ -14,15 +14,17 @@ void Panel::hide() {
     card.clear();
 }
 
-bool Panel::show(PreludeSession *s, const PreludeView &v, RECT anchor, bool modeChanged) {
+bool Panel::show(engine::Session *s, const PreludeView &v, RECT anchor, HWND editor, bool modeChanged) {
     if (!v.composing && !v.count && !modeChanged) {
         hide();
         return true;
     }
+    if (window && owner != editor) DestroyWindow(window);
     if (!window) {
+        owner = editor;
         window = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                                  L"STATIC", L"", WS_POPUP | SS_NOTIFY,
-                                 0, 0, 0, 0, nullptr, nullptr, module, nullptr);
+                                 0, 0, 0, 0, editor, nullptr, module, nullptr);
         if (!window) return false;
         SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
         base = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(proc)));
@@ -43,9 +45,10 @@ bool Panel::show(PreludeSession *s, const PreludeView &v, RECT anchor, bool mode
     // out its rows. Repositioning a full-screen list can cover the editor.
     const int available = std::max(anchor.top-area.top,area.bottom-anchor.bottom)-4;
     const int limit = std::min<int>(area.bottom-area.top,std::max(available,MulDiv(165,dpi,96)));
+    const auto look = engine::look(s);
     card.update(dc, dpi, std::min(MulDiv(720, dpi, 96), int(area.right - area.left)),
-                limit, v, prelude_appearance(s), prelude_page_size(s),
-                uiLocale(prelude_ui_language(s)), prelude_choosing_method(s));
+                limit, v, look.appearance, look.pageSize,
+                uiLocale(look.uiLanguage), look.methods, &look.custom);
     ReleaseDC(window, dc);
     const int width = card.width(), height = card.height(), d = 2 * card.corner();
     HRGN region = d ? CreateRoundRectRgn(0, 0, width + 1, height + 1, d, d) : nullptr;
@@ -79,6 +82,14 @@ void Panel::paint() {
 LRESULT CALLBACK Panel::proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto *p = reinterpret_cast<Panel *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
+    case WM_NCDESTROY: {
+        // The owner takes its panel along when it closes.
+        auto next = p->base;
+        p->window = nullptr;
+        p->base = nullptr;
+        SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(next));
+        return CallWindowProcW(next, hwnd, msg, wp, lp);
+    }
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
     case WM_ERASEBKGND: return 1;
     case WM_PAINT: p->paint(); return 0;

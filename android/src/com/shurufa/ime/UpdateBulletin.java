@@ -9,7 +9,7 @@ final class UpdateBulletin {
     static final String SEEN = "seen_version_news";
 
     static String summary() {
-        return I18n.t("修复部分备注框只留下右半个符号的问题。新增 80 套键盘外观，更新了 9 种语言的兴趣词库。");
+        return I18n.t("在首页试用键位和样式扩展，也可以单独更换模型或词库。中文候选会参考上文，切换输入框时会分开处理待提交的文字。");
     }
 
     private UpdateBulletin() { }

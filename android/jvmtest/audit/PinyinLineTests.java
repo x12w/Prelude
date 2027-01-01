@@ -46,6 +46,27 @@ final class PinyinLineTests {
 
     static void run() throws Exception {
         int before = checks;
+        String locked = PinyinDraft.lock("64'426", "ni");
+        check(locked.equals("ni'426") && PinyinDraft.lock(locked,"hao").equals("ni'hao'"), "lock adjacent T9 syllables");
+        check(PinyinDraft.lock(locked,"ni").equals(locked) && PinyinDraft.lock("642","nihao").equals("642"),
+                "stale syllable cannot consume different or missing keys");
+        check(PinyinDraft.unlock("ni'hao'",-1).equals(locked) && PinyinDraft.unlock("ni'hao'",4).equals("ni'hao'"),
+                "unlock the trailing syllable only from its end");
+        check(PinyinDraft.remaining("ni''hao",2).equals("hao") && PinyinDraft.remaining("ni",9).isEmpty(),
+                "partial pick keeps unconsumed keys");
+        check(CodeKeys.original("t9","ni'hao'").equals("64426") && CodeKeys.original("qwerty","ni'hao").equals("ni'hao"),
+                "a locked syllable has a different physical representation");
+        String longKeys = String.join("", java.util.Collections.nCopies(16, "nihao'"));
+        PinyinCandidates preview = PinyinCandidates.preview("qwerty", longKeys);
+        check(preview.query.length() == 59 && preview.raw.equals(longKeys) &&
+                PinyinCandidates.live("qwerty", longKeys, false).query.equals(longKeys),
+                "bound preview work at a separator without altering the live draft");
+        String digits = String.join("", java.util.Collections.nCopies(80, "6"));
+        PinyinCandidates nine = PinyinCandidates.preview("t9", digits);
+        check(nine.nine && nine.query.length() == 64 && nine.raw.equals(digits)
+                && PinyinCandidates.previewCapacity("t9") == 256
+                && PinyinCandidates.previewCapacity("double") == 32,
+                "nine-key trial keeps all raw keys even if there is no separator");
         int[] draws = {0};
         PinyinLine line = new PinyinLine(new Handler(Looper.getMainLooper()), () -> draws[0]++);
         line.show("fangan", "fan'gan", false);

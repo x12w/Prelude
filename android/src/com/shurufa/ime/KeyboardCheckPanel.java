@@ -54,7 +54,7 @@ final class KeyboardCheckPanel extends LinearLayout implements SharedPreferences
         return page.profile!=null ? page.profile.code : page.mode.equals("english") ? "en" : "zh";
     }
     static String name(KeyboardLayout page) {
-        return I18n.name(owner(page))+" · "+SettingsActivity.methodName(page.mode);
+        return I18n.name(owner(page))+" · "+KeyboardLabels.methodName(page.mode);
     }
     private boolean relevant(KeyboardConsistency report) {
         if (language==null) return true;

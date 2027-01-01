@@ -17,6 +17,8 @@ if exist "%~dp0Prelude32.dll" (
 "%native%" /u /s "%~dp0Prelude.dll" || goto failed
 if "%result%"=="1" goto failed
 :done
+rem Holds the dictionaries open. No unsaved input can be in it at this point.
+for %%F in (PreludeServer.exe PreludeServer32.exe) do taskkill /f /im %%F >nul 2>&1
 echo Unregistered Prelude. Close applications before removing the files.
 exit /b 0
 :failed

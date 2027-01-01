@@ -2,7 +2,7 @@ package com.shurufa.ime;
 
 import android.os.Handler;
 
-/** 主线程的拼音行。只控制自动分隔的显示时机，不参与候选计算、选词和上屏。 */
+/** 主线程的拼音行。控制拼音与分隔符的显示，不参与候选计算、选词和上屏。 */
 final class PinyinLine {
     static final int SETTLE_MS = 150;
     private final Handler main;
@@ -63,7 +63,7 @@ final class PinyinLine {
     private static String t9Base(String keys, String best) {
         String letters = best.replace("'", "");
         if (keys.indexOf('\'') < 0) return letters;
-        if (!Engine.toT9(keys.replace("'", "")).equals(Engine.toT9(letters))) return best;
+        if (!KeyGeometry.toT9(keys.replace("'", "")).equals(KeyGeometry.toT9(letters))) return best;
         StringBuilder text = new StringBuilder(keys.length());
         int p = 0;
         for (int i = 0; i < keys.length(); i++) {
@@ -86,16 +86,16 @@ final class PinyinLine {
         if (!t9) visible = append || trim ? carry(input, visible) : input;
         else if (!append && !trim) {
             // 锁定、解锁读音不会改变按键序列，未锁定的后半段沿用原字母，避免闪回数字。
-            boolean sameDigits = nine && Engine.toT9(input.replace("'", "")).equals(
-                    Engine.toT9(visible.replace("'", "")));
+            boolean sameDigits = nine && KeyGeometry.toT9(input.replace("'", "")).equals(
+                    KeyGeometry.toT9(visible.replace("'", "")));
             visible = sameDigits ? t9Base(input, visible) : input;
-        } else if (append && visible.equals(raw) && Engine.toT9(raw).equals(raw)) visible = input;
+        } else if (append && visible.equals(raw) && KeyGeometry.toT9(raw).equals(raw)) visible = input;
         else if (append && input.endsWith("'") && !visible.endsWith("'")) visible += "'";
         else if (trim) {
             int n = input.replace("'", "").length();
             String letters = visible.replace("'", "");
-            if (n <= letters.length() && Engine.toT9(letters.substring(0, n)).equals(
-                    Engine.toT9(input.replace("'", ""))))
+            if (n <= letters.length() && KeyGeometry.toT9(letters.substring(0, n)).equals(
+                    KeyGeometry.toT9(input.replace("'", ""))))
                 visible = carry(t9Base(input, letters.substring(0, n)), visible);
         }
         raw = input;

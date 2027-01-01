@@ -30,14 +30,12 @@ public:
     Q_INVOKABLE void page(bool forward);
 signals:
     void changed();
-    void handwritten(int generation, QStringList candidates);
+    void handwritten(int generation, QVariantList candidates);
 
 private:
-    void deliver();
     std::unique_ptr<PreludeResources, decltype(&prelude_unload)> data_;
     std::unique_ptr<PreludeSession, decltype(&prelude_destroy)> session_;
     LinuxKeys keys_;
-    QString committed_;
     QThreadPool pen_;
 };
 } // namespace prelude

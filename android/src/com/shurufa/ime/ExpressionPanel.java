@@ -280,6 +280,50 @@ final class ExpressionPanel {
         }
     }
 
+    // The same page, category, footer actions and cells used by touch.
+    void describe(KeyboardAccess tree, boolean privateField) {
+        if (width<=0 || tabEdges==null) return;
+        tree.add("symbols", I18n.t("符号"), new RectF(5*dp,0,Math.min(58*dp,width/2-segment),header), activate(SYMBOL));
+        if (canHide) tree.add("hide", I18n.t("收起键盘"), new RectF(width-48*dp,0,width,header), activate(HIDE));
+        for (int i=0; i<2; i++) {
+            float x=width/2+(i-1)*segment;
+            tree.add("kind:"+i, i==0 ? "Emoji" : I18n.t("颜文字"), new RectF(x,0,x+segment,header), activate(i==0 ? EMOJI : KAOMOJI));
+        }
+        if (pages.variantsOpen()) {
+            tree.add("variantsBack", I18n.t("返回"), new RectF(0,header,width,gridTop), activate(BACK));
+        } else {
+            String[] labels=pages.tabs();
+            for (int i=0; i<labels.length && i+1<tabEdges.length; i++) {
+                float x=4*dp-tabOffset;
+                tree.add("tab:"+labels[i], I18n.t(labels[i]), new RectF(x+tabEdges[i],header,x+tabEdges[i+1],gridTop), activate(TAB+i));
+            }
+        }
+        if (visibleOffset==0 && !(privateField && pages.category()==0)) {
+            for (int i=0; i<cols*rows; i++) {
+                String item=pages.item(pages.page(),i);
+                if (item==null) break;
+                float x=4*dp+i%cols*cellW, y=gridTop+i/cols*cellH;
+                tree.add("expression:"+item, item, new RectF(x,y,x+cellW,y+cellH), activate(i));
+            }
+        }
+        String[] labels={"返回","上一页","","下一页","空格","删除","回车"};
+        for (int i=0; i<ACTIONS.length; i++) {
+            int key=ACTIONS[i];
+            if (key==NONE || key==PREV && pages.page()==0 || key==NEXT && pages.page()+1>=pages.count()) continue;
+            tree.add("footer:"+key, I18n.t(labels[i]), new RectF(EDGES[i]*width,gridBottom,EDGES[i+1]*width,height),activate(key));
+        }
+    }
+
+    private Runnable activate(int key) {
+        return new Runnable() {
+            public void run() {
+                if (key==DELETE) view.expressionKey("DEL");
+                else tap(key);
+                view.invalidate();
+            }
+        };
+    }
+
     boolean touch(MotionEvent event) {
         int action=event.getActionMasked();
         if (action==MotionEvent.ACTION_CANCEL || event.getPointerCount()>1) {

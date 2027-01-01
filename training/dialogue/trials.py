@@ -12,7 +12,9 @@ GROUPS = {'recent': '近期', 'daily': '日常', 'trend': '网络用语'}
 PROFILES = ('android', 'desktop', 'mobile')
 KEYS = {'full': '全拼', 'initial': '简拼', 't9': '九键全拼', 't9_initial': '九键简拼',
         'alternating': '交替混拼', 't9_alternating': '九键交替混拼'}
-T9 = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
+T9 = str.maketrans(
+    'abcdefghijklmnopqrstuvwxyz', (Path(__file__).resolve().parents[2] / 'prediction/t9.txt').read_text('ascii').strip()
+)
 
 
 def table(expected, cases, ranks):

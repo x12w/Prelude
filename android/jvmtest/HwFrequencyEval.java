@@ -13,10 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Comparator;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Random;
 
 /**
@@ -140,20 +137,11 @@ public final class HwFrequencyEval {
             List<float[]> strokes=paths(font,word);
             if (strokes.isEmpty()) continue;
             if (Boolean.getBoolean("jitter")) perturb(strokes,random);
-            List<HwCnn.Result> shapes=cnn.classify(strokes,30);
-            // Recreate pre-calibration ranking on the same 30 raw shapes.
-            Map<String,Double> scores=new HashMap<>();
-            List<String> list=new ArrayList<>();
-            for (HwCnn.Result r:shapes) {
-                list.add(r.ch);
-                scores.put(r.ch,r.logp+.5*lm.charLogProb(next,r.ch));
-            }
-            String best=shapes.get(0).ch;
-            if (best.equals(word)) counts.visual++;
-            list.sort(Comparator.comparingDouble(s->-scores.get(s)));
-            list.subList(15,list.size()).clear();
+            List<HwCnn.Result> shapes=cnn.classify(strokes,HandwritingCandidates.POOL);
+            List<String> list=HandwritingCandidates.rank(shapes,lm,next,HandwritingCandidates.LIVE_LIMIT);
+            if (shapes.get(0).ch.equals(word)) counts.visual++;
             int before=list.indexOf(word);
-            table.keepVisual(list,best,shapes.get(0).logp-shapes.get(1).logp>=2.3f,true);
+            HandwritingCandidates.protect(table,shapes,list,true);
             String top=list.get(0);
             cnn.suggestRepeated(strokes,table.repeats,list);
             if (!top.equals(list.get(0))) throw new AssertionError("Component suggestion changed the winner");

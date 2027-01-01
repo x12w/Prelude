@@ -6,30 +6,39 @@
 #include <string_view>
 
 namespace prelude {
+#ifdef PRELUDE_TSF_SERVICE
+// Nothing to share: the service holds the only copy.
+struct Data {
+    engine::Session *open() const { return prelude_desk_open(folder().c_str()); }
+};
+static Data resources() { return {}; }
+#else
 // One immutable dictionary per process while any TSF thread needs it.
-static std::shared_ptr<PreludeResources> resources() {
+struct Data {
+    std::shared_ptr<PreludeResources> data;
+    engine::Session *open() const { return prelude_create(data.get(), 0); }
+};
+static Data resources() {
     static std::mutex mutex;
     static std::weak_ptr<PreludeResources> current;
     std::lock_guard guard(mutex);
     auto data = current.lock();
     if (!data) {
-        auto dll = path();
-        auto sep = dll.rfind(L'\\');
-        if (sep == std::wstring::npos) return {};
-        auto folder = utf8(dll.substr(0, sep) + L"\\data");
-        data.reset(prelude_load_user(folder.c_str(),nullptr), prelude_unload);
+        auto dir = folder();
+        if (dir.empty()) return {};
+        data.reset(prelude_load_user(utf8(dir + L"\\data").c_str(), nullptr), prelude_unload);
         current = data;
     }
-    return data;
+    return {data};
 }
+#endif
 
 namespace {
 constexpr unsigned OpenSettings = 1001, PasteMenu = 1002;
 bool openSettings() {
-    const auto dll = path();
-    const auto index = dll.rfind(L'\\');
-    if (index == std::wstring::npos) return false;
-    const auto program = dll.substr(0, index + 1) + L"PreludeSettings.exe";
+    const auto dir = folder();
+    if (dir.empty()) return false;
+    const auto program = dir + L"\\PreludeSettings.exe";
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", program.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
@@ -56,8 +65,9 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
     ComPtr<ITfContext> context;
     DWORD eventCookie = TF_INVALID_COOKIE, editCookie = TF_INVALID_COOKIE;
     TfClientId client = 0;
-    std::shared_ptr<PreludeResources> data;
-    std::unique_ptr<PreludeSession, decltype(&prelude_destroy)> session{nullptr, prelude_destroy};
+    Data data;
+    std::unique_ptr<engine::Session, decltype(&engine::close)> session{nullptr, engine::close};
+    WPARAM lost = 0;
     bool shift = false, ownEdit = false;
     bool englishAnchored = false, pendingBackspace = false;
     size_t englishEdge = 0;
@@ -68,11 +78,19 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
         return std::hash<std::string_view>{}(text.substr(text.size()>24 ? text.size()-24 : 0));
     }
 
+    bool open() {
+        if (!session) {
+            data = resources();
+            session.reset(data.open());
+        }
+        return bool(session);
+    }
+
     void withdraw();
     void cancel() {
         shift = ownEdit = englishAnchored = pendingBackspace = false;
         panel.hide();
-        prelude_reset(session.get());
+        engine::reset(session.get());
         if (draft.span) withdraw();
     }
 
@@ -121,21 +139,37 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
         }
         if (!key.code) return S_OK;
         try {
-            if (!session) {
-                data = resources();
-                session.reset(prelude_create(data.get(), 0));
+            // A test may be repeated before the key itself arrives.
+            if (lost == vk) {
+                if (!test) lost = 0;
+                *eaten = TRUE;
+                return S_OK;
             }
-            if (!session) return S_OK;
-            if (test) prelude_refresh(session.get());
-            if (key.code == OpenSettings || (key.code == PasteMenu && prelude_can_paste(session.get())) ||
-                prelude_test(session.get(), key.code, key.modifiers))
+            lost = 0;
+            if (!open()) return S_OK;
+            if (key.code == OpenSettings) {
+                *eaten = test || process(key);
+                return S_OK;
+            }
+            // The two private codes are not keys of the engine.
+            const int answer = engine::probe(session.get(), key.code == PasteMenu ? unsigned(PRE_METHODS) : key.code,
+                                             key.modifiers, test);
+            if (answer == engine::Lost) {
+                // The service ended with a draft on screen. Drop it, and do
+                // not let the key that was meant for it reach the document.
+                cancel();
+                lost = test ? vk : 0;
+                *eaten = TRUE;
+                return S_OK;
+            }
+            if (key.code == PasteMenu ? engine::canPaste(session.get()) : answer == engine::Take)
                 *eaten = test || process(key);
         } catch (...) { cancel(); }
         return S_OK;
     }
 
     bool wordAtCaret(TfEditCookie ec, ITfRange *selection, std::string_view prefix) const {
-        if (!prelude_can_context(session.get())) return false;
+        if (!engine::canContext(session.get())) return false;
         BOOL empty = FALSE;
         if (FAILED(selection->IsEmpty(ec, &empty)) || !empty) return false;
         auto now = preceding(ec, selection);
@@ -148,7 +182,7 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
     bool afterBackspace(ITfContext *ctx, TfEditCookie ec) {
         auto *s = session.get();
         const char *raw = nullptr;
-        if (prelude_english_edit(s, &raw) != PRE_EN_TYPING) return false;
+        if (engine::english(s, &raw) != PRE_EN_TYPING) return false;
         std::string prefix(raw);
         if (prefix.size() < 2 || prefix.size() > 32) return false;
         prefix.pop_back();
@@ -157,14 +191,14 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
         if (FAILED(ctx->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &current, &fetched)) ||
             fetched != 1 || !current.range) return false;
         ComPtr<ITfRange> range;
-        range.Attach(current.range);
+        adopt(range, current.range);
         if (privacy(ctx, ec, range.Get()) != PRE_NORMAL || s != session.get()) return false;
-        prelude_privacy(s, PRE_NORMAL);
+        engine::privacy(s, PRE_NORMAL);
         if (!wordAtCaret(ec, range.Get(), prefix)) return false;
         auto point = caret(ctx, ec, range.Get());
         PreludeView after{};
-        return context.Get() == ctx && s == session.get() && prelude_key(s, PRE_ENGLISH_ERASED, 0) &&
-               prelude_view(s, &after) && panel.show(s, after, point, false);
+        return context.Get() == ctx && s == session.get() && engine::key(s, PRE_ENGLISH_ERASED, 0) &&
+               engine::view(s, &after) && panel.show(s, after, point, editor(ctx), false);
     }
 
     friend struct Transaction;
@@ -178,7 +212,7 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
             return S_FALSE;
         }
         ComPtr<ITfRange> range;
-        range.Attach(selected.range);
+        adopt(range, selected.range);
         int level = privacy(ctx, ec, range.Get());
         if (!session || ctx != context.Get()) return S_FALSE;
         if (level == PRE_SECURE) {
@@ -187,47 +221,47 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
         }
         auto *s = session.get();
         if (key.code == OpenSettings) return openSettings() ? S_OK : S_FALSE;
-        prelude_privacy(s, level);
+        engine::privacy(s, level);
         std::string clip;
         if (key.code == PasteMenu) {
-            if (!prelude_can_paste(s)) return S_FALSE;
+            if (!engine::canPaste(s)) return S_FALSE;
             clip = clipboardText();
             if (clip.empty() || s != session.get() || ctx != context.Get()) return S_FALSE;
         }
         PreludeView before{}, after{};
-        prelude_view(s, &before);
+        engine::view(s, &before);
         if (key.revision && key.revision != before.revision) return S_FALSE;
-        bool typing = prelude_english_edit(s, nullptr) == PRE_EN_TYPING;
-        bool start = !typing && before.mode == PRE_ENGLISH_PREDICT && key.pick < 0 &&
-                     !(key.modifiers & PRE_CTRL) && ((key.code >= 'A' && key.code <= 'Z') ||
-                                                   (key.code >= 'a' && key.code <= 'z'));
+        const auto request = key.pick < 0 ? engine::request(s, key.code, key.modifiers) : 0;
+        const bool start = request & PRE_CONTEXT_START_ENGLISH;
         if (start) englishAnchored = false;
-        if (!before.composing && (!before.count || start) && !typing && prelude_can_context(s) &&
-            before.mode != PRE_ENGLISH && key.pick < 0 && !(key.modifiers & PRE_CTRL) &&
-            key.code > ' ' && key.code <= '~') {
+        if (request & PRE_CONTEXT_READ) {
             bool readable = false;
             auto text = preceding(ec, range.Get(), &readable);
             if (context.Get() != ctx || s != session.get()) return S_FALSE;
-            prelude_context(s, text.c_str());
+            engine::context(s, text.c_str());
             if (start && readable) {
                 englishEdge = edge(text);
                 englishAnchored = true;
-                prelude_english_anchor(s);
+                engine::anchor(s);
             }
         }
         auto point = caret(ctx, ec, range.Get());
         if (context.Get() != ctx || s != session.get()) return S_FALSE;
-        bool accepted = key.code == PasteMenu ? prelude_clipboard(s, clip.c_str())
-                                      : key.pick >= 0 ? prelude_choose(s, key.revision, key.pick)
-                                      : prelude_key(s, key.code, key.modifiers);
-        if (!accepted || !prelude_view(s, &after)) return S_FALSE;
+        bool accepted = key.code == PasteMenu ? engine::clipboard(s, clip.c_str())
+                                      : key.pick >= 0 ? engine::choose(s, key.revision, key.pick)
+                                      : engine::key(s, key.code, key.modifiers);
+        if (!accepted || !engine::view(s, &after)) {
+            // Without a view the draft is gone, and so must be its display.
+            if (!engine::view(s, &after)) cancel();
+            return S_FALSE;
+        }
         // English is already in the document. Only conversion methods may
         // request a temporary TSF mark, and only in normal editable fields.
         bool committing = *after.commit;
         const bool mark = level == PRE_NORMAL && inlineDraft(s, after);
         const auto expected = after.revision;
         auto current = [&] {
-            return ctx == context.Get() && s == session.get() && prelude_view(s, &after) &&
+            return ctx == context.Get() && s == session.get() && engine::view(s, &after) &&
                    after.revision == expected;
         };
         const bool replacing = draft.span && (committing || !mark);
@@ -238,12 +272,12 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                 return S_OK;
             }
             if (!current()) return S_OK;
-            if (committing) prelude_acknowledge(s, expected);
+            if (committing) engine::acknowledge(s, expected);
         }
         if (committing && !replacing) {
             auto text = wide(after.commit);
             const char *raw = nullptr;
-            int change = prelude_english_edit(s, &raw);
+            int change = engine::english(s, &raw);
             std::string prefix(raw);
             auto revision = after.revision;
             if (change >= PRE_EN_APPEND && !prefix.empty() && englishAnchored) {
@@ -288,9 +322,9 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                 cancel();
                 return S_FALSE;
             }
-            if (ctx != context.Get() || !prelude_view(session.get(), &after) || after.revision != revision)
+            if (ctx != context.Get() || !engine::view(session.get(), &after) || after.revision != revision)
                 return S_OK;
-            prelude_acknowledge(s, revision);
+            engine::acknowledge(s, revision);
         }
         if (mark) {
             // A Wubi boundary can commit one word and start another in a
@@ -299,7 +333,7 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                 TF_SELECTION next{};
                 range.Reset();
                 if (SUCCEEDED(ctx->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &next, &fetched)) &&
-                    fetched == 1) range.Attach(next.range);
+                    fetched == 1) adopt(range, next.range);
             }
             if (range && (draft.span || draft.start(ctx, ec, range.Get(), this))) {
                 if (!current()) return S_OK;
@@ -311,7 +345,7 @@ class Service final : public ITfTextInputProcessor, public ITfKeyEventSink,
                 if (!current()) return S_OK;
             }
         }
-        if (!panel.show(s, after, point, before.mode != after.mode || before.punctuation != after.punctuation)) {
+        if (!panel.show(s, after, point, editor(ctx), before.mode != after.mode || before.punctuation != after.punctuation)) {
             cancel();
             if (!committing) return S_FALSE;
         }
@@ -350,6 +384,10 @@ public:
             if (FAILED(hr)) keyboard.Reset();
         }
         if (FAILED(hr)) Deactivate();
+#ifdef PRELUDE_TSF_SERVICE
+        // Give the service a head start on the first key.
+        else open();
+#endif
         return hr;
     }
     HRESULT STDMETHODCALLTYPE Deactivate() override {
@@ -360,7 +398,7 @@ public:
         events.Reset();
         eventCookie = TF_INVALID_COOKIE;
         session.reset();
-        data.reset();
+        data = {};
         return S_OK;
     }
 

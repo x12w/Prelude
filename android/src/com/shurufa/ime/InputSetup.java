@@ -59,7 +59,7 @@ final class InputSetup {
         Switch item=host.makeSwitch();
         item.setMinHeight(ui.px(48));
         item.setTag(mode==null ? "selection.language."+code : "selection.layout."+mode);
-        item.setContentDescription(mode==null ? I18n.name(code) : SettingsActivity.methodName(mode));
+        item.setContentDescription(mode==null ? I18n.name(code) : KeyboardLabels.methodName(mode));
         item.setChecked(mode==null ? InputChoices.uses(p,code) : InputChoices.enabled(p,mode));
         item.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             public void onCheckedChanged(android.widget.CompoundButton button,boolean on) {
@@ -83,7 +83,7 @@ final class InputSetup {
 
     static String keyboardSummary(SharedPreferences prefs,String code) {
         List<String> selected=InputChoices.methods(prefs,code);
-        if (selected.size()==1) return SettingsActivity.methodName(selected.get(0));
+        if (selected.size()==1) return KeyboardLabels.methodName(selected.get(0));
         return I18n.format("已选 %d 种键盘",selected.size());
     }
 
@@ -113,7 +113,7 @@ final class InputSetup {
         List<String> saved=new java.util.ArrayList<>(InputChoices.saved(prefs,code));
         section(I18n.t("选择键盘"));
         for (String mode:KeyboardLayout.modes()) if (code.equals(InputChoices.owner(mode))) {
-            CheckBox choice=row(mode,SettingsActivity.methodName(mode),saved.contains(mode),true);
+            CheckBox choice=row(mode,KeyboardLabels.methodName(mode),saved.contains(mode),true);
             modes.put(mode,choice);
         }
         section(I18n.t("词库与模型"));

@@ -6,6 +6,7 @@
 #import "PREInput.h"
 #import "PREEnglishEdit.h"
 #import "PREMaterial.h"
+#import "PRELayout.h"
 
 typedef NS_ENUM(NSInteger, Layer) { Letters, Numbers, Symbols };
 
@@ -141,6 +142,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     PreArt _art;
     PREDeckView *_deck;
     NSString *_localStyle;
+    PRELayout *_keyLayout;
     PREKey *_mode, *_cancel, *_previous, *_next, *_return;
     UILabel *_marked;
     UIScrollView *_candidates;
@@ -198,6 +200,16 @@ static NSString *returnTitle(UIReturnKeyType type) {
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    // A keyboard extension has a much smaller memory budget than the host
+    // app. Swap only between presentations, after the previous composition
+    // and any in-flight English lookup have released their shared owner.
+    if (!_input || (!_hasDocument && !_queries.operationCount && [_input selectionChanged])) {
+        [self discardEnglish];
+        _input = nil;
+        _input = [[PREInput alloc] initWithOptions:PRE_TOUCH | PRE_LIGHT];
+        _state = _input.state;
+    }
+    _keyLayout = [PRELayout new];
     [self loadMaterial];
     if (!_height) {
         _height = [self.view.heightAnchor constraintEqualToConstant:274];
@@ -397,7 +409,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     _probabilities = nil;
     [self.view setNeedsLayout];
     if (!_english) {
-        _english = [[PREInput alloc] initWithOptions:PRE_TOUCH | PRE_LIGHT];
+        _english = [_input newSessionWithOptions:PRE_TOUCH | PRE_LIGHT];
         [_english key:PRE_SET_ENGLISH_PREDICT modifiers:0];
     }
     PREInput *worker = _english;
@@ -423,7 +435,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
 }
 
 - (void)loadMaterial {
-    NSString *dir = PREEnglishDirectory();
+    NSString *dir = PREDataDirectory();
     _localStyle = dir.length ? nil : PRELocalMaterial();
     _art = PREMaterial(dir.length ? dir : _localStyle, self.traitCollection);
     _keyboard.backgroundColor = _art.style ? PREColor(_art.c.base) : UIColor.systemGray5Color;
@@ -531,7 +543,6 @@ static NSString *returnTitle(UIReturnKeyType type) {
       forControlEvents:UIControlEventAllTouchEvents];
     } else if ([value isEqualToString:@"del"]) {
         key.accessibilityLabel = @"退格";
-        key.weight = 1.4;
         [key addTarget:self action:@selector(startRepeat) forControlEvents:UIControlEventTouchDown];
         [key addTarget:self action:@selector(stopRepeat)
       forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside |
@@ -539,22 +550,17 @@ static NSString *returnTitle(UIReturnKeyType type) {
     } else {
         [key addTarget:self action:@selector(press:) forControlEvents:UIControlEventTouchUpInside];
         if ([value isEqualToString:@"space"]) {
-            key.weight = 3.5;
             key.backgroundColor = UIColor.secondarySystemGroupedBackgroundColor;
             key.accessibilityHint = @"左右滑动移动光标";
             [key addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(pan:)]];
         } else if ([value isEqualToString:@"enter"]) {
-            key.weight = 1.65;
             _return = key;
             key.backgroundColor = UIColor.systemBlueColor;
             [key setTitleColor:UIColor.whiteColor forState:UIControlStateNormal];
-        } else if ([@[@"shift", @"sep", @"clear", @"#+="] containsObject:value]) {
-            key.weight = 1.4;
-            if ([value isEqualToString:@"shift"]) {
-                key.accessibilityLabel = _caps ? @"锁定大写" : @"大写";
-                if (_upper || _caps) key.backgroundColor = UIColor.systemBackgroundColor;
-            }
-        } else if ([value isEqualToString:@"123"] || [value isEqualToString:@"letters"]) key.weight = 1.25;
+        } else if ([value isEqualToString:@"shift"]) {
+            key.accessibilityLabel = _caps ? @"锁定大写" : @"大写";
+            if (_upper || _caps) key.backgroundColor = UIColor.systemBackgroundColor;
+        }
     }
     [_keyboard addSubview:key];
     return key;
@@ -565,6 +571,7 @@ static NSString *returnTitle(UIReturnKeyType type) {
     for (NSArray *row in _rows) for (UIView *key in row) [key removeFromSuperview];
     _globeVisible = self.needsInputModeSwitchKey;
     BOOL direct = [self direct];
+    NSString *mode = PRELayoutMode(direct, _state.mode);
     NSArray *layout;
     if (_layer == Numbers) {
         layout = @[@[@"1",@"2",@"3",@"4",@"5",@"6",@"7",@"8",@"9",@"0"],
@@ -581,14 +588,8 @@ static NSString *returnTitle(UIReturnKeyType type) {
         layout = @[@[@"[",@"]",@"{",@"}",@"`",@"%",@"^",@"*",@"+",@"="],
                    @[@"_",@"\\",@"|",@"~",@"<",@">",@"€",@"$",@"£",@"·"],
                    @[@"123",@"…",@"—",@"《",@"》",@"“",@"”",@"～",@"del"]];
-    } else if (!direct && _state.mode == PRE_T9) {
-        layout = @[@[@"1 分词",@"2 ABC",@"3 DEF",@"del"], @[@"4 GHI",@"5 JKL",@"6 MNO",@"，"],
-                   @[@"7 PQRS",@"8 TUV",@"9 WXYZ",@"。"]];
     } else {
-        NSString *left = direct ? @"shift" : (_state.mode == PRE_WUBI ? @"clear" : @"sep");
-        layout = @[@[@"q",@"w",@"e",@"r",@"t",@"y",@"u",@"i",@"o",@"p"],
-                   @[@"a",@"s",@"d",@"f",@"g",@"h",@"j",@"k",@"l"],
-                   @[left,@"z",@"x",@"c",@"v",@"b",@"n",@"m",@"del"]];
+        layout = PRELetterRows(mode);
     }
     NSMutableArray *bottom = [NSMutableArray arrayWithObject:_layer == Letters ? @"123" : @"letters"];
     if (_globeVisible) [bottom addObject:@"globe"];
@@ -600,10 +601,16 @@ static NSString *returnTitle(UIReturnKeyType type) {
     if (direct || _state.mode != PRE_T9 || _layer != Letters) [bottom addObject:direct ? @"." : @"。"];
     [bottom addObject:@"enter"];
     NSMutableArray *rows = [NSMutableArray array];
-    for (NSArray *values in [layout arrayByAddingObject:bottom]) {
+    NSArray *slots = [layout arrayByAddingObject:bottom];
+    NSDictionary *widths = nil;
+    NSDictionary *mapping = _layer == Letters && !_secure && !_literalField && _input ?
+        [_keyLayout mappingFor:mode rows:slots widths:&widths] : nil;
+    for (NSArray *values in slots) {
         NSMutableArray *row = [NSMutableArray array];
-        for (NSString *v in values) {
+        for (NSString *slot in values) {
+            NSString *v = mapping[slot] ?: slot;
             PREKey *key=[self makeKey:v];
+            key.weight = PRESlotWeight(slot, widths);
             PREKeyParts parts = v.length>1 && ![v containsString:@" "] ? PREFunction : 0;
             if ([v isEqualToString:@"space"]) parts = PRESpace;
             if ([v isEqualToString:@"del"] || [v isEqualToString:@"123"]) parts |= PREDelete;

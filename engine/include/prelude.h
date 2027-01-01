@@ -4,6 +4,7 @@
 #ifndef PRELUDE_NATIVE_H
 #define PRELUDE_NATIVE_H
 #include <stdint.h>
+#include <stddef.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -45,6 +46,14 @@ typedef struct PreludeView {
 // dir must point to a prepared resource directory. NULL on invalid/missing
 // resources. Sessions retain their own reference to the data.
 PreludeResources *prelude_load(const char *dir);
+// Synchronous, local-only. Call on a loader thread and retain data until
+// it returns. dir is a prepared prediction directory, NULL reloads the
+// bundled one. A successful replacement returns its generation (initially
+// 1), zero rejects the entire update. Each active spelling, page and
+// pending prediction keeps its original snapshot until commit or cancel.
+// No profile, shortcut, English or host setting is replaced.
+uint64_t prelude_reload_predictions(const PreludeResources *data, const char *dir);
+uint64_t prelude_prediction_generation(const PreludeResources *data);
 void prelude_unload(PreludeResources *data);
 PreludeSession *prelude_create(const PreludeResources *data, uint32_t options);
 void prelude_destroy(PreludeSession *s);
@@ -60,6 +69,23 @@ PreludeAppearance prelude_appearance(const PreludeSession *s);
 int32_t prelude_ui_language(const PreludeSession *s);
 int32_t prelude_page_size(const PreludeSession *s);
 int32_t prelude_can_context(const PreludeSession *s);
+// For a desktop key press, query before requesting any client text.
+// START_ENGLISH invalidates an old anchor even if READ is absent.
+enum PreludeContext { PRE_CONTEXT_READ = 1, PRE_CONTEXT_START_ENGLISH = 2 };
+uint32_t prelude_context_request(const PreludeSession *s, uint32_t key, uint32_t modifiers);
+
+// In-memory trial document. Only PRE_TRIAL accepts these calls. The optional
+// boundary function returns the previous grapheme start in UTF-16 units. It
+// lives until session destruction and must not call back into the session.
+typedef size_t (*PreTrialPrevious)(const char *text, size_t end);
+void prelude_trial_boundary(PreludeSession *s, PreTrialPrevious previous);
+// Borrow until the next mutation. NULL for a regular session.
+const char *prelude_trial_text(const PreludeSession *s);
+// Reset cancels composition. Clear also discards the trial document.
+void prelude_trial_clear(PreludeSession *s);
+// Pass a printable Unicode scalar for fallback insertion, 0 otherwise.
+int32_t prelude_trial_key(PreludeSession *s, uint32_t key, uint32_t modifiers, uint32_t literal);
+int32_t prelude_trial_choose(PreludeSession *s, uint64_t revision, int32_t index);
 // No background polling. On an explicit paste shortcut, check privacy and
 // prelude_can_paste before obtaining any text, then present it for selection.
 int32_t prelude_can_paste(const PreludeSession *s);

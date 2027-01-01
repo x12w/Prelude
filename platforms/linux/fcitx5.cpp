@@ -120,7 +120,7 @@ public:
         : ic_(ic->watch()), state_(state), revision_(v.revision), page_(v.page),
           pages_((v.total + prelude_page_size(state->session) - 1) / prelude_page_size(state->session)) {
         setPageSize(prelude_page_size(state->session));
-        if (v.mode == PRE_ENGLISH_PREDICT && !prelude_choosing_method(state->session))
+        if (!numberedCandidates(v, prelude_choosing_method(state->session)))
             setLabels(std::vector<std::string>(PRE_PAGE_SIZE, ""));
         else
             setLabels({"1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. "});
@@ -411,11 +411,8 @@ public:
         if (before.mode == PRE_PINYIN && raw.sym() >= FcitxKey_a && raw.sym() <= FcitxKey_z)
             watchPrediction(ic, state);
         bool typing = prelude_english_edit(state->session, nullptr) == PRE_EN_TYPING;
-        if (needsContext(before, typing, raw.sym(), raw.states().toInteger(), event.isRelease())) {
-            auto text = readSurrounding(ic, state);
-            if (text.available) prelude_context(state->session, text.before.c_str());
-            if (before.mode == PRE_ENGLISH_PREDICT) state->english.start(state->session, text);
-        }
+        prepareContext(state->session, state->english, raw.sym(), raw.states().toInteger(), event.isRelease(),
+                       [&] { return readSurrounding(ic, state); });
         if (state->keys.dispatch(state->session, raw.sym(), raw.states().toInteger(), event.isRelease())) {
             event.filterAndAccept();
             PreludeView now{};

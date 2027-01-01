@@ -289,9 +289,9 @@ public final class EnglishEngine {
             char c = w.charAt(i);
             for (char d = 'a'; d <= 'z'; d++) {
                 if (d == c) continue;
-                double dist = Engine.keyDistance(c, d);
+                double dist = KeyGeometry.distance(c, d);
                 String v = w.substring(0, i) + d + w.substring(i + 1);
-                if (seen.add(v)) out.add(new Object[]{v, dist <= 1.2 ? 2.5 + dist : 6.0});
+                if (seen.add(v)) out.add(new Object[]{v, dist <= TypingRules.SLIP_RADIUS ? 2.5 + dist : 6.0});
             }
             String del = w.substring(0, i) + w.substring(i + 1);
             if (seen.add(del)) out.add(new Object[]{del, (i > 0 && w.charAt(i - 1) == c) ? 2.5 : 4.0});

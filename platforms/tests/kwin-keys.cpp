@@ -1,14 +1,10 @@
 // Fixed keystrokes for the private KWin instance in wayland-test.sh only.
 // This program is opt-in, built for tests and never installed.
 #include "test-input-client.h"
-#include <linux/input-event-codes.h>
-#include <chrono>
+#include "wayland-keys.h"
 #include <cstdlib>
 #include <filesystem>
 #include <string_view>
-#include <thread>
-
-using namespace std::chrono_literals;
 
 namespace {
 org_kde_kwin_fake_input *device = nullptr;
@@ -36,41 +32,13 @@ int main() {
     if (wl_display_roundtrip(display) < 0 || !device) return 4;
     org_kde_kwin_fake_input_authenticate(device, "Prelude test", "Private virtual keyboard test");
     if (wl_display_roundtrip(display) < 0) return 5;
-    // Keep the device alive while the test window acquires keyboard focus.
-    for (int i = 0; !std::filesystem::exists(std::filesystem::path(home) / "ready"); ++i) {
-        if (i == 200) return 6;
-        std::this_thread::sleep_for(100ms);
-    }
-    int typed = 0;
-    for (const auto key : {KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_SPACE,
-                           KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_LEFT, KEY_ENTER,
-                           KEY_R, KEY_E, KEY_N, KEY_G, KEY_O, KEY_N, KEY_G, KEY_SPACE,
-                           KEY_1, KEY_SPACE, KEY_TAB, KEY_N, KEY_I, KEY_H, KEY_A, KEY_O}) {
-        org_kde_kwin_fake_input_keyboard_key(device, key, 1);
-        if (wl_display_roundtrip(display) < 0) return 7;
-        std::this_thread::sleep_for(35ms);
-        org_kde_kwin_fake_input_keyboard_key(device, key, 0);
-        if (wl_display_roundtrip(display) < 0) return 7;
-        std::this_thread::sleep_for(65ms);
-        if (++typed == 5) {
-            // Leave nihao in preedit while the service reloads each look.
-            const auto base = std::filesystem::path(home);
-            std::filesystem::create_directory(base / "composing");
-            for (int i = 0; !std::filesystem::exists(base / "restyled"); ++i) {
-                if (i == 100) return 8;
-                std::this_thread::sleep_for(100ms);
-            }
-        } else if (typed == 6) {
-            // No gap between edits, cancellation and the next confirmation.
-            // A leaked key or stale conversion changes the client's result.
-            for (const auto fast : {KEY_J, KEY_I, KEY_N, KEY_T, KEY_I, KEY_A, KEY_N,
-                                    KEY_W, KEY_A, KEY_N, KEY_S, KEY_H, KEY_A, KEY_N,
-                                    KEY_G, KEY_ESC, KEY_N, KEY_I, KEY_H, KEY_A, KEY_O, KEY_SPACE}) {
-                org_kde_kwin_fake_input_keyboard_key(device, fast, 1);
-                org_kde_kwin_fake_input_keyboard_key(device, fast, 0);
-            }
-            if (wl_display_roundtrip(display) < 0) return 7;
-        }
-    }
+    // Keep the pointer away from candidate hover states and editor tooltips
+    // when the private virtual output shrinks during a capture.
+    org_kde_kwin_fake_input_pointer_motion_absolute(device, wl_fixed_from_int(2), wl_fixed_from_int(2));
+    if (wl_display_roundtrip(display) < 0) return 5;
+    const int result = exercise(display, home, [](int code, int down) {
+        org_kde_kwin_fake_input_keyboard_key(device, code, down);
+    });
     wl_display_disconnect(display);
+    return result;
 }

@@ -4,9 +4,11 @@
 pub mod bundles;
 mod catalog;
 mod colors;
-#[cfg(not(target_os = "ios"))]
 mod commands;
 pub mod composition;
+#[cfg(not(target_os = "ios"))]
+mod entry_catalog;
+mod extension_catalog;
 mod file;
 #[cfg(not(target_os = "ios"))]
 mod interests;
@@ -14,14 +16,23 @@ mod interests;
 mod interface;
 #[cfg(not(target_os = "ios"))]
 mod international;
+pub mod keyboard;
+#[cfg(feature = "local")]
+pub mod local;
 #[cfg(not(target_os = "ios"))]
 mod multilingual;
 #[cfg(not(target_os = "ios"))]
+mod pack_catalog;
+#[cfg(not(target_os = "ios"))]
 mod personal;
+mod prediction_host;
+pub mod predictions;
 #[cfg(not(target_os = "ios"))]
 mod preferences;
 #[cfg(not(target_os = "ios"))]
 mod profile;
+#[cfg(not(target_os = "ios"))]
+mod script_rules;
 #[cfg(not(target_os = "ios"))]
 mod scripts;
 mod store;
@@ -29,6 +40,8 @@ mod store;
 mod touch;
 #[cfg(target_os = "ios")]
 use touch as preferences;
+#[cfg(not(target_os = "ios"))]
+mod updates;
 #[cfg(not(target_os = "ios"))]
 mod word_pack;
 
@@ -51,7 +64,7 @@ pub fn training(dir: &std::path::Path, rebuild: bool) -> std::io::Result<String>
         "",
     )
 }
-use shurufa_engine::native::ffi::{prelude_load, Shared};
+use shurufa_engine::native::Shared;
 use std::{
     ffi::{c_char, CStr},
     panic::catch_unwind,
@@ -126,22 +139,39 @@ pub unsafe extern "C" fn prelude_option(
     .unwrap_or(-1)
 }
 
+/// Open one input host. Resource selection, profile options, user learning
+/// and prediction reloads must not depend on the frontend transport.
+pub fn open_input(bundled: &std::path::Path, user: Option<PathBuf>) -> std::io::Result<Shared> {
+    let handle = prediction_host::open(bundled, user.as_deref())?;
+    if let Some(path) = user {
+        #[cfg(not(target_os = "ios"))]
+        handle.configure_desktop(profile::Profile::new(path.clone(), &handle));
+        handle.configure_english(path.join(store::FILE), store::read_verified);
+        let prefs = path.clone();
+        handle.configure_undo_pick(move || composition::undo_pick(&prefs));
+        handle.configure_exits(move |closing| composition::read(&path, closing));
+    }
+    Ok(handle)
+}
+
 /// # Safety
 /// dir and user must be UTF-8 C strings or NULL. Same ownership as prelude_load.
 #[no_mangle]
 pub unsafe extern "C" fn prelude_load_user(dir: *const c_char, user: *const c_char) -> *mut Shared {
-    let resources = prelude_load(dir);
-    if let Some(handle) = resources.as_ref() {
-        if let Ok(Some(path)) = catch_unwind(|| directory(user)) {
-            #[cfg(not(target_os = "ios"))]
-            handle.configure_desktop(profile::Profile::new(path.clone(), handle));
-            handle.configure_english(path.join(store::FILE), store::read_verified);
-            let prefs = path.clone();
-            handle.configure_undo_pick(move || composition::undo_pick(&prefs));
-            handle.configure_exits(move |closing| composition::read(&path, closing));
+    catch_unwind(|| {
+        if dir.is_null() {
+            return None;
         }
-    }
-    resources
+        let bundled = std::path::Path::new(CStr::from_ptr(dir).to_str().ok()?);
+        if bundled.as_os_str().is_empty() {
+            return None;
+        }
+        let handle = open_input(bundled, directory(user)).ok()?;
+        Some(Box::into_raw(Box::new(handle)))
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(std::ptr::null_mut())
 }
 
 /// # Safety

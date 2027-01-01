@@ -466,12 +466,12 @@ public final class InputSetupTest extends Instrumentation {
     private EnglishEngine waitEnglish(boolean updated) throws Exception {
         for (int i=0;i<160;i++) {
             settle();
-            EnglishEngine e=(EnglishEngine)field(null,"en");
+            EnglishEngine e=DecoderResources.english();
             if (e!=null && e.ready() && e.known("preludefixture")==updated
-                    && (field(null,"englishKeys")!=null)==updated) return e;
+                    && (KeyModels.downloaded()!=null)==updated) return e;
         }
         throw new AssertionError("English keyboard snapshot not ready, update="+updated
-                +" mask="+field(null,"resourceMask")+" requested="+InputChoices.resources(prefs)
+                +" mask="+DecoderResources.mask()+" requested="+InputChoices.resources(prefs)
                 +" service="+(field(null,"live")!=null)+" error="+field(null,"loadError"));
     }
 
@@ -490,8 +490,8 @@ public final class InputSetupTest extends Instrumentation {
                     .showSoftInput(input,0);
         }});
         EnglishEngine initial=waitEnglish(false);
-        check(LanguagePacks.version(c,"en")==1 && field(null,"shared")==null,"offline English only");
-        KeyPredictor original=(KeyPredictor)field(null,"keyPredictor");
+        check(LanguagePacks.version(c,"en")==1 && DecoderResources.chinese()==null,"offline English only");
+        KeyPredictor original=KeyModels.select(false);
         check(original!=null && original.next(KeyPredictor.ENGLISH,"","he")[25]<.5,"original key weights");
         initial.learn("hi","personalfixture");
         startActivitySync(new Intent(open).putExtra("language","en").putExtra("tab",4));
@@ -503,10 +503,10 @@ public final class InputSetupTest extends Instrumentation {
                 "explicit update required");
         tap("resources.action.en");
         EnglishEngine next=waitEnglish(true);
-        KeyPredictor active=(KeyPredictor)field(null,"englishKeys");
+        KeyPredictor active=KeyModels.downloaded();
         check(next==initial && next.hasUserWord("personalfixture") && "tomorrow".equals(next.predict("how are",1).get(0)),
                 "live English update");
-        check(active.next(KeyPredictor.ENGLISH,"","he")[25]>.92 && original==field(null,"keyPredictor"),
+        check(active.next(KeyPredictor.ENGLISH,"","he")[25]>.92 && original==KeyModels.select(false),
                 "English key weights isolated");
         startActivitySync(new Intent(open).putExtra("language","en").putExtra("tab",1));
         settle();
@@ -515,7 +515,7 @@ public final class InputSetupTest extends Instrumentation {
         EnglishEngine restored=waitEnglish(false);
         check(restored==initial && restored.hasUserWord("personalfixture") && restored.probe()
                 && !LanguagePacks.downloadedEnglish(c) && InputChoices.primary(prefs).equals("english")
-                && field(null,"shared")==null,"restore while English is the only keyboard");
+                && DecoderResources.chinese()==null,"restore while English is the only keyboard");
     }
 
     @Override public void onStart() {
@@ -562,11 +562,8 @@ public final class InputSetupTest extends Instrumentation {
             }
             if (restart) settings(c);
             check(InputChoices.codes(prefs).size()==9,"all languages available");
-            String expected;
-            try (InputStream input=bundled ? c.getAssets().open("languages/manifest.json")
-                    : getContext().getAssets().open("manifest.json")) {
-                expected=new String(ShurufaIME.readAll(input),java.nio.charset.StandardCharsets.UTF_8);
-            }
+            String expected=new String(ModelAssets.bytes(bundled ? c : getContext(),
+                    bundled ? "languages/manifest.json" : "manifest.json"),java.nio.charset.StandardCharsets.UTF_8);
             SharedPreferences receipts=c.getSharedPreferences("prelude_languages",Context.MODE_PRIVATE);
             for (String code:LanguageProfile.FIRST) {
                 check(expected.equals(receipts.getString("signed_"+code,"")),"unexpected receipt "+code);

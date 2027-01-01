@@ -1,6 +1,6 @@
 --- a/gtk3/CMakeLists.txt
 +++ b/gtk3/CMakeLists.txt
-@@ -12,6 +12,10 @@
+@@ -12,6 +12,14 @@
  endif()
 
  add_library(im-fcitx5-gtk3 MODULE ${FCITX_GTK3_IM_MODULE_SOURCES})
@@ -8,6 +8,10 @@
 +find_library(PRELUDE_PANEL prelude-panel REQUIRED)
 +target_include_directories(im-fcitx5-gtk3 PRIVATE "${PRELUDE_INCLUDE}")
 +target_link_libraries(im-fcitx5-gtk3 "${PRELUDE_PANEL}")
++if(PRELUDE_SCALE_SOURCE)
++  include("${PRELUDE_SCALE_SOURCE}/wayland.cmake")
++  prelude_gtk3_layer(im-fcitx5-gtk3)
++endif()
  set_target_properties(im-fcitx5-gtk3 PROPERTIES PREFIX "" OUTPUT_NAME "im-fcitx5"
    COMPILE_FLAGS "-fno-exceptions")
 
@@ -123,20 +127,35 @@
      bool prevHovered = false;
 --- a/gtk3/gtk3inputwindow.cpp
 +++ b/gtk3/gtk3inputwindow.cpp
-@@ -91,6 +91,12 @@
+@@ -5,6 +5,7 @@
+  *
+  */
+ #include "gtk3inputwindow.h"
++#include <prelude-gtk-popup.h>
+ #include "fcitxtheme.h"
+ #include <gtk/gtk.h>
+
+@@ -25,7 +26,10 @@
+     setParent(nullptr);
+ }
+
+-void Gtk3InputWindow::draw(cairo_t *cr) { paint(cr, width_, height_); }
++void Gtk3InputWindow::draw(cairo_t *cr) {
++    if (!prelude::gtk3Paint(window_.get(), cr, panel_ ? &panel_ : nullptr))
++        paint(cr, width_, height_);
++}
+
+ void Gtk3InputWindow::screenChanged() {
+     GdkScreen *screen = gtk_widget_get_screen(window_.get());
+@@ -91,6 +95,7 @@
              gdk_screen_get_font_options(gtk_widget_get_screen(window_.get())));
          dpi_ = gdk_screen_get_resolution(gtk_widget_get_screen(window_.get()));
          pango_cairo_context_set_resolution(context_.get(), dpi_);
-+        if (panel_) {
-+            GdkRectangle area{0, 0, 752, 0};
-+            if (auto *monitor = gdk_display_get_monitor_at_window(gdk_window_get_display(parent_), parent_))
-+                gdk_monitor_get_workarea(monitor, &area);
-+            panel_.layout(area.width);
-+        }
++        if (panel_) panel_.layout(prelude::gtkWorkArea(parent_).width);
          std::tie(width_, height_) = sizeHint();
          if (width_ <= 0 || height_ <= 0) {
              gtk_widget_hide(window_.get());
-@@ -98,11 +104,12 @@
+@@ -98,11 +103,12 @@
          }
 
          if (auto gdkWindow = gtk_widget_get_window(window_.get())) {
@@ -153,21 +172,57 @@
          }
 
          gtk_widget_realize(window_.get());
+@@ -197,6 +203,10 @@
+             return;
+         }
+
++        if (panel_) {
++            prelude::gtkPlacePopup(window_.get(), parent_, rect_, width_, height_, [this] { update(); });
++            return;
++        }
+         GdkWindow *parent;
+         GdkWindow *window = parent_;
+         int posX = rect_.x, posY = rect_.y;
 --- a/gtk4/gtk4inputwindow.cpp
 +++ b/gtk4/gtk4inputwindow.cpp
-@@ -278,6 +278,15 @@
+@@ -5,6 +5,7 @@
+  *
+  */
+ #include "gtk4inputwindow.h"
++#include <prelude-gtk-popup.h>
+ #include "inputwindow.h"
+ #include <cairo.h>
+ #include <gdk/gdk.h>
+@@ -278,6 +279,7 @@
 
          init();
          syncFontOptions();
-+        if (panel_) {
-+            GdkRectangle area{0, 0, 752, 0};
-+            auto *native = parent_ ? gtk_widget_get_native(parent_) : nullptr;
-+            if (auto *surface = native ? gtk_native_get_surface(native) : nullptr) {
-+                if (auto *monitor = gdk_display_get_monitor_at_surface(gdk_surface_get_display(surface), surface))
-+                    gdk_monitor_get_geometry(monitor, &area);
-+            }
-+            panel_.layout(area.width);
-+        }
++        if (panel_) panel_.layout(prelude::gtkWorkArea(parent_).width);
          std::tie(width_, height_) = sizeHint();
          if (width_ <= 0 || height_ <= 0) {
              break;
+@@ -318,7 +320,23 @@
+
+     fcitx_client_side_popup_set_parent(FCITX_CLIENT_SIDE_POPUP(window_.get()),
+                                        parent_);
+-    gtk_widget_set_size_request(window_.get(), width_, height_);
++    if (panel_) {
++        // Let the popover measure its content before it requests the next
++        // Wayland popup. After a popdown its own allocation may still
++        // describe the much narrower previous mode indicator.
++        auto *popup = GTK_POPOVER(window_.get());
++        if (!gtk_popover_get_child(popup)) {
++            gtk_widget_set_size_request(window_.get(), -1, -1);
++            gtk_popover_set_child(popup, gtk_drawing_area_new());
++        }
++        gtk_widget_set_size_request(gtk_popover_get_child(popup), width_, height_);
++        prelude::gtkPlacePopup(window_.get(), parent_, rect_, width_, height_);
++        gtk_widget_queue_draw(window_.get());
++    } else {
++        gtk_popover_set_position(GTK_POPOVER(window_.get()), GTK_POS_BOTTOM);
++        gtk_popover_set_child(GTK_POPOVER(window_.get()), nullptr);
++        gtk_widget_set_size_request(window_.get(), width_, height_);
++    }
+     gtk_popover_set_pointing_to(GTK_POPOVER(window_.get()), &rect_);
+     gtk_popover_popup(GTK_POPOVER(window_.get()));
+     return true;

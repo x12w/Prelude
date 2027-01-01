@@ -55,7 +55,7 @@ final class Classics {
             String s = new String(bytes, StandardCharsets.US_ASCII);
             if (!WordPack.validReading("字",s)) throw new IOException("拼音无效");
             pinyin[i] = s;
-            digits[i] = Engine.toT9(s);
+            digits[i] = KeyGeometry.toT9(s);
         }
         offsets = new int[count];
         nextPY = new int[count];
@@ -135,7 +135,7 @@ final class Classics {
     private static int textKey(char a, char b) { return (a*113 + b) & 65535; }
     private static int codeKey(char a, char b, boolean nine) {
         if (nine) {
-            a = Engine.t9Digit(a); b = Engine.t9Digit(b);
+            a = KeyGeometry.t9Digit(a); b = KeyGeometry.t9Digit(b);
             return a < '2' || b < '2' || a > '9' || b > '9' ? -1 : PINYIN + (a-'2')*8 + b-'2';
         }
         return a < 'a' || b < 'a' || a > 'z' || b > 'z' ? -1 : (a-'a')*26 + b-'a';
@@ -240,6 +240,7 @@ final class Classics {
             Engine.Candidate c = new Engine.Candidate(word, word, code.length(), score, new int[0], score, false);
             c.extra = reading(i,start);
             c.classic = true;
+            c.keyOnlyClassic = !contextual && left > 0;
             // A direct four-initial match can collide with an everyday word.
             // A title, idiom, quoted continuation or more literal spelling
             // must keep the original precedence.

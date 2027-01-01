@@ -272,7 +272,8 @@ void Card::clear() {
 }
 
 void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeView &v,
-                  PreludeAppearance prefs, int size, int language, bool methods) {
+                  PreludeAppearance prefs, int size, int language, bool methods,
+                  const PreKeyStyle *style) {
     // The first call happens outside DllMain. Release the matching token
     // when TSF releases the input service, before the module is unloaded.
     if (!token) {
@@ -280,6 +281,8 @@ void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeVie
         Gdiplus::GdiplusStartup(&token, &startup, nullptr);
     }
     clear();
+    custom = style ? *style : prelude_keyboard_style(nullptr);
+    if (custom.enabled) prefs.look = PRE_FROSTED;
     appearance = prefs;
     dark = prefs.theme == 2 || (!prefs.theme && systemDark());
     scale = std::max(1, dpi) / 96.;
@@ -323,13 +326,17 @@ void Card::update(HDC dc, int dpi, int maxWidth, int maxHeight, const PreludeVie
 
 int Card::width() const { return int(ceil(layout.w * scale)); }
 int Card::height() const { return int(ceil(layout.h * scale)); }
-int Card::corner() const { return int(std::round(pre_looks[appearance.look].radius * scale)); }
+int Card::corner() const {
+    const double radius = custom.enabled ? custom.radius : pre_looks[appearance.look].radius;
+    return int(std::round(radius * scale));
+}
 
 void Card::draw(HDC dc, int x, int y) const {
     if (!layout.w || !layout.h) return;
     const int saved = SaveDC(dc);
     SetViewportOrgEx(dc, x, y, nullptr);
     PreArt a = pre_art(nullptr, paintMark, appearance.look, appearance.accent - 1, dark, appearance.quiet);
+    a = pre_with_style(a, &custom);
     a.path = tracePath;
     PreTextInk inks[PRE_PAGE_SIZE]{};
     const auto field = pre_dot_field(&a, layout.w, layout.h);
@@ -346,7 +353,7 @@ void Card::draw(HDC dc, int x, int y) const {
         // Fall back to the plain terminal surface if the brush was unavailable.
         if (!field.dots) pre_backdrop(&a, layout.w, layout.h, layout.bar);
         for (int i = 0; i < layout.count; ++i) inks[i] = pre_paint_tile(&a, &layout, i, hovered, pressed);
-        pre_shape(&a, .5, .5, layout.w - 1, layout.h - 1, a.radius, a.c.edge, 1);
+        pre_card_edge(&a, layout.w, layout.h);
     }
     SetBkMode(dc, TRANSPARENT);
     auto px = [&](double v) { return LONG(std::round(v * scale)); };

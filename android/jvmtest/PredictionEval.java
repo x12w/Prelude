@@ -144,6 +144,16 @@ public final class PredictionEval {
                     try (InputStream dataIn=Files.newInputStream(segments)) {
                         Engine.class.getDeclaredMethod("loadSegments",InputStream.class).invoke(e,dataIn);
                     } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+                Path semantic=Paths.get(args[2],"semantic-zh.bin");
+                if (!Boolean.getBoolean("noSemantics") && Files.isRegularFile(semantic))
+                    try (InputStream dataIn=Files.newInputStream(semantic)) {
+                        Engine.class.getDeclaredMethod("loadSemantics",InputStream.class).invoke(e,dataIn);
+                    } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
+                Path topics=Paths.get(args[2],"topics-zh.bin");
+                if (!Boolean.getBoolean("noSemantics") && !Boolean.getBoolean("noTopics") && Files.isRegularFile(topics))
+                    try (InputStream dataIn=Files.newInputStream(topics)) {
+                        Engine.class.getDeclaredMethod("loadTopics",InputStream.class).invoke(e,dataIn);
+                    } catch (NoSuchMethodException ignored) { /* Older source tree. */ }
                 Path continuation=Paths.get(args[2],"dialogue-next.bin");
                 if (!Boolean.getBoolean("noDialogue") && !Boolean.getBoolean("noContinuations")
                         && Files.isRegularFile(continuation)) try (InputStream dataIn=Files.newInputStream(continuation)) {

@@ -27,7 +27,6 @@ import static com.shurufa.ime.RecordArchive.*;
 /** Only the unlocked records page can start a transfer. Leaving the app dismisses
  * sensitive prompts. The file picker receives no passphrase or decrypted records. */
 final class RecordTransferUi {
-    private static final int EXPORT=146, IMPORT=147;
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private final SettingsActivity a;
     private final Context app;
@@ -98,7 +97,7 @@ final class RecordTransferUi {
             pick.putExtra(Intent.EXTRA_TITLE,"Prelude-"+date+".plr");
         }
         pending.encrypted=encrypted;
-        try { a.startActivityForResult(pick,export ? EXPORT : IMPORT); }
+        try { a.startActivityForResult(pick,export ? SettingsRequest.EXPORT : SettingsRequest.IMPORT); }
         catch (RuntimeException unavailable) {
             pending.encrypted=null;
             a.toast(I18n.t("手机未提供文件选择器"));
@@ -106,7 +105,7 @@ final class RecordTransferUi {
     }
 
     boolean result(int request,int result,Intent data,boolean recordsPage) {
-        if (request!=EXPORT && request!=IMPORT) return false;
+        if (request!=SettingsRequest.EXPORT && request!=SettingsRequest.IMPORT) return false;
         final byte[] sealed=pending.encrypted;
         pending.encrypted=null;
         if (result!=Activity.RESULT_OK || !recordsPage) return true;
@@ -115,7 +114,7 @@ final class RecordTransferUi {
             a.toast(I18n.t("操作失败，请检查文件和存储空间"));
             return true;
         }
-        if (request==IMPORT) {
+        if (request==SettingsRequest.IMPORT) {
             pending.source=uri;
             resume();
         } else if (sealed==null) {
@@ -141,8 +140,8 @@ final class RecordTransferUi {
         return true;
     }
 
-    private UserModel user() { return ShurufaIME.userStore(app); }
-    private EnglishEngine english() { return ShurufaIME.englishStore(app); }
+    private UserModel user() { return LocalRecords.userStore(app); }
+    private EnglishEngine english() { return LocalRecords.englishStore(app); }
 
     private final class Form {
         final int ticket=generation;
@@ -360,7 +359,7 @@ final class RecordTransferUi {
                 String outcome;
                 boolean success=false;
                 try {
-                    int n=ShurufaIME.transfers(app).apply(user(),english(),plan,sections);
+                    int n=LocalRecords.transfers(app).apply(user(),english(),plan,sections);
                     outcome=I18n.format("已导入 %d 项",n);
                     success=true;
                 } catch (RecordTransfer.Changed changed) {

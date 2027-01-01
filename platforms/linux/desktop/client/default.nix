@@ -18,6 +18,9 @@ stdenv.mkDerivation {
     fileset = lib.fileset.unions [
       ./CMakeLists.txt
       ./prelude-panel.h
+      ./prelude-popup.h
+      ./prelude-qt-popup.h
+      ./prelude-gtk-popup.h
       ./prelude-panel.cpp
       ./style.h
       ../ribbon.cpp
@@ -27,6 +30,7 @@ stdenv.mkDerivation {
       ../theme/catalog.json
       ../theme/presets.json
       ../../../../engine/include/prelude_art.h
+      ../../../../engine/include/prelude_style.h
       ../../../../engine/include/prelude_colors.h
       ../../../../engine/include/prelude_presets.h
       ../../../../engine/include/prelude_preset_data.h

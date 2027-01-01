@@ -48,6 +48,19 @@ QDBusMessage request(const QString &method) {
     return msg;
 }
 
+struct Owners {
+    QString prelude, framework;
+    bool active() const { return !prelude.isEmpty() && prelude == framework; }
+};
+
+Owners owners() {
+    auto *bus = QDBusConnection::sessionBus().interface();
+    if (!bus) return {};
+    // During a KWin handover both names may exist briefly on different
+    // connections. Only the same owner can receive the editor's input.
+    return {bus->serviceOwner(service).value(), bus->serviceOwner(compat).value()};
+}
+
 bool run(QProcess &p, const QString &program, const QStringList &args) {
     p.start(program, args);
     return p.waitForFinished(1500) && p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
@@ -111,20 +124,48 @@ std::optional<QString> Integration::previous() const {
 }
 
 void Integration::refresh() {
-    active_ = PRELUDE_STANDALONE && registered(service);
-    other_ = !active_ && registered(compat);
+    const auto currentOwners = owners();
+    active_ = PRELUDE_STANDALONE && currentOwners.active();
+    other_ = !active_ && !currentOwners.framework.isEmpty();
     kwin_ = PRELUDE_STANDALONE && wayland_ && registered(kwin) && !QStandardPaths::findExecutable("kwriteconfig6").isEmpty()
         && !QStandardPaths::findExecutable("kreadconfig6").isEmpty();
     auto current = kwin_ ? selected() : std::nullopt;
     kwin_ = kwin_ && current.has_value();
     chosen_ = kwin_ && isOwnEntry(*current);
     restorable_ = chosen_ && previous().has_value();
+    if (!active_) {
+        ++engineQuery_;
+        fcitxPinyinDefault_ = false;
+    }
     emit changed();
 }
 
+void Integration::checkHistoryEngine() {
+    if (!active_) return;
+    // With no editor focused CurrentInputMethod often says "keyboard-us".
+    // Ask for the active group's default engine (second field) instead.
+    // "pinyin" here is the Fcitx addon, not Prelude's internal scheme.
+    const auto query = ++engineQuery_;
+    auto msg = request("FullInputMethodGroupInfo");
+    msg << QString{};
+    auto pending = QDBusConnection::sessionBus().asyncCall(msg, 1500);
+    auto *watcher = new QDBusPendingCallWatcher(pending, this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, query](QDBusPendingCallWatcher *call) {
+        call->deleteLater();
+        if (query != engineQuery_) return;
+        const auto reply = call->reply();
+        const bool pinyin = reply.type() == QDBusMessage::ReplyMessage &&
+                            reply.arguments().value(1).toString() == QStringLiteral("pinyin");
+        if (fcitxPinyinDefault_ != pinyin) {
+            fcitxPinyinDefault_ = pinyin;
+            emit changed();
+        }
+    });
+}
+
 QVariantMap Integration::status() const {
-    return {{"standalone", bool(PRELUDE_STANDALONE)}, {"active", active_}, {"other", other_}, {"wayland", wayland_}, {"kwin", kwin_},
-            {"selected", chosen_}, {"pending", transition_.isActive()}, {"restorable", restorable_},
+    return {{"independent", false}, {"routes", QString()}, {"module", inputModule()}, {"standalone", bool(PRELUDE_STANDALONE)}, {"active", active_}, {"other", other_}, {"wayland", wayland_}, {"kwin", kwin_},
+            {"fcitxPinyinDefault", fcitxPinyinDefault_}, {"selected", chosen_}, {"pending", transition_.isActive()}, {"restorable", restorable_},
             {"entry", installedEntry()}, {"platform", kwin_ ? "KDE Plasma · Wayland" : wayland_ ? "Wayland" : "X11"}};
 }
 
@@ -180,10 +221,13 @@ void Integration::switchService() {
 }
 
 void Integration::watchTransition() {
-    const bool running = registered(service);
+    const auto currentOwners = owners();
+    const bool running = currentOwners.active();
     const bool restoringFcitx = wayland_ && !switchingOn_ &&
         QFileInfo(reverting_ ? old_ : target_).fileName() == "org.fcitx.Fcitx5.desktop";
-    if (running == switchingOn_ && (!(running || restoringFcitx) || registered(compat))) {
+    const bool stopped = currentOwners.prelude.isEmpty() &&
+                         (!restoringFcitx || !currentOwners.framework.isEmpty());
+    if (switchingOn_ ? running : stopped) {
         if (wayland_ && selected() != (reverting_ ? old_ : target_))
             return finish("系统已选择其他输入法，已保留当前选择");
         finish(reverting_ ? "闻弦启动超时，已恢复原输入法设置"

@@ -7,6 +7,25 @@ use crate::{
 use shurufa_engine::native::{Choice, Mode};
 use std::{collections::BTreeMap, io};
 
+/// A borrowed glossary row, only available after validating the whole dictionary.
+pub(crate) struct Term<'a> {
+    pub kind: &'a str,
+    pub text: &'a str,
+    pub reading: &'a str,
+    pub note: &'a str,
+}
+
+impl Term<'_> {
+    pub fn write(&self, out: &mut String) {
+        use std::fmt::Write;
+        let _ = writeln!(
+            out,
+            "{}\t{}\t{}\t{}",
+            self.kind, self.text, self.reading, self.note
+        );
+    }
+}
+
 #[derive(Default)]
 pub struct Interests {
     personal: bool,
@@ -216,23 +235,32 @@ impl Interests {
 
     /// Only the settings application requests unmodified literals and notes.
     /// They must not become synthetic pronunciations or prediction labels.
-    pub fn glossary(
+    pub(crate) fn glossary(
         id: &str,
         locale: &str,
         version: u32,
         count: u32,
         bytes: &[u8],
-    ) -> io::Result<String> {
-        use std::fmt::Write;
+        mut visit: impl FnMut(Term<'_>),
+    ) -> io::Result<()> {
         let d = Dictionary::parse(id, locale, version, count, bytes)?;
-        let mut out = String::new();
         for w in d.words {
-            let _ = writeln!(out, "word\t{}\t{}\t{}", w.text, w.reading, w.note);
+            visit(Term {
+                kind: "word",
+                text: w.text,
+                reading: w.reading,
+                note: w.note,
+            });
         }
-        for (kind, word, comment) in d.literals {
-            let _ = writeln!(out, "{kind}\t{word}\t\t{comment}");
+        for (kind, text, note) in d.literals {
+            visit(Term {
+                kind,
+                text,
+                reading: "",
+                note,
+            });
         }
-        Ok(out)
+        Ok(())
     }
 
     pub fn personal() -> Self {

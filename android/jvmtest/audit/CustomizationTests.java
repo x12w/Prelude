@@ -69,7 +69,7 @@ final class CustomizationTests {
         e.t9=true;
         for (String[] t : new String[][]{{"743666","shen'mo","shen'me"},{"36","en","n"}}) {
             List<Engine.Candidate> q=e.rerankCopy(e.query(t[0],false));
-            check(ShurufaIME.displayOf(e,q,t[0],true).equals(t[1]) && e.pinyinOf(q.get(0)).equals(t[2]),"T9 displayed and canonical readings");
+            check(PinyinCandidates.displayOf(e,q,t[0],true).equals(t[1]) && e.pinyinOf(q.get(0)).equals(t[2]),"T9 displayed and canonical readings");
         }
         e.t9=false;
         SpellingRules rules=SpellingRules.parse(header+"你好\tni hao\tni hau\tword\t5\n");

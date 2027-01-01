@@ -30,7 +30,7 @@
         let
           packages = import ./nix/packages.nix nixpkgs.legacyPackages.${system};
         in
-        packages // { default = packages.prelude-with-addons; }
+        packages // { default = packages.prelude; }
       );
 
       apps = forLinux (
@@ -46,6 +46,21 @@
         {
           default = app "prelude";
           settings = app "prelude-settings";
+          global = {
+            type = "app";
+            program = "${self.packages.${system}.prelude-global}/bin/prelude-global";
+            inherit (self.packages.${system}.prelude-global) meta;
+          };
+          direct = {
+            type = "app";
+            program = "${self.packages.${system}.prelude-direct}/bin/prelude-run";
+            inherit (self.packages.${system}.prelude-direct) meta;
+          };
+          local = {
+            type = "app";
+            program = "${self.packages.${system}.prelude-local}/bin/prelude-local";
+            inherit (self.packages.${system}.prelude-local) meta;
+          };
         }
       );
 
@@ -53,11 +68,20 @@
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          native = pkgs.callPackage ./platforms/linux { withDesktop = true; };
+          native = self.packages.${system}.prelude;
         in
         {
+          global = self.devShells.${system}.default;
           default = pkgs.mkShell {
             inputsFrom = [ native ];
+            PRELUDE_DATA = native.dictionaries;
+            dontWrapQtApps = true;
+          };
+          compat = pkgs.mkShell {
+            inputsFrom = [
+              self.packages.${system}.prelude-compat
+              self.packages.${system}.ibus-prelude
+            ];
             FCITX_SOURCE = pkgs.fcitx5.src;
             PRELUDE_DATA = native.dictionaries;
             dontWrapQtApps = true;

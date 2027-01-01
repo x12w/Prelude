@@ -178,6 +178,13 @@ Android 与桌面在内存中保存词条区。轻量原生资源在启动时验
 
 从 Android 0.2.21 起，`exact-zh.bin`、`rare.tsv`、`lexicon.tsv`、`common.tsv` 和 `hw.bin` 保留原文件名，在 APK 中用 `PBA1` 封装。基础词典和生僻词表按读音分组，整词索引按字音编号排序后压缩，手写模型使用特征编号差分。构建脚本在打包前校验原文件，并在打包后使用应用的解码器比对所有字节。原文件的 SHA-256 适用于解码后的内容。桌面端、训练工具及独立下载的资源沿用原格式。
 
-文件头依次为 4 字节 ASCII 标识 `PBA1`、1 字节类型、4 字节原始长度和 4 字节原始 CRC32。多字节整数使用大端序。类型 1 至 4 依次表示整词索引、生僻词表、常用或基础词表、手写模型。每个文件解压后最多 16 MiB。编码器见 [pack_assets.py](../android/tools/pack_assets.py)，解码器见 [BundledData.java](../android/src/com/shurufa/ime/BundledData.java)，构建检查见 [VerifyAssets.java](../android/tools/VerifyAssets.java)。
+加入语义和主题模型后，又为 `model.onnx` 及九项索引和文本资源增加了两种通用编码：
+
+- 类型 5 用于 `model.onnx`。浮点数按字节位次分为四列，每列依次为 4 字节压缩长度和 zlib 数据。
+- 类型 6 用于 `sentence.bin`、`daily-zh-links.bin`、`nine-short.bin`、`nine-phrases.bin`、`topics-zh.bin`、`classics.bin`、`context.tsv`、`chat-links.tsv` 和 `shapes.tsv`。内容依次为 1 字节 LZMA 参数 `(pb × 5 + lp) × 9 + lc`、4 字节压缩长度和带结束标记的原始 LZMA1 数据。
+
+LZMA 比 deflate 省空间，但解码更慢，因此只用于节省明显的资源。编码使用 Python 标准库的 `lzma` 模块，解码器是 [BundledLzma.java](../android/src/com/shurufa/ime/BundledLzma.java)，不需要额外依赖。通过 `ModelAssets.open` 或 `ModelAssets.bytes` 读取即可得到原始内容，不要直接从 `AssetManager` 打开这些文件。
+
+文件头依次为 4 字节 ASCII 标识 `PBA1`、1 字节类型、4 字节原始长度和 4 字节原始 CRC32。多字节整数使用大端序。类型 1 至 4 依次表示整词索引、生僻词表、常用或基础词表、手写模型，类型 5 和 6 见上文。每个文件解压后最多 16 MiB。编码器见 [pack_assets.py](../android/tools/pack_assets.py)，文件头和校验的读取见 [BundledData.java](../android/src/com/shurufa/ime/BundledData.java)，类型 1 至 5 的解码见 [BundledCodecs.java](../android/src/com/shurufa/ime/BundledCodecs.java)，构建检查见 [VerifyAssets.java](../android/tools/VerifyAssets.java)。
 
 首次加载中文整词索引时，应用会尝试将解压后的 `exact-zh.bin` 写入应用私有缓存。缓存只包含随 APK 分发的整词索引，约 12 MiB。每次读取都会比对当前安装包给出的长度和校验值。缓存被清理、损坏、过期或无法写入时，应用可直接从 APK 还原索引。

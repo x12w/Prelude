@@ -41,7 +41,7 @@ final class SwitchList extends LinearLayout {
         java.util.ArrayList<String> names=new java.util.ArrayList<>();
         for (String mode:shortcuts) {
             String code=InputChoices.owner(mode);
-            String name=SettingsActivity.methodName(mode);
+            String name=KeyboardLabels.methodName(mode);
             if ("en".equals(code)) name=I18n.name(code);
             else if (!"zh".equals(code)) name=I18n.name(code)+" "+name;
             names.add(name);
@@ -141,7 +141,7 @@ final class SwitchList extends LinearLayout {
         row.setPadding(ui.px(12),ui.px(7),ui.px(4),ui.px(7));
         row.setTag("switch.row."+id);
         String code=InputChoices.owner(id);
-        String title=SettingsActivity.methodName(id),language=I18n.name(code);
+        String title=KeyboardLabels.methodName(id),language=I18n.name(code);
         String name=language+" · "+title;
         TextView prefix=ui.label(in ? Integer.toString(index+1) : code.toUpperCase(java.util.Locale.ROOT),
                 in ? 14 : 12,in ? ui.onTonal : ui.dim,true);

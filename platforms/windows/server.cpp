@@ -14,6 +14,18 @@ std::wstring path() {
     return result;
 }
 
+std::wstring folder() {
+    auto dll = path();
+    const auto sep = dll.rfind(L'\\');
+    return sep == std::wstring::npos ? std::wstring{} : dll.substr(0, sep);
+}
+
+#ifdef PRELUDE_TSF_SERVICE
+// Not declared by every version of MinGW-w64. Only the thin client can run
+// inside a sandbox, where the user's settings and words are out of reach.
+static constexpr GUID Immersive = {0x13a016df, 0x560b, 0x46cd, {0x94, 0x7a, 0x4c, 0x3a, 0xf1, 0xe0, 0xe3, 0x5d}};
+#endif
+
 class Factory final : public IClassFactory, public Object {
 public:
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void **out) override {
@@ -83,9 +95,15 @@ static HRESULT registration(bool add) {
                                               ULONG(std::size(Name) - 1), dll.c_str(), ULONG(dll.size()), 0);
         }
         if (SUCCEEDED(hr)) hr = categories->RegisterCategory(ServiceID, GUID_TFCAT_TIP_KEYBOARD, ServiceID);
+#ifdef PRELUDE_TSF_SERVICE
+        if (SUCCEEDED(hr)) hr = categories->RegisterCategory(ServiceID, Immersive, ServiceID);
+#endif
         if (SUCCEEDED(hr)) return S_OK;
     }
     // Also roll back a partially installed profile.
+#ifdef PRELUDE_TSF_SERVICE
+    categories->UnregisterCategory(ServiceID, Immersive, ServiceID);
+#endif
     categories->UnregisterCategory(ServiceID, GUID_TFCAT_TIP_KEYBOARD, ServiceID);
     profiles->RemoveLanguageProfile(ServiceID, Language, ProfileID);
     HRESULT removed = profiles->Unregister(ServiceID);

@@ -34,19 +34,27 @@
  #include "fcitxqtdbustypes.h"
  #include <QGuiApplication>
  #include <QPainter>
-@@ -70,6 +71,9 @@
+@@ -70,6 +71,10 @@
      }
 
  private:
 +    prelude::ClientPanel panel_;
 +    int pressed_ = prelude::ClientPanel::NoHit;
++    bool beside_ = false;
 +    void showPanel();
      const bool isWayland_ =
          QGuiApplication::platformName().startsWith("wayland");
      uint32_t repositionToken_ = 0;
 --- a/qt5/platforminputcontext/fcitxcandidatewindow.cpp
 +++ b/qt5/platforminputcontext/fcitxcandidatewindow.cpp
-@@ -11,6 +11,7 @@
+@@ -5,12 +5,14 @@
+  *
+  */
+ #include "fcitxcandidatewindow.h"
++#include <prelude-qt-popup.h>
+ #include "fcitxflags.h"
+ #include "fcitxtheme.h"
+ #include "qfcitxplatforminputcontext.h"
  #include <QDebug>
  #include <QExposeEvent>
  #include <QFont>
@@ -54,9 +62,30 @@
  #include <QGuiApplication>
  #include <QMouseEvent>
  #include <QPalette>
-@@ -170,6 +171,16 @@
+@@ -152,6 +154,7 @@
+             "_q_waylandPopupConstraintAdjustment",
+             static_cast<unsigned int>(
+                 QtWayland::xdg_positioner::constraint_adjustment_slide_x |
++                QtWayland::xdg_positioner::constraint_adjustment_slide_y |
+                 QtWayland::xdg_positioner::constraint_adjustment_flip_y));
+ #endif
+     } else {
+@@ -166,6 +169,14 @@
+     setFormat(surfaceFormat);
+     connect(this, &QWindow::visibleChanged, this, [this] { hoverIndex_ = -1; });
++    prelude::watchQtPopup(this, [this] {
++        if (!panel_ || !context_ || !parent_ || !parent_->screen() ||
++            context_->focusWindowWrapper() != parent_) return;
++        hide();
++        panel_.layout(parent_->screen()->availableGeometry().width());
++        actualSize_ = QSize(panel_.width(), panel_.height());
++        showPanel();
++    });
+ }
+
  FcitxCandidateWindow::~FcitxCandidateWindow() {}
 
+@@ -172,4 +183,14 @@
  bool FcitxCandidateWindow::event(QEvent *event) {
 +    if (panel_) {
 +        if (event->type() == QEvent::Leave) {
@@ -71,7 +100,7 @@
      if (event->type() == QEvent::Leave) {
          auto oldHighlight = highlight();
          hoverIndex_ = -1;
-@@ -181,6 +192,17 @@
+@@ -181,6 +202,17 @@
  }
 
  void FcitxCandidateWindow::render(QPainter *painter) {
@@ -89,7 +118,7 @@
      // Smooth image scaling is required: with a fractional devicePixelRatio the
      // theme pixmaps get upscaled, and the default nearest-neighbor
      // interpolation would make them look pixelated.
-@@ -443,7 +465,24 @@
+@@ -443,7 +475,24 @@
          preeditVisible || auxUpVisbile || auxDownVisible || candidatesVisible;
      auto window = context_->focusWindowWrapper();
      if (!theme_ || !visible || !window || window != parent_) {
@@ -114,7 +143,7 @@
          return;
      }
 
-@@ -477,6 +516,10 @@
+@@ -477,12 +526,20 @@
      layoutHint_ = static_cast<FcitxCandidateLayoutHint>(layoutHint);
 
      actualSize_ = sizeHint();
@@ -125,7 +154,17 @@
 
      if (actualSize_.width() <= 0 || actualSize_.height() <= 0) {
          hide();
-@@ -499,6 +542,7 @@
+         return;
+     }
+
++    if (isWayland_ && context_) {
++        beside_ = prelude::qtPopup(this, parent_, panel_ ? actualSize_ : QSize(),
++                                    context_->cursorRectangleWrapper());
++    }
+     if (size() != actualSize_) {
+         resize(actualSize_);
+     }
+@@ -499,6 +556,7 @@
      }
      QRect cursorRect = context_->cursorRectangleWrapper();
      QRect screenGeometry;
@@ -133,7 +172,32 @@
 
  #if defined(FCITX_ENABLE_QT6_WAYLAND_WORKAROUND) &&                            \
      QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
-@@ -617,12 +661,12 @@
+@@ -564,9 +622,11 @@
+                 nativeCursorRect.x(), nativeCursorRect.y(),
+                 nativeCursorRect.width(), nativeCursorRect.height());
+             positioner->set_anchor(
+-                QtWayland::xdg_positioner::anchor_bottom_left);
++                beside_ ? QtWayland::xdg_positioner::anchor_right
++                        : QtWayland::xdg_positioner::anchor_bottom_left);
+             positioner->set_gravity(
+-                QtWayland::xdg_positioner::gravity_bottom_right);
++                beside_ ? QtWayland::xdg_positioner::gravity_right
++                        : QtWayland::xdg_positioner::gravity_bottom_right);
+
+             auto *waylandCandidateWindow =
+                 static_cast<QtWaylandClient::QWaylandWindow *>(handle());
+@@ -577,7 +637,9 @@
+             positioner->set_reactive();
+             positioner->set_constraint_adjustment(
+                 QtWayland::xdg_positioner::constraint_adjustment_slide_x |
+-                QtWayland::xdg_positioner::constraint_adjustment_flip_y);
++                QtWayland::xdg_positioner::constraint_adjustment_slide_y |
++                (beside_ ? QtWayland::xdg_positioner::constraint_adjustment_flip_x
++                         : QtWayland::xdg_positioner::constraint_adjustment_flip_y));
+             xdg_popup_reposition(xdgPopup, positioner->object(),
+                                  repositionToken_++);
+             positioner->destroy();
+@@ -617,12 +679,12 @@
      }
 
  #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
@@ -149,7 +213,7 @@
  #endif
      if (sizeWithoutShadow.width() < 0) {
          sizeWithoutShadow.setWidth(0);
-@@ -656,7 +700,7 @@
+@@ -656,7 +718,7 @@
 
      QPoint newPosition(x, y);
      newPosition -=
@@ -158,7 +222,7 @@
      if (newPosition != position()) {
          if (isWayland_ && isVisible()) {
              hide();
-@@ -667,6 +711,10 @@
+@@ -667,6 +729,10 @@
  }
 
  void FcitxCandidateWindow::mouseMoveEvent(QMouseEvent *event) {
@@ -169,7 +233,7 @@
      bool needRepaint = false;
 
      bool prevHovered = false;
-@@ -703,6 +751,17 @@
+@@ -703,6 +769,17 @@
      if (event->button() != Qt::LeftButton) {
          return;
      }
@@ -187,3 +251,17 @@
 
      if (prevRegion_.contains(event->pos())) {
          Q_EMIT prevClicked();
+--- a/qt5/platforminputcontext/fcitx5.json.in
++++ b/qt5/platforminputcontext/fcitx5.json.in
+@@ -2,0 +3 @@
++        "prelude",
+--- a/qt5/platforminputcontext/main.cpp
++++ b/qt5/platforminputcontext/main.cpp
+@@ -12,5 +12,6 @@
+                                           const QStringList &paramList) {
+     Q_UNUSED(paramList);
+-    if (system.compare(system, QStringLiteral("fcitx5"), Qt::CaseInsensitive) ==
++    if (system.compare(QStringLiteral("prelude"), Qt::CaseInsensitive) == 0 ||
++        system.compare(system, QStringLiteral("fcitx5"), Qt::CaseInsensitive) ==
+             0 ||
+         system.compare(system, QStringLiteral("fcitx"), Qt::CaseInsensitive) ==

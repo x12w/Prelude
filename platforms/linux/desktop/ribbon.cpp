@@ -199,11 +199,18 @@ bool Ribbon::Recording::paint(void *pixels, int width, int height, int stride, d
 // Layout, hit regions and paint use logical coordinates. The Qt view can be
 // narrower than a desktop panel. Never shrink the font to squeeze in a row.
 void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
-    const auto &material = looks::materials.at(style);
-    const auto &palette = dark ? material.dark : material.light;
-    auto art = pre_art(cr, mark, style, accent, dark, quiet);
+    auto art = pre_with_style(pre_art(cr, mark, style, accent, dark, quiet), &custom);
     art.path = trace;
     const bool preset = pre_is_preset(art.style);
+    auto material = looks::materials.at(custom.enabled ? PRE_FROSTED : style);
+    if (custom.enabled) {
+        material.radius = int(custom.radius);
+        material.focus = int(custom.radius);
+        material.blur = 0;
+    }
+    const looks::Palette palette = custom.enabled ?
+        looks::Palette{art.c.ink, art.c.muted, art.c.base, art.c.key, art.c.edge, art.c.side, art.c.onAccent, 1.} :
+        dark ? material.dark : material.light;
     const unsigned selectedFill = art.accent;
     const bool caps = material.id == "mechanical";
     const bool liquid = material.id == "liquid";
@@ -211,10 +218,15 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     const int px = int(std::round(fontSize * 96. / 72));
     const int small = std::max(12, px * 3 / 4);
     const int line = std::max(36, px + 18), top = std::max(36, small + 20);
-    const int pad = 8, limit = std::clamp(maxWidth, 236, vertical ? 408 : 752);
-    int inset = liquid ? 12 : style == PRE_PIXEL ? 11 : 9;
-    const bool edition = style >= PRE_PORCELAIN;
-    Type text(cr, style);
+    // At quarter-step desktop scales both ends of a surface must round
+    // the same way. Otherwise the compositor may resample a 257-unit
+    // panel to 385 or 386 pixels at 150%, depending on the caret position.
+    constexpr int grid = 4;
+    // Leave room between the focus pill and the panel corners.
+    const int pad = 10, limit = std::clamp(maxWidth, 236, vertical ? 408 : 752) / grid * grid;
+    int inset = liquid ? 12 : art.style == PRE_PIXEL ? 11 : 9;
+    const bool edition = art.style >= PRE_PORCELAIN;
+    Type text(cr, art.style);
     hits.clear();
     const auto position = pageCountKnown ? std::to_string(page + 1) + " / " + std::to_string(pages) : "";
     const int navigation = pages > 1 ? 78 + text.prepare(position, 12, 78, contrast) : 0;
@@ -224,7 +236,7 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
     const auto labelSize = [&](const Item &item) {
         if (item.label.empty()) return 0;
         const int number = text.prepare(item.label, small, 44, contrast);
-        return pre_badge(style) ? std::max(small + 7, number + 8) + 7 : number + 7;
+        return pre_badge(art.style) ? std::max(small + 7, number + 8) + 7 : number + 7;
     };
     const int available = limit - 2 * pad;
     const int count = int(items.size());
@@ -276,17 +288,21 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
         width = std::max(width, x + r.width + pad);
         x += r.width + 2;
     }
-    height = count ? y + line + pad : top;
+    const auto align = [](int size) { return (size + grid - 1) / grid * grid; };
+    width = align(width);
+    height = align(count ? y + line + pad : top);
     if (vertical) for (auto &r : hits) r.width = width - 2 * pad;
 
-    const double edge = preset ? 0. : contrast ? 2. : 1.;
+    const double edge = custom.enabled ? art.border : preset ? 0. : contrast ? 2. : 1.;
     pill(cr, edge / 2, edge / 2, width - edge, height - edge, material.radius);
     color(cr, palette.base, translucent ? palette.opacity : 1.);
     cairo_fill_preserve(cr);
     if (material.blur) sheen(cr, 0, height, liquid, dark);
-    color(cr, palette.edge);
-    cairo_set_line_width(cr, edge);
-    cairo_stroke(cr);
+    if (edge > 0) {
+        color(cr, palette.edge);
+        cairo_set_line_width(cr, edge);
+        cairo_stroke(cr);
+    } else cairo_new_path(cr);
     if (material.blur) {
         pill(cr, 1.5, 1.5, width - 3, height - 3, material.radius - 1);
         color(cr, 0xffffff, dark ? (liquid ? .42 : .18) : .8);
@@ -335,13 +351,13 @@ void Ribbon::draw(cairo_t *cr, int hovered, int pressed) {
             const int diameter = label ? label - 7 : 0;
             const int wordX = left + label;
             const int maxText = std::max(1, r.width - label - 2 * inset);
-            const bool bold = chosen || style == PRE_GRID || style == PRE_PIXEL;
+            const bool bold = chosen || art.style == PRE_GRID || art.style == PRE_PIXEL;
             const int measured = text.prepare(item.text, px, maxText, bold);
             auto ink = pre_cell(&art, r.index, chosen, over, down, r.x, r.y + shift, r.width, line - shift,
                                 left + diameter * .5, diameter, wordX, measured, vertical);
             text.paint(wordX, cy, ink.word);
             if (label) {
-                const int size = text.prepare(item.label, small, diameter, chosen || style == PRE_GRID);
+                const int size = text.prepare(item.label, small, diameter, chosen || art.style == PRE_GRID);
                 text.paint(left + (diameter - size) / 2, cy, ink.label);
             }
             continue;

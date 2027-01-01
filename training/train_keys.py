@@ -22,7 +22,9 @@ CONTEXT = 24
 PINYIN, ENGLISH, T9 = 1, 2, 3
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 KEYS = LETTERS + "23456789"
-TO_DIGITS = str.maketrans(LETTERS, "22233344455566677778889999")
+TO_DIGITS = str.maketrans(
+    LETTERS, (Path(__file__).resolve().parents[1] / "prediction/t9.txt").read_text("ascii").strip()
+)
 EN_HASH = "4676e00b3bda0deea71ccf976224393da381405f1eb474abb761b65f056d9329"
 
 

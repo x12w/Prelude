@@ -21,7 +21,8 @@ void ClientPanel::clear() {
 bool ClientPanel::begin(const char *text, int cursor, const char *above, const char *below,
                         int selected, bool previous, bool next) {
     ClientStyle style;
-    if (!style.read() || style.style >= looks::materials.size() || style.accent >= looks::accents.size() ||
+    PreKeyStyle custom{};
+    if (!readStyle(style, custom) || style.style >= looks::materials.size() || style.accent >= looks::accents.size() ||
         style.fontSize < 10 || style.fontSize > 22) {
         clear();
         return false;
@@ -31,6 +32,7 @@ bool ClientPanel::begin(const char *text, int cursor, const char *above, const c
     auto &r = data_->ribbon;
     r = {};
     r.style = style.style;
+    r.custom = custom;
     r.accent = style.accent;
     r.fontSize = style.fontSize;
     r.dark = style.dark;

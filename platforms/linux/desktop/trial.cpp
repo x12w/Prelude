@@ -1,4 +1,5 @@
 #include "trial.h"
+#include "prelude_settings.hpp"
 #include <QTextBoundaryFinder>
 #include <vector>
 
@@ -31,6 +32,11 @@ uint32_t symbol(int key, const QString &text) {
 Trial::Trial(QObject *parent) : QObject(parent),
     data_(prelude_load_user(PRELUDE_DATA_DIR, nullptr), prelude_unload),
     session_(prelude_create(data_.get(), PRE_TRIAL), prelude_destroy) {
+    prelude_trial_boundary(session_.get(), [](const char *text, size_t end) -> size_t {
+        QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, QString::fromUtf8(text));
+        finder.setPosition(qsizetype(end));
+        return size_t(std::max<qsizetype>(0, finder.toPreviousBoundary()));
+    });
     pen_.setMaxThreadCount(1);
 }
 
@@ -47,9 +53,10 @@ void Trial::recognize(int generation, const QVariantList &strokes) {
     for (const auto &coord : strokes) points.push_back(coord.toFloat());
     // Only immutable resource data crosses this boundary, never the trial session.
     pen_.start([this, generation, points = std::move(points)] {
-        auto *result = prelude_handwriting(data_.get(), points.data(), points.size() / 3);
-        const auto candidates = QString::fromUtf8(result).split('\n', Qt::SkipEmptyParts);
-        prelude_free_text(result);
+        QVariantList candidates;
+        for (const auto &item : recognizeInk(data_.get(), points))
+            candidates.push_back(QVariantMap{{"text", QString::fromStdString(item.text)},
+                                            {"reading", QString::fromStdString(item.reading)}});
         QMetaObject::invokeMethod(this, [this, generation, candidates] {
             emit handwritten(generation, candidates);
         }, Qt::QueuedConnection);
@@ -78,32 +85,15 @@ QVariantMap Trial::view() const {
     const bool panelOnly = v.composing && prelude_panel_preedit(session_.get());
     const auto title = methods ? QString::fromUtf8(panelLabel(session_.get(), "全部输入法"))
         : raw.empty() ? QString::fromStdString(modeName(v, session_.get())) : QString::fromUtf8(v.preedit);
-    return {{"title", title}, {"methods", methods}, {"numbered", methods || v.mode != PRE_ENGLISH_PREDICT},
+    return {{"title", title}, {"methods", methods}, {"numbered", numberedCandidates(v, methods)},
             {"ready", true}, {"revision", QVariant::fromValue<qulonglong>(v.revision)},
-            {"text", committed_}, {"panelOnly", panelOnly},
+            {"text", QString::fromUtf8(prelude_trial_text(session_.get()))}, {"panelOnly", panelOnly},
             {"caret", panelOnly && !methods ? int(QString::fromUcs4(raw.data(), cursor).toUtf8().size()) : -1},
             {"left", panelOnly ? QString() : QString::fromUcs4(raw.data(), cursor)},
             {"right", panelOnly ? QString() : QString::fromUcs4(raw.data() + cursor, raw.size() - cursor)},
             {"mode", v.mode}, {"composing", bool(v.composing)}, {"words", words},
             {"selected", v.highlighted},
             {"page", v.page}, {"pages", (v.total + prelude_page_size(session_.get()) - 1) / prelude_page_size(session_.get())}};
-}
-
-void Trial::deliver() {
-    PreludeView v{};
-    if (!prelude_view(session_.get(), &v)) return;
-    const char *prefix = nullptr;
-    if (prelude_english_edit(session_.get(), &prefix) == PRE_EN_REPLACE) {
-        const auto before = QString::fromUtf8(prefix);
-        if (!committed_.endsWith(before)) return cancel();
-        committed_.chop(before.size());
-    }
-    committed_ += QString::fromUtf8(v.commit);
-    if (committed_.size() > 2048) {
-        committed_ = committed_.right(1024);
-        if (committed_.front().isLowSurrogate()) committed_.remove(0, 1);
-    }
-    emit changed();
 }
 
 bool Trial::key(int key, const QString &text, int modifiers, bool release, bool repeat) {
@@ -114,43 +104,33 @@ bool Trial::key(int key, const QString &text, int modifiers, bool release, bool 
                           (modifiers & Qt::ControlModifier ? 4 : 0) |
                           (modifiers & Qt::AltModifier ? 8 : 0) |
                           (modifiers & Qt::MetaModifier ? 64 : 0);
-    PreludeView v{};
-    prelude_view(session_.get(), &v);
-    const bool typing = prelude_english_edit(session_.get(), nullptr) == PRE_EN_TYPING;
-    if (needsContext(v, typing, sym, mask, release)) {
-        prelude_context(session_.get(), committed_.toUtf8().constData());
-        if (v.mode == PRE_ENGLISH_PREDICT) prelude_english_anchor(session_.get());
+    unsigned literal = 0;
+    if (!release) {
+        if (text.size() == 1 && text.front().isPrint()) literal = text.front().unicode();
+        if (text.size() == 2 && text.front().isHighSurrogate() && text.back().isLowSurrogate())
+            literal = QChar::surrogateToUcs4(text.front(), text.back());
     }
-    if (keys_.dispatch(session_.get(), sym, mask, release)) {
-        deliver();
-        return true;
-    }
-    if (release || key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta)
-        return false;
-    if (key == Qt::Key_Backspace && !mask && !committed_.isEmpty()) {
-        QTextBoundaryFinder finder(QTextBoundaryFinder::Grapheme, committed_);
-        finder.toEnd();
-        committed_.truncate(finder.toPreviousBoundary());
-        if (!typing || !prelude_key(session_.get(), PRE_ENGLISH_ERASED, 0)) prelude_reset(session_.get());
-        emit changed();
-        return true;
-    }
-    if (!v.composing && (v.count || typing)) cancel();
-    if (!(mask & ~1u) && text.size() == 1 && text.front().isPrint()) {
-        committed_ += text;
-        if (committed_.size() > 2048) committed_ = committed_.right(1024);
-        emit changed();
-        return true;
-    }
-    return false;
+    bool sent = false;
+    auto send = [&](unsigned code, unsigned mods) {
+        sent = true;
+        return prelude_trial_key(session_.get(), code, mods, literal) != 0;
+    };
+    const bool handled = keys_.translate(session_.get(), sym, mask, release, send);
+    if (!handled && (release || key == Qt::Key_Shift || key == Qt::Key_Control ||
+                     key == Qt::Key_Alt || key == Qt::Key_Meta)) return false;
+    // Qt may supply printable text without a corresponding ASCII keysym.
+    // An unhandled shortcut can also have dismissed a candidate panel.
+    const bool accepted = handled || (!sent && send(0, preModifiers(mask)));
+    emit changed();
+    return accepted;
 }
 
 void Trial::choose(qulonglong revision, int index) {
-    if (prelude_choose(session_.get(), revision, index)) deliver();
+    if (prelude_trial_choose(session_.get(), revision, index)) emit changed();
 }
 void Trial::mode(int mode) {
     const auto key = mode == -1 ? unsigned(PRE_NEXT_MODE) : unsigned(PRE_SET_MODE)+unsigned(mode);
-    if (prelude_key(session_.get(),key,0)) deliver();
+    if (prelude_trial_key(session_.get(), key, 0, 0)) emit changed();
 }
 
 QStringList Trial::expressions(const QString &query) {
@@ -161,8 +141,9 @@ QStringList Trial::expressions(const QString &query) {
 }
 
 void Trial::clear() {
-    committed_.clear();
-    cancel();
+    keys_ = {};
+    prelude_trial_clear(session_.get());
+    emit changed();
 }
 void Trial::cancel() {
     keys_ = {};
@@ -170,6 +151,6 @@ void Trial::cancel() {
     emit changed();
 }
 void Trial::page(bool forward) {
-    if (prelude_key(session_.get(), forward ? PRE_PAGE_DOWN : PRE_PAGE_UP, 0)) deliver();
+    if (prelude_trial_key(session_.get(), forward ? PRE_PAGE_DOWN : PRE_PAGE_UP, 0, 0)) emit changed();
 }
 } // namespace prelude

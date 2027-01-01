@@ -2,9 +2,10 @@ use super::{
     calendar,
     decode::{Keyboard, Predictions, Remainder, Source, Spelling, COMPOSE_LIMIT, LIMIT},
     desktop::{self, Selection, Settings},
-    Choice, Resources,
+    runtime::Binding,
+    Choice, PredictionRuntime, Resources,
 };
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub const PAGE: usize = 9;
 
@@ -50,6 +51,32 @@ impl Mode {
     }
     pub fn foreign(self) -> bool {
         self as i32 >= Self::Japanese as i32
+    }
+}
+
+/// Opt-in sharing between desktop editors. Never transfer a draft,
+/// surrounding text, prediction context, privacy or learning state.
+#[derive(Default)]
+pub struct InputSeat(Mutex<Switches>);
+
+#[derive(Default)]
+struct Switches {
+    language: Option<Language>,
+    punctuation: Option<(bool, bool)>, // configured default, user selection
+}
+
+#[derive(Clone, Copy)]
+struct Language {
+    current: Mode,
+    resume: Mode,
+    chinese: Mode,
+    before_english: Option<Mode>,
+    default: Mode,
+}
+
+impl InputSeat {
+    fn switches(&self) -> std::sync::MutexGuard<'_, Switches> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 
@@ -393,13 +420,23 @@ fn keep_word_boundary(choices: &mut [Choice], keys: usize, data: &Resources) {
             // repeat the same suffix. Keep the stronger reading and
             // offer a verified two-character split in the spare slot.
             let suffix = &best.text[best.text.chars().next()?.len_utf8()..];
-            let mut repeated = (5..PAGE).rev().filter(|&i| {
+            // The stronger variant may be protected in the first five.
+            // Count it there, but only ever exchange a later duplicate.
+            let mut repeated = (1..PAGE).rev().filter(|&i| {
                 let c = &page[i];
                 c.text.ends_with(suffix) && alternative(c)
             });
-            let weaker = repeated.next()?;
-            repeated.next()?;
-            data.trie.known_word(&short.text).then_some(weaker)
+            let weaker = repeated.next().filter(|&i| i >= 5)?;
+            // With only one unprotected slot, another initial may be a
+            // valid reading (他 / 她 / 它). Only yield to a frequent word.
+            let stronger = repeated.next()?;
+            let verified = if stronger < 5 {
+                data.trie
+                    .frequent_word(&short.text, super::decode::HIGH_FREQUENCY)
+            } else {
+                data.trie.known_word(&short.text)
+            };
+            verified.then_some(weaker)
         })
     });
     if let Some(slot) = slot {
@@ -407,8 +444,29 @@ fn keep_word_boundary(choices: &mut [Choice], keys: usize, data: &Resources) {
     }
 }
 
+/// Borrowed view of one editor. Indices are zero-based within the current
+/// page and the caret counts Unicode scalar values, as in the C ABI.
+pub struct Snapshot<'a> {
+    pub revision: u64,
+    pub mode: Mode,
+    pub punctuation: bool,
+    pub composing: bool,
+    pub methods: bool,
+    pub panel_preedit: bool,
+    pub caret: usize,
+    pub total: usize,
+    pub page: usize,
+    pub page_size: usize,
+    pub highlighted: usize,
+    pub candidates: &'a [Choice],
+    /// The last transaction's text. Deliver only for a newly handled edit.
+    pub commit: &'a str,
+}
+
 pub struct Session {
-    data: Arc<Resources>,
+    data: Arc<super::data::Services>,
+    seat: Option<Arc<InputSeat>>,
+    models: Binding,
     touch: bool,
     options: Settings,
     requested: Privacy,
@@ -456,6 +514,29 @@ pub struct Session {
 
 impl Session {
     pub fn new(data: Arc<Resources>, touch: bool, light: bool) -> Self {
+        Self::create(data.services.clone(), Binding::Fixed(data), touch, light)
+    }
+
+    /// Share updates with other sessions, but pin each unfinished spelling.
+    pub fn live(runtime: Arc<PredictionRuntime>, touch: bool, light: bool) -> Self {
+        Self::observed(runtime, touch, light, None)
+    }
+
+    pub(super) fn observed(
+        runtime: Arc<PredictionRuntime>,
+        touch: bool,
+        light: bool,
+        check: Option<super::runtime::Check>,
+    ) -> Self {
+        Self::create(
+            runtime.services.clone(),
+            Binding::live(runtime, check),
+            touch,
+            light,
+        )
+    }
+
+    fn create(data: Arc<super::data::Services>, models: Binding, touch: bool, light: bool) -> Self {
         let options = if touch {
             Settings::default()
         } else {
@@ -469,6 +550,8 @@ impl Session {
         };
         Self {
             data,
+            seat: None,
+            models,
             touch,
             requested: Privacy::Normal,
             trial: false,
@@ -509,6 +592,60 @@ impl Session {
             input: String::new(),
             cursor: 0,
             quote_open: [false; 2],
+        }
+    }
+
+    pub fn attach_seat(&mut self, seat: Arc<InputSeat>) {
+        if !self.touch && self.seat.is_none() {
+            self.reset();
+            self.seat = Some(seat);
+            self.sync();
+        }
+    }
+
+    // Follow at the next clean input boundary. Invalidate an override when
+    // its configured default changes, even when that change is later undone.
+    fn follow_seat(&mut self) {
+        let Some(seat) = &self.seat else { return };
+        if self.secure()
+            || self.composing()
+            || !self.choices.is_empty()
+            || self.methods.is_some()
+            || self.palette.is_some()
+            || !self.appended.is_empty()
+            || self.deferred_default
+        {
+            return;
+        }
+        let (language, punctuation) = {
+            let mut shared = seat.switches();
+            if shared.language.is_some_and(|s| {
+                s.default != self.options.default || !self.options.enabled.contains(&s.resume)
+            }) {
+                shared.language = None;
+            }
+            if shared
+                .punctuation
+                .is_some_and(|(default, _)| default != self.options.punctuation)
+            {
+                shared.punctuation = None;
+            }
+            (shared.language, shared.punctuation)
+        };
+        let mut changed = false;
+        if let Some(next) = language {
+            changed = self.mode != next.current || self.resume != next.resume;
+            self.mode = next.current;
+            self.resume = next.resume;
+            self.chinese = next.chinese;
+            self.before_english = next.before_english;
+        }
+        if let Some((_, value)) = punctuation {
+            changed |= self.punctuation != value;
+            self.punctuation = value;
+        }
+        if changed {
+            self.reset();
         }
     }
 
@@ -566,14 +703,15 @@ impl Session {
             .sum::<usize>()
             + self.cursor
     }
-    pub(super) fn ui_language(&self) -> i32 {
+    /// The desktop label language. A value of 9 follows the UI process locale.
+    pub fn ui_language(&self) -> i32 {
         self.data
             .desktop
             .get()
             .map(|host| host.ui_language())
             .unwrap_or(0)
     }
-    pub(super) fn appearance(&self) -> super::desktop::Appearance {
+    pub fn appearance(&self) -> super::desktop::Appearance {
         self.data
             .desktop
             .get()
@@ -595,6 +733,25 @@ impl Session {
     fn page_start(&self) -> usize {
         self.displayed().1 / self.page_size() * self.page_size()
     }
+    pub fn snapshot(&self) -> Snapshot<'_> {
+        let (choices, selected) = self.displayed();
+        let page_size = self.page_size();
+        Snapshot {
+            revision: self.revision,
+            mode: self.mode,
+            punctuation: self.punctuation,
+            composing: self.composing(),
+            methods: self.in_methods(),
+            panel_preedit: self.panel_preedit(),
+            caret: self.caret(),
+            total: choices.len(),
+            page: selected / page_size,
+            page_size,
+            highlighted: selected % page_size,
+            candidates: self.page(),
+            commit: &self.commit,
+        }
+    }
     pub fn page(&self) -> &[Choice] {
         let start = self.page_start();
         let choices = self.displayed().0;
@@ -615,6 +772,7 @@ impl Session {
         self.palette = None;
         self.search = None;
         self.predicted = None;
+        self.models.release();
         self.english.reset();
         self.fallback_english.reset();
         self.appended.clear();
@@ -635,6 +793,9 @@ impl Session {
         self.last_choice = None;
         self.quote_open = [false; 2];
     }
+    pub(super) fn secure(&self) -> bool {
+        self.privacy == Privacy::Secure
+    }
     pub fn set_privacy(&mut self, privacy: Privacy) {
         self.requested = privacy;
         self.sync();
@@ -644,7 +805,7 @@ impl Session {
     }
     /// Preferences are shared by the settings UI and the system IME. Never
     /// flush a draft to another editor when a setting changes in the background.
-    pub(super) fn sync(&mut self) {
+    pub fn sync(&mut self) {
         if !self.touch {
             if let Some(source) = self.data.desktop.get() {
                 let next = source.options();
@@ -746,6 +907,7 @@ impl Session {
             }
             self.reset();
         }
+        self.follow_seat();
     }
     fn special(&self) -> bool {
         !self.touch
@@ -785,7 +947,7 @@ impl Session {
 
     /// A host acknowledges only after the target accepts the complete edit.
     /// Partial picks, dropped edits and automatic boundaries never persist.
-    pub(super) fn acknowledge(&mut self, rev: u64) -> bool {
+    pub fn acknowledge(&mut self, rev: u64) -> bool {
         if rev != self.revision || !self.can_learn() {
             return false;
         }
@@ -822,7 +984,7 @@ impl Session {
         self.commit.push_str(text);
         self.remember(text);
     }
-    pub(super) fn can_context(&self) -> bool {
+    pub fn can_context(&self) -> bool {
         self.privacy == Privacy::Normal
             && self.options.context
             && !self.options.skip(self.mode).context
@@ -881,7 +1043,7 @@ impl Session {
     // Capture only the immutable search inputs. Never let the worker read
     // live editor state, preferences, personal dictionaries or the clipboard.
     fn decoder(&self) -> impl FnOnce() -> Decoded + Send + 'static {
-        let data = self.data.clone();
+        let data = self.models.get().clone();
         let input = self.input.clone();
         let ctx = self.context.clone() + &self.prefix();
         let prefix_start = self.context.len();
@@ -977,7 +1139,7 @@ impl Session {
         self.spelling = result.spelling;
         self.choices = result.choices;
         if self.mode == Mode::T9 {
-            keep_word_boundary(&mut self.choices, self.input.len(), &self.data);
+            keep_word_boundary(&mut self.choices, self.input.len(), self.models.get());
         }
         self.decorate();
     }
@@ -1055,6 +1217,10 @@ impl Session {
             return;
         }
         self.choices = if self.input.is_empty() {
+            if self.segments.is_empty() {
+                self.predicted = None;
+                self.models.release();
+            }
             vec![]
         } else if self.mode.foreign() {
             self.data
@@ -1070,7 +1236,7 @@ impl Session {
                 })
                 .unwrap_or_default()
         } else if self.mode == Mode::Wubi {
-            self.data.wubi(&self.input)
+            self.models.get().wubi(&self.input)
         } else {
             let decode = self.decoder();
             return self.apply_decoded(decode());
@@ -1163,7 +1329,7 @@ impl Session {
         };
         adapter.rank(
             desktop::Ranking {
-                data: &self.data,
+                data: self.models.get(),
                 mode: self.mode,
                 raw: if english { &self.appended } else { &self.input },
                 context,
@@ -1193,7 +1359,8 @@ impl Session {
                         .map(|d| d.candidates(self.mode, "", &self.context, false))
                         .unwrap_or_default()
                 } else {
-                    self.data
+                    self.models
+                        .get()
                         .predict_with_chat(&self.context, self.options.chat)
                 }
             };
@@ -1254,7 +1421,7 @@ impl Session {
             self.rank_desktop();
         }
     }
-    pub(super) fn english_anchor(&mut self) {
+    pub fn english_anchor(&mut self) {
         if !self.touch
             && self.mode == Mode::EnglishPredict
             && self.privacy == Privacy::Normal
@@ -1373,12 +1540,17 @@ impl Session {
             let offered_tails = if self.input.len() > LIMIT {
                 None
             } else if self.mode == Mode::Pinyin && cut == c.consumed {
-                OfferedTails::pinyin(&self.data, &self.choices, &c, &self.input).map(Arc::new)
+                OfferedTails::pinyin(self.models.get(), &self.choices, &c, &self.input)
+                    .map(Arc::new)
             } else {
                 (self.mode == Mode::T9
                     && c.is_opening(&self.input)
                     && self.input.bytes().all(|c| (b'2'..=b'9').contains(&c))
-                    && self.data.trie.digit_cut(&c.text, &self.input[..cut]))
+                    && self
+                        .models
+                        .get()
+                        .trie
+                        .digit_cut(&c.text, &self.input[..cut]))
                 .then(|| Arc::new(OfferedTails::numeric(&self.choices, &c, rest)))
             };
             let digits = if offered_tails.is_none() || self.mode != Mode::T9 {
@@ -1502,7 +1674,8 @@ impl Session {
             && !self.input.is_empty()
             && (self.input.len() == 4
                 || self
-                    .data
+                    .models
+                    .get()
                     .wubi
                     .lookup(&format!("{}{c}", self.input), true)
                     .next()
@@ -1532,6 +1705,10 @@ impl Session {
             return;
         }
         if self.input.is_empty() && self.segments.is_empty() {
+            // A displayed touch suggestion still belongs to its original
+            // generation. Typing over it starts an independent composition.
+            self.models.release();
+            self.predicted = None;
             self.learnable = self.can_learn();
         }
         // Only the first LIMIT keys and the separator immediately after
@@ -1644,6 +1821,17 @@ impl Session {
             self.english = Default::default();
         }
         self.mode = mode;
+        if let Some(seat) = &self.seat {
+            // Only an explicit switch publishes state. Finishing an old
+            // composition cannot revert another window's selection.
+            seat.switches().language = Some(Language {
+                current: mode,
+                resume: self.resume,
+                chinese: self.chinese,
+                before_english: self.before_english,
+                default: self.options.default,
+            });
+        }
         self.last_choice = None;
         self.context.clear();
     }
@@ -1707,7 +1895,7 @@ impl Session {
 
     fn action(&self, key: u32, mods: u32) -> Option<Action> {
         use key::*;
-        if self.privacy == Privacy::Secure {
+        if self.secure() {
             return None;
         }
         if !self.touch && ((key == F9 && mods & !16 == 3) || (key == METHODS && mods == 0)) {
@@ -2092,7 +2280,13 @@ impl Session {
                     menu.selected = i;
                 }
             }
-            Action::Punctuation => self.punctuation ^= true,
+            Action::Punctuation => {
+                self.punctuation ^= true;
+                if let Some(seat) = &self.seat {
+                    seat.switches().punctuation =
+                        Some((self.options.punctuation, self.punctuation));
+                }
+            }
             Action::Expressions => self.filter(String::new()),
             Action::Search(c) => {
                 let mut query = self.search.take().unwrap_or_default();
@@ -2154,7 +2348,7 @@ impl Session {
             .collect();
         self.palette = Some(values);
     }
-    pub(super) fn clipboard_enabled(&self) -> bool {
+    pub fn clipboard_enabled(&self) -> bool {
         self.options.clipboard
             && self.methods.is_none()
             && !self.touch
@@ -2164,7 +2358,7 @@ impl Session {
             && !self.composing()
             && self.appended.is_empty()
     }
-    pub(super) fn clipboard(&mut self, text: &str) -> bool {
+    pub fn clipboard(&mut self, text: &str) -> bool {
         self.sync();
         if !self.clipboard_enabled() || text.len() > 16384 || text.trim().is_empty() {
             return false;

@@ -2,8 +2,9 @@
 use crate::catalog::invalid;
 use std::{
     fs::{self, File, OpenOptions},
-    io,
+    io::{self, Read},
     path::Path,
+    time::SystemTime,
 };
 
 fn open_lock(path: &Path) -> io::Result<File> {
@@ -78,4 +79,43 @@ pub fn atomic(
         let _ = fs::remove_file(tmp);
     }
     result
+}
+
+// Atomic replacement can preserve both length and modification time. Detect
+// same-sized imports too, including edits by a different settings process.
+pub(crate) type Stamp = Option<(SystemTime, u64, u64)>;
+pub fn stamp(path: &Path) -> Stamp {
+    let meta = path.metadata().ok()?;
+    #[cfg(unix)]
+    let identity = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(windows)]
+    let identity = std::os::windows::fs::MetadataExt::creation_time(&meta);
+    #[cfg(not(any(unix, windows)))]
+    let identity = 0;
+    Some((meta.modified().ok()?, meta.len(), identity))
+}
+
+/// Bound the allocation and reject special files before reading an import.
+pub(crate) fn read(path: &Path, limit: usize) -> io::Result<Vec<u8>> {
+    let meta = path.symlink_metadata()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > limit as u64 {
+        return Err(invalid("bad file type or size"));
+    }
+    let mut bytes = Vec::with_capacity(meta.len() as usize);
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let input = options.open(path)?;
+    if !input.metadata()?.is_file() {
+        return Err(invalid("not a regular file"));
+    }
+    input.take(limit as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() != meta.len() as usize {
+        return Err(invalid("file changed while reading"));
+    }
+    Ok(bytes)
 }

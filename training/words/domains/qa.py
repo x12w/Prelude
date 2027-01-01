@@ -24,7 +24,7 @@ COLS = 'file sha256 mode target code before after old_first new_first'.split()
 PREDICTION_INPUTS = (
     'frequency-zh.bin', 'common.tsv', 'context.tsv', 'words.tsv', 'incomplete.tsv',
     'chat-links.tsv', 'chat.tsv', 'sentence.bin', 'spoken.bin', 'dialogue-zh.bin',
-    'exact-zh.bin', 'fields-zh.bin', 'chat-spellings.bin', 'daily-zh.bin',
+    'exact-zh.bin', 'fields-zh.bin', 'semantic-zh.bin', 'topics-zh.bin', 'chat-spellings.bin', 'daily-zh.bin',
     'aligned-zh.bin', 'dialogue-split.onnx', 'dialogue-next.bin', 'nine-initials.bin',
     'nine-order.bin', 'nine-short.bin', 'nine-phrases.bin', 'daily-zh-links.bin',
     'classics.bin', 'official.tsv', 'spellings.tsv', 'candidates.onnx',

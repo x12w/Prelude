@@ -57,7 +57,7 @@ struct Vocab {
 }
 
 fn digit(c: u8) -> u8 {
-    b"22233344455566677778889999"[(c - b'a') as usize] - b'2'
+    include_bytes!("../../prediction/t9.txt")[(c - b'a') as usize] - b'2'
 }
 
 impl Vocab {

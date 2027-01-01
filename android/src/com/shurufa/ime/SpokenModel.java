@@ -118,7 +118,7 @@ final class SpokenModel {
                 if (mode==FIRST && r.text.length()==2) continue;
                 if ((mode==FIRST || mode==LAST) && code.equals(r.initials)) continue;
                 add(code,i*STRIDE+mode);
-                add(Engine.toT9(code),i*STRIDE+mode+NINE);
+                add(KeyGeometry.toT9(code),i*STRIDE+mode+NINE);
             }
             for (int size=1;size<=4;size++) if (r.ending(size)>0) {
                 int length=r.text.length()-size;
@@ -160,7 +160,7 @@ final class SpokenModel {
             if (type>=NEXT || (type>=NINE)!=nine || mode!=FULL && !abbreviated) continue;
             Row r=rows[i/STRIDE];
             String key=r.code(mode);
-            if (key.length()!=code.length() || !code.equals(nine ? Engine.toT9(key) : key)) continue;
+            if (key.length()!=code.length() || !code.equals(nine ? KeyGeometry.toT9(key) : key)) continue;
             if (out==null) out=new ArrayList<>(4);
             offer(out,new Match(r,mode,nine));
         }

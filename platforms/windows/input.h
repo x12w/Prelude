@@ -110,6 +110,13 @@ inline std::string preceding(TfEditCookie ec, ITfRange *selection, bool *readabl
     return utf8(std::wstring(text + (IS_LOW_SURROGATE(text[0]) ? 1 : 0), text + n));
 }
 
+inline HWND editor(ITfContext *ctx) {
+    HWND window = nullptr;
+    ComPtr<ITfContextView> view;
+    if (SUCCEEDED(ctx->GetActiveView(&view)) && view && SUCCEEDED(view->GetWnd(&window)) && window) return window;
+    return GetFocus();
+}
+
 inline RECT caret(ITfContext *ctx, TfEditCookie ec, ITfRange *selection) {
     RECT rc{};
     BOOL clipped = FALSE;

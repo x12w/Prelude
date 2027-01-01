@@ -114,11 +114,10 @@ def build(args):
     for line in lexicon.decode().splitlines():
         word, _, weight = line.split("\t")
         frequencies[word] += int(weight)
-    java = (ROOT/"android/src/com/shurufa/ime/WordPack.java").read_text(encoding="utf-8")
-    inventory = java.split("SYLLABLES = new", 1)[1].split(').split(" ")', 1)[0]
-    syllables = set("".join(re.findall(r'"([a-z ]+)"', inventory)).split())
+    # Use the same accepted readings as the shared decoder and Android fallback.
+    syllables = set((ROOT / "prediction/syllables.txt").read_text(encoding="utf-8").split())
     if not {"a", "ai", "zuo", "zhuang"} <= syllables or len(syllables) < 390:
-        raise ValueError("incompatible Android syllable inventory")
+        raise ValueError("incompatible phonetic inventory")
     converter = OpenCC("t2s")
     entries = {}
 

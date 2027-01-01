@@ -200,6 +200,7 @@ public final class InputChoiceTests {
         check(InputChoices.save(p,"zh",modes("t9","qwerty"),true,false,false),"two Chinese methods");
         check(InputChoices.primary(p).equals("english") && InputChoices.activate(p,"qwerty"),"selection stays explicit");
         normal(); type("nihao"); settled();
+        check(DecoderResources.chineseReady(),"initial dictionary attachments complete");
         check(ShurufaIME.engine()!=null && ShurufaIME.engine().neural==null
                 && !opened.contains("model.onnx") && ime.keyPrior()==null && first().equals("你好"),
                 "Pinyin without neural model "+opened);
@@ -227,6 +228,7 @@ public final class InputChoiceTests {
         check((ime.editor.fixed+ime.editor.composing).equals("你好ABC") && !view.nativeMode && ShurufaIME.engine()==null,
                 "finalize Pinyin before dropping the dictionary "+ime.editor.fixed+"/"+ime.editor.composing);
         finish();
+        check(!DecoderResources.chineseReady(),"no ready flag after dictionary retirement");
         check(InputChoices.resume(p,"zh"),"resume suspended Chinese");
         check(InputChoices.disable(p,"en",false),"disable English");
         check(InputChoices.save(p,"zh",modes("qwerty"),true,true,true),"Chinese models");
@@ -280,9 +282,7 @@ public final class InputChoiceTests {
         LanguagePacks.testEnglish="local-test";
         check(InputChoices.save(p,"en",modes("english"),true,true,true),"separate English model");
         normal(); type("hel"); settled();
-        Field keys=ShurufaIME.class.getDeclaredField("englishKeys");
-        keys.setAccessible(true);
-        KeyPredictor previous=(KeyPredictor)keys.get(null);
+        KeyPredictor previous=KeyModels.downloaded();
         check(previous!=null && previous.available(),"English revision loaded");
         finish();
         android.content.res.AssetManager.unavailable="en_words.tsv";
@@ -290,7 +290,7 @@ public final class InputChoiceTests {
             LanguagePacks.testEnglish="";
             p.edit().putInt(LanguagePacks.REVISION,p.getInt(LanguagePacks.REVISION,0)+1).apply();
             normal(); settled();
-            check(!previous.available() && keys.get(null)==null && ShurufaIME.english()==null,
+            check(!previous.available() && KeyModels.downloaded()==null && ShurufaIME.english()==null,
                     "no stale English model when restoring built-in data fails");
             check(previous.next(KeyPredictor.ENGLISH,"","h")==null,"pending key request cancelled");
             finish();
@@ -409,7 +409,7 @@ public final class InputChoiceTests {
         check(InputChoices.save(p,"en",modes("english"),false,false,false),"raw English for switching");
         check(InputChoices.save(p,"zh",modes("wubi"),true,false,false),"Wubi only");
         p.putBoolean("wubi_auto4",false);
-        Field table=ShurufaIME.class.getDeclaredField("wubi");
+        Field table=ShapeResources.class.getDeclaredField("wubi");
         table.setAccessible(true);
         for (int i=0;i<5;i++) {
             table.set(null,null);

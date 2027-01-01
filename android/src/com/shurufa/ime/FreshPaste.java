@@ -34,7 +34,7 @@ final class FreshPaste {
         // Clip only the label. Never strip whitespace or chat-app control codes from the original.
         int end = Math.min(text.length(), 160);
         if (end < text.length() && Character.isHighSurrogate(text.charAt(end-1))) end--;
-        String label = ShurufaIME.clipPreview(text.substring(0,end)).replaceAll("[\\s\\p{Cf}&&[^\\u200d]]+", " ").trim();
+        String label = KeyboardLabels.clipPreview(text.substring(0,end)).replaceAll("[\\s\\p{Cf}&&[^\\u200d]]+", " ").trim();
         preview = shortNumber(text) ? "一段数字" : label;
     }
 

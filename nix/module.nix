@@ -8,6 +8,7 @@ let
   inherit (lib) mkIf mkOption types;
   im = config.i18n.inputMethod;
   cfg = im.prelude;
+  independent = cfg.backend == "global";
   packages = import ./packages.nix pkgs;
   ini = (pkgs.formats.ini { }).type;
   mkKeyValue = lib.generators.mkKeyValueDefault {
@@ -90,29 +91,45 @@ let
     );
 
   basePackage = cfg.package.unwrapped or cfg.package;
-  package = packages.prelude-with-addons.override {
-    # Force both models so an incomplete snapshot cannot fall back to WX01.
-    prelude =
-      if cfg.desktopData == null then
-        basePackage
-      else
-        basePackage.override {
-          dataDir = cfg.desktopData;
-          desktop = true;
-          spelling = true;
-        };
-    inherit (cfg) ignoreUserConfig;
-    addons = (cfg.package.addons or [ ]) ++ cfg.addons ++ phraseAddons;
-  };
+  configured =
+    if cfg.desktopData == null then
+      basePackage
+    else
+      basePackage.override {
+        dataDir = cfg.desktopData;
+        desktop = true;
+        spelling = true;
+      };
+  package =
+    if independent then
+      configured
+    else
+      packages.prelude-with-addons.override {
+        prelude = configured;
+        inherit (cfg) ignoreUserConfig;
+        addons = (cfg.package.addons or [ ]) ++ cfg.addons ++ phraseAddons;
+      };
+  # Honour packages narrowed by the caller. A local or direct-only
+  # package has no desktop launcher or globally discoverable input method.
+  hasSession = !independent || (package.withGlobal or true);
+  qtPaths =
+    lib.optional (package.withDirect or true) "${package}/lib/prelude/qt6"
+    ++ lib.optional (package.withQt5 or false) "${package}/lib/prelude/qt5";
+  useToolkits = cfg.toolkitModules && (!independent || qtPaths != [ ]);
+  serviceEntry =
+    if independent then
+      "org.wenxian.Prelude.Wayland.desktop"
+    else
+      "org.wenxian.Prelude.InputMethod.desktop";
   # Only KWin hands the service its Wayland socket here. Do not suppress
   # XDG autostart for another compositor on the same machine.
   start = pkgs.writeShellScript "prelude-autostart" ''
-    ${lib.optionalString cfg.waylandFrontend ''
+    ${lib.optionalString (!independent && cfg.waylandFrontend) ''
       if [[ "$XDG_SESSION_TYPE" == wayland && ":$XDG_CURRENT_DESKTOP:" == *:KDE:* ]]; then
         exit 0
       fi
     ''}
-    exec ${package}/bin/prelude-service
+    exec ${package}/bin/${if independent then "prelude-session start" else "prelude-service"}
   '';
 in
 {
@@ -120,11 +137,37 @@ in
     # Merge with the stock enum, retaining its defaults and all other IMEs.
     type = mkOption { type = types.nullOr (types.enum [ "prelude" ]); };
     prelude = {
+      backend = mkOption {
+        type = types.enum [
+          "compat"
+          "global"
+        ];
+        default = "global";
+        description = ''
+          Use the independent Wayland, XIM and socket service by default.
+          Select compat for a private Fcitx runtime with third-party addons.
+        '';
+      };
       package = mkOption {
         type = types.package;
-        default = packages.prelude;
-        defaultText = lib.literalExpression "prelude.packages.\${pkgs.stdenv.hostPlatform.system}.prelude";
-        description = "Standalone Prelude base package with support for overriding compatAddons.";
+        default =
+          if !independent then
+            packages.prelude-compat
+          else if cfg.toolkitModules then
+            packages.prelude
+          else
+            packages.prelude.override { withDirect = false; };
+        defaultText = lib.literalMD "The package matching `backend` and `toolkitModules`.";
+        description = "Base package for the selected Prelude backend.";
+      };
+      cjkFont = mkOption {
+        type = types.nullOr types.package;
+        default = if config.fonts.enableDefaultPackages then null else pkgs.noto-fonts-cjk-sans;
+        defaultText = lib.literalExpression "if config.fonts.enableDefaultPackages then null else pkgs.noto-fonts-cjk-sans";
+        description = ''
+          Extra Chinese font for the independent desktop when the system
+          font bundle is disabled. Set to null to use your own fonts.
+        '';
       };
       desktopData = mkOption {
         type = types.nullOr types.path;
@@ -153,9 +196,19 @@ in
         type = types.bool;
         default = true;
         description = ''
-          Connect GTK and Qt directly to Prelude, including on Wayland. This
-          avoids the keyboard-grab gap when a text input is recreated. Disable
-          this to let those toolkits use the compositor's native input path.
+          Install toolkit integration for the selected backend. Disable for
+          compositor input and XIM alone. Qt can fall back to Wayland when
+          the direct plugin is unavailable in a sandbox.
+        '';
+      };
+      gtkDirect = mkOption {
+        type = types.bool;
+        default = !cfg.waylandFrontend && !config.programs.sway.enable;
+        defaultText = lib.literalExpression "!waylandFrontend && !config.programs.sway.enable";
+        description = ''
+          Select Prelude's private GTK registry when toolkitModules is enabled
+          with the global backend. Leave it off for native Wayland input in GTK
+          and Flatpak. Enable on X11 or without a compositor input method.
         '';
       };
       autoStart = mkOption {
@@ -211,18 +264,71 @@ in
     # An explicit enable = false still disables all installation effects.
     i18n.inputMethod.enable = lib.mkOverride 900 true;
     i18n.inputMethod.package = mkIf im.enable package;
-    environment.variables = mkIf im.enable (
-      {
-        XMODIFIERS = "@im=fcitx";
-        QT_PLUGIN_PATH = [ "${package}/${pkgs.qt6.qtbase.qtPluginPrefix}" ];
-      }
-      // lib.optionalAttrs cfg.toolkitModules {
-        GTK_IM_MODULE = lib.mkDefault "fcitx";
-        QT_IM_MODULE = lib.mkDefault "fcitx";
-      }
-      // lib.optionalAttrs (!cfg.waylandFrontend) {
-        SDL_IM_MODULE = "fcitx";
-      }
+    # Supply Chinese glyphs on a new system. Respect a user-managed font
+    # set and leave fontconfig's preferred families unchanged.
+    fonts.packages = mkIf (im.enable && independent && hasSession && cfg.cjkFont != null) (
+      lib.mkAfter [ cfg.cjkFont ]
+    );
+    warnings =
+      lib.optional
+        (
+          im.enable
+          && independent
+          && (
+            cfg.ignoreUserConfig
+            || cfg.addons != [ ]
+            || cfg.quickPhrase != { }
+            || cfg.quickPhraseFiles != { }
+            || cfg.settings.globalOptions != { }
+            || cfg.settings.inputMethod != { }
+            || cfg.settings.addons != { }
+          )
+        )
+        "Prelude global ignores Fcitx options. Set i18n.inputMethod.prelude.backend = \"compat\" to load addons, quick phrases and compatibility profiles.";
+    environment.variables = mkIf (im.enable && hasSession) (
+      if independent then
+        {
+          XMODIFIERS = lib.mkDefault "@im=prelude";
+        }
+        // lib.optionalAttrs useToolkits {
+          QT_PLUGIN_PATH = qtPaths;
+          QT_IM_MODULE = lib.mkDefault "prelude-local";
+        }
+        // lib.optionalAttrs (useToolkits && (package.withDirect or true) && cfg.gtkDirect) {
+          GTK_IM_MODULE = lib.mkDefault "prelude-local";
+          GTK_IM_MODULE_FILE = lib.mkDefault "${package}/lib/prelude/immodules.cache";
+          GTK_PATH = [ "${package}/lib/prelude/gtk-4.0" ];
+        }
+      else
+        {
+          XMODIFIERS = "@im=fcitx";
+          QT_PLUGIN_PATH = [ "${package}/${pkgs.qt6.qtbase.qtPluginPrefix}" ];
+        }
+        // lib.optionalAttrs useToolkits {
+          GTK_IM_MODULE = lib.mkDefault "fcitx";
+          QT_IM_MODULE = lib.mkDefault "fcitx";
+        }
+        // lib.optionalAttrs (!cfg.waylandFrontend) {
+          SDL_IM_MODULE = "fcitx";
+        }
+    );
+
+    # Some KDE applications find an unmodified fcitx plugin in their own
+    # closure first. Prefer our distinct key without masking Qt overrides.
+    # extraInit runs after /etc/set-environment has resolved every module.
+    environment.extraInit = mkIf (im.enable && hasSession && useToolkits) (
+      if independent then
+        ''
+          if [ "''${QT_IM_MODULE-}" = prelude-local ] && [ -z "''${QT_IM_MODULES+x}" ]; then
+            export QT_IM_MODULES='prelude-local;wayland'
+          fi
+        ''
+      else
+        ''
+          if [ "''${QT_IM_MODULE-}" = fcitx ] && [ -z "''${QT_IM_MODULES+x}" ]; then
+            export QT_IM_MODULES='prelude;fcitx'
+          fi
+        ''
     );
 
     environment.etc = mkIf im.enable (
@@ -233,27 +339,30 @@ in
             "xdg/prelude/${name}".text = text;
           };
       in
-      write "compat/config" (toIni cfg.settings.globalOptions)
-      // write "compat/profile" (toIni cfg.settings.inputMethod)
-      // lib.concatMapAttrs (
-        name: value: write "compat/conf/${name}.conf" (addonIni value)
-      ) cfg.settings.addons
+      lib.optionalAttrs (!independent) (
+        write "compat/config" (toIni cfg.settings.globalOptions)
+        // write "compat/profile" (toIni cfg.settings.inputMethod)
+        // lib.concatMapAttrs (
+          name: value: write "compat/conf/${name}.conf" (addonIni value)
+        ) cfg.settings.addons
+      )
       // lib.optionalAttrs (desktop != { }) (write "desktop.json" (builtins.toJSON desktopJSON))
-      // lib.optionalAttrs (cfg.autoStart && cfg.waylandFrontend) {
+      // lib.optionalAttrs (hasSession && cfg.autoStart && cfg.waylandFrontend) {
         # KConfig cascades this default below the user's own kwinrc. Do
         # not edit home directories or record a generation-specific path.
         "xdg/kwinrc".text = lib.mkDefault ''
           [Wayland]
-          InputMethod=/run/current-system/sw/share/applications/org.wenxian.Prelude.InputMethod.desktop
+          InputMethod=/run/current-system/sw/share/applications/${serviceEntry}
         '';
       }
-      // lib.optionalAttrs cfg.autoStart {
+      // lib.optionalAttrs (hasSession && cfg.autoStart) {
         "xdg/autostart/org.wenxian.Prelude.desktop".text = ''
           [Desktop Entry]
           Type=Application
           Name=Prelude Input Method
           Name[zh_CN]=闻弦输入法
           Exec=${start}
+          X-Prelude-Backend=${cfg.backend}
           NoDisplay=true
           Terminal=false
         '';

@@ -1,6 +1,6 @@
 # 闻弦的 Nix 与 NixOS 配置
 
-新装独立版可以直接[导入安装模块](#接入-nixos)。已使用 Fcitx 5 或 IBus 的机器也可以只加载对应的闻弦插件。三种模式选一种。
+默认包和 NixOS 模块使用[独立会话服务](#独立会话服务)。升级时仍需 Fcitx 插件、快捷短语或旧配置的用户，请显式设置 `i18n.inputMethod.prelude.backend = "compat";`。也可只在已有的 Fcitx 5 或 IBus 中加载闻弦插件。
 
 ## 本地开发与完整模型
 
@@ -15,6 +15,38 @@ nix build -f nix/local.nix default --no-link --print-out-paths
 `-f` 直接读取本地表达式，使用 `flake.lock` 固定的 nixpkgs。源码只选取构建文件。完整的 `data/` 只会提供五份词表、`desktop.bin` 和 `spelling.bin`。可用 `bash nix/check-local.sh` 在无 Git 的临时目录里检查模拟签名文件、构建目录和符号链接不会改变输入。
 
 **不要把混合工作目录作为 `path:` 输入。** 没有 Git 元数据时，直接执行 `nix develop`、`nix build .` 或 `nix flake check` 也可能把整个目录传给 Nix。此时 `.gitignore` 不生效，包内的文件过滤发生得太晚。普通 Git 检出使用 Git 索引，执行前可用 `git ls-files` 检查。签名材料应放在项目外，避免进入[本机用户可读的 Nix store](https://nix.dev/manual/nix/stable/store/secrets)。
+
+## 独立会话服务
+
+在仓库根目录执行下面的命令。构建本身不会改动桌面。激活前请保留输出链接，配置文件需要它指向的安装路径。
+
+```sh
+nix build --impure -f nix/local.nix default -o result-prelude-global
+./result-prelude-global/bin/prelude-session --enable
+# 注销并重新登录后
+./result-prelude-global/bin/prelude-session --check
+./result-prelude-global/bin/prelude --check-input
+```
+
+停用时执行 `./result-prelude-global/bin/prelude-session --disable`，再重新登录。切换 Nix 存储路径后，用新的 `prelude-session --enable` 更新本工具创建的链接。只用服务和终端时可以选 `prelude-local`。
+
+### 由 NixOS 统一管理
+
+在[导入闻弦模块](#接入-nixos)后，可由系统提供登录项、Qt 5.15 / Qt 6 / GTK 3 / GTK 4 插件环境和 KWin 默认值。此时无需个人 `--enable`。个人虚拟键盘选择优先，KDE 中可在「系统设置 → 虚拟键盘」选择「闻弦输入法（独立服务）」。
+
+```nix
+i18n.inputMethod = {
+  enable = true;
+  type = "prelude";
+  prelude.backend = "global";
+};
+```
+
+`global` 是默认值。系统默认字体包已包含 Noto Sans CJK。未开启 `fonts.enableDefaultPackages` 时，独立服务模块会补上这款中文字体，保留首选字体配置。已有中文字体时可设置 `i18n.inputMethod.prelude.cjkFont = null;`，也可指定其他字体包。模块在 Plasma 6 和 Sway 上优先让 GTK 走 Wayland，避免私有模块索引遮住沙盒中的 GTK 输入模块。Qt 选择 `prelude-local`，支持多个输入模块的版本可回退到 `wayland`。XIM 使用 `@im=prelude`。自定义的 Qt 选择优先。
+
+- 只需原生输入和 XIM 时设 `i18n.inputMethod.prelude.toolkitModules = false;`。独立版的默认包会省去 Qt 和 GTK 直连模块。显式指定 `prelude.package` 时保留所选包的构建选项。
+- 缺少原生 Wayland 接口的桌面可设 `i18n.inputMethod.prelude.gtkDirect = true;`。如果使用 GNOME 扩展并已接通原生输入，设为 `false`，避免向沙盒传入宿主的 GTK 3 索引。参见[各桌面接入](portability.md#在各桌面启用)。
+- `addons`、`quickPhrase`、`settings.inputMethod` 等只在 `compat` 下生效。`settings.desktop` 在两个后端都可用。
 
 ## 先试用，不切换系统
 
@@ -32,28 +64,35 @@ nix flake check
 nix build --no-link --print-out-paths
 nix run .
 nix run .#settings -- undo-pick
+nix run .#local -- tui
+nix run .#direct -- --temporary -- kate --block -n --startanon
 ```
 
-`nix run .` 打开图形设置和试打。只试用时无需启用输入服务。`nix build` 只生成包，`nix flake check` 检查模块及三种安装布局。支持 `x86_64-linux` 和 `aarch64-linux`，检查会在本机架构上构建。
+`nix run .` 打开图形设置和试打。只试用时无需启用输入服务。`nix build` 只生成包，`nix flake check` 检查模块和安装布局。支持 `x86_64-linux` 和 `aarch64-linux`，检查会在本机架构上构建。
 
 | 输出 | 用途 |
 | --- | --- |
-| `packages.<system>.default`、`prelude-with-addons` | 独立版、GTK、Qt 5/6 客户端模块和 `fcitx5-remote` |
-| `prelude` | 独立服务和设置程序，作为模块的基础包 |
+| `packages.<system>.default`、`prelude`、`prelude-global` | 独立服务、图形设置、Qt 5/6、GTK 3/4、共享服务和 TUI |
+| `prelude-compat` | 兼容版的基础包，使用私有 Fcitx 运行时 |
+| `prelude-with-addons` | 兼容版、配套 GTK 和 Qt 5/6 桥接模块、`fcitx5-remote` |
+| `prelude-session` | 与 `prelude-global` 相同的输入路径，省去图形设置程序 |
+| `prelude-local` | 独立服务、`stdio`、终端和资源，运行输入服务无需桌面库 |
+| `prelude-direct` | 在独立服务基础上增加 `prelude-run` 和私有 Qt 6、GTK 3 / 4 模块 |
 | `fcitx5-prelude`、`ibus-prelude` | 由框架加载的单一插件和设置程序 |
 | `nixosModules.install` | 选用独立版，配置客户端、登录启动和 Plasma 6 输入服务 |
 | `nixosModules.default`、`nixosModules.prelude` | 为系统的 `i18n.inputMethod` 增加闻弦 |
-| `overlays.default` | 在 `pkgs` 中提供以上四个具名包，无需安装即可引用 |
+| `overlays.default` | 在 `pkgs` 中提供以上具名包，无需安装即可引用 |
+
+自行调用 `pkgs.callPackage ./platforms/linux` 时，空参数选择独立桌面。单设 `withSession = false;` 或 `withGlobal = false;` 只构建本地服务和终端，单设 `withDirect = true;` 会加上 Qt 6 和 GTK 3/4 直连客户端。只需要 Qt 5.15 客户端时单设 `withQt5 = true;`。单选 `withFcitx5` 或 `withIBus` 时默认只提供对应插件和设置。需要同时构建独立桌面再设 `withSession = true;`。NixOS 模块遇到没有全局服务的独立版包，会跳过自动启动、KWin 虚拟键盘和输入模块环境配置。
 
 ## 开发环境
 
-开发环境提供 CMake、Rust、Qt、Fcitx 5 和 IBus 构建依赖，并导出与运行库版本一致的 `FCITX_SOURCE` 和选定的词表目录 `PRELUDE_DATA`。直接运行 Cargo 的首次构建还需要访问依赖源或已有本机缓存。
+默认开发环境提供独立服务、设置和工具包客户端所需的依赖与 `PRELUDE_DATA`。直接运行 Cargo 的首次构建还需要访问依赖源或已有本机缓存。要构建旧框架插件或兼容版，改用 `nix develop -f nix/local.nix compatShell` 或 `nix develop .#compat`。兼容开发环境提供 Fcitx 5、IBus 和 `FCITX_SOURCE`。
 
 ```sh
 nix develop -f nix/local.nix devShell
 cmake -S platforms -B build/prelude -DCMAKE_BUILD_TYPE=Release \
-  -DPRELUDE_DESKTOP=ON -DPRELUDE_FCITX5=OFF -DPRELUDE_IBUS=OFF \
-  -DPRELUDE_FCITX_SOURCE="$FCITX_SOURCE" -DPRELUDE_DATA="$PRELUDE_DATA"
+  -DPRELUDE_DATA="$PRELUDE_DATA"
 cmake --build build/prelude --parallel 4
 ctest --test-dir build/prelude --output-on-failure
 ```
@@ -86,7 +125,8 @@ imports = [ inputs.prelude.nixosModules.install ];
 
   i18n.inputMethod = {
     type = "prelude";
-    # 可选。闻弦引擎已内置，只需列出想同时使用的兼容插件。
+    # 以下两项仅在需要旧版兼容插件时加入。
+    prelude.backend = "compat";
     prelude.addons = with pkgs; [
       qt6Packages.fcitx5-chinese-addons
       fcitx5-rime
@@ -96,7 +136,9 @@ imports = [ inputs.prelude.nixosModules.install ];
 }
 ```
 
-Qt 和 GTK 默认用 `fcitx` 客户端模块直连同一个闻弦服务。应用重建输入框时，按键可以通过这个连接排队，减少等待 KWin 重新接管键盘期间字母落入正文的情况。其他原生 Wayland 应用继续走合成器，X11 保留 XIM。请勿额外自启第二个 Fcitx 服务。
+在兼容版中，Qt 默认使用 `QT_IM_MODULE=fcitx`。若未另行指定，模块设置 `QT_IM_MODULES='prelude;fcitx'`，支持多模块的 Qt 先查找闻弦配套客户端。其他原生 Wayland 应用继续走合成器，X11 保留 XIM。兼容版使用自己的运行时，请勿额外自启第二个 Fcitx 服务。
+
+若只是部分应用的候选框和切换提示与预览不同，先运行 `prelude --check-input`，再通过 `prelude-qt -- kate --block -n --startanon` 启动新进程对照。更新系统配置后重新登录。`prelude-qt` 连接已有桌面服务，`prelude-run --temporary` 启动一份私有服务，两者的依赖和适用范围见[平台接入](portability.md#kde-应用显示了另一套候选框)。
 
 ### KDE Plasma 6 与 Wayland
 
@@ -104,17 +146,16 @@ Qt 和 GTK 默认用 `fcitx` 客户端模块直连同一个闻弦服务。应用
 
 ```nix
 programs.plasma.configFile."kwinrc"."Wayland" = {
-  InputMethod = "/run/current-system/sw/share/applications/org.wenxian.Prelude.InputMethod.desktop";
-  VirtualKeyboard = "org.wenxian.Prelude.InputMethod";
+  InputMethod = "/run/current-system/sw/share/applications/org.wenxian.Prelude.Wayland.desktop";
   VirtualKeyboardEnabled = true;
 };
 ```
 
 `autoStart` 默认开启。KDE Wayland 由 KWin 接管时，XDG 启动项会跳过启动。X11 和其他使用 XDG 自动启动的桌面仍走登录项。完全自行管理启动时可设 `i18n.inputMethod.prelude.autoStart = false`，这也会移除模块提供的 KWin 默认入口。
 
-模块通过 `prelude-with-addons` 提供配套的 Qt 5、Qt 6、GTK 3、GTK 4 输入模块和私有 ClassicUI。Kate、Konsole、系统设置等直连应用、KWin 原生输入和 XIM 终端共用闻弦候选栏排版。直连窗口使用实色背景，KWin 原生窗口可用背景模糊。在「键盘外观」关闭「闻弦候选窗」即可恢复兼容外观。升级输入模块后需要完全退出并重新启动应用。已经载入的旧模块不会随服务重载而替换。
+默认的独立服务让 Kate、Konsole、系统设置等直连应用与 KWin 原生输入、XIM 终端共用闻弦候选栏排版。直连窗口使用实色背景，KWin 原生窗口可用背景模糊。升级模块后需要重启应用。兼容版通过 `prelude-with-addons` 提供配套的 Qt、GTK 输入模块和私有 ClassicUI，KWin 文件名为 `org.wenxian.Prelude.InputMethod.desktop`。
 
-直连模块只从 `$XDG_RUNTIME_DIR/prelude-panel-v1` 读取当前独立版发布的 8 字节外观参数。文件由当前用户私有，服务退出后锁自动释放，残留文件不会让普通 Fcitx 进程套用闻弦样式。模块不需要读取个人短语、记录或模型，也不会改写 `~/.config/fcitx5`。自行打包的应用和沙盒可能使用自带的输入模块。
+兼容版的直连模块从 `$XDG_RUNTIME_DIR/prelude-panel-v1` 读取服务发布的 8 字节基础外观参数。启用[样式扩展](extensions.md)时，服务另行发布 `$XDG_RUNTIME_DIR/prelude-panel-v1-palette` 的 64 字节配色记录，旧客户端仍可使用原参数。文件由当前用户私有，服务退出后锁自动释放，残留文件不会让普通 Fcitx 进程套用闻弦样式。模块不需要读取个人短语、记录或模型，也不会改写 `~/.config/fcitx5`。自行打包的应用和沙盒可能使用自带的输入模块。
 
 若需要改用原生 Wayland 输入路径，可设 `i18n.inputMethod.prelude.toolkitModules = false`，并检查用户环境里是否另行指定了 `QT_IM_MODULE` 和 `GTK_IM_MODULE`。重新登录后生效。仅重载服务无法改变已运行应用的环境。
 
@@ -123,9 +164,9 @@ programs.plasma.configFile."kwinrc"."Wayland" = {
 如果启动菜单和终端打开了不同版本，先比较实际路径。两份包可能显示相同的版本号。
 
 ```bash
-type -a prelude prelude-service
+type -a prelude prelude-session prelude-global
 readlink -f /run/current-system/sw/bin/prelude
-readlink -f /run/current-system/sw/bin/prelude-service
+readlink -f /run/current-system/sw/bin/prelude-global
 for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" /run/current-system/sw/share; do
   for entry in "$dir"/applications/org.wenxian.Prelude*.desktop; do
     if test -f "$entry"; then
@@ -138,7 +179,7 @@ done
 
 Plasma 优先使用用户目录中的同名启动项。确认旧的 `org.wenxian.Prelude.desktop` 和 `org.wenxian.Prelude.InputMethod.desktop` 来自手动安装后，将它们备份到 `applications` 目录之外。同时检查 `~/.local/bin/prelude` 是否仍链接旧包。保留个人配置、词库和模型目录。运行 `kbuildsycoca6 --noincremental` 刷新菜单缓存。
 
-菜单更新后，KWin 中已经启动的服务可能仍是旧进程。可查询当前运行的文件。
+重新登录后，用 `prelude-session --check` 和 `prelude --check-input` 核对独立服务的接入情况。仅使用兼容版时，可通过下面的总线查询查看运行中的旧服务。
 
 ```bash
 pid=$(qdbus org.freedesktop.DBus /org/freedesktop/DBus \
@@ -158,10 +199,11 @@ gdbus emit --session --object-path /kwinrc \
 
 ### 可选设置
 
-下面的片段放入 `i18n.inputMethod.prelude`。颜色名称来自桌面外观目录。快捷短语通过 Fcitx 的 Quick Phrase 模块使用。
+下面的片段放入 `i18n.inputMethod.prelude`。只配置独立版外观时保留 `settings.desktop` 即可。完整示例使用兼容版和 Fcitx 的 Quick Phrase 模块。
 
 ```nix
 {
+  backend = "compat";
   quickPhrase.wx = "闻弦";
   # quickPhraseFiles.team = ./team.mb;
   settings = {
@@ -186,7 +228,7 @@ gdbus emit --session --object-path /kwinrc \
 
 - `settings.desktop` 写入 `/etc/xdg/prelude/desktop.json`。已有的 `~/.config/prelude/desktop.json` 优先，图形设置只写用户文件。
 - `settings.globalOptions`、`settings.inputMethod`、`settings.addons` 分别生成 `/etc/xdg/prelude/compat/` 中的 `config`、`profile` 和 `conf/<名称>.conf`。插件支持 `globalSection` 和 `sections`。每份文件依次查找用户的闻弦配置、系统的闻弦配置和原 Fcitx 5 配置。当前组里缺少闻弦时会自动补到末尾，保留已声明的默认项。
-- `ignoreUserConfig = true` 仅限制独立服务的兼容运行时。它会跳过用户 Fcitx 配置和用户词典，无法保存对应的学习结果。默认关闭。闻弦本身的隐私、学习和历史设置仍由用户管理。
+- `ignoreUserConfig = true` 仅限制兼容运行时。它会跳过用户 Fcitx 配置和用户词典，无法保存对应的学习结果。默认关闭。闻弦本身的隐私、学习和历史设置仍由用户管理。
 - `quickPhrase` 和 `quickPhraseFiles` 的内容以及系统配置会进入其他本机用户可读的 Nix store。个人短语、密钥、聊天和输入记录请留在用户目录。
 
 ## 保留原框架

@@ -1,6 +1,5 @@
 package com.shurufa.ime;
 import android.content.Context;
-import java.io.*;
 import java.util.concurrent.atomic.AtomicInteger;
 
 final class Endpoints {
@@ -13,12 +12,12 @@ final class PredictionJob {}
 final class ShurufaIME {
     static Engine engine;
     static final AtomicInteger published = new AtomicInteger();
-    static Engine engine(){return engine;}
-    static void installUpdate(WordPack p,Neural n,int baseline,boolean urgent){
-        if(engine!=null)engine.install(p,n,baseline);
-        published.incrementAndGet();
+    static {
+        PredictionDelivery.bind(new PredictionDelivery.Host() {
+            public Engine current(){return engine;}
+            public boolean composing(){return false;}
+            public boolean rankingEnabled(){return true;}
+            public void refresh(){published.incrementAndGet();}
+        }, Runnable::run, Runnable::run);
     }
-    static byte[] readAll(InputStream in) throws IOException { throw new IOException(); }
-    static UserModel userStore(Context c){throw new AssertionError();}
-    static File userFile(Context c){throw new AssertionError();}
 }

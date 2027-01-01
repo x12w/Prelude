@@ -129,7 +129,7 @@ public final class LookUiTest extends Instrumentation {
             c.getSharedPreferences("settings",0).edit().putInt("theme_mode",mode).apply();
             for (int style=Skin.FIRST_PRESET;style<Skin.STYLES.length;style++) {
                 String name=Skin.STYLES[style]+" "+mode;
-                PreludeUi ui=new PreludeUi(c,0,style);
+                PreludeUi ui=new PreludeUi(c,0,null,style);
                 EditionMaterial look=KeyMaterial.create(ui,Skin.load(c,Skin.get(c,Skin.presetId(style,0)))).edition;
                 int[] k=look.colors;
                 check(ratio(k[EditionLooks.INK],k[EditionLooks.KEY])>=4.5,"key ink "+name);

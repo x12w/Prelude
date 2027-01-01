@@ -2,6 +2,7 @@
 // desktop session or using anyone's runtime directory or preferences.
 #include "catalog.h"
 #include "client/prelude-panel.h"
+#include "client/prelude-popup.h"
 #include "client/style.h"
 #include "ribbon.h"
 #include <cmath>
@@ -16,6 +17,7 @@ using namespace prelude;
 static void compare(ClientPanel &client, Ribbon &expected, int hover = Ribbon::None) {
     auto native = expected.record(hover);
     CHECK(client.width() == expected.width && client.height() == expected.height);
+    CHECK(client.width() % 4 == 0 && client.height() % 4 == 0);
     for (auto &r : expected.hits)
         CHECK(client.hit(r.x + r.width / 2, r.y + r.height / 2) == r.index);
     const double scale = 1.5;
@@ -39,6 +41,12 @@ static void compare(ClientPanel &client, Ribbon &expected, int hover = Ribbon::N
 }
 
 int main() {
+    // Nine 22 pt rows on a short screen, versus a monitor with room to flip.
+    static_assert(prelude::besideCaret({257, 488}, {1, 20}, {1280, 800}));
+    static_assert(!prelude::besideCaret({257, 488}, {1, 20}, {1920, 1080}));
+    static_assert(!prelude::besideCaret({257, 488}, {1, 20}, {480, 800}));
+    static_assert(!prelude::besideCaret({732, 80}, {1, 20}, {1280, 800}));
+    static_assert(!prelude::besideCaret({257, 488}, {1, 20}, {752, 0}));
     char runtime[] = "/tmp/prelude-style-XXXXXX";
     CHECK(mkdtemp(runtime) && setenv("XDG_RUNTIME_DIR", runtime, 1) == 0);
     ClientPanel client;
@@ -69,6 +77,17 @@ int main() {
             const auto hit = r.hits.front();
             CHECK(client.hover(hit.x + 1, hit.y + 1));
             compare(client, r, 0);
+            // Two palettes, three border widths, all built-in materials,
+            // and no retained custom state after a lease is dropped.
+            r.custom = {1, {0xe5eee9, 0xffffff, 0xc9eee2, 0x091119, 0x136443, 0xffffff},
+                         {0x0b1618, 0x102120, 0x263b38, 0xf2fdf8, 0x85e9bf, 0x13241b},
+                         uint32_t(i % 12 * 2), uint32_t(i % 3)};
+            publisher.publish({1, uint8_t(i), uint8_t(r.accent), uint8_t(r.fontSize),
+                               uint8_t(r.dark), uint8_t(r.vertical), uint8_t(r.quiet), 1}, r.custom);
+            CHECK(update());
+            for (const auto &item : r.items) client.add((item.label + ". ").c_str(), item.text.c_str());
+            client.layout();
+            compare(client, r);
         }
         publisher.publish({1, 0, 0, 13, 0, 0, 0, 1});
         Ribbon notice;
@@ -141,6 +160,20 @@ int main() {
     }
     CHECK(!update());
     const auto file = ClientStyle::path();
+    std::filesystem::resize_file(file, 0);
+    {
+        StylePublisher recovery;
+        recovery.publish({1, 1, 0, 13, 0, 0, 0, 1});
+        CHECK(update());
+        std::filesystem::remove(file);
+        CHECK(!update());
+        recovery.publish({1, 1, 0, 13, 0, 0, 0, 1});
+        CHECK(update());
+        std::filesystem::rename(file, file + ".old");
+        recovery.publish({1, 1, 0, 13, 0, 0, 0, 1});
+        CHECK(update());
+    }
+    CHECK(!update());
     std::filesystem::resize_file(file, 4);
     StylePublisher conflict;
     conflict.publish({1, 0, 0, 13, 0, 0, 0, 1});

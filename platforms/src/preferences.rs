@@ -88,6 +88,14 @@ fn mode(code: &str) -> io::Result<Mode> {
 fn installed(dir: &Path, m: Mode) -> bool {
     !m.foreign() || crate::bundles::installed(dir, m.code())
 }
+/// Values and method order come from a single revision of the profile.
+/// Disabled methods follow configured ones in the built-in display order.
+pub(crate) struct Snapshot {
+    pub values: Vec<(String, i32)>,
+    pub ordered: Vec<Mode>,
+    pub usable: Vec<Mode>,
+}
+
 #[derive(Clone)]
 pub struct Preferences(Value);
 impl Default for Preferences {
@@ -353,37 +361,57 @@ impl Preferences {
         }
         Ok(())
     }
-    pub fn summary(&self, dir: &Path) -> io::Result<String> {
-        let mut rows = String::new();
+    pub(crate) fn snapshot(&self, dir: &Path) -> io::Result<Snapshot> {
+        let mut values = Vec::new();
         for key in OPTIONS
             .iter()
             .map(|v| v.0)
             .chain(["default", "managed", "onSwitch", "onClose", "undoPick"])
         {
-            rows += &format!("{key}\t{}\n", self.value(dir, key)?);
+            values.push((key.into(), self.value(dir, key)?));
         }
-        let list = self.modes()?;
+        let mut ordered = self.modes()?;
+        let mut installed_modes = Vec::new();
         for mode in methods() {
             let code = mode.code();
             for feature in LIMITS {
                 let key = format!("skip.{code}.{feature}");
                 if let Ok(v) = self.get(&key) {
-                    rows += &format!("{key}\t{v}\n");
+                    values.push((key, v));
                 }
             }
-            rows += &format!("cycle.{code}\t{}\n", self.in_cycle(mode)? as i32);
-            rows += &format!(
-                "enable.{code}\t{}\ninstalled.{code}\t{}\norder.{code}\t{}\n",
-                list.contains(&mode) as i32,
-                installed(dir, mode) as i32,
-                list.iter()
-                    .position(|&m| m == mode)
-                    .map(|i| i + 1)
-                    .unwrap_or_default()
-            );
+            let available = installed(dir, mode);
+            if available {
+                installed_modes.push(mode);
+            }
+            let order = ordered.iter().position(|&m| m == mode).map_or(0, |i| i + 1);
+            values.push((format!("cycle.{code}"), self.in_cycle(mode)? as i32));
+            values.push((format!("enable.{code}"), i32::from(order != 0)));
+            values.push((format!("installed.{code}"), available as i32));
+            values.push((format!("order.{code}"), order as i32));
+        }
+        let usable = self.settings(|m| installed_modes.contains(&m)).enabled;
+        for mode in Settings::default().enabled.into_iter().chain(methods()) {
+            if !ordered.contains(&mode) {
+                ordered.push(mode);
+            }
+        }
+        Ok(Snapshot {
+            values,
+            ordered,
+            usable,
+        })
+    }
+
+    pub fn summary(&self, dir: &Path) -> io::Result<String> {
+        use std::fmt::Write;
+        let mut rows = String::new();
+        for (key, value) in self.snapshot(dir)?.values {
+            writeln!(rows, "{key}\t{value}").unwrap();
         }
         Ok(rows)
     }
+
     fn value(&self, dir: &Path, key: &str) -> io::Result<i32> {
         match key {
             "onSwitch" | "onClose" => Ok(composition::read(dir, key == "onClose") as i32),
@@ -435,4 +463,37 @@ pub fn reorder(dir: &Path, code: &str, direction: &str) -> io::Result<String> {
     prefs.0["modes"] = json!(list.into_iter().map(Mode::code).collect::<Vec<_>>());
     prefs.save(dir)?;
     prefs.summary(dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn displayed_methods_follow_saved_order_and_runtime_availability() {
+        let dir = std::env::temp_dir().join(format!("prelude-missing-{}", std::process::id()));
+        let prefs = Preferences(json!({
+            "version": 1, "modes": ["ja", "wubi", "pinyin"], "default": "ja", "cycle.wubi": false
+        }));
+        let view = prefs.snapshot(&dir).unwrap();
+        assert_eq!(
+            &view.ordered[..4],
+            &[
+                Mode::Japanese,
+                Mode::Wubi,
+                Mode::Pinyin,
+                Mode::EnglishPredict
+            ]
+        );
+        assert_eq!(view.usable, vec![Mode::Wubi, Mode::Pinyin]);
+        assert_eq!(view.ordered.len(), methods().count());
+        assert!(!view.ordered.contains(&Mode::T9));
+        assert!(!view.ordered.contains(&Mode::English));
+        let options: std::collections::HashMap<_, _> = view.values.into_iter().collect();
+        assert_eq!(options["cycle.wubi"], 0);
+        assert_eq!(options["installed.ja"], 0);
+        assert_eq!(options["enable.ja"], 1);
+        let missing = Preferences(json!({"version":1, "modes":["ja"], "default":"ja"}));
+        assert_eq!(missing.snapshot(&dir).unwrap().usable, vec![Mode::Pinyin]);
+    }
 }

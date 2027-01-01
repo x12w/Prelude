@@ -9,10 +9,15 @@ CATALOG = BASE / "src/ui.tsv"
 DESKTOP = BASE / "linux/desktop"
 # Nix only ships the Linux sources. The combined source archive includes all hosts.
 SOURCES = [
-    *(DESKTOP / name for name in ("Main.qml", "controller.cpp", "integration.cpp",
+    BASE / "src/predictions/bindings.rs", BASE / "src/local/terminal/config.rs",
+    BASE / "src/local/terminal/look.rs",
+    *sorted(DESKTOP.glob("*.qml")),
+    *(DESKTOP / name for name in ("controller.cpp", "integration.cpp",
                                   "library.cpp", "trial.cpp", "candidate_panel.cpp", "main.cpp")),
+    BASE / "linux/labels.h", BASE / "linux/direct/client.cpp",
     BASE / "linux/keys.h", BASE / "linux/fcitx5.cpp", BASE / "linux/ibus.cpp",
-    BASE.parent / "engine/include/prelude_card.h",
+    BASE.parent / "engine/include/prelude_settings.h",
+    BASE.parent / "engine/include/prelude_card.h", BASE.parent / "engine/include/prelude_modes.h",
 ]
 for folder, files in (
     ("windows", ["settings.cpp", "settings_io.h", "win.h", "card.cpp"]),

@@ -22,36 +22,16 @@ static inline NSString *PRECommand(NSString *op, NSString *a, NSString *b, NSStr
     return PRETake(prelude_command(NULL, op.UTF8String, a.UTF8String, b.UTF8String, c.UTF8String));
 }
 
-static inline NSDictionary<NSString *, NSNumber *> *PREPreferences(void) {
-    NSString *summary = PRECommand(@"settings", nil, nil, nil);
-    if (!summary) return nil;
-    NSMutableDictionary *prefs = [NSMutableDictionary dictionary];
-    for (NSString *line in [summary componentsSeparatedByString:@"\n"]) {
-        NSArray<NSString *> *fields = [line componentsSeparatedByString:@"\t"];
-        if (fields.count == 2) prefs[fields[0]] = @(fields[1].integerValue);
-    }
-    return prefs;
-}
+@interface PREDesktopOptions : NSObject
+@property(nonatomic, readonly) NSDictionary<NSString *, NSNumber *> *values;
+@property(nonatomic, readonly) NSArray<NSNumber *> *ordered, *available;
++ (instancetype)read;
+@end
 
 static inline NSString *PREModeKey(NSString *prefix, NSInteger mode) {
     return [prefix stringByAppendingString:@(pre_code((int)mode))];
 }
 
-static inline NSArray<NSNumber *> *PREModes(NSDictionary<NSString *, NSNumber *> *prefs, BOOL filter) {
-    NSMutableArray *result = [NSMutableArray array];
-    for (NSNumber *number in @[@0, @4, @2, @5, @6, @7, @8, @9, @10, @11]) {
-        int m = number.intValue;
-        if (filter && (!prefs[PREModeKey(@"enable.", m)].boolValue ||
-                       !prefs[PREModeKey(@"installed.", m)].boolValue)) continue;
-        [result addObject:number];
-    }
-    [result sortUsingComparator:^NSComparisonResult(NSNumber *a, NSNumber *b) {
-        int i = prefs[PREModeKey(@"order.", a.intValue)].intValue ?: 100;
-        int j = prefs[PREModeKey(@"order.", b.intValue)].intValue ?: 100;
-        return [@(i) compare:@(j)];
-    }];
-    return result;
-}
 static inline unsigned PREModifiers(NSEventModifierFlags f) {
     return ((f & NSEventModifierFlagShift) ? PRE_SHIFT : 0)
          | ((f & NSEventModifierFlagControl) ? PRE_CTRL : 0)

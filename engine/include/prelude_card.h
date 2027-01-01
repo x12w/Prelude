@@ -1,7 +1,7 @@
 // Candidate geometry in logical pixels. Both the IME and its trial editor
 // consume the same frames. All strings and measurements belong to the host.
 #pragma once
-#include "prelude.h"
+#include "prelude_modes.h"
 #include "prelude_art.h"
 
 typedef struct PreRect { double x, y, w, h; } PreRect;
@@ -37,15 +37,6 @@ static inline int pre_sample_move(int index, int pageSize, int hit) {
     return (unsigned)next < PRE_SAMPLE_WORDS ? next : index;
 }
 
-static inline const char *pre_name(int mode) {
-    static const char *const names[]={"全拼","英文直通","五笔","Prelude","English","日本語","한국어",
-        "Español","Français","Deutsch","Português","Русский"};
-    return mode>=PRE_PINYIN&&mode<=PRE_RUSSIAN?names[mode]:"Prelude";
-}
-static inline const char *pre_code(int mode){
-    static const char *const codes[]={"pinyin","","wubi","","en","ja","ko","es","fr","de","pt","ru"};
-    return mode>=PRE_PINYIN&&mode<=PRE_RUSSIAN?codes[mode]:"";
-}
 static inline int pre_contains(PreRect r, double x, double y) {
     return x>=r.x && y>=r.y && x<r.x+r.w && y<r.y+r.h;
 }

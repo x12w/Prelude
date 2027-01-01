@@ -1,0 +1,58 @@
+#!/bin/sh
+# Scope toolkit selection to a single process tree. Never change login
+# settings, the compositor's input method or another application's IM.
+set -eu
+host='@CMAKE_INSTALL_FULL_BINDIR@/prelude-local'
+
+usage() {
+    echo "Usage: prelude-run [--temporary] [--] PROGRAM [ARG ...]
+Start prelude-local serve first, or use --temporary for a private host
+that exits with the foreground program. Use a new application process."
+}
+
+temporary=false
+case ${1-} in
+    --help|-h) usage; exit 0 ;;
+    --temporary) temporary=true; shift ;;
+esac
+if [ "${1-}" = -- ]; then shift; fi
+if [ "$#" -eq 0 ]; then usage >&2; exit 2; fi
+
+if "$temporary"; then
+    # Do not let this socket collide with, or replace, a running service.
+    runtime=$(mktemp -d "${XDG_RUNTIME_DIR:-/tmp}/prelude-run.XXXXXXXX")
+    export PRELUDE_SOCKET="$runtime/input.sock"
+    pid=
+    cleanup() {
+        trap - EXIT HUP INT TERM
+        if [ -n "$pid" ]; then
+            kill "$pid" 2>/dev/null || :
+            wait "$pid" 2>/dev/null || :
+        fi
+        rm -f -- "$runtime/input.sock" "$runtime/input.sock.lock"
+        rmdir -- "$runtime"
+    }
+    trap cleanup EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    "$host" serve --socket "$PRELUDE_SOCKET" </dev/null &
+    pid=$!
+    count=0
+    while [ ! -S "$PRELUDE_SOCKET" ] && kill -0 "$pid" 2>/dev/null && [ "$count" -lt 200 ]; do
+        count=$((count+1))
+        sleep 0.05
+    done
+fi
+if ! "$host" doctor --connect >/dev/null; then
+    echo "Start prelude-local serve first or use prelude-run --temporary." >&2
+    exit 1
+fi
+
+# shellcheck disable=SC1091
+. '@CMAKE_INSTALL_FULL_DATADIR@/prelude/session/toolkits.sh'
+if "$temporary"; then
+    "$@"
+else
+    exec "$@"
+fi

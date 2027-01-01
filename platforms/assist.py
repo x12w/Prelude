@@ -1,7 +1,5 @@
-"""Compile desktop spelling, symbol, emoji and kaomoji indexes from the Android release tables."""
+"""Compile desktop spelling, symbol, emoji and kaomoji indexes from shared release tables."""
 from collections import defaultdict
-import json
-import re
 import shutil
 import string
 
@@ -15,18 +13,16 @@ def table(path):
             yield row.split('\t')
 
 
-def calls(source, method):
-    # These literal arrays are intentionally shared. Fail closed on a future
-    # change to the Android format instead of packaging a partial table.
-    found = re.findall(r'^\s*' + method + r'\((.*)\);$', source, re.M)
-    if len(found) < 40:
-        raise ValueError('expected Android symbol declarations')
-    for args in found:
-        yield json.loads('[' + args + ']')
+def symbols(path, columns):
+    rows = list(table(path))
+    if not rows or len({row[0] for row in rows}) != len(rows):
+        raise ValueError(f'{path}: missing or duplicate symbol')
+    if any(len(row) < columns or not all(row) for row in rows):
+        raise ValueError(f'{path}: incomplete row')
+    return rows
 
 
 def build(root, data, tmp):
-    java = root / 'android/src/com/shurufa/ime'
     emoji = root / 'android/emoji'
     entries = defaultdict(dict)
 
@@ -35,7 +31,7 @@ def build(root, data, tmp):
             raise ValueError('bad desktop input entry')
         entries[kind, key][value] = None
 
-    for symbol, *names in calls((java / 'SymbolCandidates.java').read_text('utf-8'), 'put'):
+    for symbol, *names in symbols(emoji / 'symbols-pinyin.tsv', 2):
         for spelling in names:
             key = spelling.replace(' ', '')
             record('symbol', key, spelling + '|' + symbol)
@@ -45,23 +41,17 @@ def build(root, data, tmp):
     for char in string.punctuation:
         record('menu', 'fh', char)
         record('menu', char, char)
-    for symbol, *names in calls((java / 'SymbolNames.java').read_text('utf-8'), 'add'):
+    for symbol, *names in symbols(emoji / 'symbols-local.tsv', 1 + len(LANGS)):
         if len(names) != len(LANGS):
             raise ValueError('missing local symbol readings')
         for lang, words in zip(LANGS, names):
             for word in words.split():
                 record('sym-' + lang, word, symbol)
 
-    text = (java / 'Kaomoji.java').read_text('utf-8').split('CATS = {', 1)[1].split('};', 1)[0]
-    cats = []
-    for line in text.splitlines():
-        if line.strip() == '{':
-            cats.append([])
-        elif line.strip().startswith('"'):
-            cats[-1].extend(json.loads('[' + line.strip().rstrip(',') + ']'))
-    if len(cats) != len(FACES) or min(map(len, cats)) < 8:
-        raise ValueError('missing face category')
-    for category, values in zip(FACES, cats):
+    cats = symbols(emoji / 'kaomoji.tsv', 9)
+    if [row[0] for row in cats] != FACES:
+        raise ValueError('invalid face categories')
+    for category, *values in cats:
         for value in values:
             record('menu', category, value)
             record('menu', 'ywz', value)

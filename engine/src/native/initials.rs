@@ -1251,6 +1251,33 @@ fn offer_cut(choices: &mut Vec<Choice>, keys: &str, text: &str, slot: usize) {
 }
 
 impl NineSource {
+    pub(super) fn prepare(&self, trie: &Trie, words: Option<&Words>) -> io::Result<()> {
+        let model = super::data::optional(&self.path, true, |path| Nine::load(path, trie))?;
+        if self.path.with_file_name("nine-order.bin").try_exists()?
+            && model.as_ref().is_none_or(|m| m.orders.is_empty())
+        {
+            return Err(invalid("invalid or unpaired nine-key ordering"));
+        }
+        if self.path.with_file_name("nine-short.bin").try_exists()?
+            && model.as_ref().is_none_or(|m| m.short.is_none() || m.orders.is_empty())
+        {
+            return Err(invalid("invalid or unpaired short digit paths"));
+        }
+        let clauses = super::data::optional(
+            &self.path.with_file_name("nine-phrases.bin"),
+            true,
+            |path| {
+                let words = words
+                    .filter(|_| model.as_ref().is_some_and(|m| !m.orders.is_empty()))
+                    .ok_or_else(|| invalid("unpaired nine-key phrases"))?;
+                super::phrases::Phrases::load(path, trie, words)
+            },
+        )?;
+        let _ = self.clauses.set(clauses);
+        let _ = self.model.set(model);
+        Ok(())
+    }
+
     pub(super) fn first_digits(
         &self,
         frame: &DigitFrame,

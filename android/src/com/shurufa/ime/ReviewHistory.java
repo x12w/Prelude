@@ -3,25 +3,19 @@ package com.shurufa.ime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.regex.Pattern;
+import java.util.Map;
 
 /** Only an explicit choice on an unchanged, eligible row authorizes batch learning.
  * The containing UserModel owns the lock. Identity is stable even when the IME appends rows. */
 final class ReviewHistory {
-    static final int MAX_SELECTED = 512;
-    static final long DAY = 86400000L;
-    private static final Pattern HAN = Pattern.compile("[一-鿿]{2,16}");
-    private static final Pattern BLOCK = Pattern.compile(
-        "密码|密碼|口令|验证码|驗證碼|校验码|动态码|取件码|安全码|密钥|助记词|令牌|账号|帐号|账户|用户名|银行卡|卡号|开户|支付|转账|"
-        + "身份证|护照|证件|住址|地址|小区|单元楼|收件人|联系人|手机号|手机号码|电话|邮箱|微信号|微信號|電話|門牌|门牌|住在|通行码|支付码|付款码|收款码|信用卡|储蓄卡|社保|医保|"
-        + "病历|病歷|诊断|病情|处方|患者|出生日期|姓名|真名|实名|我叫|保密|机密|秘密|"
-        + "[零〇一二三四五六七八九两兩幺壹贰叁肆伍陆柒捌玖]{3,}|(.)\\1\\1");
-    static boolean sensitive(String text) { return text != null && BLOCK.matcher(text).find(); }
-    static boolean eligible(String text) {
-        return text != null && HAN.matcher(text).matches() && !BLOCK.matcher(text).find();
-    }
+    static final int MAX_SELECTED = LearningRules.REVIEW_LIMIT;
+    static final long DAY = LearningPolicy.DAY_MILLIS;
+
+    static boolean sensitive(String text) { return DecoderBackend.LEARNING.sensitive(text); }
+    static boolean eligible(String text) { return DecoderBackend.LEARNING.eligible(text); }
 
     static final class Row {
         // Only unlinking a neighbour preserves this in-memory identity. A user
@@ -42,7 +36,7 @@ final class ReviewHistory {
             this.text = text;
             this.follows = follows;
             this.reading = reading != null && !reading.isEmpty()
-                    && WordPack.validReading(text, reading.replace('/', ' ')) ? reading : "";
+                    && SpellingMatcher.validReading(text, reading.replace('/', ' ')) ? reading : "";
             this.approvedAt = approvedAt > 0 && eligible(text) ? approvedAt : 0;
         }
         boolean approved() { return approvedAt > 0; }
@@ -51,14 +45,27 @@ final class ReviewHistory {
     static final class Snapshot {
         final List<Row> selected;
         final long trainedAt;
-        final java.util.Map<Row, Row> preceding;
+        final Map<Row, Row> preceding;
         Snapshot(List<Row> selected, long at) {
             this(selected, at, Collections.<Row, Row>emptyMap());
         }
-        Snapshot(List<Row> selected, long at, java.util.Map<Row, Row> preceding) {
-            this.selected = Collections.unmodifiableList(selected);
-            this.preceding = Collections.unmodifiableMap(preceding);
+        Snapshot(List<Row> selected, long at, Map<Row, Row> preceding) {
+            // A link cannot authorize a row. Keep only explicit edges whose
+            // two immutable identities belong to this grant, even after edits.
+            this.selected = Collections.unmodifiableList(new ArrayList<>(selected));
             trainedAt = at;
+            if (preceding.isEmpty()) {
+                this.preceding = Collections.emptyMap();
+                return;
+            }
+            HashSet<Row> granted = new HashSet<>(selected);
+            Map<Row, Row> links = new HashMap<>();
+            for (Row row : selected) {
+                Row previous = preceding.get(row);
+                if (row.follows && row.approved() && previous != null && previous != row
+                        && previous.approved() && granted.contains(previous)) links.put(row, previous);
+            }
+            this.preceding = Collections.unmodifiableMap(links);
         }
     }
 
@@ -127,10 +134,10 @@ final class ReviewHistory {
                 rows.set(i, new Row(row.text, row.reading, 0, row.follows));
             else selected.add(row);
         }
-        java.util.Map<Row, Row> preceding = new java.util.HashMap<>();
+        Map<Row, Row> preceding = new HashMap<>();
         for (int i = 1; i < rows.size(); ++i) {
             Row current = rows.get(i), previous = rows.get(i - 1);
-            if (current.follows && current.approved() && previous.approved()) preceding.put(current, previous);
+            if (current.follows && current.approved()) preceding.put(current, previous);
         }
         snapshot = new Snapshot(selected, selected.isEmpty() ? 0 : time, preceding);
     }

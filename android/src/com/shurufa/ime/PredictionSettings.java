@@ -15,27 +15,41 @@ import java.util.Locale;
 
 /** Settings that never expose a history row. ReviewPage is behind the records lock. */
 final class PredictionSettings {
-    static final int PICK = 144, PICK_DIRECTORY = 145;
     private static final String[] CYCLES = {"仅手动", "每天", "每 7 天", "每 30 天"};
     private static final int[] DAYS = {0, 1, 7, 30};
     private final SettingsActivity a;
     private PreludeUi ui;
     private boolean busy;
     private Uri picked;
-    private boolean directory;
+    private int request;
     private PredictionUpdates.Pack shown;
     private String shownWords, shownModel;
+    private final PredictionFilePanel local;
     private boolean refreshQueued;
 
     PredictionSettings(SettingsActivity activity, PreludeUi style) {
         a = activity;
         ui = style;
+        local = new PredictionFilePanel(a, new PredictionFilePanel.Host() {
+            public void choose(int request) { chooseFile(request); }
+            public void apply(final LocalPrediction<?> slot, final LocalPrediction<?>.Preview replacement) {
+                perform(new Work() { public String run() throws IOException {
+                    if (replacement == null) {
+                        slot.restore(a);
+                        return I18n.t("已恢复内置版本");
+                    }
+                    replacement.install(a);
+                    return I18n.t("已导入本机副本");
+                } });
+            }
+        });
     }
 
     void setStyle(PreludeUi style) { ui = style; }
 
     void build(LinearLayout page,String language) {
         if (language==null) {
+            if (InputChoices.uses(prefs(),"zh")) chineseLinks(page);
             page.addView(new LanguagePanel(a,ui,true,null));
             return;
         }
@@ -46,6 +60,7 @@ final class PredictionSettings {
         } else if ("zh".equals(language)) {
             java.util.Set<String> layouts=InputChoices.saved(prefs(),"zh");
             boolean phonetic=InputChoices.phonetic(layouts);
+            chineseLinks(page);
             if (phonetic) chineseCandidates(page);
             else {
                 page.addView(a.header(I18n.t("中文候选")));
@@ -54,7 +69,6 @@ final class PredictionSettings {
                 page.addView(options);
             }
             if (InputChoices.supportsKeys("zh",layouts)) keySettings(page,language);
-            if (phonetic) buildChinese(page);
             page.addView(new LanguagePanel(a,ui,true,language));
         } else if ("en".equals(language)) {
             if (InputChoices.option(prefs(),language,InputChoices.DICTIONARY)) english(page);
@@ -80,7 +94,7 @@ final class PredictionSettings {
         page.addView(a.header(I18n.t("按键预测")));
         LinearLayout keys=a.card();
         String status=LanguageProfile.validCode(code) ? I18n.t("语言包")+" · v"+LanguagePacks.version(a,code)
-                : I18n.status(ShurufaIME.keyModelStatus("en".equals(code)));
+                : I18n.status(KeyModels.status("en".equals(code)));
         if ("zh".equals(code) && !InputChoices.phonetic(InputChoices.saved(prefs(),code)))
             status=I18n.t("五笔")+" · "+I18n.t("基础词库");
         if (!InputChoices.uses(prefs(),code,InputChoices.KEYS)) status=I18n.t("已关闭");
@@ -100,7 +114,7 @@ final class PredictionSettings {
                 ui.dialog(I18n.t("清除习惯统计？"),I18n.name(code)+" · "+I18n.t("预测会回到默认排序，之后重新统计。"),null,
                         new PreludeUi.Btn(I18n.t("取消"),0,null),
                         new PreludeUi.Btn(I18n.t("清除"),1,new Runnable() { public void run() {
-                            boolean ok=ShurufaIME.clearLanguageHabits(a,"en".equals(code));
+                            boolean ok=HabitStore.clearLanguage(a,"en".equals(code));
                             a.toast(ok ? I18n.t("已清除") : I18n.t("保存失败，请检查存储空间"));
                             a.refreshPrediction();
                         } })).show();
@@ -155,11 +169,39 @@ final class PredictionSettings {
         page.addView(memory);
     }
 
-    private void buildChinese(LinearLayout page) {
+    private void chineseLinks(LinearLayout page) {
+        LinearLayout group=a.card();
+        a.sectionLink(group,SettingsSection.RESOURCES,I18n.t("我的词库")+" · "+I18n.t("长句模型"));
+        a.sectionLink(group,SettingsSection.LEARNING,I18n.t("个人模型训练")+" · "+I18n.t("输入习惯"));
+        if (group.getChildCount()>0) page.addView(group);
+    }
 
+    void learning(LinearLayout page) {
+
+        LinearLayout learning = a.card();
+        a.info(I18n.t("保留最近 2 万条中文输入，作为可审阅的训练数据。密码框和隐私模式不记录。关闭后停止新增，已有记录保留。")).switchRow(learning, R.drawable.ic_history, I18n.t("保存中文历史"), null, "record_chinese", true);
+        a.info(I18n.t("改选候选后，相同输入方式下的排名会更快提高。简拼、混拼、全拼、九键和联想分别调整。输入框确认删词后，只撤回这次选词产生的学习。")).switchRow(learning, R.drawable.ic_tune, I18n.t("即时调频"), null, "instant_learning", true);
+        a.info(I18n.t("开启保存中文历史和即时调频后，同一输入框内最近选过的词及搭配会优先推荐，越近影响越大。最多保留 48 个词，切换输入框或进入隐私模式即清空，不另存记录。"))
+                .valueRow(learning, R.drawable.ic_delay, I18n.t("近期对话联想"), null,
+                        new String[]{I18n.t("关闭"),I18n.t("1 分钟"),I18n.t("5 分钟"),I18n.t("15 分钟"),I18n.t("30 分钟"),I18n.t("1 小时")},
+                        new int[]{0,1,5,15,30,60}, ConversationWindow.PREF, 0);
+        page.addView(learning);
+
+        page.addView(a.header(I18n.t("输入习惯")));
+        LinearLayout habit = a.card();
+        a.info(I18n.t("根据成功上屏的选词调整排序。常打 nh、nih、nhao 时，优先显示声母匹配的候选。全拼和九键保留原有排序。累计 30 次且全键样本充足后开始调整简拼。开启智能按键和即时调频时，也会保存相邻按键的次数。清除统计会一起清除这些次数。")).switchRow(habit, R.drawable.ic_spark, I18n.t("按输入习惯调整"), null, "habit_adapt", true);
+        boolean adapt = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("habit_adapt", true);
+        a.info(I18n.t("根据最近的输入统计出来的习惯，以及正在做的调整。")).row(habit, R.drawable.ic_history, I18n.t("当前习惯"),
+                adapt ? describe(HabitStore.current(a)) : I18n.t("已暂停统计和调整，保留此前的计数"), null);
+        clearHabits(habit,"zh");
+        page.addView(habit);
+        training(page);
+    }
+
+    private void training(LinearLayout page) {
         page.addView(a.header(I18n.t("个人模型训练")));
         LinearLayout train = a.card();
-        final UserModel user = ShurufaIME.userStore(a);
+        final UserModel user = LocalRecords.userStore(a);
         ReviewHistory.Snapshot snap = user.reviewed();
         int days = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getInt(PredictionUpdates.MODEL_DAYS, 7);
         String model;
@@ -176,13 +218,14 @@ final class PredictionSettings {
         TextView link = a.info(I18n.t("逐条勾选哪些输入记录可以用于训练，默认都不勾选。打开前需要验证记录锁密码或指纹。")).row(train, R.drawable.ic_shield, I18n.t("审阅训练数据"), null, new View.OnClickListener() {
             public void onClick(View v) { a.openReview(); }
         });
+        ((View)link.getParent()).setTag("learning.review");
         link.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 20), null);
         a.info(I18n.t("马上用当前已确认的记录重建个人预测，不用等自动周期。")).row(train, R.drawable.ic_tune, I18n.t("立即训练"), null, new View.OnClickListener() {
             public void onClick(View v) { perform(new Work() {
                 public String run() throws IOException {
                     int n = user.reviewed().selected.size();
                     if (n == 0) return I18n.t("还没有确认的训练数据，请先审阅");
-                    user.updateReviewed(ShurufaIME.userFile(a), null, false, 0, System.currentTimeMillis());
+                    user.updateReviewed(LocalRecords.userFile(a), null, false, 0, System.currentTimeMillis());
                     PredictionUpdates.status(a).edit().remove("history_error").apply();
                     PredictionUpdates.schedule(a);
                     return I18n.t("训练完成，使用 ") + n + I18n.t(" 条记录");
@@ -192,25 +235,6 @@ final class PredictionSettings {
         a.info(I18n.t("按周期自动重建个人预测，近期的记录权重更高（约 30 天减半）。系统可能把后台任务延后。")).valueRow(train, R.drawable.ic_delay, I18n.t("自动训练"), null,
                 CYCLES, DAYS, PredictionUpdates.MODEL_DAYS, 2);
         page.addView(train);
-
-        page.addView(a.header(I18n.t("个人学习")));
-        LinearLayout learning = a.card();
-        a.info(I18n.t("保留最近 2 万条中文输入，作为可审阅的训练数据。密码框和隐私模式不记录。关闭后停止新增，已有记录保留。")).switchRow(learning, R.drawable.ic_history, I18n.t("保存中文历史"), null, "record_chinese", true);
-        a.info(I18n.t("改选候选后，相同输入方式下的排名会更快提高。简拼、混拼、全拼、九键和联想分别调整。输入框确认删词后，只撤回这次选词产生的学习。")).switchRow(learning, R.drawable.ic_tune, I18n.t("即时调频"), null, "instant_learning", true);
-        a.info(I18n.t("开启保存中文历史和即时调频后，同一输入框内最近选过的词及搭配会优先推荐，越近影响越大。最多保留 48 个词，切换输入框或进入隐私模式即清空，不另存记录。"))
-                .valueRow(learning, R.drawable.ic_delay, I18n.t("近期对话联想"), null,
-                        new String[]{I18n.t("关闭"),I18n.t("1 分钟"),I18n.t("5 分钟"),I18n.t("15 分钟"),I18n.t("30 分钟"),I18n.t("1 小时")},
-                        new int[]{0,1,5,15,30,60}, ConversationWindow.PREF, 0);
-        page.addView(learning);
-
-        page.addView(a.header(I18n.t("输入习惯")));
-        LinearLayout habit = a.card();
-        a.info(I18n.t("根据成功上屏的选词调整排序。常打 nh、nih、nhao 时，优先显示声母匹配的候选。全拼和九键保留原有排序。累计 30 次且全键样本充足后开始调整简拼。开启智能按键和即时调频时，也会保存相邻按键的次数。清除统计会一起清除这些次数。")).switchRow(habit, R.drawable.ic_spark, I18n.t("按输入习惯调整"), null, "habit_adapt", true);
-        boolean adapt = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE).getBoolean("habit_adapt", true);
-        a.info(I18n.t("根据最近的输入统计出来的习惯，以及正在做的调整。")).row(habit, R.drawable.ic_history, I18n.t("当前习惯"),
-                adapt ? describe(InputHabits.load(ShurufaIME.habitsFile(a))) : I18n.t("已暂停统计和调整，保留此前的计数"), null);
-        clearHabits(habit,"zh");
-        page.addView(habit);
     }
 
     void resources(LinearLayout page) {
@@ -219,16 +243,18 @@ final class PredictionSettings {
             a.interestLink(box,"zh");
             page.addView(box);
         }
-        buildUpdates(page,false);
-        if (InputChoices.uses(prefs(),"zh",InputChoices.CANDIDATES)) buildUpdates(page,true);
+        local.build(page, ui);
         dictionaries(page);
+        buildUpdates(page,false);
+        shownModel=null;
+        if (InputChoices.uses(prefs(),"zh",InputChoices.CANDIDATES)) buildUpdates(page,true);
     }
 
     private void chineseCandidates(LinearLayout page) {
         page.addView(a.header(I18n.t("中文候选")));
         LinearLayout options = a.card();
         a.info(I18n.t("用手机上的候选模型结合拼音与上文，对当前输入和空码联想进行排序。关闭后只用词频和搭配统计，候选和联想仍然保留。")).switchRow(options, R.drawable.ic_spark, I18n.t("智能排序"), null, "neural", true);
-        String nnStatus = ShurufaIME.neuralStatus();
+        String nnStatus = ChineseResources.neuralStatus();
         if (nnStatus != null) a.info(I18n.t("智能排序模型是否加载成功；加载失败时只用统计排序。")).row(options, R.drawable.ic_about, I18n.t("排序模型状态"), I18n.diagnostic(nnStatus), null);
         SharedPreferences preferences = a.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE);
         boolean smart = preferences.getBoolean("neural", true);
@@ -255,6 +281,17 @@ final class PredictionSettings {
         page.addView(options);
     }
 
+    private void chooseFile(int request) {
+        if (busy) { a.toast(I18n.t("正在处理上一次操作")); return; }
+        Intent open=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        open.addCategory(Intent.CATEGORY_OPENABLE);
+        open.setType("*/*");
+        open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        if (request==SettingsRequest.WORDS) open.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try { a.startActivityForResult(open,request); }
+        catch (android.content.ActivityNotFoundException e) { a.toast(I18n.t("手机未提供文件选择器")); }
+    }
+
     private void dictionaries(LinearLayout page) {
         page.addView(a.header(I18n.t("我的词库")));
         LinearLayout packs = a.card();
@@ -274,13 +311,7 @@ final class PredictionSettings {
         TextView pick = a.info(I18n.t("选一个词库文件。可以只导入一次，也可以授权定期读取同一个文件，文件更新后自动换成新版本。")).row(packs, R.drawable.ic_edit, loaded ? I18n.t("更换词库文件") : I18n.t("选择词库文件"),
                 null, new View.OnClickListener() {
             public void onClick(View v) {
-                if (busy) return;
-                Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                open.addCategory(Intent.CATEGORY_OPENABLE);
-                open.setType("*/*");
-                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                try { a.startActivityForResult(open, PICK); }
-                catch (android.content.ActivityNotFoundException e) { a.toast(I18n.t("手机未提供文件选择器")); }
+                chooseFile(SettingsRequest.WORDS);
             }
         });
         pick.setCompoundDrawables(null, null, ui.glyph(R.drawable.ic_next, ui.dim, 20), null);
@@ -295,7 +326,7 @@ final class PredictionSettings {
                             public void run() {
                                 Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
                                 open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                                try { a.startActivityForResult(open, PICK_DIRECTORY); }
+                                try { a.startActivityForResult(open, SettingsRequest.DIRECTORY); }
                                 catch (android.content.ActivityNotFoundException e) { a.toast(I18n.t("系统未提供文件夹选择器")); }
                             }
                         })).show();
@@ -513,7 +544,9 @@ final class PredictionSettings {
     private void remove(final boolean keep) {
         String label = keep ? I18n.t("停止跟踪") : I18n.t("移除扩展词库");
         a.getWindow().getDecorView().requestFocus();
-        ui.dialog(label + I18n.t("？"), keep ? I18n.t("保留当前词条，以后不会再读取这个文件。") : I18n.t("停止文件更新并删除本机副本。原文件保持不变。"), null,
+        ui.dialog(label + I18n.t("？"), keep
+                ? I18n.t("保留当前词条，以后不会再读取这个文件。")
+                : I18n.t("停止更新并删除本机副本。原文件和选词记录会保留，学过的词仍可能出现在候选中。"), null,
                 new PreludeUi.Btn(I18n.t("取消"), 0, null),
                 new PreludeUi.Btn(I18n.t("确定"), 1, new Runnable() {
                     public void run() { perform(new Work() {
@@ -549,20 +582,22 @@ final class PredictionSettings {
         });
     }
 
-    void picked(Uri uri, boolean tree) { picked = uri; directory = tree; }
+    void picked(Uri uri,int request) { picked=uri; this.request=request; }
 
     // 进入页面时，启动检查可能还在下载。等串行队列前面的工作结束后再比对，避免状态一直停在旧版本。
     private void refreshAfterMaintenance() {
-        if (refreshQueued) return;
+        if (refreshQueued || !a.showingResources()) return;
         refreshQueued = true;
         PredictionUpdates.IO.execute(new Runnable() {
             public void run() {
+                for (LocalPrediction<?> slot : PredictionFiles.ALL) slot.inspect(a);
                 a.runOnUiThread(new Runnable() {
                     public void run() {
                         refreshQueued = false;
                         if (!a.showingResources() || busy) return;
                         if (shown != PredictionUpdates.current() || !OfficialWords.status(a).equals(shownWords)
-                                || !ModelUpdates.status(a).equals(shownModel)) a.refreshPrediction();
+                                || shownModel!=null && !ModelUpdates.status(a).equals(shownModel)
+                                || local.changed()) a.refreshPrediction();
                     }
                 });
             }
@@ -571,15 +606,23 @@ final class PredictionSettings {
 
     void resume() {
         final Uri uri = picked;
-        final boolean tree = directory;
-        picked = null; directory = false;
+        final int choice=request;
+        picked=null; request=0;
         if (uri == null) {
             refreshAfterMaintenance();
             return;
         }
         perform(new Work() {
             public String run() throws IOException {
-                final PredictionUpdates.Pack preview = PredictionUpdates.read(a, uri, tree);
+                final LocalPrediction<?> slot = PredictionFilePanel.file(choice);
+                if (slot != null) {
+                    final LocalPrediction<?>.Preview model = slot.parse(DocumentIO.read(a, uri, slot.limit));
+                    a.runOnUiThread(new Runnable() {
+                        public void run() { if (a.showingResources()) local.confirm(ui, slot, model); }
+                    });
+                    return null;
+                }
+                final PredictionUpdates.Pack preview=PredictionUpdates.read(a,uri,choice==SettingsRequest.DIRECTORY);
                 preview.words.replaces(PredictionUpdates.current().words);
                 a.runOnUiThread(new Runnable() {
                     public void run() { if (a.showingResources()) confirm(preview); }

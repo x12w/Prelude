@@ -76,8 +76,10 @@ def evaluate(lib, work, root):
         ROOT / "prediction/daily-en.bin", replay.JAR,
         *(ROOT / "android/src/com/shurufa/ime" / name for name in (
             "LanguageArchive.java", "LanguageEngine.java", "EnglishArchive.java",
-            "EnglishEngine.java", "EnglishCandidates.java", "ScriptInput.java", "InterestCatalog.java")),
-        *sorted(adapter.LANG.glob("*.py")),
+            "EnglishEngine.java", "EnglishCandidates.java", "CandidateRow.java", "EmojiSuggestions.java",
+            "ScriptInput.java", "InterestCatalog.java",
+            "KeyGeometry.java", "TypingRules.java")),
+        *sorted(adapter.LANG.glob("*.py")), ROOT / "common/typing_rules.py", ROOT / "prediction/t9.txt",
         *(HERE.parent / "domains" / f for f in ("domain.py", "stage_android.py", "interest_feed.py", "qa.py")),
         *sorted(HERE.glob("*.py")), *sorted(HERE.glob("*.java"))
     ]

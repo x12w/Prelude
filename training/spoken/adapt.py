@@ -26,7 +26,7 @@ from initials import Aligned, VOCAB, DIM, HIDDEN
 from spelling import samples, ROOT
 
 BASE = "f3aa9341944346e04fe88336051ca40ca19000635acc0793f832db9a9c27751a"
-DIGITS = "22233344455566677778889999"
+DIGITS = (ROOT / "prediction/t9.txt").read_text("ascii").strip()
 EMB = VOCAB + 26
 OFFSET = 4 + (VOCAB - 1) * 2 + 3 * VOCAB * (HIDDEN + 4)
 MARKER = "prelude.spoken_rows"

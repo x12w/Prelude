@@ -59,10 +59,12 @@ static inline PreArt PREMaterial(NSString *dir, UITraitCollection *traits) {
     int choice = PREVisualOption(dir, @"touchLook");
     int mode = PREVisualOption(dir, @"theme");
     int dark = mode == 2 || (!mode && traits.userInterfaceStyle == UIUserInterfaceStyleDark);
-    PreArt base=pre_art(NULL, NULL, choice ? PRE_PORCELAIN+choice-1 : 0,
+    PreKeyStyle custom = prelude_keyboard_style(dir.fileSystemRepresentation);
+    // Choices 1 to 8 are the painted styles, the presets follow at 9.
+    PreArt base = pre_art(NULL, NULL, choice ? PRE_PORCELAIN+choice-1 : 0,
                    PREVisualOption(dir,@"accent")-1, dark, PREVisualOption(dir,@"quiet"));
     base.path = PRETrace;
-    return base;
+    return pre_with_style(base, &custom);
 }
 static inline NSArray<NSString *> *PREMaterialNames(void) {
     NSMutableArray *names = [NSMutableArray arrayWithObject:@"原生"];
@@ -169,6 +171,15 @@ static inline void PREPaintKeyAt(PreArt a, CGRect r, NSInteger row, PREKeyParts 
     PreColors c = a.c;
     BOOL primary = parts & (PREFocus|PREEnter);
     BOOL command = (parts & PREFunction) && !(parts & PRESpace);
+    if (a.style == PRE_EXTERNAL) {
+        if ((parts & PRECandidate) && !primary && !pressed) return;
+        unsigned fill = primary ? a.accent : command ? c.modifier : c.key;
+        if (pressed) fill = pre_mix(fill, primary ? c.onAccent : c.ink, 12);
+        PREPlate(r, a.radius, fill, 0);
+        if (a.border && !(parts & PRECandidate))
+            PREPlate(CGRectInset(r,a.border/2,a.border/2), a.radius, c.edge, a.border);
+        return;
+    }
     CGFloat radius = pre_looks[a.style].keyRadius;
     if (parts & PRECandidate) {
         if (!primary && !pressed) return;

@@ -335,18 +335,17 @@ final class ModelUpdates {
     }
 
     private static void install(Context c, Neural n, int baseline, boolean urgent) {
-        if (ShurufaIME.engine() == null) {
+        if (!PredictionDelivery.active()) {
             if (n != null) n.close(); // 冷启动将从已确认的本地状态加载
             return;
         }
         if (n == null) n = builtin(c);
-        ShurufaIME.installUpdate(PredictionUpdates.merged(), n, baseline, urgent);
+        PredictionDelivery.model(PredictionUpdates.merged(),n,baseline,urgent);
     }
 
     private static Neural builtin(Context c) {
-        try (InputStream m = c.getAssets().open("model.onnx"); InputStream v = c.getAssets().open("vocab.txt")) {
-            return new Neural(ShurufaIME.readAll(m), new String(ShurufaIME.readAll(v), StandardCharsets.UTF_8));
-        } catch (Throwable e) { return null; }
+        try { return ModelAssets.builtin(c); }
+        catch (Exception | LinkageError unavailable) { return null; }
     }
 
     static String rollback(Context c) {

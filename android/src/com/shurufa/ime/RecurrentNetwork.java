@@ -94,6 +94,11 @@ final class RecurrentNetwork {
         if (keys) System.arraycopy(keyInputs, id * gates.length, gates, 0, gates.length);
         else linear(embedding, id * dim, input, 0, dim, inputBias, gates, 0);
         linear(h, 0, state, 0, hidden, stateBias, recurrent, 0);
+        update(h, gates, recurrent);
+    }
+
+    static void update(float[] h, float[] gates, float[] recurrent) {
+        int hidden = h.length;
         // PyTorch GRU order is reset/update/new. Reset applies after the recurrent affine map.
         for (int i = 0; i < hidden; i++) {
             int j = i + hidden, k = j + hidden;

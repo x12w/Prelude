@@ -76,7 +76,7 @@ final class LanguageProfile {
         for (int i=0; i<letters.length(); i++) {
             char c = letters.charAt(i);
             if (!Character.isLetter(c) || letters.indexOf(c) != i || (!Character.isLowerCase(c)
-                    && !(korean() && "QWERTOP".indexOf(c) >= 0)))
+                    && !(korean() && TypingRules.SHIFTED.indexOf(c) >= 0)))
                 throw new IOException("layout letter");
         }
     }

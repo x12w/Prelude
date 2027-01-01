@@ -11,5 +11,6 @@ in
 self.packages.${system}
 // {
   devShell = self.devShells.${system}.default;
+  compatShell = self.devShells.${system}.compat;
   checks = self.checks.${system};
 }

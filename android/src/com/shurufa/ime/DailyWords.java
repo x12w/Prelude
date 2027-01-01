@@ -300,9 +300,18 @@ final class DailyWords implements AutoCloseable {
         // can save more keys than a highly frequent one-character alternative.
         double weight(String word) { return weight(word,1); }
 
+        // The Chinese spelling index already stores this model's label.
+        double indexedWeight(int label) {
+            return weight(labels[label-2],1,p[label-2]);
+        }
+
         private double weight(String word,double strength) {
+            return weight(word,strength,probability(word));
+        }
+
+        private double weight(String word,double strength,double raw) {
             Double local=near.get(word), cue=far.get(word), ending=endings.get(word);
-            double mass=probability(word) + strength*((local==null ? 0 : .25*local) + (cue==null ? 0 : .30*cue))
+            double mass=raw + strength*((local==null ? 0 : .25*local) + (cue==null ? 0 : .30*cue))
                     + (ending==null ? 0 : .5*ending);
             return word.length()>1 ? 2*mass : mass;
         }

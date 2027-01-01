@@ -1,0 +1,3 @@
+# Private GTK 3 cache, loaded only when Prelude is selected.
+"@CMAKE_INSTALL_FULL_LIBDIR@/prelude/gtk-3.0/3.0.0/immodules/im-prelude.so"
+"prelude-local" "Prelude" "" "" ""

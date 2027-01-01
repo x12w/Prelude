@@ -73,7 +73,7 @@
     NSString *name = _archive;
     NSUInteger size = _size;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSString *path = PREEnglishDirectory();
+        NSString *path = PREDataDirectory();
         BOOL allowed = YES;
 #if TARGET_OS_IOS
         allowed = path.length > 0;

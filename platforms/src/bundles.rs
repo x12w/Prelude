@@ -4,8 +4,9 @@
 use crate::{
     catalog::{self, digest, invalid, valid_hash, Catalog, Offer, Trust, MANIFEST},
     file,
-    interests::Interests,
+    interests::{Interests, Term},
     international::Language,
+    pack_catalog::{self, Pack},
     personal::now,
     preferences, profile,
 };
@@ -18,7 +19,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const STATE: &str = "packages-v1.json";
+pub(crate) const STATE: &str = "packages-v1.json";
 const INDEX: usize = 2 << 20;
 const READER: u32 = 62;
 const MAX_INTEREST: usize = 8 << 20;
@@ -412,8 +413,7 @@ fn has_language(dir: &Path, s: &Value, id: &str) -> bool {
         .is_ok_and(|h| s["revoked"].get(h).is_none() && blob(dir, h).is_ok_and(|f| f.is_file()))
 }
 
-fn list(dir: &Path, family: &str, channel: &str) -> io::Result<String> {
-    use std::fmt::Write;
+pub(crate) fn list(dir: &Path, family: &str, channel: &str) -> io::Result<Vec<Pack>> {
     let source = scope(family, channel)?;
     let s = state(dir)?;
     let mut entries = match s["sources"].get(&source) {
@@ -459,34 +459,68 @@ fn list(dir: &Path, family: &str, channel: &str) -> io::Result<String> {
             );
         }
     }
-    let mut lines = String::new();
+    // All language rows reflect the same preferences revision.
+    let prefs = if family == "languages" {
+        preferences::Preferences::read(dir).ok()
+    } else {
+        None
+    };
+    let mut items = Vec::with_capacity(entries.len());
     for (id, entry) in entries {
         let key = installed_key(family, &id)?;
         let local = &s["installed"][&key];
         let current = local["version"].as_u64().unwrap_or(0);
         let flag = if family == "languages" {
-            preferences::preference(dir, &format!("enable.{id}"), -1).unwrap_or(0) != 0
+            prefs
+                .as_ref()
+                .is_some_and(|p| p.flag(&format!("enable.{id}")))
         } else {
             local["enabled"].as_bool().unwrap_or(false)
         };
         let o = entry.offer;
         let usable = o.version > 0 && allowed(&s, &key, &o);
-        let _ = writeln!(
-            lines,
-            "{id}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{current}\t{}\t{}\t{}",
-            entry.locale,
-            entry.title,
-            entry.group,
-            entry.description,
-            o.size,
-            entry.count,
-            o.version,
-            flag as u8,
-            local["channel"].as_str().unwrap_or("-"),
-            usable as u8
-        );
+        items.push(Pack {
+            id,
+            locale: entry.locale,
+            title: entry.title,
+            group: entry.group,
+            description: entry.description,
+            bytes: o.size,
+            count: entry.count,
+            remote: o.version,
+            local: current,
+            enabled: flag,
+            channel: local["channel"].as_str().unwrap_or("-").into(),
+            available: usable,
+        });
     }
-    Ok(lines)
+    Ok(items)
+}
+
+pub(crate) fn glossary(dir: &Path, id: &str, visit: impl FnMut(Term<'_>)) -> io::Result<()> {
+    let family = "interests";
+    let key = installed_key(family, id)?;
+    let s = state(dir)?;
+    let local = &s["installed"][&key];
+    let receipt = hash(&local["receipt"])?;
+    let channel = local["channel"]
+        .as_str()
+        .ok_or_else(|| invalid("missing receipt channel"))?;
+    let catalog = Directory::cached(dir, family, channel, receipt)?;
+    let entry = catalog
+        .entries
+        .get(id)
+        .ok_or_else(|| invalid("missing receipt entry"))?;
+    let offer = &entry.offer;
+    if local["version"] != offer.version
+        || hash(&local["hash"])? != offer.sha
+        || catalog.revoked.contains(&offer.sha)
+        || !allowed(&s, &key, offer)
+    {
+        return Err(invalid("unavailable dictionary"));
+    }
+    let bytes = asset(dir, &offer.sha, offer.size)?;
+    Interests::glossary(id, &entry.locale, offer.version, entry.count, &bytes, visit)
 }
 
 pub fn command(
@@ -497,31 +531,12 @@ pub fn command(
     channel: &str,
 ) -> io::Result<String> {
     if action == "list" {
-        return list(dir, family, channel);
+        return Ok(pack_catalog::tsv(&list(dir, family, channel)?));
     }
     if action == "terms" && family == "interests" {
-        let key = installed_key(family, id)?;
-        let s = state(dir)?;
-        let local = &s["installed"][&key];
-        let receipt = hash(&local["receipt"])?;
-        let channel = local["channel"]
-            .as_str()
-            .ok_or_else(|| invalid("missing receipt channel"))?;
-        let catalog = Directory::cached(dir, family, channel, receipt)?;
-        let entry = catalog
-            .entries
-            .get(id)
-            .ok_or_else(|| invalid("missing receipt entry"))?;
-        let offer = &entry.offer;
-        if local["version"] != offer.version
-            || hash(&local["hash"])? != offer.sha
-            || catalog.revoked.contains(&offer.sha)
-            || !allowed(&s, &key, offer)
-        {
-            return Err(invalid("unavailable dictionary"));
-        }
-        let bytes = asset(dir, &offer.sha, offer.size)?;
-        return Interests::glossary(id, &entry.locale, offer.version, entry.count, &bytes);
+        let mut text = String::new();
+        glossary(dir, id, |term| term.write(&mut text))?;
+        return Ok(text);
     }
     let key = installed_key(family, id)?;
     let _guard = file::lock(&dir.join(STATE))?;
@@ -685,8 +700,11 @@ mod tests {
                 failures.push((id, e));
                 continue;
             }
-            let rows =
-                Interests::glossary(id, &e.locale, e.offer.version, e.count, &bytes).unwrap();
+            let mut rows = String::new();
+            Interests::glossary(id, &e.locale, e.offer.version, e.count, &bytes, |term| {
+                term.write(&mut rows)
+            })
+            .unwrap();
             for row in rows.lines() {
                 assert_eq!(row.split('\t').count(), 4);
                 if row.starts_with("word\t") {

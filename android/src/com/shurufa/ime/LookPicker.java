@@ -18,8 +18,8 @@ final class LookPicker {
 
     private LookPicker() { }
 
-    static KeyboardView preview(Context c, Skin.Profile p) {
-        KeyboardView v = new KeyboardView(c, new KeyboardView.Listener() {
+    private static KeyboardView sample(Context c) {
+        return new KeyboardView(c, new KeyboardView.Listener() {
             public void onKey(String code) { }
             public void onCandidate(int index) { }
             public void onTool(String tool) { }
@@ -28,6 +28,21 @@ final class LookPicker {
             public float[] keyPrior() { return null; }
             public void onComposeTap(int index) { }
         });
+    }
+
+    static ImageView extension(PreludeUi ui, String mode, KeyboardExtension layout, KeyboardExtension style) {
+        KeyboardView keys = sample(ui.ctx);
+        keys.setStillPreview();
+        keys.setMode("english".equals(mode) ? "qwerty" : mode);
+        keys.setChinese(!"english".equals(mode));
+        keys.useExtensions(layout, style);
+        if (style == null) keys.reloadSkin();
+        int width = Math.min(ui.px(520), ui.ctx.getResources().getDisplayMetrics().widthPixels - ui.px(44));
+        return picture(ui, thumbnail(keys, Math.max(ui.px(260), width)), 16);
+    }
+
+    static KeyboardView preview(Context c, Skin.Profile p) {
+        KeyboardView v = sample(c);
         String mode = LanguagePacks.mode(c);
         boolean english = c.getSharedPreferences("settings", Context.MODE_PRIVATE).getBoolean("start_english",false);
         v.setMode(mode);

@@ -42,7 +42,7 @@ impl Samples {
                 self.usage.as_mut().unwrap().observe(span);
                 self.bytes.clear();
                 for &(ch, py) in span {
-                    let digit = b"22233344455566677778889999"[(py.as_bytes()[0] - b'a') as usize];
+                    let digit = include_bytes!("../../prediction/t9.txt")[(py.as_bytes()[0] - b'a') as usize];
                     self.push(VOCAB + (digit - b'2') as u16, ch);
                 }
                 self.buckets[span.len() - 3].write_all(&self.bytes)?;

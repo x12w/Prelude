@@ -211,7 +211,7 @@ final class ReviewPage {
             public void run() {
                 String result;
                 try {
-                    boolean changed = user.updateReviewed(ShurufaIME.userFile(a), selection, learn, 0, System.currentTimeMillis());
+                    boolean changed = user.updateReviewed(LocalRecords.userFile(a), selection, learn, 0, System.currentTimeMillis());
                     result = !changed ? I18n.t("记录已变化，请重新选择") : selection == null ? I18n.t("已重算学习权重") :
                             learn ? I18n.t("已确认，下次输入生效") : I18n.t("已撤销所选记录");
                     if (changed) PredictionUpdates.status(a).edit().remove("history_error").apply();

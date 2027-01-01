@@ -23,6 +23,12 @@ public final class LanguageServiceTest {
         return gate;
     }
     static void conversion() throws Exception {
+        check(ScriptInput.roma("がっこうキョウしぇふ").equals("gakkoukyoushefu"),
+                "mixed kana, doubled consonant and contracted readings");
+        check(ScriptInput.roma("んあンヤっんッー").equals("nnannyaxtunxtu-"),
+                "syllabic n and small tsu boundaries");
+        check(ScriptInput.roma("A東京🗼・ゃっ").equals("A東京🗼・xyaxtu"),
+                "non-kana, isolated small kana and trailing small tsu");
         start(TYPE_CLASS_TEXT,0); ready();
         CountDownLatch delayed=block();
         type("gakkou"); ime.onKey("SPACE"); type("nihongo"); ime.onKey("SPACE"); ime.onKey("。");

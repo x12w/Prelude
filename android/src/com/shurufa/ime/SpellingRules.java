@@ -82,7 +82,7 @@ final class SpellingRules {
             Rule rule = new Rule(row, weight);
             String head = rule.form.full.substring(0, 2);
             result.index(head, rule);
-            result.index(Engine.toT9(head), rule);
+            result.index(KeyGeometry.toT9(head), rule);
             result.readings.add(row[1]);
             result.readings.add(row[2]);
         }

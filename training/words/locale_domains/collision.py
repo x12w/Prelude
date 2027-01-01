@@ -10,7 +10,9 @@ from library import domain, zh_weight
 import qa
 
 LEVELS = (1, 3, 7, 12, 18, 25, 35, 50, 70, 95)
-DIGITS = str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999")
+DIGITS = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyz", (ROOT / "prediction/t9.txt").read_text("ascii").strip()
+)
 
 
 def keys(py):

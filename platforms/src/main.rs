@@ -17,6 +17,10 @@ const HELP:&str="Usage: prelude-settings switch|close [first|raw|discard]\n\
   prelude-settings adaptive [on|off] (match variants and prefixes, requires learning)\n\
   prelude-settings review-only [on|off] (use only trained selections for ranking)\n\
   prelude-settings training [status|now|off|daily|weekly|monthly] (only entries approved in settings)\n\
+  prelude-settings extension layout|style list|active|check FILE|install FILE|activate ID|pause|remove ID|reset\n\
+  prelude-settings prediction set PART FILE BUNDLED_DIRECTORY | unset PART BUNDLED_DIRECTORY\n\
+  prelude-settings prediction catalog (PART, title, format, local digest or -)\n\
+  prelude-settings prediction status|parts|install DIRECTORY|restore (offline, prepared model and dictionary)\n\
   prelude-settings english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]\n\
   prelude-settings languages|interests check|install ID [--channel stable|beta] [--catalog DIRECTORY]\n\
   status and restore are offline. check and install use the official HTTPS catalog\n\
@@ -118,6 +122,67 @@ fn run() -> io::Result<()> {
         return Ok(());
     }
     let dir = default_directory().ok_or_else(|| io::Error::other("missing per-user directory"))?;
+    if op == "extension" {
+        let kind = args.next().ok_or_else(|| io::Error::other(HELP))?;
+        let action = args.next().unwrap_or_else(|| "list".into());
+        let mut arg = args.next().unwrap_or_default();
+        if args.next().is_some() {
+            return Err(io::Error::other(HELP));
+        }
+        if (action == "install" || action == "check") && !arg.is_empty() {
+            arg = std::path::absolute(arg)?.into_os_string();
+        }
+        let utf8 = |s: std::ffi::OsString| s.into_string().map_err(|_| io::Error::other(HELP));
+        print!(
+            "{}",
+            prelude_platform::keyboard::command(&dir, &utf8(kind)?, &utf8(action)?, &utf8(arg)?)?
+        );
+        return Ok(());
+    }
+    if op == "prediction" {
+        let action = args.next().unwrap_or_else(|| "status".into());
+        if action == "set" || action == "unset" {
+            let key = args
+                .next()
+                .and_then(|s| s.into_string().ok())
+                .ok_or_else(|| io::Error::other(HELP))?;
+            let mut path = || {
+                args.next()
+                    .ok_or_else(|| io::Error::other(HELP))
+                    .and_then(std::path::absolute)
+            };
+            let input = if action == "set" { Some(path()?) } else { None };
+            let bundled = path()?;
+            if args.next().is_some() {
+                return Err(io::Error::other(HELP));
+            }
+            let result =
+                prelude_platform::predictions::component(&dir, &bundled, &key, input.as_deref())?;
+            println!("prediction {result}");
+            return Ok(());
+        }
+        let source = args.next();
+        if args.next().is_some() {
+            return Err(io::Error::other(HELP));
+        }
+        use prelude_platform::predictions;
+        let result = match (action.to_str(), source) {
+            (Some("install"), Some(path)) => predictions::install(&dir, &PathBuf::from(path))?,
+            (Some("restore"), None) => predictions::restore(&dir)?,
+            (Some("catalog"), None) => {
+                print!("{}", predictions::inventory(&dir)?);
+                return Ok(());
+            }
+            (Some("parts"), None) => {
+                print!("{}", predictions::parts(&dir)?);
+                return Ok(());
+            }
+            (Some("status"), None) => predictions::verified_status(&dir)?,
+            _ => return Err(io::Error::other(HELP)),
+        };
+        println!("prediction {result}");
+        return Ok(());
+    }
     if op == "training" {
         let action = args.next().unwrap_or_else(|| "status".into());
         if args.next().is_some() {

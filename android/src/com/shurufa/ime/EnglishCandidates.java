@@ -49,11 +49,7 @@ final class EnglishCandidates {
             EmojiSuggestions pool=new EmojiSuggestions();
             pool.english(typed);
             if (result.symbol!=null) pool.reserveSymbol(result.symbol,out.indexOf(result.symbol));
-            if (!pool.empty()) {
-                EmojiSuggestions.Ranked ranked=pool.rank(recent,out.size(),2);
-                result.emojis.addAll(ranked.all);
-                for (int i=0;i<ranked.inline.size();i++) out.add(ranked.positions[i],ranked.inline.get(i));
-            }
+            if (!pool.empty()) result.emojis.addAll(pool.insert(new CandidateRow(out, null), recent, 2));
         }
         return result;
     }

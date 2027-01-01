@@ -13,14 +13,17 @@ import tempfile
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 if __package__:
+    from .prediction_files import release_files
     from .appearance import backdrop_files
 else:
+    from prediction_files import release_files
     from appearance import backdrop_files
 
 ROOT = Path(__file__).resolve().parents[1]
 APPLE = ROOT / 'platforms/apple'
 GUIDE = ROOT / 'docs/native-input.md'
-GUIDE_FILES = ('desktop.md', 'desktop-validation.md', 'keyboard-appearance.md', 'interest-dictionaries.md', 'word-pack-format.md',
+GUIDE_FILES = ('portability.md', 'decoder-unification.md',
+               'runtime-architecture.md', 'shared-architecture.md', 'extensions.md', 'desktop.md', 'desktop-validation.md', 'keyboard-appearance.md', 'interest-dictionaries.md', 'word-pack-format.md',
                'images/desktop-switcher.png', 'images/desktop-language.png',
                'images/desktop-ubuntu.png', 'images/desktop-methods.png', 'images/desktop-ink.png',
                'images/desktop-win.png', 'images/desktop-win-looks.png', 'images/desktop-win-large.png',
@@ -39,7 +42,8 @@ GUIDE_FILES = ('desktop.md', 'desktop-validation.md', 'keyboard-appearance.md', 
                'cold-native.tsv', 'cold-android.tsv',
                'nine-key-initials.md', 'nine-native.tsv', 'nine-android.tsv', 'nine-latency.tsv')
 EXAMPLES = ('v1.tsv', 'v1.txt', 'v2.tsv', 'v2.txt', 'Prelude.tsv')
-ASSETS = ('pinyin.bin', 'exact-zh.bin', 'dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin', 'classics.bin', 'dialogue-keys.bin', 'initials.bin', 'wubi.tsv', 'links.tsv', 'rare.tsv', 'sentence.bin', 'english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
+EXTENSIONS = ('qwertz.tsv', 'colemak.tsv', 'left-hand.tsv', 'reach.tsv', 'lagoon.tsv', 'apricot.tsv')
+ASSETS = ('english.bin', 'LICENSE', 'THIRD_PARTY_NOTICES.md')
 APPLE_FILES = ('Shared/*.h', 'Shared/*.m', 'macOS/*.h', 'macOS/*.m', 'macOS/Info.plist',
                'iOS/*.h', 'iOS/*.m', 'iOS/*.plist', 'iOS/*.entitlements', 'Prelude.xcodeproj/project.pbxproj',
                'Prelude.xcodeproj/xcshareddata/xcschemes/*.xcscheme')
@@ -55,6 +59,7 @@ def matches(base, patterns):
 
 
 def assets(base, desktop):
+    yield from release_files(base, desktop)
     for name in ASSETS:
         yield base / name
     if desktop:
@@ -65,15 +70,6 @@ def assets(base, desktop):
             yield dest
         for name in ('assist.tsv', 'ink.bin', 'shapes.tsv', 'hand-readings.tsv'):
             yield base / name
-    else:
-        # prepare.py repacks the initials into the native P9N1 format.
-        yield base / 'nine-initials.bin'
-        for name in ('nine-order.bin', 'nine-short.bin', 'nine-phrases.bin', 'nine-spans.bin'):
-            if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
-                raise ValueError(f'Unexpected nine-key data: {base / name}')
-            yield base / name
-    for name in ('words.bin', 'spelling.bin'):
-        yield base / name
     for notice in sorted((ROOT / 'licenses').glob('*.txt')):
         yield base / 'licenses' / notice.name
     for name in ('LICENSE', 'THIRD_PARTY_NOTICES.md'):
@@ -85,6 +81,12 @@ def assets(base, desktop):
     for name in ('exact-zh.bin', 'dialogue-zh.bin', 'fields-zh.bin', 'dialogue-next.bin', 'classics.bin'):
         if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
             raise ValueError(f'Unexpected prediction data: {base / name}')
+    if not desktop:
+        # prepare.py repacks nine-initials.bin into the native P9N1 format.
+        # The other nine-key tables must be the checked-in originals.
+        for name in ('nine-order.bin', 'nine-short.bin', 'nine-phrases.bin', 'nine-spans.bin'):
+            if (base / name).read_bytes() != (ROOT / 'prediction' / name).read_bytes():
+                raise ValueError(f'Unexpected nine-key data: {base / name}')
     if (base / 'spelling.bin').read_bytes() != (ROOT / 'data/spelling.bin').read_bytes():
         raise ValueError(f'Unexpected spelling model: {base}')
 
@@ -94,11 +96,17 @@ def manual():
     yield from matches(GUIDE.parent, GUIDE_FILES)
     for name in EXAMPLES:
         yield ROOT / 'prediction/examples' / name, 'examples/' + name
+    for name in EXTENSIONS:
+        yield ROOT / 'extensions/examples' / name, 'extensions/' + name
 
 
 def windows(folder):
     yield from manual()
     yield from matches(folder, ['Prelude.dll', 'Prelude32.dll', 'PreludeSettings.exe', 'prelude-settings.exe', 'register.cmd', 'unregister.cmd'])
+    # A build with the engine inside the DLL has no service.
+    for name in ('PreludeServer.exe', 'PreludeServer32.exe', 'prelude-local.exe'):
+        if (folder / name).is_file():
+            yield folder / name, name
     for p in assets(folder / 'data', True):
         yield p, p.relative_to(folder).as_posix()
 
@@ -136,13 +144,29 @@ def source():
         'LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/*.txt',
         'flake.nix', 'flake.lock', 'nix/*.nix', 'nix/check-local.sh', 'docs/nix.md',
         'docs/native-input.md', 'docs/daily-prediction/streams.sha256',
-        'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude*.h',
-        'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs', 'platforms/src/ui.tsv',
+        'engine/decoder/Cargo.toml', 'engine/decoder/src/*.rs', 'engine/decoder/tests/*.rs',
+        'engine/Cargo.toml', 'engine/Cargo.lock', 'engine/include/prelude*.h', 'engine/include/prelude*.hpp',
+        'common/typing_rules.py', 'common/generate.py', 'common/learning_rules.py', 'common/prediction_components.py', 'common/keyboard_extensions.py',
+        'common/check.py', 'common/tests/typing_probe.rs', 'common/tests/TypingProbe.java',
+        'training/languages/reading.py', 'android/src/com/shurufa/ime/KeyGeometry.java',
+        'android/src/com/shurufa/ime/JamoKeys.java', 'android/src/com/shurufa/ime/LanguageProfile.java',
+        'android/src/com/shurufa/ime/ScriptInput.java',
+        'android/src/com/shurufa/ime/ExtensionSpec.java', 'android/src/com/shurufa/ime/LearningRules.java',
+        'android/src/com/shurufa/ime/TypingRules.java', 'android/src/com/shurufa/ime/PredictionSpec.java',
+        'platforms/Cargo.toml', 'platforms/Cargo.lock', 'platforms/core/Cargo.toml', 'platforms/src/*.rs', 'platforms/src/ui.tsv', 'platforms/src/prediction-files.tsv',
+        'platforms/src/keyboard/*.rs', 'platforms/src/local/*.rs', 'platforms/src/local/terminal/*.rs', 'platforms/src/predictions/*.rs', 'extensions/cases.tsv',
         'engine/src/*.rs', 'engine/src/native/*.rs', 'engine/src/bin/*.rs', 'engine/tests/*.rs',
         'platforms/CMakeLists.txt', 'platforms/*.py', 'platforms/apple/prepare.py',
         'platforms/apple/.gitignore', 'platforms/linux/CMakeLists.txt', 'platforms/linux/*.conf',
+        'platforms/linux/options.cmake', 'platforms/linux/deb-options.cmake',
         'platforms/linux/*.cpp', 'platforms/linux/*.h', 'platforms/linux/*.sh',
         'platforms/linux/prelude.xml.in', 'platforms/linux/default.nix',
+        'platforms/linux/console/unifont-18.0.02.hex.gz',
+        'platforms/linux/direct/CMakeLists.txt', 'platforms/linux/direct/*.cpp', 'platforms/linux/direct/*.h',
+        'platforms/linux/direct/*.json', 'platforms/linux/direct/*.in', 'platforms/linux/direct/session.cmake',
+        'platforms/linux/direct/protocol/*.xml', 'platforms/linux/desktop/wayland.cmake',
+        'platforms/linux/global/CMakeLists.txt', 'platforms/linux/global/*.h', 'platforms/linux/global/*.cpp',
+        'platforms/linux/global/*.in', 'platforms/linux/global/gnome/*.js', 'platforms/linux/global/gnome/*.json',
         'platforms/linux/desktop/CMakeLists.txt', 'platforms/linux/desktop/*.cpp',
         'platforms/linux/desktop/*.h', 'platforms/linux/desktop/*.qml',
         'platforms/linux/desktop/client/CMakeLists.txt', 'platforms/linux/desktop/client/default.nix',
@@ -151,17 +175,19 @@ def source():
         'platforms/linux/desktop/*.desktop.in', 'platforms/linux/desktop/theme/*.in',
         'platforms/linux/desktop/theme/catalog.cmake', 'platforms/linux/desktop/theme/catalog.json', 'platforms/linux/desktop/theme/presets.json',
         'platforms/linux/desktop/theme/*.jpg',
-        'platforms/tests/check-labels.py', 'platforms/tests/*.cpp', 'platforms/tests/*.m', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh',
-        'platforms/tests/wayland-test.sh', 'platforms/tests/check-ink.sh', 'platforms/tests/check-networks.sh',
+        'platforms/tests/check-labels.py', 'platforms/tests/linux-options.py', 'platforms/tests/extensions.py', 'platforms/tests/local-input.py', 'platforms/tests/bench-local.py', 'platforms/tests/terminal.py', 'platforms/tests/config.py', 'platforms/tests/learning-replay.py',
+        'platforms/tests/*.h', 'platforms/tests/input_client.py', 'platforms/tests/global-session.py', 'platforms/tests/session-login.py',
+        'platforms/tests/session-focus.py', 'platforms/tests/desktop-session.py',
+        'platforms/tests/x11-session.py',
+        'platforms/tests/*.cpp', 'platforms/tests/*.m', 'platforms/tests/ibus-test.sh', 'platforms/tests/gtk-test.sh', 'platforms/tests/gtk-client.py', 'platforms/tests/direct-test.sh',
+        'platforms/tests/flatpak-client.sh', 'platforms/tests/wayland-test.sh', 'platforms/tests/wayland-style.py', 'platforms/tests/check-ink.sh', 'platforms/tests/check-networks.sh',
         'platforms/tests/CheckInk.java', 'platforms/tests/CheckNetworks.java',
         'platforms/windows/CMakeLists.txt', 'platforms/windows/*.cpp', 'platforms/windows/*.h',
         'platforms/windows/*.cmd', 'platforms/windows/*.manifest', 'platforms/windows/*.rc', 'platforms/windows/*.def', 'platforms/windows/icon.py',
         'training/desktop/*.py', 'training/desktop/*.rs',
         'android/models/prediction.sha256', 'data/lm/vocab.txt',
         'android/emoji/*.tsv', 'prediction/shapes.tsv', 'prediction/hand-readings.tsv',
-        'android/src/com/shurufa/ime/Kaomoji.java', 'android/src/com/shurufa/ime/SymbolCandidates.java',
-        'android/src/com/shurufa/ime/SymbolNames.java', 'android/src/com/shurufa/ime/EditionLooks.java',
-        'android/src/com/shurufa/ime/PresetLooks.java',
+        'android/src/com/shurufa/ime/EditionLooks.java', 'android/src/com/shurufa/ime/PresetLooks.java',
         'android/src/com/shurufa/ime/HwCnn.java', 'android/src/com/shurufa/ime/LanguageNetwork.java',
         'android/src/com/shurufa/ime/DailyCompact.java', 'android/src/com/shurufa/ime/RecurrentNetwork.java',
         'data/lexicon.tsv', 'data/bigram.tsv', 'data/wubi.tsv', 'data/desktop.bin', 'data/spelling.bin',
@@ -170,13 +196,12 @@ def source():
         'prediction/nine-spans.bin', 'training/spoken/nine_spans.py',
         'prediction/words.tsv',
         'prediction/context.tsv', 'prediction/official.tsv', 'prediction/spellings.tsv',
-        'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/rare.tsv', 'prediction/common.tsv', 'prediction/exact-zh.bin',
+        'prediction/exclusions.txt', 'prediction/syllables.txt', 'prediction/t9.txt', 'prediction/rare.tsv', 'prediction/common.tsv', 'prediction/exact-zh.bin',
         'prediction/homophones.txt', 'training/words/common/homophones.py',
-        'training/words/common/exact.py', 'training/words/common/build.py',
-        'training/words/common/cohesion.py', 'training/words/common/initial_counts.rs',
-        'training/words/common/subjects.py', 'training/words/common/naer.tsv',
-        'training/words/common/collocations.tsv', 'training/lexicon_adjust.tsv',
-        'training/words/common/added.txt', 'training/words/common/readings.tsv', 'training/build_lexicon.py',
+        'training/words/common/exact.py', 'training/words/common/subjects.py', 'training/words/common/build.py',
+        'training/words/common/naer.tsv', 'training/words/common/collocations.tsv', 'training/words/common/cohesion.py',
+        'training/words/common/initial_counts.rs', 'training/words/common/titles.py', 'training/words/common/titles.tsv',
+        'training/words/common/added.txt', 'training/words/common/readings.tsv', 'training/lexicon_adjust.tsv', 'training/build_lexicon.py',
         'prediction/chat-spellings.bin', 'prediction/dialogue-zh.bin', 'prediction/fields-zh.bin', 'prediction/dialogue-next.bin', 'prediction/classics.bin', 'prediction/dialogue-split.onnx', 'prediction/frequency-zh.bin',
         'training/usage.py', 'training/usage_eval.py', 'android/models/hwcnn_chars.txt', 'android/models/hwcnn.onnx',
         'android/models/en-slots.bin', 'android/models/keys.onnx',
@@ -184,8 +209,11 @@ def source():
         'training/daily/cold_cases.py', 'training/daily/overlap.rs', 'training/daily/spelling_prior.py',
         'training/daily/mandarin.py', 'training/daily/sources.py', 'training/daily/sources.tsv',
     ]
+    # Keep architecture guides in the source archive, outside runtime packages.
+    patterns.extend(('docs/architecture.md', 'docs/frontend-architecture.md'))
     patterns.extend('docs/' + name for name in GUIDE_FILES)
     patterns.extend('prediction/examples/' + name for name in EXAMPLES)
+    patterns.extend('extensions/examples/' + name for name in EXTENSIONS)
     patterns.extend(f'android/res/mipmap-{size}/ic_launcher.png' for size in ('mdpi', 'xhdpi', 'xxxhdpi'))
     patterns.extend('platforms/apple/' + pattern for pattern in APPLE_FILES)
     yield from matches(ROOT, patterns)

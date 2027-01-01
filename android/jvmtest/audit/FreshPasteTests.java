@@ -101,7 +101,7 @@ final class FreshPasteTests {
         ime.prefs.putLong("clip_after",System.currentTimeMillis()-200);
         cm.simulate(copy("１２３ ４５６",false,5)); settled();
         check(view.paste!=null && view.paste.preview.equals("一段数字")
-                && ShurufaIME.clipTimesOnDisk(ime).isEmpty(),"short numbers stay out of history");
+                && ClipboardHistory.timestamps(ime).isEmpty(),"short numbers stay out of history");
         ime.prefs.putBoolean("clip_record",false);
         ime.prefs.putBoolean("privacy",true); settled();
         check(view.paste==null,"privacy change invalidates offer");

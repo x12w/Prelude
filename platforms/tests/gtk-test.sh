@@ -3,9 +3,11 @@
 # both the display and session bus before starting a daemon or sending keys.
 set -euo pipefail
 case "$1" in desktop|fcitx|ibus) ;; *) echo "Usage: $0 desktop|fcitx|ibus" >&2; exit 2;; esac
+gtkClient=$(realpath "$(dirname "$0")/gtk-client.py")
+export gtkClient
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-unset DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS IBUS_ADDRESS XAUTHORITY
+unset QT_IM_MODULES PRELUDE_SOCKET DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET DBUS_SESSION_BUS_ADDRESS IBUS_ADDRESS XAUTHORITY
 unset FCITX_CONFIG_HOME FCITX_CONFIG_DIRS FCITX_DATA_HOME
 export HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
 export XDG_DATA_HOME="$work/data"
@@ -80,46 +82,7 @@ fi
 if [[ -n ${PRELUDE_QT_CLIENT:-} ]]; then
     QT_QPA_PLATFORM=xcb QT_IM_MODULE=$GTK_IM_MODULE "$PRELUDE_QT_CLIENT" "$HOME/result" &
 else
-python3 - <<'PY' &
-import gi, os
-gi.require_version('Gtk', '3.0')
-from gi.repository import Gtk, GLib
-
-window = Gtk.Window(title="Prelude GTK test")
-box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-window.add(box)
-text, password = Gtk.Entry(), Gtk.Entry()
-password.set_visibility(False)
-password.set_input_purpose(Gtk.InputPurpose.PASSWORD)
-box.add(text)
-box.add(password)
-path = os.path.join(os.environ['HOME'], 'result')
-def draft(widget, text):
-    if text:
-        open(path + '.draft', 'w').close()
-text.connect('preedit-changed', draft)
-
-# GTK binds Ctrl+; to its emoji picker. Record delivery to the application
-# but keep the popup from grabbing the next test keystroke.
-def insert_emoji(entry):
-    entry.stop_emission_by_name('insert-emoji')
-    with open(path + '.emoji', 'w') as out:
-        out.write('application')
-
-text.connect('insert-emoji', insert_emoji)
-
-def snapshot():
-    with open(path + '.tmp', 'w') as out:
-        out.write(text.get_text() + ('|direct' if password.get_text() == 'nihao' else '|'))
-    os.replace(path + '.tmp', path)
-    return True
-
-window.show_all()
-text.grab_focus()
-GLib.timeout_add(50, snapshot)
-GLib.timeout_add_seconds(45, Gtk.main_quit)
-Gtk.main()
-PY
+    python3 "$gtkClient" 3 &
 fi
 gui=$!
 window=$(timeout 8 xdotool search --sync --onlyvisible --name '^Prelude (GTK|Qt) test$')
@@ -144,6 +107,10 @@ expect_text() {
     local expected=$1
     for i in {1..20}; do
         sleep .1
+        if ! kill -0 "$gui" 2>/dev/null; then
+            echo "Input client exited while waiting for $expected" >&2
+            return 1
+        fi
         if [[ $(cat "$HOME/result") == "$expected" ]]; then return; fi
     done
     echo "Expected $expected, got $(cat "$HOME/result")" >&2
@@ -156,6 +123,42 @@ check() {
     xdotool key --delay 50 "$@"
     expect_text "$expected"
 }
+if [[ -n ${PRELUDE_TEST_PREDICTIONS:-} ]]; then
+    # The service, settings CLI and client are three independent processes.
+    # Stage a minimal pack in this disposable profile. Never edit the input.
+    pack="$HOME/test-pack"
+    mkdir "$pack"
+    cp "$PRELUDE_TEST_PREDICTIONS"/{pinyin.bin,sentence.bin,links.tsv} "$pack/"
+    printf 'wq\t星河工坊\t1000\n' >"$pack/wubi.tsv"
+    (cd "$pack" && sha256sum pinyin.bin sentence.bin links.tsv wubi.tsv >prediction.sha256)
+    check '你|' ctrl+shift+F9 3 w q space
+    xdotool key --delay 50 ctrl+a BackSpace w
+    installed=$(prelude-settings prediction install "$pack")
+    [[ $installed == "prediction $(sha256sum "$pack/prediction.sha256" | cut -d' ' -f1)" ]]
+    check '你|' q space
+    # The first new composition schedules a loader. Allow that composition
+    # to use either snapshot while waiting for actual delivery to the widget.
+    await_choice() {
+        for i in {1..20}; do
+            [[ $(xdotool getwindowfocus) == "$window" ]]
+            xdotool key --delay 50 ctrl+a BackSpace w q space
+            sleep .15
+            if [[ $(cat "$HOME/result") == "$1|" ]]; then return; fi
+        done
+        echo "Expected $1 after publication, got $(cat "$HOME/result")" >&2
+        return 1
+    }
+    await_choice '星河工坊'
+    printf 'bad' >"$pack/wubi.tsv"
+    if prelude-settings prediction install "$pack" 2>"$HOME/rejected"; then exit 1; fi
+    [[ $(prelude-settings prediction status) == "$installed" ]]
+    check '星河工坊|' ctrl+a BackSpace w q space
+    [[ $(prelude-settings prediction restore) == 'prediction bundled' ]]
+    await_choice '你'
+    kill -0 "$daemon"
+    echo "OK: $1 applied a local dictionary between compositions, rejected damage and restored bundled data"
+    exit 0
+fi
 if [[ ${PRELUDE_TEST_PASTE:-0} == 1 ]]; then
     # Use only this nested display and a synthetic text selection. The stock
     # installation must not access it, even when the shortcut is pressed.
@@ -186,11 +189,30 @@ if [[ ${PRELUDE_TEST_LEARN:-0} == 1 ]]; then
     [[ $(prelude-settings training) == 'training interval_days=0 approved=0 trained=0 last=0' ]]
     [[ $(prelude-settings training weekly) == 'training interval_days=7 approved=0 trained=0 last=0' ]]
     prelude-settings training off
+    # Probe the first page with learning off. An updated dictionary may
+    # change the digit for 加购 without changing the learning contract.
+    find_key() {
+        local target=$1 digit
+        shift
+        for digit in {1..9}; do
+            [[ $(xdotool getwindowfocus) == "$window" ]] || return 1
+            xdotool key --delay 40 Escape ctrl+a BackSpace "$@" "$digit"
+            for i in {1..6}; do
+                sleep .05
+                if [[ $(cat "$HOME/result") == "$target" ]]; then echo "$digit"; return; fi
+            done
+        done
+        echo "No first-page key committed $target" >&2
+        return 1
+    }
+    buy=$(find_key '加购|' j i a g o u)
+    single=$(find_key '单|' d a n)
+    [[ ! -e $history ]]
     prelude-settings learn on
-    check '加购|' ctrl+a BackSpace j i a g o u 3
+    check '加购|' ctrl+a BackSpace j i a g o u "$buy"
     grep -q $'^pinyin\tjiagou\t加购\t1\t' "$history"
     check '加购|' ctrl+a BackSpace j g space
-    check '加购单|' ctrl+a BackSpace j i a g o u d a n 3 2
+    check '加购单|' ctrl+a BackSpace j i a g o u d a n 3 "$single"
     grep -q $'^pinyin\tjiagoudan\t加购单\t1\t' "$history"
     check '加购单|' ctrl+a BackSpace j g d space
     prelude-settings adaptive off
@@ -214,7 +236,10 @@ check '|' ctrl+a BackSpace
 # A panel filter belongs to the input method, never the application.
 check '🐖|' ctrl+shift+semicolon p i g 1
 check '明|' ctrl+a BackSpace u r i y u e space
+check '相|' ctrl+a BackSpace u m u m u 2
+check '木|' ctrl+a BackSpace u h s p n 1
 check '50|' ctrl+a BackSpace v 1 2 period 5 asterisk 4 space
+check '12.5*4=50|' ctrl+a BackSpace v 1 2 period 5 asterisk 4 equal 2
 check '你|' ctrl+a BackSpace ctrl+shift+g ctrl+shift+g w q space
 check '你好|' ctrl+shift+g ctrl+a BackSpace n i h a o space
 check '你好中国|' z h o n g u o space
@@ -255,10 +280,15 @@ check 'teh 你好|' ctrl+shift+e n i h a o space
 check "ni'hao|" ctrl+a BackSpace n i apostrophe h a o 4 BackSpace Return
 check '是|' ctrl+a BackSpace s h i Page_Down Page_Up space
 check '人工|' ctrl+a BackSpace r e n g o n g space
+save_preferences() {
+    local file=$XDG_CONFIG_HOME/prelude/desktop.json
+    printf '%s\n' "$1" >"$file.new"
+    mv "$file.new" "$file"
+}
 if [[ $1 == desktop ]]; then
     check '人工1 |' 1 space
     config() {
-        printf '%s\n' "$1" >"$XDG_CONFIG_HOME/prelude/desktop.json"
+        save_preferences "$1"
         busctl --user call org.wenxian.Prelude.Service /controller org.fcitx.Fcitx.Controller1 ReloadAddonConfig s prelude
     }
     # Appearance reload during composition must preserve the page, raw
@@ -367,11 +397,11 @@ if [[ $1 != desktop ]]; then
     # Older standalone users keep both privacy and their original shortcuts
     # when switching to an IBus or Fcitx plugin.
     mkdir -p "$XDG_CONFIG_HOME/prelude"
-    printf '%s\n' '{"autoNext":false,"shortcuts":{"wxsr":"自定义短语"}}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
+    save_preferences '{"autoNext":false,"shortcuts":{"wxsr":"自定义短语"}}'
     check '自定义短语|' ctrl+a BackSpace w x s r space
-    printf '%s\n' '{"privateMode":true,"shortcuts":{"nh":"自定义短语"}}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
+    save_preferences '{"privateMode":true,"shortcuts":{"nh":"自定义短语"}}'
     check '你好|' ctrl+a BackSpace n h space
-    printf '%s\n' '{"autoNext":true}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
+    save_preferences '{"autoNext":true}'
     check '人工1|' ctrl+a BackSpace r e n g o n g space ctrl+semicolon 1
     check '人工智能|' ctrl+a BackSpace r e n g o n g space z h i n e n g space
 fi

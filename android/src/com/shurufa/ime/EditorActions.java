@@ -4,6 +4,7 @@ import android.os.Build;
 import android.view.KeyEvent;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.SurroundingText;
+import java.util.function.BooleanSupplier;
 
 /** Short, field-local operations performed in the same queue as ordinary commits. */
 final class EditorActions {
@@ -34,35 +35,47 @@ final class EditorActions {
         }
     }
 
-    private static Edge read(InputConnection ic,int left,int right) {
+    /** Null if there is no usable caret, or once the editor has been left. */
+    private static Edge read(InputConnection ic,int left,int right,BooleanSupplier live) {
+        if (!live.getAsBoolean()) return null;
         if (Build.VERSION.SDK_INT>=31) {
-            try { return Modern.read(ic,left,right); }
+            try { return Modern.read(ic,left,right,live); }
             catch (RuntimeException | AbstractMethodError unsupported) { }
         }
-        return legacy(ic,left,right);
+        return legacy(ic,left,right,live);
     }
 
-    private static Edge legacy(InputConnection ic,int left,int right) {
+    private static Edge legacy(InputConnection ic,int left,int right,BooleanSupplier live) {
+        if (!live.getAsBoolean()) return null;
         CharSequence selected=ic.getSelectedText(0);
-        if (selected!=null && selected.length()!=0) return null;
-        CharSequence a=ic.getTextBeforeCursor(left,0), b=ic.getTextAfterCursor(right,0);
-        return a==null || b==null ? null : new Edge(a.toString(),b.toString(),-1);
+        if (!live.getAsBoolean() || selected!=null && selected.length()!=0) return null;
+        CharSequence a=ic.getTextBeforeCursor(left,0);
+        if (!live.getAsBoolean() || a==null) return null;
+        CharSequence b=ic.getTextAfterCursor(right,0);
+        return !live.getAsBoolean() || b==null ? null : new Edge(a.toString(),b.toString(),-1);
     }
 
-    boolean type(InputConnection ic,String key,String replacing) {
+    /** Any call can make the host leave this editor before it returns. Once
+     * live is false the connection is not used again, and closing already
+     * belongs to the next field. The result still tells whether ic took the key. */
+    boolean type(InputConnection ic,String key,String replacing,BooleanSupplier live) {
         if (!TextEditing.punctuation(key) || closing.isEmpty() && TextEditing.partner(key).isEmpty())
             return ic.commitText(key,1);
         String right="";
         Edge start=null;
         try {
-            Edge before=read(ic,replacing.length()+Edge.WINDOW,1);
+            Edge before=read(ic,replacing.length()+Edge.WINDOW,1,live);
+            if (!live.getAsBoolean()) return false;
             if (before==null || !before.left.endsWith(replacing)) reset();
             else {
                 if (before.right.isEmpty() || !closing.startsWith(before.right)) reset();
-                if (replacing.isEmpty() && closing.startsWith(key) && key.equals(before.right)
-                        && step(ic,before,1)) {
-                    closing=closing.substring(1);
-                    return true;
+                if (replacing.isEmpty() && closing.startsWith(key) && key.equals(before.right)) {
+                    boolean skipped=step(ic,before,1,live);
+                    if (!live.getAsBoolean()) return skipped;
+                    if (skipped) {
+                        closing=closing.substring(1);
+                        return true;
+                    }
                 }
                 // commitText also replaces the current composing span.
                 start=replacing.isEmpty() ? before : new Edge(
@@ -72,6 +85,7 @@ final class EditorActions {
             }
         } catch (RuntimeException | AbstractMethodError unsupported) {
             // Remote editors can refuse context or selection requests.
+            if (!live.getAsBoolean()) return false;
             reset();
         }
         if (right.isEmpty()) return ic.commitText(key,1);
@@ -80,36 +94,33 @@ final class EditorActions {
         // Give the host a single replacement and let it apply length filters
         // before deciding whether there is a closer to step over.
         String pair=key+right;
+        boolean taken=false, entered=false;
         try {
-            if (!ic.commitText(pair,1)) { reset(); return false; }
-        } catch (RuntimeException | AbstractMethodError rejected) {
-            reset();
-            return false;
-        }
-        try {
-            if (enterPair(ic,start,pair)) generated(right);
-            else reset();
-        } catch (RuntimeException | AbstractMethodError unsupported) {
+            taken=ic.commitText(pair,1);
+            entered=taken && enterPair(ic,start,pair,live);
+        } catch (RuntimeException | AbstractMethodError refused) {
             // A failed cursor request must never replay an accepted commit.
-            reset();
         }
-        return true;
+        if (live.getAsBoolean()) {
+            if (entered) generated(right); else reset();
+        }
+        return taken;
     }
 
-    private static boolean enterPair(InputConnection ic,Edge start,String pair) {
-        Edge end=read(ic,Edge.WINDOW,2);
-        return end!=null && (end.matches(start,pair,1) || end.matches(start,pair,2) && step(ic,end,-1));
+    private static boolean enterPair(InputConnection ic,Edge start,String pair,BooleanSupplier live) {
+        Edge end=read(ic,Edge.WINDOW,2,live);
+        return end!=null && (end.matches(start,pair,1) || end.matches(start,pair,2) && step(ic,end,-1,live));
     }
 
     /** Enter a verified pair or skip our own closer. Both are one UTF-16
      * unit away. A failed selection request can still have moved the caret. */
-    private static boolean step(InputConnection ic,Edge from,int delta) {
+    private static boolean step(InputConnection ic,Edge from,int delta,BooleanSupplier live) {
         int target=from.caret+delta;
         if (from.caret>=0 && target>=0) {
             try {
                 if (ic.setSelection(target,target)) return true;
             } catch (RuntimeException | AbstractMethodError refused) { }
-            Edge current=read(ic,Edge.WINDOW,delta>0 ? 1 : 2);
+            Edge current=read(ic,Edge.WINDOW,delta>0 ? 1 : 2,live);
             if (current==null) return false;
             if (current.caret==target) return true;
             if (current.caret!=from.caret || !current.left.equals(from.left)
@@ -117,7 +128,8 @@ final class EditorActions {
         }
         int key=delta>0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
         if (!ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,key))) return false;
-        try { ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,key)); }
+        // Key events follow the focus, so a late release would reach the next field.
+        if (live.getAsBoolean()) try { ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,key)); }
         catch (RuntimeException | AbstractMethodError ignored) { }
         return true;
     }
@@ -132,9 +144,10 @@ final class EditorActions {
     }
 
     private static final class Modern {
-        static Edge read(InputConnection ic,int left,int right) {
+        static Edge read(InputConnection ic,int left,int right,BooleanSupplier live) {
             SurroundingText around=ic.getSurroundingText(left,right,0);
-            if (around==null) return legacy(ic,left,right);
+            if (!live.getAsBoolean()) return null;
+            if (around==null) return legacy(ic,left,right,live);
             int at=around.getSelectionStart();
             String text=around.getText().toString();
             if (at<0 || at!=around.getSelectionEnd() || at>text.length()) return null;

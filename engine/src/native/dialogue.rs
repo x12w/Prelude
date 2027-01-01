@@ -49,23 +49,7 @@ fn key(first: u8, second: u8, last: u8, nine: bool) -> usize {
         + (last - base) as usize
 }
 
-pub(super) fn crc32(payload: &[u8]) -> u32 {
-    static TABLE: std::sync::OnceLock<[u32; 256]> = std::sync::OnceLock::new();
-    let table = TABLE.get_or_init(|| {
-        let mut table = [0u32; 256];
-        for (i, entry) in table.iter_mut().enumerate() {
-            let mut x = i as u32;
-            for _ in 0..8 {
-                x = (x >> 1) ^ if x & 1 == 0 { 0 } else { 0xedb88320 };
-            }
-            *entry = x;
-        }
-        table
-    });
-    !payload
-        .iter()
-        .fold(!0u32, |x, &b| (x >> 8) ^ table[(x as u8 ^ b) as usize])
-}
+pub(super) use shurufa_decoder::binary::crc32;
 
 fn take<const N: usize>(raw: &mut &[u8]) -> io::Result<[u8; N]> {
     let (part, rest) = raw

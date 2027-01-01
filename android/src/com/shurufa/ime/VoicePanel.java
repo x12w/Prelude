@@ -89,6 +89,30 @@ final class VoicePanel {
         if (r==back) return "voice_close";
         if (r==delete) return "key:DEL";
         if (r==enter) return "key:ENTER";
+        return actionName();
+    }
+
+    // Never export the recognized transcript as a control label.
+    void describe(KeyboardAccess tree, KeyboardView.Listener listener) {
+        tree.add("voiceBack", I18n.t("返回"), back, new Runnable() {
+            public void run() { listener.onTool("voice_close"); }
+        });
+        tree.add("voiceDelete", I18n.t("删除"), delete, new Runnable() {
+            public void run() { listener.onKey("DEL"); }
+        });
+        tree.add("voiceEnter", I18n.t("回车"), enter, new Runnable() {
+            public void run() { listener.onKey("ENTER"); }
+        });
+        String command=actionName();
+        if (command==null) return;
+        String title="voice_setup".equals(command) ? I18n.t("语音设置") :
+                "voice_done".equals(command) ? I18n.t("完成") : I18n.t("点按开始说话");
+        tree.add(command, title, action, new Runnable() {
+            public void run() { listener.onTool(command); }
+        });
+    }
+
+    private String actionName() {
         if (state==MISSING || state==PERMISSION) return "voice_setup";
         return state==LISTENING ? "voice_done" : state==FINISHING ? null : "voice_start";
     }

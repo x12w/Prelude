@@ -237,7 +237,7 @@ final class KeyboardTrial implements KeyboardView.Listener {
                 rows.add(all);
                 for (Engine.Group group : groups) {
                     names.add(group.label);
-                    rows.add(ShurufaIME.candidateLabels(group.items, result.pinyinInput));
+                    rows.add(PinyinCandidates.labels(group.items, result.pinyinInput));
                 }
                 main.post(new Runnable() { public void run() {
                     if (closed || ticket != sequence || result != shown || !keys.isMore()) return;

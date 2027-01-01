@@ -45,7 +45,9 @@ UNSAFE_JOIN = re.compile(
     r"|死|杀|活不|不想活|跳楼|狗肉|活该|滚|放屁|神经病|有病|操你|小三|脑残|白痴|蠢|笨蛋|傻"
     r"|失身|约炮|啪啪|睡我|睡你|开房|包养|裸照|脱衣|摸你|抱紧我|老公|老婆"
 )
-NINE = str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999")
+NINE = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyz", (ROOT / "prediction/t9.txt").read_text("ascii").strip()
+)
 
 
 @dataclass

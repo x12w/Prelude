@@ -24,6 +24,41 @@ let
     type = "prelude";
   };
   base = host standalone;
+  compat = host (standalone // { prelude.backend = "compat"; });
+  global = host (
+    standalone
+    // {
+      prelude = {
+        backend = "global";
+        waylandFrontend = true;
+        settings.desktop.theme = "dark";
+      };
+    }
+  );
+  nativeOnly = host (
+    standalone
+    // {
+      prelude = {
+        backend = "global";
+        toolkitModules = false;
+        waylandFrontend = false;
+      };
+    }
+  );
+  qt5Client = packages.prelude.override { withQt5 = true; };
+  qt5Desktop = host (
+    standalone
+    // {
+      prelude.package = qt5Client.override { withGlobal = true; };
+    }
+  );
+  terminal = host (
+    standalone
+    // {
+      prelude.package = packages.prelude-local;
+      prelude.waylandFrontend = true;
+    }
+  );
   plasmaHost =
     settings:
     (nixpkgs.lib.nixosSystem {
@@ -45,9 +80,11 @@ let
     };
   };
   custom = plasmaHost {
+    i18n.inputMethod.prelude.cjkFont = null;
     environment.variables.QT_IM_MODULE = "wayland";
     environment.etc."xdg/kwinrc".text = "[Wayland]\nInputMethod=custom.desktop\n";
   };
+  explicitList = plasmaHost { environment.variables.QT_IM_MODULES = "wayland;fcitx"; };
   other = plasmaHost {
     i18n.inputMethod = {
       type = "fcitx5";
@@ -59,6 +96,7 @@ let
     standalone
     // {
       prelude = {
+        backend = "compat";
         waylandFrontend = true;
         toolkitModules = false;
         autoStart = false;
@@ -93,6 +131,7 @@ let
   badName = host (
     standalone
     // {
+      prelude.backend = "compat";
       prelude.settings.addons."../outside".globalSection.Test = true;
     }
   );
@@ -107,12 +146,73 @@ let
     ibus.engines = [ packages.ibus-prelude ];
   };
   startup = "xdg/autostart/org.wenxian.Prelude.desktop";
+  prefersBridge =
+    host: nixpkgs.lib.hasInfix "export QT_IM_MODULES='prelude;fcitx'" host.environment.extraInit;
   file = name: wayland.environment.etc."xdg/prelude/${name}".text;
 in
 {
   # Evaluate the real NixOS modules without building or booting a VM.
   module =
-    assert packages.prelude.withDesktop && !packages.prelude.withIBus && !packages.prelude.withFcitx5;
+    assert packages.default == packages.prelude && packages.prelude == packages.prelude-global;
+    assert packages.prelude-compat.withDesktop && !packages.prelude-compat.withGlobal;
+    assert !packages.prelude-compat.withIBus && !packages.prelude-compat.withFcitx5;
+    assert packages.prelude.withLocal && packages.prelude.withDirect;
+    assert packages.prelude-global.withGlobal && packages.prelude-global.withLocal;
+    assert packages.prelude-global.withDirect && !packages.prelude-global.withDesktop;
+    assert !packages.prelude-global.withFcitx5 && !packages.prelude-global.withIBus;
+    assert global.i18n.inputMethod.package == packages.prelude-global;
+    assert global.environment.variables.QT_IM_MODULE == "prelude-local";
+    assert !(global.environment.variables ? GTK_IM_MODULE);
+    assert !(global.environment.variables ? GTK_IM_MODULE_FILE);
+    assert base.environment.variables.GTK_IM_MODULE == "prelude-local";
+    assert base.environment.variables ? GTK_IM_MODULE_FILE;
+    assert global.environment.variables.XMODIFIERS == "@im=prelude";
+    assert nixpkgs.lib.hasInfix "export QT_IM_MODULES='prelude-local;wayland'"
+      global.environment.extraInit;
+    assert nixpkgs.lib.hasInfix "org.wenxian.Prelude.Wayland.desktop"
+      global.environment.etc."xdg/kwinrc".text;
+    assert global.environment.etc ? ${startup};
+    assert nixpkgs.lib.hasInfix "X-Prelude-Backend=global" global.environment.etc.${startup}.text;
+    assert nixpkgs.lib.hasInfix "X-Prelude-Backend=compat" compat.environment.etc.${startup}.text;
+    assert nixpkgs.lib.hasInfix "X-Prelude-Backend=global" base.environment.etc.${startup}.text;
+    assert compat.i18n.inputMethod.package.drvPath == packages.prelude-with-addons.drvPath;
+    assert base.i18n.inputMethod.prelude.backend == "global";
+    assert builtins.elem pkgs.noto-fonts-cjk-sans base.fonts.packages;
+    assert builtins.elem pkgs.noto-fonts-cjk-sans plasma.fonts.packages;
+    assert
+      custom.fonts.enableDefaultPackages
+      || !(builtins.elem pkgs.noto-fonts-cjk-sans custom.fonts.packages);
+    assert global.environment.etc ? "xdg/prelude/desktop.json";
+    assert !(global.environment.etc ? "xdg/prelude/compat/config");
+    assert !(nativeOnly.environment.variables ? GTK_IM_MODULE);
+    assert !(nativeOnly.environment.variables ? QT_IM_MODULE);
+    assert nativeOnly.environment.variables.XMODIFIERS == "@im=prelude";
+    assert !(nativeOnly.environment.etc ? "xdg/kwinrc");
+    assert !nativeOnly.i18n.inputMethod.package.withDirect;
+    assert qt5Client.withQt5 && qt5Client.withLocal && !qt5Client.withGlobal && !qt5Client.withDirect;
+    assert !qt5Client.withSettings;
+    assert qt5Desktop.environment.variables.QT_IM_MODULE == "prelude-local";
+    assert nixpkgs.lib.hasInfix "/lib/prelude/qt5" (
+      toString qt5Desktop.environment.variables.QT_PLUGIN_PATH
+    );
+    assert
+      !(nixpkgs.lib.hasInfix "/lib/prelude/qt6" (
+        toString qt5Desktop.environment.variables.QT_PLUGIN_PATH
+      ));
+    assert !(qt5Desktop.environment.variables ? GTK_IM_MODULE_FILE);
+    assert !(terminal.environment.variables ? XMODIFIERS);
+    assert !(terminal.environment.variables ? QT_IM_MODULE);
+    assert !(terminal.environment.variables ? GTK_IM_MODULE);
+    assert !(terminal.environment.etc ? ${startup});
+    assert !(terminal.environment.etc ? "xdg/kwinrc");
+    assert packages.prelude-local.withLocal && !packages.prelude-local.withDirect;
+    assert !packages.prelude-local.withSettings && !packages.prelude-local.withGlobal;
+    assert
+      (packages.prelude.override { withGlobal = false; }).drvPath == packages.prelude-local.drvPath;
+    assert packages.prelude-direct.withDirect && !packages.prelude-direct.withDesktop;
+    assert !packages.prelude-direct.withGlobal && !packages.prelude-direct.withSettings;
+    assert !packages.fcitx5-prelude.withLocal && !packages.fcitx5-prelude.withGlobal;
+    assert !packages.ibus-prelude.withLocal && !packages.ibus-prelude.withGlobal;
     assert packages.fcitx5-prelude.withFcitx5 && !packages.fcitx5-prelude.withIBus;
     assert packages.ibus-prelude.withIBus && !packages.ibus-prelude.withFcitx5;
     assert base.i18n.inputMethod.package.drvPath == packages.default.drvPath;
@@ -122,30 +222,42 @@ in
     assert
       (builtins.pathExists ../data/desktop.bin && builtins.pathExists ../data/spelling.bin)
       -> (desktopPackage (toString ../data)).drvPath == packages.default.drvPath;
-    assert base.environment.variables.GTK_IM_MODULE == "fcitx";
-    assert base.environment.variables.QT_IM_MODULE == "fcitx";
+    assert compat.environment.variables.GTK_IM_MODULE == "fcitx";
+    assert compat.environment.variables.QT_IM_MODULE == "fcitx";
+    assert prefersBridge compat;
+    assert !(prefersBridge base);
+    assert base.environment.variables.XMODIFIERS == "@im=prelude";
     assert base.environment.etc ? ${startup};
     assert !(base.environment.etc ? "xdg/prelude/compat/profile");
     assert !(base.environment.etc ? "xdg/kwinrc");
     assert plasma.i18n.inputMethod.enable && plasma.i18n.inputMethod.prelude.waylandFrontend;
     assert plasma.i18n.inputMethod.package.drvPath == packages.default.drvPath;
     assert sharedDefaults.i18n.inputMethod.package.drvPath == packages.default.drvPath;
-    assert plasma.environment.variables.QT_IM_MODULE == "fcitx";
-    assert plasma.environment.variables.GTK_IM_MODULE == "fcitx";
+    assert plasma.environment.variables.QT_IM_MODULE == "prelude-local";
+    assert !(prefersBridge plasma);
+    assert !(plasma.environment.variables ? GTK_IM_MODULE_FILE);
+    assert !(plasma.environment.variables ? GTK_IM_MODULE);
+    assert
+      (plasmaHost { i18n.inputMethod.prelude.gtkDirect = true; }).environment.variables
+        ? GTK_IM_MODULE_FILE;
     assert plasma.environment.etc ? ${startup};
     assert (host { type = "prelude"; }).i18n.inputMethod.package.drvPath == packages.default.drvPath;
     assert custom.environment.variables.QT_IM_MODULE == "wayland";
+    assert !(custom.environment.variables ? QT_IM_MODULES);
+    assert explicitList.environment.variables.QT_IM_MODULES == "wayland;fcitx";
     assert custom.environment.etc."xdg/kwinrc".text == "[Wayland]\nInputMethod=custom.desktop\n";
     assert other.i18n.inputMethod.type == "fcitx5";
     assert !(other.environment.etc ? ${startup});
     assert nixpkgs.lib.hasInfix
-      "InputMethod=/run/current-system/sw/share/applications/org.wenxian.Prelude.InputMethod.desktop"
+      "InputMethod=/run/current-system/sw/share/applications/org.wenxian.Prelude.Wayland.desktop"
       plasma.environment.etc."xdg/kwinrc".text;
     assert disabled.i18n.inputMethod.package == null && !(disabled.environment.etc ? ${startup});
     assert !(disabled.environment.variables ? GTK_IM_MODULE);
     assert !(disabled.environment.variables ? QT_IM_MODULE);
+    assert !(prefersBridge disabled);
     assert !(wayland.environment.variables ? GTK_IM_MODULE);
     assert !(wayland.environment.variables ? QT_IM_MODULE);
+    assert !(prefersBridge wayland);
     assert !(wayland.environment.etc ? "xdg/kwinrc");
     assert wayland.environment.variables.XMODIFIERS == "@im=fcitx";
     assert !(wayland.environment.etc ? ${startup});
@@ -183,7 +295,7 @@ in
         mkdir -m 700 -p "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_DIRS/prelude/compat"
         ln -s "$profile" "$XDG_CONFIG_DIRS/prelude/compat/profile"
         dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf -- bash -eu <<'TEST'
-        ${packages.default}/bin/prelude-service >service.log 2>&1 &
+        ${packages.prelude-with-addons}/bin/prelude-service >service.log 2>&1 &
         pid=$!
         trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
         for n in {1..100}; do
@@ -203,11 +315,92 @@ in
         touch "$out"
       '';
 
+  independent = pkgs.runCommand "prelude-independent-check" { } ''
+    export HOME="$TMPDIR/test" XDG_RUNTIME_DIR="$TMPDIR/test/run"
+    mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+    unset PRELUDE_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
+    for prefix in ${packages.default} ${packages.prelude-session}; do
+      test -x "$prefix/bin/prelude-local"
+      test -x "$prefix/bin/prelude-global"
+      test ! -e "$prefix/bin/prelude-service"
+      test ! -e "$prefix/bin/prelude-ibus"
+      test ! -e "$prefix/share/fcitx5"
+      test -f "$prefix/share/applications/org.wenxian.Prelude.Wayland.desktop"
+      test -f "$prefix/share/gnome-shell/extensions/prelude@wenxian.org/extension.js"
+      for plugin in "$prefix"/lib/prelude/qt{5,6}/platforminputcontexts/libprelude-qt*.so; do
+        test -f "$plugin"
+        ${pkgs.glibc.bin}/bin/ldd "$plugin" > linked
+        if grep -Ei 'not found|libfcitx|libibus' linked; then exit 1; fi
+      done
+      ${pkgs.glibc.bin}/bin/ldd "$prefix/bin/prelude-global" > linked
+      if grep -Ei 'not found|libfcitx|libibus|libgtk|libQt' linked; then exit 1; fi
+      "$prefix/bin/prelude-session" --env | grep -q 'QT_IM_MODULE=prelude-local'
+      (
+        export GTK_IM_MODULE=prelude-local GTK_IM_MODULE_FILE=/missing/old.cache
+        . "$prefix/share/prelude/session/wayland.sh"
+        test -z "''${GTK_IM_MODULE+x}''${GTK_IM_MODULE_FILE+x}"
+        test "$QT_IM_MODULES" = 'prelude-local;wayland'
+        test "$XMODIFIERS" = '@im=prelude'
+      )
+      if grep -q '^GTK_IM_MODULE' "$prefix/share/prelude/session/wayland.conf"; then exit 1; fi
+      grep -q '^GTK_IM_MODULE_FILE=' "$prefix/share/prelude/session/env.conf"
+      "$prefix/bin/prelude-session" --enable
+      test -f "$HOME/.config/autostart/org.wenxian.Prelude.Session.desktop"
+      "$prefix/bin/prelude-session" --disable
+      test ! -L "$HOME/.config/autostart/org.wenxian.Prelude.Session.desktop"
+    done
+    # Both backends use the same system autostart filename. Only the
+    # matching backend may lock the independent edition's GUI switch.
+    export XDG_CONFIG_DIRS="$HOME/sys" QT_QPA_PLATFORM=offscreen LC_ALL=C.UTF-8
+    export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.noto-fonts-cjk-sans ]; }}
+    test -n "$(${pkgs.lib.getExe' pkgs.fontconfig "fc-list"} ':charset=4f60' family)"
+    mkdir -p "$XDG_CONFIG_DIRS/autostart"
+    for backend in compat global; do
+      printf '[Desktop Entry]\nX-Prelude-Backend=%s\n' "$backend" > "$XDG_CONFIG_DIRS/autostart/org.wenxian.Prelude.desktop"
+      managed=false
+      if [ "$backend" = global ]; then managed=true; fi
+      ${packages.prelude-global}/bin/prelude --check-input > report
+      grep -F "\"loginManaged\":$managed" report
+    done
+    touch "$out"
+  '';
+
   packages = pkgs.runCommand "prelude-packages-check" { } ''
-    root=${packages.default}
+    root=${packages.prelude-with-addons}
     test -x "$root/bin/prelude"
     test -x "$root/bin/prelude-settings"
     test -x "$root/bin/prelude-service"
+    test -x "$root/bin/prelude-local"
+    test -x "$root/bin/prelude-qt"
+    test -x "$root/bin/prelude-run"
+    env -u QT_PLUGIN_PATH "$root/bin/prelude-qt" ${pkgs.bash}/bin/bash -ec '
+      [[ "$QT_IM_MODULES" = "prelude;fcitx" && "$QT_IM_MODULE" = prelude ]]
+      test -e "$QT_PLUGIN_PATH/platforminputcontexts/libfcitx5platforminputcontextplugin.so"
+    '
+    direct=${packages.prelude-direct}
+    test -x "$direct/bin/prelude-run"
+    test ! -e "$direct/bin/prelude-service"
+    test ! -e "$direct/bin/fcitx5"
+    test -f "$direct/lib/prelude/immodules.cache"
+    for plugin in \
+      "$direct"/lib/prelude/qt6/platforminputcontexts/libprelude-qt-client.so \
+      "$direct"/lib/prelude/gtk-3.0/*/immodules/im-prelude.so \
+      "$direct"/lib/prelude/gtk-4.0/*/immodules/libim-prelude.so; do
+      ${pkgs.patchelf}/bin/patchelf --print-needed "$plugin" | grep -Fx 'libprelude-input-client.so.1'
+    done
+    export HOME="$TMPDIR/test" XDG_RUNTIME_DIR="$TMPDIR/test/run"
+    mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+    unset PRELUDE_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
+    "$direct/bin/prelude-run" --temporary "$direct/bin/prelude-local" doctor --connect | grep -F socket
+    for host in "$direct" ${packages.prelude-local}; do
+      if ${pkgs.patchelf}/bin/patchelf --print-needed "$host/bin/prelude-local" |
+          grep -Ei 'dbus|systemd|qt[56]|gtk|fcitx|ibus|libx11|wayland'; then
+        exit 1
+      fi
+    done
+    test -x ${packages.prelude-local}/bin/prelude-local
+    test ! -e ${packages.prelude-local}/bin/prelude-service
+    test ! -e ${packages.prelude-local}/bin/prelude
     grep -qx 'ActiveByDefault=True' "$root/share/prelude/defaults/config"
     test -f "$root/share/applications/org.wenxian.Prelude.InputMethod.desktop"
     test -d "$root/lib/gtk-3.0"
@@ -216,7 +409,7 @@ in
     # A stock plugin at any one of these paths silently restores a
     # different candidate style in just that application's toolkit.
     for plugin in \
-      "${packages.default.server}/lib/fcitx5/libclassicui.so" \
+      "${packages.prelude-with-addons.server}/lib/fcitx5/libclassicui.so" \
       "$root"/lib/qt-5*/plugins/platforminputcontexts/libfcitx5platforminputcontextplugin.so \
       "$root/${pkgs.qt6.qtbase.qtPluginPrefix}/platforminputcontexts/libfcitx5platforminputcontextplugin.so" \
       "$root"/lib/gtk-3.0/*/immodules/im-fcitx5.so \

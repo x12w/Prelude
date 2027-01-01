@@ -1,8 +1,12 @@
 // This process has no IMKServer. The trial editor uses a private session,
 // and the only network requests come from explicit actions in the library.
 #import "PREPreferences.h"
+#import "prelude_settings.h"
 #import "PREPanel.h"
 #import "PREUpdate.h"
+#import "PRECatalog.h"
+#import "PREPacks.h"
+#import "PREEntries.h"
 #import <Carbon/Carbon.h>
 #import <QuartzCore/QuartzCore.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -23,14 +27,8 @@ static NSFont *fitLabel(NSString *text, CGFloat width, CGFloat size, NSFontWeigh
 
 typedef void (^PREAction)(NSControl *);
 typedef NSArray<NSString *> *PRERow;
-typedef NSArray<NSArray<NSString *> *> *PRETable;
 enum { Start, Methods, Prediction, Library, Words, Looks, Tools, Handwriting, System, Guide };
 enum { Sidebar = 184, Left = Sidebar + 32, Body = 704, Width = Left + Body + 32, Height = 682 };
-static NSArray<NSString *> *samples(void) {
-    return @[@"nihao", @"", @"wqiy", @"", @"hello", @"konnichiha", @"dkssudgktpdy",
-             @"hola", @"bonjour", @"hallo", @"ola", @"ghbdtn"];
-}
-
 @interface PRECanvas : NSView
 @end
 @implementation PRECanvas
@@ -45,14 +43,12 @@ static NSArray<NSString *> *samples(void) {
 - (void)erase;
 @end
 @implementation PRETrial {
-    NSMutableString *_document;
     BOOL _shift;
     PRECardView *_card;
 }
 - (instancetype)initWithFrame:(NSRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     _input = [[PREInput alloc] initWithOptions:PRE_TRIAL];
-    _document = [NSMutableString string];
     [self setAccessibilityElement:YES];
     [self setAccessibilityLabel:PRELabel(@"试打输入区")];
     return self;
@@ -76,51 +72,24 @@ static NSArray<NSString *> *samples(void) {
 }
 - (void)type:(unsigned)key modifiers:(unsigned)mods {
     [_input setPrivacy:PRE_NORMAL];
-    PREState *before = _input.state;
-    BOOL typing = before.englishEdit == PRE_EN_TYPING;
-    if (!before.composing && !typing && key > 32 && key < 127 && !(mods & PRE_CTRL) && _input.canUseContext) {
-        [_input contextBefore:_document];
-        if (before.mode == PRE_ENGLISH_PREDICT) [_input anchorEnglish];
-    }
-    PREState *s = [_input key:key modifiers:mods];
-    if (s) {
-        [self deliver:s];
-        if (s.mode != before.mode && self.modeChanged) self.modeChanged();
-        return;
-    }
-    if (key == PRE_BACKSPACE && !mods && _document.length) {
-        [_document deleteCharactersInRange:[_document rangeOfComposedCharacterSequenceAtIndex:_document.length-1]];
-        if (!typing || ![_input key:PRE_ENGLISH_ERASED modifiers:0]) [_input reset];
-    } else if (key >= 32 && key < 127 && !(mods & ~(PRE_SHIFT | PRE_CAPS))) {
-        [_input reset];
-        [_document appendFormat:@"%c", (int)key];
-    } else if (key == PRE_TAB) [self.window selectNextKeyView:self];
+    int before = _input.state.mode;
+    BOOL handled = [_input trialKey:key modifiers:mods];
+    if (!handled && key == PRE_TAB) [self.window selectNextKeyView:self];
     [self showState];
-}
-- (void)deliver:(PREState *)state {
-    if (state.englishEdit >= PRE_EN_APPEND) {
-        if (![_document hasSuffix:state.englishPrefix]) { [_input reset]; [self showState]; return; }
-        if (state.englishEdit == PRE_EN_REPLACE)
-            [_document deleteCharactersInRange:NSMakeRange(_document.length - state.englishPrefix.length, state.englishPrefix.length)];
-    }
-    [_document appendString:state.commit];
-    if (_document.length > 2048)
-        [_document deleteCharactersInRange:[_document rangeOfComposedCharacterSequencesForRange:NSMakeRange(0, 1024)]];
-    [self showState];
+    if (_input.state.mode != before && self.modeChanged) self.modeChanged();
 }
 - (void)pick:(PREButton *)b {
     PREState *before = _input.state;
     if (b.revision != before.revision) return;
-    PREState *s = b.key ? [_input key:b.key modifiers:0] : [_input choose:b.tag revision:b.revision];
-    if (s) {
-        [self deliver:s];
-        if (s.mode != before.mode && self.modeChanged) self.modeChanged();
+    BOOL handled = b.key ? [_input trialKey:b.key modifiers:0] : [_input trialChoice:b.tag revision:b.revision];
+    if (handled) {
+        [self showState];
+        if (_input.state.mode != before.mode && self.modeChanged) self.modeChanged();
     }
     [self.window makeFirstResponder:self];
 }
 - (void)erase {
-    [_input reset];
-    [_document setString:@""];
+    [_input clearTrial];
     [self showState];
 }
 - (void)tryMode:(int)mode sample:(NSString *)sample {
@@ -143,20 +112,21 @@ static NSArray<NSString *> *samples(void) {
 }
 - (void)drawRect:(NSRect)dirty {
     BOOL focused = self.window.firstResponder == self;
+    NSString *document = _input.trialText ?: @"";
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:NSInsetRect(self.bounds, 1, 1) xRadius:14 yRadius:14];
     [NSColor.controlBackgroundColor setFill]; [path fill];
     [(focused ? NSColor.controlAccentColor : NSColor.separatorColor) setStroke]; [path stroke];
     if (_input && !_card) {
         NSInteger m = _input.state.mode;
         NSString *tip = m == PRE_ENGLISH ? PRELabel(@"英文直通") :
-            [NSString stringWithFormat:PRELabel(@"输入 %@ 试一试"), samples()[m]];
+            [NSString stringWithFormat:PRELabel(@"输入 %@ 试一试"), @(pre_mode_info((int)m).example)];
         NSString *help = m == PRE_ENGLISH ? PRELabel(@"输入的内容会原样保留，单按 Shift 返回上一种输入法") :
             m == PRE_ENGLISH_PREDICT ? PRELabel(@"按 Tab 采用候选词，按空格保留原文") :
             PRELabel(@"按空格选首项，按回车保留原文，按 Esc 取消");
         CGFloat mid = NSMidY(self.bounds);
         NSMutableParagraphStyle *center = [NSMutableParagraphStyle new];
         center.alignment = NSTextAlignmentCenter;
-        if (!_document.length) {
+        if (!document.length) {
             NSImage *keyboard = [NSImage imageWithSystemSymbolName:@"keyboard" accessibilityDescription:nil];
             [keyboard drawInRect:NSMakeRect(NSMidX(self.bounds)-25,mid-65,50,36)];
             [tip drawInRect:NSMakeRect(0,mid-11,NSWidth(self.bounds),31)
@@ -166,15 +136,15 @@ static NSArray<NSString *> *samples(void) {
         [help drawInRect:NSMakeRect(0,mid+29,NSWidth(self.bounds),30)
             withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:15],
                 NSForegroundColorAttributeName:NSColor.secondaryLabelColor,NSParagraphStyleAttributeName:center}];
-        if (!_document.length) return;
+        if (!document.length) return;
     }
     PREState *state = _input.state;
     BOOL showDraft = state.composing && !state.panelPreedit;
-    NSMutableString *line = [NSMutableString stringWithString:_document ?: @""];
+    NSMutableString *line = [NSMutableString stringWithString:document];
     if (showDraft) [line appendString:state.preedit];
     BOOL hasText = line.length > 0;
     if (focused && hasText)
-        [line insertString:@"│" atIndex:showDraft ? _document.length + state.caret : line.length];
+        [line insertString:@"│" atIndex:showDraft ? document.length + state.caret : line.length];
     NSString *s = !_input ? PRELabel(@"资源不完整，请检查安装包") : hasText ?
         line : PRELabel(@"选择候选后，文字会显示在这里");
     NSMutableParagraphStyle *style = [NSMutableParagraphStyle new];
@@ -186,14 +156,6 @@ static NSArray<NSString *> *samples(void) {
 }
 @end
 
-static PRETable rows(NSString *table, NSUInteger count) {
-    NSMutableArray *result = [NSMutableArray array];
-    for (NSString *line in [table componentsSeparatedByString:@"\n"]) {
-        NSArray *r = [line componentsSeparatedByString:@"\t"];
-        if (r.count >= count && line.length) [result addObject:r];
-    }
-    return result;
-}
 static NSString *modeName(NSString *code) {
     for (int i = 0; i <= PRE_RUSSIAN; ++i) if ([code isEqualToString:@(pre_code(i))]) return PRELabel(@(pre_name(i)));
     return code;
@@ -204,7 +166,7 @@ static NSString *modeName(NSString *code) {
 @interface PREInk : PRECanvas
 @property(nonatomic, strong) PREInput *input;
 @property(nonatomic, copy) void (^changed)(void);
-@property(nonatomic, readonly) PRETable choices;
+@property(nonatomic, readonly) NSArray<PREInkCandidate *> *choices;
 @property(nonatomic, copy) NSString *output;
 - (void)clear;
 - (void)undoStroke;
@@ -257,7 +219,7 @@ static NSString *modeName(NSString *code) {
         NSData *sample = [view->_points copy];
         PREInput *input = view.input;
         [view->_worker addOperationWithBlock:^{
-            PRETable recognized = rows([input handwritten:sample], 2);
+            NSArray<PREInkCandidate *> *recognized = [input handwritten:sample];
             dispatch_async(dispatch_get_main_queue(), ^{
                 PREInk *target = weak;
                 if (!target || target->_generation != generation) return;
@@ -358,17 +320,24 @@ static NSString *modeName(NSString *code) {
     NSSearchField *_search;
     NSTableView *_table;
     NSMutableArray<NSArray<NSString *> *> *_display, *_shown;
-    PRETable _entries;
+    PREEntries *_entries;
+    NSArray<PREEntry *> *_filteredEntries;
+    PREPacks *_packs;
+    NSArray<PREPack *> *_filteredPacks;
     NSDictionary<NSString *, NSNumber *> *_prefs;
-    NSArray<NSNumber *> *_modes;
-    NSArray<NSString *> *_groups, *_english;
-    NSInteger _index, _tab, _language, _group, _scope, _phraseMode, _offset;
+    NSArray<NSNumber *> *_modes, *_available;
+    NSArray<NSString *> *_groups;
+    PreEnglish _english;
+    NSInteger _index, _tab, _language, _group, _scope, _offset;
+    NSNumber *_phraseMode;
+    NSString *_pendingCode, *_pendingPhrase;
     BOOL _busy, _queued, _plainSample;
     NSNumber *_lookGroup; // 0 for the built-in looks, then the preset groups
     int _sampleIndex;
+    NSString *_componentKey;
     PREBackdrop *_scene;
     PRECardView *_sampleCard;
-    NSString *_filter, *_selected, *_message;
+    NSString *_filter, *_selected, *_message, *_localProgress;
     NSString *_termPack, *_termTitle, *_packFilter;
     NSInteger _termKind;
 }
@@ -403,11 +372,14 @@ static NSString *modeName(NSString *code) {
     NSSize size = scroll.contentSize;
     [_page setFrameSize:NSMakeSize(MAX(Width, size.width), MAX(Height, size.height))];
 }
-- (BOOL)windowShouldClose:(id)sender { return !_busy || [self confirm:PRELabel(@"仍在获取资源，确认中止并关闭设置？")]; }
+- (BOOL)windowShouldClose:(id)sender {
+    if (_localProgress) { _status.stringValue = PRELabel(@"资源校验尚未完成，请稍后再关闭设置。"); return NO; }
+    return !_busy || [self confirm:PRELabel(@"仍在获取资源，确认中止并关闭设置？")];
+}
 - (NSInteger)get:(NSString *)key { return _prefs[key].integerValue; }
 - (void)note:(NSString *)message {
     _message = message;
-    _status.stringValue = _busy ? PRELabel(@"正在获取资源并校验签名…") :
+    _status.stringValue = _busy ? (_localProgress ?: PRELabel(@"正在获取资源并校验签名…")) :
         message.length ? message : PRELabel(@"⌃ ⇧ G  切换输入方式        ⌃ ⇧ F10  打开闻弦设置");
 }
 - (BOOL)confirm:(NSString *)title {
@@ -425,7 +397,7 @@ static NSString *modeName(NSString *code) {
         [self note:[key hasPrefix:@"cycle."] ? PRELabel(@"请在快捷列表中保留至少一种输入法。") :
                PRELabel(@"未保存，请检查语言资源并保留一种可用输入法。")];
     } else {
-        if ([key isEqualToString:@"beta"]) _english = nil;
+        if ([key isEqualToString:@"beta"]) _english = (PreEnglish){0};
         [self note:PRELabel(@"已保存")];
     }
     [self update];
@@ -478,7 +450,7 @@ static NSString *modeName(NSString *code) {
     control.state = [self get:key] ? NSControlStateValueOn : NSControlStateValueOff;
     control.accessibilityLabel = title;
     if ([key isEqualToString:@"otp"]) control.enabled = [self get:@"clipboard"] != 0;
-    if ([key isEqualToString:@"learn"]) control.enabled = ![self get:@"private"];
+    if ([@[@"context", @"learn", @"interests", @"phrases"] containsObject:key]) control.enabled = ![self get:@"private"];
     if ([key isEqualToString:@"adaptive"] || [key isEqualToString:@"reviewOnly"])
         control.enabled = [self get:@"learn"] && ![self get:@"private"];
     [self bind:control to:^(NSControl *sender) { [self set:key value:((NSSwitch *)sender).state == NSControlStateValueOn]; }];
@@ -500,9 +472,18 @@ static NSString *modeName(NSString *code) {
 - (void)tabs:(PRERow)names {
     NSSegmentedControl *tabs = [NSSegmentedControl segmentedControlWithLabels:names
         trackingMode:NSSegmentSwitchTrackingSelectOne target:nil action:nil];
-    tabs.frame = NSMakeRect(Left, 110, names.count * 110, 31);
+    // The Words filter starts at Left + 342. Reserve a gap after its tabs.
+    CGFloat width = _index == Prediction ? 168 : _index == Words ? 110 : 130;
+    tabs.frame = NSMakeRect(Left, 110, names.count * width, 31);
+    CGFloat points = 13;
+    for (NSString *label in names) points = fitLabel(label, width - 15, points, NSFontWeightRegular).pointSize;
+    tabs.font = [NSFont systemFontOfSize:points];
     tabs.selectedSegment = _tab;
-    [self bind:tabs to:^(NSControl *sender) { [self go:self->_index tab:((NSSegmentedControl *)sender).selectedSegment]; }];
+    [self bind:tabs to:^(NSControl *sender) {
+        NSInteger index = ((NSSegmentedControl *)sender).selectedSegment;
+        if (self->_index == Prediction && index == PRE_PER_METHOD) self->_restricted = [self get:@"default"];
+        [self go:self->_index tab:index];
+    }];
 }
 
 - (void)makeTable:(PRERow)titles widths:(NSArray<NSNumber *> *)widths y:(CGFloat)y h:(CGFloat)h {
@@ -568,7 +549,7 @@ static NSString *modeName(NSString *code) {
         if ([self get:@"seen"] < 2) prelude_option(NULL,"seen",2);
     }
     [_trial.input setPrivacy:PRE_NORMAL];
-    NSMutableArray *enabled = [PREModes(_prefs, YES) mutableCopy];
+    NSMutableArray *enabled = [_available mutableCopy];
     int current = _trial.input.state.mode;
     if (current == PRE_ENGLISH) [enabled addObject:@(PRE_ENGLISH)];
     NSMutableArray *names = [NSMutableArray array];
@@ -583,12 +564,15 @@ static NSString *modeName(NSString *code) {
     [self button:PRELabel(@"切换标点") x:Left+323 y:110 w:113 primary:NO action:^(NSControl *b) {
         [self->_trial type:PRE_PUNCTUATION modifiers:0]; [self.window makeFirstResponder:self->_trial];
     }];
+    [self button:PRELabel(@"预测引擎") x:Left+447 y:110 w:136 primary:NO action:^(NSControl *b) {
+        [self go:Prediction tab:PRE_GENERAL];
+    }];
     [self button:PRELabel(@"清空") x:Left+Body-110 y:110 w:110 primary:NO action:^(NSControl *b) {
         [self->_trial erase]; [self.window makeFirstResponder:self->_trial];
     }];
     [_page addSubview:_trial]; [_trial showState];
     [self label:PRELabel(@"输入示例") x:Left y:546 w:200 size:16];
-    NSArray *examples = @[current == PRE_ENGLISH ? @"nihao" : samples()[current], @"v12.5*4", @"uriyue", @"vvzhu"];
+    NSArray *examples = @[current == PRE_ENGLISH ? @"nihao" : @(pre_mode_info((int)current).example), @"v12.5*4", @"uriyue", @"vvzhu"];
     for (int i = 0; i < 4; ++i) {
         [self button:examples[i] x:Left+i*177 y:579 w:169 primary:i==0 action:^(NSControl *b) {
             [self sample:examples[i] mode:i==0 && current!=PRE_ENGLISH?current:PRE_PINYIN];
@@ -608,7 +592,7 @@ static NSString *modeName(NSString *code) {
         [_display addObject:@[order ? @(order).stringValue : @"—", PRELabel(@(pre_name(m))),
             !installed ? PRELabel(@"待下载") : !order ? PRELabel(@"已停用") : [self get:@"default"] == m ? PRELabel(@"默认输入法") : PRELabel(@"已启用"),
             !order || !installed ? @"—" : [self get:PREModeKey(@"cycle.", m)] ? PRELabel(@"已加入") : PRELabel(@"跳过"),
-            m < 5 ? PRELabel(@"离线可用") : installed ? PRELabel(@"已下载") : PRELabel(@"按需下载"), samples()[m]]];
+            m < 5 ? PRELabel(@"离线可用") : installed ? PRELabel(@"已下载") : PRELabel(@"按需下载"), @(pre_mode_info((int)m).example)]];
         [_shown addObject:@[@(m).stringValue]];
     }
     [self selectRow:chosen];
@@ -645,117 +629,124 @@ static NSString *modeName(NSString *code) {
     [self button:PRELabel(@"单独设置预测") x:Left+387 y:583 w:174 primary:NO action:^(NSControl *b) {
         PRERow row = [self selectedRow]; if (!row) return;
         self->_restricted = row[0].integerValue;
-        [self go:Prediction tab:1];
+        [self go:Prediction tab:PRE_PER_METHOD];
     }];
     [self button:PRELabel(@"管理语言包") x:Left y:583 w:170 primary:NO action:^(NSControl *b){ [self go:Library tab:0]; }];
 }
 - (void)exclusions {
-    [self label:PRELabel(@"输入方式") x:Left y:121 w:120 size:16];
+    [self label:PRELabel(@"输入方式") x:Left y:180 w:180 size:16];
     NSMutableArray *names = [NSMutableArray array];
     for (NSNumber *mode in _modes) [names addObject:PRELabel(@(pre_name(mode.intValue)))];
-    [self picker:names index:[_modes indexOfObject:@(_restricted)] x:Left+119 y:118 w:198
+    [self picker:names index:[_modes indexOfObject:@(_restricted)] x:Left+192 y:176 w:240
           action:^(NSInteger i) { self->_restricted = self->_modes[i].integerValue; [self update]; }];
-    [self button:PRELabel(@"返回通用设置") x:Left+488 y:116 w:195 primary:NO action:^(NSControl *b){ [self go:Prediction tab:0]; }];
     [self label:PRELabel(@"默认沿用通用设置。打开下方开关可单独停用功能，不影响其他输入方式。")
-              x:Left y:170 w:Body size:14];
-    [self label:[NSString stringWithFormat:PRELabel(@"在「%@」中停用"), PRELabel(@(pre_name((int)_restricted)))] x:Left y:219 w:Body size:18];
-    NSArray *keys = @[@"context", @"learn", @"phrases", @"emoji", @"symbols", @"interests", @"wordPack"];
-    NSArray *namesForKeys = @[PRELabel(@"不读取光标前的文字"), PRELabel(@"不记录或使用选词习惯"),
-        PRELabel(@"不使用个人短语"), PRELabel(@"不推荐表情"), PRELabel(@"不推荐符号"), PRELabel(@"不使用兴趣词库"), PRELabel(@"不使用个人词库")];
+              x:Left y:225 w:Body size:14];
+    [self label:[NSString stringWithFormat:PRELabel(@"在「%@」中停用"), PRELabel(@(pre_name((int)_restricted)))] x:Left y:270 w:Body size:18];
     NSString *code = @(pre_code((int)_restricted));
-    for (NSUInteger i=0;i<keys.count;i++) {
-        if (_restricted!=PRE_PINYIN && [keys[i] isEqualToString:@"wordPack"]) continue;
-        NSString *key = [NSString stringWithFormat:@"skip.%@.%@", code, keys[i]];
-        [self toggle:namesForKeys[i] key:key x:Left+365*(i%2) y:275+58*(i/2)];
+    NSInteger row = 0;
+    for (NSUInteger i=0; i<sizeof(pre_method_limits)/sizeof(pre_method_limits[0]); i++) {
+        PreLimit limit = pre_method_limits[i];
+        if (limit.pinyinOnly && _restricted!=PRE_PINYIN) continue;
+        NSString *key = [NSString stringWithFormat:@"skip.%@.%@", code, @(limit.key)];
+        [self toggle:PRELabel(@(limit.label)) key:key x:Left+365*(row%2) y:321+55*(row/2)];
+        ++row;
     }
-    [self button:PRELabel(@"恢复通用设置") x:Left y:531 w:193 primary:NO action:^(NSControl *b) {
+    [self button:PRELabel(@"恢复通用设置") x:Left y:551 w:219 primary:NO action:^(NSControl *b) {
         if ([self confirm:PRELabel(@"仅清除此输入方式的限制，保留个人短语和选词记录。继续吗？")])
             [self set:[@"inherit." stringByAppendingString:code] value:1];
     }];
 }
-- (void)prediction {
-    if (_tab) { [self exclusions]; return; }
-    [self toggle:PRELabel(@"用选词记录优化预测") key:@"learn" x:Left y:121];
-    [self toggle:PRELabel(@"跨拼法与前缀匹配") key:@"adaptive" x:Left+365 y:121];
+- (void)personalization {
+    [self label:PRELabel(@"个性化预测") x:Left y:177 w:Body size:18];
+    [self toggle:PRELabel(@"用选词记录优化预测") key:@"learn" x:Left y:225];
+    [self toggle:PRELabel(@"跨拼法与前缀匹配") key:@"adaptive" x:Left+365 y:225];
     NSArray<NSNumber *> *hours = @[@0,@1,@6,@24,@168];
-    [self label:PRELabel(@"近期选词加权") x:Left y:173 w:130 size:14];
+    [self label:PRELabel(@"近期选词加权") x:Left y:286 w:156 size:14];
     NSPopUpButton *recent = [self picker:@[PRELabel(@"按频次"),PRELabel(@"1 小时"),PRELabel(@"6 小时"),PRELabel(@"24 小时"),PRELabel(@"7 天")]
-          index:[hours indexOfObject:_prefs[@"suggestHours"]] x:Left+162 y:168 w:164
+          index:[hours indexOfObject:_prefs[@"suggestHours"]] x:Left+162 y:281 w:164
           action:^(NSInteger i) { [self set:@"suggestHours" value:hours[i].integerValue]; }];
     recent.enabled = [self get:@"learn"] && ![self get:@"private"];
-    [self button:PRELabel(@"选词记录与训练") x:Left+365 y:166 w:339 primary:NO action:^(NSControl *b) { [self go:Words tab:1]; }];
-    NSArray *keys = @[@"context", @"private", @"emoji", @"symbols", @"english", @"readings",
-                      @"chat", @"clock", @"tools", @"interests", @"phrases"];
-    NSArray *labels = @[PRELabel(@"参考光标前的文字"), PRELabel(@"全局隐私模式"), PRELabel(@"Emoji 候选"), PRELabel(@"符号候选"),
-        PRELabel(@"中文输入中提示英文"), PRELabel(@"显示生僻字读音"), PRELabel(@"口语与简拼增强"), PRELabel(@"日期、时间候选"),
-        PRELabel(@"v / u 工具与表情检索"), PRELabel(@"使用兴趣词库"), PRELabel(@"使用自定义短语")];
-    for (NSUInteger i = 0; i < keys.count; ++i)
-        [self toggle:labels[i] key:keys[i] x:Left+365*(i%2) y:222+47*(i/2)];
-    [self label:PRELabel(@"每页候选") x:Left+365 y:461 w:142 size:14];
-    [self picker:@[@"3",@"4",@"5",@"6",@"7",@"8",@"9"] index:[self get:@"pageSize"]-3 x:Left+527 y:456 w:164
-          action:^(NSInteger i) { [self set:@"pageSize" value:i+3]; }];
-    [self button:PRELabel(@"按输入方式") x:Left y:516 w:Body primary:NO action:^(NSControl *b) {
-        self->_restricted = [self get:@"default"]; [self go:Prediction tab:1];
-    }];
+    [self button:PRELabel(@"选词记录与训练") x:Left+365 y:279 w:339 primary:NO action:^(NSControl *b) { [self go:Words tab:1]; }];
     NSString *tip = [self get:@"private"] ? PRELabel(@"默认不记录选词。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。")
         : recent.enabled && [self get:@"adaptive"] ? PRELabel(@"用 jiagou 选过「加购」后，输入 jg 或 jiag 也能找到。关闭后只匹配相同输入码。")
         : PRELabel(@"启用后仅在本机保存输入方式、编码、选词、改选标记、次数和时间。");
-    [self label:tip x:Left y:583 w:Body size:13];
+    [self label:tip x:Left y:340 w:Body size:13];
+    [self label:PRELabel(@"短语与记录") x:Left y:396 w:Body size:18];
+    [self toggle:PRELabel(@"使用兴趣词库") key:@"interests" x:Left y:447];
+    [self toggle:PRELabel(@"使用自定义短语") key:@"phrases" x:Left+365 y:447];
+    [self button:PRELabel(@"兴趣词库") x:Left y:509 w:220 primary:NO action:^(NSControl *b) { [self go:Library tab:PRE_INTERESTS]; }];
+    [self button:PRELabel(@"自定义短语") x:Left+242 y:509 w:220 primary:NO action:^(NSControl *b) { [self go:Words tab:0]; }];
+    [self button:PRELabel(@"个人词库") x:Left+484 y:509 w:220 primary:NO action:^(NSControl *b) { [self go:Words tab:2]; }];
+}
+- (void)prediction {
+    [self tabs:@[PRELabel(@"通用设置"), PRELabel(@"个性化"), PRELabel(@"按输入方式")]];
+    if (_tab == PRE_PER_METHOD) { [self exclusions]; return; }
+    if (_tab == PRE_PERSONALIZATION) { [self personalization]; return; }
+    [self label:PRELabel(@"候选与上下文") x:Left y:181 w:369 size:18];
+    [self button:PRELabel(@"中文预测资源") x:Left+407 y:176 w:297 primary:NO action:^(NSControl *b) { [self go:Library tab:PRE_MODELS]; }];
+    for (NSUInteger i=0; i<sizeof(pre_general_switches)/sizeof(pre_general_switches[0]); i++) {
+        PreSwitch item = pre_general_switches[i];
+        [self toggle:PRELabel(@(item.label)) key:@(item.key) x:Left+365*(i%2) y:238+61*(i/2)];
+    }
+    [self label:PRELabel(@"每页候选") x:Left+365 y:486 w:142 size:14];
+    [self picker:@[@"3",@"4",@"5",@"6",@"7",@"8",@"9"] index:[self get:@"pageSize"]-3 x:Left+527 y:481 w:164
+          action:^(NSInteger i) { [self set:@"pageSize" value:i+3]; }];
+    if ([self get:@"private"])
+        [self label:PRELabel(@"默认不记录选词。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。") x:Left y:547 w:Body size:13];
 }
 - (NSString *)channel { return [self get:@"beta"] ? @"beta" : @"stable"; }
-- (NSString *)family { return _tab == 2 ? @"english" : _tab ? @"interests" : @"languages"; }
+- (NSString *)family { return _tab == PRE_MODELS ? @"english" : _tab == PRE_INTERESTS ? @"interests" : @"languages"; }
 - (void)download:(NSString *)identifier {
     if (_busy) return;
     NSString *channel = self.channel, *family = self.family;
     _busy = YES; [self note:nil];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
-        NSString *result = PRETake(prelude_download(NULL, family.UTF8String, channel.UTF8String,
-                                                   identifier.UTF8String, PREReadPackage, NULL));
+        PreUpdate result = prelude_sync(NULL, family.UTF8String, channel.UTF8String,
+                                        identifier.UTF8String, PREReadPackage, NULL);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_busy = NO;
-            if ([family isEqualToString:@"english"] && result && [channel isEqualToString:self.channel])
-                self->_english = [result componentsSeparatedByString:@"\t"];
-            [self note:!result ? PRELabel(@"更新失败，请检查网络、频道和版本。未校验的文件不会安装。") :
+            if (result.english.current && [channel isEqualToString:self.channel])
+                self->_english = result.english;
+            [self note:!result.ok ? PRELabel(@"更新失败，请检查网络、频道和版本。未校验的文件不会安装。") :
                       identifier.length?PRELabel(@"已下载并校验资源。"):PRELabel(@"已校验最新目录。")];
             if (self->_index == Library || self->_index == Methods) [self update];
         });
     });
 }
-- (void)filterList {
-    [_shown removeAllObjects]; [_display removeAllObjects];
+- (void)filterPacks {
+    _filteredPacks = [_packs filter:_filter language:_language group:_group ? _groups[_group] : nil scope:_scope];
     NSInteger chosen = 0;
-    for (PRERow r in _entries) {
-        BOOL personalWords = _index == Words && _tab == 2;
-        if (_filter.length && ![[r componentsJoinedByString:@" "] localizedCaseInsensitiveContainsString:_filter]
-            && !((_termPack || personalWords) && [[r[2] stringByReplacingOccurrencesOfString:@" " withString:@""] localizedCaseInsensitiveContainsString:_filter])) continue;
-        if (_termPack || personalWords) {
-            NSInteger kind = [r[0] isEqualToString:@"word"] ? 1 : [r[0] isEqualToString:@"phrase"] ? 2 : 3;
-            if (!personalWords && _termKind && _termKind != kind) continue;
-            [_display addObject:@[r[1], kind == 1 ? PRELabel(@"词语") : kind == 2 ? PRELabel(@"短语") : PRELabel(@"特殊写法"), r[2], r[3]]];
-        } else if (_index == Library) {
-            NSArray *tags = @[@"", @"zh", @"en", @"ja", @"ko", @"es", @"fr", @"de", @"pt", @"ru"];
-            if (_language && ![r[1] hasPrefix:tags[_language]]) continue;
-            if (_group && ![r[3] isEqualToString:_groups[_group]]) continue;
-            NSInteger local = r[8].integerValue, remote = r[7].integerValue;
-            BOOL newer = local && remote > local && r[11].boolValue;
-            if ((_scope == 1 && !local) || (_scope == 2 && !newer)) continue;
-            if ([_selected isEqualToString:r[0]]) chosen = _display.count;
-            NSString *version = local ? [@"v" stringByAppendingString:r[8]] : @"—";
-            if (remote && local != remote) version = [version stringByAppendingFormat:@" → v%@", r[7]];
-            NSString *state = local ? (r[9].boolValue ? PRELabel(@"已启用") : PRELabel(@"已停用")) :
-                (r[11].boolValue ? PRELabel(@"未下载") : PRELabel(@"不可用"));
-            [_display addObject:@[r[2],r[1],r[3],newer?[state stringByAppendingString:PRELabel(@" · 可更新")]:state,
-                version, [NSString stringWithFormat:@"%ld KB", (long)((r[5].integerValue+1023)/1024)]]];
+    for (PREPack *p in _filteredPacks) {
+        if ([_selected isEqualToString:p.key]) chosen = _display.count;
+        NSString *state = PRELabel(p.state);
+        if (p.newer) state = [state stringByAppendingString:PRELabel(@" · 可更新")];
+        [_display addObject:@[p.title, p.locale, p.group, state, p.version,
+                              [NSString stringWithFormat:@"%lu KB", (unsigned long)p.kib]]];
+    }
+    [self selectRow:chosen];
+}
+- (PREEntry *)selectedEntry {
+    NSInteger i = _table.selectedRow;
+    return i >= 0 && i < (NSInteger)_filteredEntries.count ? _filteredEntries[i] : nil;
+}
+- (void)filterList {
+    [_display removeAllObjects];
+    if (_index == Library && !_termPack) { [self filterPacks]; return; }
+    BOOL terms = _termPack || (_index == Words && _tab == 2);
+    NSString *mode = !terms && _language && _language <= (NSInteger)_modes.count ?
+        @(pre_code(_modes[_language - 1].intValue)) : nil;
+    _filteredEntries = [_entries filter:_filter mode:mode kind:_termPack ? _termKind : 0];
+    NSInteger chosen = 0;
+    for (PREEntry *r in _filteredEntries) {
+        if (terms) {
+            [_display addObject:@[r.text, PRELabel(r.label), r.code, r.note]];
         } else {
-            if (_language && ![r[0] isEqualToString:@(pre_code(_modes[_language-1].intValue))]) continue;
-            NSString *key = _tab ? [[r subarrayWithRange:NSMakeRange(0,3)] componentsJoinedByString:@"\t"] : r[1];
-            if ([_selected isEqualToString:key]) chosen = _display.count;
+            if ([_selected isEqualToString:r.recordKey]) chosen = _display.count;
             if (_tab) {
-                NSString *state = r[5].integerValue == 2 ? PRELabel(@"已训练") : r[5].integerValue ? PRELabel(@"待训练") : @"—";
-                [_display addObject:@[modeName(r[0]), r[1], r[2], r[3], state]];
-            } else [_display addObject:@[modeName(r[0]), r[1], r[2], @""]];
+                NSString *state = r.label.length ? PRELabel(r.label) : @"—";
+                [_display addObject:@[modeName(r.mode), r.code, r.text, @(r.count).stringValue, state]];
+            } else [_display addObject:@[modeName(r.mode), r.code, r.text, @""]];
         }
-        [_shown addObject:r];
     }
     [self selectRow:chosen];
 }
@@ -763,7 +754,7 @@ static NSString *modeName(NSString *code) {
     if (event.object != _search || _index == Tools) return;
     _filter = _search.stringValue;
     [self filterList];
-    [self note:[NSString stringWithFormat:PRELabel(@"%lu 条匹配结果"), (unsigned long)_shown.count]];
+    [self note:[NSString stringWithFormat:PRELabel(@"%lu 条匹配结果"), (unsigned long)_display.count]];
 }
 - (void)searchAt:(CGFloat)x y:(CGFloat)y width:(CGFloat)width hint:(NSString *)hint {
     _search = [[NSSearchField alloc] initWithFrame:NSMakeRect(x, y, width, 28)];
@@ -779,7 +770,7 @@ static NSString *modeName(NSString *code) {
 }
 
 - (void)glossary {
-    _entries = rows(PRECommand(@"packs.terms", @"interests", _termPack, nil), 4);
+    _entries = [[PREEntries alloc] initWithList:@"interests" pack:_termPack];
     [self button:PRELabel(@"返回词库") x:Left y:108 w:128 primary:NO action:^(NSControl *b){
         self->_termPack = nil; self->_termTitle = nil; self->_filter = self->_packFilter;
         self->_packFilter = nil; [self note:nil]; [self update];
@@ -793,57 +784,137 @@ static NSString *modeName(NSString *code) {
     [self label:_entries.count ? [NSString stringWithFormat:PRELabel(@"共 %lu 条。选中后可复制原文。"),(unsigned long)_entries.count]
                               : PRELabel(@"读取失败，请重新下载此词库。") x:Left y:569 w:369 size:13];
     [self button:PRELabel(@"查看完整释义") x:Left+380 y:564 w:156 primary:NO action:^(NSControl *b) {
-        PRERow r = [self selectedRow]; if (!r) return;
+        PREEntry *r = [self selectedEntry]; if (!r) return;
         NSAlert *a = [NSAlert new];
-        a.messageText = r[1]; a.informativeText = [NSString stringWithFormat:@"%@\n\n%@", r[2], r[3]];
+        a.messageText = r.text; a.informativeText = [NSString stringWithFormat:@"%@\n\n%@", r.code, r.note];
         [a runModal];
     }];
     [self button:PRELabel(@"复制词条") x:Left+546 y:564 w:155 primary:YES action:^(NSControl *b) {
-        PRERow r = [self selectedRow]; if (!r) return;
+        PREEntry *r = [self selectedEntry]; if (!r) return;
         NSPasteboard *p = NSPasteboard.generalPasteboard;
         [p clearContents];
-        [self note:[p setString:r[1] forType:NSPasteboardTypeString]?PRELabel(@"已复制词条。"):PRELabel(@"复制失败。")];
+        [self note:[p setString:r.text forType:NSPasteboardTypeString]?PRELabel(@"已复制词条。"):PRELabel(@"复制失败。")];
     }];
+}
+// All selected files are read on a worker while the provider grants access.
+// The keyboard only sees the private copy after full validation.
+- (void)localResource:(NSString *)operation source:(NSURL *)url part:(NSString *)part {
+    if (_busy) return;
+    _localProgress = url ? PRELabel(@"正在验证本地资源…") : PRELabel(@"正在恢复内置资源…");
+    _busy = YES;
+    [self note:nil];
+    [self update];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        BOOL scoped = [url startAccessingSecurityScopedResource];
+        NSString *base = part ? [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"data"] : nil;
+        NSString *result = PRECommand(operation, url.path, part, base);
+        if (scoped) [url stopAccessingSecurityScopedResource];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_localProgress = nil;
+            self->_busy = NO;
+            NSString *error = [operation hasPrefix:@"style."] ?
+                PRELabel(@"未更改样式，请检查文件类型、版本和存储空间。") : PRELabel(@"切换失败，请检查资源和文件权限。");
+            [self note:result ? PRELabel(@"已核验并刷新本地资源") : error];
+            [self update];
+        });
+    });
+}
+- (void)switchPrediction:(NSURL *)folder {
+    if (_busy) return;
+    NSString *message = folder ? PRELabel(@"请只导入含 prediction.sha256 的可信文件夹。验证通过后会替换整包并重置所有单项选择，保留个人数据。")
+                               : PRELabel(@"将移除导入的中文资源包和所有单项替换，保留个人数据。");
+    if ([self confirm:message])
+        [self localResource:folder ? @"prediction.install" : @"prediction.restore" source:folder part:nil];
+}
+- (NSURL *)pickResource:(NSString *)title {
+    NSOpenPanel *panel = [NSOpenPanel openPanel];
+    panel.canChooseDirectories = NO;
+    panel.canChooseFiles = YES;
+    panel.allowsMultipleSelection = NO;
+    panel.title = title;
+    return [panel runModal] == NSModalResponseOK && panel.URL.isFileURL ? panel.URL : nil;
+}
+- (void)predictionComponent:(PRECatalog *)catalog {
+    if (!catalog || catalog.selected < 0) return;
+    NSInteger selected = catalog.selected;
+    NSMutableArray *names = [NSMutableArray array];
+    for (PRECatalogItem *entry in catalog.entries)
+        [names addObject:[NSString stringWithFormat:@"%@%@ · %@", entry.active ? @"✓  " : @"",
+                            PRELabel(entry.title), entry.format]];
+    PRECatalogItem *part = catalog.entries[selected];
+    [self label:PRELabel(@"单项替换") x:Left y:366 w:128 size:14];
+    [self picker:names index:selected x:Left+131 y:365 w:280 action:^(NSInteger i) {
+        self->_componentKey = catalog.entries[i].key; [self update];
+    }];
+    [self button:PRELabel(@"导入") x:Left+426 y:363 w:103 primary:NO action:^(NSControl *b) {
+        NSURL *url = [self pickResource:PRELabel(part.title)];
+        if (url && [self confirm:PRELabel(@"仅保存所选文件的本机副本。请只使用可信来源的文件。")])
+            [self localResource:@"prediction.set" source:url part:part.key];
+    }].enabled = !_busy;
+    [self button:PRELabel(@"恢复此项") x:Left+542 y:363 w:162 primary:NO action:^(NSControl *b) {
+        if ([self confirm:PRELabel(@"使用当前资源包中的版本，保留其他单项设置。")])
+            [self localResource:@"prediction.unset" source:nil part:part.key];
+    }].enabled = !_busy && part.active;
+}
+- (void)modelPacks {
+    PRECatalog *catalog = [PRECatalog read:@"prediction" preferred:_componentKey];
+    NSString *selected = catalog.selectionDigest;
+    BOOL bundled = catalog && !selected.length;
+    [self label:PRELabel(@"中文预测资源") x:Left y:174 w:Body size:18];
+    NSString *summary = bundled ? PRELabel(@"随应用提供") : selected.length == 64 ?
+        [NSString stringWithFormat:@"SHA-256  %@…",[selected substringToIndex:12]] : PRELabel(@"无法读取本地配置。请检查文件权限和格式。");
+    [self label:summary x:Left y:215 w:Body size:15];
+    NSTextField *tip = [NSTextField wrappingLabelWithString:PRELabel(@"选择含 prediction.sha256 的文件夹。切换后，正在输入的内容仍使用原资源。")];
+    tip.frame = NSMakeRect(Left,250,Body,44);
+    tip.textColor = NSColor.secondaryLabelColor;
+    [_page addSubview:tip];
+    [self button:PRELabel(@"导入") x:Left y:306 w:172 primary:YES action:^(NSControl *b) {
+        if (self->_busy) return;
+        NSOpenPanel *panel = [NSOpenPanel openPanel];
+        panel.canChooseDirectories = YES;
+        panel.canChooseFiles = NO;
+        panel.allowsMultipleSelection = NO;
+        panel.title = PRELabel(@"中文预测资源");
+        if ([panel runModal] == NSModalResponseOK && panel.URL.isFileURL)
+            [self switchPrediction:panel.URL];
+    }].enabled = !_busy;
+    [self button:PRELabel(@"恢复内置版") x:Left+195 y:306 w:174 primary:NO action:^(NSControl *b) {
+        [self switchPrediction:nil];
+    }].enabled = !_busy && !bundled;
+
+    [self predictionComponent:catalog];
+    if (!_english.current) _english = prelude_english_status(NULL);
+    [self label:PRELabel(@"英语 · 词库、候选预测和按键模型") x:Left y:431 w:Body size:18];
+    NSString *current = !_english.current || _english.damaged ? PRELabel(@"正在使用离线资源，请检查更新") :
+        !_english.downloaded ? PRELabel(@"随应用分发的离线版") : [PRELabel(@"已安装 v") stringByAppendingString:@(_english.current).stringValue];
+    [self label:current x:Left y:473 w:Body size:15];
+    [self label:!_english.checked ? PRELabel(@"点击「检查更新」查看当前频道版本。") :
+        _english.available ? [NSString stringWithFormat:PRELabel(@"频道版本   v%@   %@"), @(_english.available),
+        _english.compatible ? @"" : PRELabel(@"不兼容或低于已安装版本")] : PRELabel(@"此频道没有更新。")
+              x:Left y:514 w:Body size:14];
+    [self picker:@[PRELabel(@"稳定频道"), PRELabel(@"测试频道")] index:[self get:@"beta"] x:Left y:569 w:139
+          action:^(NSInteger i) { [self set:@"beta" value:i]; }];
+    [self button:PRELabel(@"检查更新") x:Left+155 y:567 w:136 primary:NO
+          action:^(NSControl *b){ [self download:nil]; }].enabled = !_busy;
+    [self button:PRELabel(@"下载并安装") x:Left+307 y:567 w:172 primary:YES
+          action:^(NSControl *b){ [self download:@"en"]; }].enabled = !_busy;
+    [self button:PRELabel(@"恢复内置版") x:Left+495 y:567 w:174 primary:NO action:^(NSControl *b){
+        if (self->_busy || ![self confirm:PRELabel(@"删除下载的英语资源并恢复离线版？")]) return;
+        [self note:PRECommand(@"english.restore",nil,nil,nil)?PRELabel(@"已恢复内置版。"):PRELabel(@"恢复失败。")];
+        self->_english = (PreEnglish){0}; [self update];
+    }].enabled = !_busy;
 }
 - (void)library {
     if (_termPack) { [self glossary]; return; }
-    [self tabs:@[PRELabel(@"语言包"), PRELabel(@"兴趣词库"), PRELabel(@"英文资源")]];
+    [self tabs:@[PRELabel(@"语言包"), PRELabel(@"兴趣词库"), PRELabel(@"预测模型")]];
+    if (_tab == PRE_MODELS) { [self modelPacks]; return; }
     [self picker:@[PRELabel(@"稳定频道"), PRELabel(@"测试频道")] index:[self get:@"beta"] x:Left+412 y:110 w:139
           action:^(NSInteger i) { [self set:@"beta" value:i]; }];
     [self button:PRELabel(@"检查更新") x:Left+564 y:108 w:136 primary:YES
           action:^(NSControl *b){ [self download:nil]; }].enabled = !_busy;
-    if (_tab == 2) {
-        if (!_english) _english = [PRECommand(@"english.status",nil,nil,nil) componentsSeparatedByString:@"\t"];
-        [self label:PRELabel(@"英语 · 词库、候选预测和按键模型") x:Left y:205 w:Body size:18];
-        NSString *current = _english.count < 4 || _english[3].boolValue ? PRELabel(@"正在使用离线资源，请检查更新") :
-            _english[0].integerValue <= 1 ? PRELabel(@"随应用分发的离线版") : [PRELabel(@"已安装 v") stringByAppendingString:_english[0]];
-        [self label:current x:Left y:261 w:Body size:15];
-        [self label:_english.count < 5 ? PRELabel(@"点击「检查更新」查看当前频道版本。") :
-            _english[1].integerValue ? [NSString stringWithFormat:PRELabel(@"频道版本   v%@   %@"), _english[1],
-            _english[4].boolValue ? @"" : PRELabel(@"不兼容或低于已安装版本")] : PRELabel(@"此频道没有更新。")
-                  x:Left y:301 w:Body size:14];
-        [self button:PRELabel(@"下载并安装") x:Left y:356 w:172 primary:YES
-              action:^(NSControl *b){ [self download:@"en"]; }].enabled = !_busy;
-        [self button:PRELabel(@"恢复内置版") x:Left+195 y:356 w:174 primary:NO action:^(NSControl *b){
-            if (self->_busy || ![self confirm:PRELabel(@"删除下载的英语资源并恢复离线版？")]) return;
-            [self note:PRECommand(@"english.restore",nil,nil,nil)?PRELabel(@"已恢复内置版。"):PRELabel(@"恢复失败。")];
-            self->_english = nil; [self update];
-        }];
-        return;
-    }
-    NSString *text = PRECommand(@"packs.list", self.family, nil, self.channel);
-    _entries = rows(text, 12);
-    if (!_tab) {
-        NSMutableArray *localized = [NSMutableArray arrayWithCapacity:_entries.count];
-        for (PRERow pack in _entries) {
-            NSMutableArray *row = [pack mutableCopy];
-            row[3] = PRELabel(@"语言包");
-            [localized addObject:row];
-        }
-        _entries = localized;
-    }
+    _packs = [[PREPacks alloc] initWithFamily:self.family channel:self.channel languageGroup:PRELabel(@"语言包")];
     NSMutableOrderedSet *groups = [NSMutableOrderedSet orderedSetWithObject:PRELabel(@"全部分类")];
-    for (PRERow r in _entries) [groups addObject:r[3]];
+    for (PREPack *p in _packs.items) [groups addObject:p.group];
     _groups = groups.array;
     if (_group >= (NSInteger)_groups.count) _group = 0;
     [self searchAt:Left y:163 width:213 hint:PRELabel(@"搜索名称、分类或语言")];
@@ -858,37 +929,41 @@ static NSString *modeName(NSString *code) {
     [self makeTable:@[PRELabel(@"名称"), PRELabel(@"语言"), PRELabel(@"分类"), PRELabel(@"状态"), PRELabel(@"版本"), PRELabel(@"大小")]
               widths:@[@189,@73,@98,@112,@80,@81] y:211 h:292];
     [self filterList];
-    [self label:!text ? PRELabel(@"无法读取目录，请重新检查更新。") : !_entries.count ? PRELabel(@"没有本地目录，请选择频道后检查更新。") :
+    [self label:!_packs ? PRELabel(@"无法读取目录，请重新检查更新。") : !_packs.items.count ? PRELabel(@"没有本地目录，请选择频道后检查更新。") :
         PRELabel(@"下载语言后可在「输入方式」中启用。停用会保留文件，删除后可以重新下载。") x:Left y:519 w:Body size:13];
     NSArray *titles = @[PRELabel(@"下载或更新"), PRELabel(@"启用"), PRELabel(@"停用"), PRELabel(@"删除"), PRELabel(@"详细信息"), PRELabel(@"查看词条")];
     CGFloat step = _tab ? 118 : 142;
     for (int i = 0; i < (_tab ? 6 : 5); i++) {
         [self button:titles[i] x:Left+i*step y:564 w:step-9 primary:i==0 action:^(NSControl *b){
-            PRERow r = [self selectedRow]; if (!r) return;
-            self->_selected = r[0];
+            NSInteger selected = self->_table.selectedRow;
+            if (selected < 0 || selected >= (NSInteger)self->_filteredPacks.count) {
+                [self note:PRELabel(@"请先从列表中选择一项。")]; return;
+            }
+            PREPack *r = self->_filteredPacks[selected];
+            self->_selected = r.key;
             if (i == 5) {
-                if (!r[8].integerValue) { [self note:PRELabel(@"请先下载选中的词库。")]; return; }
-                self->_termPack = r[0]; self->_termTitle = r[2]; self->_termKind = 0;
+                if (!r.installed) { [self note:PRELabel(@"请先下载选中的词库。")]; return; }
+                self->_termPack = r.key; self->_termTitle = r.title; self->_termKind = 0;
                 self->_packFilter = self->_filter; self->_filter = @"";
                 [self note:nil]; [self update]; return;
             }
             if (i == 4) {
                 NSAlert *a = [NSAlert new];
-                a.messageText = r[2];
+                a.messageText = r.title;
                 a.informativeText = [NSString stringWithFormat:@"%@\n\n%@   %@   %@\n%@",
-                    r[4], r[0], r[1], r[3], r[6].integerValue ? [r[6] stringByAppendingString:PRELabel(@" 个词条")] : @""];
+                    r.summary, r.key, r.locale, r.group, r.count ? [@(r.count).stringValue stringByAppendingString:PRELabel(@" 个词条")] : @""];
                 [a runModal]; return;
             }
             if (self->_busy) return;
             if (i == 0) {
-                if (r[11].boolValue) [self download:r[0]];
+                if (r.available) [self download:r.key];
                 else [self note:PRELabel(@"此频道没有可安装的版本。")];
                 return;
             }
-            if (!r[8].integerValue) { [self note:PRELabel(@"请先下载此资源。")]; return; }
-            if (i == 3 && ![self confirm:[NSString stringWithFormat:PRELabel(@"从本机删除「%@」？"), r[2]]]) return;
+            if (!r.installed) { [self note:PRELabel(@"请先下载此资源。")]; return; }
+            if (i == 3 && ![self confirm:[NSString stringWithFormat:PRELabel(@"从本机删除「%@」？"), r.title]]) return;
             NSString *op = i == 1 ? @"packs.enable" : i == 2 ? @"packs.disable" : @"packs.delete";
-            [self note:PRECommand(op, self.family, r[0], self.channel)?PRELabel(@"已更新资源状态。"):PRELabel(@"操作未完成，请保留一种可用的输入方式。")];
+            [self note:PRECommand(op, self.family, r.key, self.channel)?PRELabel(@"已更新资源状态。"):PRELabel(@"操作未完成，请保留一种可用的输入方式。")];
             [self update];
         }];
     }
@@ -912,13 +987,12 @@ static NSString *modeName(NSString *code) {
         NSString *tsv = [[NSString alloc] initWithData:bytes encoding:NSUTF8StringEncoding];
         if (!tsv.length) { [self note:PRELabel(@"无法读取 UTF-8 文件。")]; return; }
         if ([kind isEqualToString:@"words"]) {
-            NSString *answer = PRECommand(@"words.preview",tsv,nil,nil);
-            NSArray *parts = [answer componentsSeparatedByString:@"\t"];
-            if (parts.count!=4) { [self note:PRELabel(@"请检查词库格式、校验值和版本，最大 512 KB。")]; return; }
+            PREWordPreview *preview = [PREWordPreview inspect:tsv];
+            if (!preview) { [self note:PRELabel(@"请检查词库格式、校验值和版本，最大 512 KB。")]; return; }
             NSString *prompt = [NSString stringWithFormat:PRELabel(@"导入个人词库 v%@ · %@ 词？\n%@\n\n本机会替换已导入的个人词库，保留内置词库和选词记录。请只导入可信文件。\n校验值 %@…"),
-                parts[0],parts[1],parts[2],[parts[3] substringToIndex:12]];
+                @(preview.version),@(preview.count),preview.sample,[preview.digest substringToIndex:12]];
             if (![self confirm:prompt]) return;
-            if (!PRECommand(@"words.import",tsv,answer,nil)) { [self note:PRELabel(@"导入失败，原词库保持不变。")]; return; }
+            if (!PRECommand(@"words.import",tsv,preview.approval,nil)) { [self note:PRELabel(@"导入失败，原词库保持不变。")]; return; }
             self->_filter = @""; [self note:PRELabel(@"已载入个人词库。")]; [self update]; return;
         }
         if (![self confirm:PRELabel(@"将条目与本机数据合并？重复导入不会累加次数。")]) return;
@@ -929,16 +1003,14 @@ static NSString *modeName(NSString *code) {
     }
 }
 - (void)personalDictionary {
-    NSString *text = PRECommand(@"words.status",nil,nil,nil);
-    PRERow status = [text componentsSeparatedByString:@"\t"];
-    BOOL loaded = status.count == 4;
+    _entries = [[PREEntries alloc] initWithList:@"words" pack:nil];
+    BOOL loaded = _entries.version != 0;
     [self searchAt:Left+398 y:111 width:306 hint:PRELabel(@"搜索词条、拼音或权重")];
-    [self label:loaded ? [NSString stringWithFormat:PRELabel(@"个人词库 v%@ · %@ 词"),status[0],status[1]] :
-        text ? PRELabel(@"尚未导入个人词库") : PRELabel(@"词库损坏，请移除本机副本并重新导入。") x:Left y:169 w:365 size:16];
+    [self label:loaded ? [NSString stringWithFormat:PRELabel(@"个人词库 v%@ · %@ 词"),@(_entries.version),@(_entries.count)] :
+        _entries ? PRELabel(@"尚未导入个人词库") : PRELabel(@"词库损坏，请移除本机副本并重新导入。") x:Left y:169 w:365 size:16];
     if (loaded) [self toggle:PRELabel(@"参与拼音预测") key:@"wordPack" x:Left+365 y:162];
     [self label:PRELabel(@"导入与 Android 通用的 PreludeWords1 文件。最多 5,000 词、512 KB。再次导入更高版本即可更新。")
          x:Left y:209 w:Body size:13];
-    _entries = rows(PRECommand(@"words.terms",nil,nil,nil),4);
     [self makeTable:@[PRELabel(@"词条"),PRELabel(@"类型"),PRELabel(@"拼音"),PRELabel(@"权重")] widths:@[@184,@72,@263,@108] y:253 h:295];
     [self filterList];
     for (int i=0;i<2;++i) {
@@ -946,22 +1018,21 @@ static NSString *modeName(NSString *code) {
               action:^(NSControl *b){ [self transfer:i!=0 kind:@"words"]; }].enabled = !i || loaded;
     }
     [self button:PRELabel(@"复制词条") x:Left+354 y:570 w:167 primary:NO action:^(NSControl *b){
-        PRERow r = [self selectedRow]; if (!r) return;
+        PREEntry *r = [self selectedEntry]; if (!r) return;
         NSPasteboard *p = NSPasteboard.generalPasteboard;
         [p clearContents];
-        [self note:[p setString:r[1] forType:NSPasteboardTypeString]?PRELabel(@"已复制词条。"):PRELabel(@"复制失败。")];
+        [self note:[p setString:r.text forType:NSPasteboardTypeString]?PRELabel(@"已复制词条。"):PRELabel(@"复制失败。")];
     }].enabled = loaded;
     [self button:PRELabel(@"移除词库") x:Left+531 y:570 w:167 primary:NO action:^(NSControl *b){
         if (![self confirm:PRELabel(@"从本机移除个人词库？原始文件、个人短语和记录会保留。")]) return;
         self->_filter = @"";
         [self note:PRECommand(@"words.clear",nil,nil,nil)?PRELabel(@"已移除本机副本。"):PRELabel(@"无法移除词库。")];
         [self update];
-    }].enabled=loaded || !text;
+    }].enabled=loaded || !_entries;
 }
 - (void)trainingControls {
     BOOL learning = [self get:@"learn"] && ![self get:@"private"];
-    PRERow status = rows(PRECommand(@"history.status",nil,nil,nil),3).firstObject;
-    BOOL hasEntries = status && status[0].integerValue > 0;
+    BOOL hasEntries = _entries.approved > 0;
     [self toggle:PRELabel(@"仅使用已训练的记录") key:@"reviewOnly" x:Left y:160 width:283];
     [self label:PRELabel(@"自动训练") x:Left+298 y:164 w:126 size:13];
     NSArray<NSNumber *> *days = @[@0,@1,@7,@30];
@@ -974,10 +1045,10 @@ static NSString *modeName(NSString *code) {
         [self update];
     }].enabled = learning && hasEntries;
     NSString *state = PRELabel(@"请检查选词记录、学习开关和文件权限。");
-    if (status) {
-        state = [NSString stringWithFormat:@"%@  %@ / %@", PRELabel(@"已训练"),status[1],status[0]];
-        if (status[2].doubleValue > 0) {
-            NSDate *when = [NSDate dateWithTimeIntervalSince1970:status[2].doubleValue];
+    if (_entries) {
+        state = [NSString stringWithFormat:@"%@  %@ / %@", PRELabel(@"已训练"),@(_entries.trained),@(_entries.approved)];
+        if (_entries.trainedAt > 0) {
+            NSDate *when = [NSDate dateWithTimeIntervalSince1970:_entries.trainedAt];
             NSString *date = [NSDateFormatter localizedStringFromDate:when dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
             state = [state stringByAppendingFormat:@"    ·    %@  %@",PRELabel(@"上次训练"),date];
         }
@@ -988,14 +1059,14 @@ static NSString *modeName(NSString *code) {
         if (![self confirm:PRELabel(@"清除训练授权和权重，保留选词记录？")]) return;
         if (!PRECommand(@"history.reset",nil,nil,nil)) [self note:PRELabel(@"操作未完成，请检查文件和权限。")];
         [self update];
-    }].enabled = hasEntries || !status;
+    }].enabled = hasEntries || !_entries;
     [self makeTable:@[PRELabel(@"输入方式"),PRELabel(@"编码"),PRELabel(@"内容"),PRELabel(@"次数"),PRELabel(@"训练")]
         widths:@[@120,@146,@205,@62,@120] y:244 h:211];
     for (int i=0; i<2; ++i) {
         [self button:i ? PRELabel(@"移出训练") : PRELabel(@"加入训练") x:Left+i*146 y:467 w:136 primary:NO action:^(NSControl *sender){
-            PRERow r = [self selectedRow]; if (!r) return;
-            self->_selected = [[r subarrayWithRange:NSMakeRange(0,3)] componentsJoinedByString:@"\t"];
-            NSString *result = PRECommand(i ? @"history.revoke" : @"history.approve",r[0],r[1],r[2]);
+            PREEntry *r = [self selectedEntry]; if (!r) return;
+            self->_selected = r.recordKey;
+            NSString *result = PRECommand(i ? @"history.revoke" : @"history.approve",r.mode,r.code,r.text);
             [self note:result ? PRELabel(@"已保存") : PRELabel(@"请检查选词记录、学习开关和文件权限。")];
             [self update];
         }].enabled = i ? hasEntries : learning && _entries.count > 0;
@@ -1006,9 +1077,8 @@ static NSString *modeName(NSString *code) {
     [self tabs:@[PRELabel(@"自定义短语"),PRELabel(@"选词记录"),PRELabel(@"个人词库")]];
     if (_tab==2) { [self personalDictionary]; return; }
     NSString *kind = _tab ? @"history" : @"phrases";
-    NSString *source = PRECommand(_tab ? @"history.review" : @"phrases.list",nil,nil,nil);
-    if (!source) [self note:PRELabel(@"本地数据格式错误，请检查原始文件。")];
-    _entries = rows(source, _tab ? 6 : 3);
+    _entries = [[PREEntries alloc] initWithList:kind pack:nil];
+    if (!_entries) [self note:PRELabel(@"本地数据格式错误，请检查原始文件。")];
     NSMutableArray *modes = [NSMutableArray array];
     for (NSNumber *m in _modes) [modes addObject:PRELabel(@(pre_name(m.intValue)))];
     [self picker:[@[PRELabel(@"全部输入方式")] arrayByAddingObjectsFromArray:modes] index:_language
@@ -1017,20 +1087,24 @@ static NSString *modeName(NSString *code) {
     if (_tab) {
         [self trainingControls];
     } else {
-        [self picker:modes index:_phraseMode x:Left y:164 w:139 action:^(NSInteger i){ self->_phraseMode = i; }];
-        _code = [NSTextField textFieldWithString:@""];
+        if (!_phraseMode || ![_modes containsObject:_phraseMode]) _phraseMode = _modes.firstObject;
+        [self picker:modes index:[_modes indexOfObject:_phraseMode] x:Left y:164 w:139
+              action:^(NSInteger i){ self->_phraseMode = self->_modes[i]; }];
+        _code = [NSTextField textFieldWithString:_pendingCode ?: @""];
         _code.frame = NSMakeRect(Left+150,166,141,25);
         _code.placeholderString = PRELabel(@"编码，如 wxsr");
-        _word = [NSTextField textFieldWithString:@""];
+        _word = [NSTextField textFieldWithString:_pendingPhrase ?: @""];
         _word.frame = NSMakeRect(Left+303,166,280,25);
         _word.placeholderString = PRELabel(@"短语，如 闻弦输入法");
         [_page addSubview:_code]; [_page addSubview:_word];
         [self button:PRELabel(@"添加") x:Left+596 y:160 w:105 primary:YES action:^(NSControl *b){
-            NSString *code = @(pre_code(self->_modes[self->_phraseMode].intValue));
-            if (!PRECommand(@"phrases.add", code, self->_code.stringValue, self->_word.stringValue)) {
-                [self note:PRELabel(@"请检查编码和短语。拼音请使用小写字母。")]; return;
+            NSString *code = @(pre_code(self->_phraseMode.intValue));
+            NSString *saved = PRECommand(@"phrases.save", code, self->_code.stringValue, self->_word.stringValue);
+            if (!saved) {
+                [self note:PRELabel(@"无法保存，请检查输入方式、简码和短语")]; return;
             }
-            self->_selected = self->_code.stringValue;
+            self->_selected = saved;
+            self->_code.stringValue = @""; self->_word.stringValue = @"";
             self->_language = 0; self->_filter = @"";
             [self note:PRELabel(@"已添加短语。")]; [self update];
         }];
@@ -1046,8 +1120,8 @@ static NSString *modeName(NSString *code) {
             if (i < 2) { [self transfer:i == 1 kind:kind]; return; }
             NSString *result;
             if (i == 2) {
-                PRERow r = [self selectedRow]; if (!r) return;
-                result = PRECommand([kind stringByAppendingString:@".remove"],r[0],r[1],r[2]);
+                PREEntry *r = [self selectedEntry]; if (!r) return;
+                result = PRECommand([kind stringByAppendingString:@".remove"],r.mode,r.code,r.text);
             } else {
                 if (![self confirm:self->_tab?PRELabel(@"清空所有输入方式的本地选词记录？无法撤销。"):PRELabel(@"清空所有自定义短语？无法撤销。")]) return;
                 result = PRECommand([kind stringByAppendingString:@".clear"],nil,nil,nil);
@@ -1071,9 +1145,9 @@ static NSString *modeName(NSString *code) {
     PREState *state = _trial.input.state;
     PREState *sample = [PREState sampleWithAppearance:state.appearance language:(int)[self get:@"uiLanguage"]
         pageSize:(state.appearance.vertical ? 3 : state.pageSize) index:_sampleIndex];
-    _sampleCard = [[PRECardView alloc] initWithState:sample width:Body-34 height:270
+    _sampleCard = [[PRECardView alloc] initWithState:sample width:Body-34 height:NSHeight(_scene.frame)-24
                                                target:self action:@selector(pickSample:)];
-    [_sampleCard setFrameOrigin:NSMakePoint(Left+(Body-NSWidth(_sampleCard.frame))/2, 100+(294-NSHeight(_sampleCard.frame))/2)];
+    [_sampleCard setFrameOrigin:NSMakePoint(Left+(Body-NSWidth(_sampleCard.frame))/2, 100+(NSHeight(_scene.frame)-NSHeight(_sampleCard.frame))/2)];
     [_page addSubview:_sampleCard];
     if (state.appearance.look != 3) {
         NSShadow *shadow = [NSShadow new];
@@ -1084,9 +1158,52 @@ static NSString *modeName(NSString *code) {
         _sampleCard.shadow = shadow;
     }
 }
+- (void)changeStyle:(NSString *)operation key:(NSString *)key {
+    if (!PRECommand(operation,key,nil,nil))
+        [self note:PRELabel(@"未更改样式，请检查文件类型、版本和存储空间。")];
+    [self update];
+}
+- (BOOL)styleSelector {
+    PRECatalog *table = [PRECatalog read:@"style" preferred:nil];
+    NSArray<PRECatalogItem *> *entries = table.entries;
+    NSMutableArray *names = [NSMutableArray arrayWithObject:PRELabel(@"内置样式")];
+    NSInteger current = table ? table.selected + 1 : 0;
+    for (PRECatalogItem *entry in entries)
+        [names addObject:[NSString stringWithFormat:@"%@ · v%lu · %@", entry.title,
+                            (unsigned long)entry.version, entry.key]];
+    CGFloat y = current ? 449 : 360;
+    if (current) [self label:PRELabel(@"样式扩展") x:Left y:y+2 w:139 size:14];
+    else {
+        // Built-in looks and each preset group share the two rows of buttons below.
+        const int look = (int)[self get:@"look"];
+        NSMutableArray *groups = [NSMutableArray arrayWithObject:PRELabel(@"内置样式")];
+        for (size_t i=0; i<sizeof(pre_preset_groups)/sizeof(*pre_preset_groups); ++i)
+            [groups addObject:[NSString stringWithFormat:@"%@ · %@", PRELabel(@"风格预设"), PRELabel(@(pre_preset_groups[i]))]];
+        if (!_lookGroup) _lookGroup = pre_is_preset(look) ? @(pre_preset(look)->group+1) : @0;
+        [self picker:groups index:_lookGroup.integerValue x:Left y:y w:222 action:^(NSInteger i) {
+            self->_lookGroup = @(i); [self update];
+        }];
+        names[0] = PRELabel(@"样式扩展");
+    }
+    [self picker:names index:current x:Left+(current ? 142 : 233) y:y w:current ? 272 : 200 action:^(NSInteger i) {
+        if (i) [self changeStyle:@"style.activate" key:entries[i-1].key];
+        else [self changeStyle:@"style.pause" key:nil];
+    }].enabled = !_busy && entries.count;
+    [self button:PRELabel(@"导入样式") x:Left+(current ? 430 : 444) y:y-2 w:current ? 151 : 140 primary:NO action:^(NSControl *b) {
+        NSURL *url = [self pickResource:PRELabel(@"导入样式")];
+        if (url) [self localResource:@"style.install" source:url part:nil];
+    }].enabled = !_busy && table;
+    [self button:table ? PRELabel(@"删除") : PRELabel(@"清空") x:Left+594 y:y-2 w:110 primary:NO action:^(NSControl *b) {
+        if (![self confirm:table ? PRELabel(@"移除样式？") : PRELabel(@"清空损坏的扩展库？")]) return;
+        if (table && current) [self changeStyle:@"style.remove" key:entries[current-1].key];
+        else if (!table) [self changeStyle:@"style.reset" key:nil];
+    }].enabled = !_busy && (current || !table);
+    return current > 0;
+}
 - (void)looks {
     [_trial.input setPrivacy:PRE_NORMAL];
-    _scene = [[PREBackdrop alloc] initWithFrame:NSMakeRect(Left,100,Body,294)];
+    BOOL custom = [self styleSelector];
+    _scene = [[PREBackdrop alloc] initWithFrame:NSMakeRect(Left,100,Body,custom ? 331 : 243)];
     _scene.prefs = _trial.input.state.appearance;
     _scene.plain = _plainSample;
     [_page addSubview:_scene];
@@ -1097,17 +1214,9 @@ static NSString *modeName(NSString *code) {
         self->_scene.needsDisplay = YES;
         ((NSButton *)b).title = self->_plainSample ? PRELabel(@"配套背景") : PRELabel(@"纯色背景");
     }];
-    const int look = (int)[self get:@"look"];
-    NSMutableArray *groups = [NSMutableArray arrayWithObject:PRELabel(@"内置样式")];
-    for (size_t i=0; i<sizeof(pre_preset_groups)/sizeof(*pre_preset_groups); ++i)
-        [groups addObject:[NSString stringWithFormat:@"%@ · %@", PRELabel(@"风格预设"), PRELabel(@(pre_preset_groups[i]))]];
-    if (!_lookGroup) _lookGroup = pre_is_preset(look) ? @(pre_preset(look)->group+1) : @0;
-    [self picker:groups index:_lookGroup.integerValue x:Left+282 y:26 w:287 action:^(NSInteger i) {
-        self->_lookGroup = @(i); [self update];
-    }];
     const int looks = sizeof(pre_looks)/sizeof(*pre_looks);
     const int columns = _lookGroup.integerValue ? 4 : 6, step = Body / columns;
-    for (int i = 0, slot = 0; i < looks; ++i) {
+    for (int i = 0, slot = 0; !custom && i < looks; ++i) {
         if (_lookGroup.integerValue != (pre_is_preset(i) ? pre_preset(i)->group+1 : 0)) continue;
         [self button:PRELabel(@(pre_looks[i].name)) x:Left+step*(slot%columns) y:408+39*(slot/columns) w:step-5
              primary:[self get:@"look"]==i action:^(NSControl *b) { [self set:@"look" value:i]; }];
@@ -1115,8 +1224,8 @@ static NSString *modeName(NSString *code) {
     }
     NSMutableArray *swatches = [NSMutableArray arrayWithObject:PRELabel(@"推荐强调色")];
     for (int i = 0; i < 16; ++i) [swatches addObject:PRELabel(@(pre_swatches[i].name))];
-    [self picker:swatches index:[self get:@"accent"] x:Left y:500 w:193
-          action:^(NSInteger i) { [self set:@"accent" value:i]; }].enabled = !pre_is_preset(look);
+    if (!custom) [self picker:swatches index:[self get:@"accent"] x:Left y:500 w:193
+          action:^(NSInteger i) { [self set:@"accent" value:i]; }].enabled = !pre_is_preset((int)[self get:@"look"]);
     [self picker:@[PRELabel(@"跟随系统"),PRELabel(@"浅色"),PRELabel(@"深色")] index:[self get:@"theme"] x:Left+208 y:500 w:172
           action:^(NSInteger i) { [self set:@"theme" value:i]; }];
     NSMutableArray *sizes = [NSMutableArray array];
@@ -1124,9 +1233,9 @@ static NSString *modeName(NSString *code) {
     [self label:PRELabel(@"候选字号") x:Left+416 y:505 w:94 size:14];
     [self picker:sizes index:[self get:@"fontSize"]-10 x:Left+515 y:500 w:123
           action:^(NSInteger i) { [self set:@"fontSize" value:i+10]; }];
-    [self toggle:PRELabel(@"按样式记住颜色") key:@"rememberAccent" x:Left y:564 width:219];
+    if (!custom) [self toggle:PRELabel(@"按样式记住颜色") key:@"rememberAccent" x:Left y:564 width:219];
     [self toggle:PRELabel(@"竖向排列候选词") key:@"vertical" x:Left+241 y:564 width:219];
-    [self toggle:PRELabel(@"减少装饰") key:@"quiet" x:Left+482 y:564 width:219];
+    if (!custom) [self toggle:PRELabel(@"减少装饰") key:@"quiet" x:Left+482 y:564 width:219];
 }
 - (void)tools {
     NSArray *names = @[PRELabel(@"表情"),PRELabel(@"人物"),PRELabel(@"情感与爱心"),PRELabel(@"动物与自然"),PRELabel(@"食物与饮料"),PRELabel(@"旅行与地点"),
@@ -1172,10 +1281,10 @@ static NSString *modeName(NSString *code) {
 - (void)refreshInk {
     for (NSUInteger i = 0; i<_characters.count; ++i) {
         NSButton *button = _characters[i];
-        PRERow row = i<_pad.choices.count ? _pad.choices[i] : nil;
+        PREInkCandidate *row = i<_pad.choices.count ? _pad.choices[i] : nil;
         button.enabled = row != nil;
-        NSString *word = row.firstObject ?: @"";
-        NSString *hint = [self get:@"readings"] ? row.lastObject : nil;
+        NSString *word = row.text ?: @"";
+        NSString *hint = [self get:@"readings"] ? row.reading : nil;
         NSMutableParagraphStyle *center = [NSMutableParagraphStyle new];
         center.alignment = NSTextAlignmentCenter;
         NSMutableAttributedString *s = [[NSMutableAttributedString alloc] initWithString:word
@@ -1206,7 +1315,7 @@ static NSString *modeName(NSString *code) {
         NSButton *b = [self button:@"" x:x y:y w:108 primary:NO action:^(NSControl *sender) {
             if (i>=self->_pad.choices.count) return;
             if (self->_pad.output.length>=256) { [self note:PRELabel(@"已满 256 个字，请先复制并清空。")]; return; }
-            self->_pad.output = [self->_pad.output stringByAppendingString:self->_pad.choices[i][0]];
+            self->_pad.output = [self->_pad.output stringByAppendingString:self->_pad.choices[i].text];
             [self->_pad clear];
         }];
         b.bezelStyle = NSBezelStyleRegularSquare;
@@ -1281,7 +1390,10 @@ static NSString *modeName(NSString *code) {
 }
 - (void)build {
     [_trial.input setPrivacy:PRE_NORMAL];
-    _prefs = PREPreferences();
+    PREDesktopOptions *config = [PREDesktopOptions read];
+    _prefs = config.values;
+    _modes = config.ordered;
+    _available = config.available;
     int next = PRELocale((int)[self get:@"uiLanguage"]);
     if (displayLocale != next) {
         displayLocale = next;
@@ -1289,10 +1401,16 @@ static NSString *modeName(NSString *code) {
         self.window.title = PRELabel(@"闻弦输入法");
         _message = nil;
     }
-    _modes = PREModes(_prefs, NO);
+    // Preserve the draft across page, language and theme changes. The
+    // selected method is a stable ID even after the method list is sorted.
+    if (_code && _word) {
+        _pendingCode = _code.stringValue;
+        _pendingPhrase = _word.stringValue;
+    }
     _table.delegate = nil; _table.dataSource = nil;
     _table = nil; _search = nil; _word = nil; _code = nil;
-    _shown = nil; _display = nil; _entries = nil;
+    _shown = nil; _display = nil; _entries = nil; _filteredEntries = nil;
+    _packs = nil; _filteredPacks = nil;
     _page.subviews = @[];
     NSInteger theme = [self get:@"theme"];
     self.window.appearance = theme ? [NSAppearance appearanceNamed:theme == 1 ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua] : nil;
@@ -1340,7 +1458,9 @@ static NSString *modeName(NSString *code) {
     language.accessibilityLabel = PRELabel(@"界面语言");
     [self label:[self get:@"private"] ? PRELabel(@"隐私模式已开启") : @"macOS  ·  IMK" x:28 y:634 w:149 size:12];
     [self label:names[_index] x:Left y:28 w:Body size:25];
-    [self label:hints[_index] x:Left y:70 w:Body size:13];
+    NSString *hint = _index == Library && _tab == PRE_MODELS
+        ? PRELabel(@"从本机导入中文资源，在线更新英语资源。") : hints[_index];
+    [self label:hint x:Left y:70 w:Body size:13];
     _status = [self label:@"" x:Left y:636 w:Body size:13];
     [self note:_prefs?_message:PRELabel(@"无法读取本机配置，请检查文件和权限。")];
     switch (_index) {

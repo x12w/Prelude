@@ -639,7 +639,9 @@ impl State {
 }
 
 fn neighbours(c: char) -> impl Iterator<Item = char> {
-    const KEYS: &str = "qwertyuiopasdfghjklzxcvbnm";
+    use crate::keys::LETTERS as KEYS;
+    // English repair uses its own ordered adjacency graph (e.g. a -> z),
+    // distinct from the distance threshold used by pinyin.
     const NEAR: [&str; 26] = [
         "wa", "qase", "wsdr", "edft", "rfgy", "tghu", "yhji", "ujko", "iklp", "ol", "qwsz",
         "awedxz", "serfcx", "drtgvc", "ftyhbv", "gyujnb", "huikmn", "jiolm", "kop", "asx", "zsdc",

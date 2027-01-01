@@ -17,7 +17,10 @@ import java.util.Map;
 public final class UserModel {
     static final class Stat {
         double count; long last;
-        double eff(long now, double hl) { return count * Math.pow(0.5, Math.max(0, now - last) / hl); }
+        double eff(long now, double hl) {
+            if (count == 0 || now <= last) return count;
+            return DecoderBackend.LEARNING.decay(count, now - last, hl);
+        }
         void bump(long now, double hl) { count = eff(now, hl) + 1; last = now; }
     }
 
@@ -95,7 +98,7 @@ public final class UserModel {
         return boosts;
     }
 
-    double halfLife = 30 * 86400.0;
+    double halfLife = LearningRules.HALF_LIFE_DAYS * 86400.0;
     private final HashMap<String, Stat> uni = new HashMap<>();
     private final HashMap<String, Stat> bi = new HashMap<>();      // prev \1 w
     private final HashMap<String, Stat> sceneMap = new HashMap<>(); // scene \1 w
@@ -264,25 +267,32 @@ public final class UserModel {
 
     private double eff(Stat s, long now) { return s == null ? 0 : s.eff(now, halfLife); }
 
-    /** 返回 [[P_user(w), 证据], [P_user(w|prev), 证据], [P_scene(w), 证据]] */
-    synchronized double[][] probs(String prev, String w, String scene, long now) {
-        double tu = total.eff(now, halfLife);
+    // Keep the aggregate lookup and the three individual terms under the
+    // same lock. Each engine owns its numerical scratch state.
+    synchronized LearningPolicy.Evidence evidence(String prev, String w, String scene, long now,
+                                                  LearningPolicy.Scoring scores) {
+        double tu = scores.words.read(total.count, now - total.last, halfLife);
         double pu = tu > 0 ? eff(uni.get(w), now) / tu : 0;
-        double pb = 0, tb = 0;
-        if (prev != null) {
-            tb = eff(leftTotal.get(prev), now);
-            if (tb > 0) pb = eff(bi.get(prev + "\u0001" + w), now) / tb;
-        }
-        double ts = eff(sceneTotal.get(scene), now);
+        Stat left = prev == null ? null : leftTotal.get(prev);
+        double tb = left == null ? 0 : scores.pairs.read(left.count, now - left.last, halfLife);
+        double pb = tb > 0 ? eff(bi.get(prev + "\u0001" + w), now) / tb : 0;
+        Stat group = sceneTotal.get(scene);
+        double ts = group == null ? 0 : scores.scenes.read(group.count, now - group.last, halfLife);
         double ps = ts > 0 ? eff(sceneMap.get(scene + "\u0001" + w), now) / ts : 0;
-        return new double[][]{{pu, tu}, {pb, tb}, {ps, ts}};
+        return scores.sample(pu, tu, pb, tb, ps, ts);
+    }
+
+    /** Diagnostic view of the three distributions, outside the decoding loop. */
+    double[][] probs(String prev, String w, String scene, long now) {
+        LearningPolicy.Evidence p = evidence(prev, w, scene, now, DecoderBackend.LEARNING.new Scoring());
+        return new double[][]{{p.word, p.wordTotal}, {p.pair, p.pairTotal}, {p.scene, p.sceneTotal}};
     }
 
     // Reuse decayed transitions without registering a new phrase. Distinct
     // word counts alone do not show that a path is familiar at the start.
     synchronized boolean learnedOpening(int[] path, List<String> words, long now) {
         if (path.length < 2) return false;
-        String prev = PredictionModel.START;
+        String prev = LearningPolicy.START;
         for (int id : path) {
             String word = words.get(id);
             if (!uni.containsKey(word) || eff(bi.get(prev + "\u0001" + word), now) < .5) return false;
@@ -294,7 +304,7 @@ public final class UserModel {
     /** Only reweight words that are already proposed at the beginning of a
      * sentence. A name picked in a conversation cannot create a new starter. */
     synchronized double openingPreference(String word, long now) {
-        double uses = eff(bi.get(PredictionModel.START + "\u0001" + word), now);
+        double uses = eff(bi.get(LearningPolicy.START + "\u0001" + word), now);
         // A single accepted word is weak evidence, especially after an
         // editor change. Require repetition before a starter moves.
         return Math.min(1.55, .65 * Math.log1p(1.5 * Math.max(0, uses-1.25)));

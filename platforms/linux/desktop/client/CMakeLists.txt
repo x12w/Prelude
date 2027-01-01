@@ -11,4 +11,5 @@ target_include_directories(prelude-panel PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" .
 target_link_libraries(prelude-panel PRIVATE PkgConfig::PANGO)
 set_target_properties(prelude-panel PROPERTIES SOVERSION 1 CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 install(TARGETS prelude-panel LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
-install(FILES prelude-panel.h DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")
+install(FILES prelude-panel.h prelude-popup.h prelude-qt-popup.h prelude-gtk-popup.h
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}")

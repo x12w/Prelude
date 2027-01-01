@@ -41,9 +41,7 @@ fn allowed(prefs: &Preferences, mode: &str) -> bool {
 // Log frequency caps the influence of very frequent (or imported) entries.
 // Evidence halves every 30 days. Zero is reserved for pending review.
 fn fit(p: &Pick, time: u64) -> u16 {
-    let age = time.saturating_sub(p.last) as f64 / (30 * DAY) as f64;
-    let units = (1.0 + f64::from(p.count)).log2() * 256.0 * (-age).exp2();
-    units.round().clamp(1., 8192.) as u16
+    shurufa_engine::learning::selection_weight(p.count, time.saturating_sub(p.last))
 }
 
 impl Table {
@@ -93,9 +91,15 @@ impl Table {
     pub(super) fn approved(&self) -> usize {
         self.rows.values().filter(|p| p.weight.is_some()).count()
     }
+    pub(crate) fn training_counts(&self) -> (usize, usize) {
+        (
+            self.approved(),
+            self.rows.values().filter(|p| p.trained()).count(),
+        )
+    }
     pub(super) fn status(&self) -> String {
-        let trained = self.rows.values().filter(|p| p.trained()).count();
-        format!("{}\t{}\t{}", self.approved(), trained, self.trained_at)
+        let (approved, trained) = self.training_counts();
+        format!("{approved}\t{trained}\t{}", self.trained_at)
     }
 
     pub(super) fn save_model(&self, dir: &Path, durable: bool) -> io::Result<()> {

@@ -485,6 +485,8 @@ public final class EditingUiTest extends Instrumentation {
         }
         settle();
         check(((java.util.List<?>)get(keys,"ink")).size()==9,"all nine strokes reached the writing surface");
+        // Exercise input during cold loading. Keep the recognition budget unchanged.
+        ChineseAssets.awaitHandwriting();
         for (int retry=0;retry<30 && !((java.util.List<?>)get(keys,"candidates")).contains("垚");retry++) settle();
         java.util.List<?> row=(java.util.List<?>)get(keys,"candidates");
         int at=row.indexOf("垚");
@@ -758,11 +760,42 @@ public final class EditingUiTest extends Instrumentation {
         sendKeys(ime,"CLEAR");
     }
 
+    private void mixedFirst(final InputMethodService ime, final android.widget.EditText text) {
+        for (final boolean early : new boolean[]{true, false}) {
+            for (final boolean change : new boolean[]{false, true}) {
+                if (!early) {
+                    sendKeys(ime, "h", "e", "l", "l", "o");
+                    for (int i = 0; i < 35 && !"hello".equals(get(ime, "candsFor")); i++) settle();
+                    java.util.List<?> row = (java.util.List<?>)get(get(ime, "view"), "candidates");
+                    check(!row.isEmpty() && "hello".equals(row.get(0)), "mixed first choice " + row);
+                }
+                ui(new Runnable() { public void run() {
+                    // One UI callback prevents a query result being painted before confirmation.
+                    if (early) for (char key : "hello".toCharArray()) dispatch(ime, "onKey", String.valueOf(key));
+                    if (change) dispatch(ime, "onTool", "mode:english");
+                    else dispatch(ime, "onKey", "。");
+                }});
+                String expected = change ? "hello" : "hello。";
+                for (int i = 0; i < 35 && !expected.contentEquals(text.getText()); i++) settle();
+                check(expected.contentEquals(text.getText()) && change != (Boolean)get(ime, "chinese"),
+                        "mixed commit early=" + early + " switch=" + change + " text=" + text.getText());
+                ui(new Runnable() { public void run() {
+                    if (change) dispatch(ime, "onTool", "mode:qwerty");
+                    text.setText("");
+                }});
+                settle();
+            }
+        }
+    }
+
     private void literal(final InputMethodService ime,final android.widget.EditText text,SharedPreferences prefs) {
         for (int i=0;i<2;i++) {
             check(prefs.edit().putBoolean(CompositionExit.UNDO_PICK,i==0).commit(),"set backspace");
             sendKeys(ime,"n","i","h","a","o");
+            // Type first. A cold start must preserve the raw input and query it once ready.
+            ChineseAssets.awaitDecoder();
             for (int retry=0;retry<35 && !"nihao".equals(get(ime,"candsFor"));retry++) settle();
+            check("nihao".equals(get(ime,"candsFor")),"pending input was not queried after startup");
             selectPrefix(ime,false);
             sendKeys(ime,"DEL");
             check(text.length()==0 && (i==0 ? "nihao":"ha").equals(get(ime,"input"))
@@ -771,6 +804,8 @@ public final class EditingUiTest extends Instrumentation {
         }
         check(prefs.edit().putBoolean(CompositionExit.UNDO_PICK,true).commit(),"reset backspace");
         expandedPrefixes(ime,text);
+        check(prefs.edit().putBoolean("zh_en_cand", true).putBoolean("habit_adapt", false).commit(), "mixed input");
+        mixedFirst(ime, text);
         ui(new Runnable() { public void run() {
             dispatch(ime,"onTool","mode:english"); text.setText("old !"); text.setSelection(4);
         }});
@@ -1020,24 +1055,37 @@ public final class EditingUiTest extends Instrumentation {
         }
     }
 
+    // The fast frame can contain the same text as a lower-ranked completion.
+    // Wait for a visible slot on the first page, then check it and tap in
+    // the same main-loop turn. A timeout still fails the original rank check.
+    private void awaitNinePage(final InputMethodService ime, final String sentence) {
+        final boolean[] ready = {false};
+        for (int i=0; i<60 && !ready[0]; i++) {
+            settle();
+            ui(new Runnable() { public void run() {
+                java.util.List<?> bar=(java.util.List<?>)get(get(ime,"view"),"candidates");
+                int at=bar.indexOf(sentence);
+                ready[0]=at>=0 && at<5 && get(ime,"input").equals(get(ime,"candsFor"));
+            }});
+        }
+        check(ready[0], "nine-key sentence did not reach the first five visible slots");
+    }
+
     // Send all digits in one main-loop turn. Check the displayed slots, so
     // English, symbol and emoji insertions cannot hide a wrong commit index.
     private void nineSentence(final InputMethodService ime,final android.widget.EditText text) {
         final String code="6767445", expected="你什么时候回来";
         for (int i=0;i<100;i++) {
-            Object engine=get(ime,"shared");
+            Object engine=DecoderResources.chinese();
             if (engine!=null && get(engine,"nineInitials")!=null) break;
             settle();
         }
-        check(get(ime,"shared")!=null && get(get(ime,"shared"),"nineInitials")!=null,"nine-key model ready");
+        check(DecoderResources.chinese()!=null && get(DecoderResources.chinese(),"nineInitials")!=null,"nine-key model ready");
         ui(new Runnable() { public void run() {
             check(text.length()==0,"blank test field");
             for (char digit:code.toCharArray()) dispatch(ime,"onKey","T"+digit);
         }});
-        for (int i=0;i<60;i++) {
-            settle();
-            if (((java.util.List<?>)get(get(ime,"view"),"candidates")).contains(expected)) break;
-        }
+        awaitNinePage(ime,expected);
         ui(new Runnable() { public void run() {
             java.util.List<?> bar=(java.util.List<?>)get(get(ime,"view"),"candidates");
             int index=bar.indexOf(expected);
@@ -1055,10 +1103,7 @@ public final class EditingUiTest extends Instrumentation {
             for (char digit:digits.toCharArray()) dispatch(ime,"onKey","T"+digit);
         }});
         for (final String word:new String[]{"我",reply}) {
-            for (int i=0;i<60;i++) {
-                settle();
-                if (((java.util.List<?>)get(view,"candidates")).contains(reply)) break;
-            }
+            awaitNinePage(ime,reply);
             ui(new Runnable() { public void run() {
                 java.util.List<?> bar=(java.util.List<?>)get(view,"candidates");
                 int index=bar.indexOf(word);
@@ -1160,6 +1205,7 @@ public final class EditingUiTest extends Instrumentation {
                 check(InputChoices.activate(prefs,ink ? writing : coldNine ? "t9" : methods.get(mode)),"choose keyboard "+mode);
                 editor=startActivitySync(home);
                 settle();
+                click("section.typing");
                 if ("yes".equals(args.getString("realtime"))) gestureSettings(prefs);
                 if ("yes".equals(args.getString("literal"))) {
                     check(prefs.getBoolean(CompositionExit.UNDO_PICK,true),"undo enabled by default");
@@ -1174,6 +1220,8 @@ public final class EditingUiTest extends Instrumentation {
                     dialog(CompositionExit.LABELS[i]);
                 } else prefs.edit().putInt(setting,i).commit();
                 check(prefs.getInt(setting,-1)==i,"exit choice saved");
+                ui(new Runnable() { public void run() { editor.onBackPressed(); } });
+                settle();
                 final android.widget.EditText text=(android.widget.EditText)get(editor,"homeTrial");
                 check(text!=null,"enable and select the preview IME first");
                 ui(new Runnable() { public void run() {
@@ -1281,11 +1329,7 @@ public final class EditingUiTest extends Instrumentation {
                 // A first switch may queue the conversion before the Chinese
                 // decoder is loaded. Do not delay the switch itself or relax
                 // the normal exit deadline once the decoder is available.
-                if (mode==0 && which==0 && i==0 && ShurufaIME.engine()==null) {
-                    long deadline=SystemClock.uptimeMillis()+30000;
-                    while (ShurufaIME.engine()==null && SystemClock.uptimeMillis()<deadline) settle();
-                    check(ShurufaIME.engine()!=null,"decoder unavailable after first switch");
-                }
+                if (mode==0 && which==0 && i==0) ChineseAssets.awaitDecoder();
                 for (int retry=0;retry<18 && (which!=0 && ime.isInputViewShown() ||
                         !text.getText().toString().equals(expected));retry++) settle();
                 settle();
@@ -1304,7 +1348,8 @@ public final class EditingUiTest extends Instrumentation {
                 if (old.containsKey(k)) rollback.putInt(k,(Integer)old.get(k));
                 else rollback.remove(k);
             }
-            for (String k:new String[]{CompositionExit.UNDO_PICK,DeleteSwipe.ENABLED,DeleteSwipe.SWIPE_LEFT,DeleteSwipe.SWIPE_RIGHT,DeleteSwipe.SWIPE_UP}) {
+            for (String k:new String[]{CompositionExit.UNDO_PICK,DeleteSwipe.ENABLED,DeleteSwipe.SWIPE_LEFT,DeleteSwipe.SWIPE_RIGHT,DeleteSwipe.SWIPE_UP,
+                    "zh_en_cand","habit_adapt"}) {
                 if (old.containsKey(k)) rollback.putBoolean(k,(Boolean)old.get(k));
                 else rollback.remove(k);
             }
@@ -1408,7 +1453,7 @@ public final class EditingUiTest extends Instrumentation {
             stage("unfinished");
             click("tour.exit.done");
             Activity parent=follow("tour.5","SettingsActivity");
-            check((Integer)get(editor,"tab")==1 && "en".equals(get(editor,"language")),"English resources");
+            check(get(editor,"tab")==SettingsTab.INPUT && "en".equals(get(editor,"language")),"English resources");
             ui(new Runnable() { public void run() { editor.finish(); }});
             editor=parent;
             settle();
@@ -1423,6 +1468,7 @@ public final class EditingUiTest extends Instrumentation {
             settle();
             check(editor.getWindow().getDecorView().findViewWithTag("news.card")==null,"no replay");
             tag("news.shortcut");
+            click("section.about");
             toggleNews();
             check(!prefs.getBoolean(enabled,true),"muted");
             prefs.edit().putInt(seen,version-1).commit();
@@ -1430,6 +1476,7 @@ public final class EditingUiTest extends Instrumentation {
             settle();
             check(editor.getWindow().getDecorView().findViewWithTag("news.card")==null &&
                     prefs.getInt(seen,0)==version,"mute update");
+            click("section.about");
             settings=follow("news.open","FeatureTourActivity");
             tag("tour.4");
             click("tour.back");

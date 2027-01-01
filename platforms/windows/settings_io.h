@@ -1,7 +1,9 @@
 #pragma once
 // Settings process only. No networking or file picker in Prelude.dll.
 #include "win.h"
+#include "prelude_settings.hpp"
 #include <commdlg.h>
+#include <shobjidl.h>
 #include <winhttp.h>
 #include <filesystem>
 #include <fstream>
@@ -10,8 +12,6 @@
 #include <map>
 
 namespace prelude::settings {
-using Row = std::vector<std::string>;
-using Table = std::vector<Row>;
 using Text = std::wstring;
 
 // Only static app labels are passed here. The native controls copy the text
@@ -43,8 +43,8 @@ inline Result request(const std::string &name, const std::string &a = {},
     return take(prelude_command(nullptr, name.c_str(), a.c_str(), b.c_str(), c.c_str()));
 }
 
-inline Row split(std::string_view s, char sep) {
-    Row out;
+inline std::vector<std::string> split(std::string_view s, char sep) {
+    std::vector<std::string> out;
     size_t at = 0;
     for (;;) {
         const auto edge = s.find(sep, at);
@@ -55,21 +55,29 @@ inline Row split(std::string_view s, char sep) {
     return out;
 }
 
-inline Table rows(const Result &text, size_t columns) {
-    Table result;
-    if (!text) return result;
-    for (const auto &line : split(*text, '\n')) {
-        auto row = split(line, '\t');
-        if (!line.empty() && row.size() >= columns) result.push_back(std::move(row));
-    }
-    return result;
-}
-
 inline Text value(HWND window) {
     Text s(size_t(GetWindowTextLengthW(window)) + 1, 0);
     s.resize(GetWindowTextW(window, s.data(), int(s.size())));
     return s;
 }
+inline std::string chooseResource(HWND owner, const Text &title, bool folder = false) {
+    ComPtr<IFileOpenDialog> dialog;
+    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                IID_PPV_ARGS(dialog.GetAddressOf())))) return {};
+    const auto kind = folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST;
+    if (FAILED(dialog->SetOptions(kind | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST |
+                                  FOS_NOCHANGEDIR | FOS_DONTADDTORECENT))) return {};
+    dialog->SetTitle(title.c_str());
+    if (FAILED(dialog->Show(owner))) return {};
+    ComPtr<IShellItem> item;
+    PWSTR path = nullptr;
+    if (FAILED(dialog->GetResult(item.GetAddressOf())) ||
+        FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) return {};
+    const auto result = utf8(path);
+    CoTaskMemFree(path);
+    return result;
+}
+
 inline Text chooseFile(HWND window, bool save, bool history, bool dictionary=false) {
     wchar_t path[32768]{};
     if (save) lstrcpyW(path, dictionary ? L"Prelude.tsv" : history ? L"prelude-selections.tsv" : L"prelude-phrases.tsv");
@@ -102,16 +110,15 @@ inline bool transfer(HWND window, bool save, bool history, const Text &path, boo
     if (!file.seekg(0).read(bytes.data(), std::streamsize(bytes.size())) ||
         bytes.find('\0') != bytes.npos) return false;
     if (dictionary) {
-        auto preview = request("words.preview",bytes);
+        const WordPreview preview(bytes);
         if (!preview) return false;
-        auto r = split(*preview,'\t');
-        if (r.size()!=4) return false;
-        const auto details = ui("个人词库 v") + wide(r[0].c_str()) + L" · " + wide(r[1].c_str()) + ui(" 词\n") +
-              wide(r[2].c_str()) + ui("\n\n将替换已导入的个人词库，保留内置词库和选词记录。请只导入可信文件。\n") +
-              Text(ui("校验值 ")) + wide(r[3].substr(0,12).c_str()) + L"…";
+        const auto details = ui("个人词库 v") + std::to_wstring(preview.version) + L" · " +
+              std::to_wstring(preview.count) + ui(" 词\n") + wide(preview.sample.c_str()) +
+              ui("\n\n将替换已导入的个人词库，保留内置词库和选词记录。请只导入可信文件。\n") +
+              Text(ui("校验值 ")) + wide(preview.digest.substr(0,12).c_str()) + L"…";
         if (MessageBoxW(window, details.c_str(), ui("导入个人词库？"),
                         MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return false;
-        return request("words.import",bytes,*preview).has_value();
+        return request("words.import",bytes,preview.approval).has_value();
     }
     if (bytes.starts_with("\xef\xbb\xbf")) bytes.erase(0, 3);
     if (MessageBoxW(window, ui("将文件中的条目与本机数据合并。重复导入同一条目不会累加次数。继续吗？"),

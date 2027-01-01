@@ -53,7 +53,7 @@ final class InterestSearch {
     private boolean starts(String spelling) {
         if (!nine) return spelling.startsWith(key);
         if (key.length()>spelling.length()) return false;
-        for (int i=0;i<key.length();i++) if (Engine.t9Digit(spelling.charAt(i))!=key.charAt(i)) return false;
+        for (int i=0;i<key.length();i++) if (KeyGeometry.t9Digit(spelling.charAt(i))!=key.charAt(i)) return false;
         return true;
     }
 

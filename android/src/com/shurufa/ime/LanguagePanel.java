@@ -293,8 +293,8 @@ final class LanguagePanel extends LinearLayout {
             java.util.List<String> selected=InputChoices.methods(prefs,code);
             if (guide || selected.size()==1) return edition+" · "+InputSetup.keyboardSummary(prefs,code);
             String layout=selected.size()<=2
-                    ? SettingsActivity.methodName(selected.get(0))+" / "+SettingsActivity.methodName(selected.get(1))
-                    : SettingsActivity.methodName(InputChoices.preferred(prefs,code))+"  +"+(selected.size()-1);
+                    ? KeyboardLabels.methodName(selected.get(0))+" / "+KeyboardLabels.methodName(selected.get(1))
+                    : KeyboardLabels.methodName(InputChoices.preferred(prefs,code))+"  +"+(selected.size()-1);
             return edition+" · "+layout;
         }
         if (code.equals("zh")) return prediction ? I18n.t("我的词库")+" · "+I18n.t("个人模型训练")
@@ -318,16 +318,12 @@ final class LanguagePanel extends LinearLayout {
             public void onClick(View v) { host.checkAppUpdate(); }
         });
         if (!busy && !offline) arrow(app);
-        if (InputChoices.uses(prefs,"zh",InputChoices.DICTIONARY)) {
+        if (!prediction && InputChoices.uses(prefs,"zh",InputChoices.DICTIONARY)) {
             int version=OfficialWords.installedV2(ui.ctx);
             String state=I18n.t("官方新词")+(version>0 ? " · v"+version : "");
             if (InputChoices.uses(prefs,"zh",InputChoices.CANDIDATES))
                 state+="\n"+I18n.t("通用重排模型")+" · v"+ModelUpdates.activeVersion(ui.ctx);
-            TextView link=host.row(group,R.drawable.ic_book,I18n.t("词库与模型"),state,new OnClickListener() {
-                public void onClick(View v) { host.openChineseResources(); }
-            });
-            ((View)link.getParent()).setTag("resources.zh.manage");
-            arrow(link);
+            host.sectionLink(group,SettingsSection.RESOURCES,state);
         }
         addView(group);
     }

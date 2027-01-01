@@ -25,7 +25,9 @@ from training import build_lexicon as lex
 from training.words.common import subjects
 from platforms.words import canonical
 
-DIGITS = str.maketrans('abcdefghijklmnopqrstuvwxyz', '22233344455566677778889999')
+DIGITS = str.maketrans(
+    'abcdefghijklmnopqrstuvwxyz', (ROOT / 'prediction/t9.txt').read_text('ascii').strip()
+)
 BUCKETS = 65536
 KNOWN, SUPPORTED, NOMINAL, TOPIC = 16, 32, 64, 128
 DOMAINS = 'IT medical caijing car food law animal chengyu diming'.split()

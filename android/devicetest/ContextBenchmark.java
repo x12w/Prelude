@@ -38,7 +38,7 @@ public final class ContextBenchmark extends Instrumentation {
     private String step="launch";
     private boolean matched;
     private Throwable error;
-    private boolean enabled, measure, composition;
+    private boolean enabled, measure, composition, keyTiming;
     private int interval=60;
     private long tappedAt, movedAfter;
     private String timing;
@@ -47,6 +47,7 @@ public final class ContextBenchmark extends Instrumentation {
         super.onCreate(args);
         enabled=args!=null && "true".equals(args.getString("fixture"));
         measure=enabled && "true".equals(args.getString("timing"));
+        keyTiming=enabled && "true".equals(args.getString("keyTiming"));
         composition=enabled && "true".equals(args.getString("composition"));
         start();
     }
@@ -69,7 +70,7 @@ public final class ContextBenchmark extends Instrumentation {
 
     private void await(String label,Action test) throws Throwable {
         step=label;
-        long deadline=SystemClock.elapsedRealtime()+12000;
+        long deadline=SystemClock.elapsedRealtime()+(keyTiming ? 45000 : 12000);
         do {
             matched=false;
             runOnMainSync(()->{
@@ -219,17 +220,22 @@ public final class ContextBenchmark extends Instrumentation {
         dialogueKeys("dialogue","",code);
     }
 
-    private void dialogueKeys(String mode,String initial,String code) throws Throwable {
+    private void dialogueField(String mode,String initial) throws Throwable {
         fixture(mode);
         await("dialogue field "+mode,(ime,ic,v)->{
             if (!mode.equals(ime.getCurrentInputEditorInfo().privateImeOptions)) return false;
             CharSequence before=ic.getTextBeforeCursor(32,0);
             return before!=null && initial.contentEquals(before);
         });
-        for (int i=0;i<code.length();i++) {
-            char c=code.charAt(i);
-            key(c=='\'' ? "SEP" : Character.isDigit(c) ? "T"+c : String.valueOf(c));
-        }
+    }
+
+    private static String action(char c) {
+        return c=='\'' ? "SEP" : Character.isDigit(c) ? "T"+c : String.valueOf(c);
+    }
+
+    private void dialogueKeys(String mode,String initial,String code) throws Throwable {
+        dialogueField(mode,initial);
+        for (int i=0;i<code.length();i++) key(action(code.charAt(i)));
         await("visible spelling "+code,(ime,ic,v)->code.equals(read(ime.getClass(),ime,"candsFor")));
     }
 
@@ -375,7 +381,9 @@ public final class ContextBenchmark extends Instrumentation {
             // choice. A fresh keyboard must still lead with the usual reply.
             if (j!=0) {
                 if (i!=0 || !visible(v,i,"夯爆了")) return false;
-                Object engine=read(ime.getClass(),null,"shared");
+                java.lang.reflect.Method current=ime.getClass().getDeclaredMethod("engine");
+                current.setAccessible(true);
+                Object engine=current.invoke(null);
                 Object user=read(engine.getClass(),engine,"user");
                 if (!Boolean.TRUE.equals(user.getClass().getMethod("knows",String.class)
                         .invoke(user,"夯爆了"))) return false;
@@ -443,7 +451,7 @@ public final class ContextBenchmark extends Instrumentation {
         });
     }
 
-    private void check() throws Throwable {
+    private void configure() throws Exception {
         step="configure test IME";
         SharedPreferences settings=getTargetContext().getSharedPreferences("settings",0);
         // A missing list denotes a legacy installation with every layout.
@@ -458,6 +466,10 @@ public final class ContextBenchmark extends Instrumentation {
         String layouts=settings.getString("input_modes_v1","");
         if (layouts.isEmpty()) saveLayouts(settings,Collections.singleton("qwerty"));
         else if (!"qwerty".equals(layouts)) throw new AssertionError("use a clean emulator");
+    }
+
+    private void check() throws Throwable {
+        configure();
         fixture("open");
         await("open document",(ime,ic,v)->ends(ic,ContextFixture.TRAIN));
         await("train first",(ime,ic,v)->visible(v,0,"火车站"));
@@ -519,6 +531,107 @@ public final class ContextBenchmark extends Instrumentation {
         await("space keeps the direct choice",(ime,ic,v)->ends(ic,CALL+"的"));
     }
 
+    // Time the real IME queue and first painted candidate strip. Dispatch
+    // synthetic keys only to this APK's editor. No text is committed or logged.
+    private void timeKeys(Bundle result) throws Throwable {
+        configure();
+        fixture("open");
+        await("ready for typing",(ime,ic,v)->ends(ic,ContextFixture.TRAIN) && visible(v,0,"火车站"));
+        Method engine=Class.forName("com.shurufa.ime.ShurufaIME").getDeclaredMethod("engine");
+        engine.setAccessible(true);
+        result.putString("decoder",DeviceBenchmark.decoderName((Engine)engine.invoke(null)));
+        timeBoard(result,false);
+        try {
+            switchComposition(true);
+            timeBoard(result,true);
+        } finally {
+            String previous=step;
+            switchComposition(false);
+            step=previous;
+        }
+    }
+
+    private void timeBoard(Bundle result,boolean nine) throws Throwable {
+        String[] spellings={"nihao","shurufa","ybdy","beijing","zhongguo","yibudiaoyong"};
+        String board=nine ? "t9" : "qwerty";
+        Class<?> keyboard=Class.forName("com.shurufa.ime.KeyboardView");
+        Method onKey=Class.forName("com.shurufa.ime.ShurufaIME").getMethod("onKey",String.class);
+        int count=0;
+        for (String s:spellings) count+=s.length();
+        long[] samples=new long[count*3], stamp=new long[2];
+        count=0;
+        for (int round=-1;round<3;round++) {
+            for (int i=0;i<spellings.length;i++) {
+                // Changing the field discards composition. Keep the previous
+                // query's labels out of the measurement, even for equal text.
+                if ((i&1)==0) dialogueField("dialogue","");
+                else dialogueField("wait",ContextFixture.WAIT);
+                await("empty composition",(ime,ic,v)->board.equals(read(ime.getClass(),ime,"mode"))
+                        && "".equals(read(ime.getClass(),ime,"input"))
+                        && "".equals(read(ime.getClass(),ime,"candsFor")));
+                String code=nine ? Engine.toT9(spellings[i]) : spellings[i];
+                interval=4;
+                for (int j=0;j<code.length();j++) {
+                    String prefix=code.substring(0,j+1);
+                    String key=action(code.charAt(j));
+                    await("dispatch key",(ime,ic,v)->{
+                        stamp[0]=System.nanoTime();
+                        onKey.invoke(ime,key);
+                        return true;
+                    });
+                    await("paint "+board+" #"+i+" key "+j,(ime,ic,v)->{
+                        if (!prefix.equals(read(ime.getClass(),ime,"candsFor"))) return false;
+                        List<?> row=labels(v);
+                        if (row.isEmpty() || row!=read(keyboard,v,"paintedLabels")
+                                || (Boolean)read(keyboard,v,"holdingCands")
+                                || !visible(v,0,(String)row.get(0))) return false;
+                        stamp[1]=System.nanoTime();
+                        return true;
+                    });
+                    if (round>=0) samples[count++]=stamp[1]-stamp[0];
+                }
+                interval=60;
+            }
+        }
+        // Switch layouts only after dropping the last draft. A real layout
+        // switch may commit a pending choice to the previous editor.
+        dialogueField("weather",ContextFixture.WEATHER);
+        await("leave no draft",(ime,ic,v)->"".equals(read(ime.getClass(),ime,"input")));
+        Arrays.sort(samples);
+        result.putInt("paint-keys-"+board,count);
+        result.putString("p50-p95-key-paint-"+board+"-ms",String.format(Locale.ROOT,"%.3f %.3f",
+                samples[(count-1)/2]/1e6,samples[(count*95-1)/100]/1e6));
+    }
+
+    private void runChecks(Bundle result) throws Throwable {
+        check();
+        checkProtectedEditors();
+        if (Arrays.asList(getTargetContext().getAssets().list("")).contains("dialogue-zh.bin")) {
+            checkDialogue();
+            result.putString("dialogue-editor","ok");
+            result.putString("dialogue-common-recent",commonPosition+" "+recentPosition);
+        }
+        if (composition) {
+            checkComposition(false);
+            result.putString("composition-editor","ok");
+            try {
+                switchComposition(true);
+                checkComposition(true);
+                result.putString("composition-nine","ok");
+            } finally {
+                String previous=step;
+                switchComposition(false);
+                step=previous;
+            }
+        }
+        result.putString("editor","ok");
+        result.putString("protected-editor","ok");
+        result.putString("key-prediction","ok");
+        result.putString("prefix-tap-space","ok");
+        result.putLong("move-after-tap-ms",movedAfter);
+        if (timing!=null) result.putString("p50-p95-selection-to-paint-ms",timing);
+    }
+
     @Override public void onStart() {
         Bundle result=new Bundle();
         if (!enabled || !HOST.equals(getContext().getPackageName())) {
@@ -526,32 +639,8 @@ public final class ContextBenchmark extends Instrumentation {
             return;
         }
         try {
-            check();
-            checkProtectedEditors();
-            if (Arrays.asList(getTargetContext().getAssets().list("")).contains("dialogue-zh.bin")) {
-                checkDialogue();
-                result.putString("dialogue-editor","ok");
-                result.putString("dialogue-common-recent",commonPosition+" "+recentPosition);
-            }
-            if (composition) {
-                checkComposition(false);
-                result.putString("composition-editor","ok");
-                try {
-                    switchComposition(true);
-                    checkComposition(true);
-                    result.putString("composition-nine","ok");
-                } finally {
-                    String previous=step;
-                    switchComposition(false);
-                    step=previous;
-                }
-            }
-            result.putString("editor","ok");
-            result.putString("protected-editor","ok");
-            result.putString("key-prediction","ok");
-            result.putString("prefix-tap-space","ok");
-            result.putLong("move-after-tap-ms",movedAfter);
-            if (timing!=null) result.putString("p50-p95-selection-to-paint-ms",timing);
+            if (keyTiming) timeKeys(result);
+            else runChecks(result);
         } catch (Throwable t) {
             result.putString("failed",step);
             result.putString("type",t.getClass().getSimpleName());

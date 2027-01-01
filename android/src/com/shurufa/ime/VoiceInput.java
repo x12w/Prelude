@@ -12,6 +12,7 @@ import java.util.concurrent.ThreadFactory;
  * release() belong to the main thread, where every callback also arrives.
  */
 final class VoiceInput {
+    static final String SPACE="voice_space";
     static final int LIMIT_SECONDS=60;
     /** What the voice keyboard shows. */
     static final int READY=0, LISTENING=1, FINISHING=2, SILENT=3, FAILED=4, BUSY=5, PERMISSION=6, MISSING=7;

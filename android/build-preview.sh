@@ -49,6 +49,7 @@ if [[ "${PREVIEW_INTERESTS:-}" == fixture ]]; then
 fi
 unzip -oq "$AAR" 'jni/arm64-v8a/*.so' 'jni/x86_64/*.so' -d "$TMP"
 mv "$TMP/jni" "$TMP/apk/lib"
+bash decoder/build.sh "$TMP/apk/lib" arm64-v8a x86_64
 for so in "$TMP"/apk/lib/*/*.so; do
   for al in $(readelf -lW "$so" | awk '/LOAD/ { print $NF }'); do
     [[ $((al)) -ge 16384 ]] || { echo "Alignment $al too small in $so" >&2; exit 1; }

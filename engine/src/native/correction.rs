@@ -2,6 +2,7 @@
 //! or cover the composition with complete syllables and a single edit.
 //! Neither route reruns the sentence decoder on spelling variants.
 use super::data::Trie;
+use crate::keys::{NEAR, ROW};
 pub(super) const LIMIT: usize = 12;
 
 type Index = Vec<(u64, usize)>;
@@ -22,13 +23,6 @@ fn pack(bytes: &[u8], prefix: u64) -> u64 {
         .fold(prefix, |code, &c| (code << 5) | (c - b'a' + 1) as u64)
 }
 
-// Same stagger as Android's Engine.keyDistance. Distances <= 1.2 keys.
-const NEAR: [&[u8]; 26] = [
-    b"qws", b"hvn", b"fxv", b"ersfx", b"wrsd", b"rtdgc", b"tyfhv", b"yugjb", b"uojk", b"uihkn",
-    b"iojlm", b"opk", b"kn", b"jbm", b"ipkl", b"ol", b"wa", b"etdf", b"weadz", b"ryfg", b"yihj",
-    b"gcb", b"qeas", b"dzc", b"tugh", b"sx",
-];
-
 /// Verify a previously offered correction after its *literal* prefix
 /// was chosen. Never consume an unrelated last initial as an extra key.
 pub(super) fn one_edit(typed: &[u8], full: &[u8]) -> bool {
@@ -42,7 +36,7 @@ pub(super) fn one_edit(typed: &[u8], full: &[u8]) -> bool {
             || (i > 0
                 && !a.is_empty()
                 && a[0].is_ascii_lowercase()
-                && NEAR[(a[0] - b'a') as usize].contains(&b[0])
+                && NEAR[(a[0] - b'a') as usize].as_bytes().contains(&b[0])
                 && a[1..] == b[1..])
     } else if a.len() < b.len() {
         i > 0 && !a.is_empty() && a == &b[1..]
@@ -140,7 +134,7 @@ impl Repairs {
             } else if shift > 0 {
                 probe((prefix << shift) | end, 6.0, false);
             }
-            for &near in NEAR[(letter - b'a') as usize] {
+            for near in NEAR[(letter - b'a') as usize].bytes() {
                 probe((pack(&[near], prefix) << shift) | end, 6., false);
             }
             if !repeated {
@@ -219,13 +213,12 @@ impl Repairs {
                 },
             );
             v.insert(i, key);
-            for &near in NEAR[(key - b'a') as usize] {
+            for near in NEAR[(key - b'a') as usize].bytes() {
                 v[i] = near;
                 // Horizontal slips are closer than the diagonals on a
                 // staggered keyboard. Do not discard the latter.
-                let horizontal = b"qwertyuiop asdfghjkl zxcvbnm"
-                    .windows(2)
-                    .any(|pair| pair == [key, near] || pair == [near, key]);
+                let horizontal =
+                    ROW.as_bytes()[(key - b'a') as usize] == ROW.as_bytes()[(near - b'a') as usize];
                 add(&v, if horizontal { HORIZONTAL_SLIP } else { 28 });
             }
             v[i] = key;

@@ -12,7 +12,7 @@ final class KeyboardSymbols {
     static final int WECHAT = 4, SOGOU = 5, GBOARD = 6, BAIDU = 7;
     static final String[] NAMES = {"闻弦默认", "中文标点", "英文符号", "数字分层", "微信键盘习惯", "搜狗习惯", "Gboard 习惯", "百度输入法习惯"};
     static final String[] GESTURES = {"轻点", "长按", "上滑"};
-    static final String LETTERS = "qwertyuiopasdfghjklzxcvbnm";
+    static final String LETTERS = TypingRules.LETTERS;
     static final String DIGITS = "1234567890";
     private static final String SHIFTED = "!@#$%^&*()";
     private static final String[] LETTER_MAPS = {

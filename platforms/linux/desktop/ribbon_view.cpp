@@ -1,4 +1,5 @@
 #include "ribbon_view.h"
+#include "prelude_platform.h"
 #include "catalog.h"
 #include <QPainter>
 #include <QPainterPath>
@@ -12,6 +13,7 @@ void RibbonView::setSceneData(const QVariantMap &data) {
     const auto options = data.value("options").toMap();
     const auto view = data.value("view").toMap();
     landscape_ = data.value("landscape").toBool();
+    ribbon_.custom = prelude_keyboard_style(nullptr);
     ribbon_.dark = data.value("dark").toBool();
     ribbon_.quiet = options.value("quiet").toBool();
     ribbon_.style = std::clamp(options.value("style").toInt(), 0, int(looks::materials.size()) - 1);
@@ -28,7 +30,7 @@ void RibbonView::setSceneData(const QVariantMap &data) {
     ribbon_.accent = std::clamp(options.value("accent").toInt(), 0, int(looks::accents.size()) - 1);
     ribbon_.fontSize = std::clamp(options.value("fontSize").toInt(), 10, 22);
     ribbon_.vertical = options.value("vertical").toBool();
-    ribbon_.translucent = looks::materials[ribbon_.style].blur && options.value("nativePanel").toBool() &&
+    ribbon_.translucent = !ribbon_.custom.enabled && looks::materials[ribbon_.style].blur && options.value("nativePanel").toBool() &&
         !options.value("reduceTransparency").toBool() && !options.value("privateMode").toBool();
     ribbon_.title = view.value("title").toString().toStdString();
     ribbon_.caret = view.value("caret", -1).toInt();
@@ -127,8 +129,13 @@ void RibbonView::paintLandscape(QPainter *painter, const QRectF &panel) const {
 }
 
 void RibbonView::paint(QPainter *painter) {
-    if (ribbon_.items.empty() || width() <= 0) return;
-    const auto scale = painter->device()->devicePixelRatioF();
+    // A panel with only the raw spelling and caret is still visible.
+    if (!recording_.surface || width() <= 0) return;
+    // Qt Quick may scale the painter while the backing image reports DPR 1.
+    // Rasterize at the combined pixel scale, keeping all hit boxes logical.
+    const auto &transform = painter->deviceTransform();
+    const auto scale = std::hypot(transform.m11(), transform.m12());
+    if (!std::isfinite(scale) || scale <= 0) return;
     QImage pixels(std::ceil(ribbon_.width * scale), std::ceil(ribbon_.height * scale),
                   QImage::Format_ARGB32_Premultiplied);
     pixels.setDevicePixelRatio(scale);

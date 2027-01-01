@@ -17,10 +17,11 @@ import java.util.Set;
 /** Run on a disposable test device only. Does not interact with password fields, records or other apps. */
 public final class LanguageUiTest extends Instrumentation {
     private static final String[] SCREENS = {"SettingsActivity","OnboardingActivity","KeyboardSizeActivity"};
-    private static final String[] RENDER = {"showTab","go","changeTab"};
-    private static final int[] PAGES = {5,7,5};
+    private static final String[] RENDER = {null,"go","changeTab"};
+    private static final int[] PAGES = {SettingsTab.values().length,7,5};
     private String filter;
     private final Set<String> warnings=new LinkedHashSet<>();
+    private final Set<String> extensionNames=new LinkedHashSet<>();
     private int screens, labels, selectedTabs;
     private Throwable error;
 
@@ -62,8 +63,24 @@ public final class LanguageUiTest extends Instrumentation {
         String cleaned=text.replace("简体中文","").replace("日本語","").replace("かな 12キー","");
         // The Pinyin exercise displays its literal target inside translated directions, too.
         if (key.endsWith("/1/5")) cleaned=cleaned.replace("你好","");
+        // Installed document titles are verbatim user data. Still check the
+        // labels, available width and full rendered height of those rows.
+        String title=text;
+        for (View parent=t;parent!=null;parent=parent.getParent() instanceof View ? (View)parent.getParent() : null) {
+            String tag=String.valueOf(parent.getTag());
+            if (tag.equals("section.extensions") || tag.startsWith("extension.layout.") || tag.startsWith("extension.style.")) {
+                for (String name:extensionNames) {
+                    if (title.equals(name) || tag.equals("section.extensions") &&
+                            (title.startsWith(name+" · ") || title.endsWith(" · "+name))) {
+                        cleaned=cleaned.replace(name,"");
+                        title=title.replace(name,"");
+                    }
+                }
+                break;
+            }
+        }
         boolean foreign=!I18n.current().equals("zh") && !I18n.current().equals("ja");
-        if ((text.length()>1 && !I18n.t(text).equals(text)) ||
+        if ((title.length()>1 && !I18n.t(title).equals(title)) ||
                 foreign && java.util.regex.Pattern.compile("[一-鿿]{2,}").matcher(cleaned).find())
             warnings.add(id+" untranslated"+identify(text));
         if (v.getWidth()<=t.getCompoundPaddingLeft()+t.getCompoundPaddingRight()) warnings.add(id+" no width"+identify(text));
@@ -432,6 +449,73 @@ public final class LanguageUiTest extends Instrumentation {
         checkedActions++;
     }
 
+    private int checkedSwaps;
+    private static void touchKey(View view, android.graphics.RectF key, int action) {
+        long now = android.os.SystemClock.uptimeMillis();
+        android.view.MotionEvent e = android.view.MotionEvent.obtain(now, now, action, key.centerX(), key.centerY(), 0);
+        try { view.onTouchEvent(e); } finally { e.recycle(); }
+    }
+
+    // Apply the same immutable notification as a completed import. The test
+    // view never writes or replaces the test user's actual catalogues.
+    private void hotSwap(Activity activity) throws Exception {
+        final boolean[] draft = { false };
+        final StringBuilder sent = new StringBuilder();
+        KeyboardView view = new KeyboardView(activity, new KeyboardView.Listener() {
+            public void onKey(String code) { sent.append(code); }
+            public boolean hasDraft() { return draft[0]; }
+            public void onCandidate(int index) { }
+            public void onTool(String tool) { }
+            public void onClip(int index) { }
+            public void onStrokes(java.util.List<float[]> strokes, float side) { }
+            public float[] keyPrior() { return null; }
+            public void onComposeTap(int index) { }
+        });
+        view.setMode("qwerty");
+        view.setChinese(true);
+        view.layout(0,0,1080,view.desiredHeight());
+        KeyboardBinding binding = (KeyboardBinding)field(view,"extensions");
+        KeyboardShelf layouts = KeyboardShelf.empty(KeyboardExtension.Kind.LAYOUT);
+        KeyboardShelf styles = KeyboardShelf.empty(KeyboardExtension.Kind.STYLE);
+        KeyboardShelf next, skin;
+        try (java.io.InputStream in = activity.getAssets().open("extensions/qwertz.tsv")) {
+            next = layouts.install(KeyboardExtension.parse(ExtensionFiles.read(in, KeyboardExtension.LIMIT)));
+        }
+        try (java.io.InputStream in = activity.getAssets().open("extensions/lagoon.tsv")) {
+            skin = styles.install(KeyboardExtension.parse(ExtensionFiles.read(in, KeyboardExtension.LIMIT)));
+        }
+        Object y = ((java.util.Map<?,?>)field(view,"keys")).get("y");
+        android.graphics.RectF hit = new android.graphics.RectF((android.graphics.RectF)field(y,"rect"));
+        if (hit.isEmpty()) throw new AssertionError("empty Y hit target");
+        touchKey(view,hit,android.view.MotionEvent.ACTION_DOWN);
+        binding.changed(next,styles);
+        binding.changed(next,skin);
+        binding.run();
+        if (field(view,"layoutExtension") != null) throw new AssertionError("swapped during touch");
+        draft[0] = true;
+        touchKey(view,hit,android.view.MotionEvent.ACTION_UP);
+        binding.run();
+        if (!sent.toString().equals("y") || field(view,"styleExtension") != null)
+            throw new AssertionError("action or draft changed " + sent);
+        draft[0] = false;
+        binding.afterFrame();
+        binding.run();
+        if (field(view,"layoutExtension") != next.active || field(view,"styleExtension") != skin.active)
+            throw new AssertionError("pending pair not applied");
+        touchKey(view,hit,android.view.MotionEvent.ACTION_DOWN);
+        touchKey(view,hit,android.view.MotionEvent.ACTION_UP);
+        if (!sent.toString().equals("yz")) throw new AssertionError("remapped key didn't follow hit area " + sent);
+        touchKey(view,hit,android.view.MotionEvent.ACTION_DOWN);
+        binding.changed(layouts,skin);
+        touchKey(view,hit,android.view.MotionEvent.ACTION_CANCEL);
+        binding.run();
+        if (field(view,"layoutExtension") != null || field(view,"styleExtension") != skin.active)
+            throw new AssertionError("independent layout rollback");
+        binding.changed(layouts,styles);
+        binding.detach();
+        checkedSwaps++;
+    }
+
     private int checkedLetters;
     private void verifyLetters(Object view,boolean upper) throws Exception {
         java.util.Map<?,?> keys=(java.util.Map<?,?>)field(view,"keys");
@@ -457,6 +541,7 @@ public final class LanguageUiTest extends Instrumentation {
                     // Exercise the real KeyboardView from the installed preview.
                     Class<?> type=Class.forName("com.shurufa.ime.KeyboardView");
                     Object view=type.getConstructor(Context.class,Class.forName(type.getName()+"$Listener")).newInstance(a,null);
+                    hotSwap(a);
                     handwritingHints(a,type,view);
                     actionKeys(a,type);
                     Method tap=type.getMethod("toggleShift"), consume=type.getMethod("consumeShift");
@@ -496,6 +581,58 @@ public final class LanguageUiTest extends Instrumentation {
         selectedTabs++;
     }
 
+    private void sections(Activity a,String locale,int tab) {
+        View root=a.getWindow().getDecorView();
+        String base=locale+"/settings/"+tab+"/";
+        if (root.findViewWithTag("preference.clip_record")!=null || root.findViewWithTag("preference.instant_learning")!=null)
+            throw new AssertionError(base+"unopened settings rendered");
+        if (tab==0) {
+            for (String name:new String[]{"extensions","typing","feedback","window","quick","privacy","about"}) {
+                drill(a,base+name,"section."+name);
+                if ("extensions".equals(name) && (root.findViewWithTag("extension.import.layout")==null
+                        || root.findViewWithTag("extension.import.style")==null
+                        || root.findViewWithTag("extension.examples")==null))
+                    throw new AssertionError(base+"missing keyboard extension actions");
+                if ("typing".equals(name) && root.findViewWithTag(DeleteSwipe.ENABLED)==null
+                        || "privacy".equals(name) && root.findViewWithTag("preference.clip_record")==null)
+                    throw new AssertionError(base+name+" misplaced controls");
+                back(a);
+                if (root.findViewWithTag("section."+name)==null) throw new AssertionError(base+name+" back");
+            }
+        } else {
+            drill(a,base+"learning","section.learning");
+            if (root.findViewWithTag("preference.instant_learning")==null)
+                throw new AssertionError(base+"missing learning controls");
+            if ("zh".equals(locale)) {
+                drill(a,base+"review","learning.review");
+                int flags=a.getWindow().getAttributes().flags;
+                if ((flags & android.view.WindowManager.LayoutParams.FLAG_SECURE)==0)
+                    throw new AssertionError("review lost secure flag");
+                back(a);
+                if (root.findViewWithTag("learning.review")==null) throw new AssertionError(base+"review back");
+            }
+            back(a);
+        }
+        drill(a,base+"models","resources.zh.manage");
+        if (root.findViewWithTag("sentence.choose")==null || root.findViewWithTag("exact.choose")==null) throw new AssertionError(base+"missing model action");
+        back(a);
+        if (root.findViewWithTag(tab==0 ? "section.privacy" : "section.learning")==null)
+            throw new AssertionError(base+"wrong resource return page");
+    }
+
+    private void chooseSettingsTab(Activity a, int page) {
+        View root=a.getWindow().getDecorView();
+        SettingsTab tab=SettingsTab.fromId(page);
+        View button=root.findViewWithTag(tab);
+        if (button==null || !button.isShown() || !button.performClick())
+            throw new AssertionError("unreachable tab "+tab);
+        View selected=root.findViewWithTag(tab);
+        if (selected==null || !selected.isSelected() || !I18n.t(tab.label).contentEquals(selected.getContentDescription()))
+            throw new AssertionError("wrong tab selection or accessible title "+tab);
+        boolean secure=(a.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE)!=0;
+        if (secure!=(tab==SettingsTab.RECORDS)) throw new AssertionError("screen capture policy "+tab);
+    }
+
     private void exercise(final String locale, final int i) throws Exception {
         Context c=getTargetContext();
         Intent open=new Intent().setClassName(c,"com.shurufa.ime."+SCREENS[i])
@@ -503,12 +640,15 @@ public final class LanguageUiTest extends Instrumentation {
         if (i==2) open.putExtra("edit_layout","t9"); // Also exercises the localized separator label.
         final Activity a=startActivitySync(open);
         try {
-            final Method go=a.getClass().getDeclaredMethod(RENDER[i],int.class);
-            go.setAccessible(true);
+            final Method go=i==0 ? null : a.getClass().getDeclaredMethod(RENDER[i],int.class);
+            if (go!=null) go.setAccessible(true);
             for (int j=0;j<PAGES[i];j++) {
                 final int page=j;
                 runOnMainSync(new Runnable(){ public void run(){
-                    try { go.invoke(a,page); } catch(Exception e){ error=e; }
+                    try {
+                        if (i==0) chooseSettingsTab(a,page);
+                        else go.invoke(a,page);
+                    } catch(Throwable e){ error=e; }
                 }});
                 if (error!=null) throw new IllegalStateException(error);
                 waitForIdleSync();
@@ -522,6 +662,7 @@ public final class LanguageUiTest extends Instrumentation {
                     } catch(Throwable t){ error=t; }
                 }});
                 if (error!=null) throw new IllegalStateException(error);
+                if (i==0 && (page==0 || page==4)) sections(a,locale,page);
                 if (i==0 && (page==1 || page==4)) languages(a,locale,page);
                 if (i==0 && page==1) consistency(a,locale);
                 if (i==2 && page==0) englishCase(a);
@@ -549,6 +690,16 @@ public final class LanguageUiTest extends Instrumentation {
             if (!c.getPackageName().equals("com.shurufa.ime.prediction") ||
                     !(offline || LanguagePacks.BASE.startsWith("https://preview.invalid/"))) throw new AssertionError("preview only");
             SharedPreferences prefs=c.getSharedPreferences("settings",0);
+            Set<String> samples=new LinkedHashSet<>();
+            for (KeyboardExtension sample:KeyboardDocuments.examples(c.getAssets())) {
+                if (!samples.add(sample.id)) throw new AssertionError("duplicate sample "+sample.id);
+            }
+            for (String id:new String[]{"qwertz","left-hand","colemak-26","reach","lagoon","apricot"})
+                if (!samples.contains(id)) throw new AssertionError("missing sample "+id);
+            out.putInt("examples",samples.size());
+            for (KeyboardExtension.Kind kind:KeyboardExtension.Kind.values())
+                for (KeyboardExtension entry:KeyboardShelf.read(c.getFilesDir(),kind).installed.values())
+                    extensionNames.add(entry.name);
             String current=prefs.getString(I18n.PREF,"");
             boolean done=prefs.getBoolean("onboarded",false);
             try {
@@ -564,6 +715,7 @@ public final class LanguageUiTest extends Instrumentation {
             }
             out.putInt("handwritingHints",checkedHints);
             out.putInt("caseKeys",checkedLetters);
+            out.putInt("keyboardSwaps",checkedSwaps);
             out.putInt("actionKeys",checkedActions);
             out.putInt("selectedTabs",selectedTabs);
             out.putInt("screens",screens);

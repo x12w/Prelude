@@ -8,6 +8,9 @@ use std::sync::{
     Arc,
 };
 
+#[path = "runtime_tests.rs"]
+mod runtime_tests;
+
 struct Fixture(PathBuf);
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -355,6 +358,50 @@ fn unique_supplement_follows_the_same_cuts_and_never_takes_the_default() {
 }
 
 #[test]
+fn shared_seat_follows_switches_without_copying_editor_state() {
+    let data = fixture();
+    let seat = Arc::new(InputSeat::default());
+    let editor = || {
+        let mut s = Session::new(data.clone(), false, false);
+        s.attach_seat(seat.clone());
+        s
+    };
+    let mut a = editor();
+    let mut b = editor();
+    type_text(&mut a, "nihao");
+    let revision = a.revision;
+    assert!(b.preedit().is_empty() && b.choices.is_empty());
+    assert!(b.key(key::TOGGLE, 0));
+    assert_eq!(b.mode, Mode::English);
+    a.sync();
+    assert_eq!((a.mode, a.revision), (Mode::Pinyin, revision));
+    assert_eq!(a.preedit(), "nihao");
+    assert!(a.choose(revision, 0));
+    assert_eq!(a.commit, "你好");
+    let mut c = editor();
+    assert_eq!(c.mode, Mode::English);
+    assert!(c.commit.is_empty() && c.preedit().is_empty());
+    a.sync();
+    assert_eq!(a.mode, Mode::English);
+    assert!(a.commit.is_empty());
+    assert!(c.key(key::TOGGLE, 0));
+    assert!(c.key(key::PUNCTUATION, 0));
+    assert!(c.key(key::SET_WUBI, 0));
+    b.sync();
+    assert_eq!(b.mode, Mode::Wubi);
+    assert!(!b.snapshot().punctuation);
+
+    // Password, standalone and touch contexts cannot publish a switch.
+    a.set_privacy(Privacy::Secure);
+    assert!(!a.key(key::TOGGLE, 0));
+    assert_eq!(editor().mode, Mode::Wubi);
+    assert_eq!(Session::new(data.clone(), false, false).mode, Mode::Pinyin);
+    let mut touch = Session::new(data, true, false);
+    touch.attach_seat(seat);
+    assert_eq!(touch.mode, Mode::Pinyin);
+}
+
+#[test]
 fn stale_events_and_private_context() {
     let mut s = Session::new(fixture(), true, false);
     s.set_context("你");
@@ -386,6 +433,7 @@ fn switch_and_close_preserve_selected_segments() {
         for hide in [false, true] {
             let data = fixture();
             assert!(data
+                .services
                 .exits
                 .set(Box::new(move |closing| {
                     assert_eq!(closing, hide);
@@ -626,7 +674,7 @@ fn desktop_reserves_digits_for_selection_and_never_enters_the_touch_keypad() {
 fn backspace_uses_original_t9_keys_and_respects_opt_out() {
     for enabled in [true, false] {
         let data = fixture();
-        assert!(data.undo_pick.set(Box::new(move || enabled)).is_ok());
+        assert!(data.services.undo_pick.set(Box::new(move || enabled)).is_ok());
         let mut s = Session::new(data, true, true);
         assert!(s.key(key::SET_T9, 0));
         type_text(&mut s, "641426");
@@ -862,7 +910,7 @@ fn automatic_split_skips_learning_until_a_new_composition() {
         }
     }
     let data = fixture();
-    assert!(data.desktop.set(Box::new(Learner)).is_ok());
+    assert!(data.services.desktop.set(Box::new(Learner)).is_ok());
     let mut s = Session::new(data, false, false);
     // Alternate characters so the repetitive-text privacy filter cannot
     // mask a learning event from the automatic boundary.

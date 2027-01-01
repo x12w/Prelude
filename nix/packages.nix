@@ -1,15 +1,23 @@
 pkgs:
 let
   build = pkgs.callPackage ../platforms/linux;
-  prelude = build {
+  prelude = build { };
+  compat = build {
     withDesktop = true;
-    withFcitx5 = false;
-    withIBus = false;
+    withDirect = true;
   };
 in
 {
   inherit prelude;
-  prelude-with-addons = pkgs.callPackage ./with-addons.nix { inherit prelude; };
-  fcitx5-prelude = build { withIBus = false; };
-  ibus-prelude = build { withFcitx5 = false; };
+  prelude-global = prelude;
+  prelude-compat = compat;
+  prelude-local = build { withSession = false; };
+  prelude-direct = build { withDirect = true; };
+  prelude-session = build {
+    withSettings = false;
+    withSession = true;
+  };
+  prelude-with-addons = pkgs.callPackage ./with-addons.nix { prelude = compat; };
+  fcitx5-prelude = build { withFcitx5 = true; };
+  ibus-prelude = build { withIBus = true; };
 }

@@ -5,10 +5,27 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"Failed line %d: %s\n",__LINE__,#x); std::exit(1); } } while (0)
 
 int main() {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() /
+        (L"Prelude-paint-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(GetTickCount64()));
+    CHECK(fs::create_directory(dir));
+    CHECK(SetEnvironmentVariableW(L"LOCALAPPDATA", dir.c_str()));
+    const auto file = dir / L"style.tsv";
+    std::ofstream(file, std::ios::binary)
+        << "PreludeStyle1\tlagoon\t1\tLagoon\n"
+           "light\t#DBEEE9\t#FCFFFD\t#B9E0D6\t#123D3A\t#006A60\t#FFFFFF\n"
+           "dark\t#102826\t#21413D\t#2D5650\t#E9FFF9\t#77E1CB\t#073B35\nshape\t13\t1\n";
+    auto style = [&](const char *op, const char *arg = nullptr) {
+        char *result = prelude_command(nullptr, op, arg, nullptr, nullptr);
+        CHECK(result);
+        prelude_free_text(result);
+    };
     constexpr int stride = 1500, height = 720;
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -76,10 +93,21 @@ int main() {
             appearance.quiet = 1;
             paint();
             CHECK(count()==0);
+            // Keep the same Card alive. The next update must pick up both
+            // the external palette and its removal, including the clip.
+            style("style.install", reinterpret_cast<const char *>(file.u8string().c_str()));
+            paint();
+            CHECK(sample(304,11) == (theme == 1 ? 0xDBEEE9u : 0x102826u));
+            CHECK(card.corner() == MulDiv(13, dpi, 96));
+            CHECK(card.hit(82*dpi/96,60*dpi/96) == 0);
+            style("style.pause");
+            paint();
+            CHECK(count()==0);
         }
     }
     SelectObject(dc,before);
     DeleteObject(bitmap);
     DeleteDC(dc);
+    fs::remove_all(dir);
     return 0;
 }

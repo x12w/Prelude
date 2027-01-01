@@ -15,6 +15,7 @@ struct Preferences {
     int style = 0, accent = 0; // catalogue indices, stored as stable identifiers
     bool reduceTransparency = false, quiet = false, rememberAccent = false;
     std::map<std::string, std::string> savedAccents;
+    int accentForStyle(int index) const;
     void setStyle(int index);
     void setAccent(int index);
     void setRememberAccent(bool enabled);
@@ -26,5 +27,9 @@ struct Preferences {
     std::string encode() const;
     std::string rows() const;
     bool operator==(const Preferences &) const = default;
+
+private:
+    // Preserve fields introduced by other versions of the settings clients.
+    std::string extra_;
 };
 } // namespace prelude

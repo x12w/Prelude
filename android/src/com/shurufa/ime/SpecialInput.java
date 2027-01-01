@@ -138,9 +138,26 @@ final class SpecialInput {
 
     // Nine-key initials are ambiguous. Only accept the unabridged digit paths.
     private static final String[] T9_CLOCK = {"riqi","shijian","xingqi","jintian","mingtian","houtian","zuotian","xianzai"};
+    static boolean insertShortcuts(CandidateRow row, String input, String number, boolean nine, LocalDateTime now) {
+        if (input.isEmpty()) {
+            int at = 0;
+            for (String suffix : suffixes(number)) row.insert(at++, CandidateRow.Kind.SHORTCUT, suffix);
+            return at > 0;
+        }
+        String spelling = input.replace("'", "");
+        if (nine) spelling = t9Clock(KeyGeometry.toT9(spelling));
+        List<String> formats = clock(spelling, now);
+        // Preserve the first choice and frequent two-initial words.
+        boolean brief = spelling.length() == 2 || nine;
+        int at = Math.min(row.size(), brief ? 3 : 1);
+        for (int i = 0; i < Math.min(brief ? 1 : 2, formats.size()); i++)
+            row.insert(at++, CandidateRow.Kind.SHORTCUT, formats.get(i));
+        return !formats.isEmpty();
+    }
+
     static String t9Clock(String digits) {
         for (String word : T9_CLOCK) {
-            if (word.length()==digits.length() && Engine.toT9(word).equals(digits)) return word;
+            if (word.length()==digits.length() && KeyGeometry.toT9(word).equals(digits)) return word;
         }
         return "";
     }

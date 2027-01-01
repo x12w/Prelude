@@ -147,6 +147,7 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
 
 @implementation PRECardView {
     PreCard _layout;
+    PreKeyStyle _custom;
     PREState *_state;
     NSFont *_strong, *_normal, *_caption;
     NSString *_title;
@@ -160,7 +161,9 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
     if (!(self = [super initWithFrame:NSZeroRect])) return nil;
     _state = state;
     _hover = PRE_MISS;
-    const PreludeAppearance prefs = state.appearance;
+    _custom = prelude_keyboard_style(NULL);
+    PreludeAppearance prefs = state.appearance;
+    if (_custom.enabled) prefs.look = PRE_FROSTED;
     CGFloat em = MAX(12, MIN(30, prefs.fontSize * 4. / 3.));
     _strong = [NSFont systemFontOfSize:em weight:NSFontWeightSemibold];
     _normal = [NSFont systemFontOfSize:em];
@@ -252,7 +255,7 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
     NSAppearanceName style = [self.effectiveAppearance bestMatchFromAppearancesWithNames:
         @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]];
     BOOL dark = prefs.theme == 2 || (!prefs.theme && [style isEqualToString:NSAppearanceNameDarkAqua]);
-    PreArt a = pre_art(NULL, mark, prefs.look, prefs.accent-1, dark, prefs.quiet);
+    PreArt a = pre_with_style(pre_art(NULL, mark, prefs.look, prefs.accent-1, dark, prefs.quiet), &_custom);
     a.path = trace;
     [NSGraphicsContext saveGraphicsState];
     NSBezierPath *path = [NSBezierPath bezierPathWithRoundedRect:self.bounds xRadius:a.radius yRadius:a.radius];
@@ -276,7 +279,7 @@ static NSRect frame(PreRect r) { return NSMakeRect(r.x, r.y, r.w, r.h); }
         [self drawString:_rows[i] at:NSMakeRect(tile.wordX, r.y, r.x+r.w-tile.wordX-5, r.h)
                     font:ink.bold?_strong:_normal color:ink.word center:NO];
     }
-    pre_shape(&a, .5, .5, _layout.w-1, _layout.h-1, a.radius, a.c.edge, 1);
+    pre_card_edge(&a, _layout.w, _layout.h);
     [NSGraphicsContext restoreGraphicsState];
 }
 @end

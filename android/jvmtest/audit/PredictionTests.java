@@ -39,9 +39,10 @@ final class PredictionTests {
         String[] blocked = Files.readAllLines(p.resolve("exclusions.txt")).get(0).split("\\|");
         for (String term : blocked) check(!ReviewHistory.eligible(term + "内容"), "exclusion parity " + term);
         String[] list = Files.readAllLines(p.resolve("syllables.txt")).get(0).split(" ");
-        java.lang.reflect.Field f=WordPack.class.getDeclaredField("SYLLABLES");
-        f.setAccessible(true);
-        check(new HashSet<String>(Arrays.asList(list)).equals(f.get(null)), "offline builder and Java use identical syllables");
+        check(Arrays.equals(list, LearningRules.SYLLABLES.split(" ")),
+                "offline builder and Java use identical syllables");
+        for (String syllable : list)
+            check(SpellingMatcher.validReading("字", syllable), "valid dictionary syllable " + syllable);
     }
 
     static void collisionTest(Engine e) throws Exception {

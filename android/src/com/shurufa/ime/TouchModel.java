@@ -26,9 +26,9 @@ public final class TouchModel {
 
     /** 判定出 c 后学习偏移：只用离键中心不远（0.6 键宽内）的触点，纠错改判的不学 */
     public boolean learn(double x, double y, char c) {
-        float[] p = Engine.keyPos(c);
+        KeyGeometry.Center p = KeyGeometry.center(c);
         if (p == null) return false;
-        double rx = x - p[0], ry = y - p[1];
+        double rx = x - p.x, ry = y - p.y;
         return learnRelative(rx, ry);
     }
 
@@ -46,8 +46,8 @@ public final class TouchModel {
         char best = 0;
         double bestScore = Double.NEGATIVE_INFINITY;
         for (char c = 'a'; c <= 'z'; c++) {
-            float[] p = Engine.keyPos(c);
-            double dx = x - p[0], dy = y - p[1];
+            KeyGeometry.Center p = KeyGeometry.center(c);
+            double dx = x - p.x, dy = y - p.y;
             double d2 = dx * dx + dy * dy;
             if (d2 < SURE * SURE) return c;
             if (d2 > 1.5 * 1.5) continue;

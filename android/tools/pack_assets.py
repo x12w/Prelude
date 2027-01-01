@@ -214,12 +214,43 @@ def exact(data):
             + struct.pack('>I', len(layout)) + cols(sizes, layout, first, delta, rest, scores, extra))
 
 
+def planes(data):
+    """Float32 tensors: deflate the bytes of equal significance together."""
+    parts = [zlib.compress(data[i::4], 9) for i in range(4)]
+    return b''.join(struct.pack('>I', len(p)) + p for p in parts)
+
+
+def sequences(lc, lp, pb):
+    """Raw LZMA1 for the indexes and text tables. Needs only Python's standard
+    lzma module. The parameters follow each format's record alignment."""
+    def encode(data):
+        try:
+            import lzma
+        except ImportError:
+            raise SystemExit('Packing the APK assets needs Python built with lzma (liblzma).')
+        packed = lzma.compress(data, format=lzma.FORMAT_RAW, filters=[{
+            'id': lzma.FILTER_LZMA1, 'preset': 9 | lzma.PRESET_EXTREME,
+            'dict_size': 1 << 24, 'lc': lc, 'lp': lp, 'pb': pb}])
+        return struct.pack('>BI', (pb * 5 + lp) * 9 + lc, len(packed)) + packed
+    return encode
+
+
 METHODS = {
     'exact-zh.bin': (1, exact),
     'rare.tsv': (2, lambda b: readings(b, True)),
     'lexicon.tsv': (3, lambda b: readings(b, False)),
     'common.tsv': (3, lambda b: readings(b, False)),
     'hw.bin': (4, samples),
+    'model.onnx': (5, planes),
+    'sentence.bin': (6, sequences(2, 2, 2)),
+    'daily-zh-links.bin': (6, sequences(1, 1, 1)),
+    'nine-short.bin': (6, sequences(1, 3, 3)),
+    'nine-phrases.bin': (6, sequences(4, 0, 0)),
+    'topics-zh.bin': (6, sequences(3, 0, 0)),
+    'classics.bin': (6, sequences(3, 0, 0)),
+    'context.tsv': (6, sequences(4, 0, 0)),
+    'chat-links.tsv': (6, sequences(3, 1, 1)),
+    'shapes.tsv': (6, sequences(3, 0, 0)),
 }
 
 

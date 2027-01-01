@@ -211,7 +211,7 @@ public class OnboardingActivity extends Activity implements KeyboardGuide.Host {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request==InterestActivity.REQUEST && result==RESULT_OK && page==LOCK) {
+        if (request==SettingsRequest.INTERESTS && result==RESULT_OK && page==LOCK) {
             LinearLayout box=body.findViewWithTag("onboarding.words");
             if (box!=null) fillWords(box);
             return;

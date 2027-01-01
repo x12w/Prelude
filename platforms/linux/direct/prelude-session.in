@@ -1,0 +1,401 @@
+#!/bin/sh
+# The GUI and CLI use the same per-user login transaction. Only an
+# explicit extension request asks GNOME Shell to change its settings.
+set -eu
+umask 077
+root='@CMAKE_INSTALL_FULL_DATADIR@/prelude/session'
+app='@CMAKE_INSTALL_FULL_BINDIR@/prelude-global'
+entry='@CMAKE_INSTALL_FULL_DATADIR@/applications/org.wenxian.Prelude.Wayland.desktop'
+base=${XDG_CONFIG_HOME:-"$HOME/.config"}
+autostart="$base/autostart/org.wenxian.Prelude.Session.desktop"
+environment="$base/environment.d/85-prelude.conf"
+plasma="$base/plasma-workspace/env/85-prelude.sh"
+backup="$base/prelude/previous-global-keyboard"
+owner="$base/prelude/session-prefix"
+old_env="$base/plasma-workspace/env/prelude.sh"
+old_backup="$base/prelude/previous-input-method"
+system_login='@CMAKE_INSTALL_FULL_SYSCONFDIR@/xdg/autostart/org.wenxian.Prelude.Session.desktop'
+disabled="$base/prelude/session-disabled"
+extension=prelude@wenxian.org
+gnome_owner="$base/prelude/session-gnome"
+
+usage() {
+    cat <<'HELP'
+Usage: prelude-session --enable [--native|--direct|--wayland|--gnome] | --disable | --start
+       prelude-session --env [--native|--direct|--wayland] | --check
+       prelude-session [--] PROGRAM [ARG ...]
+  --enable   Start once per login. Choose the display and toolkit clients.
+             On Plasma Wayland save the current virtual keyboard and select Prelude.
+  --wayland  Let GTK and sandboxed apps use native text input. Keep Qt and XIM.
+             This is automatic on Plasma Wayland and Sway.
+  --gnome    Enable the installed Prelude Shell extension and select --wayland.
+             Only --enable accepts this. Existing user choices are preserved on disable.
+  --direct   Also select the private GTK registry (for desktops without native input).
+  --native   Use compositor and XIM input without selecting toolkit plugins.
+  --disable  Remove only Prelude login links and restore the previous KWin choice.
+  --env      Print exports for a custom login script.
+  --start    Start this session, deferring to KWin if it owns the keyboard.
+  --check    Report actual input endpoints as JSON.
+  --kwin-selected  Succeed if KWin has selected the independent service.
+  PROGRAM    Start a whole session with these exports, e.g. prelude-session i3.
+Sign out and back in to change the environment of all applications.
+HELP
+}
+die() { echo "prelude-session: $*" >&2; exit 1; }
+
+is_gnome() {
+    case :${XDG_CURRENT_DESKTOP-}: in *:GNOME:*) return 0 ;; *) return 1 ;; esac
+}
+extension_listed() {
+    gnome-extensions list "$@" 2>/dev/null | grep -Fxq "$extension"
+}
+owns_extension() {
+    [ -f "$gnome_owner" ] && [ ! -L "$gnome_owner" ] && [ "$(cat "$gnome_owner")" = "prelude v1 $extension" ]
+}
+restore_extension() {
+    if ! owns_extension; then return 0; fi
+    if is_gnome && extension_listed && gnome-extensions disable "$extension"; then
+        rm "$gnome_owner"
+    else
+        echo "prelude-session: in GNOME run gnome-extensions disable $extension" >&2
+    fi
+}
+enable_extension() {
+    # Shell may not have discovered a newly installed system extension
+    # yet. Never enable all user extensions or bypass its version check.
+    if ! is_gnome || [ "${XDG_SESSION_TYPE-}" != wayland ] ||
+       [ ! -f '@CMAKE_INSTALL_FULL_DATADIR@/gnome-shell/extensions/prelude@wenxian.org/metadata.json' ] ||
+       ! command -v gnome-extensions >/dev/null || ! extension_listed; then
+        die 'sign in to GNOME Wayland with the installed Prelude extension first'
+    fi
+    if extension_listed --active; then return 0; fi
+    extension_listed --disabled || die 'the extension is enabled but not active, check GNOME Shell settings'
+    if ! owns_extension; then
+        if [ -e "$gnome_owner" ] || [ -L "$gnome_owner" ]; then die "preserving an existing file at $gnome_owner"; fi
+        (set -C; printf 'prelude v1 %s\n' "$extension" >"$gnome_owner") ||
+            die "preserving an existing file at $gnome_owner"
+    fi
+    # Undo our change if activation or the rest of login setup fails.
+    trap restore_extension EXIT
+    gnome-extensions enable "$extension" || die 'GNOME rejected the extension'
+    for delay in 0 .1 .2 .4 .8; do
+        sleep "$delay"
+        if extension_listed --active; then return 0; fi
+    done
+    die 'the extension did not start, check GNOME Shell version and settings'
+}
+kconfig() {
+    # Plasma 5.27 uses the same Wayland key. Only KConfig 6 supports
+    # --notify. With older tools KWin reads the new value at next login.
+    case ${KDE_SESSION_VERSION-} in 5) set -- 5 6 ;; *) set -- 6 5 ;; esac
+    for major do
+        reader=kreadconfig$major writer=kwriteconfig$major
+        if command -v "$reader" >/dev/null && command -v "$writer" >/dev/null; then return 0; fi
+    done
+    return 1
+}
+plasma_session() {
+    case :${XDG_CURRENT_DESKTOP-}: in *:KDE:*) ;; *) return 1 ;; esac
+    [ "${XDG_SESSION_TYPE-}" = wayland ] && [ -f "$entry" ] && kconfig
+}
+selected() {
+    "$reader" --file kwinrc --group Wayland --key InputMethod "$@"
+}
+owns_selection() {
+    [ "${1##*/}" = org.wenxian.Prelude.Wayland.desktop ]
+}
+select_keyboard() {
+    wanted=$1
+    # Older backups encoded a missing key with a blank line. Preserve
+    # the distinct explicit "None" choice so defaults cannot take over.
+    case $wanted in
+        :empty:) wanted=; set -- -- "" ;;
+        "") set -- --delete ;;
+        *) set -- -- "$wanted" ;;
+    esac
+    if [ "$writer" = kwriteconfig6 ]; then set -- --notify "$@"; fi
+    "$writer" --file kwinrc --group Wayland --key InputMethod "$@" || return 1
+    [ "$(selected)" = "$wanted" ]
+}
+start() {
+    if plasma_session && owns_selection "$(selected)"; then return; fi
+    if "$app" --check >/dev/null; then return; fi
+    exec "$app" --auto
+}
+start_background() {
+    if [ -n "${WAYLAND_DISPLAY-}${DISPLAY-}" ]; then
+        (trap '' HUP; start) </dev/null >/dev/null 2>&1 &
+    fi
+}
+
+# Record the previous installation prefix so a Nix store upgrade can
+# update our own links, without replacing files edited by the user.
+previous_root="$root"
+recorded=false
+if [ -f "$owner" ] && [ ! -L "$owner" ]; then
+    if IFS= read -r record <"$owner"; then
+        case "$record" in
+            "prelude v1 "/*/prelude/session) previous_root=${record#prelude v1 }; recorded=true ;;
+        esac
+    fi
+fi
+# Both former launchers emitted a regular file. Migrate only those exact
+# templates (including an absolute executable path), never edited entries.
+legacy_login() {
+    [ "$1" = "$autostart" ] && [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    program=$(sed -n 's|^Exec="\(/[^"]*/prelude-session\)" --start$|\1|p' "$1")
+    [ -n "$program" ] || return 1
+    content=$(cat "$1"; printf .)
+    for flag in X-GNOME-Autostart-Phase=Initialization Terminal=false; do
+        if [ "$content" = "[Desktop Entry]
+Type=Application
+Name=Prelude Input Method
+Name[zh_CN]=闻弦输入法
+Exec=\"$program\" --start
+NoDisplay=true
+$flag
+." ]; then return 0; fi
+    done
+    return 1
+}
+# Only the second launcher also wrote prelude.sh and a KWin backup. The
+# former keyboard shares a filename with the compatibility edition. Check
+# the generated launcher, script and installation prefix before adopting it.
+old_cli=
+old_plasma=false
+old_keyboard() {
+    "$old_plasma" && [ -f "$old_backup" ] && [ ! -L "$old_backup" ] || return 1
+    [ "$1" = "${old_cli%/bin/prelude-session}/share/applications/org.wenxian.Prelude.InputMethod.desktop" ] ||
+        return 1
+    [ ! -s "$old_backup" ] || {
+        [ "$(wc -l <"$old_backup")" -eq 1 ] && [ "$(tail -c 1 "$old_backup")" = "" ]
+    }
+}
+inspect_login() {
+    if legacy_login "$autostart" && [ "$flag" = Terminal=false ]; then
+        old_cli=$program
+        if [ -f "$old_env" ] && [ ! -L "$old_env" ] &&
+            [ "$(cat "$old_env"; printf .)" = "if [ -x '$old_cli' ]; then eval \"\$('$old_cli' --env)\"; fi
+." ]; then
+            old_plasma=true
+        fi
+        for script in "$HOME/.xprofile" "$HOME/.xsessionrc"; do
+            if [ -f "$script" ] && grep -Fxq '# >>> prelude-session >>>' "$script"; then
+                echo "prelude-session: check the previous prelude-session block in $script (left unchanged)" >&2
+            fi
+        done
+    fi
+}
+owned() {
+    if [ ! -L "$1" ]; then legacy_login "$1"; return; fi
+    target=$(readlink "$1")
+    for directory in "$root" "$previous_root"; do
+        case "$1" in
+            "$autostart") [ "$target" != "$directory/login.desktop" ] || return 0 ;;
+            "$environment"|"$plasma")
+                suffix=conf
+                if [ "$1" = "$plasma" ]; then suffix='sh'; fi
+                for kind in env native wayland plasma; do
+                    [ "$target" != "$directory/$kind.$suffix" ] || return 0
+                done ;;
+        esac
+    done
+    return 1
+}
+link_login() {
+    if owned "$2"; then
+        if [ -L "$2" ] && [ "$(readlink "$2")" = "$1" ]; then return; fi
+        ln -sfnT "$1" "$2"
+    else
+        ln -sT "$1" "$2"
+    fi
+}
+
+# The system package is a fallback. An explicit "None" in KWin, a user
+# login file (even a broken symlink) or an existing IM takes precedence.
+automatic() {
+    [ -f "$system_login" ] || return 1
+    for path in "$disabled" "$owner" "$autostart" "$environment" "$plasma" "$HOME/.xinputrc"; do
+        if [ -e "$path" ] || [ -L "$path" ]; then return 1; fi
+    done
+    case ${GTK_IM_MODULE-} in ""|prelude-local) ;; *) return 1 ;; esac
+    case ${QT_IM_MODULE-} in ""|prelude-local) ;; *) return 1 ;; esac
+    case ${QT_IM_MODULES-} in ""|"prelude-local;wayland") ;; *) return 1 ;; esac
+    if [ -n "${GTK_IM_MODULE_FILE-}" ] &&
+        [ "${PRELUDE_AUTO_LOGIN-}" != '@CMAKE_INSTALL_FULL_BINDIR@/prelude-session' ]; then return 1; fi
+    case ${XMODIFIERS-} in ""|@im=prelude) ;; *) return 1 ;; esac
+    if [ "${XDG_SESSION_TYPE-}" = wayland ]; then
+        case :${XDG_CURRENT_DESKTOP-}: in
+            *:KDE:*)
+                plasma_session || return 1
+                choice=$(selected --default :unset:) ||
+                    return 1
+                [ "$choice" = :unset: ] || owns_selection "$choice" || return 1 ;;
+        esac
+    fi
+    return 0
+}
+
+action=${1:---help}
+case "$action" in
+    --help|-h) usage; exit 0 ;;
+    --kwin-selected)
+        [ "$#" = 1 ] || exit 2
+        kconfig && owns_selection "$(selected)" || exit 1
+        exit 0 ;;
+    --enable|--disable|--start|--check|--env|--login|--auto-profile) action=${action#--} ;;
+    enable|disable|start|check|env) ;;
+    --) shift; action=program ;;
+    -*) usage >&2; exit 2 ;;
+    *) action=program ;;
+esac
+# Resolve the profile once when enabling login. environment.d cannot run
+# shell conditionals. The Qt launcher and CLI use these same static files.
+profile='env'
+if [ "${XDG_SESSION_TYPE-}" = wayland ]; then
+    case :${XDG_CURRENT_DESKTOP-}: in
+        *:KDE:*) if plasma_session; then profile=wayland; fi ;;
+        *:sway:*|*:Sway:*) if [ -f "$entry" ]; then profile=wayland; fi ;;
+        *)
+            # Other compositors and the GNOME adapter can advertise a live
+            # endpoint. Do not assume one exists from a desktop name alone.
+            if [ -n "${SWAYSOCK-}" ] && [ -f "$entry" ]; then
+                profile=wayland
+            elif [ -n "${WAYLAND_DISPLAY-}" ]; then
+                case "$action" in
+                    enable|env|program|auto-profile)
+                        if "$app" --check 2>/dev/null | grep -q '"nativeWayland":true'; then
+                            profile=wayland
+                        elif is_gnome &&
+                             command -v gnome-extensions >/dev/null &&
+                             extension_listed --active; then
+                            profile=wayland
+                        fi ;;
+                esac
+            fi ;;
+    esac
+fi
+if [ "$action" != program ] && [ "$#" -gt 1 ]; then
+    case "$action/${2-}/$#" in
+        enable/--native/2|env/--native/2) profile=native ;;
+        enable/--direct/2|env/--direct/2) profile='env' ;;
+        enable/--wayland/2|env/--wayland/2|enable/--gnome/2) profile=wayland ;;
+        *) usage >&2; exit 2 ;;
+    esac
+fi
+if [ "$profile" = wayland ] && [ -f "$root/plasma.sh" ] && plasma_session; then
+    profile=plasma
+fi
+if [ "$action" = program ]; then
+    [ "$#" -gt 0 ] || die 'expected a session command'
+    # shellcheck disable=SC1090
+    . "$root/$profile.sh"
+    start_background
+    exec "$@"
+fi
+# Read and save the real selection when changing a per-user profile. A
+# default appended earlier in this login would hide the absence of a user
+# key. KConfig also avoids writing a value equal to its inherited default.
+case "$action" in
+    enable|disable)
+        # Plasma or other login hooks may have appended more directories.
+        dirs=:${XDG_CONFIG_DIRS-}:
+        case $dirs in
+            *:"$root/xdg":*)
+                dirs=${dirs%%:"$root/xdg":*}:${dirs#*:"$root/xdg":}
+                dirs=${dirs#:}
+                export XDG_CONFIG_DIRS="${dirs%:}" ;;
+        esac ;;
+esac
+case "$action" in
+    env) cat "$root/$profile.sh" ;;
+    check) exec "$app" --check ;;
+    start) start ;;
+    auto-profile)
+        if [ -z "${PRELUDE_AUTO_LOGIN-}" ] && automatic; then
+            if [ "$profile" = env ]; then echo direct; else echo "$profile"; fi
+        fi ;;
+    login)
+        if automatic; then start; fi ;;
+    enable)
+        inspect_login
+        for path in "$autostart" "$environment" "$plasma"; do
+            if [ -e "$path" ] || [ -L "$path" ]; then
+                owned "$path" || die "preserving an existing file at $path"
+            fi
+            mkdir -p "${path%/*}"
+        done
+        mkdir -p "${owner%/*}"
+        if [ -L "$owner" ] || { [ -e "$owner" ] && ! "$recorded"; }; then
+            die "preserving an existing file at $owner"
+        fi
+        if [ "${2-}" = --gnome ]; then enable_extension; fi
+        if plasma_session; then
+            previous=$(selected)
+            if ! owns_selection "$previous"; then
+                if [ -L "$backup" ] || [ -e "$backup" ]; then
+                    die "preserving the previous keyboard backup at $backup"
+                fi
+                restore=$previous
+                if old_keyboard "$previous"; then
+                    restore=$(cat "$old_backup")
+                elif [ -z "$previous" ] && [ -z "$(selected --default :unset:)" ]; then
+                    restore=:empty:
+                fi
+                (set -C; printf '%s\n' "$restore" >"$backup") ||
+                    die "preserving the previous keyboard backup at $backup"
+                if ! select_keyboard "$entry"; then
+                    if [ "$(selected)" = "$previous" ]; then rm "$backup"; fi
+                    die 'KWin rejected the selection'
+                fi
+            elif [ "$previous" != "$entry" ] && [ -f "$backup" ]; then
+                select_keyboard "$entry" || die 'KWin rejected the new installation'
+            fi
+        fi
+        link_login "$root/$profile.sh" "$plasma"
+        link_login "$root/$profile.conf" "$environment"
+        link_login "$root/login.desktop" "$autostart"
+        record=$(mktemp "$owner.XXXXXX")
+        printf 'prelude v1 %s\n' "$root" >"$record"
+        mv -fT "$record" "$owner"
+        if "$old_plasma"; then rm "$old_env"; fi
+        if [ ! -L "$disabled" ] && [ -f "$disabled" ] && [ "$(cat "$disabled")" = "prelude v1" ]; then
+            rm "$disabled"
+        fi
+        trap - EXIT
+        start_background
+        echo "Prelude enabled. Sign in again. For a custom session launcher, source $root/$profile.sh."
+        ;;
+    disable)
+        inspect_login
+        if [ -f "$backup" ] && [ ! -L "$backup" ]; then
+            kconfig || die 'KConfig tools are needed to restore the previous keyboard'
+            current=$(selected)
+            if owns_selection "$current"; then
+                IFS= read -r previous <"$backup"
+                select_keyboard "$previous" || die 'KWin could not restore the previous selection'
+            fi
+            rm "$backup"
+        elif "$old_plasma" && [ -f "$old_backup" ]; then
+            kconfig || die 'KConfig tools are needed to restore the previous keyboard'
+            current=$(selected)
+            if old_keyboard "$current"; then
+                select_keyboard "$(cat "$old_backup")" || die 'KWin could not restore the previous selection'
+            fi
+        fi
+        if "$old_plasma"; then rm "$old_env"; fi
+        if [ -f "$system_login" ] && [ ! -e "$disabled" ] && [ ! -L "$disabled" ]; then
+            mkdir -p "${disabled%/*}"
+            (set -C; printf '%s\n' "prelude v1" >"$disabled")
+        fi
+        restore_extension
+        if owned "$autostart" || [ "${PRELUDE_AUTO_LOGIN-}" = '@CMAKE_INSTALL_FULL_BINDIR@/prelude-session' ]; then
+            "$app" --stop 2>/dev/null || :
+        fi
+        for path in "$autostart" "$environment" "$plasma"; do
+            if owned "$path"; then rm "$path"; fi
+        done
+        if "$recorded" && [ "$(cat "$owner")" = "prelude v1 $previous_root" ]; then rm "$owner"; fi
+        echo 'Prelude login settings removed. Sign out and back in.'
+        ;;
+esac

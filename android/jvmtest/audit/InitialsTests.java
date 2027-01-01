@@ -148,7 +148,7 @@ final class InitialsTests {
     }
 
     private static void editor(Engine e) throws Exception {
-        File file = ShurufaIME.habitsFile(ime);
+        File file = HabitStore.file(ime);
         ime.prefs.putLong("habit_clear_epoch",31L).putBoolean("habit_adapt",true);
         ime.prefs.putBoolean("instant_learning",false);
         normal();

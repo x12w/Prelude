@@ -12,7 +12,9 @@ def read(path):
         yield from csv.reader(f, delimiter="\t", quoting=csv.QUOTE_NONE)
 
 
-T9 = str.maketrans("abcdefghijklmnopqrstuvwxyz", "22233344455566677778889999")
+T9 = str.maketrans(
+    "abcdefghijklmnopqrstuvwxyz", (Path(__file__).resolve().parents[2] / "prediction/t9.txt").read_text("ascii").strip()
+)
 
 
 def full_spellings(lexicon):

@@ -3,7 +3,9 @@
 use super::{now, Pick, Table};
 use crate::scripts;
 use shurufa_engine::native::{desktop::Ranking, Choice, Mode, Resources, PAGE};
+use shurufa_engine::spelling::{align, context_cut, match_keys, reading_code, Hit};
 use std::{
+    borrow::Cow,
     cmp::Reverse,
     sync::{Arc, Weak},
 };
@@ -52,175 +54,6 @@ impl Links {
                 || !before.ends_with(|c: char| c.is_ascii_alphabetic())
         })
     }
-}
-
-// A spelling can be complete, an initial (including zh/ch/sh), or a final
-// syllable that is still being typed. An apostrophe always closes a syllable.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Part {
-    Full,
-    Initial,
-    Tail,
-}
-
-fn steps(raw: &str, syllable: &str, mut visit: impl FnMut(usize, Part)) {
-    let letters = raw.split_once('\'').map_or(raw, |p| p.0);
-    if letters.is_empty() || letters.as_bytes()[0] != syllable.as_bytes()[0] {
-        return;
-    }
-    let n = syllable.len();
-    let mut emit = |size, part| {
-        visit(
-            size + usize::from(raw.as_bytes().get(size) == Some(&b'\'')),
-            part,
-        )
-    };
-    if letters.starts_with(syllable)
-        || matches!(
-            (syllable, letters.get(..3)),
-            ("nve", Some("nue"))
-                | ("nue", Some("nve"))
-                | ("lve", Some("lue"))
-                | ("lue", Some("lve"))
-        )
-    {
-        emit(n, Part::Full);
-    } else if letters.len() > 1 && letters.len() == raw.len() && syllable.starts_with(letters) {
-        emit(letters.len(), Part::Tail);
-    }
-    if n > 1 {
-        emit(1, Part::Initial);
-        if n > 2
-            && matches!(&syllable[..2], "zh" | "ch" | "sh")
-            && letters.starts_with(&syllable[..2])
-        {
-            emit(2, Part::Initial);
-        }
-    }
-}
-
-/// Keep one best reading per key position. This bounds even a string of
-/// polyphones. An unrelated shortcut or typo stays usable at its exact code
-/// but must not produce invented abbreviations or guessed syllable cuts.
-fn align(data: &Resources, raw: &str, word: &str) -> Option<Vec<String>> {
-    if !word.chars().all(|c| ('一'..='鿿').contains(&c)) || raw.len() < word.len() / 3 {
-        return None;
-    }
-    let mut previous = vec![(0, 0f32)];
-    let mut layers = Vec::new();
-    for ch in word.chars() {
-        let mut next = vec![None; raw.len() + 1];
-        for (syllable, prior) in data.pronunciations(ch) {
-            for &(pos, start) in &previous {
-                steps(&raw[pos..], syllable, |len, part| {
-                    let score = start + prior
-                        - match part {
-                            Part::Full => 0.,
-                            Part::Initial => 3.,
-                            Part::Tail => 4.,
-                        };
-                    let cell = &mut next[pos + len];
-                    if cell.is_none_or(|(_, _, old)| score > old) {
-                        *cell = Some((pos, syllable, score));
-                    }
-                });
-            }
-        }
-        previous.clear();
-        for (i, state) in next.iter().enumerate() {
-            if let Some((_, _, score)) = state {
-                previous.push((i, *score));
-            }
-        }
-        if previous.is_empty() {
-            return None;
-        }
-        layers.push(next);
-    }
-    let mut end = raw.len();
-    let mut reading = Vec::with_capacity(layers.len());
-    for layer in layers.iter().rev() {
-        let (previous, syllable, _) = layer[end]?;
-        reading.push(syllable.to_owned());
-        end = previous;
-    }
-    reading.reverse();
-    Some(reading)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hit {
-    Full,       // every syllable fully spelled
-    Mixed,      // at least one initial, every character represented
-    Tail,       // final syllable incomplete
-    Complete,   // offer completion, still missing some characters
-    Cut(usize), // a leading word, never consume the rest
-}
-
-fn match_keys(reading: &[String], raw: &str) -> Option<Hit> {
-    // Each bit represents one reachable byte boundary, including a possible
-    // separator. A desktop composition is at most 64 ASCII keys.
-    if raw.is_empty() || raw.len() > 64 {
-        return None;
-    }
-    let bit = 1u128 << raw.len();
-    let mut exact = 1u128;
-    let mut active = 1u128;
-    let mut completion = false;
-    let mut tail = false;
-    for (i, syllable) in reading.iter().enumerate() {
-        let mut next = 0u128;
-        let mut full = 0u128;
-        while active != 0 {
-            let pos = active.trailing_zeros() as usize;
-            active &= active - 1;
-            steps(&raw[pos..], syllable, |n, part| {
-                let end = pos + n;
-                if end == raw.len() && i + 1 < reading.len() {
-                    // Require at least two explicit syllables. Don't suggest a
-                    // whole sentence solely because its first letter matches.
-                    completion |= i >= 1 && i + 5 >= reading.len();
-                }
-                if part == Part::Tail {
-                    tail |= i + 1 == reading.len();
-                } else {
-                    next |= 1u128 << end;
-                    if part == Part::Full && exact & (1u128 << pos) != 0 {
-                        full |= 1u128 << end;
-                    }
-                }
-            });
-        }
-        active = next;
-        exact = full;
-        if active == 0 {
-            break;
-        }
-    }
-    if exact & bit != 0 {
-        return Some(Hit::Full);
-    }
-    if active & bit != 0 {
-        return Some(Hit::Mixed);
-    }
-    if tail {
-        return Some(Hit::Tail);
-    }
-    if completion {
-        return Some(Hit::Complete);
-    }
-    // For a partial pick the entire spelling must end at the reported cut.
-    // Never eat the first letter of the next syllable to fake a full hit.
-    if active != 0 && reading.len() >= 2 {
-        let cut = 127 - active.leading_zeros() as usize;
-        if exact != 0
-            || raw[..cut].ends_with('\'')
-            || !raw[cut..].starts_with(['a', 'o', 'e', 'i', 'u', 'v'])
-        {
-            return Some(Hit::Cut(cut));
-        }
-    }
-    None
 }
 
 #[derive(Clone)]
@@ -352,13 +185,28 @@ fn protect_winner(data: &Resources, top: &Choice, word: &str, keys: usize, pick:
 }
 
 impl Table {
-    pub(crate) fn predict(&self, q: &Ranking<'_>, hours: u64, out: &mut Vec<Choice>) {
+    pub(crate) fn predict(&mut self, q: &Ranking<'_>, hours: u64, out: &mut Vec<Choice>) {
         let raw = q.raw;
         if self.rows.is_empty() || raw.is_empty() || !raw.is_ascii() || raw.len() > 64 {
             return;
         }
         let mode = q.mode;
         let pinyin = mode == Mode::Pinyin;
+        if pinyin && self.readings.as_ref() != Some(q.data.dictionary_id()) {
+            // Invalidate negative lookups too when a pack adds a word.
+            for pick in self.rows.values_mut() {
+                pick.reading.take();
+            }
+            self.readings = Some(q.data.dictionary_id().clone());
+        }
+        // Only the literal keys earn the exact-code bonus, even if both
+        // spellings have separate records for different homophones.
+        let spelling = if pinyin {
+            reading_code(raw)
+        } else {
+            Cow::Borrowed(raw)
+        };
+        let raw = spelling.as_ref();
         let mut hits = Results {
             context: q.context,
             best: Vec::new(),
@@ -399,7 +247,7 @@ impl Table {
             if !self.permits(mode, word, p) || (pinyin && q.remainder && word.is_ascii()) {
                 continue;
             }
-            if key == raw {
+            if key == q.raw {
                 if (!q.append_only || word.len() > raw.len() && word.starts_with(raw))
                     && !(mode == Mode::Wubi
                         && raw.len() == 4
@@ -415,17 +263,34 @@ impl Table {
             }
             let same = key.as_bytes()[0] == first;
             let trusted = p.trusted();
+            let reading = || {
+                p.reading
+                    .get_or_init(|| align(key, word, |ch| q.data.pronunciations(ch)))
+                    .as_deref()
+            };
+            let prefix = || key.get(..raw.len()).is_some_and(|s| reading_code(s) == raw);
             if word.len() < 6 {
+                // A single character must be a confirmed complete reading on
+                // both sides. A shortcut or a typo stays exact-key only.
+                if same
+                    && key.len() == raw.len()
+                    && (key.contains('v') || q.raw.contains('v'))
+                    && reading().is_some_and(|parts| {
+                        parts.len() == 1
+                            && match_keys(parts, raw) == Some(Hit::Full)
+                            && match_keys(parts, &reading_code(key)) == Some(Hit::Full)
+                    })
+                {
+                    hits.add(p, word, raw.len(), 0, 4);
+                    continue;
+                }
                 // A repeatedly confirmed or reviewed character can get a
                 // shortcut. Never override an entire syllable or its winner.
                 if same
                     && (trusted || p.count > 1)
-                    && key.starts_with(raw)
+                    && prefix()
                     && !q.data.is_syllable(raw)
-                    && p.reading
-                        .get_or_init(|| align(q.data, key, word))
-                        .as_ref()
-                        .is_some_and(|parts| parts.len() == 1 && parts[0].starts_with(raw))
+                    && reading().is_some_and(|parts| parts.len() == 1 && parts[0].starts_with(raw))
                 {
                     hits.add(p, word, raw.len(), 2, 2);
                 }
@@ -449,7 +314,7 @@ impl Table {
             {
                 continue;
             }
-            let Some(parts) = p.reading.get_or_init(|| align(q.data, key, word)) else {
+            let Some(parts) = reading() else {
                 continue;
             };
             if parts.len() < 2 {
@@ -485,7 +350,7 @@ impl Table {
                     Some(Hit::Tail) if raw.len() >= 3 => hits.add(p, word, raw.len(), 1, 2),
                     Some(Hit::Complete) if raw.len() >= 3 => {
                         let slot = if reinforced
-                            || (key.starts_with(raw)
+                            || (prefix()
                                 && parts
                                     .iter()
                                     .take(parts.len() - 1)
@@ -546,33 +411,6 @@ impl Table {
         }
         hits.apply(out)
     }
-}
-
-// Reviewed phrases supply continuations even when the editor only exposes
-// part of the phrase. Match the longest suffix of two to five characters,
-// prefer an exact prefix, and never cross an arbitrary word boundary on a
-// single-character coincidence. Offsets are validated Han byte boundaries.
-fn context_cut(word: &str, context: &str, trained: bool) -> Option<usize> {
-    let exact = word
-        .char_indices()
-        .rev()
-        .find(|&(at, _)| at > 0 && context.ends_with(&word[..at]))
-        .map(|(at, _)| at);
-    if !trained || exact.is_some() || !word.chars().all(|c| ('一'..='鿿').contains(&c)) {
-        return exact;
-    }
-    for n in (2..=5).rev() {
-        let len = n * 3;
-        if word.len() <= len || context.len() < len {
-            continue;
-        }
-        for at in (len..word.len()).step_by(3).rev() {
-            if context.ends_with(&word[at - len..at]) {
-                return Some(at);
-            }
-        }
-    }
-    None
 }
 
 fn alternative(
@@ -637,51 +475,54 @@ mod tests {
     use super::*;
 
     #[test]
-    fn syllables_keep_boundaries_for_mixed_spelling_and_partial_picks() {
-        let words = ["jia".to_owned(), "gou".to_owned()];
-        for q in ["jiagou", "jia'gou", "jia'gou'"] {
-            assert_eq!(match_keys(&words, q), Some(Hit::Full), "{q}");
-        }
-        for q in ["jg", "j'g", "jiag", "jgou", "j'gou"] {
-            assert_eq!(match_keys(&words, q), Some(Hit::Mixed), "{q}");
-        }
-        assert_eq!(match_keys(&words, "jiago"), Some(Hit::Tail));
-        assert_eq!(match_keys(&words, "jiagoudan"), Some(Hit::Cut(6)));
-        assert_eq!(match_keys(&words, "jia'gou'dan"), Some(Hit::Cut(8)));
-        assert_eq!(match_keys(&words, "jgd"), Some(Hit::Cut(2)));
-        for q in [
-            "", "j", "jia", "ji'agu", "jiagu", "jiagong", "jiago'u", "j'iagou",
+    fn existing_v_records_match_real_readings_without_rewriting_history() {
+        let Some(dir) = std::env::var_os("PRELUDE_TEST_ASSETS") else {
+            return;
+        };
+        let data = Resources::load(std::path::Path::new(&dir)).unwrap();
+        let suggest = |table: &mut Table, raw| {
+            let input = Ranking {
+                data: &data,
+                mode: Mode::Pinyin,
+                raw,
+                context: "",
+                remainder: false,
+                append_only: false,
+            };
+            let mut out = vec![];
+            table.predict(&input, 24, &mut out);
+            out.into_iter()
+                .map(|c| (c.text, c.consumed))
+                .collect::<Vec<_>>()
+        };
+        for (code, word, variants, reject) in [
+            (
+                "jvli",
+                "举例",
+                &["juli", "jv'li", "jli", "jl", "jvl"][..],
+                "j'vli",
+            ),
+            ("quanli", "权力", &["qvanli", "qvanl", "ql"], "q'vanli"),
+            ("xvyao", "须要", &["xuyao", "xuy", "xy"], "x'vyao"),
+            ("yv", "鱼", &["yu"], "you"),
+            ("lvyou", "驴友", &["lvyou"], "luyou"),
+            ("nu", "怒", &["nu"], "nv"),
         ] {
-            assert_eq!(match_keys(&words, q), None, "{q}");
+            let mut table = Table::default();
+            let row = format!("pinyin\t{code}\t{word}\t1\t{}\n", now());
+            table.parse(&row, true).unwrap();
+            for &keys in variants {
+                assert_eq!(
+                    suggest(&mut table, keys),
+                    vec![(word.to_owned(), keys.len())],
+                    "{keys}"
+                );
+            }
+            assert!(suggest(&mut table, reject).is_empty(), "{reject}");
+            assert_eq!(table.lines(), row);
+            table.configure(true, false);
+            assert!(suggest(&mut table, variants[0]).is_empty());
         }
-        assert_eq!(match_keys(&words, &"j".repeat(65)), None);
-        let sentence = ["jia".to_owned(), "gou".to_owned(), "dan".to_owned()];
-        assert_eq!(match_keys(&sentence, "jiagou"), Some(Hit::Complete));
-        assert_eq!(match_keys(&sentence, "jiagoud"), Some(Hit::Mixed));
-        assert_eq!(match_keys(&sentence, "j"), None);
-        let retroflex = ["zhong".into(), "chang".into(), "shi".into()];
-        for q in ["zcs", "zhchsh", "zhongchsh", "zh'ch'shi"] {
-            assert_eq!(match_keys(&retroflex, q), Some(Hit::Mixed), "{q}");
-        }
-        assert_eq!(
-            match_keys(&["nve".into(), "lve".into()], "nuelue"),
-            Some(Hit::Full)
-        );
-        assert_eq!(
-            match_keys(&["nue".into(), "lue".into()], "nvelve"),
-            Some(Hit::Full)
-        );
-    }
-
-    #[test]
-    fn reviewed_context_uses_only_boundaries_inside_the_confirmed_phrase() {
-        let word = "我要加购单";
-        assert_eq!(context_cut(word, "现在我要", false), Some(6));
-        assert_eq!(context_cut(word, "看看加购", false), None);
-        assert_eq!(context_cut(word, "看看加购", true), Some(12));
-        assert_eq!(context_cut(word, "购", true), None);
-        assert_eq!(context_cut(word, "购物", true), None);
-        assert_eq!(context_cut("apple", "ap", true), Some(2));
     }
 
     #[test]

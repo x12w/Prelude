@@ -24,6 +24,7 @@ pub const PHRASES: &str = "phrases-v1.tsv";
 pub const LIMIT: usize = 8 << 20;
 const RECENT: usize = 2048;
 const MAX_PHRASES: usize = 20000;
+const MAX_CODE: usize = 64;
 
 // Older versions already skip TSV comments. Keep one local bit for a
 // single explicit correction. No extra column in backups, no copy of
@@ -45,7 +46,7 @@ pub fn now() -> u64 {
 
 fn valid(mode: Mode, code: &str, text: &str, learn: bool) -> bool {
     if code.is_empty()
-        || code.len() > 64
+        || code.len() > MAX_CODE
         || text.trim().is_empty()
         || text.len() > 256
         || text.chars().any(|c| {
@@ -77,6 +78,24 @@ fn valid(mode: Mode, code: &str, text: &str, learn: bool) -> bool {
             && text
                 .chars()
                 .all(|c| c.is_alphabetic() || matches!(c, '-' | '\'' | '’')))
+}
+
+// Only the desktop editor accepts pasted padding and uppercase Chinese
+// codes. Keep Shift significant for Korean and other methods. File imports
+// and the existing add command require canonical codes.
+fn phrase_code(mode: Mode, raw: &str, text: &str, manual: bool) -> io::Result<String> {
+    let raw = if manual { raw.trim() } else { raw };
+    if raw.len() > MAX_CODE || mode == Mode::T9 {
+        return Err(invalid("invalid phrase code"));
+    }
+    let mut code = raw.to_owned();
+    if manual && matches!(mode, Mode::Pinyin | Mode::Wubi) {
+        code.make_ascii_lowercase();
+    }
+    if !valid(mode, &code, text, false) {
+        return Err(invalid("invalid code or word"));
+    }
+    Ok(code)
 }
 
 #[derive(Clone, Default)]
@@ -112,9 +131,30 @@ impl Pick {
         }
     }
 }
+// A user can define several phrases for the same code, in several methods.
+// All three fields are validated and exclude tabs. The key is for restoring
+// a selection, never for parsing a row or granting a write.
+pub(crate) fn record_key(mode: &str, code: &str, text: &str) -> String {
+    format!("{mode}\t{code}\t{text}")
+}
+
+/// A validated entry for settings and portable export. Never expose
+/// transient learning links, correction flags or model weights to the UI.
+pub(crate) struct Record<'a> {
+    pub mode: &'static str,
+    pub code: &'a str,
+    pub text: &'a str,
+    pub count: u32,
+    pub last: u64,
+    pub review: u8,
+    corrected: bool,
+}
+
 #[derive(Default)]
 pub struct Table {
     rows: BTreeMap<(&'static str, String, String), Pick>,
+    // Only the derived pronunciations depend on the current dictionary.
+    readings: Option<shurufa_engine::native::DictionaryId>,
     // Newest confirmed choice in each input method. A switch to another
     // language must not advance the short-lived correction in this one.
     newest: OnceLock<[(u64, usize); Mode::ALL.len()]>,
@@ -259,24 +299,39 @@ impl Table {
     fn lines(&self) -> String {
         self.render(Format::Portable)
     }
-    fn render(&self, format: Format) -> String {
-        use std::fmt::Write;
-        let mut out = String::new();
+    pub(crate) fn records(&self) -> impl Iterator<Item = Record<'_>> {
         let mut rows = self.rows.iter().collect::<Vec<_>>();
         if rows.first().is_some_and(|p| p.1.count > 0) {
             rows.sort_by_key(|(_, p)| Reverse((p.last, p.order, p.count)));
         }
-        for ((lang, code, text), p) in rows {
-            if format == Format::Local && p.corrected && p.count == 1 {
+        rows.into_iter().map(|((mode, code, text), p)| Record {
+            mode,
+            code,
+            text,
+            count: p.count,
+            last: p.last,
+            review: u8::from(p.weight.is_some()) + u8::from(p.trained()),
+            corrected: p.corrected && p.count == 1,
+        })
+    }
+
+    pub(crate) fn trained_at(&self) -> u64 {
+        self.trained_at
+    }
+
+    fn render(&self, format: Format) -> String {
+        use std::fmt::Write;
+        let mut out = String::new();
+        for row in self.records() {
+            if format == Format::Local && row.corrected {
                 let _ = writeln!(out, "{CORRECTED}");
             }
-            let _ = write!(out, "{lang}\t{code}\t{text}");
-            if p.count != 0 {
-                let _ = write!(out, "\t{}\t{}", p.count, p.last);
+            let _ = write!(out, "{}\t{}\t{}", row.mode, row.code, row.text);
+            if row.count != 0 {
+                let _ = write!(out, "\t{}\t{}", row.count, row.last);
             }
             if format == Format::Review {
-                let state = u8::from(p.weight.is_some()) + u8::from(p.trained());
-                let _ = write!(out, "\t{state}");
+                let _ = write!(out, "\t{}", row.review);
             }
             out.push('\n');
         }
@@ -452,16 +507,18 @@ pub fn command(
         Table::read(dir, false)?
     };
     let approved = t.approved();
+    let mut saved = None;
     match action {
         "approve" | "revoke" | "train" if history => return t.review(dir, action, a, b, c),
         "import" if !a.trim().is_empty() => t.parse(a, history)?,
-        "add" if !history => {
+        "add" | "save" if !history => {
             let mode = Mode::from_code(a).ok_or_else(|| invalid("invalid mode"))?;
-            if mode == Mode::T9 || !valid(mode, b, c, false) {
-                return Err(invalid("invalid code or word"));
+            let code = phrase_code(mode, b, c, action == "save")?;
+            if action == "save" {
+                saved = Some(record_key(a, &code, c));
             }
             t.rows
-                .insert((mode.code(), b.into(), c.into()), Pick::default());
+                .insert((mode.code(), code, c.into()), Pick::default());
             if t.rows.len() > MAX_PHRASES {
                 return Err(invalid("phrase limit"));
             }
@@ -478,12 +535,34 @@ pub fn command(
         t.save_model(dir, true)?;
     }
     t.save(&path, true)?;
-    Ok(t.rows.len().to_string())
+    Ok(saved.unwrap_or_else(|| t.rows.len().to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn typed_shortcuts_normalize_only_case_insensitive_codes() {
+        let typed = |m, s| phrase_code(m, s, "输入", true);
+        assert_eq!(typed(Mode::Pinyin, " Xi'An  ").unwrap(), "xi'an");
+        assert_eq!(typed(Mode::Wubi, " WQiY").unwrap(), "wqiy");
+        for mode in [Mode::Korean, Mode::EnglishPredict, Mode::German] {
+            assert_eq!(typed(mode, " Rk ").unwrap(), "Rk");
+        }
+        for (mode, code) in [
+            (Mode::English, "hello"),
+            (Mode::T9, "234"),
+            (Mode::Pinyin, "a b"),
+            (Mode::Pinyin, "K"),
+            (Mode::Wubi, "ABCDE"),
+        ] {
+            assert!(typed(mode, code).is_err());
+        }
+        assert!(phrase_code(Mode::Pinyin, "WX", "输入", false).is_err());
+        assert!(phrase_code(Mode::Pinyin, "wx", "换\t列", true).is_err());
+        assert!(phrase_code(Mode::Pinyin, "wx", " ", true).is_err());
+    }
+
     #[test]
     fn correction_is_local_and_never_grants_training_permission() {
         let first = "pinyin\tjilu\t纪录\t1\t10\n";

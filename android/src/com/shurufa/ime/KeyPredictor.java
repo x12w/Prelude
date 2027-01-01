@@ -251,7 +251,7 @@ final class KeyPredictor implements AutoCloseable {
 
         private static String normalize(int mode, String input) {
             String s = input.toLowerCase(Locale.ROOT).replace("'", "");
-            if (mode == T9) s = Engine.toT9(s);
+            if (mode == T9) s = KeyGeometry.toT9(s);
             for (int i=0; i<s.length(); i++) if (index(mode, s.charAt(i)) < 0) return "";
             return s;
         }

@@ -125,7 +125,7 @@ fn main() -> io::Result<()> {
 
 fn digit(c: u8) -> u8 {
     if c.is_ascii_lowercase() {
-        b"22233344455566677778889999"[(c - b'a') as usize]
+        include_bytes!("../../prediction/t9.txt")[(c - b'a') as usize]
     } else {
         0
     }

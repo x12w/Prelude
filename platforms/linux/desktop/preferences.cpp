@@ -14,6 +14,15 @@ static int indexOf(const auto &catalog, const std::string &id) {
     return -1;
 }
 
+static Json desktopFields(const Preferences &p) {
+    return {{"version", 1}, {"privateMode", p.privateMode}, {"wubi", p.wubi},
+            {"vertical", p.vertical}, {"theme", p.theme}, {"fontSize", p.fontSize},
+            {"style", looks::materials.at(p.style).id}, {"accent", looks::accents.at(p.accent).id},
+            {"rememberAccent", p.rememberAccent}, {"savedAccents", p.savedAccents},
+            {"quiet", p.quiet}, {"reduceTransparency", p.reduceTransparency},
+            {"nativePanel", p.nativePanel}, {"shortcuts", p.shortcuts}};
+}
+
 std::filesystem::path Preferences::path() {
     if (auto base = std::getenv("XDG_CONFIG_HOME"); base && base[0] == '/')
         return std::filesystem::path(base) / "prelude/desktop.json";
@@ -44,7 +53,14 @@ Preferences Preferences::load(bool *valid) {
     std::string bytes(size, '\0');
     if (!in.read(bytes.data(), size)) return {};
     try {
-        const auto json = Json::parse(bytes, [](int depth, auto, auto &) { return depth < 5; });
+        // Reject excessive nesting instead of silently dropping parts of
+        // unknown fields during the next read/modify/write cycle.
+        bool tooDeep = false;
+        const auto json = Json::parse(bytes, [&](int depth, auto, auto &) {
+            if (depth > 64) tooDeep = true;
+            return !tooDeep;
+        });
+        if (tooDeep) return {};
         Preferences p;
         // json::value<int> otherwise truncates decimal and overflowing settings.
         const auto inRange = [&](const char *key, int lo, int hi) {
@@ -76,6 +92,12 @@ Preferences Preferences::load(bool *valid) {
                 word.empty() || word.size() > 256 || word.find_first_of("\r\n\t\0", 0, 4) != std::string::npos)
                 return {};
         }
+        static const auto known = desktopFields(Preferences{});
+        Json extra = Json::object();
+        // autoNext was explicitly retired with idle desktop predictions.
+        for (const auto &[key, value] : json.items())
+            if (key != "autoNext" && !known.contains(key)) extra[key] = value;
+        if (!extra.empty()) p.extra_ = extra.dump();
         if (valid) *valid = true;
         return p;
     } catch (const Json::exception &) {
@@ -83,13 +105,18 @@ Preferences Preferences::load(bool *valid) {
     }
 }
 
-void Preferences::setStyle(int index) {
-    if (index == style) return;
-    style = index;
-    if (!rememberAccent) return;
+int Preferences::accentForStyle(int index) const {
+    if (index == style || !rememberAccent) return accent;
     const auto &material = looks::materials.at(index);
     const auto saved = savedAccents.find(std::string(material.id));
-    setAccent(saved == savedAccents.end() ? material.suggested : indexOf(looks::accents, saved->second));
+    return saved == savedAccents.end() ? material.suggested : indexOf(looks::accents, saved->second);
+}
+
+void Preferences::setStyle(int index) {
+    if (index == style) return;
+    const int color = accentForStyle(index);
+    style = index;
+    if (rememberAccent) setAccent(color);
 }
 
 void Preferences::setAccent(int index) {
@@ -104,11 +131,9 @@ void Preferences::setRememberAccent(bool enabled) {
 }
 
 std::string Preferences::encode() const {
-    return Json{{"version", 1}, {"privateMode", privateMode},
-                {"wubi", wubi}, {"vertical", vertical}, {"theme", theme},
-                {"style", looks::materials.at(style).id}, {"accent", looks::accents.at(accent).id},
-                {"rememberAccent", rememberAccent}, {"savedAccents", savedAccents},
-                {"quiet", quiet}, {"reduceTransparency", reduceTransparency}, {"fontSize", fontSize}, {"nativePanel", nativePanel}, {"shortcuts", shortcuts}}.dump(2) + "\n";
+    auto json = desktopFields(*this);
+    if (!extra_.empty()) json.update(Json::parse(extra_));
+    return json.dump(2) + "\n";
 }
 
 std::string Preferences::rows() const {

@@ -4,14 +4,14 @@
 use crate::{
     catalog::{digest, invalid},
     file,
-    interests::Interests,
+    interests::{Interests, Term},
 };
 use std::{
     collections::HashSet,
+    ffi::{c_char, c_void, CString},
     fs::{self, File},
     io::{self, Read, Write},
     path::Path,
-    sync::OnceLock,
 };
 
 pub const NAME: &str = "personal-words-v1.tsv";
@@ -28,18 +28,14 @@ fn positive(s: &str, max: u32) -> io::Result<u32> {
 }
 
 pub fn valid(word: &str, reading: &str) -> bool {
-    static SYLLABLES: OnceLock<HashSet<&str>> = OnceLock::new();
-    let known = SYLLABLES.get_or_init(|| {
-        include_str!("../../prediction/syllables.txt")
-            .split_whitespace()
-            .collect()
-    });
+    // A reviewed reading can join multiple selections with '/'. Each
+    // imported row is a single word and permits only spaces.
     let count = word.chars().count();
     (2..=8).contains(&count)
         && word.chars().all(|c| ('一'..='鿿').contains(&c))
         && reading.len() < 7 * count
-        && reading.split(' ').count() == count
-        && reading.split(' ').all(|s| known.contains(s))
+        && !reading.contains('/')
+        && shurufa_engine::learning::valid_reading(word, reading)
 }
 
 struct Pack<'a> {
@@ -90,22 +86,40 @@ impl<'a> Pack<'a> {
             rows,
         })
     }
-    fn preview(&self) -> String {
-        let sample = self
-            .rows
+    fn sample(&self) -> String {
+        self.rows
             .iter()
             .take(3)
             .map(|v| v.0)
             .collect::<Vec<_>>()
-            .join("、");
+            .join("、")
+    }
+    fn preview(&self) -> String {
         format!(
             "{}\t{}\t{}\t{}",
             self.version,
             self.rows.len(),
-            sample,
+            self.sample(),
             self.hash
         )
     }
+    fn terms(&self, mut visit: impl FnMut(Term<'_>)) {
+        for &(text, reading, weight) in &self.rows {
+            visit(Term {
+                kind: "word",
+                text,
+                reading,
+                note: &format!("权重 {weight}"),
+            });
+        }
+    }
+    fn check_version(&self, path: &Path) -> io::Result<bool> {
+        match read(path)? {
+            None => Ok(true),
+            Some(text) => self.upgrade(&Pack::parse(&text)?),
+        }
+    }
+
     fn upgrade(&self, old: &Self) -> io::Result<bool> {
         if self.version > old.version {
             Ok(true)
@@ -126,6 +140,19 @@ fn read(path: &Path) -> io::Result<Option<String>> {
     Ok(Some(text))
 }
 
+/// Read the version, sample and terms from the same validated bytes.
+pub(crate) fn glossary(
+    dir: &Path,
+    visit: impl FnMut(Term<'_>),
+) -> io::Result<Option<(u32, String)>> {
+    let Some(text) = read(&dir.join(NAME))? else {
+        return Ok(None);
+    };
+    let pack = Pack::parse(&text)?;
+    pack.terms(visit);
+    Ok(Some((pack.version, pack.sample())))
+}
+
 pub fn index(dir: &Path) -> io::Result<Interests> {
     let mut index = Interests::personal();
     if let Some(text) = read(&dir.join(NAME))? {
@@ -134,6 +161,54 @@ pub fn index(dir: &Path) -> io::Result<Interests> {
         }
     }
     Ok(index)
+}
+
+#[repr(C)]
+pub struct Preview {
+    version: u32,
+    count: u32,
+    sample: *const c_char,
+    digest: *const c_char,
+    approval: *const c_char,
+}
+
+/// # Safety
+/// user is NULL or a borrowed UTF-8 directory. bytes must be readable for len
+/// bytes. The callback must copy strings before it returns.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_preview_words(
+    user: *const c_char,
+    bytes: *const u8,
+    len: usize,
+    visit: Option<extern "C" fn(*mut c_void, *const Preview)>,
+    context: *mut c_void,
+) -> u32 {
+    std::panic::catch_unwind(|| {
+        if bytes.is_null() || !(1..=LIMIT).contains(&len) {
+            return None;
+        }
+        let dir = crate::directory(user)?;
+        let text = std::str::from_utf8(std::slice::from_raw_parts(bytes, len)).ok()?;
+        let incoming = Pack::parse(text).ok()?;
+        incoming.check_version(&dir.join(NAME)).ok()?;
+        let sample = CString::new(incoming.sample()).ok()?;
+        let digest = CString::new(incoming.hash).ok()?;
+        let approval = CString::new(incoming.preview()).ok()?;
+        visit?(
+            context,
+            &Preview {
+                version: incoming.version,
+                count: incoming.rows.len() as u32,
+                sample: sample.as_ptr(),
+                digest: digest.as_ptr(),
+                approval: approval.as_ptr(),
+            },
+        );
+        Some(1)
+    })
+    .ok()
+    .flatten()
+    .unwrap_or(0)
 }
 
 pub fn command(dir: &Path, action: &str, content: &str, approved: &str) -> io::Result<String> {
@@ -153,12 +228,7 @@ pub fn command(dir: &Path, action: &str, content: &str, approved: &str) -> io::R
             } else {
                 None
             };
-            if let Some(text) = read(&path)? {
-                if !incoming.upgrade(&Pack::parse(&text)?)? {
-                    return Ok(preview);
-                }
-            }
-            if write {
+            if incoming.check_version(&path)? && write {
                 file::replace(&path, |f| f.write_all(content.as_bytes()))?;
             }
             Ok(preview)
@@ -183,9 +253,7 @@ pub fn command(dir: &Path, action: &str, content: &str, approved: &str) -> io::R
                 return Ok(text);
             }
             let mut rows = String::new();
-            for (word, reading, weight) in pack.rows {
-                rows.push_str(&format!("word\t{word}\t{reading}\t权重 {weight}\n"));
-            }
+            pack.terms(|term| term.write(&mut rows));
             Ok(rows)
         }
         _ => Err(invalid("unknown word pack operation")),
@@ -212,6 +280,7 @@ mod tests {
         for data in [
             "",
             "个人\tge  ren\t1\n",
+            "个人\tge/ren\t1\n",
             "个人\tge ren\t0\n",
             "个人\tge ren\t101\n",
             "个人\tge ren\t+8\n",

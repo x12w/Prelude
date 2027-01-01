@@ -8,8 +8,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.content.UriPermission;
-import android.database.Cursor;
-import android.provider.DocumentsContract;
 import android.util.AtomicFile;
 
 import java.io.DataInputStream;
@@ -23,14 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
-import java.util.concurrent.ArrayBlockingQueue;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
-import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.ThreadPoolExecutor;
-import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -41,14 +31,10 @@ final class PredictionUpdates {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
     // A slow cloud-backed document must never delay revoking local history grants.
     static final ExecutorService REVIEW = Executors.newSingleThreadExecutor();
-    private static final ThreadPoolExecutor PROVIDER = new ThreadPoolExecutor(
-            1, 1, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(1));
-    static { PROVIDER.allowCoreThreadTimeOut(true); }
     static final int JOB = 27121;
     private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
     private static final int FORMAT = 0x50575731;
     private static final int DIRECTORY_FORMAT = 0x50575732;
-    private static final String FILENAME = "Prelude.tsv";
     private static final String GRANT = "word_grant_";
     static final String MODEL_DAYS = "model_days", WORD_DAYS = "word_days";
     private static final Pack NONE = new Pack("", null, WordPack.EMPTY);
@@ -150,7 +136,7 @@ final class PredictionUpdates {
             interestWords=next;
             if (urgent) InterestCatalog.Span.recall();
         }
-        if (ShurufaIME.engine()!=null) {
+        if (PredictionDelivery.active()) {
             attach(c,null);
             reinstall(c,urgent);
         }
@@ -176,34 +162,7 @@ final class PredictionUpdates {
 
     /** 官方新词变了：重新装入引擎 */
     static void reinstall(Context c, boolean urgent) {
-        if (ShurufaIME.engine() != null) ShurufaIME.installUpdate(merged(), null, -1, urgent);
-    }
-
-    private static final class MissingWordFile extends IOException {
-        MissingWordFile() { super("请确认所选文件夹顶层只有一个名为 Prelude.tsv 的词库文件"); }
-    }
-
-    // A sync client may replace the file and its document ID. In the explicitly
-    // chosen directory, resolve one fixed child by name on every check. Never
-    // descend into subdirectories or open a different file.
-    private static Uri wordFile(Context c, Uri tree) throws IOException {
-        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(
-                tree, DocumentsContract.getTreeDocumentId(tree));
-        String[] fields = {DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE};
-        String id = null;
-        try (Cursor rows = c.getContentResolver().query(children, fields, null, null, null)) {
-            if (rows == null) throw new IOException("无法读取更新文件夹");
-            while (rows.moveToNext()) {
-                if (!FILENAME.equals(rows.getString(0))) continue;
-                if (id != null || rows.isNull(1) || rows.getString(1).isEmpty() ||
-                        DocumentsContract.Document.MIME_TYPE_DIR.equals(rows.getString(2)))
-                    throw new MissingWordFile();
-                id = rows.getString(1);
-            }
-        }
-        if (id == null) throw new MissingWordFile();
-        return DocumentsContract.buildDocumentUriUsingTree(tree, id);
+        if (PredictionDelivery.active()) PredictionDelivery.words(merged(),urgent);
     }
 
     private static boolean hasReadGrant(Context c, Uri source) {
@@ -213,37 +172,7 @@ final class PredictionUpdates {
     }
 
     static Pack read(Context c, Uri uri, boolean directory) throws IOException {
-        if (uri == null || !"content".equals(uri.getScheme()) || uri.toString().length() > 4096)
-            throw new IOException("请选择系统文件管理器中的词库");
-        final Context app = c.getApplicationContext();
-        Future<byte[]> pending;
-        try {
-            pending = PROVIDER.submit(new Callable<byte[]>() {
-                public byte[] call() throws IOException {
-                    Uri document = directory ? wordFile(app, uri) : uri;
-                    try (InputStream in = app.getContentResolver().openInputStream(document)) {
-                        return WordPack.readBytes(in);
-                    }
-                }
-            });
-        } catch (RejectedExecutionException busy) {
-            throw new IOException("文件来源暂时无响应，请稍后重试");
-        }
-        byte[] bytes;
-        try {
-            bytes = pending.get(12, TimeUnit.SECONDS);
-        } catch (ExecutionException failed) {
-            if (failed.getCause() instanceof MissingWordFile) throw (MissingWordFile) failed.getCause();
-            throw new IOException("无法读取文件，请检查授权和文件大小");
-        } catch (TimeoutException timeout) {
-            throw new IOException("读取词库超时，请检查文件来源");
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new IOException("已停止读取词库");
-        } finally {
-            pending.cancel(true);
-            PROVIDER.purge();
-        }
+        byte[] bytes=PredictionDocuments.words(c,uri,directory);
         return new Pack(uri.toString(), bytes, WordPack.parse(bytes), directory);
     }
 
@@ -383,14 +312,14 @@ final class PredictionUpdates {
     static void maintain(Context c, Stop stop) {
         if (stop.cancelled || !InputChoices.uses(prefs(c),"zh",InputChoices.DICTIONARY)) return;
         attach(c, null);
-        UserModel u = ShurufaIME.userStore(c);
+        UserModel u = LocalRecords.userStore(c);
         int days = prefs(c).getInt(MODEL_DAYS, 7);
         long now = System.currentTimeMillis();
         if (!stop.cancelled && !u.reviewed().selected.isEmpty() && ReviewHistory.due(u.reviewed().trainedAt, days, now)) {
             try {
                 // Changing trainedAt invalidates the live index. Only the decoder thread
                 // materializes it, so maintenance never races a query or loads a second LM.
-                u.updateReviewed(ShurufaIME.userFile(c), null, false, days, now);
+                u.updateReviewed(LocalRecords.userFile(c), null, false, days, now);
                 status(c).edit().remove("history_error").apply();
             } catch (IOException failed) {
                 status(c).edit().putBoolean("history_error", true).apply();
@@ -402,7 +331,7 @@ final class PredictionUpdates {
     }
 
     static synchronized void schedule(Context c) {
-        boolean wanted = InputChoices.uses(prefs(c),"zh",InputChoices.DICTIONARY) && ((prefs(c).getInt(MODEL_DAYS, 7) > 0 && !ShurufaIME.userStore(c).reviewed().selected.isEmpty())
+        boolean wanted = InputChoices.uses(prefs(c),"zh",InputChoices.DICTIONARY) && ((prefs(c).getInt(MODEL_DAYS, 7) > 0 && !LocalRecords.userStore(c).reviewed().selected.isEmpty())
                 || (prefs(c).getInt(WORD_DAYS, 7) > 0 && current().followed())
                 || (OfficialWords.enabled(c) && prefs(c).getInt(OfficialWords.DAYS, 7) > 0)
                 || (ModelUpdates.enabled(c) && prefs(c).getInt(ModelUpdates.DAYS, 7) > 0));

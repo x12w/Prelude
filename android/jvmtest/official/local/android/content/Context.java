@@ -12,6 +12,12 @@ public final class Context {
     public final android.net.ConnectivityManager connectivity = new android.net.ConnectivityManager();
     public Context(File root) { this.root=root; root.mkdirs(); }
     public File getFilesDir() { return root; }
+    /** 与 Android 一样和 files 同级，不混入用户文件；首次取用时才建立。root 须是测试临时目录的子目录。 */
+    public File getCacheDir() {
+        File cache=new File(root.getParentFile(), root.getName()+"-cache");
+        cache.mkdirs();
+        return cache;
+    }
     public Object getSystemService(String name) { return connectivity; }
     private final android.content.res.AssetManager assets = new android.content.res.AssetManager();
     public android.content.res.AssetManager getAssets() { return assets; }

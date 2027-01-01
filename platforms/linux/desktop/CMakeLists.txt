@@ -1,7 +1,11 @@
+# The GUI shares icons and examples with the data package. Keep
+# the private Fcitx runtime out of the independent distribution.
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME data)
 find_package(PkgConfig REQUIRED)
 find_package(nlohmann_json REQUIRED)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 if(PRELUDE_DESKTOP)
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME compat)
 # The desktop service links libFcitx5Core directly. The distribution's keyboard
 # engine normally lives in the fcitx5 executable (not in the public library).
 find_package(Fcitx5Core 5.1.14 REQUIRED)
@@ -67,25 +71,14 @@ target_link_libraries(prelude-preferences PRIVATE nlohmann_json::nlohmann_json)
 if(PRELUDE_DESKTOP)
 add_executable(prelude-service service.cpp ../fcitx5.cpp candidate_panel.cpp
   input-method-client.c input-method-client.h)
-# Both blur protocols are optional. Older build hosts without either
-# extension still produce every theme, rendered with an opaque background.
-function(prelude_effect name definition xml license)
-  if(EXISTS "${xml}")
-    add_custom_command(OUTPUT ${name}-client.h ${name}-client.c
-      COMMAND "${WAYLAND_SCANNER}" client-header "${xml}" ${name}-client.h
-      COMMAND "${WAYLAND_SCANNER}" private-code "${xml}" ${name}-client.c
-      DEPENDS "${xml}" VERBATIM)
-    target_sources(prelude-service PRIVATE ${name}-client.h ${name}-client.c)
-    target_compile_definitions(prelude-service PRIVATE ${definition})
-    install(FILES "${xml}" DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/licenses/${license}")
-  endif()
-endfunction()
-target_sources(prelude-service PRIVATE panel_blur.cpp)
-prelude_effect(effect PRELUDE_EXT_BLUR
+include(wayland.cmake)
+target_sources(prelude-service PRIVATE panel_blur.cpp panel_input.cpp)
+prelude_scale(prelude-service)
+prelude_protocol(prelude-service effect PRELUDE_EXT_BLUR
   "${protocols}/staging/ext-background-effect/ext-background-effect-v1.xml" wayland-protocols)
 find_package(PlasmaWaylandProtocols QUIET)
 if(PlasmaWaylandProtocols_FOUND)
-  prelude_effect(blur PRELUDE_KWIN_BLUR "${PLASMA_WAYLAND_PROTOCOLS_DIR}/blur.xml" plasma-wayland-protocols)
+  prelude_protocol(prelude-service blur PRELUDE_KWIN_BLUR "${PLASMA_WAYLAND_PROTOCOLS_DIR}/blur.xml" plasma-wayland-protocols)
 endif()
 target_include_directories(prelude-service PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${wayland_core}")
 target_compile_definitions(prelude-service PRIVATE PRELUDE_EMBEDDED PRELUDE_DATA_DIR="${DATA_PATH}"
@@ -120,24 +113,41 @@ install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${service_entry}" DESTINATION "${CMAK
 
 endif()
 
+set(integration_source integration.cpp)
+set(service_binary prelude-service)
+set(standalone ${PRELUDE_DESKTOP})
+if(PRELUDE_GLOBAL)
+  set(standalone ON)
+  set(service_entry "org.wenxian.Prelude.Wayland.desktop")
+  set(integration_source session_integration.cpp)
+  set(service_binary prelude-global)
+endif()
+
 find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick QuickControls2 DBus)
-set(settings_sources controller.cpp library.cpp trial.cpp integration.cpp ribbon_view.cpp)
+set(settings_sources controller.cpp library.cpp trial.cpp integration.h input_module.cpp ${integration_source} ribbon_view.cpp)
 add_executable(prelude-app main.cpp ${settings_sources})
 set_target_properties(prelude-app PROPERTIES OUTPUT_NAME prelude AUTOMOC ON)
-target_link_libraries(prelude-app PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
+target_link_libraries(prelude-app PRIVATE ${CMAKE_DL_LIBS} Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
   Qt6::DBus PkgConfig::XKBCOMMON prelude_core prelude-ribbon)
-target_compile_definitions(prelude-app PRIVATE PRELUDE_STANDALONE=$<BOOL:${PRELUDE_DESKTOP}> PRELUDE_DATA_DIR="${DATA_PATH}"
+target_compile_definitions(prelude-app PRIVATE PRELUDE_STANDALONE=$<BOOL:${standalone}> PRELUDE_GLOBAL_HOST=$<BOOL:${PRELUDE_GLOBAL}> PRELUDE_DATA_DIR="${DATA_PATH}"
+  PRELUDE_SESSION="${CMAKE_INSTALL_FULL_BINDIR}/prelude-session"
   PRELUDE_ENTRY="${CMAKE_INSTALL_FULL_DATADIR}/applications/${service_entry}"
-  PRELUDE_SERVICE="${CMAKE_INSTALL_FULL_BINDIR}/prelude-service")
+  PRELUDE_SERVICE="${CMAKE_INSTALL_FULL_BINDIR}/${service_binary}")
 set(icon "${ROOT}/android/res/mipmap-xxxhdpi/ic_launcher.png")
 set_source_files_properties("${icon}" PROPERTIES QT_RESOURCE_ALIAS "ic_launcher.png")
 file(GLOB backgrounds RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS "theme/*.jpg")
-qt_add_resources(prelude-app ui PREFIX "/prelude" FILES Main.qml Glyph.qml ${backgrounds} "${icon}")
+file(GLOB settings_pages RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS "*.qml")
+set(settings_assets ${settings_pages} ${backgrounds} "${icon}")
+qt_add_resources(prelude-app ui PREFIX "/prelude" FILES ${settings_assets})
 add_dependencies(prelude-app resources)
-install(TARGETS prelude-app RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(TARGETS prelude-app RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT tools)
+# The desktop picker accepts only the candidate-window style documents.
+install(FILES "${ROOT}/extensions/examples/apricot.tsv" "${ROOT}/extensions/examples/lagoon.tsv"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/extensions")
 install(FILES "${icon}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/192x192/apps" RENAME prelude.png)
 configure_file(org.wenxian.Prelude.desktop.in org.wenxian.Prelude.desktop @ONLY)
-install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.wenxian.Prelude.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.wenxian.Prelude.desktop"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT tools)
 if(BUILD_TESTING)
   add_executable(prelude-desktop-test ../../tests/desktop.cpp trial.cpp)
   set_target_properties(prelude-desktop-test PROPERTIES AUTOMOC ON)
@@ -159,17 +169,24 @@ if(BUILD_TESTING AND PRELUDE_INTEGRATION)
   add_executable(prelude-ui-test ../../tests/desktop-ui.cpp ${settings_sources})
   set_target_properties(prelude-ui-test PROPERTIES AUTOMOC ON)
   target_include_directories(prelude-ui-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-  target_link_libraries(prelude-ui-test PRIVATE Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
+  target_link_libraries(prelude-ui-test PRIVATE ${CMAKE_DL_LIBS} Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
     Qt6::DBus PkgConfig::XKBCOMMON prelude_core prelude-ribbon)
-  target_compile_definitions(prelude-ui-test PRIVATE PRELUDE_STANDALONE=$<BOOL:${PRELUDE_DESKTOP}>
-    PRELUDE_DATA_DIR="${ASSETS}" PRELUDE_ENTRY="/nonexistent" PRELUDE_SERVICE="/nonexistent")
-  qt_add_resources(prelude-ui-test ui_test PREFIX "/prelude" FILES Main.qml Glyph.qml ${backgrounds} "${icon}")
+  target_compile_definitions(prelude-ui-test PRIVATE PRELUDE_STANDALONE=$<BOOL:${standalone}> PRELUDE_GLOBAL_HOST=$<BOOL:${PRELUDE_GLOBAL}>
+    PRELUDE_TEST_CLI="${SETTINGS_CLI}"
+    PRELUDE_DATA_DIR="${ASSETS}" PRELUDE_SESSION="/nonexistent" PRELUDE_ENTRY="/nonexistent" PRELUDE_SERVICE="/nonexistent")
+  qt_add_resources(prelude-ui-test ui_test PREFIX "/prelude" FILES ${settings_assets})
   add_dependencies(prelude-ui-test resources)
   add_test(NAME desktop-settings COMMAND prelude-ui-test)
   find_package(Qt6 REQUIRED COMPONENTS Widgets)
   add_executable(prelude-qt-test ../../tests/qt-client.cpp)
   target_link_libraries(prelude-qt-test PRIVATE Qt6::Widgets)
-  if(PRELUDE_DESKTOP AND PlasmaWaylandProtocols_FOUND)
+  if(PRELUDE_GLOBAL AND PRELUDE_WAYLAND AND NOT PRELUDE_DESKTOP)
+    enable_language(C)
+    find_package(PlasmaWaylandProtocols QUIET)
+    find_program(WAYLAND_SCANNER wayland-scanner REQUIRED)
+    pkg_check_modules(TEST_WL REQUIRED IMPORTED_TARGET wayland-client)
+  endif()
+  if((PRELUDE_DESKTOP OR (PRELUDE_GLOBAL AND PRELUDE_WAYLAND)) AND PlasmaWaylandProtocols_FOUND)
     set(test_xml "${PLASMA_WAYLAND_PROTOCOLS_DIR}/fake-input.xml")
     add_custom_command(OUTPUT test-input-client.h test-input-client.c
       COMMAND "${WAYLAND_SCANNER}" client-header "${test_xml}" test-input-client.h
@@ -177,6 +194,6 @@ if(BUILD_TESTING AND PRELUDE_INTEGRATION)
       DEPENDS "${test_xml}" VERBATIM)
     add_executable(prelude-kwin-keys ../../tests/kwin-keys.cpp test-input-client.h test-input-client.c)
     target_include_directories(prelude-kwin-keys PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(prelude-kwin-keys PRIVATE PkgConfig::PANEL)
+    target_link_libraries(prelude-kwin-keys PRIVATE $<TARGET_NAME_IF_EXISTS:PkgConfig::PANEL> $<TARGET_NAME_IF_EXISTS:PkgConfig::TEST_WL>)
   endif()
 endif()

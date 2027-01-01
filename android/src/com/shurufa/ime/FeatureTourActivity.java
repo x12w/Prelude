@@ -176,7 +176,7 @@ public final class FeatureTourActivity extends Activity implements KeyboardGuide
                     // Open the actual settings page. Checking or installing
                     // anything there still requires a user action.
                     startActivityForResult(new Intent(FeatureTourActivity.this,SettingsActivity.class)
-                            .putExtra("tab",1).putExtra("language","en"),ENGLISH);
+                            .putExtra(SettingsTab.EXTRA,SettingsTab.INPUT.id).putExtra("language","en"),ENGLISH);
                 } else {
                     typed=0;
                     editStep=caret=0;
@@ -439,7 +439,7 @@ public final class FeatureTourActivity extends Activity implements KeyboardGuide
     private String[] example() throws IOException {
         ArrayList<String> words=new ArrayList<>(), syllables=new ArrayList<>();
         ArrayList<short[]> ids=new ArrayList<>();
-        try (BufferedReader in=new BufferedReader(new InputStreamReader(BundledData.open(getAssets().open("lexicon.tsv")),"UTF-8"),65536)) {
+        try (BufferedReader in=new BufferedReader(new InputStreamReader(ModelAssets.open(this,"lexicon.tsv"),"UTF-8"),65536)) {
             for (String row;(row=in.readLine())!=null;) {
                 if (Thread.currentThread().isInterrupted()) return new String[0];
                 if (row.indexOf('\t')!=1) continue;
