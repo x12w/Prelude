@@ -124,9 +124,10 @@ if(PRELUDE_GLOBAL)
 endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick QuickControls2 DBus)
+add_compile_definitions(PRELUDE_SETTINGS_CLI="${CMAKE_INSTALL_FULL_BINDIR}/prelude-settings")
 set(settings_sources controller.cpp library.cpp trial.cpp integration.h input_module.cpp ${integration_source} ribbon_view.cpp)
 add_executable(prelude-app main.cpp ${settings_sources})
-set_target_properties(prelude-app PROPERTIES OUTPUT_NAME prelude AUTOMOC ON)
+set_target_properties(prelude-app PROPERTIES OUTPUT_NAME prelude-gui AUTOMOC ON)
 target_link_libraries(prelude-app PRIVATE ${CMAKE_DL_LIBS} Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
   Qt6::DBus PkgConfig::XKBCOMMON prelude_core prelude-ribbon)
 target_compile_definitions(prelude-app PRIVATE PRELUDE_STANDALONE=$<BOOL:${standalone}> PRELUDE_GLOBAL_HOST=$<BOOL:${PRELUDE_GLOBAL}> PRELUDE_DATA_DIR="${DATA_PATH}"
@@ -140,7 +141,7 @@ file(GLOB settings_pages RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPEND
 set(settings_assets ${settings_pages} ${backgrounds} "${icon}")
 qt_add_resources(prelude-app ui PREFIX "/prelude" FILES ${settings_assets})
 add_dependencies(prelude-app resources)
-install(TARGETS prelude-app RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT tools)
+install(TARGETS prelude-app RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}" COMPONENT tools)
 # The desktop picker accepts only the candidate-window style documents.
 install(FILES "${ROOT}/extensions/examples/apricot.tsv" "${ROOT}/extensions/examples/lagoon.tsv"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/extensions")
@@ -153,7 +154,7 @@ if(BUILD_TESTING)
   set_target_properties(prelude-desktop-test PROPERTIES AUTOMOC ON)
   target_include_directories(prelude-desktop-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   target_compile_definitions(prelude-desktop-test PRIVATE PRELUDE_DATA_DIR="${ASSETS}")
-  target_link_libraries(prelude-desktop-test PRIVATE Qt6::Core PkgConfig::XKBCOMMON prelude_core prelude-ribbon)
+  target_link_libraries(prelude-desktop-test PRIVATE Qt6::Core Qt6::DBus PkgConfig::XKBCOMMON prelude_core prelude-ribbon)
   add_dependencies(prelude-desktop-test resources)
   add_test(NAME desktop-session COMMAND prelude-desktop-test)
   add_executable(prelude-ribbon-test ../../tests/ribbon.cpp)

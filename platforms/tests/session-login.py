@@ -18,6 +18,11 @@ def check(home, template):
     env = dict(PATH=f"{binary}:{os.environ['PATH']}", HOME=str(home),
                XDG_CONFIG_HOME=str(config), XDG_CURRENT_DESKTOP="test:KDE", XDG_SESSION_TYPE="wayland")
     keyboard = home / "keyboard"
+    env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(home / "no-bus")
+    notifications = home / "notifications"
+    signal = ("--user --timeout=1s emit /kwinrc org.kde.kconfig.notify ConfigChanged "
+              "a{saay} 1 Wayland 1 11 " + " ".join(map(str, b"InputMethod")))
+    write(binary / "busctl", 'echo "$*" >>"$HOME/notifications"\n')
     system = home / "etc"
     automatic = system / "xdg/autostart/org.wenxian.Prelude.Session.desktop"
     original = "/some directory/test.desktop"
@@ -66,9 +71,11 @@ printf %s "$value" >"$HOME/keyboard"
     backup = config / "prelude/previous-global-keyboard"
     calls = home / "calls"
     old("--enable")
+    assert notifications.read_text().splitlines() == [signal]
     assert environment.resolve(strict=True) == initial / "wayland.conf"
     assert desktop.resolve(strict=True) == initial / "wayland.sh"
     old("--enable", "--direct")
+    assert notifications.read_text().splitlines() == [signal] * 2
     assert environment.resolve(strict=True) == initial / "env.conf"
     old("--enable")
     assert environment.resolve(strict=True) == initial / "wayland.conf"
@@ -83,6 +90,7 @@ printf %s "$value" >"$HOME/keyboard"
     assert desktop.resolve(strict=True) == installed / "native.sh"
     run("--disable")
     run("disable")
+    assert notifications.read_text().splitlines() == [signal] * 5
     assert calls.read_text().splitlines() == ["--stop"]
     assert keyboard.read_text() == original and not backup.exists()
     for path in login, desktop, environment:
@@ -96,7 +104,9 @@ printf %s "$value" >"$HOME/keyboard"
         run("--enable")
         assert login.is_symlink()
         keyboard.write_text("external.desktop")
+        prior_signals = notifications.read_bytes()
         run("disable")
+        assert notifications.read_bytes() == prior_signals
         assert keyboard.read_text() == "external.desktop"
     # The older standalone branch selected a differently named KWin
     # entry. Carry the saved user choice through an upgrade or direct
@@ -130,7 +140,9 @@ printf %s "$value" >"$HOME/keyboard"
     assert login.read_text().endswith("Hidden=true\n")
     login.unlink()
     (home / "reject").touch()
+    prior_signals = notifications.read_bytes()
     run("enable", ok=False)
+    assert notifications.read_bytes() == prior_signals
     assert not backup.exists() and not login.exists()
     (home / "reject").unlink()
     keyboard.write_text("")
@@ -153,6 +165,7 @@ echo ok >>"$HOME/written5"
 exec kwriteconfig6 "$@"
 ''')
     env["KDE_SESSION_VERSION"] = "5"
+    prior_signals = notifications.read_bytes()
     keyboard.write_text(original)
     run("--kwin-selected", ok=False)
     environment.unlink()
@@ -160,6 +173,7 @@ exec kwriteconfig6 "$@"
     run("--kwin-selected")
     run("--disable")
     assert keyboard.read_text() == original and (home / "written5").read_text() == "ok\nok\n"
+    assert notifications.read_bytes() == prior_signals
     del env["KDE_SESSION_VERSION"]
     keyboard.write_text("")
     environment.symlink_to(home / "not installed")

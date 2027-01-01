@@ -1,5 +1,6 @@
 // File storage and the settings-window trial must work without a running
 // input service or access to the user's desktop and application data.
+#include "kwin_notification.h"
 #include "preferences.h"
 #include "trial.h"
 #include <QCoreApplication>
@@ -13,6 +14,15 @@
 
 int main(int argc, char **argv) {
     QCoreApplication app(argc, argv);
+    // Check the wire format without opening a D-Bus connection.
+    const auto update = prelude::inputMethodChanged();
+    CHECK(update.path() == "/kwinrc" && update.interface() == "org.kde.kconfig.notify");
+    CHECK(update.member() == "ConfigChanged" && update.arguments().size() == 1);
+    const auto group = update.arguments().constFirst();
+    CHECK(QByteArray(QDBusMetaType::typeToSignature(group.metaType())) == "a{saay}");
+    using Changes = QMap<QString, QByteArrayList>;
+    const Changes expected{{"Wayland", {QByteArrayLiteral("InputMethod")}}};
+    CHECK(group.value<Changes>() == expected);
     QTemporaryDir tmp;
     CHECK(tmp.isValid());
     qputenv("HOME", tmp.path().toUtf8());

@@ -1,0 +1,8 @@
+#compdef prelude
+local -a candidates
+candidates=("${(@f)$('@CMAKE_INSTALL_FULL_BINDIR@/prelude' __complete "${(@)words[2,CURRENT-1]}")}")
+if [[ -n $candidates[1] ]]; then
+    compadd -- "$candidates[@]"
+else
+    _files
+fi

@@ -246,7 +246,7 @@ void Library::start(const QStringList &args, const QString &status) {
 #ifdef PRELUDE_TEST_CLI
     download_.start(QStringLiteral(PRELUDE_TEST_CLI), args);
 #else
-    download_.start(QCoreApplication::applicationDirPath()+"/prelude-settings", args);
+    download_.start(QStringLiteral(PRELUDE_SETTINGS_CLI), args);
 #endif
 }
 

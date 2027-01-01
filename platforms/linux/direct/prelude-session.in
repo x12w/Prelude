@@ -104,6 +104,15 @@ selected() {
 owns_selection() {
     [ "${1##*/}" = org.wenxian.Prelude.Wayland.desktop ]
 }
+notify_keyboard() {
+    # kwriteconfig6 can exit before its queued notification reaches KWin.
+    # Repeat just Wayland/InputMethod after readback. KWin ignores an
+    # unchanged command. Keep --notify for desktops without busctl.
+    [ "$writer" = kwriteconfig6 ] && [ -n "${DBUS_SESSION_BUS_ADDRESS-}" ] &&
+        command -v busctl >/dev/null 2>&1 || return 0
+    busctl --user --timeout=1s emit /kwinrc org.kde.kconfig.notify ConfigChanged \
+        'a{saay}' 1 Wayland 1 11 73 110 112 117 116 77 101 116 104 111 100 2>/dev/null || :
+}
 select_keyboard() {
     wanted=$1
     # Older backups encoded a missing key with a blank line. Preserve
@@ -115,7 +124,8 @@ select_keyboard() {
     esac
     if [ "$writer" = kwriteconfig6 ]; then set -- --notify "$@"; fi
     "$writer" --file kwinrc --group Wayland --key InputMethod "$@" || return 1
-    [ "$(selected)" = "$wanted" ]
+    [ "$(selected)" = "$wanted" ] || return 1
+    notify_keyboard
 }
 start() {
     if plasma_session && owns_selection "$(selected)"; then return; fi
@@ -350,6 +360,8 @@ case "$action" in
                 fi
             elif [ "$previous" != "$entry" ] && [ -f "$backup" ]; then
                 select_keyboard "$entry" || die 'KWin rejected the new installation'
+            elif [ "$previous" = "$entry" ]; then
+                notify_keyboard
             fi
         fi
         link_login "$root/$profile.sh" "$plasma"

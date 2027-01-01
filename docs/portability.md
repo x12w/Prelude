@@ -1,22 +1,40 @@
 # 闻弦的桌面、独立服务与终端接入
 
-Linux 默认使用闻弦独立服务。使用 NixOS 安装模块或安装桌面 DEB 后，在没有其他输入法配置的 Plasma 上重新登录即可。在个人目录安装或主动切换时，按[全桌面启用步骤](#不经过-fcitx-的全桌面输入)操作一次。临时试用可运行 `prelude-run --temporary -- kate --block -n --startanon`。没有桌面时使用[终端输入](#用终端输入)。
+Linux 默认使用闻弦独立服务。使用 NixOS 安装模块或安装桌面 DEB 后，在没有其他输入法配置的 Plasma 上重新登录即可。在个人目录安装或主动切换时，按[全桌面启用步骤](#不经过-fcitx-的全桌面输入)操作一次。临时试用可运行 `prelude run --temporary -- kate --block -n --startanon`。没有桌面时使用[终端输入](#用终端输入)。
 
 ## 选择接入方式
 
 | 场景 | 入口 | 输入逻辑运行在哪里 | 谁画候选窗 |
 | --- | --- | --- | --- |
-| 全桌面独立输入 | 系统包重新登录，个人安装先运行 `prelude-session --enable` | `prelude-global` 接入桌面，`prelude-local serve` 负责输入 | Wayland、XIM、GNOME、Qt 和 GTK 共用 Ribbon |
+| 全桌面独立输入 | 系统包重新登录，个人安装先运行 `prelude service enable` | `prelude-global` 接入桌面，`prelude serve` 负责输入 | Wayland、XIM、GNOME、Qt 和 GTK 共用 Ribbon |
 | 兼容版修正某个旧 Qt 应用 | `prelude-qt -- 程序` | 已运行的兼容服务 | 配套 Qt 模块 |
-| 不启动输入框架，给某个图形程序输入中文 | `prelude-run --temporary -- 程序` | 随前台程序退出的 `prelude-local serve` | 私有 Qt 6、GTK 3、GTK 4 模块共用 Ribbon |
-| 多个应用共享资源 | 前台运行 `prelude-local serve`，在其他终端执行 `prelude-run -- 程序` 或 `prelude-local tui --connect` | 当前用户的独立进程 | 每个客户端按自己的显示能力绘制 |
+| 不启动输入框架，给某个图形程序输入中文 | `prelude run --temporary -- 程序` | 随前台程序退出的 `prelude serve` | 私有 Qt 6、GTK 3、GTK 4 模块共用 Ribbon |
+| 多个应用共享资源 | 前台运行 `prelude serve`，在其他终端执行 `prelude run -- 程序` 或 `prelude tui --connect` | 当前用户的独立进程 | 每个客户端按自己的显示能力绘制 |
 | 已有桌面兼容版 | [保留 Fcitx 插件的用法](native-input.md#fcitx-兼容版) | `prelude-service` 内嵌引擎和 Fcitx 核心库 | 配套模块和原生面板 |
-| 没有图形界面或会话总线 | `prelude-local tui` 或 `prelude-local tui -- 程序` | 默认复用同一用户的服务，可选进程内引擎 | 终端字符、真彩色或 VGA 点阵 |
-| 为新编辑器接入 | `prelude-local stdio` 或 [本地协议](#接入新的编辑器) | 子进程或 Unix 套接字 | 编辑器自己绘制，也可复用 Linux 客户端 |
+| 没有图形界面或会话总线 | `prelude tui` 或 `prelude tui -- 程序` | 默认复用同一用户的服务，可选进程内引擎 | 终端字符、真彩色或 VGA 点阵 |
+| 为新编辑器接入 | `prelude stdio` 或 [本地协议](#接入新的编辑器) | 子进程或 Unix 套接字 | 编辑器自己绘制，也可复用 Linux 客户端 |
 | Windows 全桌面 | 注册后在系统里选择闻弦，见 [Windows 安装](native-input.md#windows) | 自动启动的 `PreludeServer.exe`，所有程序共用一份 | 各程序内的输入 DLL |
 | 已有 Fcitx 或 IBus 环境 | 安装一种对应的[引擎插件](native-input.md#ubuntu-2404) | 所选框架内 | 该框架或客户端 |
 
 `prelude-local` 不需要 Qt、GTK、Fcitx、IBus、D-Bus、systemd 或桌面会话。桌面和 TUI 先启动哪一个都可以，它们连接同一个用户套接字。模型、词典和按个人设置允许的学习数据由服务管理。每个输入框单独保存草稿、光标和候选。桌面之间可共享当前输入方式、标点与系统明暗选择，终端仍可独立切换、选择外观。
+
+## Linux 命令速查
+
+安装后运行 `prelude --help` 查看当前包支持的命令，`prelude help service` 和 `prelude help settings` 分别列出服务操作和设置项。Bash、Zsh 和 Fish 可用 Tab 补全。未安装图形界面的版本直接运行 `prelude` 会显示帮助。
+
+| 要做的事 | 命令 |
+| --- | --- |
+| 打开图形设置或终端设置 | `prelude` 或 `prelude config` |
+| 在终端输入中文，查看外观列表 | `prelude tui`、`prelude styles` |
+| 查看版本和 Nix 构建标识 | `prelude --version` |
+| 查看服务接口，检查当前环境的 Qt 模块 | `prelude status`、`prelude status --input` |
+| 分别测试内置模型和运行中的引擎 | `prelude doctor --isolated`、`prelude doctor --connect` |
+| 查看学习开关和离线模型状态 | `prelude settings learn`、`prelude settings prediction status` |
+| 临时在单个应用中试用 | `prelude run --temporary -- kate --block -n --startanon` |
+| 管理个人登录项 | `prelude service enable`、`prelude service disable` |
+| 手动检查 NixOS 当前版本并按需重载 | [`prelude service reload`](nix.md#切换系统后自动更新) |
+
+旧脚本仍可调用 `prelude-local`、`prelude-settings`、`prelude-session`、`prelude-run` 和 `prelude --check-input`。脚本要读取状态时可用 `prelude status --json`，输出兼容 `prelude-session --check`。框架启动项仍直接运行适配进程，以保留合成器传递的文件描述符。
 
 ### 快速构建
 
@@ -24,9 +42,9 @@ Linux 默认使用闻弦独立服务。使用 NixOS 安装模块或安装桌面 
 
 ```sh
 nix build --impure -f nix/local.nix default -o result-prelude
-./result-prelude/bin/prelude-local doctor
-./result-prelude/bin/prelude-run --temporary -- kate --block -n --startanon
-./result-prelude/bin/prelude-run --temporary -- konsole --separate
+./result-prelude/bin/prelude doctor
+./result-prelude/bin/prelude run --temporary -- kate --block -n --startanon
+./result-prelude/bin/prelude run --temporary -- konsole --separate
 ```
 
 `default`、`prelude` 和 `prelude-global` 是同一份独立桌面包。省去图形设置可换成 `prelude-session`，仅终端用 `prelude-local`，只需要单应用 Qt 6 / GTK 直连用 `prelude-direct`。内嵌 Fcitx 运行时的兼容版改用 `prelude-with-addons`。完整的 NixOS 接入见[独立会话服务](nix.md#独立会话服务)。
@@ -40,8 +58,8 @@ cmake -S platforms -B build/local -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/local --parallel 4
 ctest --test-dir build/local --output-on-failure
 cmake --install build/local
-"$prefix/bin/prelude-local" doctor --isolated
-"$prefix/bin/prelude-local" tui
+"$prefix/bin/prelude" doctor --isolated
+"$prefix/bin/prelude" tui
 ```
 
 需要图形直连时单独加 `-DPRELUDE_DIRECT_QT=ON`、`-DPRELUDE_DIRECT_QT5=ON`、`-DPRELUDE_DIRECT_GTK3=ON` 或 `-DPRELUDE_DIRECT_GTK4=ON`。它们需要 Pango/Cairo、xkbcommon、pkg-config 和所选工具包的开发文件。Qt 6 需要与应用相匹配的 GUI 私有头文件。Ubuntu 24.04 上的相应包包括 `qt6-base-private-dev`、`qt6-base-dev`、`libgtk-3-dev`、`libgtk-4-dev`、`libpango1.0-dev` 和 `libxkbcommon-dev`。私有模块装在安装前缀的库目录下，启动器按配置时的路径加载。换安装前缀时重新配置和安装。
@@ -70,15 +88,15 @@ file "$dest/bin/prelude-local"
 
 ## KDE 应用显示了另一套候选框
 
-先运行 `prelude-session --check` 和 `prelude --check-input`。在独立版中，KWin 应显示 `"wayland":"input-method-v1"`。默认的 Qt 直连应用会显示 `"qtModule":"prelude-local"`。两个命令检查的范围不同，前者显示当前桌面服务的接口，后者只报告设置窗口实际加载的模块。修改登录配置后，旧进程要重新启动才会读到新的模块路径，包括已经驻留在后台的编辑器和终端。用户自己设置的 `QT_IM_MODULE`、`GTK_IM_MODULE` 和其他输入法的登录项也可能影响选择。
+先运行 `prelude status --json` 和 `prelude status --input`。在独立版中，KWin 应显示 `"wayland":"input-method-v1"`。默认的 Qt 直连应用会显示 `"qtModule":"prelude-local"`。两个命令检查的范围不同，前者显示当前桌面服务的接口，后者只报告设置窗口实际加载的模块。修改登录配置后，旧进程要重新启动才会读到新的模块路径，包括已经驻留在后台的编辑器和终端。用户自己设置的 `QT_IM_MODULE`、`GTK_IM_MODULE` 和其他输入法的登录项也可能影响选择。
 
 若使用 `prelude-service` 兼容版，Qt 程序可能先找到发行版自带的 `fcitx` 插件。它可以正常选词，但会自行绘制部分提示。下面几步用于诊断兼容版。
 
 1. 在「键盘外观」打开「闻弦候选窗」，确认想要的样式、深浅色、字号和排列。若希望所有应用都把拼写放在候选框，打开「仅在候选栏显示原始输入」。行内文字的字体和下划线通常由应用绘制。
-2. 在「系统与快捷键」查看本窗口的模块，或运行 `prelude --check-input`。`qtModule` 为 `prelude` 表示这个进程加载了配套桥接模块，`fcitx` 表示检测到未配套的 Qt 模块，`prelude-local` 表示私有套接字客户端，`other` 包括原生 Wayland 等其他路径。`serviceActive` 反映桌面服务与兼容接口是否由同一个总线连接持有。`kwinSelected` 表示 KWin 的配置选择，和进程实际使用的输入模块是两个问题。诊断只查看自己的动态库，不查看别的窗口、按键和正文。
-3. 已在运行桌面服务时，可以试 `prelude-qt -- kate --block -n --startanon`、`prelude-qt -- konsole --separate`。Qt 5 使用 `prelude-qt --qt5 -- 程序`。检查实际效果时请启动独立窗口进程，复用旧进程仍会沿用旧模块。也可用 `prelude-qt -- prelude --check-input` 检查启动器。
+2. 在「系统与快捷键」查看本窗口的模块，或运行 `prelude status --input`。`qtModule` 为 `prelude` 表示这个进程加载了配套桥接模块，`fcitx` 表示检测到未配套的 Qt 模块，`prelude-local` 表示私有套接字客户端，`other` 包括原生 Wayland 等其他路径。`serviceActive` 反映桌面服务与兼容接口是否由同一个总线连接持有。`kwinSelected` 表示 KWin 的配置选择，和进程实际使用的输入模块是两个问题。诊断只查看自己的动态库，不查看别的窗口、按键和正文。
+3. 已在运行桌面服务时，可以试 `prelude-qt -- kate --block -n --startanon`、`prelude-qt -- konsole --separate`。Qt 5 使用 `prelude-qt --qt5 -- 程序`。检查实际效果时请启动独立窗口进程，复用旧进程仍会沿用旧模块。也可用 `prelude-qt -- prelude status --input` 检查启动器。
 4. [NixOS 模块](nix.md)在启用工具包模块、有效的 `QT_IM_MODULE` 为 `fcitx`、尚未设置 `QT_IM_MODULES` 时，给新会话设置 `QT_IM_MODULES='prelude;fcitx'`。Qt 会先尝试专用名称，再用兼容模块。单独指定过的模块列表和其他输入法选择会保留。使用更新后的系统配置并重新登录，才能让桌面启动的进程继承新环境。只重启服务不能替换已加载的模块。
-5. 应用仍有问题时，可以用 `prelude-run --temporary -- 程序` 单独测试直连客户端。在需要完全走 KWin 原生输入的环境，可以设 `i18n.inputMethod.prelude.toolkitModules = false`，同时检查是否另行设置过 `QT_IM_MODULES`、`QT_IM_MODULE`、`GTK_IM_MODULE`。先保留原配置，以便恢复。
+5. 应用仍有问题时，可以用 `prelude run --temporary -- 程序` 单独测试直连客户端。在需要完全走 KWin 原生输入的环境，可以设 `i18n.inputMethod.prelude.toolkitModules = false`，同时检查是否另行设置过 `QT_IM_MODULES`、`QT_IM_MODULE`、`GTK_IM_MODULE`。先保留原配置，以便恢复。
 
 Qt 通过[插件搜索路径](https://doc.qt.io/qt-6/deployment-plugins.html)发现输入模块，支持多模块的版本按[输入上下文工厂的选择顺序](https://github.com/qt/qtbase/blob/dev/src/gui/kernel/qplatforminputcontextfactory.cpp)尝试名称。路径优先级会被应用包装脚本改变，专用名称可以消除与系统 `fcitx` 键的歧义。应用自带的 Qt 版本、沙盒允许加载的库和能够访问的套接字，仍然限制实际可用的客户端。
 
@@ -100,13 +118,13 @@ X11 与 XWayland 的 [XIM 适配层](../platforms/linux/direct/x11.cpp)读取 `X
 
 在 Plasma Wayland、Sway 或已接通 GNOME 扩展的会话中，让 GTK 使用桌面的文本输入通道。宿主负责切换提示与候选，沙盒无需读取个人词库、配置或服务套接字。Qt 优先使用 `prelude-local`，支持多模块的版本可回退到 `wayland`。Flatpak 应用仍需获准[连接 Wayland](https://docs.flatpak.org/en/latest/sandbox-permissions.html)且实际使用文本输入协议。
 
-如果旧登录环境里有 `GTK_IM_MODULE_FILE`，它可能使沙盒的 [GTK 3 模块查找](https://github.com/GNOME/gtk/blob/gtk-3-24/gtk/gtkimmodule.c)指向不可见的宿主路径。检查 `prelude --check-input`。原生通道已接通且 `privateGtk` 为 `true` 时，如果 `canUseNativeGtk` 也是 `true`，可以在「系统与快捷键」里点「改用 GTK 原生输入」。个人安装也可运行 `prelude-session --enable --wayland`。`gtkProfile` 报告个人登录配置，`wayland` 表示下次登录时 GTK 将使用桌面通道。重新登录后，`privateGtk` 应为 `false`。NixOS 用户改用 [`gtkDirect` 选项](nix.md#由-nixos-统一管理)。另行配置的全局环境和逐应用覆盖需单独核对。请勿对整个桌面强制 `GTK_IM_MODULE=wayland`，同一会话也可能运行 X11 程序。
+如果旧登录环境里有 `GTK_IM_MODULE_FILE`，它可能使沙盒的 [GTK 3 模块查找](https://github.com/GNOME/gtk/blob/gtk-3-24/gtk/gtkimmodule.c)指向不可见的宿主路径。检查 `prelude status --input`。原生通道已接通且 `privateGtk` 为 `true` 时，如果 `canUseNativeGtk` 也是 `true`，可以在「系统与快捷键」里点「改用 GTK 原生输入」。个人安装也可运行 `prelude service enable --wayland`。`gtkProfile` 报告个人登录配置，`wayland` 表示下次登录时 GTK 将使用桌面通道。重新登录后，`privateGtk` 应为 `false`。NixOS 用户改用 [`gtkDirect` 选项](nix.md#由-nixos-统一管理)。另行配置的全局环境和逐应用覆盖需单独核对。请勿对整个桌面强制 `GTK_IM_MODULE=wayland`，同一会话也可能运行 X11 程序。
 
 应用自行绘制的预编辑、系统输入源切换器、未接入原生协议的沙盒以及外部框架面板仍由各自管理。字体、系统配色和合成器效果也会影响显示。
 
 ## 不经过 Fcitx 的全桌面输入
 
-安装一次，按登录会话启动。`prelude-session` 是登录管理命令，`prelude-global` 是常驻显示适配进程，`prelude-local serve` 是唯一加载输入引擎的共享服务。先启动终端或桌面都可以。普通用户不需要按程序设置启动器，也无需为服务创建 systemd 单元。
+安装一次，按登录会话启动。`prelude service` 是登录管理命令，`prelude-global` 是常驻显示适配进程，`prelude serve` 是唯一加载输入引擎的共享服务。先启动终端或桌面都可以。普通用户不需要按程序设置启动器，也无需为服务创建 systemd 单元。
 
 ### 启用、检查和恢复
 
@@ -115,32 +133,32 @@ X11 与 XWayland 的 [XIM 适配层](../platforms/linux/direct/x11.cpp)读取 `X
 个人安装、已有其他输入法或希望主动切换时，在[快速构建](#快速构建)的目录执行以下命令，或用图形设置的「系统与快捷键」启用。切换前请保存未完成的输入，并检查原框架的登录项，避免两个输入法同时工作。
 
 ```sh
-./result-prelude/bin/prelude-session --enable
+./result-prelude/bin/prelude service enable
 # 注销并重新登录
-./result-prelude/bin/prelude-session --check
-./result-prelude/bin/prelude --check-input
-./result-prelude/bin/prelude-local doctor --connect
+./result-prelude/bin/prelude status --json
+./result-prelude/bin/prelude status --input
+./result-prelude/bin/prelude doctor --connect
 ```
 
-- `--enable` 在 `XDG_CONFIG_HOME`（默认 `~/.config`）中安装登录、`environment.d` 与 Plasma 环境链接，并记录安装前缀。它保留同名手写文件。在 Plasma Wayland 上通过 KConfig 工具备份和选择虚拟键盘。[Plasma 5.27](https://github.com/KDE/kwin/blob/v5.27.11/src/main_wayland.cpp) 使用同一个 `Wayland/InputMethod` 配置键，重新登录后生效。
+- `prelude service enable` 在 `XDG_CONFIG_HOME`（默认 `~/.config`）中安装登录、`environment.d` 与 Plasma 环境链接，并记录安装前缀。它保留同名手写文件。在 Plasma Wayland 上通过 KConfig 工具备份和选择虚拟键盘。[Plasma 5.27](https://github.com/KDE/kwin/blob/v5.27.11/src/main_wayland.cpp) 使用同一个 `Wayland/InputMethod` 配置键，重新登录后生效。
 - 旧版升级时，工具会识别两版原样生成的自动启动项。如果旧 Plasma 环境脚本和旧键盘安装路径也匹配，升级时沿用 `previous-input-method` 里的原选择，保留原备份。旧版可能在 `~/.xprofile` 或 `~/.xsessionrc` 写过 `# >>> prelude-session >>>` 标记块。命令会提示检查，保留手写内容和登录脚本。换安装目录或停用时请一并检查这些旧标记块。
-- `--enable --wayland` 保留 Qt、XIM，让 GTK 选择原生模块。个人启用后，Plasma 环境脚本会清除继承的 `GTK_IM_MODULE` 和 `GTK_IM_MODULE_FILE`，不会修改原配置文件。Plasma Wayland 和 Sway 自动选用这一路径，其他桌面检测到原生服务或活动的 GNOME 扩展时也会选用。
-- `--enable --direct` 为缺少原生协议的桌面增加 GTK 3/4 直连和 GTK 3 私有索引。
-- `--enable --native` 仅启用原生协议和 XIM，不设置应用内模块。`--env` 同样接受这三种选项，输出可供自定义会话使用的环境脚本。登录配置不会删除其他软件写入的环境变量。
-- `--enable --gnome` 在 GNOME Wayland 中显式启用随包扩展和 `--wayland` 配置。先检查 Shell 是否发现了扩展，再检查[扩展的实际运行状态](https://github.com/GNOME/gnome-shell/blob/46.0/subprojects/extensions-tool/src/command-list.c)。未发现或未能启动时保留原登录配置。不会开启所有扩展或跳过 Shell 的版本检查。图形界面的「启用 GNOME 扩展与原生输入」调用同一入口。
-- `--check` 输出 JSON。`running` 表示显示适配进程存活，`nativeWayland` 表示已接通 Wayland 输入法协议或 GNOME 扩展。`wayland` 区分 `input-method-v1`、`input-method-v2` 与 `none`。`xim` 和 `shell` 对应 XIM 和 GNOME 扩展。`toolkit` 表示到本地服务的连接状态。`--kwin-selected` 通过退出状态报告 KWin 是否选中了闻弦独立服务。
-- `./result-prelude/bin/prelude-session --disable` 撤销本工具管理的链接并停用系统 DEB 的自动接入，在 KWin 仍选中闻弦且有备份时恢复先前的选择。手动选中的闻弦若没有备份，则保留个人选择，可在「虚拟键盘」中自行切回。注销后所有程序才会放弃旧环境。正在运行的 TUI 可以继续使用。在 GNOME 中停用时只撤销闻弦代为启用的扩展。手动启用的 GNOME 扩展可另外用 `gnome-extensions disable prelude@wenxian.org` 停用。
-- `prelude-global --stop` 仅停止普通启动的适配进程，不能关闭由 KWin 管理的键盘。旧入口 `prelude-wayland` 和 `prelude-x11` 分别等价于 `prelude-global --wayland` 和 `--xim`，二者都是单接口调试入口。日常同时需要两个接口时使用默认 `--auto`。
+- `prelude service enable --wayland` 保留 Qt、XIM，让 GTK 选择原生模块。个人启用后，Plasma 环境脚本会清除继承的 `GTK_IM_MODULE` 和 `GTK_IM_MODULE_FILE`，不会修改原配置文件。Plasma Wayland 和 Sway 自动选用这一路径，其他桌面检测到原生服务或活动的 GNOME 扩展时也会选用。
+- `prelude service enable --direct` 为缺少原生协议的桌面增加 GTK 3/4 直连和 GTK 3 私有索引。
+- `prelude service enable --native` 仅启用原生协议和 XIM，不设置应用内模块。`prelude service env` 同样接受这三种选项，输出可供自定义会话使用的环境脚本。登录配置不会删除其他软件写入的环境变量。
+- `prelude service enable --gnome` 在 GNOME Wayland 中显式启用随包扩展和 `--wayland` 配置。先检查 Shell 是否发现了扩展，再检查[扩展的实际运行状态](https://github.com/GNOME/gnome-shell/blob/46.0/subprojects/extensions-tool/src/command-list.c)。未发现或未能启动时保留原登录配置。不会开启所有扩展或跳过 Shell 的版本检查。图形界面的「启用 GNOME 扩展与原生输入」调用同一入口。
+- `prelude status --json` 输出 JSON。`running` 表示显示适配进程存活，`nativeWayland` 表示已接通 Wayland 输入法协议或 GNOME 扩展。`wayland` 区分 `input-method-v1`、`input-method-v2` 与 `none`。`xim` 和 `shell` 对应 XIM 和 GNOME 扩展。`toolkit` 表示到本地服务的连接状态。`prelude service selected` 通过退出状态报告 KWin 是否选中了闻弦独立服务。
+- `./result-prelude/bin/prelude service disable` 撤销本工具管理的链接并停用系统 DEB 的自动接入，在 KWin 仍选中闻弦且有备份时恢复先前的选择。手动选中的闻弦若没有备份，则保留个人选择，可在「虚拟键盘」中自行切回。注销后所有程序才会放弃旧环境。正在运行的 TUI 可以继续使用。在 GNOME 中停用时只撤销闻弦代为启用的扩展。手动启用的 GNOME 扩展可另外用 `gnome-extensions disable prelude@wenxian.org` 停用。
+- `prelude service stop` 仅停止普通启动的适配进程，不能关闭由 KWin 管理的键盘。旧入口 `prelude-wayland` 和 `prelude-x11` 分别等价于 `prelude service run --wayland` 和 `--xim`，二者都是单接口调试入口。日常同时需要两个接口时使用默认 `--auto`。
 
 ### 在各桌面启用
 
 | 环境 | 接入方式和检查 |
 | --- | --- |
 | KDE Plasma Wayland | [KWin](https://github.com/KDE/kwin/blob/v6.8.3/src/inputmethod.cpp) 把 [v1 输入法](https://wayland.app/protocols/input-method-unstable-v1) 连接交给「系统设置 → 虚拟键盘」中的选中项。KWin 启动服务后，XDG 登录项会跳过重复启动。同一进程可连接 XWayland。只打包 Qt 6 模块时，通过 `QT_IM_MODULES` 提供多模块选择，Qt 5 与早期 Qt 6 可走 KWin 原生协议。 |
-| Sway | [v2 输入法](https://wayland.app/protocols/input-method-unstable-v2) 和虚拟键盘均可用时支持原生输入。未读取 XDG 自动启动的会话可在配置中加入 `exec prelude-session --start`，命令须在登录路径中。 |
-| GNOME Wayland | 运行一次 `prelude-session --enable` 并重新登录，可使用 Qt 和 GTK 直连。要让原生应用或沙盒接入，安装后重新登录，在「系统与快捷键」选择「启用 GNOME 扩展与原生输入」，或运行 `prelude-session --enable --gnome`。已有进程需下次登录才能统一更新环境。扩展清单包含 Shell 46 和 51，`share/gnome-shell/extensions` 必须在 Shell 数据搜索路径内。Ubuntu 精简环境中若 `gnome-extensions list` 运行失败，检查是否安装了 `gjs`。 |
-| X11 桌面 | XIM 客户端使用 `XMODIFIERS=@im=prelude`，Qt 和 GTK 使用配套客户端。若登录环境不读取 `environment.d`，可在个人登录脚本里加入 `eval "$(prelude-session --env)"`。工具不会改写 shell 配置。 |
-| 自行启动的窗口管理器 | 例如在 `~/.xinitrc` 里写 `exec prelude-session i3`，由整个桌面继承环境。其他 Wayland 合成器请按 `--check` 的实际结果选择原生协议或工具包直连。 |
+| Sway | [v2 输入法](https://wayland.app/protocols/input-method-unstable-v2) 和虚拟键盘均可用时支持原生输入。未读取 XDG 自动启动的会话可在配置中加入 `exec prelude service start`，命令须在登录路径中。 |
+| GNOME Wayland | 运行一次 `prelude service enable` 并重新登录，可使用 Qt 和 GTK 直连。要让原生应用或沙盒接入，安装后重新登录，在「系统与快捷键」选择「启用 GNOME 扩展与原生输入」，或运行 `prelude service enable --gnome`。已有进程需下次登录才能统一更新环境。扩展清单包含 Shell 46 和 51，`share/gnome-shell/extensions` 必须在 Shell 数据搜索路径内。Ubuntu 精简环境中若 `gnome-extensions list` 运行失败，检查是否安装了 `gjs`。 |
+| X11 桌面 | XIM 客户端使用 `XMODIFIERS=@im=prelude`，Qt 和 GTK 使用配套客户端。若登录环境不读取 `environment.d`，可在个人登录脚本里加入 `eval "$(prelude service env)"`。工具不会改写 shell 配置。 |
+| 自行启动的窗口管理器 | 例如在 `~/.xinitrc` 里写 `exec prelude run --session -- i3`，由整个桌面继承环境。其他 Wayland 合成器请按 `prelude status --json` 的实际结果选择原生协议或工具包直连。 |
 
 在 GNOME 下，扩展把有文本焦点的按键交给本地适配进程。协议用同一用户的 Unix 套接字直连，无需另设 D-Bus 服务。扩展断开或停用时恢复 Shell 输入法，锁屏、登录界面和标记为敏感的输入框不交给闻弦。各版本的 [Clutter 46](https://github.com/GNOME/mutter/blob/46.0/clutter/clutter/clutter-input-method.h) 和 [Clutter 51](https://github.com/GNOME/mutter/blob/51.1/clutter/clutter/clutter-input-method.h) 接口差异由扩展处理。
 
@@ -178,7 +196,7 @@ Linux 常驻客户端在图形设置程序成功启动时接管 `Ctrl + Shift + 
 
 新构建目录会把未指定的宿主和客户端选项保存为 `AUTO`。可以重复配置同一目录。显式 `ON` 和 `OFF` 会保留，恢复自动选择可用 `-DPRELUDE_SESSION=AUTO` 等。旧版缓存里的布尔值无法区分来源，会按显式选择保留。升级时可新建构建目录，或只把要重新推导的字段改为 `AUTO`。切换组合后应使用空的安装目录或新的 `DESTDIR`，CMake 不会删除以前安装的文件。
 
-全局服务安装在 `/usr` 时默认启用 `PRELUDE_SYSTEM_LOGIN`，提供 XDG 登录项和 Plasma 环境脚本，启用 X11 时也提供 Xsession 脚本。其他前缀默认不安装系统登录项。个人目录安装后运行 `"$HOME/.local/bin/prelude-session" --enable`。可在构建目录的 `linux/install-components.txt` 查看实际安装组件。
+全局服务安装在 `/usr` 时默认启用 `PRELUDE_SYSTEM_LOGIN`，提供 XDG 登录项和 Plasma 环境脚本，启用 X11 时也提供 Xsession 脚本。其他前缀默认不安装系统登录项。个人目录安装后运行 `"$HOME/.local/bin/prelude" service enable`。可在构建目录的 `linux/install-components.txt` 查看实际安装组件。
 
 `python3 platforms/tests/linux-options.py` 用临时目录检查默认值、缓存切换和 DEB 入口，普通 CTest 已包含这项检查。加 `--native` 会逐项配置完整工程，需备齐上述开发库、Qt 5.15 私有头文件及两个框架的开发库。两种检查都不安装程序或修改登录配置。
 
@@ -222,14 +240,14 @@ sudo apt install ./dist/session-deb/prelude-ime-*.deb
 ## 用终端输入
 
 ```sh
-prelude-local tui                        # 在当前终端里启动 $SHELL，带输入法
-prelude-local tui -- bash --noprofile --norc
-prelude-local tui > message.txt          # 只编辑一行，等同于 --line
+prelude tui                        # 在当前终端里启动 $SHELL，带输入法
+prelude tui -- bash --noprofile --norc
+prelude tui > message.txt          # 只编辑一行，等同于 --line
 ```
 
 ### 在 shell 和全屏程序里连续输入
 
-Konsole、foot 等终端已经能用桌面输入时，直接打字即可。如果想改用终端自己的样式，先用 Shift 把桌面输入切到直通，再用 `prelude-local tui --connect --style card --colors nord` 并按 Ctrl+]。这时桌面保持直通，TUI 独立组词。子程序只接收确认后的文字。没有共享服务时去掉 `--connect`。
+Konsole、foot 等终端已经能用桌面输入时，直接打字即可。如果想改用终端自己的样式，先用 Shift 把桌面输入切到直通，再用 `prelude tui --connect --style card --colors nord` 并按 Ctrl+]。这时桌面保持直通，TUI 独立组词。子程序只接收确认后的文字。没有共享服务时去掉 `--connect`。
 
 启动后照常使用终端。按 Ctrl+空格切到中文，光标旁短暂显示当前输入方式，再按一次回到直通。中文状态下连续输入 `nihao`、空格、`shijie`、空格，文字直接进入 shell、vim 或 tmux。候选浮在光标下方，下方放不下时移到上方，横竖排、每页数量和配色跟随桌面设置。
 
@@ -255,10 +273,10 @@ Konsole、foot 等终端已经能用桌面输入时，直接打字即可。如�
 ### 外观
 
 ```sh
-prelude-local config                           # 在「终端外观」里预览并保存
-prelude-local tui --styles                     # 在当前终端里列出全部预设、外形和配色
-prelude-local tui --preset catppuccin          # 只对这一次生效
-prelude-local tui --style card --colors nord
+prelude config                           # 在「终端外观」里预览并保存
+prelude styles                     # 在当前终端里列出全部预设、外形和配色
+prelude tui --preset catppuccin          # 只对这一次生效
+prelude tui --style card --colors nord
 ```
 
 预设把外形、配色和排列搭配在一起，共 60 套：
@@ -305,7 +323,7 @@ prelude-local tui --style card --colors nord
 
 ### 在终端里配置
 
-`prelude-local config` 提供不依赖图形环境的设置界面，可在 SSH 和虚拟控制台里使用。共九页：终端外观、输入设置、语言与切换、预测引擎、短语与记录、语言包与词库、输入工具、键盘外观、系统与快捷键。修改后立即保存。
+`prelude config` 提供不依赖图形环境的设置界面，可在 SSH 和虚拟控制台里使用。共九页：终端外观、输入设置、语言与切换、预测引擎、短语与记录、语言包与词库、输入工具、键盘外观、系统与快捷键。修改后立即保存。
 
 | 键 | 作用 |
 | --- | --- |

@@ -60,7 +60,8 @@ endif()
 
 if(BUILD_TESTING)
   add_test(NAME global-session COMMAND "${Python3_EXECUTABLE}" -B
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/global-session.py" $<TARGET_FILE:prelude-global> "${LOCAL_CLI}" "${ASSETS}")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/global-session.py" $<TARGET_FILE:prelude-global> "${LOCAL_CLI}" "${ASSETS}"
+    $<$<BOOL:${PRELUDE_WAYLAND}>:--wayland>)
   add_test(NAME session-login COMMAND "${Python3_EXECUTABLE}" -B
     "${CMAKE_CURRENT_SOURCE_DIR}/../../tests/session-login.py"
     "${CMAKE_CURRENT_SOURCE_DIR}/../direct/prelude-session.in")

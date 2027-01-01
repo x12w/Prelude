@@ -22,13 +22,13 @@ nix build -f nix/local.nix default --no-link --print-out-paths
 
 ```sh
 nix build --impure -f nix/local.nix default -o result-prelude-global
-./result-prelude-global/bin/prelude-session --enable
+./result-prelude-global/bin/prelude service enable
 # 注销并重新登录后
-./result-prelude-global/bin/prelude-session --check
-./result-prelude-global/bin/prelude --check-input
+./result-prelude-global/bin/prelude status --json
+./result-prelude-global/bin/prelude status --input
 ```
 
-停用时执行 `./result-prelude-global/bin/prelude-session --disable`，再重新登录。切换 Nix 存储路径后，用新的 `prelude-session --enable` 更新本工具创建的链接。只用服务和终端时可以选 `prelude-local`。
+停用时执行 `./result-prelude-global/bin/prelude service disable`，再重新登录。切换 Nix 存储路径后，用新的 `prelude service enable` 更新本工具创建的链接。只用服务和终端时可以选 `prelude-local`。
 
 ### 由 NixOS 统一管理
 
@@ -48,6 +48,25 @@ i18n.inputMethod = {
 - 缺少原生 Wayland 接口的桌面可设 `i18n.inputMethod.prelude.gtkDirect = true;`。如果使用 GNOME 扩展并已接通原生输入，设为 `false`，避免向沙盒传入宿主的 GTK 3 索引。参见[各桌面接入](portability.md#在各桌面启用)。
 - `addons`、`quickPhrase`、`settings.inputMethod` 等只在 `compat` 下生效。`settings.desktop` 在两个后端都可用。
 
+### 切换系统后自动更新
+
+`i18n.inputMethod.prelude.autoReload` 默认为 `true`，需要同时开启 `autoStart` 并安装桌面服务。NixOS 每次激活后，用户级 `prelude-refresh.service` 会在后台核对会话。单独执行 `nix build` 不触发更新。只想自行管理重载时，把 `autoReload` 设为 `false` 即可保留登录启动。
+
+独立版分别检查显示适配进程和预测进程的 Nix 存储路径。同一版本号下重新构建或更换模型也能识别。服务路径一致时，保留原进程。更新时先加载新模型，再交接本地套接字。KWin 仍选中系统提供的闻弦时才通知它重读配置。检查不会改写个人 `kwinrc`，也会保留手动指定的私有服务。
+
+新启动的应用从用户 systemd 和 D-Bus 激活环境获取模块配置。Qt 和 GTK 直连路径经由 `/run/current-system/sw/lib/prelude` 指向当前系统。已运行的应用无法直接更换载入的插件，保留旧环境的终端和启动器也可能继续传递旧值。遇到不一致时，先重新打开相应程序。若本次交接检测到 KWin 原先运行的是闻弦兼容版，会为已打开的旧客户端保留一个临时兼容服务，注销时退出。
+
+```sh
+prelude --version
+prelude status --json
+prelude status --input
+prelude doctor --connect
+prelude service reload
+journalctl --user -b -u prelude-refresh.service
+```
+
+`prelude service reload` 与自动更新运行同一项检查，适用于启用了上述功能的 NixOS 用户。`service stop` 只停止普通启动的适配器。KWin 管理的虚拟键盘请在系统设置中切换。
+
 ## 先试用，不切换系统
 
 Nix 需要 `nix-command` 和 `flakes`。在已经支持 flakes 的 NixOS 配置里可以持久启用它们。
@@ -63,9 +82,9 @@ nix flake show
 nix flake check
 nix build --no-link --print-out-paths
 nix run .
-nix run .#settings -- undo-pick
-nix run .#local -- tui
-nix run .#direct -- --temporary -- kate --block -n --startanon
+nix run . -- settings undo-pick
+nix run . -- tui
+nix run . -- run --temporary -- kate --block -n --startanon
 ```
 
 `nix run .` 打开图形设置和试打。只试用时无需启用输入服务。`nix build` 只生成包，`nix flake check` 检查模块和安装布局。支持 `x86_64-linux` 和 `aarch64-linux`，检查会在本机架构上构建。
@@ -138,7 +157,7 @@ imports = [ inputs.prelude.nixosModules.install ];
 
 在兼容版中，Qt 默认使用 `QT_IM_MODULE=fcitx`。若未另行指定，模块设置 `QT_IM_MODULES='prelude;fcitx'`，支持多模块的 Qt 先查找闻弦配套客户端。其他原生 Wayland 应用继续走合成器，X11 保留 XIM。兼容版使用自己的运行时，请勿额外自启第二个 Fcitx 服务。
 
-若只是部分应用的候选框和切换提示与预览不同，先运行 `prelude --check-input`，再通过 `prelude-qt -- kate --block -n --startanon` 启动新进程对照。更新系统配置后重新登录。`prelude-qt` 连接已有桌面服务，`prelude-run --temporary` 启动一份私有服务，两者的依赖和适用范围见[平台接入](portability.md#kde-应用显示了另一套候选框)。
+若只是部分应用的候选框和切换提示与预览不同，先运行 `prelude status --input`，再通过 `prelude-qt -- kate --block -n --startanon` 启动新进程对照。更新系统配置后重新登录。`prelude-qt` 连接已有桌面服务，`prelude run --temporary` 启动一份私有服务，两者的依赖和适用范围见[平台接入](portability.md#kde-应用显示了另一套候选框)。
 
 ### KDE Plasma 6 与 Wayland
 
@@ -179,7 +198,7 @@ done
 
 Plasma 优先使用用户目录中的同名启动项。确认旧的 `org.wenxian.Prelude.desktop` 和 `org.wenxian.Prelude.InputMethod.desktop` 来自手动安装后，将它们备份到 `applications` 目录之外。同时检查 `~/.local/bin/prelude` 是否仍链接旧包。保留个人配置、词库和模型目录。运行 `kbuildsycoca6 --noincremental` 刷新菜单缓存。
 
-重新登录后，用 `prelude-session --check` 和 `prelude --check-input` 核对独立服务的接入情况。仅使用兼容版时，可通过下面的总线查询查看运行中的旧服务。
+重新登录后，用 `prelude status --json` 和 `prelude status --input` 核对独立服务的接入情况。仅使用兼容版时，可通过下面的总线查询查看运行中的旧服务。
 
 ```bash
 pid=$(qdbus org.freedesktop.DBus /org/freedesktop/DBus \

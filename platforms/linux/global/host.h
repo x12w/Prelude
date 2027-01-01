@@ -13,6 +13,7 @@ struct Running;
 Running *prelude_global_start(bool managed, bool dark);
 void prelude_global_publish(Running *, uint8_t frontends, bool dark);
 int prelude_global_control(const Running *);
+int prelude_global_engine(const Running *);
 bool prelude_global_stopping(const Running *);
 bool prelude_global_request_stop();
 void prelude_global_stop(Running *);

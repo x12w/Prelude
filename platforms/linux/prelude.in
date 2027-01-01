@@ -1,0 +1,206 @@
+#!/bin/sh
+# Keep the launcher independent of Qt and never find a backend via PATH.
+set -eu
+bin='@CMAKE_INSTALL_FULL_BINDIR@'
+gui='@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-gui'
+
+# The three shell adapters pass only complete words. Never dispatch them
+# as commands (or run Qt, change settings or inspect user data on Tab).
+suggest() {
+    if [ "$#" -eq 0 ]; then
+        [ ! -x "$gui" ] || printf '%s\n' gui
+        [ ! -x "$bin/prelude-local" ] || printf '%s\n' config tui styles doctor serve stdio
+        [ ! -x "$bin/prelude-run" ] || printf '%s\n' run
+        if [ -x "$bin/prelude-session" ] || [ -x "$bin/prelude-service" ]; then
+            printf '%s\n' status service
+        fi
+        printf '%s\n' settings help --version
+    elif [ "$#" -eq 1 ]; then
+        case "$1" in
+            help) suggest ;;
+            service)
+                printf '%s\n' start
+                [ ! -x "$bin/prelude-session" ] || printf '%s\n' status reload stop enable disable env selected run ;;
+            status)
+                [ ! -x "$bin/prelude-session" ] || printf '%s\n' --json
+                [ ! -x "$gui" ] || printf '%s\n' --input ;;
+            config) printf '%s\n' --ascii --connect ;;
+            tui) printf '%s\n' --private --line --ascii --connect --isolated --preset --style --colors --styles ;;
+            run)
+                printf '%s\n' --temporary --
+                [ ! -x "$bin/prelude-session" ] || printf '%s\n' --session ;;
+            doctor|stdio) printf '%s\n' --connect --isolated --data --socket ;;
+            serve) printf '%s\n' --data --socket --isolated --allow-learning ;;
+            settings) printf '%s\n' switch close undo-pick panel-preedit learn adaptive review-only \
+                training extension prediction english languages interests ;;
+        esac
+    elif [ "$#" -eq 2 ]; then
+        case "$1/$2" in
+            service/enable) printf '%s\n' --wayland --native --direct --gnome ;;
+            service/env) printf '%s\n' --wayland --native --direct ;;
+            service/run) printf '%s\n' --auto --wayland --xim --toolkit ;;
+            service/status) suggest status ;;
+            settings/switch|settings/close) printf '%s\n' first raw discard ;;
+            settings/undo-pick|settings/panel-preedit|settings/learn|settings/adaptive|settings/review-only)
+                printf '%s\n' on off ;;
+            settings/training) printf '%s\n' status now off daily weekly monthly ;;
+            settings/extension) printf '%s\n' layout style ;;
+            settings/prediction) printf '%s\n' status parts catalog set unset install restore ;;
+            settings/english) printf '%s\n' status check install restore ;;
+            settings/languages|settings/interests) printf '%s\n' check install ;;
+        esac
+    fi
+}
+
+usage() {
+    echo '闻弦 Prelude · prelude <command> [options]'
+    if [ -x "$gui" ]; then
+        echo '  gui                         图形设置 / Settings (default)'
+        echo '  status --input              检查当前应用的输入模块 / Qt input diagnostics'
+    fi
+    if [ -x "$bin/prelude-local" ]; then
+        echo '  config [--ascii|--connect]  终端设置 / Terminal settings'
+        echo '  tui [--private] [-- CMD]    终端输入 / Input in a shell or program'
+        echo '  styles                      外观列表 / List terminal styles'
+        echo '  doctor [--connect]          诊断本地引擎或运行中的服务 / Check engine'
+        echo '  serve | stdio [options]     套接字或标准输入输出 / Local input host'
+    fi
+    if [ -x "$bin/prelude-session" ]; then
+        echo '  status [--json]             检查输入服务 / Session status'
+        echo '  service <action>            服务管理 / See prelude service --help'
+        echo '  run --session -- CMD        启动桌面会话 / Start a desktop session'
+    elif [ -x "$bin/prelude-service" ]; then
+        echo '  service start               兼容服务 / Start compatibility service'
+    fi
+    if [ -x "$bin/prelude-run" ]; then
+        echo '  run [--temporary] -- CMD    应用输入 / Run a program with Prelude'
+    fi
+    echo '  settings <key> [value]      偏好、模型和词库 / Preferences and resources'
+    echo '  help [command] | --version  帮助或版本 / Help or version'
+}
+service_help() {
+    cat <<'HELP'
+prelude service <action>
+  status [--json]                    检查当前会话 / Inspect endpoints
+  start | stop                       启动或停止普通会话 / Start or stop an unmanaged session
+  reload                             核对并更新版本和环境 / Refresh a NixOS session
+  enable [--native|--direct|--wayland|--gnome]  设为登录启动 / Enable at login
+  disable                            撤销个人登录设置 / Undo user login setup
+  env [--native|--direct|--wayland]   输出环境变量 / Print shell exports
+  selected                           检查 KWin 是否选中闻弦 / Check KWin selection
+  run [--auto|--wayland|--xim|--toolkit]       前台运行 / Run a foreground adapter
+KWin 管理的虚拟键盘请在系统设置中切换。KWin owns the selected virtual keyboard.
+HELP
+}
+fail() { echo "prelude: $* (prelude --help)" >&2; exit 2; }
+launch() {
+    [ -x "$1" ] || fail "未安装 / not installed: ${1##*/}"
+    exec "$@"
+}
+status() {
+    case "$#/${1-}" in
+        1/--input) launch "$gui" --check-input ;;
+        1/--json) launch "$bin/prelude-global" --check ;;
+        0/) ;;
+        *) fail 'prelude status [--json|--input]' ;;
+    esac
+    if [ ! -x "$bin/prelude-global" ]; then
+        if [ -x "$bin/prelude-service" ]; then launch "$gui" --check-input; fi
+        launch "$bin/prelude-local" doctor --connect
+    fi
+    rc=0
+    report=$("$bin/prelude-global" --check) || rc=$?
+    printf 'Prelude @PROJECT_VERSION@  %s\n' "$bin"
+    printf '%s\n' "$report" | tr -d '{}"' | tr ',' '\n'
+    exit "$rc"
+}
+
+if [ "$#" -eq 0 ]; then
+    if [ -x "$gui" ]; then launch "$gui"; fi
+    usage
+    exit 0
+fi
+if [ "$1" = help ]; then
+    shift
+    if [ "$#" -eq 0 ]; then usage; exit 0; fi
+    [ "$#" -eq 1 ] || fail 'prelude help [command]'
+    set -- "$1" --help
+fi
+cmd=$1
+shift
+case "$cmd" in
+    __complete) suggest "$@" ;;
+    -h|--help) usage ;;
+    -V|--version|version)
+        build=${bin%/bin}
+        case "$build" in
+            /nix/store/*) build=${build##*/}; printf 'Prelude @PROJECT_VERSION@ (Nix %s)\n' "${build%%-*}" ;;
+            *) echo 'Prelude @PROJECT_VERSION@' ;;
+        esac ;;
+    gui)
+        case ${1-} in -h|--help) echo 'prelude gui [Qt options]'; exit 0 ;; esac
+        launch "$gui" "$@" ;;
+    --check-input|-platform|-platformpluginpath|-style|-stylesheet|-display|-session|-qmljsdebugger=*)
+        launch "$gui" "$cmd" "$@" ;;
+    settings)
+        case ${1-} in
+            ''|-h|--help)
+                [ -x "$bin/prelude-settings" ] || fail 'settings'
+                "$bin/prelude-settings" --help 2>&1 | sed 's/prelude-settings/prelude settings/g'
+                exit 0 ;;
+        esac
+        launch "$bin/prelude-settings" "$@" ;;
+    config|tui|doctor|serve|stdio)
+        case ${1-} in
+            -h|--help)
+                [ -x "$bin/prelude-local" ] || fail "$cmd"
+                "$bin/prelude-local" --help | sed "s/prelude-local /prelude /g"
+                exit 0 ;;
+        esac
+        launch "$bin/prelude-local" "$cmd" "$@" ;;
+    styles)
+        case "$#/${1-}" in
+            0/) launch "$bin/prelude-local" tui --styles ;;
+            1/--help|1/-h) echo 'prelude styles' ;;
+            *) fail 'prelude styles' ;;
+        esac ;;
+    run)
+        case ${1-} in
+            -h|--help) echo 'prelude run [--temporary|--session] -- PROGRAM [ARG ...]'; exit 0 ;;
+            --session)
+                shift
+                if [ "${1-}" = -- ]; then shift; fi
+                [ "$#" -gt 0 ] || fail 'prelude run --session -- PROGRAM'
+                launch "$bin/prelude-session" -- "$@" ;;
+        esac
+        launch "$bin/prelude-run" "$@" ;;
+    status)
+        case ${1-} in -h|--help) echo 'prelude status [--json|--input]'; exit 0 ;; esac
+        status "$@" ;;
+    service)
+        action=${1-}
+        if [ "$#" -gt 0 ]; then shift; fi
+        case ${1-} in -h|--help) service_help; exit 0 ;; esac
+        case "$action" in
+            ''|-h|--help|help) service_help ;;
+            status) status "$@" ;;
+            selected) launch "$bin/prelude-session" --kwin-selected "$@" ;;
+            run) launch "$bin/prelude-global" "$@" ;;
+            enable|env|disable) launch "$bin/prelude-session" "--$action" "$@" ;;
+            start|stop|reload)
+                [ "$#" -eq 0 ] || fail "prelude service $action"
+                case "$action" in
+                    start)
+                        if [ ! -x "$bin/prelude-session" ]; then launch "$bin/prelude-service"; fi
+                        launch "$bin/prelude-session" --start ;;
+                    stop) launch "$bin/prelude-global" --stop ;;
+                    reload)
+                        # Only the NixOS module knows the active generation, plugin
+                        # configuration and owner of the compositor's private socket.
+                        command -v systemctl >/dev/null || fail 'NixOS prelude.autoReload'
+                        exec systemctl --user start prelude-refresh.service ;;
+                esac ;;
+            *) fail "unknown service action: $action" ;;
+        esac ;;
+    *) fail "unknown command: $cmd" ;;
+esac

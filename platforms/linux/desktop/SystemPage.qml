@@ -67,7 +67,7 @@ Column {
             }
             Form.Note {
                 visible: !!host.status.manual
-                text: host.ui("此窗口管理器不读取自动启动目录，请在它的配置中加入 prelude-session --start。")
+                text: host.ui("此窗口管理器不读取自动启动目录，请在它的配置中加入 prelude service start。")
             }
             Form.Note {
                 // Report only the Qt module loaded by this process. Other

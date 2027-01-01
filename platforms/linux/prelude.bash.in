@@ -1,0 +1,9 @@
+# shellcheck shell=bash
+_prelude_complete() {
+    local word
+    COMPREPLY=()
+    while IFS= read -r word; do
+        if [[ $word == "${COMP_WORDS[COMP_CWORD]}"* ]]; then COMPREPLY+=("$word"); fi
+    done < <('@CMAKE_INSTALL_FULL_BINDIR@/prelude' __complete "${COMP_WORDS[@]:1:COMP_CWORD-1}")
+}
+complete -o default -F _prelude_complete prelude

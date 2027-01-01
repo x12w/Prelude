@@ -37,8 +37,7 @@ int status() {
     return bound ? 0 : 1;
 }
 
-int run(std::string_view option, int signals) {
-    const bool inherited = present("WAYLAND_SOCKET") && (option == "--auto" || option == "--wayland");
+int run(std::string_view option, int signals, bool inherited) {
     if (inherited) {
         // The compositor gives its child a private display. Do not also
         // pass that descriptor on to an on-demand input service.
@@ -109,12 +108,14 @@ int run(std::string_view option, int signals) {
             bound & InputV1 ? ", Wayland v1" : "", bound & InputV2 ? ", Wayland v2" : "",
             bound & Xim ? ", XIM @im=prelude" : "");
 
-    std::array<pollfd, 4> fds{{{signals, POLLIN, 0}, {prelude_global_control(host.get()), POLLIN, 0}}};
+    std::array<pollfd, 5> fds{{{signals, POLLIN, 0}, {prelude_global_control(host.get()), POLLIN, 0}}};
     auto checkPalette = Clock::now() + 2s;
+    auto retryEngine = Clock::time_point::max();
     int result = 0;
     for (;;) {
-        auto wake = checkPalette;
-        size_t count = 2;
+        auto wake = std::min(checkPalette, retryEngine);
+        fds[2] = {prelude_global_engine(host.get()), POLLRDHUP, 0};
+        size_t count = 3;
         for (auto &endpoint : endpoints) fds[count++] = endpoint->prepare(wake);
         const auto ms = std::chrono::ceil<std::chrono::milliseconds>(wake - Clock::now());
         if (context.wait(fds.data(), count, int(std::max(0ms, ms).count())) < 0) {
@@ -130,12 +131,17 @@ int run(std::string_view option, int signals) {
             prelude_global_publish(host.get(), bound, dark);
         }
 #endif
-        if (Clock::now() >= checkPalette) {
-            dark = palette.dark();
+        const auto now = Clock::now();
+        if (fds[2].revents || now >= retryEngine || now >= checkPalette) {
+            if (now >= checkPalette) {
+                dark = palette.dark();
+                checkPalette = now + 2s;
+            }
+            // A worker upgrade should not have to wait for a palette change.
             prelude_global_publish(host.get(), bound, dark);
-            checkPalette = Clock::now() + 2s;
+            retryEngine = prelude_global_engine(host.get()) < 0 ? now + 100ms : Clock::time_point::max();
         }
-        size_t i = 2;
+        size_t i = 3;
         for (auto it = endpoints.begin(); it != endpoints.end();) {
             const short events = fds[i++].revents;
             if (!(events & (POLLERR | POLLHUP | POLLNVAL)) && (*it)->dispatch(events)) {
@@ -201,13 +207,27 @@ int main(int argc, char **argv) {
         return mode == "--help" ? 0 : 2;
     }
     signal(SIGPIPE, SIG_IGN);
+    const bool inherited = present("WAYLAND_SOCKET") && (mode == "--auto" || mode == "--wayland");
     sigset_t mask;
     sigemptyset(&mask);
-    for (int sig : {SIGTERM, SIGINT, SIGHUP}) sigaddset(&mask, sig);
+    sigaddset(&mask, SIGTERM);
+    if (inherited) {
+        // KWin waits synchronously for its child to exit. A signalfd cannot
+        // wake a Wayland roundtrip that needs KWin itself to dispatch. Only
+        // the disposable display adapter exits here; the input host is a
+        // separate process and the next adapter reclaims the socket lease.
+        struct sigaction action{};
+        action.sa_handler = [](int) { _exit(0); };
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGTERM, &action, nullptr) < 0 ||
+            sigprocmask(SIG_UNBLOCK, &mask, nullptr) < 0) return 1;
+        sigemptyset(&mask);
+    }
+    for (int sig : {SIGINT, SIGHUP}) sigaddset(&mask, sig);
     if (sigprocmask(SIG_BLOCK, &mask, nullptr) < 0) return 1;
     int fd = signalfd(-1, &mask, SFD_CLOEXEC | SFD_NONBLOCK);
     if (fd < 0) return 1;
-    const int result = run(mode, fd);
+    const int result = run(mode, fd, inherited);
     close(fd);
     return result;
 }

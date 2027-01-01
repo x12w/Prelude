@@ -79,15 +79,15 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 
 ### 全桌面独立服务
 
-默认使用[闻弦独立服务](portability.md#不经过-fcitx-的全桌面输入)，无需安装 Fcitx 或 IBus。未设置其他输入法的 Plasma 桌面安装系统包后重新登录即可。安装到个人目录或从原输入法主动切换时，运行一次 `prelude-session --enable`，然后重新登录。无需逐个启动应用。
+默认使用[闻弦独立服务](portability.md#不经过-fcitx-的全桌面输入)，无需安装 Fcitx 或 IBus。未设置其他输入法的 Plasma 桌面安装系统包后重新登录即可。安装到个人目录或从原输入法主动切换时，运行一次 `prelude service enable`，然后重新登录。无需逐个启动应用。
 
-终端的 `prelude-local tui` 与桌面共用同一个 `prelude-local serve`。终端内切换使用 Ctrl+]，可用 `prelude-local tui --styles` 预览样式。停用桌面不会终止已有终端。
+终端的 `prelude tui` 与桌面共用同一个 `prelude serve`。终端内切换使用 Ctrl+]，可用 `prelude styles` 预览样式。停用桌面不会终止已有终端。
 
-`prelude-session --check` 查看服务已接通的接口。`prelude --check-input` 报告设置程序实际使用的 Qt 模块和当前 GTK 环境。`prelude-session --disable` 可撤销登录设置。
+`prelude status --json` 查看服务已接通的接口。`prelude status --input` 报告设置程序实际使用的 Qt 模块和当前 GTK 环境。`prelude service disable` 可撤销登录设置。
 
 下文「Fcitx 兼容版」是可选的旧版 `prelude-service`，它保留 Fcitx 核心库与插件。Nix 用 `prelude-with-addons` 构建，NixOS 选择 `backend = "compat"`。
 
-详见[独立服务和终端接入](portability.md)。`prelude-local tui` 支持 Linux 虚拟控制台，`prelude-run` 可让单个 Qt 6 或 GTK 3 / 4 程序直接连接独立服务。在 KDE 里若只有某些软件的切换框或候选样式没有生效，先[检查实际加载的客户端](portability.md#kde-应用显示了另一套候选框)。
+详见[独立服务和终端接入](portability.md)。`prelude tui` 支持 Linux 虚拟控制台，`prelude-run` 可让单个 Qt 6 或 GTK 3 / 4 程序直接连接独立服务。在 KDE 里若只有某些软件的切换框或候选样式没有生效，先[检查实际加载的客户端](portability.md#kde-应用显示了另一套候选框)。
 
 闻弦拼音在兼容版、Fcitx 5 和 IBus 中会先显示输入的字母，再在后台计算候选。连续编辑时，只保留每个输入框最新的待计算内容。按空格、数字选词或翻页会使用当前拼音的结果。按回车交给应用原文，按 Esc 可立即取消。切换焦点、进入密码框或修改隐私设置后，旧结果不能再选词或写入新输入框。
 
@@ -140,9 +140,9 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 
 ```sh
 sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-local_*_amd64.deb
-prelude-local tui
+prelude tui
 sudo apt install ./prelude-ime-direct_*_amd64.deb
-prelude-run --temporary -- kate --block -n --startanon
+prelude run --temporary -- kate --block -n --startanon
 ```
 
 **可选的桌面框架插件**。想沿用原有的 Fcitx 5 或 IBus 时，使用[插件构建](#fcitx-5-与-ibus-插件)生成的包。
@@ -180,7 +180,7 @@ Nix 默认构建独立服务及图形设置。设置 `withSettings = false;` 可
 ```sh
 nix-build -o result-prelude -E 'let pkgs = import <nixpkgs> {}; in
   pkgs.callPackage ./platforms/linux { }'
-./result-prelude/bin/prelude-session --enable
+./result-prelude/bin/prelude service enable
 ./result-prelude/bin/prelude
 ```
 

@@ -92,6 +92,7 @@ let
     };
   };
   disabled = host (standalone // { enable = false; });
+  manual = host (standalone // { prelude.autoReload = false; });
   wayland = host (
     standalone
     // {
@@ -162,6 +163,21 @@ in
     assert !packages.prelude-global.withFcitx5 && !packages.prelude-global.withIBus;
     assert global.i18n.inputMethod.package == packages.prelude-global;
     assert global.environment.variables.QT_IM_MODULE == "prelude-local";
+    assert nixpkgs.lib.hasInfix "/run/current-system/sw/lib/prelude/qt6" (
+      toString global.environment.variables.QT_PLUGIN_PATH
+    );
+    assert global.i18n.inputMethod.prelude.autoReload;
+    assert global.systemd.user.services.prelude-refresh.serviceConfig.Type == "oneshot";
+    assert nixpkgs.lib.elem "nixos-activation.service"
+      global.systemd.user.services.prelude-refresh.after;
+    assert nixpkgs.lib.hasInfix "--no-block start prelude-refresh.service"
+      global.system.userActivationScripts.script;
+    assert compat.systemd.user.services ? prelude-refresh;
+    assert !(manual.systemd.user.services ? prelude-refresh);
+    assert !(manual.system.userActivationScripts ? prelude);
+    assert !(disabled.systemd.user.services ? prelude-refresh);
+    assert !(terminal.systemd.user.services ? prelude-refresh);
+    assert !(wayland.systemd.user.services ? prelude-refresh);
     assert !(global.environment.variables ? GTK_IM_MODULE);
     assert !(global.environment.variables ? GTK_IM_MODULE_FILE);
     assert base.environment.variables.GTK_IM_MODULE == "prelude-local";
@@ -277,6 +293,7 @@ in
     assert !(fcitx.environment.etc ? ${startup}) && fcitx.i18n.inputMethod.package != null;
     assert !(ibus.environment.etc ? ${startup}) && ibus.i18n.inputMethod.package != null;
     pkgs.runCommand "prelude-module-check" { } ''
+      ${pkgs.python3}/bin/python3 -I -B ${./refresh-test.py} ${./refresh-session.py}
       grep -Fx 'hello "你\"好\n"' ${builtins.elemAt wayland.i18n.inputMethod.package.addons 0}/share/fcitx5/data/QuickPhrase.mb
       grep -Fx 'wx 闻弦' ${builtins.elemAt wayland.i18n.inputMethod.package.addons 1}/share/fcitx5/data/quickphrase.d/team.mb
       touch "$out"
@@ -320,6 +337,11 @@ in
     mkdir -m 700 -p "$XDG_RUNTIME_DIR"
     unset PRELUDE_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
     for prefix in ${packages.default} ${packages.prelude-session}; do
+      "$prefix/bin/prelude" service --help | grep -F 'reload'
+      "$prefix/bin/prelude" __complete service | grep -Fx 'start'
+      test -f "$prefix/share/bash-completion/completions/prelude"
+      test -f "$prefix/share/zsh/site-functions/_prelude"
+      test -f "$prefix/share/fish/vendor_completions.d/prelude.fish"
       test -x "$prefix/bin/prelude-local"
       test -x "$prefix/bin/prelude-global"
       test ! -e "$prefix/bin/prelude-service"
@@ -359,7 +381,9 @@ in
       printf '[Desktop Entry]\nX-Prelude-Backend=%s\n' "$backend" > "$XDG_CONFIG_DIRS/autostart/org.wenxian.Prelude.desktop"
       managed=false
       if [ "$backend" = global ]; then managed=true; fi
-      ${packages.prelude-global}/bin/prelude --check-input > report
+      ${packages.prelude-global}/bin/prelude status --input > report
+      ${packages.prelude-global}/bin/prelude --check-input > old-report
+      cmp report old-report
       grep -F "\"loginManaged\":$managed" report
     done
     touch "$out"
@@ -400,7 +424,11 @@ in
     done
     test -x ${packages.prelude-local}/bin/prelude-local
     test ! -e ${packages.prelude-local}/bin/prelude-service
-    test ! -e ${packages.prelude-local}/bin/prelude
+    test -x ${packages.prelude-local}/bin/prelude
+    test ! -e ${packages.prelude-local}/libexec/prelude-gui
+    ${packages.prelude-local}/bin/prelude --help | grep -F 'tui'
+    ${packages.prelude-local}/bin/prelude settings --help | grep -F 'prelude settings'
+    ${packages.prelude-local}/bin/prelude doctor --isolated | grep -F 'Prelude v1'
     grep -qx 'ActiveByDefault=True' "$root/share/prelude/defaults/config"
     test -f "$root/share/applications/org.wenxian.Prelude.InputMethod.desktop"
     test -d "$root/lib/gtk-3.0"

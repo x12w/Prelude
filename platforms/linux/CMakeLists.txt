@@ -1,4 +1,17 @@
 option(PRELUDE_INTEGRATION "Test the staged Linux install with real frameworks" OFF)
+# One public command for GUI and headless installs. Dispatch within this
+# prefix even if another Prelude installation appears earlier in PATH.
+configure_file(prelude.in prelude @ONLY)
+install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/prelude" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT tools)
+foreach(shell bash zsh fish)
+  configure_file("prelude.${shell}.in" "prelude.${shell}" @ONLY)
+endforeach()
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/prelude.bash" COMPONENT tools
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/bash-completion/completions" RENAME prelude)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/prelude.zsh" COMPONENT tools
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/zsh/site-functions" RENAME _prelude)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/prelude.fish" COMPONENT tools
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/fish/vendor_completions.d")
 # Use fixed absolute paths. Never look up an executable in the editor's PATH.
 find_program(PRELUDE_WL_PASTE wl-paste)
 find_program(PRELUDE_XCLIP xclip)
@@ -72,6 +85,9 @@ if(PRELUDE_IBUS)
 endif()
 
 if(BUILD_TESTING)
+  add_test(NAME linux-cli COMMAND "${Python3_EXECUTABLE}" -B
+           "${CMAKE_CURRENT_SOURCE_DIR}/../tests/linux-cli.py"
+           "${CMAKE_CURRENT_SOURCE_DIR}/prelude.in")
   add_test(NAME linux-options COMMAND "${Python3_EXECUTABLE}" -B
            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/linux-options.py"
            --cmake "${CMAKE_COMMAND}" --generator "${CMAKE_GENERATOR}")

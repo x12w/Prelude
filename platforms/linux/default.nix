@@ -316,7 +316,7 @@ stdenv.mkDerivation {
   dontWrapQtApps = true;
   preFixup =
     lib.optionalString gui ''
-      wrapQtApp "$out/bin/prelude"
+      wrapQtApp "$out/libexec/prelude-gui"
     ''
     + lib.optionalString withDesktop ''
       wrapProgram "$out/bin/prelude-service" \
@@ -367,17 +367,7 @@ stdenv.mkDerivation {
   };
   meta = {
     description = "Prelude offline Chinese input method, desktop app and Linux adapters";
-    mainProgram =
-      if withGlobal then
-        "prelude-global"
-      else if withDirect || withQt5 then
-        "prelude-run"
-      else if gui then
-        "prelude"
-      else if withLocal then
-        "prelude-local"
-      else
-        "prelude-settings";
+    mainProgram = "prelude";
     isIbusEngine = withIBus;
     platforms = lib.platforms.linux;
   };

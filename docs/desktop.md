@@ -178,16 +178,16 @@ Linux 独立服务与 Fcitx 兼容版默认开启「键盘外观 → 候选栏 �
 
 ## 命令行和接口
 
-Linux 和 Windows 还可以用 `prelude-settings` 管理资源，Windows 对应 `prelude-settings.exe`。以下命令写入当前用户目录，默认稳定频道。
+Linux 可用 `prelude settings` 管理资源。Windows 请把以下命令开头的 `prelude settings` 换成 `prelude-settings.exe`。资源安装到当前用户目录，默认使用稳定频道。
 
 ```sh
-prelude-settings languages check
-prelude-settings languages install ko
-prelude-settings interests check --channel beta
-prelude-settings english status
+prelude settings languages check
+prelude settings languages install ko
+prelude settings interests check --channel beta
+prelude settings english status
 ```
 
-可用 `prelude-settings learn`、`prelude-settings adaptive`、`prelude-settings review-only` 分别查看学习、跨拼法匹配和仅使用已训练记录的状态。加 `on` 或 `off` 修改对应开关。用 `prelude-settings training` 查看自动训练间隔、授权数、已训练数和最近训练时间。加 `now` 立即训练，`off` 恢复手动训练，`daily`、`weekly`、`monthly` 分别设置 1、7、30 天。命令行不会自动勾选记录。
+可用 `prelude settings learn`、`prelude settings adaptive`、`prelude settings review-only` 分别查看学习、跨拼法匹配和仅使用已训练记录的状态。加 `on` 或 `off` 修改对应开关。用 `prelude settings training` 查看自动训练间隔、授权数、已训练数和最近训练时间。加 `now` 立即训练，`off` 恢复手动训练，`daily`、`weekly`、`monthly` 分别设置 1、7、30 天。命令行不会自动勾选记录。
 
 [原生接口](../engine/include/prelude_platform.h)使用 UTF-8。`prelude_option` 传入 −1 读取，设置成功返回保存值。`enable.ko` 和 `cycle.ko` 分别管理启用和快捷轮换。`skip.ko.learn` 设为 1 单独停用韩语学习，`inherit.ko` 写入 1 清除韩语限制。`prelude_command` 处理本地操作，返回空指针表示失败。成功结果包括空字符串，均由调用方使用 `prelude_free_text` 释放一次。
 

@@ -1,0 +1,2 @@
+complete -c prelude -f -a '("@CMAKE_INSTALL_FULL_BINDIR@/prelude" __complete (commandline -opc)[2..-1])'
+complete -c prelude -F -n 'contains -- (commandline -opc)[-1] --socket --data --catalog install check set --'

@@ -97,8 +97,8 @@ EOF
 
 tools_depends="curl, $data (= $version)"
 plugin_depends="$data (= $version)"
-if [[ -x "$tools/usr/bin/prelude" ]]; then
-    tools_depends+=", $(deps "$tools/usr/bin/prelude-settings" "$tools/usr/bin/prelude")"
+if [[ -x "$tools/usr/libexec/prelude-gui" ]]; then
+    tools_depends+=", $(deps "$tools/usr/bin/prelude-settings" "$tools/usr/libexec/prelude-gui")"
     tools_depends+=", qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates"
     tools_depends+=", qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-shapes"
     tools_depends+=", qml6-module-qtquick-dialogs, qml6-module-qtqml-workerscript, qt6-wayland, qt6-qpa-plugins"

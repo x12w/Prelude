@@ -112,15 +112,39 @@ let
   # Honour packages narrowed by the caller. A local or direct-only
   # package has no desktop launcher or globally discoverable input method.
   hasSession = !independent || (package.withGlobal or true);
+  refresh = im.enable && hasSession && cfg.autoStart && cfg.autoReload;
+  # A shell or Plasma process can outlive many system generations. Its
+  # children should resolve plugin paths through the currently active one.
+  plugins = "/run/current-system/sw/lib/prelude";
   qtPaths =
-    lib.optional (package.withDirect or true) "${package}/lib/prelude/qt6"
-    ++ lib.optional (package.withQt5 or false) "${package}/lib/prelude/qt5";
+    lib.optional (package.withDirect or true) "${plugins}/qt6"
+    ++ lib.optional (package.withQt5 or false) "${plugins}/qt5";
   useToolkits = cfg.toolkitModules && (!independent || qtPaths != [ ]);
+  useGtk = useToolkits && (package.withDirect or true) && cfg.gtkDirect;
+  compatQt = "${package}/${pkgs.qt6.qtbase.qtPluginPrefix}";
   serviceEntry =
     if independent then
       "org.wenxian.Prelude.Wayland.desktop"
     else
       "org.wenxian.Prelude.InputMethod.desktop";
+  sessionConfig = pkgs.writeText "prelude-session.json" (
+    builtins.toJSON {
+      inherit (cfg) backend waylandFrontend;
+      inherit serviceEntry;
+      package = toString package;
+      qt = if independent then lib.optionals useToolkits qtPaths else [ compatQt ];
+      gtk = lib.optional (independent && useGtk) "${plugins}/gtk-4.0";
+      # Only IM-related variables, including any explicit NixOS overrides.
+      variables = lib.genAttrs [
+        "QT_IM_MODULE"
+        "QT_IM_MODULES"
+        "GTK_IM_MODULE"
+        "GTK_IM_MODULE_FILE"
+        "XMODIFIERS"
+        "SDL_IM_MODULE"
+      ] (name: config.environment.variables.${name} or "");
+    }
+  );
   # Only KWin hands the service its Wayland socket here. Do not suppress
   # XDG autostart for another compositor on the same machine.
   start = pkgs.writeShellScript "prelude-autostart" ''
@@ -216,6 +240,15 @@ in
         default = true;
         description = "Register an XDG login entry. With waylandFrontend, KWin manages startup in KDE Wayland sessions.";
       };
+      autoReload = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          After each NixOS switch, refresh the graphical user's activation
+          environment and reload outdated Prelude services. Requires autoStart.
+          Does not change the virtual keyboard selection or close applications.
+        '';
+      };
       ignoreUserConfig = lib.mkEnableOption "ignoring user Fcitx profiles and dictionaries in the compatibility runtime";
       quickPhrase = option (types.addCheck (types.attrsOf types.str) (
         v: lib.all (k: builtins.match "[^[:space:]]+" k != null) (builtins.attrNames v)
@@ -285,6 +318,36 @@ in
           )
         )
         "Prelude global ignores Fcitx options. Set i18n.inputMethod.prelude.backend = \"compat\" to load addons, quick phrases and compatibility profiles.";
+    environment.pathsToLink = mkIf (im.enable && hasSession && independent && useToolkits) [
+      "/lib/prelude"
+    ];
+    # switch-to-configuration restarts nixos-activation in each user manager,
+    # even on an unchanged switch. Queue the check after it, off the switch
+    # path. Never connect to a user's compositor from the system activation.
+    system.userActivationScripts.prelude = mkIf refresh ''
+      ${pkgs.systemd}/bin/systemctl --user --no-block start prelude-refresh.service || \
+        echo "Prelude: could not schedule session refresh" >&2
+    '';
+    systemd.user.services.prelude-refresh = mkIf refresh {
+      description = "Refresh Prelude input services and toolkit environment after a NixOS switch";
+      after = [ "nixos-activation.service" ];
+      partOf = [ "graphical-session.target" ];
+      restartIfChanged = false;
+      unitConfig.ConditionUser = "!@system";
+      path = [
+        pkgs.systemd
+        pkgs.dbus
+        pkgs.coreutils
+      ]
+      ++ lib.optional cfg.waylandFrontend pkgs.kdePackages.kconfig;
+      serviceConfig = {
+        Type = "oneshot";
+        TimeoutStartSec = "35s";
+        UMask = "0077";
+        NoNewPrivileges = true;
+        ExecStart = "${pkgs.python3}/bin/python3 -I -B ${./refresh-session.py} ${sessionConfig}";
+      };
+    };
     environment.variables = mkIf (im.enable && hasSession) (
       if independent then
         {
@@ -294,15 +357,15 @@ in
           QT_PLUGIN_PATH = qtPaths;
           QT_IM_MODULE = lib.mkDefault "prelude-local";
         }
-        // lib.optionalAttrs (useToolkits && (package.withDirect or true) && cfg.gtkDirect) {
+        // lib.optionalAttrs useGtk {
           GTK_IM_MODULE = lib.mkDefault "prelude-local";
-          GTK_IM_MODULE_FILE = lib.mkDefault "${package}/lib/prelude/immodules.cache";
-          GTK_PATH = [ "${package}/lib/prelude/gtk-4.0" ];
+          GTK_IM_MODULE_FILE = lib.mkDefault "${plugins}/immodules.cache";
+          GTK_PATH = [ "${plugins}/gtk-4.0" ];
         }
       else
         {
           XMODIFIERS = "@im=fcitx";
-          QT_PLUGIN_PATH = [ "${package}/${pkgs.qt6.qtbase.qtPluginPrefix}" ];
+          QT_PLUGIN_PATH = [ compatQt ];
         }
         // lib.optionalAttrs useToolkits {
           GTK_IM_MODULE = lib.mkDefault "fcitx";

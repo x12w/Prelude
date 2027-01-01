@@ -420,9 +420,13 @@ impl Drop for Lease {
     }
 }
 
-pub(super) fn listen(path: &Path) -> io::Result<(UnixListener, Lease)> {
+fn lock_path(path: &Path) -> PathBuf {
     let mut lock_name = path.as_os_str().to_owned();
     lock_name.push(".lock");
+    lock_name.into()
+}
+
+pub(super) fn listen(path: &Path) -> io::Result<(UnixListener, Lease)> {
     let lock = OpenOptions::new()
         .read(true)
         .write(true)
@@ -430,7 +434,7 @@ pub(super) fn listen(path: &Path) -> io::Result<(UnixListener, Lease)> {
         .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(lock_name)?;
+        .open(lock_path(path))?;
     let meta = lock.metadata()?;
     if !meta.is_file() || meta.uid() != uid() || meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
         return Err(denied());
@@ -461,17 +465,42 @@ pub(super) fn listen(path: &Path) -> io::Result<(UnixListener, Lease)> {
     ))
 }
 
+fn host_listener(endpoint: &Path) -> io::Result<(UnixListener, Lease)> {
+    // The NixOS user service pins the old worker and passes the identity
+    // of its socket. Load Host and bind privately before publishing the
+    // new listener. Existing connections survive until the health check.
+    #[cfg(target_os = "linux")]
+    if let Some(previous) = std::env::var_os("PRELUDE_HANDOVER_FROM") {
+        if std::env::var_os("PRELUDE_SOCKET").is_some() || endpoint != path(None, false)? {
+            return Err(denied());
+        }
+        let pending = endpoint.with_extension("pending");
+        let (listener, mut lease) = listen(&pending)?;
+        let (device, inode) = socket_id(endpoint)?;
+        if previous != std::ffi::OsStr::new(&format!("{device}:{inode}")) {
+            return Err(io::ErrorKind::AddrInUse.into());
+        }
+        // Keep the public lock held throughout. The old lease cannot
+        // unlink the new socket because Drop checks its original inode.
+        fs::rename(lock_path(&pending), lock_path(endpoint))?;
+        fs::rename(&pending, endpoint)?;
+        lease.path = endpoint.to_owned();
+        return Ok((listener, lease));
+    }
+    listen(endpoint)
+}
+
 pub fn serve(path: &Path, host: Host, idle_exit: Option<Duration>) -> io::Result<()> {
     use std::os::fd::AsRawFd;
-    let (listener, _lease) = listen(path)?;
-    listener.set_nonblocking(true)?;
-    let host = Arc::new(host);
     for sig in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
         // SAFETY: process entry point installs only an atomic flag setter.
         if unsafe { libc::signal(sig, stop as *const () as libc::sighandler_t) } == libc::SIG_ERR {
             return Err(io::Error::last_os_error());
         }
     }
+    let host = Arc::new(host);
+    let (listener, _lease) = host_listener(path)?;
+    listener.set_nonblocking(true)?;
     let mut used = Instant::now();
     while !STOP.load(Ordering::Relaxed) {
         if Arc::strong_count(&host) > 1 {

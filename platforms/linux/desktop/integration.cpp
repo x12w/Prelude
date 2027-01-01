@@ -1,4 +1,5 @@
 #include "integration.h"
+#include "kwin_notification.h"
 #include "preferences.h"
 #include <QDBusConnection>
 #include <QDBusConnectionInterface>
@@ -104,7 +105,11 @@ bool Integration::writeSelection(const QString &value) {
     if (value.isEmpty()) args << "--delete";
     else args << "--" << value;
     QProcess proc;
-    return run(proc, "kwriteconfig6", args) && selected() == value;
+    if (!run(proc, "kwriteconfig6", args) || selected() != value) return false;
+    // As in prelude-session, the short-lived writer can lose its queued
+    // signal at exit. KWin ignores duplicates for an unchanged command.
+    QDBusConnection::sessionBus().send(inputMethodChanged());
+    return true;
 }
 
 bool Integration::backup(const QString &value) {

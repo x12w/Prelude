@@ -8,7 +8,7 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     path::{Path, PathBuf},
     ptr,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub struct Running {
@@ -16,6 +16,7 @@ pub struct Running {
     _lease: socket::Lease,
     path: PathBuf,
     engine: Option<Remote>,
+    next_launch: Instant,
     managed: bool,
     routes: u8,
     dark: bool,
@@ -29,8 +30,15 @@ fn control_path(path: &Path) -> PathBuf {
 
 impl Running {
     fn attach(&mut self, wait: Duration, dark: bool) -> io::Result<()> {
-        let mut remote = socket::resident(&self.path, Some(wait), Duration::from_millis(150))?;
+        // Retry connections rapidly after an upgrade, but allow a cold
+        // worker time to bind before launching another copy.
+        let start = (Instant::now() >= self.next_launch).then_some(wait);
+        if start.is_some() {
+            self.next_launch = Instant::now() + Duration::from_secs(2);
+        }
+        let mut remote = socket::resident(&self.path, start, Duration::from_millis(150))?;
         remote.join_seat(Some(dark))?;
+        self.next_launch = Instant::now();
         self.engine = Some(remote);
         Ok(())
     }
@@ -44,6 +52,7 @@ impl Running {
             _lease: lease,
             path,
             engine: None,
+            next_launch: Instant::now(),
             managed,
             routes: 0,
             dark,
@@ -130,6 +139,14 @@ pub unsafe extern "C" fn prelude_global_publish(host: &mut Running, routes: u8, 
 pub unsafe extern "C" fn prelude_global_control(host: &Running) -> libc::c_int {
     use std::os::fd::AsRawFd;
     host.control.as_raw_fd()
+}
+
+/// # Safety
+/// The descriptor is borrowed until the next publish or stop call.
+#[no_mangle]
+pub unsafe extern "C" fn prelude_global_engine(host: &Running) -> libc::c_int {
+    use std::os::fd::AsRawFd;
+    host.engine.as_ref().map_or(-1, |r| r.stream.as_raw_fd())
 }
 
 /// # Safety

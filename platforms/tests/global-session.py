@@ -139,6 +139,62 @@ def test(home):
             os.kill(owner(), signal.SIGTERM)
             eventually(lambda: not endpoint.exists())
 
+    # A stale handover request must not replace a different worker. A valid
+    # upgrade keeps the old connection intact while new clients can type.
+    host_command = [local, "serve", "--isolated", "--socket", endpoint]
+    old = subprocess.Popen(host_command, env=env)
+    new = None
+    try:
+        eventually(lambda: endpoint.is_socket() and owner() == old.pid)
+        with connect(endpoint) as existing:
+            spelling(existing, "nihao")
+            info = endpoint.lstat()
+            stale = dict(env, PRELUDE_HANDOVER_FROM=f"{info.st_dev}:{info.st_ino + 1}")
+            assert subprocess.run(host_command, env=stale, timeout=8, capture_output=True).returncode
+            assert owner() == old.pid
+            pending = dict(env, PRELUDE_HANDOVER_FROM=f"{info.st_dev}:{info.st_ino}")
+            new = subprocess.Popen(host_command, env=pending)
+            eventually(lambda: owner() == new.pid)
+            assert not endpoint.with_suffix(".pending").exists()
+            with connect(endpoint) as fresh:
+                spelling(fresh, "nihao")
+                assert send(fresh, "key", key=32)["commit"] == "你好"
+            assert send(existing, "key", key=32)["commit"] == "你好"
+        old.terminate()
+        old.wait(timeout=4)
+        assert owner() == new.pid
+        assert subprocess.run(host_command, env=env, timeout=8, capture_output=True).returncode
+    finally:
+        for child in (old, new):
+            if child is not None and child.poll() is None:
+                child.terminate()
+                child.wait(timeout=4)
+    assert not endpoint.exists()
+
+    if "--wayland" in sys.argv:
+        # Model a compositor waiting for its child to exit while that child
+        # is waiting for the compositor's first Wayland roundtrip. Keep the
+        # display socket open, then exercise stale lease recovery twice.
+        try:
+            for _ in range(2):
+                compositor, client = socket.socketpair()
+                with compositor, client:
+                    compositor.settimeout(10)
+                    fd = client.fileno()
+                    adapter = subprocess.Popen([app, "--wayland"], pass_fds=(fd,),
+                                               env=dict(env, WAYLAND_SOCKET=str(fd)))
+                    client.close()
+                    try:
+                        assert compositor.recv(4096)
+                        adapter.terminate()
+                        assert adapter.wait(timeout=1) == 0
+                    finally:
+                        if adapter.poll() is None:
+                            adapter.kill()
+                            adapter.wait()
+        finally:
+            shutdown()
+
     # The controller can adopt a service started by the terminal or start
     # one itself. Neither ending a TUI nor stopping the controller should
     # break an unrelated editor. A killed worker must be replaceable.
