@@ -72,6 +72,25 @@ with (patch.dict(os.environ, {}, clear=True),
         with patch.object(refresh, "run", return_value="/another/keyboard.desktop") as read:
             refresh.refresh(config)
             assert read.call_count == 1 and read.call_args.args[0] == "kreadconfig6"
+        # KWin's adapter can bind its socket before it can reply. A busy
+        # listener is not absent and must not cause a second launch.
+        with (patch.object(refresh, "run", return_value=selection),
+              patch.object(refresh.time, "sleep") as retry,
+              patch.object(refresh, "peer", side_effect=[TimeoutError(), alive, host, alive, host])):
+            refresh.refresh(config)
+            assert retry.call_count == 1
+
+        # An absent listener does need one notification. Simulate a cold
+        # startup, then a transient delay during the final host check.
+        with (patch.object(refresh, "run", return_value=selection),
+              patch.object(refresh, "notify_kwin") as notify,
+              patch.object(refresh.time, "sleep") as retry,
+              patch.object(refresh, "peer", side_effect=[
+                  None, host, TimeoutError(), alive, BlockingIOError(), alive, host])):
+            refresh.refresh(config)
+            notify.assert_called_once_with()
+            assert retry.call_count == 2
+
         with (patch.object(refresh, "run", return_value=selection) as read,
               patch.object(refresh, "peer", side_effect=lambda path, control=False: alive if control else host)):
             refresh.refresh(config)  # Current store paths despite the same desktop version number
@@ -85,5 +104,27 @@ with (patch.object(os, "pidfd_open", return_value=88), patch.object(os, "close")
       patch.object(refresh, "start_service", unexpected),
       patch.object(refresh.signal, "pidfd_send_signal", unexpected)):
     assert not refresh.replace_worker(host, Path(sys.argv[1]), host.exe)
+
+# A permanently busy adapter must still fail at the deadline. A peer
+# identity or protocol error must propagate immediately without retrying.
+with (patch.object(refresh.time, "monotonic", side_effect=[0, 0, .4, .5]),
+      patch.object(refresh.time, "sleep") as sleep,
+      patch.object(refresh, "peer", side_effect=TimeoutError()) as probe):
+    try:
+        refresh.wait_for(probe, "adapter not ready", seconds=.5, missing_ok=True)
+    except RuntimeError as error:
+        assert str(error) == "adapter not ready"
+    else:
+        raise AssertionError("A timed-out adapter was treated as absent")
+    sleep.assert_called_once()
+
+with (patch.object(refresh.time, "sleep", unexpected),
+      patch.object(refresh, "peer", side_effect=RuntimeError("Unexpected session protocol")) as probe):
+    try:
+        refresh.wait_for(probe, "adapter not ready")
+    except RuntimeError as error:
+        assert str(error) == "Unexpected session protocol"
+    else:
+        raise AssertionError("Accepted an invalid adapter")
 
 print("Prelude activation policy OK")

@@ -132,7 +132,9 @@ def peer(path, control=False):
             if not owner:
                 raise RuntimeError("Leaving an unrecognized socket owner alone")
             if control:
-                hello = client.recv(5, socket.MSG_WAITALL)
+                # A timed socket may return a partial frame even with MSG_WAITALL.
+                with client.makefile("rb") as stream:
+                    hello = stream.read(5)
                 if len(hello) != 5 or hello[:3] != b"PG\x01":
                     raise RuntimeError("Unexpected session protocol")
                 return Adapter(owner, hello[3], bool(hello[4]))
@@ -141,12 +143,21 @@ def peer(path, control=False):
         return None
 
 
-def wait_for(ready, message, seconds=9):
+def wait_for(ready, message, seconds=9, *, missing_ok=False):
+    # The adapter binds its control socket before joining the seat and
+    # connecting to KWin. A probe timeout is not evidence of an absent
+    # adapter. Retry the probe, never the operation that started it.
     end = time.monotonic() + seconds
-    while not ready():
-        if time.monotonic() >= end:
-            raise RuntimeError(message)
-        time.sleep(.08)
+    while time.monotonic() < end:
+        try:
+            state = ready()
+        except (TimeoutError, BlockingIOError):
+            pass
+        else:
+            if state or (missing_ok and state is None):
+                return state
+        time.sleep(min(.08, max(0, end - time.monotonic())))
+    raise RuntimeError(message)
 
 
 def replace_worker(owner, path, engine):
@@ -270,7 +281,8 @@ def refresh(config):
         state = peer(control, True)
         return state and state.matches(target, kwin) and state.routes & LOCAL
 
-    adapter = peer(control, True)
+    adapter = wait_for(lambda: peer(control, True),
+                       "The existing Prelude display adapter did not respond", missing_ok=True)
     if not adapter and not kwin:
         # Respect a stopped standalone service.
         return
@@ -278,7 +290,7 @@ def refresh(config):
                     or (not adapter.managed and adapter.owner.args() not in ([], [b"--auto"]))):
         print("Leaving a differently managed Prelude session alone")
         return
-    worker = peer(path)
+    worker = wait_for(lambda: peer(path), "The existing Prelude input host did not respond", missing_ok=True)
     if worker and worker.exe != engine:
         if not replace_worker(worker, path, engine):
             return
