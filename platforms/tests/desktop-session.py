@@ -144,7 +144,7 @@ def exercise(args, stack):
         file.parent.mkdir(parents=True)
     config.write_text('{"style":"clear","accent":"indigo","theme":1,"fontSize":13,"reduceTransparency":true}')
     profile.write_text('{"version":1,"modes":["pinyin","en","wubi"],"default":"pinyin","panelPreedit":1}')
-    service = start("engine", "prelude-local", "serve")
+    service = start("engine", "prelude", "serve")
     wait_for((runtime / "prelude/input-v1.sock").is_socket, service, "input service")
 
     if sway:
@@ -193,14 +193,14 @@ def exercise(args, stack):
         hook = sysconf / "X11/Xsession.d/85prelude"
         data = sp.check_output(["sh", "-ec", '. "$1"; env -0', "Xsession", hook])
         login = dict(pair.split(b"=", 1) for pair in data.split(b"\0") if pair)
-        assert login[b"PRELUDE_AUTO_LOGIN"] == os.fsencode(args.prefix / "bin/prelude-session")
+        assert login[b"PRELUDE_AUTO_LOGIN"] == os.fsencode(args.prefix / "libexec/prelude-session")
         assert login[b"XMODIFIERS"] == b"@im=prelude"
         os.environb.update(login)
     else:
         os.environ["XMODIFIERS"] = "@im=prelude"
 
     def available():
-        status = sp.run(["prelude-session", "--check"], capture_output=True)
+        status = sp.run(["prelude", "status", "--json"], capture_output=True)
         if status.returncode:
             return False
         state = json.loads(status.stdout)
@@ -210,7 +210,7 @@ def exercise(args, stack):
             return state["wayland"] == "input-method-v2"
         return state["toolkit"] if args.toolkit else state["shell"]
 
-    adapter = start("adapter", "prelude-session", "--login" if args.system_login else "--start")
+    adapter = start("adapter", args.prefix / "libexec/prelude-session", "--login" if args.system_login else "--start")
     if args.gnome_login:
         # Use the real extension manager in this private nested Shell.
         def listed(flag):
@@ -219,7 +219,7 @@ def exercise(args, stack):
 
         wait_for(lambda: listed("--disabled"), shell, "disabled Prelude extension")
         assert not available()
-        sp.run(["prelude-session", "--enable", "--gnome"], check=True)
+        sp.run(["prelude", "service", "enable", "--gnome"], check=True)
         assert listed("--active")
         assert (home / "config/prelude/session-gnome").exists()
         assert (home / "config/environment.d/85-prelude.conf").resolve(strict=True).name == "wayland.conf"
@@ -246,22 +246,22 @@ def exercise(args, stack):
         profile = home / "config/plasma-workspace/env/85-prelude.sh"
         settings = args.prefix / "bin/prelude"
         if settings.is_file() and args.client == "gtk3" and not args.gnome_login:
-            sp.run(["prelude-session", "--enable", "--direct"], check=True)
+            sp.run(["prelude", "service", "enable", "--direct"], check=True)
             old = profile.resolve(strict=True)
             assert old.name == "env.sh"
 
             def can_switch(script, current, saved):
-                data = sp.check_output(["sh", "-ec", '. "$1"; exec "$2" --check-input', "check", script, settings],
+                data = sp.check_output(["sh", "-ec", '. "$1"; exec "$2" status --input', "check", script, settings],
                                        env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
                 status = json.loads(data)
                 assert status["privateGtk"] == current and status["gtkProfile"] == saved, status
                 return status["canUseNativeGtk"]
 
             assert can_switch(old, True, "direct")
-            sp.run(["prelude-session", "--enable", "--wayland"], check=True)
+            sp.run(["prelude", "service", "enable", "--wayland"], check=True)
             assert not can_switch(old, True, "wayland")
             assert not can_switch(profile, False, "wayland")
-        sp.run(["prelude-session", "--enable"], check=True)
+        sp.run(["prelude", "service", "enable"], check=True)
         assert profile.resolve(strict=True).name == "wayland.sh"
         widget = (args.qt_client or cmd[0]) if args.client == "qt" else args.client
         cmd = ["sh", "-ec", '. "$1"; shift; exec "$@"', "test",
@@ -377,7 +377,7 @@ def exercise(args, stack):
         print("Synthetic editor output", result.read_bytes(), "expected", expected, file=sys.stderr)
         raise
     if args.gnome_login:
-        sp.run(["prelude-session", "--disable"], check=True)
+        sp.run(["prelude", "service", "disable"], check=True)
         wait_for(lambda: listed("--disabled"), shell, "restored GNOME extension")
         assert not (home / "config/prelude/session-gnome").exists()
 

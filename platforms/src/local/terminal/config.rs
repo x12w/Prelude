@@ -116,7 +116,7 @@ enum Act {
     Layout,
     /// Operation, its arguments, and what to say afterwards.
     Edit(String, [String; 3], &'static str),
-    /// Arguments of `prelude-settings`, which has the network access.
+    /// Arguments of `prelude settings`, which has the network access.
     Job(Vec<String>, &'static str),
 }
 
@@ -264,6 +264,7 @@ impl App {
             _ if self.screen.ascii => 1,
             n => n,
         };
+        self.screen.locale = self.locale;
     }
 
     fn serve(&mut self, probe: &mut Probe) -> io::Result<()> {
@@ -597,31 +598,25 @@ impl App {
     }
 
     fn terminal(&self) -> Vec<Item> {
-        let preset = self.look.preset();
-        let preset = preset.map_or_else(|| self.t("自定义"), |p| self.t(p.name()));
-        let layout = Layout::ALL.iter().find(|l| l.0 == self.look.layout);
-        let colors = match self.look.colors {
-            None => self.t("跟随桌面设置"),
-            Some(theme) => self.look_name(theme.look),
-        };
+        let name = |key| self.t(self.look.name(key));
         vec![
             self.link(
                 "风格预设",
                 "外形、配色和排列搭配好的成套外观，移动时即时预览",
-                preset,
+                name("preset"),
                 View::Presets,
             ),
-            self.link("外形", "", self.t(self.look.style.names().1), View::Styles),
+            self.link("外形", "", name("style"), View::Styles),
             self.link(
                 "配色",
                 "与桌面共用 92 套配色，也可以跟随桌面设置",
-                colors,
+                name("colors"),
                 View::Colors,
             ),
             item(
                 self.t("排列方式"),
                 "",
-                Field::Text(layout.map_or_else(String::new, |l| self.t(l.2))),
+                Field::Text(name("layout")),
                 Act::Layout,
             ),
             self.head(""),
@@ -1711,18 +1706,15 @@ impl App {
             self.message = self.t("请等待当前任务完成");
             return;
         }
-        // Next to this program, as in every package.
-        let tool = env::current_exe()
-            .ok()
-            .map(|p| p.with_file_name("prelude-settings"))
-            .filter(|p| p.exists())
-            .unwrap_or_else(|| "prelude-settings".into());
-        let child = Command::new(tool)
-            .args(&args)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn();
+        // Never search PATH for a resource manager from another build.
+        let child = env::current_exe().and_then(|exe| {
+            Command::new(exe.with_file_name("prelude-settings"))
+                .args(&args)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+        });
         match child {
             Ok(child) => {
                 self.message = self.t(status);
@@ -1731,7 +1723,7 @@ impl App {
                     english: args[0] == "english",
                 });
             }
-            Err(e) => self.message = format!("prelude-settings: {e}"),
+            Err(e) => self.message = format!("prelude settings: {e}"),
         }
     }
 

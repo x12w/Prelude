@@ -51,7 +51,7 @@ void Shell::listen() {
     g_free(address);
     g_free(guid);
     if (!server_) {
-        fprintf(stderr, "prelude-global: GNOME Shell connection unavailable (%s)\n", error->message);
+        serviceError("无法连接到 GNOME Shell", error->message);
         g_error_free(error);
         return;
     }

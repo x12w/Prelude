@@ -2,7 +2,7 @@
 Type=Application
 Name=Prelude (independent)
 Name[zh_CN]=闻弦输入法（独立服务）
-Exec="@CMAKE_INSTALL_FULL_BINDIR@/prelude-global"
+Exec="@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-global"
 Icon=prelude
 NoDisplay=true
 Terminal=false

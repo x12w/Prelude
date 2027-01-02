@@ -40,7 +40,7 @@ printf %s "$value" >"$HOME/keyboard"
 ''')
 
     def stage(prefix):
-        bindir = home / prefix / "bin"
+        bindir = home / prefix / "libexec"
         datadir = home / prefix / "share"
         bindir.mkdir(parents=True)
         entry = datadir / "applications/org.wenxian.Prelude.Wayland.desktop"
@@ -51,7 +51,7 @@ printf %s "$value" >"$HOME/keyboard"
         for filename in ("env.conf", "env.sh", "native.sh", "native.conf", "wayland.sh", "wayland.conf", "login.desktop"):
             (session / filename).touch()
         cli = bindir / "prelude-session"
-        cli.write_text(template.replace("@CMAKE_INSTALL_FULL_BINDIR@", str(bindir))
+        cli.write_text(template.replace("@CMAKE_INSTALL_FULL_LIBEXECDIR@", str(bindir))
                       .replace("@CMAKE_INSTALL_FULL_DATADIR@", str(datadir))
                       .replace("@CMAKE_INSTALL_FULL_SYSCONFDIR@", str(system)))
         write(bindir / "prelude-global", 'echo "$1" >>"$HOME/calls"\n')

@@ -169,7 +169,7 @@ in
     assert global.i18n.inputMethod.prelude.autoReload;
     assert
       global.environment.etc."prelude/tui-runtime".source
-      == "${global.i18n.inputMethod.package}/bin/prelude-local";
+      == "${global.i18n.inputMethod.package}/libexec/prelude-local";
     assert !(manual.environment.etc ? "prelude/tui-runtime");
     assert !(disabled.environment.etc ? "prelude/tui-runtime");
     assert builtins.all
@@ -328,7 +328,7 @@ in
         mkdir -m 700 -p "$HOME" "$XDG_RUNTIME_DIR" "$XDG_CONFIG_DIRS/prelude/compat"
         ln -s "$profile" "$XDG_CONFIG_DIRS/prelude/compat/profile"
         dbus-run-session --config-file=${pkgs.dbus}/share/dbus-1/session.conf -- bash -eu <<'TEST'
-        ${packages.prelude-with-addons}/bin/prelude-service >service.log 2>&1 &
+        ${packages.prelude-with-addons}/bin/prelude service start >service.log 2>&1 &
         pid=$!
         trap 'kill "$pid" 2>/dev/null || true; wait "$pid" || true' EXIT
         for n in {1..100}; do
@@ -338,6 +338,7 @@ in
             sed -n '2p' result | grep -q 'string "System"'
             sed -n '3p' result | grep -q 'string "keyboard-de"'
             grep -q 'string "prelude"' result
+            ${packages.prelude-with-addons}/bin/prelude service remote -n >active
             exit 0
           fi
           sleep 0.05
@@ -365,15 +366,16 @@ in
     mkdir -m 700 -p "$XDG_RUNTIME_DIR"
     unset PRELUDE_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY WAYLAND_SOCKET
     for prefix in ${packages.default} ${packages.prelude-session}; do
+      test "$(ls -A "$prefix/bin")" = prelude
       "$prefix/bin/prelude" service --help | grep -F 'reload'
       "$prefix/bin/prelude" __complete service | grep -Fx 'start'
       test -f "$prefix/share/bash-completion/completions/prelude"
       test -f "$prefix/share/zsh/site-functions/_prelude"
       test -f "$prefix/share/fish/vendor_completions.d/prelude.fish"
-      test -x "$prefix/bin/prelude-local"
-      test -x "$prefix/bin/prelude-global"
-      test ! -e "$prefix/bin/prelude-service"
-      test ! -e "$prefix/bin/prelude-ibus"
+      test -x "$prefix/libexec/prelude-local"
+      test -x "$prefix/libexec/prelude-global"
+      test ! -e "$prefix/libexec/prelude-service"
+      test ! -e "$prefix/libexec/prelude-ibus"
       test ! -e "$prefix/share/fcitx5"
       test -f "$prefix/share/applications/org.wenxian.Prelude.Wayland.desktop"
       test -f "$prefix/share/gnome-shell/extensions/prelude@wenxian.org/extension.js"
@@ -382,9 +384,9 @@ in
         ${pkgs.glibc.bin}/bin/ldd "$plugin" > linked
         if grep -Ei 'not found|libfcitx|libibus' linked; then exit 1; fi
       done
-      ${pkgs.glibc.bin}/bin/ldd "$prefix/bin/prelude-global" > linked
+      ${pkgs.glibc.bin}/bin/ldd "$prefix/libexec/prelude-global" > linked
       if grep -Ei 'not found|libfcitx|libibus|libgtk|libQt' linked; then exit 1; fi
-      "$prefix/bin/prelude-session" --env | grep -q 'QT_IM_MODULE=prelude-local'
+      "$prefix/bin/prelude" service env | grep -q 'QT_IM_MODULE=prelude-local'
       (
         export GTK_IM_MODULE=prelude-local GTK_IM_MODULE_FILE=/missing/old.cache
         . "$prefix/share/prelude/session/wayland.sh"
@@ -394,9 +396,9 @@ in
       )
       if grep -q '^GTK_IM_MODULE' "$prefix/share/prelude/session/wayland.conf"; then exit 1; fi
       grep -q '^GTK_IM_MODULE_FILE=' "$prefix/share/prelude/session/env.conf"
-      "$prefix/bin/prelude-session" --enable
+      "$prefix/bin/prelude" service enable
       test -f "$HOME/.config/autostart/org.wenxian.Prelude.Session.desktop"
-      "$prefix/bin/prelude-session" --disable
+      "$prefix/bin/prelude" service disable
       test ! -L "$HOME/.config/autostart/org.wenxian.Prelude.Session.desktop"
     done
     # Both backends use the same system autostart filename. Only the
@@ -410,8 +412,7 @@ in
       managed=false
       if [ "$backend" = global ]; then managed=true; fi
       ${packages.prelude-global}/bin/prelude status --input > report
-      ${packages.prelude-global}/bin/prelude --check-input > old-report
-      cmp report old-report
+      if ${packages.prelude-global}/bin/prelude --check-input; then exit 1; fi
       grep -F "\"loginManaged\":$managed" report
     done
     touch "$out"
@@ -420,18 +421,22 @@ in
   packages = pkgs.runCommand "prelude-packages-check" { } ''
     root=${packages.prelude-with-addons}
     test -x "$root/bin/prelude"
-    test -x "$root/bin/prelude-settings"
-    test -x "$root/bin/prelude-service"
-    test -x "$root/bin/prelude-local"
-    test -x "$root/bin/prelude-qt"
-    test -x "$root/bin/prelude-run"
-    env -u QT_PLUGIN_PATH "$root/bin/prelude-qt" ${pkgs.bash}/bin/bash -ec '
-      [[ "$QT_IM_MODULES" = "prelude;fcitx" && "$QT_IM_MODULE" = prelude ]]
-      test -e "$QT_PLUGIN_PATH/platforminputcontexts/libfcitx5platforminputcontextplugin.so"
-    '
+    test -x "$root/libexec/prelude-settings"
+    test -x "$root/libexec/prelude-service"
+    test -x "$root/libexec/prelude-local"
+    test -x "$root/libexec/prelude-run"
+    for qt in --qt5 --qt6; do
+      env -u QT_PLUGIN_PATH "$root/bin/prelude" run "$qt" -- ${pkgs.bash}/bin/bash -ec '
+        [[ "$QT_IM_MODULES" = "prelude;fcitx" && "$QT_IM_MODULE" = prelude ]]
+        test -e "$QT_PLUGIN_PATH/platforminputcontexts/libfcitx5platforminputcontextplugin.so"
+      '
+    done
+    for prefix in "$root" ${packages.prelude-direct} ${packages.prelude-local}; do
+      test "$(ls -A "$prefix/bin")" = prelude
+    done
     direct=${packages.prelude-direct}
-    test -x "$direct/bin/prelude-run"
-    test ! -e "$direct/bin/prelude-service"
+    test -x "$direct/libexec/prelude-run"
+    test ! -e "$direct/libexec/prelude-service"
     test ! -e "$direct/bin/fcitx5"
     test -f "$direct/lib/prelude/immodules.cache"
     for plugin in \
@@ -443,15 +448,15 @@ in
     export HOME="$TMPDIR/test" XDG_RUNTIME_DIR="$TMPDIR/test/run"
     mkdir -m 700 -p "$XDG_RUNTIME_DIR"
     unset PRELUDE_SOCKET DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY
-    "$direct/bin/prelude-run" --temporary "$direct/bin/prelude-local" doctor --connect | grep -F socket
+    "$direct/bin/prelude" run --temporary -- "$direct/bin/prelude" doctor --connect | grep -F socket
     for host in "$direct" ${packages.prelude-local}; do
-      if ${pkgs.patchelf}/bin/patchelf --print-needed "$host/bin/prelude-local" |
+      if ${pkgs.patchelf}/bin/patchelf --print-needed "$host/libexec/prelude-local" |
           grep -Ei 'dbus|systemd|qt[56]|gtk|fcitx|ibus|libx11|wayland'; then
         exit 1
       fi
     done
-    test -x ${packages.prelude-local}/bin/prelude-local
-    test ! -e ${packages.prelude-local}/bin/prelude-service
+    test -x ${packages.prelude-local}/libexec/prelude-local
+    test ! -e ${packages.prelude-local}/libexec/prelude-service
     test -x ${packages.prelude-local}/bin/prelude
     test ! -e ${packages.prelude-local}/libexec/prelude-gui
     ${packages.prelude-local}/bin/prelude --help | grep -F 'tui'
@@ -472,7 +477,7 @@ in
       "$root"/lib/gtk-4.0/*/immodules/libim-fcitx5.so; do
       ${pkgs.patchelf}/bin/patchelf --print-needed "$plugin" | grep -Fx 'libprelude-panel.so.1'
     done
-    test -x "$root/bin/fcitx5-remote"
+    "$root/bin/prelude" __complete service | grep -Fx remote
     test ! -e "$root/bin/fcitx5"
     test ! -e "$root/share/dbus-1/services/org.fcitx.Fcitx5.service"
     test ! -e "$root/lib/fcitx5/libprelude.so"

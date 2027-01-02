@@ -72,10 +72,9 @@ fn launch(args: &[OsString], original: &libc::termios) -> io::Result<(File, Chil
     Ok((master, cmd.spawn()?))
 }
 
-fn resize(fd: RawFd) -> io::Result<()> {
-    let size = tty::size();
+fn resize(fd: RawFd, size: &libc::winsize) -> io::Result<()> {
     // SAFETY: fd is the child PTY master and size is initialized.
-    if unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, &size) } < 0 {
+    if unsafe { libc::ioctl(fd, libc::TIOCSWINSZ, size) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
@@ -130,6 +129,16 @@ struct Window<'a> {
 }
 
 impl Window<'_> {
+    fn sync_size(&mut self, size: &mut libc::winsize) -> io::Result<bool> {
+        if !tty::resized() {
+            return Ok(false);
+        }
+        *size = tty::size();
+        resize(self.master.as_raw_fd(), size)?;
+        self.display.resize(size.ws_row, size.ws_col)?;
+        Ok(true)
+    }
+
     /// Returns when the queue is empty or the child stops reading.
     fn flush(&mut self) -> io::Result<()> {
         while !self.outgoing.is_empty() {
@@ -203,8 +212,8 @@ fn relay(
         });
         let mut display =
             Display::resume(io::stdout().lock(), saved.rows, saved.cols, &saved.screen);
+        resize(fd, &size)?;
         display.resize(size.ws_row, size.ws_col)?;
-        resize(fd)?;
         session.resume(saved.mode, saved.active);
         (reports, display)
     } else {
@@ -229,12 +238,7 @@ fn relay(
     let mut dirty = true;
     let mut drawn = Instant::now();
     while tty::stopped() == 0 {
-        if tty::resized() {
-            size = tty::size();
-            window.display.resize(size.ws_row, size.ws_col)?;
-            resize(fd)?;
-            dirty = true;
-        }
+        dirty |= window.sync_size(&mut size)?;
         dirty |= session.tick();
         let foreground = reports.as_mut().is_none_or(|r| r.foreground(&mut dirty));
         if dirty {
@@ -290,7 +294,8 @@ fn relay(
         if window.display.pending() {
             wait = wait.min(Duration::from_millis(2));
         }
-        if let Some(left) = session.expires() {
+        let notice = session.expires();
+        if let Some(left) = notice {
             wait = wait.min(left + Duration::from_millis(1));
         }
         tty::poll(&mut fds, wait.as_millis() as i32)?;
@@ -321,6 +326,9 @@ fn relay(
             if n == 0 {
                 break;
             }
+            // SIGWINCH can arrive while drawing or together with POLLIN.
+            // The child may query its size immediately on receiving this key.
+            dirty |= window.sync_size(&mut size)?;
             tokens.extend(&buffer[..n]);
             expires = Instant::now() + ESCAPE;
         } else if fds[0].revents != 0 {
@@ -349,7 +357,10 @@ fn relay(
             if session.take(&token, &mut window)? {
                 dirty = true;
             } else {
-                dirty |= session.active();
+                // The first passthrough key dismisses a notice and cancels
+                // its timer. Uncover it before the child echoes that key,
+                // otherwise Display will keep repainting it at every cursor.
+                dirty |= session.active() || (notice.is_some() && token.kind != Kind::Report);
                 window.outgoing.extend(token.raw);
             }
         }

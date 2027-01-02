@@ -14,7 +14,7 @@ cd "$work"
 umask 022
 arch="$(dpkg --print-architecture)"
 multiarch="$(dpkg-architecture -qDEB_HOST_MULTIARCH)"
-version="${PRELUDE_DEB_VERSION:-0.1.0~preview6}"
+version="${PRELUDE_DEB_VERSION:-0.1.0~preview7}"
 lib="lib/$multiarch"
 cmake -C "$root/platforms/linux/deb-options.cmake" -S "$root/platforms" -B build -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR="$lib" \
@@ -24,6 +24,7 @@ cmake --build build --parallel 4
 QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure
 
 data=prelude-ime-data
+cli=prelude-ime-cli
 tools=prelude-ime-tools
 local_host=prelude-ime-local
 clients=prelude-ime-direct
@@ -38,7 +39,8 @@ mkdir debian
 while IFS= read -r component; do
     case "$component" in
         data)        target=$data ;;
-        tools)       target=$tools ;;
+        tools)       target=$cli ;;
+        gui)         target=$tools ;;
         local)       target=$local_host ;;
         direct)      target=$clients ;;
         session)     target=$desktop ;;
@@ -86,6 +88,10 @@ Description: $description
  Offline Pinyin, Wubi and English with optional language packs.
 EOF
     if [[ -n "$depends" ]]; then printf 'Depends: %s\n' "$depends" >> "$name/DEBIAN/control"; fi
+    if [[ "$name" == "$cli" ]]; then
+        # The public launcher and completions moved out of the GUI package.
+        printf 'Breaks: %s (<< %s)\nReplaces: %s (<< %s)\n' "$tools" "$version" "$tools" "$version" >> "$name/DEBIAN/control"
+    fi
     if [[ "$name" == "$fcitx" || "$name" == "$ibus" || "$name" == "$desktop" ]]; then
         # A minimal desktop may only have Latin fonts. Let an installed
         # CJK family satisfy the recommendation without changing defaults.
@@ -95,23 +101,25 @@ EOF
     dpkg-deb --build --root-owner-group -Zxz -z6 "$name" "$dest/"
 }
 
-tools_depends="curl, $data (= $version)"
+# A terminal installation needs the common launcher and settings, not Qt.
+cli_depends="curl, $data (= $version), $(deps "$cli/usr/libexec/prelude-settings")"
+package "$data" all "Prelude dictionaries and offline models" ""
+package "$cli" "$arch" "Prelude command line and resource manager" "$cli_depends"
+desktop_tools=$cli
 plugin_depends="$data (= $version)"
 if [[ -x "$tools/usr/libexec/prelude-gui" ]]; then
-    tools_depends+=", $(deps "$tools/usr/bin/prelude-settings" "$tools/usr/libexec/prelude-gui")"
+    desktop_tools=$tools
+    tools_depends="$cli (= $version), $(deps "$tools/usr/libexec/prelude-gui")"
     tools_depends+=", qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-templates"
     tools_depends+=", qml6-module-qtquick-window, qml6-module-qtquick-layouts, qml6-module-qtquick-shapes"
     tools_depends+=", qml6-module-qtquick-dialogs, qml6-module-qtqml-workerscript, qt6-wayland, qt6-qpa-plugins"
     plugin_depends+=", $tools (= $version)"
-else
-    tools_depends+=", $(deps "$tools/usr/bin/prelude-settings")"
+    package "$tools" "$arch" "Prelude graphical preferences" "$tools_depends"
 fi
-package "$data" all "Prelude dictionaries and offline models" ""
-package "$tools" "$arch" "Prelude preferences and resource manager" "$tools_depends"
 if [[ -d "$local_host" ]]; then
-    hostlibs="$(deps "$local_host/usr/bin/prelude-local")"
+    hostlibs="$(deps "$local_host/usr/libexec/prelude-local")"
     test -n "$hostlibs" || exit 1
-    package "$local_host" "$arch" "Prelude standalone input service and terminal" "$data (= $version), $hostlibs"
+    package "$local_host" "$arch" "Prelude standalone input service and terminal" "$cli (= $version), $hostlibs"
 fi
 if [[ -d "$clients" ]]; then
     private="$clients/usr/$lib/prelude"
@@ -124,15 +132,15 @@ if [[ -d "$clients" ]]; then
     test -n "$clientlibs" || exit 1
     package "$clients" "$arch" "Prelude display client and optional Qt and GTK adapters" "$local_host (= $version), $clientlibs"
     if [[ -d "$ibus_client" ]]; then
-        ibclientlibs="$(deps "${private_search[@]}" "$ibus_client/usr/bin/prelude-ibus")"
+        ibclientlibs="$(deps "${private_search[@]}" "$ibus_client/usr/libexec/prelude-ibus")"
         test -n "$ibclientlibs"
         package "$ibus_client" "$arch" "Prelude socket client for IBus" "$clients (= $version), ibus, $ibclientlibs"
     fi
     if [[ -d "$desktop" ]]; then
-        desktoplibs="$(deps "${private_search[@]}" "$desktop/usr/bin/prelude-global")"
+        desktoplibs="$(deps "${private_search[@]}" "$desktop/usr/libexec/prelude-global")"
         test -n "$desktoplibs" || exit 1
         package "$desktop" "$arch" "Prelude independent desktop input service" \
-            "$clients (= $version), $tools (= $version), $desktoplibs"
+            "$clients (= $version), $desktop_tools (= $version), $desktoplibs"
     fi
 fi
 if [[ -d "$fcitx" ]]; then

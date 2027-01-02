@@ -287,7 +287,7 @@ class Wayland final : public Endpoint {
             [](void *p, zwp_input_method_v2 *) { self(p).doneV2(); },
             [](void *p, zwp_input_method_v2 *) {
                 self(p).failed_ = true;
-                fputs("prelude-global: the Wayland input method is unavailable on this seat\n", stderr);
+                serviceError("无法接入 Wayland 输入法，请检查当前会话的虚拟键盘设置。");
             }};
         zwp_input_method_v2_add_listener(v2_, &listener, this);
     }

@@ -2,21 +2,18 @@
 # Scope toolkit selection to a single process tree. Never change login
 # settings, the compositor's input method or another application's IM.
 set -eu
-host='@CMAKE_INSTALL_FULL_BINDIR@/prelude-local'
-
-usage() {
-    echo "Usage: prelude-run [--temporary] [--] PROGRAM [ARG ...]
-Start prelude-local serve first, or use --temporary for a private host
-that exits with the foreground program. Use a new application process."
-}
+host='@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-local'
 
 temporary=false
 case ${1-} in
-    --help|-h) usage; exit 0 ;;
+    --help|-h) exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude' run --help ;;
     --temporary) temporary=true; shift ;;
 esac
 if [ "${1-}" = -- ]; then shift; fi
-if [ "$#" -eq 0 ]; then usage >&2; exit 2; fi
+if [ "$#" -eq 0 ]; then
+    '@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-settings' --describe 'prelude run -- PROGRAM' "命令或参数无效" >&2
+    exit 2
+fi
 
 if "$temporary"; then
     # Do not let this socket collide with, or replace, a running service.
@@ -45,7 +42,8 @@ if "$temporary"; then
     done
 fi
 if ! "$host" doctor --connect >/dev/null; then
-    echo "Start prelude-local serve first or use prelude-run --temporary." >&2
+    '@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-settings' --describe 'prelude run' \
+        "请先运行 prelude serve 或使用 prelude run --temporary" >&2
     exit 1
 fi
 

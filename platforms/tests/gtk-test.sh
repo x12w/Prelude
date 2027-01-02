@@ -21,7 +21,7 @@ if [[ $1 == desktop ]]; then
     # Exercise the toolkit popup in Xvfb. Production X11 sessions normally
     # use the same renderer through the server-side ClassicUI window.
     if [[ ${PRELUDE_TEST_BRIDGE:-0} == 1 ]]; then export FCITX_X11_USE_CLIENT_SIDE_UI=1; fi
-    prelude-service >"$HOME/daemon" 2>&1 &
+    prelude service start >"$HOME/daemon" 2>&1 &
 elif [[ $1 == fcitx ]]; then
     export GTK_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
     cat > "$XDG_CONFIG_HOME/fcitx5/profile" <<'PROFILE'
@@ -65,7 +65,7 @@ if [[ $1 == desktop ]]; then
     ! grep -q '/libprelude\.so' "/proc/$daemon/maps" || exit 1
     [[ -f $XDG_CONFIG_HOME/prelude/compat/profile && ! -f $XDG_CONFIG_HOME/fcitx5/profile ]]
     rc=0
-    timeout 4 prelude-service >"$HOME/duplicate" 2>&1 || rc=$?
+    timeout 4 prelude service start >"$HOME/duplicate" 2>&1 || rc=$?
     [[ $rc == 2 ]]
 fi
 # Qt can permanently fall back to direct input if its IBus client starts
@@ -91,9 +91,14 @@ xdotool windowfocus --sync "$window"
 for i in {1..50}; do if [[ -s $HOME/result ]]; then break; fi; sleep .1; done
 [[ -s $HOME/result ]]
 if [[ $1 != ibus ]]; then
-    active() { fcitx5-remote -n; }
+    if [[ $1 == desktop ]] && prelude __complete service | grep -Fxq remote; then
+        remote() { prelude service remote "$@"; }
+    else
+        remote() { fcitx5-remote "$@"; }
+    fi
+    active() { remote -n; }
     for i in {1..50}; do
-        if fcitx5-remote -s prelude && fcitx5-remote -o && [[ $(active) == prelude ]]; then break; fi
+        if remote -s prelude && remote -o && [[ $(active) == prelude ]]; then break; fi
         sleep .1
     done
 else
@@ -133,7 +138,7 @@ if [[ -n ${PRELUDE_TEST_PREDICTIONS:-} ]]; then
     (cd "$pack" && sha256sum pinyin.bin sentence.bin links.tsv wubi.tsv >prediction.sha256)
     check '你|' ctrl+shift+F9 3 w q space
     xdotool key --delay 50 ctrl+a BackSpace w
-    installed=$(prelude-settings prediction install "$pack")
+    installed=$(prelude settings prediction install "$pack")
     [[ $installed == "prediction $(sha256sum "$pack/prediction.sha256" | cut -d' ' -f1)" ]]
     check '你|' q space
     # The first new composition schedules a loader. Allow that composition
@@ -150,10 +155,10 @@ if [[ -n ${PRELUDE_TEST_PREDICTIONS:-} ]]; then
     }
     await_choice '星河工坊'
     printf 'bad' >"$pack/wubi.tsv"
-    if prelude-settings prediction install "$pack" 2>"$HOME/rejected"; then exit 1; fi
-    [[ $(prelude-settings prediction status) == "$installed" ]]
+    if prelude settings prediction install "$pack" 2>"$HOME/rejected"; then exit 1; fi
+    [[ $(prelude settings prediction status) == "$installed" ]]
     check '星河工坊|' ctrl+a BackSpace w q space
-    [[ $(prelude-settings prediction restore) == 'prediction bundled' ]]
+    [[ $(prelude settings prediction restore) == 'prediction bundled' ]]
     await_choice '你'
     kill -0 "$daemon"
     echo "OK: $1 applied a local dictionary between compositions, rejected damage and restored bundled data"
@@ -184,11 +189,11 @@ if [[ ${PRELUDE_TEST_LEARN:-0} == 1 ]]; then
     mkdir -p "$XDG_DATA_HOME/prelude"
     history="$XDG_DATA_HOME/prelude/selections-v1.tsv"
     [[ ! -e $history ]]
-    [[ $(prelude-settings learn) == 'learn off' ]]
-    [[ $(prelude-settings adaptive) == 'adaptive on' ]]
-    [[ $(prelude-settings training) == 'training interval_days=0 approved=0 trained=0 last=0' ]]
-    [[ $(prelude-settings training weekly) == 'training interval_days=7 approved=0 trained=0 last=0' ]]
-    prelude-settings training off
+    [[ $(prelude settings learn) == 'learn off' ]]
+    [[ $(prelude settings adaptive) == 'adaptive on' ]]
+    [[ $(prelude settings training) == 'training interval_days=0 approved=0 trained=0 last=0' ]]
+    [[ $(prelude settings training weekly) == 'training interval_days=7 approved=0 trained=0 last=0' ]]
+    prelude settings training off
     # Probe the first page with learning off. An updated dictionary may
     # change the digit for 加购 without changing the learning contract.
     find_key() {
@@ -208,21 +213,21 @@ if [[ ${PRELUDE_TEST_LEARN:-0} == 1 ]]; then
     buy=$(find_key '加购|' j i a g o u)
     single=$(find_key '单|' d a n)
     [[ ! -e $history ]]
-    prelude-settings learn on
+    prelude settings learn on
     check '加购|' ctrl+a BackSpace j i a g o u "$buy"
     grep -q $'^pinyin\tjiagou\t加购\t1\t' "$history"
     check '加购|' ctrl+a BackSpace j g space
     check '加购单|' ctrl+a BackSpace j i a g o u d a n 3 "$single"
     grep -q $'^pinyin\tjiagoudan\t加购单\t1\t' "$history"
     check '加购单|' ctrl+a BackSpace j g d space
-    prelude-settings adaptive off
+    prelude settings adaptive off
     check '加购|' ctrl+a BackSpace j i a g o u space
-    prelude-settings adaptive on
-    prelude-settings review-only on
+    prelude settings adaptive on
+    prelude settings review-only on
     check '架构|' ctrl+a BackSpace j i a g o u space
-    prelude-settings review-only off
+    prelude settings review-only off
     check '加购单|' ctrl+a BackSpace j g d space
-    prelude-settings learn off
+    prelude settings learn off
     mv "$history" "$HOME/saved-choices"
     check '架构|' ctrl+a BackSpace j i a g o u space
     [[ ! -e $history ]]
@@ -317,10 +322,10 @@ if [[ -z ${PRELUDE_QT_CLIENT:-} ]]; then
     [[ $(cat "$HOME/result.emoji") == application ]]
 fi
 check '人工智能|' ctrl+a BackSpace r e n g o n g space z h i n e n g space
-if command -v prelude-settings >/dev/null; then
-    [[ -f $HOME/result.draft && $(prelude-settings panel-preedit) == 'panel-preedit off' ]]
+if command -v prelude >/dev/null; then
+    [[ -f $HOME/result.draft && $(prelude settings panel-preedit) == 'panel-preedit off' ]]
     rm "$HOME/result.draft"
-    prelude-settings panel-preedit on
+    prelude settings panel-preedit on
     check '|' ctrl+a BackSpace n i h a o Left
     check 'nihao|' Return
     check 'nihao|' n i h a o Escape
@@ -364,29 +369,29 @@ if command -v prelude-settings >/dev/null; then
         check 'nihao你好|' ctrl+a BackSpace n i h a o Return n i h a o space
         [[ ! -e $HOME/result.draft ]]
     fi
-    prelude-settings panel-preedit off
+    prelude settings panel-preedit off
     check 'nihao你好|' n i Escape
     [[ -f $HOME/result.draft ]]
-    [[ $(prelude-settings undo-pick) == 'undo-pick on' ]]
-    prelude-settings undo-pick off
+    [[ $(prelude settings undo-pick) == 'undo-pick on' ]]
+    prelude settings undo-pick off
     check '你ha|' ctrl+a BackSpace n i apostrophe h a o 4 BackSpace Return
-    prelude-settings undo-pick on
+    prelude settings undo-pick on
     check "ni'haom|" ctrl+a BackSpace n i apostrophe h a o 4 m BackSpace Return
     # Shift can be an engine key (IBus) or an alternative trigger (Fcitx).
     # Keep the two preferences different and preserve the surrounding text.
-    prelude-settings switch raw
+    prelude settings switch raw
     check 'Xnihao|' ctrl+a BackSpace Shift_L shift+x Shift_L n i h a o Shift_L
     check 'Xnihao!|' exclam Shift_L
-    prelude-settings switch discard
+    prelude settings switch discard
     check 'Xnihao!e|' n i h a o Shift_L e Shift_L
-    prelude-settings switch first
+    prelude settings switch first
     check 'Xnihao!e你好|' n i h a o Shift_L Shift_L
     if [[ $1 != ibus ]]; then
-        prelude-settings close raw
+        prelude settings close raw
         xdotool key --delay 50 ctrl+a BackSpace n i h a o
-        fcitx5-remote -c
+        remote -c
         expect_text 'nihao|'
-        fcitx5-remote -o
+        remote -o
         for i in {1..50}; do if [[ $(active) == prelude ]]; then break; fi; sleep .1; done
         [[ $(active) == prelude ]]
     fi

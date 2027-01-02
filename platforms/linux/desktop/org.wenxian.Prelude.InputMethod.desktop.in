@@ -2,7 +2,7 @@
 Type=Application
 Name=Prelude Input Method
 Name[zh_CN]=闻弦输入法
-Exec="@CMAKE_INSTALL_FULL_BINDIR@/prelude-service"
+Exec="@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-service"
 Icon=prelude
 NoDisplay=true
 Terminal=false

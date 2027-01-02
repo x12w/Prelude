@@ -320,7 +320,7 @@ stdenv.mkDerivation {
       wrapQtApp "$out/libexec/prelude-gui"
     ''
     + lib.optionalString withDesktop ''
-      wrapProgram "$out/bin/prelude-service" \
+      wrapProgram "$out/libexec/prelude-service" \
         ${lib.optionalString ignoreUserConfig "--set SKIP_FCITX_USER_PATH 1"} \
         --set GDK_PIXBUF_MODULE_FILE "$GDK_PIXBUF_MODULE_FILE" \
         ${lib.optionalString (

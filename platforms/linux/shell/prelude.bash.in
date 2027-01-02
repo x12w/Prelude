@@ -10,9 +10,9 @@ if [[ $- == *i* && -z ${BASH_EXECUTION_STRING-} ]] && ! declare -F __prelude_fir
             fi
         done
         unset -f __prelude_first_prompt
-        if [[ -f $profile/prelude/tui.json && -x '@CMAKE_INSTALL_FULL_BINDIR@/prelude' ]] &&
-            '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui should-start; then
-            exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui start -- "$BASH" -i
+        if [[ -f $profile/prelude/tui.json && -x '@PRELUDE_SHELL_BINDIR@/prelude' ]] &&
+            '@PRELUDE_SHELL_BINDIR@/prelude' tui should-start; then
+            exec '@PRELUDE_SHELL_BINDIR@/prelude' tui start -- "$BASH" -i
         fi
         return "$status"
     }

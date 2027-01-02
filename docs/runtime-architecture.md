@@ -28,13 +28,13 @@ python3 -B platforms/prepare.py "$out/phone" --data data --phone --nine \
 (cd "$out/desktop" && sha256sum --check prediction.sha256)
 ```
 
-在提供 `prelude-settings` 的桌面环境中，以下命令会更改当前用户的选择。Linux 做隔离试验时可以先设置 `export XDG_DATA_HOME="$out/profile"`。使用同一用户目录启动的输入法才能观察到变更。
+在安装了 `prelude` 的 Linux 桌面环境中，以下命令会更改当前用户的选择。Linux 做隔离试验时可以先设置 `export XDG_DATA_HOME="$out/profile"`。使用同一用户目录启动的输入法才能观察到变更。
 
 ```sh
-prelude-settings prediction status
-prelude-settings prediction install "$out/desktop"
-prelude-settings prediction status
-prelude-settings prediction restore
+prelude settings prediction status
+prelude settings prediction install "$out/desktop"
+prelude settings prediction status
+prelude settings prediction restore
 ```
 
 `status` 重新核对清单和文件。只有内置资源时输出 `prediction bundled`，仅整包替换时输出清单的 SHA-256，另有单项选择时返回由基础包和各项摘要确定的组合标识。若文件失配，命令以非零状态结束，仍可执行 `restore`。语言包、兴趣词库、个人短语和键盘外观继续使用各自的管理入口。

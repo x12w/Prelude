@@ -8,23 +8,66 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
-const HELP:&str="Usage: prelude-settings switch|close [first|raw|discard]\n\
-  first accepts the first candidate. raw keeps the remaining keystrokes.\n\
-  discard keeps only words already selected. With no value, show the current choice.\n\
-  prelude-settings undo-pick [on|off] (Backspace undoes the last partial choice, on by default)\n\
-  prelude-settings panel-preedit [on|off] (keep spelling in the candidate panel until confirmed)\n\
-  prelude-settings learn [on|off] (learn from confirmed choices locally, off by default)\n\
-  prelude-settings adaptive [on|off] (match variants and prefixes, requires learning)\n\
-  prelude-settings review-only [on|off] (use only trained selections for ranking)\n\
-  prelude-settings training [status|now|off|daily|weekly|monthly] (only entries approved in settings)\n\
-  prelude-settings extension layout|style list|active|check FILE|install FILE|activate ID|pause|remove ID|reset\n\
-  prelude-settings prediction set PART FILE BUNDLED_DIRECTORY | unset PART BUNDLED_DIRECTORY\n\
-  prelude-settings prediction catalog (PART, title, format, local digest or -)\n\
-  prelude-settings prediction status|parts|install DIRECTORY|restore (offline, prepared model and dictionary)\n\
-  prelude-settings english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]\n\
-  prelude-settings languages|interests check|install ID [--channel stable|beta] [--catalog DIRECTORY]\n\
-  status and restore are offline. check and install use the official HTTPS catalog\n\
-  unless --catalog points to a local copy. All downloads require a signed receipt.";
+#[cfg(target_os = "linux")]
+const PROGRAM: &str = "prelude settings";
+#[cfg(not(target_os = "linux"))]
+const PROGRAM: &str = "prelude-settings";
+
+fn t(key: &str) -> &str {
+    #[cfg(target_os = "linux")]
+    let lang = {
+        static LANGUAGE: std::sync::OnceLock<i32> = std::sync::OnceLock::new();
+        *LANGUAGE.get_or_init(prelude_platform::display_language)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let lang = 1;
+    prelude_platform::text(lang, key)
+}
+
+fn help() -> String {
+    use std::fmt::Write;
+    let mut out = format!(
+        "{PROGRAM} <topic> [options]    {}\n",
+        t("不填参数时显示当前设置")
+    );
+    for (syntax, key) in [
+        ("switch [first|raw|discard]", "切换输入法时"),
+        ("close [first|raw|discard]", "关闭输入法时"),
+        ("  first", "选中首选项"),
+        ("  raw", "保留原始输入"),
+        ("  discard", "舍弃剩余输入"),
+        ("undo-pick [on|off]", "退格优先撤销部分选词"),
+        ("panel-preedit [on|off]", "仅在候选栏显示原始输入"),
+        ("learn [on|off]", "学习已确认的选词"),
+        ("adaptive [on|off]", "跨拼法与前缀匹配"),
+        ("review-only [on|off]", "仅使用已训练的记录"),
+        ("training [status|now|off|daily|weekly|monthly]", "自动训练"),
+    ] {
+        let _ = writeln!(out, "  {syntax:<34} {}", t(key));
+    }
+    let _ = writeln!(
+        out,
+        "  {}\n  {}",
+        t("学习默认关闭。隐私模式下停用上下文、个人记录、自定义短语和剪贴板建议。"),
+        t("只在本机训练已勾选的记录。移出训练后，相关权重立即失效。")
+    );
+    for (syntax, key) in [
+        ("extension layout|style list|active|check FILE|install FILE|activate ID|pause|remove ID|reset", "键盘外观"),
+        ("prediction status|parts|catalog|install DIRECTORY|restore\n  prediction set PART FILE BUNDLED_DIRECTORY | unset PART BUNDLED_DIRECTORY", "中文预测资源"),
+        ("english status|check|install|restore [--channel stable|beta] [--catalog DIRECTORY]", "英文预测"),
+        ("languages|interests check|install ID [--channel stable|beta] [--catalog DIRECTORY]", "语言包与词库"),
+    ] {
+        let _ = writeln!(out, "\n{}\n  {syntax}", t(key));
+    }
+    out.push_str(t(
+        "检查和安装使用官方目录，也可用 --catalog 指定本地目录。下载的资源须有签名。",
+    ));
+    out
+}
+
+fn usage() -> io::Error {
+    io::Error::other(help())
+}
 
 struct Source {
     folder: Option<PathBuf>,
@@ -36,7 +79,7 @@ fn limited(reader: impl Read, cap: usize) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
     reader.take(cap as u64 + 1).read_to_end(&mut bytes)?;
     if bytes.len() > cap {
-        return Err(io::Error::other("response exceeds size limit"));
+        return Err(io::Error::other(t("下载内容超出大小限制")));
     }
     Ok(bytes)
 }
@@ -82,9 +125,7 @@ impl Source {
         let exit = child.wait()?;
         let bytes = data?;
         if !exit.success() {
-            return Err(io::Error::other(
-                "could not retrieve the catalog or archive",
-            ));
+            return Err(io::Error::other(t("无法获取资源目录或安装包")));
         }
         Ok(bytes)
     }
@@ -92,23 +133,24 @@ impl Source {
 
 fn print_info(info: &Info) {
     let source = if info.current == 1 {
-        "bundled"
+        "内置版"
     } else {
-        "verified update"
+        "已验证的更新"
     };
-    println!("English v{} ({source})", info.current);
+    println!("{} v{} ({})", t("英文资源"), info.current, t(source));
     if info.damaged {
-        eprintln!("The installed update failed verification. Using bundled data.");
+        eprintln!("{}", t("已下载资源损坏，正在使用离线版"));
     }
     if info.available > 0 {
         println!(
-            "Catalog v{} ({} bytes){}",
+            "{} v{} ({} B){}",
+            t("资源目录"),
             info.available,
             info.size,
             if !info.compatible {
-                " — incompatible or older"
+                format!(" — {}", t("不兼容或低于已安装版本").trim())
             } else {
-                ""
+                String::new()
             }
         );
     }
@@ -117,22 +159,38 @@ fn print_info(info: &Info) {
 fn run() -> io::Result<()> {
     let mut args = env::args_os().skip(1);
     let mut op = args.next().unwrap_or_else(|| "status".into());
-    if op == "--help" || op == "-h" {
-        println!("{HELP}");
+    // Static command syntax and translatable labels supplied by the Linux
+    // launcher. Never feed preference values or candidate text into this path.
+    #[cfg(target_os = "linux")]
+    if op == "--describe" {
+        let lang = prelude_platform::display_language();
+        while let Some(syntax) = args.next() {
+            let key = args.next().ok_or_else(usage)?;
+            let label = prelude_platform::text(lang, key.to_str().ok_or_else(usage)?);
+            if syntax.is_empty() {
+                println!("{label}");
+            } else {
+                println!("  {:<34} {label}", syntax.to_string_lossy());
+            }
+        }
         return Ok(());
     }
-    let dir = default_directory().ok_or_else(|| io::Error::other("missing per-user directory"))?;
+    if op == "--help" || op == "-h" {
+        println!("{}", help());
+        return Ok(());
+    }
+    let dir = default_directory().ok_or_else(|| io::Error::other(t("找不到用户配置目录")))?;
     if op == "extension" {
-        let kind = args.next().ok_or_else(|| io::Error::other(HELP))?;
+        let kind = args.next().ok_or_else(usage)?;
         let action = args.next().unwrap_or_else(|| "list".into());
         let mut arg = args.next().unwrap_or_default();
         if args.next().is_some() {
-            return Err(io::Error::other(HELP));
+            return Err(usage());
         }
         if (action == "install" || action == "check") && !arg.is_empty() {
             arg = std::path::absolute(arg)?.into_os_string();
         }
-        let utf8 = |s: std::ffi::OsString| s.into_string().map_err(|_| io::Error::other(HELP));
+        let utf8 = |s: std::ffi::OsString| s.into_string().map_err(|_| usage());
         print!(
             "{}",
             prelude_platform::keyboard::command(&dir, &utf8(kind)?, &utf8(action)?, &utf8(arg)?)?
@@ -145,16 +203,12 @@ fn run() -> io::Result<()> {
             let key = args
                 .next()
                 .and_then(|s| s.into_string().ok())
-                .ok_or_else(|| io::Error::other(HELP))?;
-            let mut path = || {
-                args.next()
-                    .ok_or_else(|| io::Error::other(HELP))
-                    .and_then(std::path::absolute)
-            };
+                .ok_or_else(usage)?;
+            let mut path = || args.next().ok_or_else(usage).and_then(std::path::absolute);
             let input = if action == "set" { Some(path()?) } else { None };
             let bundled = path()?;
             if args.next().is_some() {
-                return Err(io::Error::other(HELP));
+                return Err(usage());
             }
             let result =
                 prelude_platform::predictions::component(&dir, &bundled, &key, input.as_deref())?;
@@ -163,7 +217,7 @@ fn run() -> io::Result<()> {
         }
         let source = args.next();
         if args.next().is_some() {
-            return Err(io::Error::other(HELP));
+            return Err(usage());
         }
         use prelude_platform::predictions;
         let result = match (action.to_str(), source) {
@@ -178,7 +232,7 @@ fn run() -> io::Result<()> {
                 return Ok(());
             }
             (Some("status"), None) => predictions::verified_status(&dir)?,
-            _ => return Err(io::Error::other(HELP)),
+            _ => return Err(usage()),
         };
         println!("prediction {result}");
         return Ok(());
@@ -186,7 +240,7 @@ fn run() -> io::Result<()> {
     if op == "training" {
         let action = args.next().unwrap_or_else(|| "status".into());
         if args.next().is_some() {
-            return Err(io::Error::other(HELP));
+            return Err(usage());
         }
         let days = match action.to_str() {
             Some("status" | "now") => -1,
@@ -194,7 +248,7 @@ fn run() -> io::Result<()> {
             Some("daily") => 1,
             Some("weekly") => 7,
             Some("monthly") => 30,
-            _ => return Err(io::Error::other(HELP)),
+            _ => return Err(usage()),
         };
         let period = prelude_platform::preference(&dir, "trainDays", days)?;
         let result = prelude_platform::training(&dir, action == "now")?;
@@ -217,7 +271,7 @@ fn run() -> io::Result<()> {
             None => -1,
             Some(v) if v == "on" && args.next().is_none() => 1,
             Some(v) if v == "off" && args.next().is_none() => 0,
-            _ => return Err(io::Error::other(HELP)),
+            _ => return Err(usage()),
         };
         let enabled = if op == "undo-pick" {
             if value >= 0 {
@@ -247,7 +301,7 @@ fn run() -> io::Result<()> {
                 .iter()
                 .position(|v| value == *v)
                 .filter(|_| args.next().is_none())
-                .ok_or_else(|| io::Error::other(HELP))?;
+                .ok_or_else(usage)?;
             composition::set(&dir, closing, index as i32)?;
         }
         println!(
@@ -268,7 +322,7 @@ fn run() -> io::Result<()> {
         Some(
             args.next()
                 .and_then(|s| s.into_string().ok())
-                .ok_or_else(|| io::Error::other(HELP))?,
+                .ok_or_else(usage)?,
         )
     } else {
         None
@@ -279,18 +333,18 @@ fn run() -> io::Result<()> {
         channel: "stable".into(),
     };
     while let Some(name) = args.next() {
-        let value = args.next().ok_or_else(|| io::Error::other(HELP))?;
+        let value = args.next().ok_or_else(usage)?;
         if name == "--catalog" {
             source.folder = Some(value.into());
         } else if name == "--channel" && (value == "stable" || value == "beta") {
             source.channel = value.into_string().unwrap();
         } else {
-            return Err(io::Error::other(HELP));
+            return Err(usage());
         }
     }
     if let Some(family) = packs {
         if op != "check" && op != "install" {
-            return Err(io::Error::other(HELP));
+            return Err(usage());
         }
         let result = prelude_platform::bundles::sync(
             &dir,
@@ -312,17 +366,19 @@ fn run() -> io::Result<()> {
             if op == "check" || !info.damaged && info.current == info.available {
                 print_info(&info);
                 if info.available == 0 {
-                    println!("No English update in this catalog.");
+                    println!("{}", t("此频道没有更新。"));
                 }
             } else {
                 if !info.compatible {
-                    return Err(io::Error::other("no compatible English update"));
+                    return Err(io::Error::other(t(
+                        "此频道没有可安全安装的版本，请检查更新。",
+                    )));
                 }
                 let bytes = source.read(&format!("{}.plp", info.sha), info.size)?;
                 print_info(&store.update(&source.channel, &raw, Some(&bytes))?);
             }
         }
-        _ => return Err(io::Error::other(HELP)),
+        _ => return Err(usage()),
     }
     Ok(())
 }
@@ -331,7 +387,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("prelude-settings: {e}");
+            eprintln!("{PROGRAM}: {e}");
             ExitCode::FAILURE
         }
     }

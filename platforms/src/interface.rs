@@ -56,9 +56,32 @@ pub unsafe extern "C" fn prelude_ui_locale(value: i32, system: *const c_char) ->
     resolve(value, system)
 }
 
+/// CLI and terminal UI use the same preference as the graphical application.
+/// Resolving "system" here also works without a desktop or active input host.
+#[cfg(target_os = "linux")]
+pub fn locale(setting: i32) -> i32 {
+    let system = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default();
+    resolve(setting, &system)
+}
+
+#[cfg(target_os = "linux")]
+pub fn display_language() -> i32 {
+    let value = crate::default_directory()
+        .and_then(|dir| crate::preferences::Preferences::read(&dir).ok())
+        .and_then(|prefs| prefs.get("uiLanguage").ok())
+        .unwrap_or(0);
+    locale(value)
+}
+
+pub fn text(language: i32, key: &str) -> &str {
+    label(language, key).unwrap_or(key)
+}
+
 /// The label in another language. `None` for Chinese, and for names that are
 /// the same everywhere.
-#[cfg(all(feature = "local", target_os = "linux"))]
 pub(crate) fn label(language: i32, key: &str) -> Option<&'static str> {
     let column = usize::try_from(language - 1).ok()?;
     catalog().get(key)?.get(column)?.to_str().ok()

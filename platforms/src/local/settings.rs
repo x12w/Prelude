@@ -339,18 +339,11 @@ fn assign(doc: &mut Value, key: &str, value: i32) -> io::Result<()> {
     Ok(())
 }
 
-/// The display language for a setting, 0 for Chinese.
-pub fn locale(setting: i32) -> i32 {
-    let system = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|k| env::var(k).ok().filter(|v| !v.is_empty()))
-        .unwrap_or_default();
-    interface::resolve(setting, &system)
-}
+pub use interface::{locale, text as label};
 
-/// An application label in that language, or the label itself.
-pub fn label(locale: i32, key: &str) -> &str {
-    interface::label(locale, key).unwrap_or(key)
+/// Read only the preferences file's metadata while drawing the terminal UI.
+pub fn language_stamp() -> Option<(SystemTime, u64, u64)> {
+    file::stamp(&crate::default_directory()?.join(preferences::NAME))
 }
 
 #[cfg(test)]

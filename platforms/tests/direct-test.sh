@@ -3,7 +3,7 @@
 # injection and test credentials stay inside a newly created Xvfb display.
 set -euo pipefail
 if [[ $# != 2 ]]; then
-    echo "Usage: $0 /path/to/prelude-run gtk3|gtk4|/path/to/prelude-qt-test" >&2
+    echo "Usage: $0 /path/to/prelude gtk3|gtk4|/path/to/prelude-qt-test" >&2
     exit 2
 fi
 launcher=$(realpath "$1")
@@ -28,11 +28,11 @@ printf '%s\n' '{"version":1,"modes":["pinyin","en","wubi"],"default":"pinyin","p
 printf '%s\n' '{"version":1,"style":"clear","theme":1,"fontSize":13}' >"$XDG_CONFIG_HOME/prelude/desktop.json"
 # Missing service must not silently run the command. A scoped host must
 # propagate the exact status, stay out of stdout and remove its endpoint.
-if "$launcher" true 2>/dev/null; then exit 1; fi
+if "$launcher" run -- true 2>/dev/null; then exit 1; fi
 status=0
-# Expand the variable inside the child launched by prelude-run.
+# Expand the variable inside the child launched by prelude run.
 # shellcheck disable=SC2016
-"$launcher" --temporary -- sh -c 'test -S "$PRELUDE_SOCKET" && exit 19' || status=$?
+"$launcher" run --temporary -- sh -c 'test -S "$PRELUDE_SOCKET" && exit 19' || status=$?
 [[ $status == 19 && -z $(ls -A "$XDG_RUNTIME_DIR") ]]
 
 xvfb-run -a -s '-screen 0 1280x900x24 -nolisten tcp' bash -seu <<'TEST'
@@ -47,7 +47,7 @@ cleanup() {
 }
 trap cleanup EXIT
 start() {
-    env -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS "$(dirname "$launcher")/prelude-local" serve &
+    env -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS "$launcher" serve &
     daemon=$!
     for i in {1..200}; do
         kill -0 "$daemon"
@@ -58,9 +58,9 @@ start() {
 }
 start
 if [[ $client == gtk* ]]; then
-    "$launcher" python3 "$gtkClient" "${client: -1}" &
+    "$launcher" run -- python3 "$gtkClient" "${client: -1}" &
 else
-    "$launcher" "$client" "$HOME/result" &
+    "$launcher" run -- "$client" "$HOME/result" &
 fi
 app=$!
 window=$(timeout 9 xdotool search --sync --onlyvisible --name '^Prelude (GTK|Qt) test$')

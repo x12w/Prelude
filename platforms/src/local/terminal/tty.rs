@@ -234,18 +234,20 @@ impl<W: Write> Drop for Reports<W> {
 
 impl Raw {
     pub fn enter(pty: bool) -> io::Result<Self> {
+        let error = |key: &'static str| {
+            io::Error::other(crate::settings::label(
+                prelude_platform::display_language(),
+                key,
+            ))
+        };
         if !io::stdin().is_terminal()
             || !io::stderr().is_terminal()
             || (pty && !io::stdout().is_terminal())
         {
-            return Err(io::Error::other(
-                "tui needs a terminal on stdin and stderr (and stdout for a child)",
-            ));
+            return Err(error("请在前台交互终端中运行 TUI"));
         }
         if std::env::var("TERM").as_deref() == Ok("dumb") {
-            return Err(io::Error::other(
-                "tui needs cursor movement. Use stdio for a plain stream",
-            ));
+            return Err(error("终端不支持光标移动，纯文本流请用 prelude stdio"));
         }
         let original = attributes(0)?;
         let mut raw = original;
@@ -254,7 +256,7 @@ impl Raw {
         unsafe {
             let group = libc::tcgetpgrp(0);
             if group >= 0 && group != libc::getpgrp() {
-                return Err(io::Error::other("tui must run in the foreground"));
+                return Err(error("请在前台交互终端中运行 TUI"));
             }
             for sig in [
                 libc::SIGTERM,

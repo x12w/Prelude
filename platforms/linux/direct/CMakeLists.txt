@@ -81,7 +81,7 @@ if(PRELUDE_IBUS_CLIENT)
   target_link_libraries(prelude-ibus PRIVATE prelude-input-client PkgConfig::IBUS_CLIENT)
   # Like the other two it starts the prelude-local next to itself.
   set_target_properties(prelude-ibus PROPERTIES INSTALL_RPATH "${CMAKE_INSTALL_FULL_LIBDIR}/prelude")
-  install(TARGETS prelude-ibus RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT ibus-client)
+  install(TARGETS prelude-ibus RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}" COMPONENT ibus-client)
   configure_file(prelude-local.xml.in prelude-local.xml @ONLY)
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/prelude-local.xml"
           DESTINATION "${CMAKE_INSTALL_DATADIR}/ibus/component" COMPONENT ibus-client)
@@ -89,4 +89,4 @@ endif()
 
 include(session.cmake)
 configure_file(prelude-run.in prelude-run @ONLY)
-install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/prelude-run" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/prelude-run" DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}")

@@ -7,8 +7,8 @@ if status is-interactive; and not functions -q __prelude_first_prompt
         if string match -q '/*' -- "$XDG_CONFIG_HOME"
             set profile "$XDG_CONFIG_HOME"
         end
-        if test -f "$profile/prelude/tui.json"; and test -x '@CMAKE_INSTALL_FULL_BINDIR@/prelude'; and '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui should-start
-            exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui start -- (status fish-path) -i
+        if test -f "$profile/prelude/tui.json"; and test -x '@PRELUDE_SHELL_BINDIR@/prelude'; and '@PRELUDE_SHELL_BINDIR@/prelude' tui should-start
+            exec '@PRELUDE_SHELL_BINDIR@/prelude' tui start -- (status fish-path) -i
         end
     end
 end

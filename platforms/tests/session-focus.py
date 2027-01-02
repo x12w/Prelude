@@ -43,9 +43,10 @@ def main(stack):
         return
     worker = pid(endpoint)
     process = Path(f"/proc/{worker}")
-    local = Path(os.environ["entry"]).parents[2] / "bin/prelude-local"
+    prefix = Path(os.environ["entry"]).parents[2]
+    local = prefix / "bin/prelude"
     args = (process / "cmdline").read_bytes().split(b"\0")
-    if (not (process / "exe").samefile(local) or args[1] != b"serve"
+    if (not (process / "exe").samefile(prefix / "libexec/prelude-local") or args[1] != b"serve"
             or args[-3:-1] != [b"--socket", bytes(endpoint)]):
         raise RuntimeError("Expected the private KWin test's input service")
     if sys.argv[1] == "--cleanup":

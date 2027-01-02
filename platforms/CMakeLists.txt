@@ -65,9 +65,16 @@ add_custom_target(rust_core ALL DEPENDS "${RUST_LIB}" "${SETTINGS_CLI}" ${LOCAL_
 if(WIN32)
   install(PROGRAMS "${SETTINGS_CLI}" ${LOCAL_CLI} DESTINATION .)
 else()
-  install(PROGRAMS "${SETTINGS_CLI}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT tools)
+  # Only the Linux launcher is public. All workers stay siblings so a
+  # host, TUI and adapter always load the same installation's resources.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(worker_dir "${CMAKE_INSTALL_LIBEXECDIR}")
+  else()
+    set(worker_dir "${CMAKE_INSTALL_BINDIR}")
+  endif()
+  install(PROGRAMS "${SETTINGS_CLI}" DESTINATION "${worker_dir}" COMPONENT tools)
   if(PRELUDE_LOCAL)
-    install(PROGRAMS "${LOCAL_CLI}" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT local)
+    install(PROGRAMS "${LOCAL_CLI}" DESTINATION "${worker_dir}" COMPONENT local)
   endif()
 endif()
 add_library(prelude_core INTERFACE)

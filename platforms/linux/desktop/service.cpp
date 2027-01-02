@@ -184,6 +184,6 @@ int main() try {
     instance.setRunning(false);
     return success ? 0 : 1;
 } catch (const std::exception &error) {
-    std::cerr << "prelude-service: " << error.what() << '\n';
+    std::cerr << "prelude service: " << error.what() << '\n';
     return 1;
 }

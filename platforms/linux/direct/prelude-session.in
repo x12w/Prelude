@@ -4,7 +4,7 @@
 set -eu
 umask 077
 root='@CMAKE_INSTALL_FULL_DATADIR@/prelude/session'
-app='@CMAKE_INSTALL_FULL_BINDIR@/prelude-global'
+app='@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-global'
 entry='@CMAKE_INSTALL_FULL_DATADIR@/applications/org.wenxian.Prelude.Wayland.desktop'
 base=${XDG_CONFIG_HOME:-"$HOME/.config"}
 autostart="$base/autostart/org.wenxian.Prelude.Session.desktop"
@@ -19,29 +19,19 @@ disabled="$base/prelude/session-disabled"
 extension=prelude@wenxian.org
 gnome_owner="$base/prelude/session-gnome"
 
-usage() {
-    cat <<'HELP'
-Usage: prelude-session --enable [--native|--direct|--wayland|--gnome] | --disable | --start
-       prelude-session --env [--native|--direct|--wayland] | --check
-       prelude-session [--] PROGRAM [ARG ...]
-  --enable   Start once per login. Choose the display and toolkit clients.
-             On Plasma Wayland save the current virtual keyboard and select Prelude.
-  --wayland  Let GTK and sandboxed apps use native text input. Keep Qt and XIM.
-             This is automatic on Plasma Wayland and Sway.
-  --gnome    Enable the installed Prelude Shell extension and select --wayland.
-             Only --enable accepts this. Existing user choices are preserved on disable.
-  --direct   Also select the private GTK registry (for desktops without native input).
-  --native   Use compositor and XIM input without selecting toolkit plugins.
-  --disable  Remove only Prelude login links and restore the previous KWin choice.
-  --env      Print exports for a custom login script.
-  --start    Start this session, deferring to KWin if it owns the keyboard.
-  --check    Report actual input endpoints as JSON.
-  --kwin-selected  Succeed if KWin has selected the independent service.
-  PROGRAM    Start a whole session with these exports, e.g. prelude-session i3.
-Sign out and back in to change the environment of all applications.
-HELP
+# Translate only messages for people. The login hooks, exported environment
+# and automatic profile selection must remain silent and machine-readable.
+say() {
+    helper='@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-settings'
+    if [ -x "$helper" ] && message=$("$helper" --describe '' "$1"); then
+        printf '%s\n' "$message"
+    else
+        printf '%s\n' "$1"
+    fi
+    if [ "$#" -gt 1 ]; then printf '  %s\n' "$2"; fi
 }
-die() { echo "prelude-session: $*" >&2; exit 1; }
+usage() { say "命令或参数无效" 'prelude service --help'; }
+die() { say "$@" >&2; exit 1; }
 
 is_gnome() {
     case :${XDG_CURRENT_DESKTOP-}: in *:GNOME:*) return 0 ;; *) return 1 ;; esac
@@ -57,7 +47,7 @@ restore_extension() {
     if is_gnome && extension_listed && gnome-extensions disable "$extension"; then
         rm "$gnome_owner"
     else
-        echo "prelude-session: in GNOME run gnome-extensions disable $extension" >&2
+        say "请在 GNOME 中运行以下命令" "gnome-extensions disable $extension" >&2
     fi
 }
 enable_extension() {
@@ -66,23 +56,23 @@ enable_extension() {
     if ! is_gnome || [ "${XDG_SESSION_TYPE-}" != wayland ] ||
        [ ! -f '@CMAKE_INSTALL_FULL_DATADIR@/gnome-shell/extensions/prelude@wenxian.org/metadata.json' ] ||
        ! command -v gnome-extensions >/dev/null || ! extension_listed; then
-        die 'sign in to GNOME Wayland with the installed Prelude extension first'
+        die "请安装闻弦扩展并登录 GNOME Wayland 会话"
     fi
     if extension_listed --active; then return 0; fi
-    extension_listed --disabled || die 'the extension is enabled but not active, check GNOME Shell settings'
+    extension_listed --disabled || die "请确认 GNOME Shell 已识别并允许使用「Prelude Input Method」。"
     if ! owns_extension; then
-        if [ -e "$gnome_owner" ] || [ -L "$gnome_owner" ]; then die "preserving an existing file at $gnome_owner"; fi
+        if [ -e "$gnome_owner" ] || [ -L "$gnome_owner" ]; then die "已保留现有文件" "$gnome_owner"; fi
         (set -C; printf 'prelude v1 %s\n' "$extension" >"$gnome_owner") ||
-            die "preserving an existing file at $gnome_owner"
+            die "已保留现有文件" "$gnome_owner"
     fi
     # Undo our change if activation or the rest of login setup fails.
     trap restore_extension EXIT
-    gnome-extensions enable "$extension" || die 'GNOME rejected the extension'
+    gnome-extensions enable "$extension" || die "请确认 GNOME Shell 已识别并允许使用「Prelude Input Method」。"
     for delay in 0 .1 .2 .4 .8; do
         sleep "$delay"
         if extension_listed --active; then return 0; fi
     done
-    die 'the extension did not start, check GNOME Shell version and settings'
+    die "请确认 GNOME Shell 已识别并允许使用「Prelude Input Method」。"
 }
 kconfig() {
     # Plasma 5.27 uses the same Wayland key. Only KConfig 6 supports
@@ -191,7 +181,7 @@ inspect_login() {
         fi
         for script in "$HOME/.xprofile" "$HOME/.xsessionrc"; do
             if [ -f "$script" ] && grep -Fxq '# >>> prelude-session >>>' "$script"; then
-                echo "prelude-session: check the previous prelude-session block in $script (left unchanged)" >&2
+                say "请检查以下文件中的旧登录配置，原文件未改动" "$script" >&2
             fi
         done
     fi
@@ -232,7 +222,7 @@ automatic() {
     case ${QT_IM_MODULE-} in ""|prelude-local) ;; *) return 1 ;; esac
     case ${QT_IM_MODULES-} in ""|"prelude-local;wayland") ;; *) return 1 ;; esac
     if [ -n "${GTK_IM_MODULE_FILE-}" ] &&
-        [ "${PRELUDE_AUTO_LOGIN-}" != '@CMAKE_INSTALL_FULL_BINDIR@/prelude-session' ]; then return 1; fi
+        [ "${PRELUDE_AUTO_LOGIN-}" != '@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-session' ]; then return 1; fi
     case ${XMODIFIERS-} in ""|@im=prelude) ;; *) return 1 ;; esac
     if [ "${XDG_SESSION_TYPE-}" = wayland ]; then
         case :${XDG_CURRENT_DESKTOP-}: in
@@ -248,7 +238,7 @@ automatic() {
 
 action=${1:---help}
 case "$action" in
-    --help|-h) usage; exit 0 ;;
+    --help|-h) exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude' service --help ;;
     --kwin-selected)
         [ "$#" = 1 ] || exit 2
         kconfig && owns_selection "$(selected)" || exit 1
@@ -297,7 +287,7 @@ if [ "$profile" = wayland ] && [ -f "$root/plasma.sh" ] && plasma_session; then
     profile=plasma
 fi
 if [ "$action" = program ]; then
-    [ "$#" -gt 0 ] || die 'expected a session command'
+    [ "$#" -gt 0 ] || die "命令或参数无效" "prelude run --session -- PROGRAM"
     # shellcheck disable=SC1090
     . "$root/$profile.sh"
     start_background
@@ -331,20 +321,20 @@ case "$action" in
         inspect_login
         for path in "$autostart" "$environment" "$plasma"; do
             if [ -e "$path" ] || [ -L "$path" ]; then
-                owned "$path" || die "preserving an existing file at $path"
+                owned "$path" || die "已保留现有文件" "$path"
             fi
             mkdir -p "${path%/*}"
         done
         mkdir -p "${owner%/*}"
         if [ -L "$owner" ] || { [ -e "$owner" ] && ! "$recorded"; }; then
-            die "preserving an existing file at $owner"
+            die "已保留现有文件" "$owner"
         fi
         if [ "${2-}" = --gnome ]; then enable_extension; fi
         if plasma_session; then
             previous=$(selected)
             if ! owns_selection "$previous"; then
                 if [ -L "$backup" ] || [ -e "$backup" ]; then
-                    die "preserving the previous keyboard backup at $backup"
+                    die "已保留原输入法的备份" "$backup"
                 fi
                 restore=$previous
                 if old_keyboard "$previous"; then
@@ -353,13 +343,13 @@ case "$action" in
                     restore=:empty:
                 fi
                 (set -C; printf '%s\n' "$restore" >"$backup") ||
-                    die "preserving the previous keyboard backup at $backup"
+                    die "已保留原输入法的备份" "$backup"
                 if ! select_keyboard "$entry"; then
                     if [ "$(selected)" = "$previous" ]; then rm "$backup"; fi
-                    die 'KWin rejected the selection'
+                    die "KWin 未接受更改，请检查虚拟键盘设置"
                 fi
             elif [ "$previous" != "$entry" ] && [ -f "$backup" ]; then
-                select_keyboard "$entry" || die 'KWin rejected the new installation'
+                select_keyboard "$entry" || die "KWin 未接受更改，请检查虚拟键盘设置"
             elif [ "$previous" = "$entry" ]; then
                 notify_keyboard
             fi
@@ -376,23 +366,23 @@ case "$action" in
         fi
         trap - EXIT
         start_background
-        echo "Prelude enabled. Sign in again. For a custom session launcher, source $root/$profile.sh."
+        say "已启用闻弦，请重新登录。自定义会话请加载以下脚本。" "$root/$profile.sh"
         ;;
     disable)
         inspect_login
         if [ -f "$backup" ] && [ ! -L "$backup" ]; then
-            kconfig || die 'KConfig tools are needed to restore the previous keyboard'
+            kconfig || die "恢复原输入法需要 KConfig 工具"
             current=$(selected)
             if owns_selection "$current"; then
                 IFS= read -r previous <"$backup"
-                select_keyboard "$previous" || die 'KWin could not restore the previous selection'
+                select_keyboard "$previous" || die "KWin 未接受更改，请检查虚拟键盘设置"
             fi
             rm "$backup"
         elif "$old_plasma" && [ -f "$old_backup" ]; then
-            kconfig || die 'KConfig tools are needed to restore the previous keyboard'
+            kconfig || die "恢复原输入法需要 KConfig 工具"
             current=$(selected)
             if old_keyboard "$current"; then
-                select_keyboard "$(cat "$old_backup")" || die 'KWin could not restore the previous selection'
+                select_keyboard "$(cat "$old_backup")" || die "KWin 未接受更改，请检查虚拟键盘设置"
             fi
         fi
         if "$old_plasma"; then rm "$old_env"; fi
@@ -401,13 +391,13 @@ case "$action" in
             (set -C; printf '%s\n' "prelude v1" >"$disabled")
         fi
         restore_extension
-        if owned "$autostart" || [ "${PRELUDE_AUTO_LOGIN-}" = '@CMAKE_INSTALL_FULL_BINDIR@/prelude-session' ]; then
+        if owned "$autostart" || [ "${PRELUDE_AUTO_LOGIN-}" = '@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-session' ]; then
             "$app" --stop 2>/dev/null || :
         fi
         for path in "$autostart" "$environment" "$plasma"; do
             if owned "$path"; then rm "$path"; fi
         done
         if "$recorded" && [ "$(cat "$owner")" = "prelude v1 $previous_root" ]; then rm "$owner"; fi
-        echo 'Prelude login settings removed. Sign out and back in.'
+        say "已取消闻弦登录时启动，请重新登录。"
         ;;
 esac

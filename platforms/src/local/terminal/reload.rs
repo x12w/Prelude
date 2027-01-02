@@ -48,7 +48,10 @@ pub struct Saved {
 }
 
 fn invalid() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "invalid terminal handover")
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        crate::settings::label(prelude_platform::display_language(), "终端会话交接数据无效"),
+    )
 }
 
 fn inherited(fd: RawFd) -> bool {

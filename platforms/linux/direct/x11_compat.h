@@ -257,7 +257,7 @@ public:
         for (const auto &file : names()) {
             const int pid = std::atoi(value(file, "IBUS_DAEMON_PID").c_str());
             if (pid > 0 && pid != getpid() && kill(pid, 0) == 0 && other(pid)) {
-                std::fputs("prelude-x11: IBus or Fcitx is running. Serving XIM programs only.\n", stderr);
+                std::fputs("prelude service: IBus or Fcitx is running. Serving XIM programs only.\n", stderr);
                 return false;
             }
         }
@@ -291,7 +291,7 @@ public:
             g_dbus_connection_register_object(bus_, Path, g_dbus_node_info_lookup_interface(info_, name),
                                               &table, this, nullptr, nullptr);
         if (!request("org.freedesktop.IBus")) {
-            std::fputs("prelude-x11: another program owns org.freedesktop.IBus. Serving XIM programs only.\n", stderr);
+            std::fputs("prelude service: another program owns org.freedesktop.IBus. Serving XIM programs only.\n", stderr);
             return false;
         }
         request("org.freedesktop.portal.IBus");

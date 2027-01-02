@@ -41,6 +41,9 @@ pub struct Session {
     broken: bool,
     /// The child received something else since the last committed text.
     moved: bool,
+    // Announce a hidden field once, without re-arming the timer for
+    // each password character. Never retain any of the characters.
+    secret: bool,
     notice: Option<(Notice, Instant)>,
     next_check: Instant,
 }
@@ -107,6 +110,7 @@ impl Session {
             active: false,
             broken: false,
             moved: true,
+            secret: false,
             next_check: Instant::now(),
             notice: greet.then(|| {
                 let text = Notice::Text(
@@ -208,6 +212,11 @@ impl Session {
     }
 
     pub fn panel(&self, screen: &Screen, rows: usize, cols: usize) -> Option<Panel> {
+        // A minimized pane may have room for neither a candidate nor a
+        // separate row. SIGWINCH restores the panel and the current draft.
+        if rows < 2 || cols < 6 {
+            return None;
+        }
         let theme = self.frame.as_ref().map(|f| &f.theme);
         if self.active && self.broken {
             return Some(screen.notice(
@@ -327,6 +336,7 @@ impl Session {
         if kind == Kind::Report {
             return Ok(false);
         }
+        let was_secret = std::mem::take(&mut self.secret);
         let hidden = child.hidden();
         let toggle = kind == Kind::Toggle || kind == Kind::Alternate && !child.full_screen();
         if toggle && (!hidden || self.active) {
@@ -359,10 +369,13 @@ impl Session {
         if !open {
             let (line, more) = child.before_cursor();
             if hidden || !more && !child.full_screen() && asks_for_secret(&line) {
-                self.say(
-                    Notice::Text("密码输入 · 已直通", "Password: typing directly"),
-                    SWITCH,
-                );
+                self.secret = true;
+                if !was_secret {
+                    self.say(
+                        Notice::Text("密码输入 · 已直通", "Password: typing directly"),
+                        SWITCH,
+                    );
+                }
                 return Ok(false);
             }
             if self.moved && matches!(kind, Kind::Key(33..=126, _)) {

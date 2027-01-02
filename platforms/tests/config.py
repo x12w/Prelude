@@ -91,6 +91,8 @@ def main():
             assert (run.returncode == 0) == success, (args, run.returncode, run.stderr)
             return run.stdout.strip()
 
+        cli("config", "--ascii", success=False)
+        cli("tui", "config", success=False)
         assert not json.loads(cli("tui", "status", "--json"))["enabled"]
         assert cli("config", "get", "tui.enabled") == "false" and not tui.exists()
         cli("tui", "enable")
@@ -115,7 +117,7 @@ def main():
                                        "rememberAccent": True, "savedAccents": {"letter": "bamboo"},
                                        "shortcuts": {"wx": "闻弦"}, "later": [1]}))
 
-        with window(bare, "config") as (w, proc, slave):
+        with window(bare, "tui", "settings") as (w, proc, slave):
             w.until("风格预设")
             # Horizontal and vertical previews leave every row in place.
             w.press(b"\r")
@@ -233,7 +235,7 @@ def main():
             assert proc.wait(timeout=6) == 0
 
         # A slow terminal answers the questions of the start as if typed.
-        with window({**bare, "NO_COLOR": "", "COLORTERM": "truecolor"}, "config") as (w, proc, _):
+        with window({**bare, "NO_COLOR": "", "COLORTERM": "truecolor"}, "tui", "settings") as (w, proc, _):
             w.until("风格预设")
             time.sleep(0.4)
             w.press(b"\x1b[1;2R\x1b]11;rgb:ffff/ff", b"ff/ffff\x1b\\\x1b[?62c")
@@ -251,7 +253,7 @@ def main():
             assert proc.wait(timeout=6) == 0
 
         # English names where the console has no Chinese font.
-        with window({**bare, "TERM": "linux"}, "config", cols=80, rows=25) as (w, proc, _):
+        with window({**bare, "TERM": "linux"}, "tui", "settings", cols=80, rows=25) as (w, proc, _):
             w.until("Terminal look")
             assert b"Prelude Settings" in ANSI.sub(b"", w.seen)
             for page in b"23456789":
@@ -263,18 +265,27 @@ def main():
 
         # The other languages use the setting of the desktop window.
         doc = read(shared)
-        doc["uiLanguage"] = 2
-        shared.write_text(json.dumps(doc))
-        with window(bare, "config") as (w, proc, _):
-            w.until("端末の外観")
-            w.press(b"\x03")
-            assert proc.wait(timeout=6) == 0
+        labels = [line.split("\t") for line in (Path(__file__).parents[1] / "src/ui.tsv").read_text().splitlines()]
+        table = {row[0]: row for row in labels}
+        machine = cli("tui", "status", "--json")
+        for lang in range(9):
+            cli("config", "set", "uiLanguage", str(lang))
+            assert cli("tui", "status", "--json") == machine
+            status = cli("tui", "status")
+            assert all(table[key][lang] in status for key in ("当前终端", "版本热重载", "打开闻弦设置")), status
+            with window(bare, "tui", "settings") as (w, proc, _):
+                w.until(table["终端外观"][lang])
+                w.press(b"\x03")
+                assert proc.wait(timeout=6) == 0
+        cli("config", "set", "uiLanguage", "9")
+        assert table["当前终端"][2] in cli("tui", "status", LC_ALL="", LC_MESSAGES="ja_JP", LANG="es_ES")
+        assert table["当前终端"][1] in cli("tui", "status", LC_ALL="C", LC_MESSAGES="ja_JP")
         doc["uiLanguage"] = 0
         doc["default"] = "pinyin"
         shared.write_text(json.dumps(doc))
 
         # By itself the program has the input method on top.
-        with window(base, "config", "--data", RESOURCES) as (w, proc, _):
+        with window(base, "tui", "settings", "--data", RESOURCES) as (w, proc, _):
             w.until("风格预设")
             w.press(b"5", b"\r", UP * 9, b"\r", b"nh", b"\r")
             w.press(b"\x00")

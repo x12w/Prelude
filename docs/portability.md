@@ -7,7 +7,7 @@ Linux 默认使用闻弦独立服务。使用 NixOS 安装模块或安装桌面 
 | 场景 | 入口 | 输入逻辑运行在哪里 | 谁画候选窗 |
 | --- | --- | --- | --- |
 | 全桌面独立输入 | 系统包重新登录，个人安装先运行 `prelude service enable` | `prelude-global` 接入桌面，`prelude serve` 负责输入 | Wayland、XIM、GNOME、Qt 和 GTK 共用 Ribbon |
-| 兼容版修正某个旧 Qt 应用 | `prelude-qt -- 程序` | 已运行的兼容服务 | 配套 Qt 模块 |
+| 兼容版修正某个旧 Qt 应用 | `prelude run --qt6 -- 程序` | 已运行的兼容服务 | 配套 Qt 模块 |
 | 不启动输入框架，给某个图形程序输入中文 | `prelude run --temporary -- 程序` | 随前台程序退出的 `prelude serve` | 私有 Qt 6、GTK 3、GTK 4 模块共用 Ribbon |
 | 多个应用共享资源 | 前台运行 `prelude serve`，在其他终端执行 `prelude run -- 程序` 或 `prelude tui --connect` | 当前用户的独立进程 | 每个客户端按自己的显示能力绘制 |
 | 已有桌面兼容版 | [保留 Fcitx 插件的用法](native-input.md#fcitx-兼容版) | `prelude-service` 内嵌引擎和 Fcitx 核心库 | 配套模块和原生面板 |
@@ -16,17 +16,17 @@ Linux 默认使用闻弦独立服务。使用 NixOS 安装模块或安装桌面 
 | Windows 全桌面 | 注册后在系统里选择闻弦，见 [Windows 安装](native-input.md#windows) | 自动启动的 `PreludeServer.exe`，所有程序共用一份 | 各程序内的输入 DLL |
 | 已有 Fcitx 或 IBus 环境 | 安装一种对应的[引擎插件](native-input.md#ubuntu-2404) | 所选框架内 | 该框架或客户端 |
 
-`prelude-local` 不需要 Qt、GTK、Fcitx、IBus、D-Bus、systemd 或桌面会话。桌面和 TUI 先启动哪一个都可以，它们连接同一个用户套接字。模型、词典和按个人设置允许的学习数据由服务管理。每个输入框单独保存草稿、光标和候选。桌面之间可共享当前输入方式、标点与系统明暗选择，终端仍可独立切换、选择外观。
+终端包的 `prelude tui` 和 `prelude serve` 不需要 Qt、GTK、Fcitx、IBus、D-Bus、systemd 或桌面会话。桌面和 TUI 先启动哪一个都可以，它们连接同一个用户套接字。模型、词典和按个人设置允许的学习数据由服务管理。每个输入框单独保存草稿、光标和候选。桌面之间可共享当前输入方式、标点与系统明暗选择，终端仍可独立切换、选择外观。
 
 ## Linux 命令速查
 
-运行 `prelude --help` 查看当前包支持的命令，`prelude help tui`、`prelude help service` 和 `prelude help settings` 分别列出终端、服务和设置操作。Bash、Zsh 和 Fish 可用 Tab 补全。直接运行 `prelude` 时，在已接入 TUI 的窗格或无图形界面的交互终端内打开终端设置，其他桌面环境默认打开图形设置。
+运行 `prelude --help` 查看当前包支持的命令，`prelude help tui`、`prelude help service` 和 `prelude help settings` 分别列出终端、服务和设置操作。Bash、Zsh 和 Fish 可用 Tab 补全。直接运行 `prelude` 时，已接入 TUI 的窗格和无图形界面的交互终端会打开终端设置。图形桌面默认打开图形设置。无图形会话且输入或输出已重定向时，显示命令帮助。
 
 | 要做的事 | 命令 |
 | --- | --- |
-| 打开图形设置或终端设置 | `prelude gui`、`prelude config`，也可用 `prelude settings gui`、`prelude settings tui` |
+| 打开图形设置或终端设置 | `prelude gui`、`prelude tui settings` |
 | 在当前终端启动，或另开一个终端 | `prelude tui start`、`prelude tui open` |
-| 查看终端状态和外观列表 | `prelude tui status`、`prelude styles` |
+| 查看终端状态和外观列表 | `prelude tui status`、`prelude tui --styles` |
 | 开关新终端自动接入 | `prelude tui enable`、`prelude tui disable` |
 | 查询配置和修改单项 | `prelude config list`、`prelude config get pageSize`、`prelude config set tui.layout row` |
 | 查看版本和 Nix 构建标识 | `prelude --version` |
@@ -37,7 +37,9 @@ Linux 默认使用闻弦独立服务。使用 NixOS 安装模块或安装桌面 
 | 管理个人登录项 | `prelude service enable`、`prelude service disable` |
 | 手动检查 NixOS 当前版本并按需重载 | [`prelude service reload`](nix.md#切换系统后自动更新) |
 
-旧脚本仍可调用 `prelude-local`、`prelude-settings`、`prelude-session`、`prelude-run` 和 `prelude --check-input`。脚本要读取状态时可用 `prelude status --json`，输出兼容 `prelude-session --check`。框架启动项仍直接运行适配进程，以保留合成器传递的文件描述符。
+Linux 安装包只在命令目录提供 `prelude`。升级时将原来直接调用 `prelude-local` 的脚本改用 `prelude`，其中交互设置改为 `prelude tui settings`。资源管理用 `prelude settings`，登录管理用 `prelude service`，应用启动用 `prelude run`。脚本读取状态请用 `prelude status --json` 或 `prelude tui status --json`。`libexec` 内的程序由启动器和桌面会话调用。Qt 和 GTK 仍使用 `prelude-local` 作为输入模块标识。
+
+命令帮助、终端设置、候选栏及切换提示与图形设置共用界面语言。可用 `prelude config get uiLanguage` 查看当前值，用 `prelude config set uiLanguage 9` 跟随系统。设置为 `0` 到 `8` 时依次选择中文、英语、日语、韩语、西班牙语、法语、德语、葡萄牙语和俄语。切换界面语言不改变输入方式、候选词、命令名或 JSON 字段。`--ascii` 使用英文提示。
 
 ### 快速构建
 
@@ -84,10 +86,10 @@ CARGO_PROFILE_RELEASE_STRIP=symbols \
 RUSTFLAGS="-C target-feature=+crt-static -C link-self-contained=yes" \
   cmake --build "$build" --parallel 4
 cmake --install "$build"
-file "$dest/bin/prelude-local"
+file "$dest/libexec/prelude-local"
 ```
 
-把 `bin/prelude-local` 和 `share/prelude/` 按原目录关系一起拷贝。换机测试时用 `./bin/prelude-local doctor --isolated`，再用 `./bin/prelude-local tui`。程序优先从可执行文件的相邻目录查找资源。用 `readelf -lW` 检查没有 `INTERP`，用 `readelf -dW` 检查没有 `NEEDED`。静态构建只针对独立服务与终端，图形插件仍然需要与目标程序匹配的工具包。分发时一并保留资源、字体、Rust 标准库及静态运行库的许可和署名。
+把 `bin/`、`libexec/` 和 `share/` 按原目录关系一起拷贝。换机测试时用 `./bin/prelude doctor --isolated`，再用 `./bin/prelude tui`。程序优先从可执行文件的相邻目录查找资源。用 `readelf -lW` 检查没有 `INTERP`，用 `readelf -dW` 检查没有 `NEEDED`。静态构建只针对独立服务与终端，图形插件仍然需要与目标程序匹配的工具包。分发时一并保留资源、字体、Rust 标准库及静态运行库的许可和署名。
 
 ## KDE 应用显示了另一套候选框
 
@@ -97,7 +99,7 @@ file "$dest/bin/prelude-local"
 
 1. 在「键盘外观」打开「闻弦候选窗」，确认想要的样式、深浅色、字号和排列。若希望所有应用都把拼写放在候选框，打开「仅在候选栏显示原始输入」。行内文字的字体和下划线通常由应用绘制。
 2. 在「系统与快捷键」查看本窗口的模块，或运行 `prelude status --input`。`qtModule` 为 `prelude` 表示这个进程加载了配套桥接模块，`fcitx` 表示检测到未配套的 Qt 模块，`prelude-local` 表示私有套接字客户端，`other` 包括原生 Wayland 等其他路径。`serviceActive` 反映桌面服务与兼容接口是否由同一个总线连接持有。`kwinSelected` 表示 KWin 的配置选择，和进程实际使用的输入模块是两个问题。诊断只查看自己的动态库，不查看别的窗口、按键和正文。
-3. 已在运行桌面服务时，可以试 `prelude-qt -- kate --block -n --startanon`、`prelude-qt -- konsole --separate`。Qt 5 使用 `prelude-qt --qt5 -- 程序`。检查实际效果时请启动独立窗口进程，复用旧进程仍会沿用旧模块。也可用 `prelude-qt -- prelude status --input` 检查启动器。
+3. 已在运行桌面服务时，可以试 `prelude run --qt6 -- kate --block -n --startanon`、`prelude run --qt6 -- konsole --separate`。Qt 5 使用 `prelude run --qt5 -- 程序`。检查实际效果时请启动独立窗口进程，复用旧进程仍会沿用旧模块。也可用 `prelude run --qt6 -- prelude status --input` 检查启动器。
 4. [NixOS 模块](nix.md)在启用工具包模块、有效的 `QT_IM_MODULE` 为 `fcitx`、尚未设置 `QT_IM_MODULES` 时，给新会话设置 `QT_IM_MODULES='prelude;fcitx'`。Qt 会先尝试专用名称，再用兼容模块。单独指定过的模块列表和其他输入法选择会保留。使用更新后的系统配置并重新登录，才能让桌面启动的进程继承新环境。只重启服务不能替换已加载的模块。
 5. 应用仍有问题时，可以用 `prelude run --temporary -- 程序` 单独测试直连客户端。在需要完全走 KWin 原生输入的环境，可以设 `i18n.inputMethod.prelude.toolkitModules = false`，同时检查是否另行设置过 `QT_IM_MODULES`、`QT_IM_MODULE`、`GTK_IM_MODULE`。先保留原配置，以便恢复。
 
@@ -151,7 +153,7 @@ X11 与 XWayland 的 [XIM 适配层](../platforms/linux/direct/x11.cpp)读取 `X
 - `prelude service enable --gnome` 在 GNOME Wayland 中显式启用随包扩展和 `--wayland` 配置。先检查 Shell 是否发现了扩展，再检查[扩展的实际运行状态](https://github.com/GNOME/gnome-shell/blob/46.0/subprojects/extensions-tool/src/command-list.c)。未发现或未能启动时保留原登录配置。不会开启所有扩展或跳过 Shell 的版本检查。图形界面的「启用 GNOME 扩展与原生输入」调用同一入口。
 - `prelude status --json` 输出 JSON。`running` 表示显示适配进程存活，`nativeWayland` 表示已接通 Wayland 输入法协议或 GNOME 扩展。`wayland` 区分 `input-method-v1`、`input-method-v2` 与 `none`。`xim` 和 `shell` 对应 XIM 和 GNOME 扩展。`toolkit` 表示到本地服务的连接状态。`prelude service selected` 通过退出状态报告 KWin 是否选中了闻弦独立服务。
 - `./result-prelude/bin/prelude service disable` 撤销本工具管理的链接并停用系统 DEB 的自动接入，在 KWin 仍选中闻弦且有备份时恢复先前的选择。手动选中的闻弦若没有备份，则保留个人选择，可在「虚拟键盘」中自行切回。注销后所有程序才会放弃旧环境。正在运行的 TUI 可以继续使用。在 GNOME 中停用时只撤销闻弦代为启用的扩展。手动启用的 GNOME 扩展可另外用 `gnome-extensions disable prelude@wenxian.org` 停用。
-- `prelude service stop` 仅停止普通启动的适配进程，不能关闭由 KWin 管理的键盘。旧入口 `prelude-wayland` 和 `prelude-x11` 分别等价于 `prelude service run --wayland` 和 `--xim`，二者都是单接口调试入口。日常同时需要两个接口时使用默认 `--auto`。
+- `prelude service stop` 仅停止普通启动的适配进程，不能关闭由 KWin 管理的键盘。调试单个接口可用 `prelude service run --wayland` 或 `prelude service run --xim`。日常同时需要两个接口时使用默认 `--auto`。
 
 ### 在各桌面启用
 
@@ -217,7 +219,7 @@ bash platforms/linux/package-deb.sh dist/session-deb
 sudo apt install ./dist/session-deb/prelude-ime-*.deb
 ```
 
-桌面使用 `prelude-ime-desktop` 和配套的数据、工具、直连、本地服务包。仅终端可只装 `prelude-ime-local` 和 `prelude-ime-data`。构建带 Qt 5 客户端的 DEB 时加装 `qtbase5-private-dev` 并给打包命令设置 `PRELUDE_SESSION=ON PRELUDE_DIRECT_QT5=ON`。只需终端包可用 `PRELUDE_LOCAL_ONLY=ON bash platforms/linux/package-deb.sh dist/terminal-deb`，无需安装桌面开发库。选择 [Fcitx 5 或 IBus 插件](native-input.md#fcitx-5-与-ibus-插件)可只装兼容方案。
+桌面使用 `prelude-ime-desktop` 和配套的数据、工具、直连、本地服务包。仅终端可只装 `prelude-ime-cli`、`prelude-ime-local` 和 `prelude-ime-data`，无需 Qt。构建带 Qt 5 客户端的 DEB 时加装 `qtbase5-private-dev` 并给打包命令设置 `PRELUDE_SESSION=ON PRELUDE_DIRECT_QT5=ON`。只需终端包可用 `PRELUDE_LOCAL_ONLY=ON bash platforms/linux/package-deb.sh dist/terminal-deb`，无需安装桌面开发库。选择 [Fcitx 5 或 IBus 插件](native-input.md#fcitx-5-与-ibus-插件)可只装兼容方案。
 
 ### 限制
 
@@ -233,7 +235,7 @@ sudo apt install ./dist/session-deb/prelude-ime-*.deb
 - **连接**：命名管道 `\\.\pipe\prelude-input-v1-会话编号-用户SID`，消息与 Unix 套接字相同。只授权当前用户，以及该用户运行的应用容器和低完整性进程，拒绝远程连接。DLL 先核对管道所有者，再核对服务进程是否位于自己的目录。应用容器通常看不到服务进程，此时只核对所有者。
 - **中断**：一次回复最多等 500 毫秒。超时后停用 2 秒，期间按键直接交给程序。组词途中服务退出时，丢弃草稿并拦下当前这个键，避免回车误提交。下一个键会重新连接或重新拉起服务，并恢复原来的输入方式。
 - **密码框**：按键不发给服务。
-- **命令行**：`prelude-local serve` 使用同一条管道，`prelude-local doctor --connect` 检查连接。
+- **命令行**：`prelude-local.exe serve` 使用同一条管道，`prelude-local.exe doctor --connect` 检查连接。
 - **回到进程内引擎**：配置时加 `-DPRELUDE_TSF_SERVICE=OFF`。此时不声明支持商店应用。
 
 服务只保证其他账户无法接入。同一用户的任何程序都能像输入框一样查询候选，其中可能出现学过的词。
@@ -294,6 +296,8 @@ NixOS 模块已接入 Bash、Zsh 和 Fish。其他安装方式可将对应的一
 
 #### 服务和终端行为
 
+切换到直通后，提示会在约 0.9 秒后消失。直接打字会立即收起提示，按键正常送到当前程序。切换提示和启动提示都不会跟着后续输出反复重画。
+
 - **服务**：默认连接当前用户的共享服务，没有时自动启动，多个终端共用一份资源。最后一个连接断开 30 分钟后服务退出。`--connect` 只连接已有服务，`--data`、`--isolated` 使用进程内的独立引擎。没有 `XDG_RUNTIME_DIR` 时也改用进程内引擎。
 - **学习**：遵循个人设置，只有文字完整送达子程序后才确认。`--private` 在这个终端里关闭学习和上文。手动运行的 `serve` 仍需 `--allow-learning`。
 - **上文**：在 shell 提示符后移动过光标或运行过命令后，把光标前的正文交给引擎，提示符本身会去掉。
@@ -304,8 +308,8 @@ NixOS 模块已接入 Bash、Zsh 和 Fish。其他安装方式可将对应的一
 ### 外观
 
 ```sh
-prelude config                           # 在「终端外观」里预览并保存
-prelude styles                     # 在当前终端里列出全部预设、外形和配色
+prelude tui settings                     # 在「终端外观」里预览并保存
+prelude tui --styles                     # 在当前终端里列出全部预设、外形和配色
 prelude tui --preset catppuccin          # 只对这一次生效
 prelude tui --style card --colors nord
 ```
@@ -354,7 +358,7 @@ prelude tui --style card --colors nord
 
 ### 在终端里配置
 
-`prelude config` 提供不依赖图形环境的设置界面，可在 SSH 和虚拟控制台里使用。共九页：终端外观、输入设置、语言与切换、预测引擎、短语与记录、语言包与词库、输入工具、键盘外观、系统与快捷键。修改后立即保存。
+`prelude tui settings` 提供不依赖图形环境的设置界面，可在 SSH 和虚拟控制台里使用。共九页：终端外观、输入设置、语言与切换、预测引擎、短语与记录、语言包与词库、输入工具、键盘外观、系统与快捷键。修改后立即保存。
 
 | 键 | 作用 |
 | --- | --- |
@@ -367,12 +371,12 @@ prelude tui --style card --colors nord
 
 也可以用鼠标点击和滚轮。输入短语时按 Ctrl+空格切换中文。
 
-图形设置程序 `prelude` 与终端设置共用用户配置。默认路径 `~/.local/share/prelude/desktop-v1.json` 保存输入偏好，`~/.config/prelude/desktop.json` 保存桌面外观、隐私和简码，`~/.config/prelude/tui.json` 单独保存终端外观。设置了 XDG 目录时，文件跟随相应目录。
+图形设置程序 `prelude gui` 与终端设置共用用户配置。默认路径 `~/.local/share/prelude/desktop-v1.json` 保存输入偏好，`~/.config/prelude/desktop.json` 保存桌面外观、隐私和简码，`~/.config/prelude/tui.json` 单独保存终端外观。设置了 XDG 目录时，文件跟随相应目录。
 
 首次从终端保存外观，已打开的图形窗口也会更新。更换字号或配色会保留试打中的拼写和候选。两端写入 `desktop.json` 前都会锁定同目录的 `desktop.lock` 并重读配置，保留其他版本写入的未知字段。若另一端正在保存，请稍后重试。检测到配置损坏时会保留原文件。
 
 - 终端外观可在图形界面的「终端输入」页、终端设置和命令行中修改。运行 `prelude tui set preset nord` 应用整套预设，`prelude tui set colors porcelain` 只改配色。终端候选框会随配置更新。手写识字、试打、表情面板和使用指南只在图形界面里提供。
-- 下载语言包和词库需要同目录的 `prelude-settings`。
+- 语言包和词库可在「语言包与词库」页下载，也可以运行 `prelude help settings` 查看命令用法。
 - 在终端里改桌面外观时，不会主动通知 Fcitx 插件重载。
 
 ### 编辑一行
@@ -391,10 +395,10 @@ prelude tui --style card --colors nord
 printf '%s\n' '{"v":1,"op":"key","key":110}' '{"v":1,"op":"key","key":105}' \
   '{"v":1,"op":"key","key":104}' '{"v":1,"op":"key","key":97}' \
   '{"v":1,"op":"key","key":111}' '{"v":1,"op":"key","key":32}' \
-  | prelude-local stdio --isolated
+  | prelude stdio --isolated
 ```
 
-运行 `prelude-local serve` 后，可从另一个终端运行 `prelude-local doctor --connect` 或 `prelude-local stdio --connect`。默认地址为 `$XDG_RUNTIME_DIR/prelude/input-v1.sock`。路径优先级依次为 `--socket` 参数、`PRELUDE_SOCKET`、[用户运行目录](https://specifications.freedesktop.org/basedir/latest/)。自定路径必须是绝对路径，父目录须归当前用户私有，建议模式 `0700`。没有运行目录的环境可首选内嵌模式，或用 `mktemp -d` 创建自己的目录后指定地址。
+运行 `prelude serve` 后，可从另一个终端运行 `prelude doctor --connect` 或 `prelude stdio --connect`。默认地址为 `$XDG_RUNTIME_DIR/prelude/input-v1.sock`。路径优先级依次为 `--socket` 参数、`PRELUDE_SOCKET`、[用户运行目录](https://specifications.freedesktop.org/basedir/latest/)。自定路径必须是绝对路径，父目录须归当前用户私有，建议模式 `0700`。没有运行目录的环境可首选内嵌模式，或用 `mktemp -d` 创建自己的目录后指定地址。
 
 - 一行一条 UTF-8 JSON，每个请求对应一条按序回复，版本号 `v` 为 1 或 2。包括换行符，请求最多 4,096 字节，回复最多 65,536 字节。未知操作、版本和越界按键返回 `error`。超长帧或没有换行的截断帧使连接关闭。协议没有执行命令、读写任意路径和访问剪贴板的操作。
 - 版本 2 与版本 1 共用事件、回复字段和端点，可在同一连接上混用。请求可带 `id` 和 `c`，回复原样带回。`hello` 返回支持的版本、每条连接的会话上限和宿主是否允许学习。旧服务对它返回 `error`，客户端据此退回版本 1。`open`、`close` 管理编号为 `c` 的会话，编号 0 始终存在，版本 1 的请求固定使用它。`context` 的 `before` 是光标前的文字，最多 256 个字符，只在已获准 `profile` 且设置允许上文时使用。发送过 `hello` 的连接不受空闲超时限制。
@@ -441,7 +445,7 @@ printf '%s\n' '{"v":1,"op":"key","key":110}' '{"v":1,"op":"key","key":105}' \
 | X11 | Xvfb 下测试 GTK 3、GTK 4、Qt 6 私有直连，覆盖断开重连、密码、拼写显示、选词和切换。另测桌面服务与兼容客户端。 |
 | Ubuntu 24.04 amd64 | 在 Qt 6.4、GTK 3.24 和 4.14 下构建和运行直连客户端。在单独的 Ubuntu Base 中只安装数据和独立输入包，验证独立宿主和套接字组词。 |
 | Linux ARM64 | 交叉构建 aarch64 GNU/Linux 宿主，以 QEMU 用户态运行协议与伪终端测试，包括重启服务后继续使用原来的子终端。 |
-| 独立服务与终端 | 先后启动两种顺序均复用同一服务。桌面切换时 TUI 继续已有拼写，终端专用配色不改变桌面候选，终端设置的共享明暗模式对已连接的桌面生效。用 QEMU 在 `/dev/tty1` 运行 `prelude-local config --connect`、单行输入与子终端，全程复用同一进程。 |
+| 独立服务与终端 | 先后启动两种顺序均复用同一服务。桌面切换时 TUI 继续已有拼写，终端专用配色不改变桌面候选，终端设置的共享明暗模式对已连接的桌面生效。用 QEMU 在 `/dev/tty1` 运行 `prelude tui settings --connect`、单行输入与子终端，全程复用同一进程。 |
 | Linux 虚拟控制台 | 在 QEMU 虚拟机的 `/dev/tty1` 上验证 80 × 25 字符屏、点阵候选、进程内及连接服务输入、子终端、取消后恢复终端状态。输出「你好」的 UTF-8 字节为 `e4 bd a0 e5 a5 bd`。 |
 | Windows、Apple | Wine 中运行 x86 和 x64 的 TSF 测试和标准输入输出组词，包括共享服务的并发启动、中断重连和 32 位程序连接 64 位服务。Wine 不实现应用容器和完整性隔离，这部分权限未验证。交叉构建 macOS、iOS、模拟器、Mac Catalyst 的引擎，链接两个 macOS 架构的独立命令行程序。仍需在真机确认系统集成和视觉效果。 |
 
@@ -452,11 +456,11 @@ GNOME 最早的无头测试中，Kate 两次保存为空，加入焦点检查后
 ```sh
 cargo test --locked --manifest-path platforms/Cargo.toml --features local --all-targets
 ctest --test-dir build/local --output-on-failure
-python3 platforms/tests/bench-local.py "$prefix/bin/prelude-local" --iterations 300
+python3 platforms/tests/bench-local.py "$prefix/bin/prelude" --iterations 300
 ```
 
-- [本地协议用例](../platforms/tests/local-input.py)、[终端用例](../platforms/tests/terminal.py)和[终端设置用例](../platforms/tests/config.py)由 Linux 的 CTest 运行。[图形直连测试](../platforms/tests/direct-test.sh)使用新建的 Xvfb，依次把 `gtk3`、`gtk4` 或 `prelude-qt-test` 的绝对路径作为第二个参数，第一个参数为安装好的 `prelude-run`。
-- 在带虚拟 KWin、配套客户端、`prelude-qt-test` 和 `prelude-kwin-keys` 的构建中运行 [Wayland 测试](../platforms/tests/wayland-test.sh)。第一个参数为安装的 `org.wenxian.Prelude.InputMethod.desktop`，随后是两个测试程序。`PRELUDE_TEST_ROUTE` 选 `native`、`prelude`、`fcitx` 或 `local`。`local` 模式把第一个参数改为安装好的 `prelude-run`。`PRELUDE_TEST_KATE=1` 和 `PRELUDE_TEST_TERMINAL=konsole` 二选一。原来的 `PRELUDE_TEST_KONSOLE=1` 仍有效。还可选 `kitty`、`foot`（只用 `native`）或 `vte`（GTK 3 的 `vte-2.91`）。`PRELUDE_TEST_SCALE=1.5` 需要 `kscreen-doctor`，`PRELUDE_TEST_CAPTURE` 使用新的 PNG 绝对路径并需要 Spectacle。脚本会创建专用的运行目录、显示和会话总线。
+- [本地协议用例](../platforms/tests/local-input.py)、[终端用例](../platforms/tests/terminal.py)和[终端设置用例](../platforms/tests/config.py)由 Linux 的 CTest 运行。[图形直连测试](../platforms/tests/direct-test.sh)使用新建的 Xvfb，依次把 `gtk3`、`gtk4` 或 `prelude-qt-test` 的绝对路径作为第二个参数，第一个参数为安装好的 `bin/prelude`。
+- 在带虚拟 KWin、配套客户端、`prelude-qt-test` 和 `prelude-kwin-keys` 的构建中运行 [Wayland 测试](../platforms/tests/wayland-test.sh)。第一个参数为安装的 `org.wenxian.Prelude.InputMethod.desktop`，随后是两个测试程序。`PRELUDE_TEST_ROUTE` 选 `native`、`prelude`、`fcitx` 或 `local`。`local` 模式把第一个参数改为安装好的 `bin/prelude`。`PRELUDE_TEST_KATE=1` 和 `PRELUDE_TEST_TERMINAL=konsole` 二选一。原来的 `PRELUDE_TEST_KONSOLE=1` 仍有效。还可选 `kitty`、`foot`（只用 `native`）或 `vte`（GTK 3 的 `vte-2.91`）。`PRELUDE_TEST_SCALE=1.5` 需要 `kscreen-doctor`，`PRELUDE_TEST_CAPTURE` 使用新的 PNG 绝对路径并需要 Spectacle。脚本会创建专用的运行目录、显示和会话总线。
 - [往返测量](../platforms/tests/bench-local.py)在 x86_64 Linux 上每次预热 10 轮，重放 300 次 `nihao` 加空格，共 1,500 次字母输入和 300 次提交。下表为三次运行各指标的中位数。包括通信、计算和客户端 JSON 解码，不包括显示、按键设备或窗口系统。首次请求含进程启动和资源读取。只测了这一条固定输入，不能外推整句表现。
 
 | 通信方式 | 首次请求 | 字母 P50 / P95 | 提交 P95 | 宿主 PSS |
@@ -505,7 +509,7 @@ python3 platforms/tests/desktop-session.py "$prefix" x11 frames-x11-login --syst
 [截图回归脚本](../platforms/tests/wayland-style.py)用不同进程分别验证配套模块、原生 Wayland 和私有直连。使用同一台机器的屏幕、字体和缩放。脚本先检查预期的强调色和区域大小，再比较图标、提示文字与候选内容的 RGB 摘要。以 150% 为例，横排检查 1,056 × 91 像素，竖排检查 358 × 702 像素，均覆盖到第九个候选。缺少强调色、选框被裁切或同组内容不同都会失败。检查 GTK 时需额外准备对应版本的 PyGObject，GTK 3 还需要 `gtk-query-immodules-3.0`。图像读取需要 ImageMagick 7。
 
 ```sh
-# prefix 为含配套插件和 prelude-run 的桌面安装目录
+# prefix 为含配套插件和 bin/prelude 的桌面安装目录
 # tests 为生成 prelude-kwin-keys 和 prelude-qt-test 的构建目录
 tests=build/prelude/linux/desktop
 python3 platforms/tests/wayland-style.py "$prefix" "$tests" --scale 1.5 --gtk4 --keep frames-150

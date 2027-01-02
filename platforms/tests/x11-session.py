@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Test the opt-in X11 bridge built with PRELUDE_X11_COMPAT=ON on a private bus.
 
-    xvfb-run dbus-run-session -- python3 x11-session.py PREFIX/bin/prelude-x11
+    xvfb-run dbus-run-session -- python3 x11-session.py PREFIX/bin/prelude
 """
 import os
 import signal
@@ -27,7 +27,7 @@ def main():
         for name in ("PRELUDE_SOCKET", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "IBUS_ADDRESS"):
             os.environ.pop(name, None)
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-        worker = subprocess.Popen([app.with_name("prelude-local"), "serve"])
+        worker = subprocess.Popen([app, "serve"])
         try:
             for _ in range(200):
                 assert worker.poll() is None, "local input exited"
@@ -36,7 +36,7 @@ def main():
                 time.sleep(.05)
             else:
                 raise AssertionError("local input socket did not appear")
-            proc = subprocess.Popen([app])
+            proc = subprocess.Popen([app, "service", "run", "--xim"])
             try:
                 check(bus, proc, app, Path(tmp))
             finally:
@@ -58,7 +58,7 @@ def check(bus, proc, app, tmp):
     # The address file is written last.
     files = tmp / "config/ibus/bus"
     for _ in range(200):
-        assert proc.poll() is None, "prelude-x11 exited"
+        assert proc.poll() is None, "XIM adapter exited"
         if files.is_dir() and list(files.iterdir()):
             break
         GLib.usleep(50_000)
@@ -124,7 +124,7 @@ def check(bus, proc, app, tmp):
         pass
 
     # A second instance must leave both the name and the address alone.
-    assert subprocess.run([app], timeout=20, stderr=subprocess.DEVNULL).returncode == 1
+    assert subprocess.run([app, "service", "run", "--xim"], timeout=20, stderr=subprocess.DEVNULL).returncode == 1
     assert next(files.iterdir()).read_text() == text
 
 

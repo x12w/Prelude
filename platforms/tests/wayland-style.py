@@ -46,7 +46,7 @@ def capture(prefix, tests, out, scale, apps, independent, logins=(), flatpak_qt=
             plugins = prefix / "lib/qt-6/plugins"
             if plugins.is_dir():
                 env.setdefault("PRELUDE_TEST_QT_PLUGINS", str(plugins))
-            entry = prefix / "bin/prelude-run" if route == "local" else menu
+            entry = prefix / "bin/prelude" if route == "local" else menu
             name = app.removeprefix("flatpak-")
             client = name if name.startswith("gtk") else tests / "prelude-qt-test"
             if app == "flatpak-qt" and flatpak_qt:
@@ -99,7 +99,7 @@ def compare(folder, apps, independent=False, logins=(), rescale=False):
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("prefix", nargs="?", type=Path, help="desktop install with prelude-run")
+    cli.add_argument("prefix", nargs="?", type=Path, help="desktop install with prelude run")
     cli.add_argument("tests", nargs="?", type=Path, help="build directory containing prelude-kwin-keys")
     cli.add_argument("--scale", default="1.5", choices=SCALES)
     cli.add_argument("--rescale", action="store_true", help="change output scale with candidates open")

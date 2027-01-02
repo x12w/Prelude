@@ -33,36 +33,13 @@
         packages // { default = packages.prelude; }
       );
 
-      apps = forLinux (
-        system:
-        let
-          package = self.packages.${system}.default;
-          app = program: {
-            type = "app";
-            program = "${package}/bin/${program}";
-            inherit (package) meta;
-          };
-        in
-        {
-          default = app "prelude";
-          settings = app "prelude-settings";
-          global = {
-            type = "app";
-            program = "${self.packages.${system}.prelude-global}/bin/prelude-global";
-            inherit (self.packages.${system}.prelude-global) meta;
-          };
-          direct = {
-            type = "app";
-            program = "${self.packages.${system}.prelude-direct}/bin/prelude-run";
-            inherit (self.packages.${system}.prelude-direct) meta;
-          };
-          local = {
-            type = "app";
-            program = "${self.packages.${system}.prelude-local}/bin/prelude-local";
-            inherit (self.packages.${system}.prelude-local) meta;
-          };
-        }
-      );
+      apps = forLinux (system: {
+        default = {
+          type = "app";
+          program = lib.getExe self.packages.${system}.default;
+          inherit (self.packages.${system}.default) meta;
+        };
+      });
 
       devShells = forLinux (
         system:

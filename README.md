@@ -8,7 +8,7 @@
 
 - 图形设置和终端设置共用样式分组。终端预设可以单独试用，按 `Esc` 取消预览。两处同时打开时，保存一个选项会保留另一处的修改。[外观设置](docs/keyboard-appearance.md)
 
-- [Linux 命令速查](docs/portability.md#linux-命令速查) · `prelude gui` 打开图形设置，`prelude config` 打开终端设置，`prelude status` 检查服务。用 `prelude --help` 查看当前安装可用的命令。
+- [Linux 命令速查](docs/portability.md#linux-命令速查) · `prelude gui` 打开图形设置，`prelude tui settings` 打开终端设置，`prelude status` 检查服务。用 `prelude --help` 查看当前安装可用的命令。
 - [Linux 全桌面输入](docs/portability.md#不经过-fcitx-的全桌面输入)默认使用闻弦独立服务，可选 Fcitx 5 或 IBus。使用 NixOS 安装模块或在未配置输入法的 Plasma 上安装桌面 DEB 后，重新登录即可。个人安装先运行一次 `prelude service enable`。
 - [终端输入](docs/portability.md#用终端输入)可在图形设置的「终端输入」页启用，也可用 `prelude tui enable` 开启自动接入。当前终端用 `prelude tui start`，按 Ctrl+空格切换中文，输入 `nihao` 后按空格。用 `prelude tui status` 检查当前窗格和版本热重载状态。
 - [共享解码器与兼容策略](docs/decoder-unification.md)说明 Android 和原生端如何共用搜索、排序与学习逻辑。

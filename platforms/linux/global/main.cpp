@@ -1,4 +1,5 @@
 #include "endpoint.h"
+#include "prelude_platform.h"
 #include "../direct/colors.h"
 #include "context.h"
 #ifdef PRELUDE_GNOME
@@ -20,16 +21,34 @@
 #include <vector>
 
 namespace prelude::global {
+void serviceError(const char *message, const char *detail) {
+    const auto *label = prelude_ui_label(prelude_global_language(), message);
+    if (detail) fprintf(stderr, "prelude service: %s (%s)\n", label, detail);
+    else fprintf(stderr, "prelude service: %s\n", label);
+}
+
 namespace {
 bool present(const char *key) {
     const char *value = std::getenv(key);
     return value && *value;
 }
 
-int status() {
+int status(bool json) {
     const auto bound = prelude_global_probe();
     const char *wayland = (bound & InputV1) ? "input-method-v1" :
                           (bound & InputV2) ? "input-method-v2" : "none";
+    if (!json) {
+        const int locale = prelude_global_language();
+        const auto text = [locale](const char *key) { return prelude_ui_label(locale, key); };
+        const auto state = [&](bool on) { return text(on ? "已开启" : "已关闭"); };
+        puts(text(bound ? "独立服务运行中" : "独立服务未运行"));
+        printf("  Wayland    %s\n", bound & (InputV1 | InputV2) ? wayland : state(false));
+        printf("  XIM        %s\n", state(bound & Xim));
+        printf("  GNOME      %s\n", state(bound & Gnome));
+        printf("  %s    %s\n", text("本地套接字"), state(bound & Local));
+        printf("  %s    %s\n", text("Wayland 原生输入"), state(nativeWayland(bound)));
+        return bound ? 0 : 1;
+    }
     printf("{\"running\":%s,\"wayland\":\"%s\",\"xim\":%s,\"shell\":%s,\"toolkit\":%s,\"nativeWayland\":%s}\n",
            bound ? "true" : "false", wayland, bound & Xim ? "true" : "false",
            bound & Gnome ? "true" : "false", bound & Local ? "true" : "false",
@@ -49,7 +68,7 @@ int run(std::string_view option, int signals, bool inherited) {
     }
     if ((option == "--wayland" && !inherited && !present("WAYLAND_DISPLAY")) ||
         (option == "--xim" && !present("DISPLAY"))) {
-        fputs("prelude-global: requested display is not available\n", stderr);
+        serviceError("请求的显示服务不可用");
         return 1;
     }
     const auto previous = prelude_global_probe();
@@ -57,7 +76,7 @@ int run(std::string_view option, int signals, bool inherited) {
         // A live KWin selection replaces a toolkit-only login process. Never
         // stop the compositor-owned service from an ordinary startup.
         if (!inherited || (previous & InputV1) || !prelude_global_request_stop()) {
-            fputs("prelude-global: a session service is already running\n", stderr);
+            serviceError("此会话已启动输入服务");
             return 1;
         }
         for (int tries = 0; tries < 40 && prelude_global_probe(); ++tries)
@@ -82,7 +101,7 @@ int run(std::string_view option, int signals, bool inherited) {
         add(wayland(inherited));
 #endif
     if (!(bound & (InputV1 | InputV2)) && (option == "--wayland" || (inherited && option == "--auto"))) {
-        fputs("prelude-global: no usable compositor input method. Check the selected keyboard and seat.\n", stderr);
+        serviceError("无法接入 Wayland 输入法，请检查当前会话的虚拟键盘设置。");
         return 1;
     }
 #ifdef PRELUDE_XIM
@@ -94,7 +113,7 @@ int run(std::string_view option, int signals, bool inherited) {
     auto retryX = Clock::time_point::max();
 #endif
     if (!(bound & Xim) && option == "--xim") {
-        fputs("prelude-global: cannot own @im=prelude on this X display\n", stderr);
+        serviceError("无法在当前 X11 显示器上注册 @im=prelude");
         return 1;
     }
 #ifdef PRELUDE_GNOME
@@ -104,7 +123,7 @@ int run(std::string_view option, int signals, bool inherited) {
         desktop && std::strstr(desktop, "GNOME")) shell.listen();
 #endif
     prelude_global_publish(host.get(), bound, dark);
-    fprintf(stderr, "prelude-global: local socket%s%s%s\n",
+    fprintf(stderr, "prelude service: socket%s%s%s\n",
             bound & InputV1 ? ", Wayland v1" : "", bound & InputV2 ? ", Wayland v2" : "",
             bound & Xim ? ", XIM @im=prelude" : "");
 
@@ -120,7 +139,7 @@ int run(std::string_view option, int signals, bool inherited) {
         const auto ms = std::chrono::ceil<std::chrono::milliseconds>(wake - Clock::now());
         if (context.wait(fds.data(), count, int(std::max(0ms, ms).count())) < 0) {
             if (errno == EINTR) continue;
-            perror("prelude-global: poll");
+            perror("prelude service: poll");
             return 1;
         }
         if (fds[0].revents) break;
@@ -157,7 +176,7 @@ int run(std::string_view option, int signals, bool inherited) {
                 continue;
             }
 #endif
-            fputs("prelude-global: display connection closed\n", stderr);
+            serviceError("显示连接已断开");
             result = 1;
             break;
         }
@@ -183,10 +202,10 @@ int run(std::string_view option, int signals, bool inherited) {
 int main(int argc, char **argv) {
     using namespace prelude::global;
     std::string_view mode = argc == 1 ? "--auto" : argc == 2 ? argv[1] : "";
-    if (mode == "--check") return status();
+    if (mode == "--check" || mode == "--status") return status(mode == "--check");
     if (mode == "--stop") {
         if (!prelude_global_request_stop()) {
-            fputs("prelude-global: no session to stop. Change compositor-managed input via desktop settings.\n", stderr);
+            serviceError("没有可停止的独立会话。如果输入法由桌面管理，请在桌面设置中切换。");
             return 1;
         }
         for (int i = 0; i < 60; ++i) {
@@ -197,13 +216,13 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (mode != "--auto" && mode != "--wayland" && mode != "--xim" && mode != "--toolkit") {
-        fputs("Usage: prelude-global [--auto|--wayland|--xim|--toolkit|--check|--stop]\n"
+        fputs("Usage: prelude service run [--auto|--wayland|--xim|--toolkit]\n"
               "  --auto     Use the compositor and XIM where available, with local toolkit clients.\n"
               "  --wayland Require the compositor input method. Do not open X11.\n"
               "  --xim      Require ownership of @im=prelude. Do not open Wayland.\n"
               "  --toolkit  Serve local clients only (Qt, GTK, terminal).\n"
-              "  --check    Report the endpoints of the existing service as JSON.\n"
-              "  --stop     Stop an ordinary session service owned by this user.\n", stdout);
+              "  prelude status --json   Report the endpoints of the existing service as JSON.\n"
+              "  prelude service stop    Stop an ordinary session service owned by this user.\n", stdout);
         return mode == "--help" ? 0 : 2;
     }
     signal(SIGPIPE, SIG_IGN);

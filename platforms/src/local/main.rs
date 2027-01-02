@@ -20,6 +20,18 @@ use prelude_platform::{
 };
 use std::{env, ffi::OsString, io, path::PathBuf, process::ExitCode};
 
+#[cfg(target_os = "linux")]
+const COMMAND: &str = "prelude";
+#[cfg(not(target_os = "linux"))]
+const COMMAND: &str = "prelude-local";
+
+#[cfg(target_os = "linux")]
+fn help() -> String {
+    let msg = settings::label(prelude_platform::display_language(), "命令或参数无效");
+    format!("{msg} (prelude --help)")
+}
+
+#[cfg(not(target_os = "linux"))]
 fn help() -> String {
     let mut out = String::from(
         "闻弦 Prelude · 本地输入\n\
@@ -38,32 +50,12 @@ fn help() -> String {
              \x20 prelude-local stdio|doctor --connect\n",
         );
     }
-    if cfg!(target_os = "linux") {
-        out.push_str(
-            "  prelude-local tui [--private] [--ascii] [--connect [--socket PATH]] [-- COMMAND ...]\n\
-             \x20 prelude-local tui [--data DIR] [--isolated] [--private] [--ascii] [-- COMMAND ...]\n\
-             \x20 prelude-local tui --line [--connect] [--ascii]\n\
-             \x20 prelude-local tui --styles | [--preset ID] [--style ID] [--colors ID] ...\n\
-             \x20 prelude-local config [--ascii]\n",
-        );
-    }
     out.push_str("\nstdio reads one UTF-8 JSON request per line.\n");
     if cfg!(unix) {
         out.push_str("serve uses a private Unix socket. --socket overrides PRELUDE_SOCKET.\n");
     }
     if cfg!(windows) {
         out.push_str("serve uses a named pipe of the current user and session.\n");
-    }
-    if cfg!(target_os = "linux") {
-        out.push_str(
-            "The TUI runs your shell or COMMAND. Ctrl+Space, or Ctrl+] outside full-screen\n\
-             programs, turns the input method on and off. On supported desktops the focused\n\
-             TUI handles input until you switch away or exit, preserving the desktop mode.\n\
-             It starts the shared service when needed. With --line or a redirected stdout\n\
-             it edits one line instead.\n\
-             --styles lists the appearances. config changes every option in the terminal,\n\
-             in the same files as the desktop settings.\n",
-        );
     }
     out.push_str("Learning needs host, editor and profile consent plus an acknowledgement.");
     out
@@ -108,7 +100,7 @@ impl Options {
                 Some("--connect") if cfg!(any(unix, windows)) && action != "serve" => {
                     options.connect = true
                 }
-                Some("--ascii") if matches!(action, "tui" | "config") => options.ascii = true,
+                Some("--ascii") if matches!(action, "tui" | "settings") => options.ascii = true,
                 #[cfg(target_os = "linux")]
                 Some("--resume-tui-v1") if action == "tui" && options.resume.is_none() => {
                     options.resume = Some(
@@ -218,7 +210,7 @@ fn tui(mut options: Options) -> io::Result<ExitCode> {
     // In particular, do not leave a second IME behind a tmux client that
     // cannot tell us when it has lost focus.
     if options.resume.is_none() && terminal::untracked_tmux() {
-        return Err(io::Error::other(terminal::TMUX_HELP));
+        return Err(io::Error::other(terminal::tmux_help()));
     }
     if options.line || options.command.is_empty() && !io::stdout().is_terminal() {
         return terminal::line(options.input()?, options.ascii, look);
@@ -241,11 +233,11 @@ fn tui(mut options: Options) -> io::Result<ExitCode> {
 
 /// Under the input method, so that a phrase can be typed on a bare console.
 #[cfg(target_os = "linux")]
-fn config(options: Options) -> io::Result<ExitCode> {
+fn preferences(options: Options) -> io::Result<ExitCode> {
     if terminal::nested() || terminal::untracked_tmux() {
         return terminal::configure(options.ascii);
     }
-    let mut command = vec![env::current_exe()?.into(), OsString::from("config")];
+    let mut command = vec![env::current_exe()?.into(), "tui".into(), "settings".into()];
     if options.ascii {
         command.push("--ascii".into());
     }
@@ -301,10 +293,16 @@ fn run() -> io::Result<ExitCode> {
         return manage::run(action, [OsString::from("status")].into_iter());
     }
     #[cfg(target_os = "linux")]
-    if matches!(action, "config" | "tui")
-        && args
-            .peek()
-            .is_some_and(|a| !a.as_encoded_bytes().starts_with(b"-"))
+    if action == "tui" && args.peek().is_some_and(|word| word == "settings") {
+        args.next();
+        return preferences(Options::parse("settings", args)?);
+    }
+    #[cfg(target_os = "linux")]
+    if action == "config"
+        || (action == "tui"
+            && args
+                .peek()
+                .is_some_and(|a| !a.as_encoded_bytes().starts_with(b"-")))
     {
         return manage::run(action, args);
     }
@@ -336,8 +334,6 @@ fn run() -> io::Result<ExitCode> {
         }
         #[cfg(target_os = "linux")]
         "tui" => return tui(options),
-        #[cfg(target_os = "linux")]
-        "config" => return config(options),
         "doctor" => {
             let frame = options.input()?.send(protocol::Event::View {})?;
             let transport = if options.connect {
@@ -349,8 +345,12 @@ fn run() -> io::Result<ExitCode> {
             } else {
                 "embedded"
             };
+            #[cfg(target_os = "linux")]
+            let page = settings::label(prelude_platform::display_language(), "每页候选数");
+            #[cfg(not(target_os = "linux"))]
+            let page = "page size";
             println!(
-                "Prelude v{} · {} · {} · page size {}",
+                "Prelude v{} · {} · {} · {page} {}",
                 frame.v, transport, frame.mode, frame.page_size
             );
         }
@@ -363,7 +363,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(status) => status,
         Err(e) => {
-            eprintln!("prelude-local: {e}");
+            eprintln!("{COMMAND}: {e}");
             ExitCode::FAILURE
         }
     }

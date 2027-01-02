@@ -68,7 +68,7 @@ if(BUILD_TESTING)
   set_tests_properties(global-session session-login PROPERTIES TIMEOUT 50)
 endif()
 
-install(TARGETS prelude-global RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(TARGETS prelude-global RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}")
 
 if(PRELUDE_WAYLAND)
   set(entry org.wenxian.Prelude.Wayland.desktop)
@@ -76,24 +76,10 @@ if(PRELUDE_WAYLAND)
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${entry}" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 endif()
 
-# Preserve the original standalone launcher names without a second daemon.
-function(prelude_launcher name option)
-  file(CONFIGURE OUTPUT "${name}" CONTENT [=[#!/bin/sh
-if [ "${1-}" = "--help" ]; then exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude-global' --help; fi
-exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude-global' @option@ "$@"
-]=] @ONLY)
-  install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/${name}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-endfunction()
-if(PRELUDE_WAYLAND)
-  prelude_launcher(prelude-wayland --wayland)
-endif()
-if(PRELUDE_X11)
-  prelude_launcher(prelude-x11 --xim)
-endif()
 configure_file(../direct/prelude-session.in prelude-session @ONLY)
 set(login_action start)
 configure_file(login.desktop.in login.desktop @ONLY)
-install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/prelude-session" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/prelude-session" DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}")
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/login.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/session")
 
 # System packages supply a fallback login profile. Private prefixes can

@@ -19,8 +19,11 @@ FILES = {
 def check(cli, assets, home):
     env = dict(os.environ, HOME=home, XDG_DATA_HOME=home, LOCALAPPDATA=home)
 
+    # Installed Linux entry and private build targets, respectively.
+    command = [cli, "settings"] if cli.name == "prelude" else [cli]
+
     def run(*args, reject=False):
-        result = subprocess.run([cli, *args], env=env, capture_output=True, encoding="utf-8", timeout=90)
+        result = subprocess.run([*command, *args], env=env, capture_output=True, encoding="utf-8", timeout=90)
         if (result.returncode != 0) != reject or result.returncode < 0:
             raise AssertionError((args, result.returncode, result.stderr, result.stdout))
         return result.stdout

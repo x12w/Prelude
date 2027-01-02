@@ -86,10 +86,17 @@ pub fn local_prompt() -> bool {
         && !untracked_tmux()
 }
 
-pub const TMUX_HELP: &str =
-    "tmux 未提供焦点通知，当前窗格沿用桌面输入 / tmux focus-events unavailable.\n\
-    在 tmux 外运行 / Outside tmux: prelude tui start -- tmux attach\n\
-    或在 tmux 配置中添加，重连后生效 / Add to tmux.conf and reconnect: set -s focus-events on";
+pub fn tmux_help() -> String {
+    let lang = prelude_platform::display_language();
+    format!(
+        "{}\nprelude tui start -- tmux attach\n{}\nset -s focus-events on",
+        crate::settings::label(
+            lang,
+            "tmux 未开启焦点通知，当前窗格使用桌面输入。请在 tmux 外运行"
+        ),
+        crate::settings::label(lang, "或在 tmux 配置中加入以下设置并重新连接")
+    )
+}
 
 /// Without focus reporting, neither a pane switch nor a window switch
 /// reaches the PTY. Keep normal GUI input on this display.
@@ -119,9 +126,10 @@ pub fn configure(ascii: bool) -> io::Result<ExitCode> {
 
 pub fn run(open: Opener, window: Window, command: Vec<OsString>) -> io::Result<ExitCode> {
     if nested() {
-        return Err(io::Error::other(
-            "this terminal already runs inside prelude tui",
-        ));
+        return Err(io::Error::other(crate::settings::label(
+            prelude_platform::display_language(),
+            "此终端已接入闻弦",
+        )));
     }
     let saved = window.resume.map(reload::Saved::read).transpose()?;
     let mut raw = tty::Raw::enter(true)?;
@@ -150,38 +158,50 @@ pub fn styles(ascii: bool, look: Look) -> io::Result<ExitCode> {
     };
     let cols = usize::from(tty::size().ws_col);
     let mut out = io::stdout().lock();
+    let mut screen = Screen::new(ascii, look, Wish::default(), &probe);
+    let lang = if screen.ascii { 1 } else { screen.locale };
+    let t = |key| crate::settings::label(lang, key);
+    // A label can take more cells than its English counterpart, even when
+    // shorter in characters. Never let adjacent translated entries touch.
+    let pad = |s: &str, cells: usize| " ".repeat(cells.saturating_sub(s.width()).max(2));
     let mut used = 0;
+    writeln!(out, "{}", t("配色"))?;
     for (id, name) in Theme::names() {
-        let cell = 15 + 14;
-        if used + cell > cols && used != 0 {
+        let name = t(name);
+        let cell = format!("{id}{}{name}{}", pad(id, 15), pad(name, 14));
+        let width = cell.width();
+        if used + width > cols && used != 0 {
             writeln!(out)?;
             used = 0;
         }
-        let pad = |s: &str, cells: usize| " ".repeat(cells.saturating_sub(s.width()));
-        write!(out, "{id}{}{name}{}", pad(id, 15), pad(name, 14))?;
-        used += cell;
+        write!(out, "{cell}")?;
+        used += width;
     }
-    writeln!(out)?;
-    writeln!(out)?;
+    writeln!(out, "\n\n{}", t("风格预设"))?;
     for preset in Preset::all() {
-        let (style, name) = (preset.look().style.names().1, preset.name());
-        let pad = " ".repeat(15 - preset.id.len());
-        let gap = " ".repeat(15usize.saturating_sub(name.width()));
-        writeln!(out, "  {}{pad}{name}{gap}{style}", preset.id)?;
+        let (style, name) = (t(preset.look().style.names().1), t(preset.name()));
+        let id = preset.id;
+        write!(out, "  {id}{}{name}", pad(id, 15))?;
+        if name != style {
+            write!(out, "{}{style}", pad(name, 15))?;
+        }
+        writeln!(out)?;
     }
-    writeln!(out)?;
+    writeln!(out, "\n{}", t("外形"))?;
+    let sample = sample();
     for (style, id, name) in Style::ALL {
         let mark = if style == look.style { "*" } else { " " };
-        writeln!(out, "{mark} {id}  {name}\n")?;
-        let screen = Screen::new(ascii, Look { style, ..look }, Wish::default(), &probe);
-        for row in screen.choices(&sample(), cols.saturating_sub(4), 6).rows {
+        writeln!(out, "{mark} {id}  {}\n", t(name))?;
+        screen.look.style = style;
+        for row in screen.choices(&sample, cols.saturating_sub(4), 6).rows {
             writeln!(out, "    {row}\x1b[0m")?;
         }
         writeln!(out)?;
     }
     writeln!(
         out,
-        "--preset ID | --style ID --colors auto|ID。用 prelude tui settings 预览并保存。"
+        "--preset ID | --style ID --colors auto|ID\nprelude tui settings   {}",
+        t("预览并保存终端外观")
     )?;
     Ok(ExitCode::SUCCESS)
 }
@@ -216,9 +236,9 @@ fn sample() -> Frame {
 }
 
 pub fn line(mut input: Box<dyn Input>, ascii: bool, look: Look) -> io::Result<ExitCode> {
-    let screen = Screen::new(ascii, look, Wish::default(), &Probe::default());
+    let mut screen = Screen::new(ascii, look, Wish::default(), &Probe::default());
     let raw = tty::Raw::enter(false)?;
-    let line = compose(input.as_mut(), &screen)?;
+    let line = compose(input.as_mut(), &mut screen)?;
     drop(raw);
     Ok(finish(if let Some(line) = line {
         let mut out = io::stdout().lock();
@@ -232,7 +252,7 @@ pub fn line(mut input: Box<dyn Input>, ascii: bool, look: Look) -> io::Result<Ex
     }))
 }
 
-fn compose(input: &mut dyn Input, screen: &Screen) -> io::Result<Option<String>> {
+fn compose(input: &mut dyn Input, screen: &mut Screen) -> io::Result<Option<String>> {
     let mut line = Line::new(input)?;
     let mut keys = Keys::default();
     let mut reports = tty::Reports::listen(io::stderr())?;
@@ -242,6 +262,7 @@ fn compose(input: &mut dyn Input, screen: &Screen) -> io::Result<Option<String>>
         dirty |= tty::resized();
         let foreground = reports.as_mut().is_none_or(|r| r.foreground(&mut dirty));
         if dirty {
+            screen.refresh();
             let size = tty::size();
             let height = usize::from(size.ws_row.saturating_sub(1)).clamp(1, 14);
             panel.paint(

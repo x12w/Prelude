@@ -56,21 +56,21 @@ Windows 包未签名，已在 Wine 下检查两种位数的图形程序和输入
 
 桌面设置中的 **仅在候选栏显示原始输入** 控制拼音、五笔、日语和韩语组词时的显示位置。Linux 和 macOS 默认行内显示，Windows 默认只在候选栏显示。开启后，未确认的内容与光标保留在候选栏内，输入框只接收最终确认的文字。回车保留已选的部分和剩余原码，空格选词，Esc 取消。没有候选时也能查看、编辑和提交原码。英文逐字输入和直通布局沿用原先行为。
 
-Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` 关闭，省略参数查看当前值。对应的桌面偏好为 `desktop-v1.json` 中的 `panelPreedit`（0 或 1）。Windows 关闭后会请求 [TSF 临时组词](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontextcomposition-startcomposition)。有选区、应用拒绝临时组词或处于私密输入环境时，仍使用候选窗。密码框保持直通。
+Linux 可用 `prelude settings panel-preedit on` 开启，`off` 关闭，省略参数查看当前值。对应的桌面偏好为 `desktop-v1.json` 中的 `panelPreedit`（0 或 1）。Windows 关闭后会请求 [TSF 临时组词](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcontextcomposition-startcomposition)。有选区、应用拒绝临时组词或处于私密输入环境时，仍使用候选窗。密码框保持直通。
 
 「切换输入方式」与「收起键盘或结束组词」分别设置。假设先选了「你」，还剩 `hao`，可以保留「你好」「你hao」或「你」。两个设置初始都用首选。已确认的文字会保留。
 
 | 选择 | Linux 或 Windows 命令 | 结果 |
 | --- | --- | --- |
-| 首选上屏 | `prelude-settings switch first` | 切换时采用第一项 |
-| 原文上屏 | `prelude-settings switch raw` | 切换时保留剩余编码 |
-| 舍弃剩余输入 | `prelude-settings close discard` | 结束时只保留选好的部分 |
+| 首选上屏 | `prelude settings switch first` | 切换时采用第一项 |
+| 原文上屏 | `prelude settings switch raw` | 切换时保留剩余编码 |
+| 舍弃剩余输入 | `prelude settings close discard` | 结束时只保留选好的部分 |
 
-`switch` 和 `close` 均接受 `first`、`raw`、`discard`。省略最后的参数可查看当前选择。在 Windows 解压目录内用 `.\prelude-settings.exe`。macOS 在输入法菜单设置，iOS 在宿主应用选择。[英文预测](english-resources.md#桌面和-ios)逐字写入，切换或收起时保留原拼写。
+`switch` 和 `close` 均接受 `first`、`raw`、`discard`。省略最后的参数可查看当前选择。Windows 上将以上命令中的 `prelude settings` 换成解压目录内的 `.\prelude-settings.exe`。macOS 在输入法菜单设置，iOS 在宿主应用选择。[英文预测](english-resources.md#桌面和-ios)逐字写入，切换或收起时保留原拼写。
 
 **退格撤销选词**默认开启。输入 `ni'hao` 选了「你」，再输入 `m`，按退格可恢复 `ni'haom`。每次撤销一段，保留分词符和后续编辑。整句上屏后，退格照常删除文字。
 
-- Linux 和 Windows 使用 `prelude-settings undo-pick off` 关闭，使用 `prelude-settings undo-pick on` 打开。省略参数可查看当前开关。
+- Linux 使用 `prelude settings undo-pick off` 关闭，使用 `prelude settings undo-pick on` 打开。Windows 对应 `.\prelude-settings.exe undo-pick off` 和 `.\prelude-settings.exe undo-pick on`。省略参数可查看当前开关。
 - macOS 在输入法菜单勾选「退格撤销选词」。iOS 在宿主应用的「未完成的输入」中设置。
 
 只有当前输入框仍有效、前端明确报告了操作，才能处理草稿。Fcitx 5 的备用切换键和轮换归入切换，主触发键关闭和明确停用归入关闭。IBus 在仍有焦点的停用事件中按关闭处理。macOS 响应系统请求结束组词，iOS 可从键盘菜单收起。Windows 支持输入法内的模式切换。系统地球键、进程退出、切换焦点或直接卸载输入服务可能没有可靠的结束事件，此时清理未确认部分，避免跨输入框提交。
@@ -81,13 +81,13 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 
 默认使用[闻弦独立服务](portability.md#不经过-fcitx-的全桌面输入)，无需安装 Fcitx 或 IBus。未设置其他输入法的 Plasma 桌面安装系统包后重新登录即可。安装到个人目录或从原输入法主动切换时，运行一次 `prelude service enable`，然后重新登录。无需逐个启动应用。
 
-普通终端默认沿用桌面输入。图形设置的「终端输入」页和 `prelude tui settings` 共用自动启用开关及终端外观。开启后，[新开的本地终端和窗格](portability.md#自动接入新终端和窗格)可以直接使用 TUI。也可以在当前终端运行 `prelude tui start`，按 Ctrl+空格切换中文与直通。离开窗格或退出 TUI 后，图形输入自动恢复，桌面原有的中英文状态不变。两者默认共用 `prelude serve`，各自保留拼写。用 `prelude styles` 预览终端样式。
+普通终端默认沿用桌面输入。图形设置的「终端输入」页和 `prelude tui settings` 共用自动启用开关及终端外观。开启后，[新开的本地终端和窗格](portability.md#自动接入新终端和窗格)可以直接使用 TUI。也可以在当前终端运行 `prelude tui start`，按 Ctrl+空格切换中文与直通。离开窗格或退出 TUI 后，图形输入自动恢复，桌面原有的中英文状态不变。两者默认共用 `prelude serve`，各自保留拼写。用 `prelude tui --styles` 预览终端样式。
 
 `prelude status --json` 查看服务已接通的接口。`prelude status --input` 报告设置程序实际使用的 Qt 模块和当前 GTK 环境。`prelude service disable` 可撤销登录设置。
 
 下文「Fcitx 兼容版」是可选的旧版 `prelude-service`，它保留 Fcitx 核心库与插件。Nix 用 `prelude-with-addons` 构建，NixOS 选择 `backend = "compat"`。
 
-详见[独立服务和终端接入](portability.md)。`prelude tui` 支持 Linux 虚拟控制台，`prelude-run` 可让单个 Qt 6 或 GTK 3 / 4 程序直接连接独立服务。在 KDE 里若只有某些软件的切换框或候选样式没有生效，先[检查实际加载的客户端](portability.md#kde-应用显示了另一套候选框)。
+详见[独立服务和终端接入](portability.md)。`prelude tui` 支持 Linux 虚拟控制台，`prelude run` 可让单个 Qt 6 或 GTK 3 / 4 程序直接连接独立服务。在 KDE 里若只有某些软件的切换框或候选样式没有生效，先[检查实际加载的客户端](portability.md#kde-应用显示了另一套候选框)。
 
 闻弦拼音在兼容版、Fcitx 5 和 IBus 中会先显示输入的字母，再在后台计算候选。连续编辑时，只保留每个输入框最新的待计算内容。按空格、数字选词或翻页会使用当前拼音的结果。按回车交给应用原文，按 Esc 可立即取消。切换焦点、进入密码框或修改隐私设置后，旧结果不能再选词或写入新输入框。
 
@@ -110,7 +110,7 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 - **X11** 下，先退出原有的 Fcitx 5，再在闻弦中点「启动服务」。可用「停止服务」释放接口。XIM 等无法可靠提供前文的应用只提供可安全追加的英文补全。Qt 客户端若暂时撤回修改正文的能力，也可能只提供追加补全。
 - **其他桌面**的 Wayland 输入接口和启动方式各异。应用只对 KWin 提供自动切换。GNOME 等环境可继续选择下文的框架版。
 
-兼容版把外观、隐私与旧版简码写到 `$XDG_CONFIG_HOME/prelude/desktop.json`，短语以明文保存。KWin 备份位于同目录的 `previous-input-method.json`。兼容模块使用 `$XDG_CONFIG_HOME/prelude/compat/` 和 `$XDG_DATA_HOME/prelude/compat/`，可读取已有的 Fcitx 5 配置作为初始值。首次加载设置失败时，应用保留原文件并开启隐私模式。未设置 XDG 路径时使用 `~/.config` 和 `~/.local/share`。原有的退格撤销、切换及关闭行为继续与 `prelude-settings` 共用。
+兼容版把外观、隐私与旧版简码写到 `$XDG_CONFIG_HOME/prelude/desktop.json`，短语以明文保存。KWin 备份位于同目录的 `previous-input-method.json`。兼容模块使用 `$XDG_CONFIG_HOME/prelude/compat/` 和 `$XDG_DATA_HOME/prelude/compat/`，可读取已有的 Fcitx 5 配置作为初始值。首次加载设置失败时，应用保留原文件并开启隐私模式。未设置 XDG 路径时使用 `~/.config` 和 `~/.local/share`。原有的退格撤销、切换及关闭行为继续与 `prelude settings` 共用。
 
 ### 候选窗外观
 
@@ -134,12 +134,12 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 
 ### Ubuntu 24.04
 
-在生成的 DEB 目录中，安装全桌面输入、设置和终端可执行 `sudo apt install ./prelude-ime-*.deb`。请使用只包含同一版本、适配本机架构的软件包目录。默认推荐中文字体。若系统禁用推荐依赖且缺少中文字形，请另装 `fonts-noto-cjk` 或现有的中文字体包。重新登录后运行 `prelude-session --check`。GNOME Wayland 可在「系统与快捷键」点击「启用 GNOME 扩展与原生输入」。[各桌面说明](portability.md#在各桌面启用)列出了扩展版本与 Sway 启动方式。
+在生成的 DEB 目录中，安装全桌面输入、设置和终端可执行 `sudo apt install ./prelude-ime-*.deb`。请使用只包含同一版本、适配本机架构的软件包目录。默认推荐中文字体。若系统禁用推荐依赖且缺少中文字形，请另装 `fonts-noto-cjk` 或现有的中文字体包。重新登录后运行 `prelude status --json`。GNOME Wayland 可在「系统与快捷键」点击「启用 GNOME 扩展与原生输入」。[各桌面说明](portability.md#在各桌面启用)列出了扩展版本与 Sway 启动方式。
 
-仅需终端时安装数据和本地服务包。以 amd64 为例，需要单个图形程序接入时再执行最后两行。
+仅需终端时安装数据、命令行和本地服务包。以 amd64 为例，需要单个图形程序接入时再执行最后两行。
 
 ```sh
-sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-local_*_amd64.deb
+sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-cli_*_amd64.deb ./prelude-ime-local_*_amd64.deb
 prelude tui
 sudo apt install ./prelude-ime-direct_*_amd64.deb
 prelude run --temporary -- kate --block -n --startanon
@@ -149,21 +149,21 @@ prelude run --temporary -- kate --block -n --startanon
 
 安装后可在应用菜单搜索「闻弦」，或运行 `prelude`。随插件安装的图形设置不会再启动一套独立输入服务。剪贴板功能默认关闭，使用时需有 `xclip` 或 `wl-clipboard`。
 
-本地预览包默认版本为 `0.1.0~preview6`。如分别发布独立服务和只含兼容插件的两套包，可用 `PRELUDE_DEB_VERSION` 区分版本。两套包的设置工具接入方式不同，请按选定的方案安装同版本的依赖。升级时请将数据包、设置工具及已安装的插件一起更新。如同时安装了两个插件，需把两个插件放进同一条安装命令。
+本地预览包默认版本为 `0.1.0~preview7`。如分别发布独立服务和只含兼容插件的两套包，可用 `PRELUDE_DEB_VERSION` 区分版本。两套包的设置工具接入方式不同，请按选定的方案安装同版本的依赖。升级时请将数据包、设置工具及已安装的插件一起更新。如同时安装了两个插件，需把两个插件放进同一条安装命令。
 
 检查桌面正在使用 Fcitx 5 还是 IBus，在 `deb/` 目录运行对应的一条命令。
 
 ```sh
 # Fcitx 5
-sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./fcitx5-prelude_*_amd64.deb
+sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-cli_*_amd64.deb ./prelude-ime-tools_*_amd64.deb ./fcitx5-prelude_*_amd64.deb
 
 # IBus
-sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-tools_*_amd64.deb ./ibus-prelude_*_amd64.deb
+sudo apt install ./prelude-ime-data_*_all.deb ./prelude-ime-cli_*_amd64.deb ./prelude-ime-tools_*_amd64.deb ./ibus-prelude_*_amd64.deb
 ```
 
 保存正在编辑的内容，重新登录桌面。在 Fcitx 5 配置工具里添加“闻弦 / Prelude”。使用 IBus 时在 GNOME 的“键盘 → 输入源”或 `ibus-setup` 的中文列表中添加“闻弦”。框架提供候选面板、选词和光标附近的预编辑显示，显示效果会随桌面和主题而异。
 
-卸载时先从列表移除输入法，再用 `sudo apt remove fcitx5-prelude` 或 `sudo apt remove ibus-prelude`。两种框架都不用后可移除 `prelude-ime-tools`。独立服务也不用后再移除 `prelude-ime-desktop`、`prelude-ime-direct`、`prelude-ime-local` 和共享的 `prelude-ime-data`。其他发行版可从源码构建，避免混装不同发行版的动态库。
+卸载时先从列表移除输入法，再用 `sudo apt remove fcitx5-prelude` 或 `sudo apt remove ibus-prelude`。两种框架都不用后可移除 `prelude-ime-tools`。独立服务也不用后再移除 `prelude-ime-desktop`、`prelude-ime-direct`、`prelude-ime-local`、`prelude-ime-cli` 和共享的 `prelude-ime-data`。其他发行版可从源码构建，避免混装不同发行版的动态库。
 
 ### NixOS
 

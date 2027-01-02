@@ -1,6 +1,14 @@
 option(PRELUDE_INTEGRATION "Test the staged Linux install with real frameworks" OFF)
 # One public command for GUI and headless installs. Dispatch within this
 # prefix even if another Prelude installation appears earlier in PATH.
+# A self-contained terminal build may be copied to a different computer.
+# Keep absolute paths for desktop packages and the system login hooks.
+set(PRELUDE_SHELL_BINDIR "${CMAKE_INSTALL_FULL_BINDIR}")
+if(PRELUDE_LOCAL_ONLY AND PRELUDE_RUST_TARGET)
+  set(PRELUDE_SHELL_BINDIR "__PRELUDE_BIN__")
+  file(RELATIVE_PATH PRELUDE_PORTABLE_LIBEXEC "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBEXECDIR}")
+  file(RELATIVE_PATH PRELUDE_PORTABLE_DATA "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}")
+endif()
 configure_file(prelude.in prelude @ONLY)
 install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/prelude" DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT tools)
 foreach(shell bash zsh fish)
@@ -92,7 +100,7 @@ endif()
 if(BUILD_TESTING)
   add_test(NAME linux-cli COMMAND "${Python3_EXECUTABLE}" -B
            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/linux-cli.py"
-           "${CMAKE_CURRENT_SOURCE_DIR}/prelude.in")
+           "${CMAKE_CURRENT_SOURCE_DIR}/prelude.in" "${SETTINGS_CLI}" ${LOCAL_CLI})
   add_test(NAME linux-options COMMAND "${Python3_EXECUTABLE}" -B
            "${CMAKE_CURRENT_SOURCE_DIR}/../tests/linux-options.py"
            --cmake "${CMAKE_COMMAND}" --generator "${CMAKE_GENERATOR}")

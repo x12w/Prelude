@@ -130,6 +130,99 @@ def standalone():
             until(master, b"\x1b[?25h")
 
 
+def transient_notices():
+    # An echoed key arriving before the notice timer expires must remove
+    # the overlay. Trigger another repaint after its old deadline too.
+    source = r"""
+import os, tty
+tty.setraw(0)
+os.write(1, b"READY")
+for key in b"abcd":
+    assert os.read(0, 1) == bytes([key])
+    os.write(1, b"ack-" + bytes([key]))
+assert os.read(0, 1) == b"!"
+"""
+    with terminal("--isolated", "--", sys.executable, "-c", source, child=True) as (m, _, proc):
+        until(m, b"READY")
+
+        def echo(key, message):
+            os.write(m, key)
+            data = until(m, b"ack-" + key)
+            while select.select([m], [], [], .09)[0]:
+                data += os.read(m, 65536)
+            # An initial greeting may already be queued when the child
+            # reports READY. Only a repaint *after* its echo is a leak.
+            assert message not in data.partition(b"ack-" + key)[2], data[-300:]
+
+        echo(b"a", "Ctrl+空格".encode())
+        os.write(m, b"\x1d")
+        until(m, "拼音".encode())
+        os.write(m, b"\x1d")
+        direct = "直通".encode()
+        until(m, direct)
+        echo(b"b", direct)
+        time.sleep(1.05)
+        echo(b"c", direct)
+        # Without a dismissal key the original timed hide still works.
+        os.write(m, b"\0")
+        until(m, "拼音".encode())
+        os.write(m, b"\0")
+        until(m, direct)
+        time.sleep(1.05)
+        echo(b"d", direct)
+        os.write(m, b"!")
+        assert proc.wait(timeout=5) == 0
+
+
+def switched_language():
+    """Change the desktop preference without restarting this terminal."""
+    labels = [line.split("\t") for line in (Path(__file__).parents[1] / "src/ui.tsv").read_text().splitlines()]
+    table = {row[0]: row for row in labels}
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"XDG_DATA_HOME": tmp, "LC_ALL": "pt_BR.UTF-8"}
+        source = "import os, tty; tty.setraw(0); os.write(1, b'READY'); assert os.read(0,1)==b'!'"
+        with terminal("--isolated", "--", sys.executable, "-c", source, child=True, env=env) as (m, _, proc):
+            until(m, b"READY")
+            for value in range(10):
+                lang = value if value != 9 else 7
+                subprocess.run([APP, "config", "set", "uiLanguage", str(value)], check=True,
+                               timeout=5, env={**os.environ, **env})
+                os.write(m, b"\x1d")
+                until(m, table["中文标点"][lang].encode())
+                os.write(m, b"\x1d")
+                until(m, table["直通"][lang].encode())
+            os.write(m, b"!")
+            assert proc.wait(timeout=5) == 0
+
+
+def resize_before_input():
+    # The resize notification and the next key can wake the same poll.
+    # Use a unique acknowledgement since a redraw can repeat old rows.
+    source = r"""
+import os, sys, tty
+tty.setraw(0)
+os.write(1, b"READY")
+for i in range(int(sys.argv[1])):
+    assert os.read(0, 1) == b"x"
+    size = os.get_terminal_size(0)
+    os.write(1, b"\r\n%dx%d#%d!" % (size.columns, size.lines, i))
+assert os.read(0, 1) == b"q"
+"""
+    count = 32
+    with terminal("--isolated", "--", sys.executable, "-c", source, str(count),
+                  child=True) as (master, slave, proc):
+        until(master, b"READY")
+        for i in range(count):
+            cols, rows = 60 + i % 19, 9 + i % 6
+            dimensions(slave, rows, cols)
+            proc.send_signal(signal.SIGWINCH)
+            os.write(master, b"x")
+            data = until(master, b"#%d!" % i)
+            assert b"%dx%d#%d!" % (cols, rows, i) in data, (i, data[-120:])
+        os.write(master, b"q")
+        assert proc.wait(timeout=5) == 0
+
+
 def child():
     # No shell. The child validates every byte, including an untouched
     # bracketed paste, continuous conversion, a full-screen editor, a resize
@@ -195,14 +288,22 @@ sys.exit(17)
         os.write(master, b"\x03")
         dimensions(slave, 12, 60)
         proc.send_signal(signal.SIGWINCH)
-        time.sleep(0.2)
         os.write(master, b"\x00!")
         until(master, b"password for me: ")
         os.write(master, b"\x00")
         until(master, "拼音".encode())
-        os.write(master, b"secret1\r")
-        seen = until(master, b"OPEN ")
-        assert b"secret" not in seen, seen
+        # The warning is for entering password mode. Subsequent keystrokes
+        # must neither extend nor repaint it beside the cursor.
+        password = "密码输入 · 已直通".encode()
+        os.write(master, b"s")
+        until(master, password)
+        os.write(master, b"e")
+        seen = b""
+        while select.select([master], [], [], .12)[0]:
+            seen += os.read(master, 65536)
+        os.write(master, b"cret1\r")
+        seen += until(master, b"OPEN ")
+        assert password not in seen and b"secret" not in seen, seen
         os.write(master, b"nihao ")
         until(master, b"HIDDEN")
         os.write(master, b"abc\n")
@@ -575,9 +676,9 @@ def shared():
     (data / "desktop-v1.json").write_text(json.dumps(options))
     history = data / "selections-v1.tsv"
     folder = Path(tempfile.mkdtemp(dir=os.environ["HOME"]))
-    (folder / "bin").mkdir()
+    (folder / "libexec").mkdir()
     (folder / "share").mkdir()
-    app = folder / "bin/prelude-local"
+    app = folder / "libexec/prelude-local"
     shutil.copy2(APP, app)
     (folder / "share/prelude").symlink_to(RESOURCES)
     source = r"""
@@ -633,6 +734,9 @@ if __name__ == "__main__":
                     "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "TMUX", "TMUX_PANE", "ZELLIJ_PANE_ID"):
             os.environ.pop(key, None)
         standalone()
+        transient_notices()
+        switched_language()
+        resize_before_input()
         child()
         desktop()
         themed()

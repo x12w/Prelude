@@ -7,12 +7,15 @@ use super::{
     look::{self, Depth, Look, Paint, Probe, Style, Wish},
 };
 use crate::protocol::Frame;
+use crate::settings;
 use crate::theme::Theme;
 use std::{env, fmt::Write, time::SystemTime};
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 pub struct Screen {
     pub ascii: bool,
+    pub locale: i32,
+    language_stamp: Option<(SystemTime, u64, u64)>,
     font: Option<console::Font>,
     color: Depth,
     pub look: Look,
@@ -72,6 +75,8 @@ impl Screen {
         let term = env::var("TERM").unwrap_or_default();
         Self {
             ascii: ascii || term == "linux",
+            language_stamp: settings::language_stamp(),
+            locale: prelude_platform::display_language(),
             font: if !ascii && term == "linux" {
                 console::Font::load()
             } else {
@@ -89,6 +94,11 @@ impl Screen {
     /// Follow a change of the file, as made in the settings. Keep the present
     /// look if it is not readable.
     pub fn refresh(&mut self) {
+        let language_stamp = settings::language_stamp();
+        if language_stamp != self.language_stamp {
+            self.language_stamp = language_stamp;
+            self.locale = prelude_platform::display_language();
+        }
         let stamp = look::stamp();
         if stamp != self.stamp {
             self.stamp = stamp;
@@ -150,7 +160,7 @@ impl Screen {
         if self.ascii {
             ascii
         } else {
-            native
+            settings::label(self.locale, native)
         }
     }
 
@@ -178,13 +188,13 @@ impl Screen {
                 "direct" => "直通",
                 "en" => "英文预测",
                 "wubi" => "五笔",
-                "ja" => "日文",
-                "ko" => "韩文",
-                "de" => "德文",
-                "es" => "西班牙文",
-                "fr" => "法文",
-                "pt" => "葡萄牙文",
-                "ru" => "俄文",
+                "ja" => "日语",
+                "ko" => "韩语",
+                "de" => "德语",
+                "es" => "西班牙语",
+                "fr" => "法语",
+                "pt" => "葡萄牙语",
+                "ru" => "俄语",
                 _ => "输入",
             };
             self.label(label, &frame.mode)
@@ -204,19 +214,7 @@ impl Screen {
             String::new()
         };
         let left = if cells >= 26 {
-            format!(
-                "{name}   {}{}",
-                self.display(mode),
-                if frame.mode == "pinyin" || frame.mode == "wubi" {
-                    if frame.punctuation {
-                        self.label("  ·  中文标点", "  /  CJK")
-                    } else {
-                        self.label("  ·  英文标点", "  /  ASCII")
-                    }
-                } else {
-                    ""
-                }
-            )
+            format!("{name}   {}{}", self.display(mode), self.punctuation(frame))
         } else {
             self.display(mode)
         };
@@ -500,13 +498,24 @@ impl Screen {
         self.message(&theme, self.label(native, ascii).into(), cols)
     }
 
-    pub fn switched(&self, frame: &Frame, cols: usize) -> Panel {
-        let marks = match (frame.mode.as_str(), frame.punctuation) {
-            ("pinyin" | "wubi", true) => self.label(" · 中文标点", " / CJK"),
-            ("pinyin" | "wubi", false) => self.label(" · 英文标点", " / ASCII"),
-            _ => "",
+    fn punctuation(&self, frame: &Frame) -> String {
+        if !matches!(frame.mode.as_str(), "pinyin" | "wubi") {
+            return String::new();
+        }
+        let marks = if frame.punctuation {
+            self.label("中文标点", "CJK")
+        } else {
+            self.label("英文标点", "ASCII")
         };
-        let text = format!("{}{marks}", self.display(self.mode(frame)));
+        format!(" {} {marks}", self.mark("·", "/"))
+    }
+
+    pub fn switched(&self, frame: &Frame, cols: usize) -> Panel {
+        let text = format!(
+            "{}{}",
+            self.display(self.mode(frame)),
+            self.punctuation(frame)
+        );
         self.message(&frame.theme, text, cols)
     }
 
@@ -549,23 +558,44 @@ impl Screen {
             _ => 2,
         };
         let cells = cols.saturating_sub(margin).clamp(1, 96);
-        let pages = if frame.total > frame.page_size {
-            let last = frame.total.div_ceil(frame.page_size);
-            faded(format!("{}/{last}", frame.page + 1))
-        } else {
-            String::new()
-        };
-        let room = cells.saturating_sub(visible(&pages) + 2 + 2 * usize::from(framed));
-        let pointer = if wanted == Style::Line {
-            tinted(self.mark("❯ ", "> "))
-        } else {
-            String::new()
-        };
-        let head = if frame.methods {
-            tinted(self.label("输入方式", "Methods"))
+        let label = if frame.methods {
+            Some(self.label("输入方式", "Methods"))
         } else if frame.preedit.is_empty() {
-            faded(self.label("Tab 补全", "Tab: complete").into())
+            Some(self.label("Tab 补全", "Tab: complete"))
         } else {
+            None
+        };
+        // Leave space for the translated label or the text around the caret.
+        // Never let a page number or decorative pointer wrap the overlay into
+        // the shell below it, even while a split pane is being resized.
+        let header = cells.saturating_sub(if framed { 4 } else { 0 });
+        let min_head = label.map_or(4, width);
+        let gap = if framed { 0 } else { 2 };
+        let (pages, room) = if frame.total > frame.page_size {
+            let last = frame.total.div_ceil(frame.page_size);
+            let page = format!("{}/{last}", frame.page + 1);
+            let remaining = header.saturating_sub(width(&page) + gap);
+            if remaining >= min_head {
+                (faded(page), remaining)
+            } else {
+                (String::new(), header)
+            }
+        } else {
+            (String::new(), header)
+        };
+        let head = if let Some(text) = label {
+            let text = clip(text, room);
+            if frame.methods {
+                tinted(&text)
+            } else {
+                faded(text)
+            }
+        } else {
+            let pointer = if wanted == Style::Line && room >= min_head + 2 {
+                tinted(self.mark("❯ ", "> "))
+            } else {
+                String::new()
+            };
             let caret = match self.color {
                 Depth::Indexed | Depth::True => tinted(self.mark("▏", "|")),
                 _ => "|".into(),
@@ -830,6 +860,8 @@ mod tests {
                 for color in [Depth::Plain, Depth::Console, Depth::Indexed, Depth::True] {
                     let screen = Screen {
                         ascii,
+                        locale: 0,
+                        language_stamp: None,
                         wide,
                         color,
                         font: None,
@@ -846,6 +878,41 @@ mod tests {
             }
         }
         assert_eq!(visible("\x1b[1;37m你好\x1b[0m a"), 6);
+    }
+
+    #[test]
+    fn localized_overlays_fit_narrow_panes() {
+        let mut screen = Screen::new(false, Look::default(), Wish::default(), &Probe::default());
+        screen.ascii = false;
+        screen.color = Depth::True;
+        let frame = crate::terminal::sample();
+        let mut tab = crate::terminal::sample();
+        tab.preedit.clear();
+        tab.caret = 0;
+        let mut methods = crate::terminal::sample();
+        methods.methods = true;
+        for locale in 0..9 {
+            screen.locale = locale;
+            for (style, ..) in Style::ALL {
+                screen.look.style = style;
+                for cols in [6, 8, 12, 16, 20, 24, 40, 60, 100] {
+                    for panel in [
+                        screen.notice("直通", "Direct", None, cols),
+                        screen.notice("密码输入 · 已直通", "Password: typing directly", None, cols),
+                        screen.switched(&frame, cols),
+                        screen.choices(&frame, cols, 4),
+                        screen.choices(&methods, cols, 5),
+                        screen.choices(&tab, cols, 4),
+                    ] {
+                        assert!(panel.width <= cols);
+                        for row in panel.rows {
+                            assert_eq!(visible(&row), panel.width, "{locale} {style:?} {cols}");
+                            assert!(bare(&row).chars().all(safe));
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -878,6 +945,8 @@ mod tests {
         let draw = |style, layout, height| -> Vec<String> {
             let screen = Screen {
                 ascii: false,
+                locale: 0,
+                language_stamp: None,
                 wide: false,
                 color: Depth::True,
                 font: None,

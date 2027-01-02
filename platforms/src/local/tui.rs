@@ -302,7 +302,7 @@ impl Look {
     pub fn load(wish: &Wish) -> io::Result<Self> {
         // A typo must not keep a login shell from starting.
         let mut look = Self::saved().unwrap_or_else(|e| {
-            eprintln!("prelude-local: tui.json: {e}");
+            eprintln!("prelude: tui.json: {e}");
             Self::default()
         });
         look.wish(wish)?;
@@ -315,6 +315,24 @@ impl Look {
 
     pub fn preset(&self) -> Option<&'static Preset> {
         Preset::all().find(|p| p.look() == *self)
+    }
+
+    /// The same display names in the terminal editor and the CLI. Keep
+    /// identifiers separate so the file format never depends on a locale.
+    pub fn name(&self, key: &str) -> &'static str {
+        match key {
+            "style" => self.style.names().1,
+            "colors" => self
+                .colors
+                .and_then(|c| Theme::names().nth(c.look as usize))
+                .map_or("跟随桌面设置", |n| n.1),
+            "layout" => Layout::ALL
+                .iter()
+                .find(|l| l.0 == self.layout)
+                .map_or("跟随桌面设置", |l| l.2),
+            "preset" => self.preset().map_or("自定义", |p| p.name()),
+            _ => "",
+        }
     }
 
     pub fn value(&self, key: &str) -> &'static str {
@@ -362,7 +380,10 @@ impl Look {
 fn unknown(what: &str) -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidInput,
-        format!("unknown {what}. See prelude tui --help or prelude styles"),
+        format!(
+            "{} ({what})  prelude tui --help / prelude tui --styles",
+            settings::label(crate::display_language(), "无效的终端设置")
+        ),
     )
 }
 
@@ -409,7 +430,7 @@ impl Profile {
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "invalid tui.json",
+                settings::label(crate::display_language(), "终端配置文件格式无效"),
             ));
         }
         let mut look = Look::default();
@@ -434,7 +455,7 @@ fn assign(doc: &mut Value, key: &str, value: &str) -> io::Result<()> {
             doc["enabled"] = match value {
                 "on" | "1" | "true" => true,
                 "off" | "0" | "false" => false,
-                _ => return Err(unknown("enabled value (on/off)")),
+                _ => return Err(unknown("enabled on/off")),
             }
             .into();
         }
@@ -451,7 +472,7 @@ fn assign(doc: &mut Value, key: &str, value: &str) -> io::Result<()> {
             doc[key] = value.into();
             look.read(doc)?;
         }
-        _ => return Err(unknown("terminal setting")),
+        _ => return Err(unknown("tui")),
     }
     Ok(())
 }

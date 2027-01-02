@@ -47,9 +47,16 @@ with patch.dict(os.environ, before, clear=True), patch.object(refresh, "run") as
     assert remove.args[:3] == ("systemctl", "--user", "unset-environment")
     assert set(remove.args[3:]) == {"GTK_IM_MODULE", "GTK_IM_MODULE_FILE", "SDL_IM_MODULE"}
 
+for name in ("prelude-local", "prelude-global", refresh.COMPAT):
+    assert refresh.runtime_path(Path(old, "bin", name), name)
+    assert refresh.runtime_path(Path(new, "libexec", name), name)
+    assert not refresh.runtime_path(Path(new, "libexec", "prelude"), name)
+    assert not refresh.runtime_path(Path(old, "libexec/subdir", name), name)
+    assert not refresh.runtime_path(Path("/tmp", "bin", name), name)
+
 kwin = 123
-adapter = refresh.Process(234, Path(new + "/bin/prelude-global"), kwin)
-host = refresh.Process(345, Path(new + "/bin/prelude-local"), 1)
+adapter = refresh.Process(234, Path(new + "/libexec/prelude-global"), kwin)
+host = refresh.Process(345, Path(new + "/libexec/prelude-local"), 1)
 alive = refresh.Adapter(adapter, refresh.LOCAL | refresh.WAYLAND_V1, True)
 session = dict(expected, WAYLAND_DISPLAY="wayland-test", XDG_RUNTIME_DIR="/private")
 

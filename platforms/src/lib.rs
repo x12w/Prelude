@@ -48,6 +48,10 @@ mod updates;
 mod word_pack;
 
 pub use catalog::{ARCHIVE, MANIFEST};
+#[cfg(target_os = "linux")]
+pub use interface::display_language;
+#[cfg(not(target_os = "ios"))]
+pub use interface::text;
 #[cfg(not(target_os = "ios"))]
 pub use preferences::preference;
 

@@ -1,7 +1,7 @@
 # Sourced before Plasma starts KWin, or by Debian's Xsession. On removal,
 # an old configuration file is harmless even if dpkg kept it locally.
-if [ -x '@CMAKE_INSTALL_FULL_BINDIR@/prelude-session' ]; then
-    _prelude_profile=$('@CMAKE_INSTALL_FULL_BINDIR@/prelude-session' --auto-profile) || _prelude_profile=
+if [ -x '@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-session' ]; then
+    _prelude_profile=$('@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-session' --auto-profile) || _prelude_profile=
     case $_prelude_profile in
         wayland|plasma)
             # Last in the KConfig cascade, after user and distribution choices.
@@ -11,12 +11,12 @@ if [ -x '@CMAKE_INSTALL_FULL_BINDIR@/prelude-session' ]; then
             esac
             # shellcheck disable=SC1090
             . '@CMAKE_INSTALL_FULL_DATADIR@/prelude/session/'"$_prelude_profile.sh"
-            export PRELUDE_AUTO_LOGIN='@CMAKE_INSTALL_FULL_BINDIR@/prelude-session'
+            export PRELUDE_AUTO_LOGIN='@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-session'
             ;;
         direct)
             # shellcheck disable=SC1091
             . '@CMAKE_INSTALL_FULL_DATADIR@/prelude/session/env.sh'
-            export PRELUDE_AUTO_LOGIN='@CMAKE_INSTALL_FULL_BINDIR@/prelude-session'
+            export PRELUDE_AUTO_LOGIN='@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-session'
             ;;
     esac
     unset _prelude_profile

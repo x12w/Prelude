@@ -107,27 +107,27 @@ Android 的长句模型支持 `WX01`（最大 6 MiB），整词索引支持 `PXT
 
 ## 用命令行试验
 
-以下示例从仓库根目录执行，适用于提供 `prelude-settings` 的系统。先使用临时 Linux 用户目录，避免影响正在使用的输入法。要让已运行的输入服务看到切换，设置程序和输入服务必须使用同一用户目录。
+以下示例从仓库根目录执行，适用于安装了 `prelude` 的 Linux 系统。先使用临时 Linux 用户目录，避免影响正在使用的输入法。要让已运行的输入服务看到切换，设置程序和输入服务必须使用同一用户目录。
 
 ```sh
 out="$(mktemp -d)"
 export XDG_DATA_HOME="$out/profile"
 python3 -B platforms/prepare.py "$out/base" --data data --utilities
 
-prelude-settings extension layout check extensions/examples/reach.tsv
-prelude-settings extension style install extensions/examples/lagoon.tsv
-prelude-settings extension style list
-prelude-settings extension style active
-prelude-settings extension style pause
-prelude-settings extension style activate lagoon
-prelude-settings extension style remove lagoon
+prelude settings extension layout check extensions/examples/reach.tsv
+prelude settings extension style install extensions/examples/lagoon.tsv
+prelude settings extension style list
+prelude settings extension style active
+prelude settings extension style pause
+prelude settings extension style activate lagoon
+prelude settings extension style remove lagoon
 
-prelude-settings prediction catalog
+prelude settings prediction catalog
 printf 'wq\t扩展测试\t10\n' >"$out/test-wubi.tsv"
-prelude-settings prediction set wubi "$out/test-wubi.tsv" "$out/base"
-prelude-settings prediction parts
-prelude-settings prediction status
-prelude-settings prediction unset wubi "$out/base"
+prelude settings prediction set wubi "$out/test-wubi.tsv" "$out/base"
+prelude settings prediction parts
+prelude settings prediction status
+prelude settings prediction unset wubi "$out/base"
 ```
 
 - `extension layout` 和 `extension style` 使用相同的子命令。`check` 只验证文档格式并打印标识、版本、名称和摘要，不创建配置。`install` 还会检查本地版本和容量，成功后立即选中。`active` 输出完整的所选 TSV，暂停时输出为空。`reset` 清空指定类型的全部条目，可用于修复损坏的目录。
@@ -142,4 +142,4 @@ prelude-settings prediction unset wubi "$out/base"
 3. **当前组合仍显示旧词**。旧组合保留启动时的资源，支持继续输入和撤销。等后台加载完成后，再开始一段新输入。导入提示失败时可以单独恢复相关项。
 4. **更换后想恢复**。只恢复目标文件或暂停相应的键盘扩展即可。无需清空用户数据。
 
-工程中的 `extensions/cases.tsv` 由 Java 和 Rust 共同读取，覆盖成功和拒绝案例。可以用 `python3 -B platforms/tests/extensions.py /path/to/prelude-settings /path/to/prepared-data` 在临时目录中复测所有示例和该版本可用的预测文件。更多技术说明见[资源切换与各端架构](runtime-architecture.md)。
+工程中的 `extensions/cases.tsv` 由 Java 和 Rust 共同读取，覆盖成功和拒绝案例。可以用 `python3 -B platforms/tests/extensions.py /path/to/bin/prelude /path/to/prepared-data` 在临时目录中复测所有示例和该版本可用的预测文件。更多技术说明见[资源切换与各端架构](runtime-architecture.md)。

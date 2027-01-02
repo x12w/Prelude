@@ -119,7 +119,7 @@ let
     name:
     mkIf (im.enable && (configured.withLocal or false)) (
       lib.mkAfter (
-        builtins.replaceStrings [ "@CMAKE_INSTALL_FULL_BINDIR@" ] [ "/run/current-system/sw/bin" ] (
+        builtins.replaceStrings [ "@PRELUDE_SHELL_BINDIR@" ] [ "/run/current-system/sw/bin" ] (
           builtins.readFile (../platforms/linux/shell + "/prelude.${name}.in")
         )
       )
@@ -164,7 +164,7 @@ let
         exit 0
       fi
     ''}
-    exec ${package}/bin/${if independent then "prelude-session start" else "prelude-service"}
+    exec ${package}/bin/prelude service start
   '';
 in
 {
@@ -427,7 +427,7 @@ in
       // lib.optionalAttrs (desktop != { }) (write "desktop.json" (builtins.toJSON desktopJSON))
       # Follow the selected generation, never a binary on a mutable PATH.
       // lib.optionalAttrs (cfg.autoReload && (configured.withLocal or false)) {
-        "prelude/tui-runtime".source = "${package}/bin/prelude-local";
+        "prelude/tui-runtime".source = "${package}/libexec/prelude-local";
       }
       // lib.optionalAttrs (hasSession && cfg.autoStart && cfg.waylandFrontend) {
         # KConfig cascades this default below the user's own kwinrc. Do

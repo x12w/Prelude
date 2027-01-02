@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <component>
   <name>org.freedesktop.IBus.PreludeLocal</name>
-  <description>Prelude input method, served by prelude-local</description>
-  <exec>"@CMAKE_INSTALL_FULL_BINDIR@/prelude-ibus"</exec>
+  <description>Prelude input method, standalone service</description>
+  <exec>"@CMAKE_INSTALL_FULL_LIBEXECDIR@/prelude-ibus"</exec>
   <version>0.1.0</version>
   <author>Prelude</author>
   <license>Apache-2.0</license>

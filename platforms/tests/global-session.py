@@ -71,7 +71,7 @@ def editors(endpoint, config, local):
         # A live TUI and two desktop clients remain open during changes
         # made in the terminal settings UI. Only the shared page propagates.
         env = dict(os.environ, TERM="xterm-256color", NO_COLOR="1")
-        with window(env, "config", "--connect", app=local) as (panel, proc, _):
+        with window(env, "tui", "settings", "--connect", app=local) as (panel, proc, _):
             panel.until("风格预设")
             panel.press(b"\r", b"/", b"nord", b"\r", b"\r")
             panel.until("已保存")
@@ -92,7 +92,7 @@ def test(home):
         version=1, modes=["pinyin", "en", "wubi"], default="pinyin", learn=1)))
     (config / "prelude").mkdir(parents=True)
     (config / "kdeglobals").write_text("[Colors:Window]\nBackgroundNormal=16,18,24\n")
-    app = home / "bin/prelude-global"
+    app = home / "libexec/prelude-global"
     app.parent.mkdir()
     shutil.copy(sys.argv[1], app)
     local = app.with_name("prelude-local")
@@ -113,8 +113,23 @@ def test(home):
     def run(option):
         return subprocess.run([app, option], env=env, capture_output=True, timeout=8)
 
-    assert run("--check").returncode and not endpoint.exists()
-    assert run("--stop").returncode
+    # Commands for humans share the GUI preference. Machine probes remain
+    # byte-for-byte stable, and an inactive service must not be started.
+    probe = run("--check")
+    assert probe.returncode and not endpoint.exists()
+    profile = user / "desktop-v1.json"
+    original = profile.read_bytes()
+    messages = {row[0]: row for row in (line.split("\t") for line in
+                (Path(__file__).parents[1] / "src/ui.tsv").read_text(encoding="utf-8").splitlines())}
+    for i in range(9):
+        profile.write_text(json.dumps(dict(json.loads(original), uiLanguage=i)))
+        assert run("--check").stdout == probe.stdout
+        state = run("--status")
+        assert state.returncode and messages["独立服务未运行"][i].encode() in state.stdout, state
+        stop = run("--stop")
+        assert stop.returncode and messages["没有可停止的独立会话。如果输入法由桌面管理，请在桌面设置中切换。"][i].encode() in stop.stderr
+        assert messages["请求的显示服务不可用"][i].encode() in run("--wayland").stderr
+    profile.write_bytes(original)
     for option in ("--wayland", "--xim"):
         assert run(option).returncode and not endpoint.exists() and not control.exists()
     # An unrelated control socket must not receive a stop packet.

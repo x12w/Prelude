@@ -104,14 +104,19 @@ class Adapter(NamedTuple):
         return not kwin or (self.owner.parent == kwin and bool(self.routes & WAYLAND_V1))
 
 
+def runtime_path(exe, name):
+    # Recognise the previous layout while upgrading an already running
+    # session. New daemons are launched only from the private directory.
+    return exe.name == name and re.fullmatch(STORE + r"/(?:bin|libexec)", str(exe.parent)) is not None
+
+
 def process(pid, name):
     if not pid:
         return None
     proc = Path("/proc") / str(pid)
     try:
         exe = (proc / "exe").readlink()
-        if proc.stat().st_uid != os.getuid() or exe.name != name or not re.fullmatch(
-                STORE + "/bin", str(exe.parent)):
+        if proc.stat().st_uid != os.getuid() or not runtime_path(exe, name):
             return None
         ppid = int(re.search(r"^PPid:\s+(\d+)", (proc / "status").read_text(), re.M)[1])
         return Process(pid, exe, ppid)
@@ -257,7 +262,7 @@ def refresh(config):
         print("Skipping a private Prelude session")
         return
     package = Path(config["package"])
-    bindir = package / "bin"
+    bindir = package / "libexec"
     path = Path(env["XDG_RUNTIME_DIR"]) / "prelude/input-v1.sock"
     control = path.with_name(path.name + ".ctl")
     kwin = (config["waylandFrontend"] and env.get("WAYLAND_DISPLAY") and bus_pid("org.kde.KWin"))

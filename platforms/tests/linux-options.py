@@ -39,9 +39,11 @@ def check_project(build, expected, context):
                'FCITX5': 'fcitx5', 'IBUS': 'ibus', 'IBUS_CLIENT': 'ibus-client', 'DESKTOP': 'compat'}
     wanted = {'tools', 'data'} | {item for key, item in mapping.items() if key in expected}
     actual = set((folder / 'install-components.txt').read_text().splitlines())
-    assert actual == wanted, (context, actual, wanted)
     # A previous configure can leave an inactive desktop plan on disk.
     gui = '/desktop/cmake_install.cmake' in (folder / 'cmake_install.cmake').read_text()
+    if gui:
+        wanted.add('gui')
+    assert actual == wanted, (context, actual, wanted)
     if 'SETTINGS_GUI' in expected:
         assert gui, context
     if gui:
@@ -54,9 +56,10 @@ def check_project(build, expected, context):
             assert (marker in clients) == (f'DIRECT_{name}' in expected), (context, name, clients)
     if 'session' in actual:
         install = (folder / 'global/cmake_install.cmake').read_text()
-        for key, marker in [('SYSTEM_LOGIN', 'xdg/autostart'), ('WAYLAND', 'prelude-wayland'),
-                            ('X11', 'prelude-x11')]:
+        for key, marker in [('SYSTEM_LOGIN', 'xdg/autostart'), ('WAYLAND', 'org.wenxian.Prelude.Wayland.desktop')]:
             assert (marker in install) == (key in expected), (context, key)
+        for alias in ('prelude-x11', 'prelude-wayland'):
+            assert alias not in install, (context, alias)
 
 
 def test(root, cmake, generator, native):

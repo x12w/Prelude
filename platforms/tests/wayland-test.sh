@@ -3,7 +3,7 @@
 # Do not inherit any host display, input method socket or session bus.
 set -euo pipefail
 if [[ $# != 3 ]]; then
-    echo "Usage: $0 InputMethod.desktop|prelude-run prelude-qt-test|gtk3|gtk4 prelude-kwin-keys" >&2
+    echo "Usage: $0 InputMethod.desktop|prelude prelude-qt-test|gtk3|gtk4 prelude-kwin-keys" >&2
     exit 2
 fi
 entry=$(realpath "$1")
@@ -114,14 +114,14 @@ daemon=
 standalone=false
 if [[ $route == global || $route == session || $route == login || $route == system || $route == flatpak ]]; then
     standalone=true
-    service=$(dirname "$(dirname "$(dirname "$entry")")")/bin/prelude-global
+    service=$(dirname "$(dirname "$(dirname "$entry")")")/bin/prelude
     [[ -x $service ]]
-    login=$(dirname "$service")/prelude-session
+    login=$(dirname "$(dirname "$service")")/libexec/prelude-session
 fi
 # The handoff case exercises a cold login, including KWin starting the
 # engine via the adapter. Other captures keep a foreground service.
 if "$standalone" && [[ -z ${focus_test-} && $route != system ]]; then
-    env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY "$(dirname "$service")/prelude-local" serve &
+    env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY "$service" serve &
     daemon=$!
     trap 'kill "$daemon" 2>/dev/null || true' EXIT
     for i in {1..100}; do
@@ -142,7 +142,7 @@ if [[ -n ${focus_test-} ]]; then
     # Exercise the same per-user selection, environment and restoration
     # as the settings GUI. This HOME and session bus are private.
     select_entry previous.desktop
-    if [[ $route == session ]]; then "$login" --enable; else "$login" --enable --native; fi
+    if [[ $route == session ]]; then "$service" service enable; else "$service" service enable --native; fi
     [[ $(keyboard_entry) == "$entry" ]]
     # shellcheck disable=SC1091
     source "$XDG_CONFIG_HOME/plasma-workspace/env/85-prelude.sh"
@@ -151,7 +151,7 @@ elif [[ $route == system ]]; then
     # Source the installed defaults before starting KWin. No kwinrc in
     # the user's home, no manual activation and no warm service.
     sysconf=$(dirname "$(dirname "$login")")/etc
-    if [[ $login == /usr/bin/prelude-session ]]; then sysconf=/etc; fi
+    if [[ $login == /usr/libexec/prelude-session ]]; then sysconf=/etc; fi
     profile=$sysconf/xdg/plasma-workspace/env/85-prelude-default.sh
     (
         # Verify the real KConfig cascade, including a disable/re-enable
@@ -166,14 +166,14 @@ elif [[ $route == system ]]; then
         rm "$XDG_CONFIG_HOME/kwinrc"
         # shellcheck disable=SC1090
         source "$profile"
-        "$login" --kwin-selected
+        "$service" service selected
         export XDG_CONFIG_DIRS="$XDG_CONFIG_DIRS:$HOME/extra"
-        "$login" --disable
+        "$service" service disable
         (unset PRELUDE_AUTO_LOGIN; [[ -z $("$login" --auto-profile) ]])
-        "$login" --enable
+        "$service" service enable
         export XDG_CONFIG_DIRS=$original_dirs
         [[ $(keyboard_entry) == "$entry" ]]
-        "$login" --disable
+        "$service" service disable
         [[ -z $(keyboard_entry) ]]
     )
     # shellcheck disable=SC1090
@@ -182,7 +182,7 @@ elif [[ $route == system ]]; then
     [[ $(keyboard_entry) == "$entry" ]]
     [[ ! -e $XDG_CONFIG_HOME/kwinrc ]]
 elif [[ $route == login || $route == flatpak ]]; then
-    "$login" --enable
+    "$service" service enable
     # An explicit selection replaces a previous session's GTK selectors.
     export GTK_IM_MODULE=prelude-local GTK_IM_MODULE_FILE="$HOME/old-gtk.cache"
     # shellcheck disable=SC1091
@@ -246,7 +246,7 @@ for i in {1..140}; do
     kill -0 "$kwin"
     if [[ -S $XDG_RUNTIME_DIR/prelude-test ]]; then
         if "$standalone"; then
-            if "$service" --check >/dev/null; then break; fi
+            if "$service" status --json >/dev/null; then break; fi
         elif [[ $route == local ]] || busctl --user status org.wenxian.Prelude.Service >/dev/null 2>&1; then
             break
         fi
@@ -257,8 +257,8 @@ launcher=()
 if [[ $route == local ]]; then
     mkdir -p "$XDG_CONFIG_HOME/prelude"
     touch "$HOME/local"
-    launcher=("$entry")
-    env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY "$(dirname "$entry")/prelude-local" serve &
+    launcher=("$entry" run --)
+    env -u DBUS_SESSION_BUS_ADDRESS -u WAYLAND_DISPLAY "$entry" serve &
     daemon=$!
     for i in {1..100}; do
         kill -0 "$daemon"
@@ -269,11 +269,18 @@ if [[ $route == local ]]; then
 elif "$standalone"; then
     mkdir -p "$XDG_CONFIG_HOME/prelude"
     touch "$HOME/local"
-    "$service" --check | grep -q '"wayland":"input-method-v1"'
+    "$service" status --json | grep -q '"wayland":"input-method-v1"'
     for name in org.fcitx.Fcitx5 org.freedesktop.IBus; do
         ! busctl --user status "$name" >/dev/null 2>&1 || exit 1
     done
 else
+    # Nix bundles the compatibility controller privately. A plain CMake
+    # install instead uses the distribution's external Fcitx utility.
+    if prelude __complete service | grep -Fxq remote; then
+        remote() { prelude service remote "$@"; }
+    else
+        remote() { fcitx5-remote "$@"; }
+    fi
     busctl --user status org.wenxian.Prelude.Service >/dev/null
     [[ $(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetNameOwner s org.wenxian.Prelude.Service) == \
        "$(busctl --user call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetNameOwner s org.fcitx.Fcitx5)" ]]
@@ -311,12 +318,12 @@ if [[ $route == session && -z ${focus_test-} ]]; then
     source "$(dirname "$entry")/../prelude/session/env.sh"
 fi
 if [[ -n ${focus_test-} ]]; then
-    "$login" --start  # the autostart entry must defer to KWin
-    if "$service" --stop; then echo 'KWin lost its keyboard' >&2; exit 1; fi
+    "$service" service start  # the autostart entry must defer to KWin
+    if "$service" service stop; then echo 'KWin lost its keyboard' >&2; exit 1; fi
     python3 -B "$focus_test" "$kwin"
     wait "$keys"
     keys=
-    "$login" --disable
+    "$service" service disable
     [[ $(keyboard_entry) == previous.desktop ]]
     [[ ! -L $XDG_CONFIG_HOME/plasma-workspace/env/85-prelude.sh ]]
     echo "OK: restored KWin keyboard and removed login profile"
@@ -354,7 +361,7 @@ if [[ -n ${probe-} ]]; then
     [[ -z $terminal && -z $search && $editor == 0 && $PRELUDE_TEST_PANEL == 1 ]]
     WAYLAND_DEBUG=client bash "$probe" "$client" "${gtk_client-}" 2>"$HOME/widget.log" &
 elif [[ $terminal == xterm ]]; then
-    "$service" --check | grep -q '"xim":true'
+    "$service" status --json | grep -q '"xim":true'
     touch "$HOME/launch"
     # The session child exits with KWin. Watch the result and the compositor.
     widget=$kwin
@@ -408,7 +415,7 @@ ready() {
             grep -Fq "/$module" "/proc/$widget/maps" || return 1
         fi
     elif ! "$standalone"; then
-        [[ $(fcitx5-remote -n) == prelude ]] || return 1
+        [[ $(remote -n) == prelude ]] || return 1
     fi
     # Dolphin only creates a text input after the fixture presses Ctrl+L.
     if [[ $search ]]; then return 0; fi
@@ -463,10 +470,10 @@ for expected in keyboard-us prelude keyboard-us prelude; do
     else
         for i in {1..80}; do
             kill -0 "$keys" "$widget"
-            if [[ $(fcitx5-remote -n) == "$expected" ]]; then break; fi
+            if [[ $(remote -n) == "$expected" ]]; then break; fi
             sleep .04
         done
-        [[ $(fcitx5-remote -n) == "$expected" ]]
+        [[ $(remote -n) == "$expected" ]]
     fi
     if [[ $series == 1 ]]; then
         case $count in

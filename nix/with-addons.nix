@@ -5,7 +5,6 @@
   lib,
   callPackage,
   symlinkJoin,
-  writeShellScriptBin,
   fcitx5,
   prelude,
   fcitx5-gtk,
@@ -18,11 +17,19 @@
   ignoreUserConfig ? false,
 }:
 let
-  unwrapped = prelude.override {
-    compatAddons = addons;
-    fcitx5 = server;
-    inherit ignoreUserConfig;
-  };
+  unwrapped =
+    (prelude.override {
+      compatAddons = addons;
+      fcitx5 = server;
+      inherit ignoreUserConfig;
+    }).overrideAttrs
+      (old: {
+        cmakeFlags = (old.cmakeFlags or [ ]) ++ [
+          (lib.cmakeFeature "PRELUDE_COMPAT_QT5" "${qt5Bridge}/${libsForQt5.qtbase.qtPluginPrefix}")
+          (lib.cmakeFeature "PRELUDE_COMPAT_QT6" "${qt6Bridge}/${qt6Packages.qtbase.qtPluginPrefix}")
+          (lib.cmakeFeature "PRELUDE_COMPAT_REMOTE" "${server}/bin/fcitx5-remote")
+        ];
+      });
   # Wayland popup placement belongs to the application. XIM and clients
   # without a popup protocol use the private server's ClassicUI instead.
   # Both reuse the renderer without changing the global Fcitx packages.
@@ -42,24 +49,6 @@ let
   server = bridge "core" fcitx5;
   qt5Bridge = bridge "qt" libsForQt5.fcitx5-qt;
   qt6Bridge = bridge "qt" qt6Packages.fcitx5-qt;
-  # A process-local alternative to changing the login environment. Qt 5
-  # and older Qt 6 only read the single input method name.
-  launchQt = writeShellScriptBin "prelude-qt" ''
-    set -eu
-    plugins="${qt6Bridge}/${qt6Packages.qtbase.qtPluginPrefix}"
-    if [[ "''${1-}" == --qt5 ]]; then
-      plugins="${qt5Bridge}/${libsForQt5.qtbase.qtPluginPrefix}"
-      shift
-    fi
-    if [[ "''${1-}" == -- ]]; then shift; fi
-    if [[ $# == 0 || "''${1-}" == --help ]]; then
-      echo "Usage: prelude-qt [--qt5] [--] PROGRAM [ARG ...]"
-      exit 0
-    fi
-    export QT_PLUGIN_PATH="$plugins''${QT_PLUGIN_PATH:+:$QT_PLUGIN_PATH}"
-    export QT_IM_MODULE=prelude QT_IM_MODULES='prelude;fcitx'
-    exec "$@"
-  '';
   bridge =
     toolkit: package:
     package.overrideAttrs (old: {
@@ -94,11 +83,11 @@ symlinkJoin {
     (bridge "gtk" fcitx5-gtk)
     qt5Bridge
     qt6Bridge
-    launchQt
   ];
-  # Expose the controller for existing hotkeys, never the second daemon.
+  # Toolkit packages also carry standalone module probes. Keep them in
+  # their own packages, outside the public command directory of this join.
   postBuild = ''
-    ln -s "${server}/bin/fcitx5-remote" "$out/bin/fcitx5-remote"
+    find "$out/bin" -maxdepth 1 -type l ! -name prelude -delete
   '';
   passthru = { inherit unwrapped addons server; };
   inherit (prelude) meta;

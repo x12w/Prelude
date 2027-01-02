@@ -54,7 +54,7 @@ i18n.inputMethod = {
 
 含本地引擎的版本会给 Bash、Zsh、Fish 安装[终端接入脚本](portability.md#自动接入新终端和窗格)。每位用户可以在图形设置的「终端输入」页或用 `prelude tui enable` 自行开启，默认关闭。脚本不写入用户的启动文件。
 
-开启 `autoReload` 时，模块提供 `/etc/prelude/tui-runtime`，指向当前系统的 `prelude-local`。已接入的 TUI 会在空闲时检查兼容性，并在同一个进程内换用新程序，保留 shell、当前命令和终端焦点。正在选词、粘贴或运行全屏程序时会推迟。程序不兼容时继续使用旧版。首次从不支持热重载的版本升级时，现有 TUI 需要在工作保存后退出并重新启动一次。用 `prelude tui status` 查看当前窗格的状态。
+开启 `autoReload` 时，模块提供 `/etc/prelude/tui-runtime`，指向当前系统的 `libexec/prelude-local`。已接入的 TUI 会在空闲时检查兼容性，并在同一个进程内换用新程序，保留 shell、当前命令和终端焦点。正在选词、粘贴或运行全屏程序时会推迟。程序不兼容时继续使用旧版。首次从不支持热重载的版本升级时，现有 TUI 需要在工作保存后退出并重新启动一次。用 `prelude tui status` 查看当前窗格的状态。
 
 独立版分别检查显示适配进程和预测进程的 Nix 存储路径。同一版本号下重新构建或更换模型也能识别。服务路径一致时，保留原进程。更新时先加载新模型，再交接本地套接字。KWin 仍选中系统提供的闻弦时才通知它重读配置。检查不会改写个人 `kwinrc`，也会保留手动指定的私有服务。
 
@@ -90,20 +90,21 @@ nix flake check
 nix build --no-link --print-out-paths
 nix run .
 nix run . -- settings undo-pick
+nix run . -- tui settings
 nix run . -- tui
 nix run . -- run --temporary -- kate --block -n --startanon
 ```
 
-`nix run .` 打开图形设置和试打。只试用时无需启用输入服务。`nix build` 只生成包，`nix flake check` 检查模块和安装布局。支持 `x86_64-linux` 和 `aarch64-linux`，检查会在本机架构上构建。
+`nix run .` 按环境打开图形或终端设置，强制图形界面用 `nix run . -- gui`。所有安装变体都只公开 `prelude` 一个命令，表中的不同包名用于选择构建内容。只试用时无需启用输入服务。`nix build` 只生成包，`nix flake check` 检查模块和安装布局。支持 `x86_64-linux` 和 `aarch64-linux`，检查会在本机架构上构建。
 
 | 输出 | 用途 |
 | --- | --- |
 | `packages.<system>.default`、`prelude`、`prelude-global` | 独立服务、图形设置、Qt 5/6、GTK 3/4、共享服务和 TUI |
 | `prelude-compat` | 兼容版的基础包，使用私有 Fcitx 运行时 |
-| `prelude-with-addons` | 兼容版、配套 GTK 和 Qt 5/6 桥接模块、`fcitx5-remote` |
+| `prelude-with-addons` | 兼容版、配套 GTK 和 Qt 5/6 桥接模块、`prelude service remote` |
 | `prelude-session` | 与 `prelude-global` 相同的输入路径，省去图形设置程序 |
 | `prelude-local` | 独立服务、`stdio`、终端和资源，运行输入服务无需桌面库 |
-| `prelude-direct` | 在独立服务基础上增加 `prelude-run` 和私有 Qt 6、GTK 3 / 4 模块 |
+| `prelude-direct` | 在独立服务基础上增加 `prelude run` 和私有 Qt 6、GTK 3 / 4 模块 |
 | `fcitx5-prelude`、`ibus-prelude` | 由框架加载的单一插件和设置程序 |
 | `nixosModules.install` | 选用独立版，配置客户端、登录启动和 Plasma 6 输入服务 |
 | `nixosModules.default`、`nixosModules.prelude` | 为系统的 `i18n.inputMethod` 增加闻弦 |
@@ -164,7 +165,7 @@ imports = [ inputs.prelude.nixosModules.install ];
 
 在兼容版中，Qt 默认使用 `QT_IM_MODULE=fcitx`。若未另行指定，模块设置 `QT_IM_MODULES='prelude;fcitx'`，支持多模块的 Qt 先查找闻弦配套客户端。其他原生 Wayland 应用继续走合成器，X11 保留 XIM。兼容版使用自己的运行时，请勿额外自启第二个 Fcitx 服务。
 
-若只是部分应用的候选框和切换提示与预览不同，先运行 `prelude status --input`，再通过 `prelude-qt -- kate --block -n --startanon` 启动新进程对照。更新系统配置后重新登录。`prelude-qt` 连接已有桌面服务，`prelude run --temporary` 启动一份私有服务，两者的依赖和适用范围见[平台接入](portability.md#kde-应用显示了另一套候选框)。
+若只是部分应用的候选框和切换提示与预览不同，先运行 `prelude status --input`，再通过 `prelude run --qt6 -- kate --block -n --startanon` 启动新进程对照。更新系统配置后重新登录。`prelude run --qt5` 和 `prelude run --qt6` 连接已有桌面服务，`prelude run --temporary` 启动一份私有服务，两者的依赖和适用范围见[平台接入](portability.md#kde-应用显示了另一套候选框)。
 
 ### KDE Plasma 6 与 Wayland
 
@@ -190,9 +191,9 @@ programs.plasma.configFile."kwinrc"."Wayland" = {
 如果启动菜单和终端打开了不同版本，先比较实际路径。两份包可能显示相同的版本号。
 
 ```bash
-type -a prelude prelude-session prelude-global
+type -a prelude
 readlink -f /run/current-system/sw/bin/prelude
-readlink -f /run/current-system/sw/bin/prelude-global
+prelude --version
 for dir in "${XDG_DATA_HOME:-$HOME/.local/share}" /run/current-system/sw/share; do
   for entry in "$dir"/applications/org.wenxian.Prelude*.desktop; do
     if test -f "$entry"; then

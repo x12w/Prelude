@@ -86,10 +86,10 @@ target_compile_definitions(prelude-service PRIVATE PRELUDE_EMBEDDED PRELUDE_DATA
 target_link_libraries(prelude-service PRIVATE prelude_core prelude-keyboard prelude-ribbon
   Fcitx5::Core Fcitx5::Module::DBus Fcitx5::Module::Wayland PkgConfig::PANEL)
 target_link_options(prelude-service PRIVATE -Wl,--exclude-libs,ALL)
-file(RELATIVE_PATH relative_libdir "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
+file(RELATIVE_PATH relative_libdir "${CMAKE_INSTALL_FULL_LIBEXECDIR}" "${CMAKE_INSTALL_FULL_LIBDIR}")
 set_property(TARGET prelude-service APPEND PROPERTY INSTALL_RPATH "$ORIGIN/${relative_libdir}")
 add_dependencies(prelude-service resources)
-install(TARGETS prelude-service RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(TARGETS prelude-service RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}")
 
 # This private addon directory must precede any legacy plugin metadata.
 file(READ ../addon.conf addon)
@@ -124,16 +124,16 @@ if(PRELUDE_GLOBAL)
 endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Gui Qml Quick QuickControls2 DBus)
-add_compile_definitions(PRELUDE_SETTINGS_CLI="${CMAKE_INSTALL_FULL_BINDIR}/prelude-settings")
+add_compile_definitions(PRELUDE_SETTINGS_CLI="${CMAKE_INSTALL_FULL_LIBEXECDIR}/prelude-settings")
 set(settings_sources controller.cpp library.cpp trial.cpp integration.h input_module.cpp ${integration_source} ribbon_view.cpp)
 add_executable(prelude-app main.cpp ${settings_sources})
 set_target_properties(prelude-app PROPERTIES OUTPUT_NAME prelude-gui AUTOMOC ON)
 target_link_libraries(prelude-app PRIVATE ${CMAKE_DL_LIBS} Qt6::Gui Qt6::Qml Qt6::Quick Qt6::QuickControls2
   Qt6::DBus PkgConfig::XKBCOMMON prelude_core prelude-ribbon)
 target_compile_definitions(prelude-app PRIVATE PRELUDE_STANDALONE=$<BOOL:${standalone}> PRELUDE_GLOBAL_HOST=$<BOOL:${PRELUDE_GLOBAL}> PRELUDE_DATA_DIR="${DATA_PATH}"
-  PRELUDE_SESSION="${CMAKE_INSTALL_FULL_BINDIR}/prelude-session"
+  PRELUDE_SESSION="${CMAKE_INSTALL_FULL_LIBEXECDIR}/prelude-session"
   PRELUDE_ENTRY="${CMAKE_INSTALL_FULL_DATADIR}/applications/${service_entry}"
-  PRELUDE_SERVICE="${CMAKE_INSTALL_FULL_BINDIR}/${service_binary}")
+  PRELUDE_SERVICE="${CMAKE_INSTALL_FULL_LIBEXECDIR}/${service_binary}")
 set(icon "${ROOT}/android/res/mipmap-xxxhdpi/ic_launcher.png")
 set_source_files_properties("${icon}" PROPERTIES QT_RESOURCE_ALIAS "ic_launcher.png")
 file(GLOB backgrounds RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS "theme/*.jpg")
@@ -141,14 +141,14 @@ file(GLOB settings_pages RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPEND
 set(settings_assets ${settings_pages} ${backgrounds} "${icon}")
 qt_add_resources(prelude-app ui PREFIX "/prelude" FILES ${settings_assets})
 add_dependencies(prelude-app resources)
-install(TARGETS prelude-app RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}" COMPONENT tools)
+install(TARGETS prelude-app RUNTIME DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}" COMPONENT gui)
 # The desktop picker accepts only the candidate-window style documents.
 install(FILES "${ROOT}/extensions/examples/apricot.tsv" "${ROOT}/extensions/examples/lagoon.tsv"
   DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/extensions")
 install(FILES "${icon}" DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/192x192/apps" RENAME prelude.png)
 configure_file(org.wenxian.Prelude.desktop.in org.wenxian.Prelude.desktop @ONLY)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/org.wenxian.Prelude.desktop"
-        DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT tools)
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/applications" COMPONENT gui)
 if(BUILD_TESTING)
   add_executable(prelude-desktop-test ../../tests/desktop.cpp trial.cpp)
   set_target_properties(prelude-desktop-test PROPERTIES AUTOMOC ON)

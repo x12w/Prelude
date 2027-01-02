@@ -10,7 +10,13 @@ DESKTOP = BASE / "linux/desktop"
 # Nix only ships the Linux sources. The combined source archive includes all hosts.
 SOURCES = [
     BASE / "src/predictions/bindings.rs", BASE / "src/local/terminal/config.rs",
-    BASE / "src/local/terminal/look.rs",
+    BASE / "src/local/terminal/look.rs", BASE / "src/local/terminal/screen.rs",
+    BASE / "linux/direct/prelude-session.in", BASE / "src/local/terminal/tty.rs",
+    BASE / "src/local/terminal/reload.rs", BASE / "src/local/terminal/session.rs", BASE / "src/local/terminal.rs",
+    BASE / "src/local/global.rs", BASE / "linux/global/main.cpp",
+    BASE / "linux/global/shell.cpp", BASE / "linux/direct/wayland.cpp",
+    BASE / "src/main.rs", BASE / "src/local/main.rs", BASE / "linux/direct/prelude-run.in",
+    BASE / "src/local/manage.rs", BASE / "src/local/tui.rs", BASE / "linux/prelude.in",
     *sorted(DESKTOP.glob("*.qml")),
     *(DESKTOP / name for name in ("controller.cpp", "integration.cpp",
                                   "library.cpp", "trial.cpp", "candidate_panel.cpp", "main.cpp")),
@@ -58,7 +64,17 @@ def main():
     keys = catalog()
     missing = []
     for path in SOURCES:
-        for no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        source = path.read_text(encoding="utf-8")
+        if path.suffix == ".rs":
+            source = source.partition("#[cfg(test)]\nmod tests")[0]
+        # Secret prompt patterns and example candidates are input data.
+        if path == BASE / "src/local/main.rs":
+            source = source.replace("闻弦 Prelude · 本地输入", "")  # Non-Linux help banner.
+        if path.name == "session.rs":
+            source = re.sub(r"(?s)fn asks_for_secret\(.*?\n}", lambda match: "\n" * match[0].count("\n"), source)
+        elif path.name == "terminal.rs":
+            source = re.sub(r"(?s)fn sample\(.*?\n}", lambda match: "\n" * match[0].count("\n"), source)
+        for no, line in enumerate(source.splitlines(), 1):
             for label in LITERAL.findall(line):
                 if HAN.search(label) and label not in keys and label not in VERBATIM:
                     missing.append(f"{path.name}:{no}: {label}")

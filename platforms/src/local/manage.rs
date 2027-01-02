@@ -10,7 +10,13 @@ fn value(key: &str, text: &str) -> io::Result<i32> {
         _ => text.parse().map_err(|_| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("{key} expects on, off or an integer"),
+                format!(
+                    "{key}: {}",
+                    crate::settings::label(
+                        prelude_platform::display_language(),
+                        "值应为 on、off 或整数"
+                    )
+                ),
             )
         }),
     }
@@ -38,7 +44,13 @@ fn config(args: &[&str]) -> io::Result<()> {
                 let v = values.get(*key).ok_or_else(|| {
                     io::Error::new(
                         io::ErrorKind::InvalidInput,
-                        "unknown setting, see prelude config list",
+                        format!(
+                            "{} (prelude config list)",
+                            crate::settings::label(
+                                prelude_platform::display_language(),
+                                "未知配置项"
+                            )
+                        ),
                     )
                 })?;
                 println!("{v}");
@@ -86,14 +98,6 @@ pub fn run(action: &str, args: impl Iterator<Item = OsString>) -> io::Result<Exi
             ["enable"] => tui::change("enabled", "on")?,
             ["disable"] => tui::change("enabled", "off")?,
             ["set", key, value] => tui::change(key, value)?,
-            ["catalog"] => println!("{}", tui::catalog()),
-            ["enabled"] => {
-                return Ok(if tui::Profile::load()?.enabled {
-                    ExitCode::SUCCESS
-                } else {
-                    ExitCode::FAILURE
-                })
-            }
             ["status", "--json"] => {
                 let mut report = tui::Profile::load()?.summary();
                 report["inside"] = terminal::nested().into();
@@ -103,29 +107,38 @@ pub fn run(action: &str, args: impl Iterator<Item = OsString>) -> io::Result<Exi
             }
             ["status"] => {
                 let p = tui::Profile::load()?;
+                let lang = prelude_platform::display_language();
+                let t = |key| crate::settings::label(lang, key);
+                let state = |on| t(if on { "已开启" } else { "已关闭" });
+                println!("{}   {}", t("自动启用终端输入"), state(p.enabled));
                 println!(
-                    "新终端自动启用 / Auto-start   {}",
-                    if p.enabled { "on" } else { "off" }
-                );
-                println!(
-                    "当前终端 / This terminal    {}",
+                    "{}   {}",
+                    t("当前终端"),
                     if terminal::nested() { "TUI" } else { "—" }
                 );
-                println!(
-                    "版本热重载 / Hot reload    {}",
-                    if terminal::hot_reload() { "on" } else { "off" }
-                );
-                for key in ["preset", "style", "colors", "layout"] {
-                    println!("  {key:<10} {}", p.look.value(key));
+                println!("{}   {}", t("版本热重载"), state(terminal::hot_reload()));
+                for (key, label) in [
+                    ("preset", "风格预设"),
+                    ("style", "外形"),
+                    ("colors", "配色"),
+                    ("layout", "排列方式"),
+                ] {
+                    let id = p.look.value(key);
+                    let name = t(p.look.name(key));
+                    if name == id {
+                        println!("  {}   {id}", t(label));
+                    } else {
+                        println!("  {}   {name} ({id})", t(label));
+                    }
                 }
                 if terminal::nested() {
-                    println!("Ctrl+Space / Ctrl+]   切换中文 / Toggle input");
+                    println!("Ctrl+Space / Ctrl+]   {}", t("切换中文"));
                 } else if terminal::untracked_tmux() {
-                    println!("{}", terminal::TMUX_HELP);
+                    println!("{}", terminal::tmux_help());
                 } else {
-                    println!("prelude tui start     在这里启动 / Start here");
+                    println!("prelude tui start      {}", t("当前终端"));
                 }
-                println!("prelude tui settings  终端设置 / Settings");
+                println!("prelude tui settings   {}", t("打开闻弦设置"));
             }
             _ => return Err(usage()),
         }

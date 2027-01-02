@@ -115,11 +115,17 @@ fn query(stop: bool) -> io::Result<u8> {
 }
 
 #[no_mangle]
+pub extern "C" fn prelude_global_language() -> i32 {
+    catch_unwind(crate::display_language).unwrap_or_default()
+}
+
+#[no_mangle]
 pub extern "C" fn prelude_global_start(managed: bool, dark: bool) -> *mut Running {
     match catch_unwind(|| Running::start(managed, dark)) {
         Ok(Ok(running)) => Box::into_raw(Box::new(running)),
         Ok(Err(err)) => {
-            eprintln!("prelude-global: cannot attach to local input service ({err})");
+            let reason = crate::text(prelude_global_language(), "无法连接本地输入服务");
+            eprintln!("prelude service: {reason} ({err})");
             ptr::null_mut()
         }
         Err(_) => ptr::null_mut(),

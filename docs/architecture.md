@@ -118,7 +118,7 @@ Linux 默认的[独立服务](portability.md#不经过-fcitx-的全桌面输入)
 | [prelude-session](../platforms/linux/direct/prelude-session.in) | 根据登录环境选择原生协议和工具包，维护个人登录项与 KWin 的键盘选择。系统登录脚本、图形设置与 CLI 共用此入口。 |
 | [prelude-global](../platforms/linux/global/main.cpp) | Wayland、XIM 与 GNOME 焦点、键盘、弹窗和系统明暗色。可选的 X11 连接中断时继续处理 Wayland。通过[独立控制套接字](../platforms/src/local/global.rs)报告状态和退出，不拥有终端生命周期。 |
 | [输入客户端](../platforms/linux/direct/client.cpp) | 图形事件转换和[候选栏](../platforms/linux/desktop/ribbon.cpp)绘制。Qt 5/6、GTK 3/4 只适配各自的事件、坐标与文本投递。 |
-| [prelude-local serve](../platforms/src/local/socket.rs) | 连接租约、同用户校验、协议协商和每个连接的输入会话。通过[协议 v2](../platforms/src/local/protocol.rs)加入桌面的编辑器仅共享输入方式、标点和系统明暗色。 |
+| [prelude serve](../platforms/src/local/socket.rs) | 连接租约、同用户校验、协议协商和每个连接的输入会话。通过[协议 v2](../platforms/src/local/protocol.rs)加入桌面的编辑器仅共享输入方式、标点和系统明暗色。 |
 | [终端设置](../platforms/src/local/terminal/config.rs) | 用[设置接口](../platforms/src/local/settings.rs)读写共享配置。终端专用预设存入 `tui.json`，无需让桌面解释字符边框或 ANSI 颜色。 |
 | [TUI](../platforms/src/local/terminal.rs) | 子进程 PTY、按键流、终端能力与样式。复用服务，保留自己的草稿、模式、隐私开关和颜色选择。 |
 
@@ -145,7 +145,7 @@ Linux 默认的[独立服务](portability.md#不经过-fcitx-的全桌面输入)
 
 - Android 由 [PredictionJob](../android/src/com/shurufa/ime/PredictionJob.java) 和 [PredictionUpdates](../android/src/com/shurufa/ime/PredictionUpdates.java) 协调后台维护。词包和模型走各自的校验、存储及启用流程。[PredictionDelivery](../android/src/com/shurufa/ime/PredictionDelivery.java) 在主线程核对引擎身份和编辑状态，普通更新等待组合、已选段和提交队列空闲，再经解码队列应用。紧急撤销只处理受影响的资源。详细策略见[预测更新](prediction-updates.md)。
 - [语言包](language-packs.md)、[兴趣词库](interest-dictionaries.md)、[应用安装包](../android/src/com/shurufa/ime/AppUpdate.java)和[用户反馈](../android/src/com/shurufa/ime/Feedback.java)有各自入口。反馈先进入本机待发队列，再尝试发送。本文只描述客户端与外部服务的交互。
-- 原生端由设置工具或宿主应用发起下载，平台库处理资源校验和本地存储。本地导入的中文资源由[安装器](../platforms/src/predictions.rs)核对清单和格式，再原子发布选择标记。[原生宿主](../platforms/src/prediction_host.rs)负责加载，桌面会话在组合边界观察变更，iOS 在键盘两次展示之间切换。入口见 [prelude-settings](../platforms/src/main.rs)、[词包管理](../platforms/src/bundles.rs)及 [Apple 更新适配](../platforms/apple/Shared/PREUpdate.m)。
+- 原生端由设置工具或宿主应用发起下载，平台库处理资源校验和本地存储。本地导入的中文资源由[安装器](../platforms/src/predictions.rs)核对清单和格式，再原子发布选择标记。[原生宿主](../platforms/src/prediction_host.rs)负责加载，桌面会话在组合边界观察变更，iOS 在键盘两次展示之间切换。入口见 [prelude settings](../platforms/src/main.rs)、[词包管理](../platforms/src/bundles.rs)及 [Apple 更新适配](../platforms/apple/Shared/PREUpdate.m)。
 
 ## 修改前先确定验证范围
 
