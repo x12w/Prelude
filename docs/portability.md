@@ -20,12 +20,15 @@ Linux 默认使用闻弦独立服务。使用 NixOS 安装模块或安装桌面 
 
 ## Linux 命令速查
 
-安装后运行 `prelude --help` 查看当前包支持的命令，`prelude help service` 和 `prelude help settings` 分别列出服务操作和设置项。Bash、Zsh 和 Fish 可用 Tab 补全。未安装图形界面的版本直接运行 `prelude` 会显示帮助。
+运行 `prelude --help` 查看当前包支持的命令，`prelude help tui`、`prelude help service` 和 `prelude help settings` 分别列出终端、服务和设置操作。Bash、Zsh 和 Fish 可用 Tab 补全。直接运行 `prelude` 时，在已接入 TUI 的窗格或无图形界面的交互终端内打开终端设置，其他桌面环境默认打开图形设置。
 
 | 要做的事 | 命令 |
 | --- | --- |
-| 打开图形设置或终端设置 | `prelude` 或 `prelude config` |
-| 在终端输入中文，查看外观列表 | `prelude tui`、`prelude styles` |
+| 打开图形设置或终端设置 | `prelude gui`、`prelude config`，也可用 `prelude settings gui`、`prelude settings tui` |
+| 在当前终端启动，或另开一个终端 | `prelude tui start`、`prelude tui open` |
+| 查看终端状态和外观列表 | `prelude tui status`、`prelude styles` |
+| 开关新终端自动接入 | `prelude tui enable`、`prelude tui disable` |
+| 查询配置和修改单项 | `prelude config list`、`prelude config get pageSize`、`prelude config set tui.layout row` |
 | 查看版本和 Nix 构建标识 | `prelude --version` |
 | 查看服务接口，检查当前环境的 Qt 模块 | `prelude status`、`prelude status --input` |
 | 分别测试内置模型和运行中的引擎 | `prelude doctor --isolated`、`prelude doctor --connect` |
@@ -245,11 +248,27 @@ prelude tui -- bash --noprofile --norc
 prelude tui > message.txt          # 只编辑一行，等同于 --line
 ```
 
+### 自动接入新终端和窗格
+
+在图形设置的「终端输入」页或 `prelude tui settings` 中打开「自动启用终端输入」。也可以运行 `prelude tui enable`。默认关闭。开关只影响之后启动的本地交互式 shell，已有的工作不会被打断。已有终端可手动运行 `prelude tui start`。在已接入的窗格内再运行 `prelude tui` 会显示状态，避免再套一层输入法。图形设置页底部列出了常用命令，点击右侧的复制按钮即可粘贴到终端。
+
+NixOS 模块已接入 Bash、Zsh 和 Fish。其他安装方式可将对应的一行放进交互式 shell 的启动文件。命令只输出接入脚本，闻弦不会代写用户配置。
+
+| 启动文件 | 添加内容 |
+| --- | --- |
+| Bash 的 `~/.bashrc` | `source <(prelude tui init bash)` |
+| Zsh 的 `~/.zshrc` | `source <(prelude tui init zsh)` |
+| Fish 的 `~/.config/fish/config.fish` | `prelude tui init fish \| source` |
+
+接入脚本等到第一次显示提示符时才启动。若 Fish 先进入 Zellij，实际接入的是各个窗格。SSH、非交互脚本、管道、`TERM=dumb` 和设置了 `PRELUDE_NO_TUI=1` 的 shell 不会自动启动。运行 `prelude tui status --json` 可以查看自动启用、当前窗格、热重载和 tmux 状态。
+
+支持[热重载](nix.md#切换系统后自动更新)的 TUI 会在空闲时跟随 NixOS 系统版本，普通安装也支持在原位置原子替换同一所有者的可执行文件。想让单个终端保持当前版本，可用 `PRELUDE_NO_RELOAD=1 prelude tui start`。前台在组词、粘贴或使用全屏程序时暂缓切换。终端画面恢复数据仅通过进程内的密封内存文件传递，子进程命令不会重放。
+
 ### 在 shell 和全屏程序里连续输入
 
 在普通终端里照常使用桌面输入法。想用终端内的候选栏时，运行 `prelude tui`，也可以用 `prelude tui --style card --colors nord` 指定外观。桌面可以一直保持中文。
 
-**当前窗格优先使用 TUI。** 启动后默认为直通，键入 `abc` 就会得到 `abc`。按 Ctrl+空格切到中文，输入 `nihao` 并按空格，子程序收到「你好」。再按一次 Ctrl+空格回到直通。切换窗口或窗格时，其他程序照常使用桌面输入法。回到 TUI 后可以继续刚才的拼写。在空闲的 shell 提示符执行 `exit` 即可回到原来的终端，桌面输入随即恢复。只编辑一行时，提交或取消也会交还输入。
+**当前窗格优先使用 TUI。** 启动后默认为直通，键入 `abc` 就会得到 `abc`。按 Ctrl+空格切到中文，输入 `nihao` 并按空格，子程序收到「你好」。再按一次 Ctrl+空格回到直通。切换窗口或窗格时，其他程序照常使用桌面输入法。回到 TUI 后可以继续刚才的拼写。手动启动的子 shell 用 `exit` 返回原来的终端，桌面输入随即恢复。自动接入时，退出 shell 也会结束该窗格。只编辑一行时，提交或取消也会交还输入。
 
 切换时，光标旁会短暂显示当前输入方式。候选浮在光标下方，下方放不下时移到上方。切走时隐藏候选，回到原窗格后恢复未完成的拼写和候选。横竖排、每页数量和配色跟随桌面设置。
 
@@ -267,9 +286,10 @@ prelude tui > message.txt          # 只编辑一行，等同于 --line
 
 #### 如果仍出现两套候选栏
 
-- 桌面服务、应用加载的输入模块和 TUI 都要包含这次修复。升级后，先保存工作，再重开还在使用旧模块的终端。已有 Zellij 会话中的 TUI 也要退出后重新启动。
+- 桌面服务、应用加载的输入模块和 TUI 需要共同支持焦点交接。升级后若旧窗口还在使用旧模块，先保存工作再重开。早于热重载功能的 TUI 也需要在安全时重启一次。
 - 自动切换依赖同一用户、同一显示会话和终端的焦点通知。Konsole、Ghostty、kitty、foot 和 VTE 都已测试。Zellij 分屏会分别交还和接管输入。分离时若没有失焦通知，闻弦会通过本机 `/proc` 检查 Zellij 的客户端连接是否仍然存在。
-- 如果 tmux 没有启用 `focus-events`，可在 tmux 外运行 `prelude tui -- tmux attach`，或自行在 tmux 中开启 `set -g focus-events on` 后再启动 TUI。闻弦不会修改这个全局选项。在不支持焦点通知的终端里，可以先用 Shift 切到桌面直通，再在 TUI 里按 Ctrl+]。
+- 在图形桌面中，如果 tmux 没提供焦点通知，窗格会继续使用桌面输入。手动启动会先给出提示，`--` 后的命令不会执行，`prelude tui settings` 仍可打开。可在 tmux 外运行 `prelude tui start -- tmux attach`，或将 `prelude tui init tmux` 输出的 `set -s focus-events on` 加入 tmux 配置并重新加载，再重连客户端。闻弦不会修改这个全局选项。
+- 在已经运行、还不支持焦点通知的旧版 TUI 里，可以先用 Shift 切到桌面直通，再按 Ctrl+] 切换 TUI 中文。
 - 本机 Linux 控制台和远程 SSH 会话不会申请接管图形输入。桌面和 TUI 只用 `XDG_RUNTIME_DIR` 下的空文件锁传递焦点状态，里面不保存按键或文字。关闭 TUI 或进程异常退出时，系统会释放文件锁。
 
 #### 服务和终端行为
@@ -278,7 +298,7 @@ prelude tui > message.txt          # 只编辑一行，等同于 --line
 - **学习**：遵循个人设置，只有文字完整送达子程序后才确认。`--private` 在这个终端里关闭学习和上文。手动运行的 `serve` 仍需 `--allow-learning`。
 - **上文**：在 shell 提示符后移动过光标或运行过命令后，把光标前的正文交给引擎，提示符本身会去掉。
 - **密码**：直通时按键不经过引擎。本机关闭回显的提示自动直通。SSH 里的 `sudo` 等提示按行尾的「password:」「密码：」等文字识别，识别不到时先切回直通再输入。
-- **断线**：服务在组词中断开时，未完成的拼写丢弃，面板保留并拦住后续按键，回车重连，Esc 关闭输入法，避免剩余拼写和回车被当作命令执行。
+- **服务更新和断线**　正常更新时，旧服务为正在选择的词保留最多 90 秒，下一次组词自动连到新服务。如果组词时服务意外退出，面板会拦住后续按键。按回车重连，Esc 关闭输入法，避免剩余拼写和回车被当作命令执行。
 - **屏幕**：启动时把已有内容滚入回滚区。子程序的输出原样转发，另存一份画面用来恢复被候选框盖住的整行。终端对个别字符的宽度判断不同时，被盖住的行可能错位，程序重画后恢复。候选框不支持鼠标点击。
 
 ### 外观
@@ -306,7 +326,7 @@ prelude tui --style card --colors nord
 选定的外观存放在 `~/.config/prelude/tui.json`，也可直接编辑。已经打开的终端随文件更新，命令行参数优先于文件。`layout` 取 `auto`（跟随桌面）、`row` 或 `list`：
 
 ```json
-{"style": "card", "colors": "nord", "layout": "auto"}
+{"version": 1, "enabled": false, "style": "card", "colors": "nord", "layout": "auto"}
 ```
 
 | `style` | 样子 |
@@ -351,7 +371,7 @@ prelude tui --style card --colors nord
 
 首次从终端保存外观，已打开的图形窗口也会更新。更换字号或配色会保留试打中的拼写和候选。两端写入 `desktop.json` 前都会锁定同目录的 `desktop.lock` 并重读配置，保留其他版本写入的未知字段。若另一端正在保存，请稍后重试。检测到配置损坏时会保留原文件。
 
-- 终端外观只在终端界面里设置。手写识字、试打、表情面板和使用指南只在图形界面里提供。
+- 终端外观可在图形界面的「终端输入」页、终端设置和命令行中修改。运行 `prelude tui set preset nord` 应用整套预设，`prelude tui set colors porcelain` 只改配色。终端候选框会随配置更新。手写识字、试打、表情面板和使用指南只在图形界面里提供。
 - 下载语言包和词库需要同目录的 `prelude-settings`。
 - 在终端里改桌面外观时，不会主动通知 Fcitx 插件重载。
 

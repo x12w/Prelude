@@ -75,6 +75,10 @@ impl Focus {
         open(&display()?).map(Self)
     }
 
+    pub fn descriptor(&self) -> libc::c_int {
+        self.0.as_raw_fd()
+    }
+
     pub fn set(&self, focused: bool) {
         let kind = if focused {
             libc::F_RDLCK

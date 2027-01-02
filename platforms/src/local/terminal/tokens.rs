@@ -43,6 +43,10 @@ impl Tokens {
         !self.bytes.is_empty()
     }
 
+    pub fn idle(&self) -> bool {
+        !self.waiting() && !self.paste && !self.string
+    }
+
     /// Hand over a solitary Esc before it is known what follows.
     pub fn escape_only(&mut self) -> Option<Token> {
         (!self.paste && !self.string && self.bytes == [27])
@@ -313,6 +317,24 @@ mod tests {
                 }],
                 "{text:?}"
             );
+        }
+    }
+
+    #[test]
+    fn handover_waits_for_incomplete_input_even_with_an_empty_queue() {
+        for (prefix, end) in [
+            ("\x1b[200~text".as_bytes(), "\x1b[201~".as_bytes()),
+            (b"\x1b]11;rgb:1e1e", b"\x1b\\"),
+            (b"\xe4\xbd", b"\xa0"),
+            (b"\x1b[", b"I"),
+        ] {
+            let mut t = Tokens::default();
+            t.extend(prefix);
+            while t.next(false).is_some() {}
+            assert!(!t.idle(), "{prefix:?}");
+            t.extend(end);
+            while t.next(false).is_some() {}
+            assert!(t.idle(), "{prefix:?}");
         }
     }
 

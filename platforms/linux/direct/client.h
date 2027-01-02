@@ -56,6 +56,7 @@ public:
     bool layout(int width, bool dark);
     int width() const;
     int height() const;
+    bool indicator() const;
     bool verticalList() const;
     void paint(_cairo *cr) const;
     bool paint(void *pixels, int w, int h, int stride, double scale) const;

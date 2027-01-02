@@ -20,7 +20,7 @@ use std::{
 use unicode_width::UnicodeWidthChar;
 
 /// Titles as in the desktop window. Its handwriting and guide need a pointer
-/// or a picture, and the appearance of the terminal is only here.
+/// or a picture. Terminal settings use the shared desktop profile.
 const PAGES: [&str; 9] = [
     "终端外观",
     "输入设置",
@@ -597,7 +597,7 @@ impl App {
     }
 
     fn terminal(&self) -> Vec<Item> {
-        let preset = Preset::all().find(|p| p.look() == self.look);
+        let preset = self.look.preset();
         let preset = preset.map_or_else(|| self.t("自定义"), |p| self.t(p.name()));
         let layout = Layout::ALL.iter().find(|l| l.0 == self.look.layout);
         let colors = match self.look.colors {
@@ -626,6 +626,12 @@ impl App {
             ),
             self.head(""),
             self.text("只影响终端里的候选框，已打开的终端会立即更新。"),
+            self.switch(
+                "tui.enabled",
+                "自动启用终端输入",
+                "新开的本地终端和窗格自动使用 TUI",
+            ),
+            self.text("Ctrl + 空格 切换中文，Ctrl + ] 备用。"),
         ]
     }
 
@@ -1684,15 +1690,17 @@ impl App {
     }
 
     fn keep(&mut self, look: Look) {
-        match look.save() {
-            Ok(()) => {
-                self.look = look;
-                self.message = self.t("已保存");
-            }
+        let key = match self.level().view {
+            View::Styles => "style",
+            View::Colors => "colors",
+            View::Presets => "preset",
+            _ => "layout",
+        };
+        match look::change(key, look.value(key)) {
+            Ok(()) => self.message = self.t("已保存"),
             Err(e) => self.message = self.failed("tui.json", &e),
         }
-        self.stamp.1 = look::stamp();
-        self.rebuild();
+        self.reload();
     }
 
     fn start(&mut self, args: Vec<String>, status: &str) {

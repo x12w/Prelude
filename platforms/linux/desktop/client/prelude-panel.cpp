@@ -77,6 +77,7 @@ void ClientPanel::layout(int availableWidth) {
 }
 int ClientPanel::width() const { return data_->ribbon.width; }
 int ClientPanel::height() const { return data_->ribbon.height; }
+bool ClientPanel::indicator() const { return data_->ribbon.items.empty() && data_->ribbon.caret < 0; }
 int ClientPanel::hit(int x, int y) const { return data_->ribbon.hit(x, y); }
 bool ClientPanel::hover(int x, int y) {
     const auto h = hit(x, y);

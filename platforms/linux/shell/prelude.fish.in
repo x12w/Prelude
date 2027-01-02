@@ -1,0 +1,14 @@
+# Defer until the prompt. If Fish starts Zellij in config.fish, only the
+# shell in the actual pane reaches this event.
+if status is-interactive; and not functions -q __prelude_first_prompt
+    function __prelude_first_prompt --on-event fish_prompt
+        functions -e __prelude_first_prompt
+        set -l profile "$HOME/.config"
+        if string match -q '/*' -- "$XDG_CONFIG_HOME"
+            set profile "$XDG_CONFIG_HOME"
+        end
+        if test -f "$profile/prelude/tui.json"; and test -x '@CMAKE_INSTALL_FULL_BINDIR@/prelude'; and '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui should-start
+            exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui start -- (status fish-path) -i
+        end
+    end
+end

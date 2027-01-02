@@ -81,7 +81,7 @@ Linux 和 Windows 也可用 `prelude-settings panel-preedit on` 开启，`off` �
 
 默认使用[闻弦独立服务](portability.md#不经过-fcitx-的全桌面输入)，无需安装 Fcitx 或 IBus。未设置其他输入法的 Plasma 桌面安装系统包后重新登录即可。安装到个人目录或从原输入法主动切换时，运行一次 `prelude service enable`，然后重新登录。无需逐个启动应用。
 
-普通终端沿用桌面输入。运行 `prelude tui` 后，[当前窗格优先使用终端输入](portability.md#在-shell-和全屏程序里连续输入)，按 Ctrl+空格切换中文与直通。离开窗格或退出 TUI 后，图形输入自动恢复，桌面原有的中英文状态不变。两者默认共用 `prelude serve`，各自保留拼写。用 `prelude styles` 预览终端样式。
+普通终端默认沿用桌面输入。图形设置的「终端输入」页和 `prelude tui settings` 共用自动启用开关及终端外观。开启后，[新开的本地终端和窗格](portability.md#自动接入新终端和窗格)可以直接使用 TUI。也可以在当前终端运行 `prelude tui start`，按 Ctrl+空格切换中文与直通。离开窗格或退出 TUI 后，图形输入自动恢复，桌面原有的中英文状态不变。两者默认共用 `prelude serve`，各自保留拼写。用 `prelude styles` 预览终端样式。
 
 `prelude status --json` 查看服务已接通的接口。`prelude status --input` 报告设置程序实际使用的 Qt 模块和当前 GTK 环境。`prelude service disable` 可撤销登录设置。
 

@@ -29,6 +29,7 @@ struct Scanner {
     sync: bool,
     child_focus: bool,
     rearm_focus: bool,
+    child_da: bool,
 }
 
 const LINES: [&str; 31] = [
@@ -92,6 +93,9 @@ impl Scanner {
                 State::Csi if (0x40..=0x7e).contains(&b) => {
                     self.state = State::Ground;
                     let csi = std::mem::take(&mut self.csi);
+                    if b == b'c' && (csi.is_empty() || csi == b"0") {
+                        self.child_da = true;
+                    }
                     if matches!(b, b'h' | b'l')
                         && csi.strip_prefix(b"?").is_some_and(|modes| {
                             modes.split(|&x| x == b';').any(|mode| mode == b"1004")
@@ -177,8 +181,12 @@ impl<W: Write> Display<W> {
         first.extend_from_slice(b"\x1b[H\x1b[2J");
         out.write_all(&first)?;
         out.flush()?;
+        Ok(Self::blank(out, rows, cols))
+    }
+
+    fn blank(out: W, rows: u16, cols: u16) -> Self {
         let (r, c) = cells(rows, cols);
-        Ok(Self {
+        Self {
             out,
             copy: Parser::new(r, c, 0),
             scanner: Scanner::default(),
@@ -186,7 +194,41 @@ impl<W: Write> Display<W> {
             covered: None,
             panel: None,
             track_focus: false,
-        })
+        }
+    }
+
+    pub fn resume(out: W, rows: u16, cols: u16, saved: &super::reload::ScreenState) -> Self {
+        let mut result = Self::blank(out, rows, cols);
+        // Rebuild the repair buffer only. Do not clear the real terminal,
+        // replay a command, send a query, or touch the user's scrollback.
+        result.copy.process(saved.text.as_bytes());
+        result.scanner.child_focus = saved.child_focus;
+        result.scanner.drawing = saved.drawing;
+        result.scanner.shifted = saved.shifted;
+        result
+    }
+
+    pub fn idle(&self) -> bool {
+        let s = &self.scanner;
+        self.panel.is_none()
+            && self.covered.is_none()
+            && !self.full_screen()
+            && s.state == State::Ground
+            && !s.sync
+            && !s.rearm_focus
+    }
+
+    pub fn checkpoint(&self) -> super::reload::ScreenState {
+        super::reload::ScreenState {
+            text: self.copy.screen().state_formatted(),
+            child_focus: self.scanner.child_focus,
+            drawing: self.scanner.drawing,
+            shifted: self.scanner.shifted,
+        }
+    }
+
+    pub fn child_queried(&self) -> bool {
+        self.scanner.child_da
     }
 
     pub fn full_screen(&self) -> bool {
@@ -395,6 +437,38 @@ mod tests {
         Scanner::default().feed(bytes, &mut plain);
         p.process(&plain);
         p
+    }
+
+    #[test]
+    fn resume_repairs_the_buffer_without_replaying_any_terminal_output() {
+        let mut d = Display::new(Vec::new(), 24, 80).unwrap();
+        d.child("\x1b[?1004h\x1b[32m闻弦\x1b[0m $ ".as_bytes())
+            .unwrap();
+        for (start, end) in [
+            ("\x1b[?1049h", "\x1b[?1049l"),
+            ("\x1b[?2026h", "\x1b[?2026l"),
+            ("\x1b]2;window", "\x07"),
+            ("\x1b[", "0m"),
+        ] {
+            d.child(start.as_bytes()).unwrap();
+            assert!(!d.idle(), "{start:?}");
+            d.child(end.as_bytes()).unwrap();
+            assert!(d.idle(), "{end:?}");
+        }
+        d.show(Some(panel())).unwrap();
+        assert!(!d.idle());
+        d.show(None).unwrap();
+        d.child(b"\x1b)0\x0e").unwrap();
+        assert!(d.idle());
+        let resumed = Display::resume(Vec::new(), 24, 80, &d.checkpoint());
+        assert!(resumed.out.is_empty());
+        assert!(resumed.child_focus());
+        assert!(resumed.scanner.drawing[1] && resumed.scanner.shifted);
+        assert_eq!(resumed.copy.screen().contents(), d.copy.screen().contents());
+        assert_eq!(
+            resumed.copy.screen().cursor_position(),
+            d.copy.screen().cursor_position()
+        );
     }
 
     #[test]

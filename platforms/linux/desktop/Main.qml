@@ -383,6 +383,7 @@ ApplicationWindow {
                 PageSlot { page: SettingsPages.Guide; sourceComponent: GuidePage { host: win } }
                 PageSlot { page: SettingsPages.Ink; sourceComponent: InkPage { host: win } }
                 PageSlot { page: SettingsPages.Appearance; sourceComponent: AppearancePage { host: win } }
+                PageSlot { page: SettingsPages.Terminal; sourceComponent: TerminalPage { host: win } }
                 PageSlot { page: SettingsPages.System; sourceComponent: SystemPage { host: win } }
             }
         }

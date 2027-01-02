@@ -14,6 +14,8 @@ pub mod settings;
 #[cfg(unix)]
 pub mod socket;
 pub mod theme;
+#[cfg(target_os = "linux")]
+pub mod tui;
 
 use shurufa_engine::native::Shared;
 use std::{

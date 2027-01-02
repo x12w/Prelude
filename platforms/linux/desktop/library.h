@@ -15,6 +15,8 @@ class Library final : public QObject {
 public:
     explicit Library(QObject *parent = nullptr);
     static QVariantMap settings();
+    static QVariantMap terminal(bool catalog = false);
+    static bool changeTerminal(const QString &key, const QString &value);
     bool busy() const { return running_; }
     QString status() const { return status_; }
     int revision() const { return revision_; }

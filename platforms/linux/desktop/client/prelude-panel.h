@@ -23,6 +23,7 @@ public:
     explicit operator bool() const { return data_ != nullptr; }
     int width() const;
     int height() const;
+    bool indicator() const;
     int hit(int x, int y) const;
     bool hover(int x, int y);
     void paint(_cairo *cr) const;

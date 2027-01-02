@@ -1,0 +1,14 @@
+# Run after the user's startup files and after any multiplexer startup.
+if [[ -o interactive ]] && (( ! $+functions[__prelude_first_prompt] )); then
+    autoload -Uz add-zsh-hook
+    __prelude_first_prompt() {
+        add-zsh-hook -d precmd __prelude_first_prompt
+        local profile="${XDG_CONFIG_HOME:-$HOME/.config}"
+        [[ $profile = /* ]] || profile="$HOME/.config"
+        if [[ -f $profile/prelude/tui.json && -x '@CMAKE_INSTALL_FULL_BINDIR@/prelude' ]] &&
+            '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui should-start; then
+            exec '@CMAKE_INSTALL_FULL_BINDIR@/prelude' tui start -- "${commands[zsh]:-zsh}" -i
+        fi
+    }
+    add-zsh-hook precmd __prelude_first_prompt
+fi

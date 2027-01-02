@@ -167,6 +167,22 @@ in
       toString global.environment.variables.QT_PLUGIN_PATH
     );
     assert global.i18n.inputMethod.prelude.autoReload;
+    assert
+      global.environment.etc."prelude/tui-runtime".source
+      == "${global.i18n.inputMethod.package}/bin/prelude-local";
+    assert !(manual.environment.etc ? "prelude/tui-runtime");
+    assert !(disabled.environment.etc ? "prelude/tui-runtime");
+    assert builtins.all
+      (
+        shell:
+        nixpkgs.lib.hasInfix "tui should-start" global.programs.${shell}.interactiveShellInit
+        && !nixpkgs.lib.hasInfix "tui should-start" disabled.programs.${shell}.interactiveShellInit
+      )
+      [
+        "bash"
+        "zsh"
+        "fish"
+      ];
     assert global.systemd.user.services.prelude-refresh.serviceConfig.Type == "oneshot";
     assert nixpkgs.lib.elem "nixos-activation.service"
       global.systemd.user.services.prelude-refresh.after;
@@ -331,6 +347,18 @@ in
         TEST
         touch "$out"
       '';
+
+  terminal-shells = pkgs.runCommand "prelude-terminal-shell-check" { } ''
+    export PATH="${
+      pkgs.lib.makeBinPath [
+        pkgs.bashInteractive
+        pkgs.fish
+        pkgs.zsh
+      ]
+    }:$PATH"
+    ${pkgs.python3}/bin/python3 -B ${../platforms/tests/linux-shell.py} ${packages.prelude-local}/bin/prelude
+    touch "$out"
+  '';
 
   independent = pkgs.runCommand "prelude-independent-check" { } ''
     export HOME="$TMPDIR/test" XDG_RUNTIME_DIR="$TMPDIR/test/run"

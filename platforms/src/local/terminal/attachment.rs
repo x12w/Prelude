@@ -43,12 +43,12 @@ pub fn tmux_focused() -> Option<bool> {
     }
     let output = child.wait_with_output().ok()?;
     let response = std::str::from_utf8(&output.stdout).ok()?.trim();
-    Some(
-        output.status.success()
-            && response
-                .strip_prefix("1 1 1 ")
-                .is_some_and(|flags| flags.split(',').any(|flag| flag == "focused")),
-    )
+    let flags = response.strip_prefix("1 ")?;
+    output.status.success().then(|| {
+        flags
+            .strip_prefix("1 1 ")
+            .is_some_and(|flags| flags.split(',').any(|flag| flag == "focused"))
+    })
 }
 
 /// Zellij can omit FocusOut when its last client disconnects. Track the

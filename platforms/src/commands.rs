@@ -42,6 +42,16 @@ pub fn command(dir: &Path, op: &str, a: &str, b: &str, c: &str) -> io::Result<St
 
 #[cfg(not(target_os = "ios"))]
 fn desktop_command(dir: &Path, op: &str, a: &str, b: &str, c: &str) -> io::Result<String> {
+    #[cfg(all(feature = "local", target_os = "linux"))]
+    if op.starts_with("tui.") && Some(dir) == crate::default_directory().as_deref() {
+        use crate::local::tui;
+        match op {
+            "tui.catalog" => return Ok(tui::catalog().to_string()),
+            "tui.status" => return Ok(tui::Profile::load()?.summary().to_string()),
+            "tui.set" => return tui::change(a, b).map(|()| String::new()),
+            _ => {}
+        }
+    }
     match op {
         "settings" => preferences::Preferences::read(dir)?.summary(dir),
         "move" => preferences::reorder(dir, a, b),

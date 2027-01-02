@@ -306,6 +306,7 @@ Listing Client::listing() const {
 }
 
 int Client::width() const { return data_->ribbon.width; }
+bool Client::indicator() const { return data_->ribbon.items.empty() && data_->ribbon.caret < 0; }
 int Client::height() const { return data_->ribbon.height; }
 bool Client::verticalList() const { return data_->ribbon.vertical && !data_->ribbon.items.empty(); }
 void Client::paint(cairo_t *cr) const {

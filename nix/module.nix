@@ -113,6 +113,17 @@ let
   # package has no desktop launcher or globally discoverable input method.
   hasSession = !independent || (package.withGlobal or true);
   refresh = im.enable && hasSession && cfg.autoStart && cfg.autoReload;
+  # Install dormant prompt hooks. Each user selects automatic input in
+  # Prelude, without changing any login shell or writing dotfiles.
+  shellHook =
+    name:
+    mkIf (im.enable && (configured.withLocal or false)) (
+      lib.mkAfter (
+        builtins.replaceStrings [ "@CMAKE_INSTALL_FULL_BINDIR@" ] [ "/run/current-system/sw/bin" ] (
+          builtins.readFile (../platforms/linux/shell + "/prelude.${name}.in")
+        )
+      )
+    );
   # A shell or Plasma process can outlive many system generations. Its
   # children should resolve plugin paths through the currently active one.
   plugins = "/run/current-system/sw/lib/prelude";
@@ -244,9 +255,10 @@ in
         type = types.bool;
         default = true;
         description = ''
-          After each NixOS switch, refresh the graphical user's activation
-          environment and reload outdated Prelude services. Requires autoStart.
-          Does not change the virtual keyboard selection or close applications.
+          Let running terminal frontends pick up compatible upgrades between
+          edits. With autoStart, also refresh the graphical user's activation
+          environment and reload outdated Prelude services on a NixOS switch.
+          Never change the virtual keyboard selection or close applications.
         '';
       };
       ignoreUserConfig = lib.mkEnableOption "ignoring user Fcitx profiles and dictionaries in the compatibility runtime";
@@ -297,6 +309,9 @@ in
     # An explicit enable = false still disables all installation effects.
     i18n.inputMethod.enable = lib.mkOverride 900 true;
     i18n.inputMethod.package = mkIf im.enable package;
+    programs.bash.interactiveShellInit = shellHook "bash";
+    programs.zsh.interactiveShellInit = shellHook "zsh";
+    programs.fish.interactiveShellInit = shellHook "fish";
     # Supply Chinese glyphs on a new system. Respect a user-managed font
     # set and leave fontconfig's preferred families unchanged.
     fonts.packages = mkIf (im.enable && independent && hasSession && cfg.cjkFont != null) (
@@ -410,6 +425,10 @@ in
         ) cfg.settings.addons
       )
       // lib.optionalAttrs (desktop != { }) (write "desktop.json" (builtins.toJSON desktopJSON))
+      # Follow the selected generation, never a binary on a mutable PATH.
+      // lib.optionalAttrs (cfg.autoReload && (configured.withLocal or false)) {
+        "prelude/tui-runtime".source = "${package}/bin/prelude-local";
+      }
       // lib.optionalAttrs (hasSession && cfg.autoStart && cfg.waylandFrontend) {
         # KConfig cascades this default below the user's own kwinrc. Do
         # not edit home directories or record a generation-specific path.

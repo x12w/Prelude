@@ -181,6 +181,8 @@ fn dial(path: &Path) -> io::Result<UnixStream> {
 
 pub(super) struct Remote {
     pub(super) stream: UnixStream,
+    #[cfg(target_os = "linux")]
+    endpoint: (PathBuf, (u64, u64)),
     timeout: Duration,
     /// Set after a version 2 greeting, whether or not learning is allowed.
     second: bool,
@@ -272,6 +274,11 @@ impl Read for Reply<'_> {
 }
 
 impl Input for Remote {
+    #[cfg(target_os = "linux")]
+    fn replaced(&self) -> bool {
+        socket_id(&self.endpoint.0).is_ok_and(|id| id != self.endpoint.1 || self.disconnected())
+    }
+
     fn send(&mut self, event: Event) -> io::Result<Frame> {
         // Pasted text may have several lines, which the shared protocol refuses.
         #[cfg(target_os = "linux")]
@@ -389,7 +396,7 @@ fn launch(path: &Path, wait: Duration, timeout: Duration) -> io::Result<Remote> 
 }
 
 pub(super) fn connect_timeout(path: &Path, timeout: Duration) -> io::Result<Remote> {
-    socket_id(path)?;
+    let _identity = socket_id(path)?;
     let stream = dial(path)?;
     if !same_user(&stream) {
         return Err(denied());
@@ -397,6 +404,8 @@ pub(super) fn connect_timeout(path: &Path, timeout: Duration) -> io::Result<Remo
     stream.set_write_timeout(Some(timeout))?;
     Ok(Remote {
         stream,
+        #[cfg(target_os = "linux")]
+        endpoint: (path.to_owned(), _identity),
         timeout,
         second: false,
         #[cfg(target_os = "linux")]
@@ -499,7 +508,8 @@ pub fn serve(path: &Path, host: Host, idle_exit: Option<Duration>) -> io::Result
         }
     }
     let host = Arc::new(host);
-    let (listener, _lease) = host_listener(path)?;
+    let (listener, lease) = host_listener(path)?;
+    let terminals = Arc::new(());
     listener.set_nonblocking(true)?;
     let mut used = Instant::now();
     while !STOP.load(Ordering::Relaxed) {
@@ -543,6 +553,7 @@ pub fn serve(path: &Path, host: Host, idle_exit: Option<Duration>) -> io::Result
             continue;
         }
         let connection = Arc::clone(&host);
+        let pending = Arc::downgrade(&terminals);
         thread::Builder::new()
             .name("prelude-input".into())
             .spawn(move || -> io::Result<()> {
@@ -551,7 +562,18 @@ pub fn serve(path: &Path, host: Host, idle_exit: Option<Duration>) -> io::Result
                 let mut reader = BufReader::new(&peer);
                 let mut client = protocol::Connection::new(&connection);
                 let mut greeted = false;
+                let mut draining = None;
                 while client.turn(&mut reader, &mut &peer)? {
+                    // Idle shells and unrelated connections must never
+                    // keep an obsolete worker alive. A terminal releases
+                    // its lease only after the final reply was written.
+                    if client.pending_terminal_edit() {
+                        if draining.is_none() {
+                            draining = pending.upgrade();
+                        }
+                    } else {
+                        draining.take();
+                    }
                     // A greeted client holds its connection for the life of
                     // its window. The kernel reports when that process ends.
                     if client.greeted && !greeted {
@@ -561,6 +583,16 @@ pub fn serve(path: &Path, host: Host, idle_exit: Option<Duration>) -> io::Result
                 }
                 Ok(())
             })?;
+    }
+    // A NixOS handover has already rebound the public endpoint. Only
+    // existing terminal streams can finish their pending word on the old
+    // engine. Ordinary shutdown and stopped/deleted sockets stay immediate.
+    drop(listener);
+    if socket_id(path).is_ok_and(|id| id != lease.id) {
+        let deadline = Instant::now() + Duration::from_secs(90);
+        while Arc::strong_count(&terminals) > 1 && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(50));
+        }
     }
     Ok(())
 }

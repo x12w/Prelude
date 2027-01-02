@@ -15,6 +15,7 @@ def test(root, template):
     script.write_text(template.read_text()
                       .replace("@CMAKE_INSTALL_FULL_BINDIR@", str(bindir))
                       .replace("@CMAKE_INSTALL_FULL_LIBEXECDIR@", str(libexec))
+                      .replace("@CMAKE_INSTALL_FULL_DATADIR@", str(root / "share"))
                       .replace("@PROJECT_VERSION@", "1.2.3"))
     script.chmod(0o700)
     env = dict(HOME=str(root), PATH=f"{root}:/usr/bin:/bin:{os.environ['PATH']}", LANG="C")
@@ -48,6 +49,21 @@ def test(root, template):
     assert invoke("__complete", "settings", "learn").splitlines() == [b"on", b"off"]
     assert not invoke("__complete", "service", "enable", "--gnome")
     assert invoke("help", "service") == invoke("service", "--help")
+    assert invoke("help", "tui") == invoke("tui", "--help")
+    assert b"tui enable" in invoke("--help")
+    assert b"status" in invoke("__complete", "tui").splitlines()
+    assert b"layout" in invoke("__complete", "tui", "set").splitlines()
+    assert invoke("__complete", "config", "set", "tui.enabled").splitlines() == [b"on", b"off"]
+    assert invoke("tui", "init", "tmux") == b"set -s focus-events on\n"
+    scripts = root / "share/prelude/shell"
+    scripts.mkdir(parents=True)
+    for shell in ("bash", "zsh", "fish"):
+        path = scripts / ("prelude." + shell)
+        path.write_text("# " + shell)
+        assert invoke("tui", "init", shell) == path.read_bytes()
+    invoke("tui", "init", "../bad", code=2)
+    invoke("tui", "start", "disable", code=2)
+    invoke("tui", "open", "ignore", code=2)
     check("prelude-gui", [])
     check("prelude-gui", ["gui", "-platform", "offscreen"], "-platform", "offscreen")
     check("prelude-gui", ["--check-input"], "--check-input")
@@ -60,6 +76,12 @@ def test(root, template):
     check("prelude-session", ["run", "--session", "--", "wm", "a b"], "--", "wm", "a b")
     check("systemctl", ["service", "reload"], "--user", "start", "prelude-refresh.service")
     check("prelude-local", ["styles"], "tui", "--styles")
+    check("prelude-local", ["tui", "settings", "--ascii"], "config", "--ascii")
+    check("prelude-local", ["tui", "status", "--json"], "tui", "status", "--json")
+    check("prelude-local", ["tui", "start", "--", "a b", "$(touch bad)"], "tui", "--", "a b", "$(touch bad)")
+    check("prelude-local", ["settings", "tui"], "config")
+    check("prelude-gui", ["settings", "gui"])
+    check("prelude-local", ["config", "set", "tui.colors", "nord"], "config", "set", "tui.colors", "nord")
     for action in ("tui", "config", "doctor", "serve", "stdio"):
         check("prelude-local", [action, "--socket", "a b"], action, "--socket", "a b")
     check("prelude-settings", ["settings", "learn", "off"], "learn", "off")
@@ -67,6 +89,11 @@ def test(root, template):
     check("prelude-run", ["run", *args], *args)
     for wrong in (["wat"], ["service", "unknown"], ["service", "stop", "now"], ["status", "--stop"]):
         invoke(*wrong, code=2)
+    # Explicit terminal selection is an executable name, never a shell command.
+    mock(root / "ghostty")
+    env["TERMINAL"] = str(root / "ghostty")
+    (bindir / "prelude-run").unlink()
+    check("ghostty", ["tui", "open"], "--gtk-single-instance=false", "-e", str(script), "tui", "start")
     (bindir / "prelude-local").write_text("#!/bin/sh\nexit 29\n")
     invoke("doctor", code=29)
     print("Linux command dispatch OK")

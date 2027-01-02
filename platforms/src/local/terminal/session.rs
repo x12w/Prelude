@@ -42,6 +42,7 @@ pub struct Session {
     /// The child received something else since the last committed text.
     moved: bool,
     notice: Option<(Notice, Instant)>,
+    next_check: Instant,
 }
 
 const SWITCH: Duration = Duration::from_millis(900);
@@ -106,6 +107,7 @@ impl Session {
             active: false,
             broken: false,
             moved: true,
+            next_check: Instant::now(),
             notice: greet.then(|| {
                 let text = Notice::Text(
                     "闻弦 · Ctrl+空格 切换中文",
@@ -128,11 +130,28 @@ impl Session {
 
     /// Returns true when the panel has to change.
     pub fn tick(&mut self) -> bool {
+        if Instant::now() >= self.next_check {
+            self.next_check = Instant::now() + Duration::from_secs(1);
+            if self.refresh() {
+                return true;
+            }
+        }
         let over = self.expires().is_some_and(|left| left.is_zero());
         if over {
             self.notice = None;
         }
         over
+    }
+
+    fn refresh(&mut self) -> bool {
+        if self.composing() || !self.input.as_ref().is_some_and(|i| i.replaced()) {
+            return false;
+        }
+        let mode = self.mode();
+        self.input = None;
+        self.frame = None;
+        self.resume(mode, self.active);
+        true
     }
 
     fn visible(&self) -> bool {
@@ -147,6 +166,45 @@ impl Session {
 
     pub fn active(&self) -> bool {
         self.active
+    }
+
+    pub fn mode(&self) -> Option<(String, bool)> {
+        self.frame.as_ref().map(|f| (f.mode.clone(), f.punctuation))
+    }
+
+    /// Recreate an idle editor without sending any of the user's input
+    /// again. The next character must never fall through into a shell.
+    pub fn resume(&mut self, mode: Option<(String, bool)>, active: bool) {
+        self.active = active;
+        let Some((code, punctuation)) = mode else {
+            return;
+        };
+        let mut restore = || -> io::Result<()> {
+            self.connect()?;
+            let input = self.input.as_mut().unwrap();
+            if let Some(mode) = shurufa_engine::native::Mode::from_code(&code) {
+                if self.frame.as_ref().is_some_and(|f| f.mode != code) {
+                    self.frame = Some(input.send(Event::Key {
+                        key: key::SET_MODE + mode as u32,
+                        mods: 0,
+                    })?);
+                }
+            }
+            if self
+                .frame
+                .as_ref()
+                .is_some_and(|f| f.punctuation != punctuation)
+            {
+                self.frame = Some(input.send(Event::Key {
+                    key: key::PUNCTUATION,
+                    mods: 0,
+                })?);
+            }
+            Ok(())
+        };
+        if restore().is_err() {
+            self.lost();
+        }
     }
 
     pub fn panel(&self, screen: &Screen, rows: usize, cols: usize) -> Option<Panel> {
@@ -278,6 +336,11 @@ impl Session {
         self.notice = None;
         if !self.active {
             return Ok(false);
+        }
+        // Check before sending the first event of a word. Never replay an
+        // event after transmission, or reconnect in the middle of a word.
+        if !self.composing() {
+            self.refresh();
         }
         if self.broken {
             match kind {

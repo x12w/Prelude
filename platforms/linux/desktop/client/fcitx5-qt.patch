@@ -143,7 +143,7 @@
          return;
      }
 
-@@ -477,12 +526,20 @@
+@@ -477,12 +526,24 @@
      layoutHint_ = static_cast<FcitxCandidateLayoutHint>(layoutHint);
 
      actualSize_ = sizeHint();
@@ -158,6 +158,10 @@
      }
 
 +    if (isWayland_ && context_) {
++        if (panel_ && isVisible() &&
++            prelude::reanchorPopup({width(), height()},
++                {actualSize_.width(), actualSize_.height()}, panel_.indicator()))
++            hide();
 +        beside_ = prelude::qtPopup(this, parent_, panel_ ? actualSize_ : QSize(),
 +                                    context_->cursorRectangleWrapper());
 +    }

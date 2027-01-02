@@ -171,6 +171,7 @@ stdenv.mkDerivation {
           ".sh"
         ])
         ./CMakeLists.txt
+        (sourceFiles ./shell [ ".in" ])
         ./options.cmake
         ./deb-options.cmake
         ./desktop/CMakeLists.txt

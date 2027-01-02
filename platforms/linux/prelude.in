@@ -24,14 +24,14 @@ suggest() {
             status)
                 [ ! -x "$bin/prelude-session" ] || printf '%s\n' --json
                 [ ! -x "$gui" ] || printf '%s\n' --input ;;
-            config) printf '%s\n' --ascii --connect ;;
-            tui) printf '%s\n' --private --line --ascii --connect --isolated --preset --style --colors --styles ;;
+            config) printf '%s\n' get set list --ascii --connect ;;
+            tui) printf '%s\n' start open settings enable disable status set init --private --line --ascii --connect --isolated --preset --style --colors --styles ;;
             run)
                 printf '%s\n' --temporary --
                 [ ! -x "$bin/prelude-session" ] || printf '%s\n' --session ;;
             doctor|stdio) printf '%s\n' --connect --isolated --data --socket ;;
             serve) printf '%s\n' --data --socket --isolated --allow-learning ;;
-            settings) printf '%s\n' switch close undo-pick panel-preedit learn adaptive review-only \
+            settings) printf '%s\n' gui tui switch close undo-pick panel-preedit learn adaptive review-only \
                 training extension prediction english languages interests ;;
         esac
     elif [ "$#" -eq 2 ]; then
@@ -40,6 +40,12 @@ suggest() {
             service/env) printf '%s\n' --wayland --native --direct ;;
             service/run) printf '%s\n' --auto --wayland --xim --toolkit ;;
             service/status) suggest status ;;
+            tui/status) printf '%s\n' --json ;;
+            tui/set) printf '%s\n' preset style colors layout ;;
+            tui/init) printf '%s\n' bash zsh fish tmux ;;
+            tui/start) printf '%s\n' --private --ascii --connect --isolated --preset --style --colors -- ;;
+            config/get|config/set) printf '%s\n' tui.enabled tui.preset tui.style tui.colors tui.layout \
+                desk.style desk.fontSize desk.vertical desk.theme pageSize private learn undoPick ;;
             settings/switch|settings/close) printf '%s\n' first raw discard ;;
             settings/undo-pick|settings/panel-preedit|settings/learn|settings/adaptive|settings/review-only)
                 printf '%s\n' on off ;;
@@ -48,6 +54,11 @@ suggest() {
             settings/prediction) printf '%s\n' status parts catalog set unset install restore ;;
             settings/english) printf '%s\n' status check install restore ;;
             settings/languages|settings/interests) printf '%s\n' check install ;;
+        esac
+    elif [ "$#" -eq 3 ]; then
+        case "$1/$2/$3" in
+            config/set/tui.enabled) printf '%s\n' on off ;;
+            config/set/tui.layout|tui/set/layout) printf '%s\n' auto row list ;;
         esac
     fi
 }
@@ -59,8 +70,9 @@ usage() {
         echo '  status --input              检查当前应用的输入模块 / Qt input diagnostics'
     fi
     if [ -x "$bin/prelude-local" ]; then
-        echo '  config [--ascii|--connect]  终端设置 / Terminal settings'
-        echo '  tui [--private] [-- CMD]    终端输入 / Input in a shell or program'
+        echo '  config [list|get|set]       终端设置与单项读写 / Terminal settings or individual options'
+        echo '  tui [start|open|settings]   终端输入 / Here, a new terminal or preferences'
+        echo '  tui enable|disable|status   新终端自动启用 / Automatic startup in local shells'
         echo '  styles                      外观列表 / List terminal styles'
         echo '  doctor [--connect]          诊断本地引擎或运行中的服务 / Check engine'
         echo '  serve | stdio [options]     套接字或标准输入输出 / Local input host'
@@ -75,7 +87,7 @@ usage() {
     if [ -x "$bin/prelude-run" ]; then
         echo '  run [--temporary] -- CMD    应用输入 / Run a program with Prelude'
     fi
-    echo '  settings <key> [value]      偏好、模型和词库 / Preferences and resources'
+    echo '  settings [gui|tui|KEY]      偏好、模型和词库 / Preferences and resources'
     echo '  help [command] | --version  帮助或版本 / Help or version'
 }
 service_help() {
@@ -93,6 +105,48 @@ KWin 管理的虚拟键盘请在系统设置中切换。KWin owns the selected v
 HELP
 }
 fail() { echo "prelude: $* (prelude --help)" >&2; exit 2; }
+terminal_help() {
+    cat <<'HELP'
+prelude tui [start] [--private] [--ascii] [--connect] [-- COMMAND ...]
+  start      当前终端，退出子 Shell 后交还桌面输入 / Start here until the child exits
+  open       打开独立终端 / Open a new terminal
+  enable     在新开的本地终端和窗格中启用 / Enable for new local shells
+  disable    取消自动启动，保留正在运行的命令 / Disable auto-start for future shells
+  status [--json]    查看自动启动和当前终端状态 / Show preferences and session
+  settings   打开与 GUI 同步的设置 / Same preferences as the GUI
+  set preset|style|colors|layout ID    保存外观 / Save appearance
+  init bash|zsh|fish|tmux   输出接入配置 / Print integration, without changing files
+  --preset ID --style ID --colors ID   仅本次 / Temporary overrides
+  --line | --styles   编辑一行或列出外观 / Edit one line or list styles
+  Ctrl+Space / Ctrl+]  切换中文 / Toggle Chinese input
+HELP
+}
+open_terminal() {
+    # Use a fresh process, especially if a desktop terminal server loaded
+    # the previous generation's toolkit modules. Never eval a command line.
+    unset PRELUDE_TUI PRELUDE_TUI_TTY PRELUDE_TUI_RELOAD ZELLIJ ZELLIJ_PANE_ID ZELLIJ_SESSION_NAME TMUX TMUX_PANE
+    terminal_exe=''
+    for term in "${TERMINAL-}" xdg-terminal-exec ghostty konsole foot kitty gnome-terminal alacritty wezterm xterm; do
+        case "$term" in ''|-*) continue ;; esac
+        terminal_exe=$(command -v "$term" 2>/dev/null) || continue
+        [ -f "$terminal_exe" ] && [ -x "$terminal_exe" ] && break
+        terminal_exe=''
+    done
+    [ -n "$terminal_exe" ] || fail '未找到终端，请设置 TERMINAL / Set TERMINAL to a terminal executable'
+    set -- "$bin/prelude" tui start
+    case "${terminal_exe##*/}" in
+        ghostty) set -- "$terminal_exe" --gtk-single-instance=false -e "$@" ;;
+        konsole) set -- "$terminal_exe" --separate -e "$@" ;;
+        gnome-terminal) set -- "$terminal_exe" -- "$@" ;;
+        wezterm) set -- "$terminal_exe" start --always-new-process -- "$@" ;;
+        kitty|foot) set -- "$terminal_exe" "$@" ;;
+        *) set -- "$terminal_exe" -e "$@" ;;
+    esac
+    if [ -x "$bin/prelude-run" ] && "$bin/prelude-local" doctor --connect >/dev/null 2>&1; then
+        launch "$bin/prelude-run" -- "$@"
+    fi
+    launch "$@"
+}
 launch() {
     [ -x "$1" ] || fail "未安装 / not installed: ${1##*/}"
     exec "$@"
@@ -116,6 +170,10 @@ status() {
 }
 
 if [ "$#" -eq 0 ]; then
+    if [ -t 0 ] && [ -t 1 ] && [ -x "$bin/prelude-local" ] &&
+        { [ -n "${PRELUDE_TUI-}" ] || [ -z "${DISPLAY-}${WAYLAND_DISPLAY-}" ] || [ ! -x "$gui" ]; }; then
+        launch "$bin/prelude-local" config
+    fi
     if [ -x "$gui" ]; then launch "$gui"; fi
     usage
     exit 0
@@ -144,16 +202,47 @@ case "$cmd" in
         launch "$gui" "$cmd" "$@" ;;
     settings)
         case ${1-} in
+            gui) shift; launch "$gui" "$@" ;;
+            tui) shift; launch "$bin/prelude-local" config "$@" ;;
+            '') if [ -t 0 ] && [ -t 1 ]; then launch "$bin/prelude"; fi
+                set -- --help ;;
+        esac
+        case ${1-} in
             ''|-h|--help)
                 [ -x "$bin/prelude-settings" ] || fail 'settings'
                 "$bin/prelude-settings" --help 2>&1 | sed 's/prelude-settings/prelude settings/g'
                 exit 0 ;;
         esac
         launch "$bin/prelude-settings" "$@" ;;
-    config|tui|doctor|serve|stdio)
+    tui)
+        [ -x "$bin/prelude-local" ] || fail tui
+        case ${1-} in
+            -h|--help|help) terminal_help; exit 0 ;;
+            start) shift
+                case ${1-} in
+                    -h|--help) terminal_help; exit 0 ;;
+                    ''|--*) ;;
+                    *) fail 'prelude tui start [-- COMMAND ...]' ;;
+                esac ;;
+            settings|config) shift; launch "$bin/prelude" config "$@" ;;
+            open) [ "$#" -eq 1 ] || fail 'prelude tui open'; open_terminal ;;
+            init)
+                case "$#/${2-}" in
+                    2/bash|2/zsh|2/fish) cat "@CMAKE_INSTALL_FULL_DATADIR@/prelude/shell/prelude.$2"; exit 0 ;;
+                    2/tmux) echo 'set -s focus-events on'; exit 0 ;;
+                    *) fail 'prelude tui init bash|zsh|fish|tmux' ;;
+                esac ;;
+        esac
+        launch "$bin/prelude-local" tui "$@" ;;
+    config|doctor|serve|stdio)
         case ${1-} in
             -h|--help)
                 [ -x "$bin/prelude-local" ] || fail "$cmd"
+                if [ "$cmd" = config ]; then
+                    printf '%s\n' 'prelude config [--ascii|--connect]' 'prelude config list | get KEY | set KEY VALUE' \
+                        'prelude config set tui.layout row' 'prelude config get pageSize'
+                    exit 0
+                fi
                 "$bin/prelude-local" --help | sed "s/prelude-local /prelude /g"
                 exit 0 ;;
         esac

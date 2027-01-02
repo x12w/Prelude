@@ -48,6 +48,11 @@ if(PRELUDE_GLOBAL)
 endif()
 install(DIRECTORY "${ASSETS}/" DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude" COMPONENT data)
 if(PRELUDE_LOCAL)
+  foreach(shell bash zsh fish)
+    configure_file("shell/prelude.${shell}.in" "shell/prelude.${shell}" @ONLY)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/shell/prelude.${shell}"
+            DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/shell" COMPONENT local)
+  endforeach()
   install(FILES console/unifont-18.0.02.hex.gz
           DESTINATION "${CMAKE_INSTALL_DATADIR}/prelude/console" RENAME unifont.hex.gz COMPONENT local)
 endif()

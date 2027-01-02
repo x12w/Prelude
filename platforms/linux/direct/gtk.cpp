@@ -221,7 +221,11 @@ struct State {
         g_object_get(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", &dark, nullptr);
         if (!client.layout(prelude::gtkWorkArea(target).width, dark)) { hide(); return; }
         if (!window) create();
+#if GTK_MAJOR_VERSION >= 4
+        prelude::gtkSizePopup(window, canvas, client.width(), client.height(), client.indicator());
+#else
         gtk_widget_set_size_request(canvas, client.width(), client.height());
+#endif
         position();
         gtk_widget_queue_draw(canvas);
         if (!timer) timer = g_timeout_add(160, [](gpointer ptr) -> gboolean {

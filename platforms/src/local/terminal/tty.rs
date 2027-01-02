@@ -60,6 +60,12 @@ pub fn size() -> libc::winsize {
 
 pub struct Raw(pub libc::termios);
 
+pub fn identity() -> Option<String> {
+    let link = std::fs::read_link("/proc/self/fd/0").ok()?;
+    link.starts_with("/dev/pts")
+        .then(|| link.to_string_lossy().into_owned())
+}
+
 pub const FOCUS_ON: &[u8] = b"\x1b[?1004h";
 const FOCUS_OFF: &[u8] = b"\x1b[?1004l";
 
@@ -91,11 +97,39 @@ pub struct Reports<W: Write> {
     attached: Option<Attachment>,
     previous: Option<bool>,
     visible: bool,
+    claimed: bool,
     changed: bool,
     out: W,
 }
 
 impl<W: Write> Reports<W> {
+    pub fn checkpoint(&self) -> (RawFd, Option<bool>, bool, bool) {
+        (
+            self.focus.descriptor(),
+            self.previous,
+            self.visible,
+            self.claimed,
+        )
+    }
+
+    pub fn resume(out: W, previous: Option<bool>, visible: bool, claimed: bool) -> Option<Self> {
+        let mut reports = Self {
+            focus: prelude_platform::terminal_focus::Focus::for_display()?,
+            zellij: std::env::var_os("ZELLIJ_PANE_ID").is_some()
+                && std::env::var_os("TMUX").is_none(),
+            attached: None,
+            previous,
+            visible,
+            claimed: false,
+            changed: false,
+            out,
+        };
+        if claimed {
+            reports.update(true);
+        }
+        Some(reports)
+    }
+
     pub fn listen(mut out: W) -> io::Result<Option<Self>> {
         let set = |name| std::env::var_os(name).is_some_and(|s| !s.is_empty());
         let term = std::env::var("TERM").unwrap_or_default();
@@ -117,6 +151,7 @@ impl<W: Write> Reports<W> {
             attached: None,
             previous: None,
             visible: true,
+            claimed: false,
             changed: false,
             out,
         };
@@ -160,6 +195,7 @@ impl<W: Write> Reports<W> {
             self.attached = Attachment::current();
         }
         let claim = focused && !self.detached();
+        self.claimed = claim;
         self.focus.set(claim);
         self.changed |= self.visible != claim;
         self.visible = claim;

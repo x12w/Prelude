@@ -50,9 +50,15 @@ i18n.inputMethod = {
 
 ### 切换系统后自动更新
 
-`i18n.inputMethod.prelude.autoReload` 默认为 `true`，需要同时开启 `autoStart` 并安装桌面服务。NixOS 每次激活后，用户级 `prelude-refresh.service` 会在后台核对会话。单独执行 `nix build` 不触发更新。只想自行管理重载时，把 `autoReload` 设为 `false` 即可保留登录启动。
+`i18n.inputMethod.prelude.autoReload` 默认为 `true`。安装桌面服务并开启 `autoStart` 后，NixOS 每次激活都会让用户级 `prelude-refresh.service` 在后台核对会话。单独执行 `nix build` 不触发更新。将 `autoReload` 设为 `false` 可以保留登录启动并关闭自动重载。
+
+含本地引擎的版本会给 Bash、Zsh、Fish 安装[终端接入脚本](portability.md#自动接入新终端和窗格)。每位用户可以在图形设置的「终端输入」页或用 `prelude tui enable` 自行开启，默认关闭。脚本不写入用户的启动文件。
+
+开启 `autoReload` 时，模块提供 `/etc/prelude/tui-runtime`，指向当前系统的 `prelude-local`。已接入的 TUI 会在空闲时检查兼容性，并在同一个进程内换用新程序，保留 shell、当前命令和终端焦点。正在选词、粘贴或运行全屏程序时会推迟。程序不兼容时继续使用旧版。首次从不支持热重载的版本升级时，现有 TUI 需要在工作保存后退出并重新启动一次。用 `prelude tui status` 查看当前窗格的状态。
 
 独立版分别检查显示适配进程和预测进程的 Nix 存储路径。同一版本号下重新构建或更换模型也能识别。服务路径一致时，保留原进程。更新时先加载新模型，再交接本地套接字。KWin 仍选中系统提供的闻弦时才通知它重读配置。检查不会改写个人 `kwinrc`，也会保留手动指定的私有服务。
+
+如果预测服务也在升级，旧服务最多再等 90 秒，让终端完成正在输入的词。这个期限只影响未上屏的输入，正在运行的 shell 和命令不受影响。超过期限后如看到断开提示，按回车重连，再输入这个词。
 
 新启动的应用从用户 systemd 和 D-Bus 激活环境获取模块配置。Qt 和 GTK 直连路径经由 `/run/current-system/sw/lib/prelude` 指向当前系统。已运行的应用无法直接更换载入的插件，保留旧环境的终端和启动器也可能继续传递旧值。遇到不一致时，先重新打开相应程序。若本次交接检测到 KWin 原先运行的是闻弦兼容版，会为已打开的旧客户端保留一个临时兼容服务，注销时退出。
 
@@ -60,6 +66,7 @@ i18n.inputMethod = {
 prelude --version
 prelude status --json
 prelude status --input
+prelude tui status --json
 prelude doctor --connect
 prelude service reload
 journalctl --user -b -u prelude-refresh.service

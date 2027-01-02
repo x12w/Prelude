@@ -60,7 +60,8 @@ public:
         // the old xdg_positioner. Re-anchor when a row is added or a list
         // starts opening beside the caret. Never remap on a redraw alone.
         const bool beside = wayland_ && qtPopup(this, parent, panel, cursor);
-        if (wayland_ && isVisible() && (panel.height() > height() || beside != beside_))
+        if (wayland_ && isVisible() && (beside != beside_ ||
+            reanchorPopup({width(), height()}, {panel.width(), panel.height()}, client_.indicator())))
             hide();
         beside_ = beside;
         resize(panel);

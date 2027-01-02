@@ -4,6 +4,8 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSaveFile>
 #include <memory>
 
@@ -24,6 +26,14 @@ Library::Library(QObject *parent): QObject(parent) {
     connect(&download_, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error){
         if (error == QProcess::FailedToStart) end(false);
     });
+}
+
+QVariantMap Library::terminal(bool catalog) {
+    return QJsonDocument::fromJson(run(catalog ? "tui.catalog" : "tui.status").toUtf8()).object().toVariantMap();
+}
+
+bool Library::changeTerminal(const QString &key, const QString &value) {
+    return !run("tui.set", key, value).isNull();
 }
 
 QVariantMap Library::settings() {

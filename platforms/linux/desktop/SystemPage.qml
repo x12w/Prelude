@@ -104,6 +104,21 @@ Column {
             }
         }
     }
+    Form.Title { text: host.ui("终端输入"); visible: !!appModel.terminalCatalog.style }
+    Form.Group {
+        visible: !!appModel.terminalCatalog.style
+        Form.SwitchRow {
+            name: "tui.enabled"; glyph: "terminal"
+            title: host.ui("自动启用终端输入")
+            description: host.ui("新开的本地终端和窗格自动使用 TUI")
+            available: !!host.settings["tui.valid"]
+        }
+        Form.Divider {}
+        Form.Setting {
+            title: host.ui("终端外观"); glyph: "palette"
+            Form.NavAction { text: host.ui("打开"); glyph: "next"; onClicked: host.navigate(SettingsPages.Terminal) }
+        }
+    }
     Form.Title { text: host.ui("常用快捷键") }
     Form.Group {
         Repeater {

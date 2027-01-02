@@ -43,6 +43,11 @@ static void compare(ClientPanel &client, Ribbon &expected, int hover = Ribbon::N
 int main() {
     // Nine 22 pt rows on a short screen, versus a monitor with room to flip.
     static_assert(prelude::besideCaret({257, 488}, {1, 20}, {1280, 800}));
+    static_assert(prelude::reanchorPopup({72, 36}, {112, 36}, true));
+    static_assert(prelude::reanchorPopup({112, 36}, {72, 36}, true));
+    static_assert(!prelude::reanchorPopup({112, 36}, {112, 36}, true));
+    static_assert(!prelude::reanchorPopup({324, 80}, {536, 80}, false));
+    static_assert(prelude::reanchorPopup({112, 36}, {536, 80}, false));
     static_assert(!prelude::besideCaret({257, 488}, {1, 20}, {1920, 1080}));
     static_assert(!prelude::besideCaret({257, 488}, {1, 20}, {480, 800}));
     static_assert(!prelude::besideCaret({732, 80}, {1, 20}, {1280, 800}));
@@ -95,7 +100,13 @@ int main() {
         CHECK(client.begin("", -1, "en", "", -1, false, false));
         client.layout();
         compare(client, notice);
+        CHECK(client.indicator());
         CHECK(notice.hits.empty() && notice.width < 120 && notice.height < 60);
+        notice.title = "弦 (拼音。)";
+        CHECK(client.begin("", -1, notice.title.c_str(), "", -1, false, false));
+        client.layout();
+        compare(client, notice);
+        CHECK(client.indicator() && notice.width > 72);
         Ribbon draft;
         draft.title = "已选" + std::string(128, 'a');
         for (int cursor : {0, 10, int(draft.title.size())}) {
@@ -103,6 +114,7 @@ int main() {
             CHECK(client.begin(draft.title.c_str(), cursor, "", "", 0, false, false));
             client.layout();
             compare(client, draft);
+            CHECK(!client.indicator());
             CHECK(draft.hits.empty() && draft.height < 60);
         }
         CHECK(client.begin("", -1, "ni hao", "", 0, false, true));

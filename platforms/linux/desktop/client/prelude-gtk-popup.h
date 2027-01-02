@@ -59,6 +59,20 @@ inline Extent gtkWorkArea(GtkTarget *target) {
 }
 
 #if GTK_MAJOR_VERSION >= 4
+inline void gtkSizePopup(GtkWidget *popup, GtkWidget *child, int width, int height, bool indicator) {
+    // GTK can still have a pending allocation for the previous overlay.
+    // Invalidate the child *before* the next popup, including on a short
+    // English -> Chinese switch where the height stays exactly the same.
+    int oldWidth, oldHeight;
+    gtk_widget_get_size_request(child, &oldWidth, &oldHeight);
+    if (oldWidth == width && oldHeight == height) return;
+    gtk_widget_set_size_request(child, width, height);
+    if (indicator) {
+        gtk_widget_queue_resize(popup);
+        if (gtk_widget_get_mapped(popup)) gtk_popover_present(GTK_POPOVER(popup));
+    }
+}
+
 inline void gtkPlacePopup(GtkWidget *popup, GtkTarget *target, const GdkRectangle &caret,
                           int width, int height) {
     // GtkPopover slides perpendicular to the preferred direction.

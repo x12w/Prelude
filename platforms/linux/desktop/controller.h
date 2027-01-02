@@ -17,6 +17,7 @@ class Controller final : public QObject {
     Q_PROPERTY(QStringList styles READ styles CONSTANT)
     Q_PROPERTY(QVariantList presetGroups READ presetGroups CONSTANT)
     Q_PROPERTY(QVariantList accents READ accents CONSTANT)
+    Q_PROPERTY(QVariantMap terminalCatalog READ terminalCatalog CONSTANT)
     // The window draws its own title bar to match the pages. Tiling or
     // unusual window managers can ask for the system frame instead.
     Q_PROPERTY(bool systemFrame READ systemFrame CONSTANT)
@@ -45,6 +46,9 @@ public:
     Q_INVOKABLE int uiLocale(int setting) const;
     Q_INVOKABLE QString uiText(int locale, const QString &label) const;
     Q_INVOKABLE bool setOption(const QString &key, int value);
+    QVariantMap terminalCatalog() const { return Library::terminal(true); }
+    Q_INVOKABLE bool setTerminal(const QString &key, const QString &value);
+    Q_INVOKABLE bool openTerminal();
     Q_INVOKABLE bool setShortcut(const QString &key, const QString &word);
     Q_INVOKABLE bool removeShortcut(const QString &key);
 
@@ -63,7 +67,7 @@ private:
     // before the next change here, and show it in an open window.
     void sync();
     struct Stamp {
-        QByteArray desktop, profile;
+        QByteArray desktop, profile, terminal;
         bool operator==(const Stamp &) const = default;
     };
     Stamp stamp() const;

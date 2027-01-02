@@ -1,5 +1,5 @@
 // Load the real QML with a private profile. Change the display language
-// during composition, then lay out all ten pages at both ends of the rail.
+// during composition, then lay out every page at both ends of the rail.
 #include "controller.h"
 #include "settings_qml.h"
 #include <QGuiApplication>
@@ -147,6 +147,37 @@ int main(int argc, char **argv) {
     // Opening settings must not create a profile. Detect the first save
     // in a terminal even if prelude/ did not yet exist when the GUI opened.
     CHECK(!QFile::exists(tmp.filePath("config/prelude/desktop.json")));
+    const bool terminal = !model.terminalCatalog().isEmpty();
+    if (terminal) {
+        const auto fileName = tmp.filePath("config/prelude/tui.json");
+        CHECK(!QFile::exists(fileName) && !model.options()["tui.enabled"].toBool());
+        CHECK(model.terminalCatalog()["style"].toList().size() == 16);
+        CHECK(model.setOption("tui.enabled", 1));
+        CHECK(model.setTerminal("preset", "nord"));
+        CHECK(model.options()["tui.style"] == "bar");
+        int changes = 0;
+        auto link = QObject::connect(&model, &prelude::Controller::optionsChanged, [&] { ++changes; });
+        QFile replacement(fileName + ".new");
+        CHECK(replacement.open(QIODevice::WriteOnly));
+        replacement.write(R"({"version":1,"style":"flat","layout":"list","enabled":false,"future":7})");
+        replacement.close();
+        CHECK(std::rename(qPrintable(fileName + ".new"), qPrintable(fileName)) == 0);
+        QElapsedTimer timeout;
+        timeout.start();
+        while (changes == 0 && timeout.elapsed() < 2000) {
+            QCoreApplication::processEvents();
+            QThread::msleep(5);
+        }
+        QObject::disconnect(link);
+        CHECK(changes > 0 && model.options()["tui.style"] == "flat" && !model.options()["tui.enabled"].toBool());
+        CHECK(model.setTerminal("colors", "nord"));
+        CHECK(!model.setTerminal("style", "missing"));
+        QFile result(fileName);
+        CHECK(result.open(QIODevice::ReadOnly));
+        const auto values = QJsonDocument::fromJson(result.readAll()).object();
+        CHECK(values["layout"] == "list" && values["style"] == "flat" && values["colors"] == "nord");
+        CHECK(values["future"] == 7 && !values["enabled"].toBool());
+    }
     CHECK(QDir().mkpath(tmp.filePath("config/prelude")));
     external(R"({"version":1,"fontSize":16})");
     awaitFontSize(16);
@@ -669,7 +700,7 @@ int main(int argc, char **argv) {
             settle(window);
             CHECK(picker->property("currentIndex").toInt() == locale);
             CHECK(window->property("displayLanguage").toInt() == locale);
-            for (int section = 0; section < 10; ++section) {
+            for (int section = 0; section < (terminal ? 11 : 10); ++section) {
                 CHECK(window->setProperty("section", section));
                 settle(window);
                 labels = 0;
@@ -682,7 +713,7 @@ int main(int argc, char **argv) {
                     }
                     click("presetGroup0");
                 }
-                if (qEnvironmentVariableIsSet("PRELUDE_TEST_SHOTS") && (locale == 6 || locale == 8 || ((section == 4 || section == 6) && locale <= 1)))
+                if (qEnvironmentVariableIsSet("PRELUDE_TEST_SHOTS") && (locale == 6 || locale == 8 || ((section == 4 || section == 6 || section == 10) && locale <= 1)))
                     CHECK(window->grabWindow().save(QString("%1/qt-%2-%3-%4.png")
                         .arg(qEnvironmentVariable("PRELUDE_TEST_SHOTS")).arg(locale).arg(size.width()).arg(section)));
                 if (section == 4 || section == 5) {

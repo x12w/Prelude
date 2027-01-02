@@ -4,6 +4,7 @@ use super::{
     display::Display,
     line::safe,
     look::{overdue, Probe},
+    reload::{Handoff, Saved, Watch},
     session::{Session, Surroundings},
     tokens::{Kind, Tokens},
     tty, Screen,
@@ -17,7 +18,7 @@ use std::{
         fd::{AsRawFd, FromRawFd, RawFd},
         unix::process::{CommandExt, ExitStatusExt},
     },
-    process::{Child, Command, ExitCode, Stdio},
+    process::{Child, Command, ExitCode, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -46,8 +47,15 @@ fn launch(args: &[OsString], original: &libc::termios) -> io::Result<(File, Chil
         }
     }
     let mut cmd = Command::new(&args[0]);
+    if let Ok(tty) = std::fs::read_link(format!("/proc/self/fd/{}", slave.as_raw_fd())) {
+        cmd.env("PRELUDE_TUI_TTY", tty);
+    }
     cmd.args(&args[1..])
         .env(super::NESTED, "1")
+        .env(
+            "PRELUDE_TUI_RELOAD",
+            if super::hot_reload() { "1" } else { "0" },
+        )
         .stdin(Stdio::from(slave.try_clone()?))
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave));
@@ -71,6 +79,47 @@ fn resize(fd: RawFd) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+// The child of this process remains our child after exec, but Rust's
+// Command handle cannot be reconstructed from a PID. Always reap by
+// exact child PID, never by process group or executable name.
+struct Shell {
+    pid: libc::pid_t,
+    status: Option<ExitStatus>,
+}
+
+impl Shell {
+    fn wait(&mut self, blocking: bool) -> io::Result<Option<ExitStatus>> {
+        while self.status.is_none() {
+            let mut status = 0;
+            // SAFETY: pid is positive, status is writable. A non-child
+            // fails with ECHILD, in which case we never send a signal.
+            let rc = unsafe {
+                libc::waitpid(
+                    self.pid,
+                    &mut status,
+                    if blocking { 0 } else { libc::WNOHANG },
+                )
+            };
+            if rc == 0 {
+                break;
+            }
+            if rc > 0 {
+                self.status = Some(ExitStatus::from_raw(status));
+            } else {
+                let e = io::Error::last_os_error();
+                if e.kind() != io::ErrorKind::Interrupted {
+                    return Err(e);
+                }
+            }
+        }
+        Ok(self.status)
+    }
+
+    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        self.wait(false)
+    }
 }
 
 /// The child side of the pseudoterminal and its screen.
@@ -131,10 +180,12 @@ const LATE: Duration = Duration::from_secs(3);
 
 fn relay(
     master: &File,
-    child: &mut Child,
+    child: &mut Shell,
     session: &mut Session,
     screen: &mut Screen,
     probe: &Probe,
+    original: &libc::termios,
+    saved: Option<Saved>,
 ) -> io::Result<()> {
     let fd = master.as_raw_fd();
     // SAFETY: keep the parent responsive even if the child stops reading.
@@ -143,11 +194,30 @@ fn relay(
         return Err(io::Error::last_os_error());
     }
     let mut size = tty::size();
-    let mut reports = tty::Reports::listen(io::stdout())?;
+    let (mut reports, display) = if let Some(saved) = saved {
+        let reports = saved.focus.and_then(|(lock, previous, visible, claimed)| {
+            // SAFETY: validated by Saved::read. Keep the OFD lock across
+            // the handoff until the new owner's lock has been acquired.
+            let _previous = unsafe { File::from_raw_fd(lock) };
+            tty::Reports::resume(io::stdout(), previous, visible, claimed)
+        });
+        let mut display =
+            Display::resume(io::stdout().lock(), saved.rows, saved.cols, &saved.screen);
+        display.resize(size.ws_row, size.ws_col)?;
+        resize(fd)?;
+        session.resume(saved.mode, saved.active);
+        (reports, display)
+    } else {
+        (
+            tty::Reports::listen(io::stdout())?,
+            Display::new(io::stdout().lock(), size.ws_row, size.ws_col)?,
+        )
+    };
+    let mut version = Watch::new();
     let mut window = Window {
         master,
         outgoing: VecDeque::new(),
-        display: Display::new(io::stdout().lock(), size.ws_row, size.ws_col)?,
+        display,
     };
     window.display.track_focus = reports.is_some();
     let mut tokens = Tokens::default();
@@ -179,6 +249,25 @@ fn relay(
             drawn = Instant::now();
         }
         let read_more = window.outgoing.is_empty();
+        if let Some(watch) = &mut version {
+            let idle = read_more
+                && tokens.idle()
+                && !session.composing()
+                && started.elapsed() >= LATE
+                && window.display.idle();
+            if let Some(program) = watch.check(idle) {
+                let _ = program.replace(Handoff {
+                    master: fd,
+                    child: child.pid,
+                    original,
+                    session,
+                    probe,
+                    size: &size,
+                    screen: window.display.checkpoint(),
+                    reports: reports.as_ref(),
+                });
+            }
+        }
         let mut fds = [
             libc::pollfd {
                 fd: if read_more { 0 } else { -1 },
@@ -243,7 +332,10 @@ fn relay(
         // A focus report can be split even immediately after its Esc.
         let flush = Instant::now() >= expires;
         while let Some(token) = tokens.next(flush) {
-            if started.elapsed() < LATE && overdue(&mut late, &token.raw) {
+            if !window.display.child_queried()
+                && started.elapsed() < LATE
+                && overdue(&mut late, &token.raw)
+            {
                 continue;
             }
             if token.kind == Kind::Report
@@ -277,9 +369,21 @@ pub fn run(
     session: &mut Session,
     screen: &mut Screen,
     probe: &Probe,
+    saved: Option<Saved>,
 ) -> io::Result<ExitCode> {
-    let (master, mut child) = launch(args, original)?;
-    let result = relay(&master, &mut child, session, screen, probe);
+    let (master, pid) = if let Some(saved) = &saved {
+        // SAFETY: inherited PTY from this process, validated before use.
+        let master = unsafe { File::from_raw_fd(saved.master) };
+        if unsafe { libc::fcntl(saved.master, libc::F_SETFD, libc::FD_CLOEXEC) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        (master, saved.child)
+    } else {
+        let (master, child) = launch(args, original)?;
+        (master, child.id() as libc::pid_t)
+    };
+    let mut child = Shell { pid, status: None };
+    let result = relay(&master, &mut child, session, screen, probe, original, saved);
     // A short-lived program can close its last slave descriptor just
     // before returning. Do not race its normal exit with a master HUP
     // (status 129 would also abort an outer shell running with set -e).
@@ -301,9 +405,12 @@ pub fn run(
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     if child.try_wait()?.is_none() {
-        let _ = child.kill();
+        // SAFETY: the single reaper confirmed our child is still alive.
+        unsafe {
+            libc::kill(child.pid, libc::SIGKILL);
+        }
     }
-    let status = child.wait()?;
+    let status = child.wait(true)?.expect("blocking wait returned a child");
     result?;
     Ok(ExitCode::from(
         status

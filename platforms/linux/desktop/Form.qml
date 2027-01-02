@@ -142,6 +142,7 @@ QtObject {
     component Toggle: AbstractButton {
         id: toggle
         required property string option
+        objectName: "toggle." + option
         readonly property bool enabledValue: Boolean(SettingsStyle.settings[option])
         implicitHeight: 34; implicitWidth: 49
         Accessible.role: Accessible.CheckBox

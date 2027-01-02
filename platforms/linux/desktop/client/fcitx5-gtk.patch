@@ -215,7 +215,7 @@
 +            gtk_widget_set_size_request(window_.get(), -1, -1);
 +            gtk_popover_set_child(popup, gtk_drawing_area_new());
 +        }
-+        gtk_widget_set_size_request(gtk_popover_get_child(popup), width_, height_);
++        prelude::gtkSizePopup(window_.get(), gtk_popover_get_child(popup), width_, height_, panel_.indicator());
 +        prelude::gtkPlacePopup(window_.get(), parent_, rect_, width_, height_);
 +        gtk_widget_queue_draw(window_.get());
 +    } else {

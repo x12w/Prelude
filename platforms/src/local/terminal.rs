@@ -8,6 +8,7 @@ mod keys;
 mod line;
 mod look;
 mod pty;
+mod reload;
 mod screen;
 mod session;
 mod tokens;
@@ -49,10 +50,65 @@ pub struct Window {
     pub learn: bool,
     /// Tell at the start how to turn the input method on.
     pub greet: bool,
+    pub resume: Option<i32>,
 }
 
 pub fn nested() -> bool {
-    std::env::var_os(NESTED).is_some()
+    if std::env::var_os(NESTED).is_none() {
+        return false;
+    }
+    // A freshly opened emulator may inherit its launcher's environment,
+    // but it has a different controlling terminal. Pipes inside this pane
+    // (e.g. config, with redirected output) are still nested.
+    // A multiplexer started inside a managed shell allocates new PTYs.
+    // They still receive their bytes through the outer TUI.
+    if ["ZELLIJ_PANE_ID", "TMUX_PANE"]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
+    {
+        return true;
+    }
+    match (std::env::var_os("PRELUDE_TUI_TTY"), tty::identity()) {
+        (Some(previous), Some(now)) => previous == now.as_str(),
+        _ => true,
+    }
+}
+
+pub fn local_prompt() -> bool {
+    use std::env;
+    io::stdin().is_terminal() && io::stdout().is_terminal() && io::stderr().is_terminal()
+        && env::var("TERM").is_ok_and(|term| !term.is_empty() && term != "dumb")
+        && ["SSH_TTY", "SSH_CONNECTION", "SSH_CLIENT", "PRELUDE_NO_TUI"]
+            .iter().all(|name| env::var_os(name).is_none_or(|v| v.is_empty()))
+        && !nested()
+        // SAFETY: both functions only query process group IDs.
+        && unsafe { libc::tcgetpgrp(0) == libc::getpgrp() }
+        && !untracked_tmux()
+}
+
+pub const TMUX_HELP: &str =
+    "tmux 未提供焦点通知，当前窗格沿用桌面输入 / tmux focus-events unavailable.\n\
+    在 tmux 外运行 / Outside tmux: prelude tui start -- tmux attach\n\
+    或在 tmux 配置中添加，重连后生效 / Add to tmux.conf and reconnect: set -s focus-events on";
+
+/// Without focus reporting, neither a pane switch nor a window switch
+/// reaches the PTY. Keep normal GUI input on this display.
+pub fn untracked_tmux() -> bool {
+    let set = |key| std::env::var_os(key).is_some_and(|v| !v.is_empty());
+    set("TMUX")
+        && (set("WAYLAND_DISPLAY") || set("DISPLAY"))
+        && !set("SSH_TTY")
+        && !set("SSH_CONNECTION")
+        && !set("SSH_CLIENT")
+        && attachment::tmux_focused().is_none()
+}
+
+pub fn hot_reload() -> bool {
+    if nested() {
+        std::env::var_os("PRELUDE_TUI_RELOAD").as_deref() == Some("1".as_ref())
+    } else {
+        reload::Watch::new().is_some()
+    }
 }
 
 /// Every option of the input method, in the terminal.
@@ -64,19 +120,25 @@ pub fn configure(ascii: bool) -> io::Result<ExitCode> {
 pub fn run(open: Opener, window: Window, command: Vec<OsString>) -> io::Result<ExitCode> {
     if nested() {
         return Err(io::Error::other(
-            "this terminal already runs inside prelude-local tui",
+            "this terminal already runs inside prelude tui",
         ));
     }
-    let raw = tty::Raw::enter(true)?;
-    let probe = Probe::ask(&mut io::stdout().lock())?;
+    let saved = window.resume.map(reload::Saved::read).transpose()?;
+    let mut raw = tty::Raw::enter(true)?;
+    let probe = if let Some(ref saved) = saved {
+        saved.restore(&mut raw)
+    } else {
+        Probe::ask(&mut io::stdout().lock())?
+    };
     let mut screen = Screen::new(window.ascii, window.look, window.wish, &probe);
-    let mut session = session::Session::new(open, window.learn, window.greet);
+    let mut session = session::Session::new(open, window.learn, window.greet && saved.is_none());
     Ok(finish(pty::run(
         &command,
         &raw.0,
         &mut session,
         &mut screen,
         &probe,
+        saved,
     )?))
 }
 
@@ -119,7 +181,7 @@ pub fn styles(ascii: bool, look: Look) -> io::Result<ExitCode> {
     }
     writeln!(
         out,
-        "--preset ID | --style ID --colors auto|ID。用 prelude-local config 预览并保存。"
+        "--preset ID | --style ID --colors auto|ID。用 prelude tui settings 预览并保存。"
     )?;
     Ok(ExitCode::SUCCESS)
 }

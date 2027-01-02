@@ -85,6 +85,32 @@ def main():
         bare = {**base, "PRELUDE_TUI": "1"}
         desktop, shared, tui = config / "desktop.json", data / "desktop-v1.json", config / "tui.json"
         read = lambda path: json.loads(path.read_text())
+        def cli(*args, success=True, **extra):
+            run = subprocess.run([APP, *args], env={**base, **extra}, capture_output=True,
+                                 text=True, timeout=3)
+            assert (run.returncode == 0) == success, (args, run.returncode, run.stderr)
+            return run.stdout.strip()
+
+        assert not json.loads(cli("tui", "status", "--json"))["enabled"]
+        assert cli("config", "get", "tui.enabled") == "false" and not tui.exists()
+        cli("tui", "enable")
+        assert json.loads(cli("tui", "status", "--json"))["enabled"]
+        cli("config", "set", "tui.preset", "nord")
+        assert cli("config", "get", "tui.style") == "bar"
+        assert "tui.colors=nord" in cli("config", "list").splitlines()
+        cli("tui", "set", "layout", "list")
+        assert read(tui)["enabled"] and read(tui)["layout"] == "list"
+        before = tui.read_bytes()
+        cli("tui", "set", "style", "not-a-style", success=False)
+        cli("config", "set", "tui.enabled", "maybe", success=False)
+        assert tui.read_bytes() == before
+        cli("tui", "disable")
+        assert not read(tui)["enabled"] and read(tui)["colors"] == "nord"
+        assert "TUI" in cli("tui", PRELUDE_TUI="1")
+        tui.write_text('{"version":2,"future":1}')
+        cli("tui", "enable", success=False)
+        assert read(tui) == {"version": 2, "future": 1}
+        tui.unlink()
         desktop.write_text(json.dumps({"version": 1, "style": "porcelain", "accent": "cobalt",
                                        "rememberAccent": True, "savedAccents": {"letter": "bamboo"},
                                        "shortcuts": {"wx": "闻弦"}, "later": [1]}))
@@ -108,6 +134,15 @@ def main():
             assert read(tui) == {"version": 1, "style": "bar", "colors": "nord", "layout": "row"}
             w.press(b"1", DOWN, DOWN, DOWN, RIGHT)
             assert read(tui)["layout"] == "list"
+            # An external toggle is reflected without leaving the page.
+            # Saving after a concurrent edit must preserve unrelated fields.
+            cli("tui", "enable")
+            w.until("自动启用终端输入")
+            updated = {**read(tui), "future": 7}
+            tui.write_text(json.dumps(updated))
+            w.press(b"1", DOWN, DOWN, DOWN, DOWN, b" ")
+            assert not read(tui)["enabled"] and read(tui)["future"] == 7
+            assert cli("config", "get", "tui.enabled") == "false"
 
             # Shared options, including one that several files hold.
             w.press(b"2", b" ")

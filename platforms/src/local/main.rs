@@ -1,6 +1,8 @@
 //! Independent input host. The binary is optional and never linked into
 //! editors that load the platform library.
 #[cfg(target_os = "linux")]
+mod manage;
+#[cfg(target_os = "linux")]
 mod terminal;
 
 #[cfg(windows)]
@@ -80,6 +82,8 @@ struct Options {
     styles: bool,
     #[cfg(target_os = "linux")]
     wish: terminal::Wish,
+    #[cfg(target_os = "linux")]
+    resume: Option<i32>,
     idle_exit: Option<u64>,
     command: Vec<OsString>,
 }
@@ -105,6 +109,14 @@ impl Options {
                     options.connect = true
                 }
                 Some("--ascii") if matches!(action, "tui" | "config") => options.ascii = true,
+                #[cfg(target_os = "linux")]
+                Some("--resume-tui-v1") if action == "tui" && options.resume.is_none() => {
+                    options.resume = Some(
+                        args.next()
+                            .and_then(|v| v.to_str()?.parse().ok())
+                            .ok_or_else(usage)?,
+                    );
+                }
                 Some("--private") if action == "tui" => options.private = true,
                 Some("--line") if action == "tui" => options.line = true,
                 Some("--styles") if action == "tui" => options.styles = true,
@@ -201,6 +213,13 @@ fn tui(mut options: Options) -> io::Result<ExitCode> {
     if options.styles {
         return terminal::styles(options.ascii, look);
     }
+    // Automatic shell startup already skips these panes. Check manual
+    // startup before taking over the TTY or launching a child as well.
+    // In particular, do not leave a second IME behind a tmux client that
+    // cannot tell us when it has lost focus.
+    if options.resume.is_none() && terminal::untracked_tmux() {
+        return Err(io::Error::other(terminal::TMUX_HELP));
+    }
     if options.line || options.command.is_empty() && !io::stdout().is_terminal() {
         return terminal::line(options.input()?, options.ascii, look);
     }
@@ -210,6 +229,7 @@ fn tui(mut options: Options) -> io::Result<ExitCode> {
         wish: std::mem::take(&mut options.wish),
         learn: !options.private && !options.isolated,
         greet: true,
+        resume: options.resume,
     };
     let mut command = std::mem::take(&mut options.command);
     if command.is_empty() {
@@ -222,7 +242,7 @@ fn tui(mut options: Options) -> io::Result<ExitCode> {
 /// Under the input method, so that a phrase can be typed on a bare console.
 #[cfg(target_os = "linux")]
 fn config(options: Options) -> io::Result<ExitCode> {
-    if terminal::nested() {
+    if terminal::nested() || terminal::untracked_tmux() {
         return terminal::configure(options.ascii);
     }
     let mut command = vec![env::current_exe()?.into(), OsString::from("config")];
@@ -264,9 +284,30 @@ fn opener(options: Options, learn: bool) -> io::Result<terminal::Opener> {
 }
 
 fn run() -> io::Result<ExitCode> {
-    let mut args = env::args_os().skip(1);
+    let mut args = env::args_os().skip(1).peekable();
     let action = args.next().unwrap_or_default();
     let action = action.to_str().ok_or_else(usage)?;
+    #[cfg(target_os = "linux")]
+    if action == "--tui-protocol" {
+        // Validate the old frontend's flags without starting a shell,
+        // loading a model or touching the caller's tty.
+        let options = Options::parse("tui", args)?;
+        terminal::Look::default().wish(&options.wish)?;
+        println!("prelude-tui-v1");
+        return Ok(ExitCode::SUCCESS);
+    }
+    #[cfg(target_os = "linux")]
+    if action == "tui" && args.peek().is_none() && terminal::nested() {
+        return manage::run(action, [OsString::from("status")].into_iter());
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(action, "config" | "tui")
+        && args
+            .peek()
+            .is_some_and(|a| !a.as_encoded_bytes().starts_with(b"-"))
+    {
+        return manage::run(action, args);
+    }
     let options = Options::parse(action, args)?;
     match action {
         "-h" | "--help" | "help" | "" => println!("{}", help()),

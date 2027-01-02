@@ -173,6 +173,11 @@ pub struct Frame {
 /// uses the same event semantics and never silently replays a failed edit.
 pub trait Input {
     fn send(&mut self, event: Event) -> io::Result<Frame>;
+    /// A new input host is ready at the original socket. Editors choose
+    /// when their current transaction is safe to leave.
+    fn replaced(&self) -> bool {
+        false
+    }
     /// Optional hint. A host that predates version 2 keeps its own history.
     fn context(&mut self, _before: &str) -> io::Result<()> {
         Ok(())
@@ -374,6 +379,19 @@ pub struct Connection<'a> {
 }
 
 impl<'a> Connection<'a> {
+    #[cfg(unix)]
+    pub(super) fn pending_terminal_edit(&self) -> bool {
+        self.greeted
+            && !self.desktop
+            && self.editors.values().any(|editor| {
+                if editor.seat.is_some() {
+                    return false;
+                }
+                let view = editor.session.snapshot();
+                view.composing || view.methods || !view.candidates.is_empty()
+            })
+    }
+
     pub fn new(host: &'a Host) -> Self {
         Self {
             host,

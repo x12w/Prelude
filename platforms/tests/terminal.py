@@ -218,6 +218,22 @@ def desktop():
     env = {"WAYLAND_DISPLAY": display}
     path = Path(os.environ["XDG_RUNTIME_DIR"]) / ("prelude-tui-" + display.encode().hex())
 
+    # The status query must not assume that a tmux client reporting
+    # "focused" with focus-events *off* will send a later FocusOut.
+    with tempfile.TemporaryDirectory(dir=os.environ["HOME"]) as fake:
+        tmux = Path(fake) / "tmux"
+        tmux.write_text(f"#!{sys.executable}\nprint('0 1 1 attached,focused,UTF-8')\n")
+        tmux.chmod(0o700)
+        pane = dict(env, PATH=fake, TMUX="pane,1,0", TMUX_PANE="%0")
+        status = subprocess.check_output([APP, "tui", "status", "--json"], env={**os.environ, **pane})
+        assert json.loads(status)["tmuxNeedsFocus"]
+        with terminal("--", sys.executable, "-c", "print('MUST NOT RUN')",
+                      child=True, env=pane) as (master, _, proc):
+            assert proc.wait(timeout=4) != 0
+            message = until(master, b"focus-events")
+            assert b"MUST NOT RUN" not in message and b"\x1b[?1004h" not in message
+        assert not path.exists()
+
     def claimed():
         with path.open("r+b") as lock:
             try:
@@ -353,22 +369,26 @@ os.write(1, b"GOT" + data.hex().encode())
             assert proc.wait(timeout=6) != 0
     with terminal("--styles", child=True) as (master, _, proc):
         # A PTY can return the whole preview in one read.
-        preview = until(master, b"prelude-local config")
+        preview = until(master, b"prelude tui settings")
         assert "圆角卡片".encode() in preview
         assert proc.wait(timeout=6) == 0
 
 
 @contextlib.contextmanager
-def server():
+def server(replace=False):
     path = Path(os.environ["XDG_RUNTIME_DIR"]) / "prelude/input-v1.sock"
-    with subprocess.Popen([APP, "serve", "--data", RESOURCES]) as service:
+    env = os.environ.copy()
+    if replace:
+        old = path.stat()
+        env["PRELUDE_HANDOVER_FROM"] = f"{old.st_dev}:{old.st_ino}"
+    with subprocess.Popen([APP, "serve", "--data", RESOURCES], env=env) as service:
         try:
             for _ in range(600):
-                if path.exists():
+                if path.exists() and (not replace or path.stat().st_ino != old.st_ino):
                     break
                 assert service.poll() is None
                 time.sleep(0.025)
-            assert path.is_socket()
+            assert path.is_socket() and (not replace or path.stat().st_ino != old.st_ino)
             yield service
         finally:
             service.terminate()
@@ -409,9 +429,9 @@ for expected, reply in [("你好".encode(), b"FIRST"), ("你好".encode(), b"SEC
             os.write(master, b"\rnihao ")
             until(master, b"FIRST")
         with server():
-            os.write(master, b"n")
-            until(master, b"Input disconnected")
-            os.write(master, b"\rnihao ")
+            # At a word boundary the replacement host can take over before
+            # the next letter is sent. No Return or replay is required.
+            os.write(master, b"nihao ")
             until(master, b"SECOND")
         os.write(master, b"ni")
         until(master, b"Input disconnected")
@@ -419,6 +439,132 @@ for expected, reply in [("你好".encode(), b"FIRST"), ("你好".encode(), b"SEC
         time.sleep(0.2)
         os.write(master, b"A")
         assert proc.wait(timeout=6) == 0
+
+
+def handover():
+    """Two real execs, an atomic host upgrade, one shell and one spelling."""
+    directory = Path(os.environ["XDG_RUNTIME_DIR"])
+    executable = directory / "prelude-local"
+    started = directory / "child-count"
+    display = "upgrade"
+    lock = directory / ("prelude-tui-" + display.encode().hex())
+
+    def upgrade():
+        temporary = executable.with_suffix(".next")
+        shutil.copyfile(APP, temporary)
+        temporary.chmod(0o700)
+        temporary.replace(executable)
+
+    def check_owner():
+        assert started.read_bytes() == b"1"
+        with lock.open("r+b") as handle:
+            try:
+                fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            raise AssertionError("lost desktop focus claim")
+
+    def switched():
+        for _ in range(160):
+            assert proc.poll() is None, proc.returncode
+            if image.samefile(executable):
+                check_owner()
+                return
+            time.sleep(0.05)
+        raise AssertionError("TUI did not follow the new executable")
+
+    child = r"""
+import os, sys, tty
+tty.setraw(0)
+with open(sys.argv[1], "ab") as f:
+    f.write(b"1")
+os.write(1, b"READY")
+for want, ack in [("你好".encode(), b"FIRST"), ("你好".encode(), b"SECOND"),
+                  (b"X", b"\033[?1049hFULL"), (b"Y", b"\033[?1049lBACK"), (b"Z", b"END")]:
+    got = b""
+    while len(got) < len(want):
+        got += os.read(0, len(want) - len(got))
+    assert got == want, got
+    os.write(1, ack)
+sys.exit(17)
+"""
+    upgrade()
+    env = {"KONSOLE_VERSION": "1", "WAYLAND_DISPLAY": display}
+    with server() as first, terminal("--connect", "--ascii", "--private", "--",
+            sys.executable, "-c", child, str(started), app=executable, env=env, child=True) as (master, _, proc):
+        until(master, b"READY")
+        image = Path(f"/proc/{proc.pid}/exe")
+        check_owner()
+        os.write(master, b"\x1dni")
+        until(master, b"ni|")
+        upgrade()
+        with server(replace=True):
+            first.terminate()
+            time.sleep(3.5)
+            assert first.poll() is None and not image.samefile(executable)
+            os.write(master, b"hao ")
+            until(master, b"FIRST")
+            assert first.wait(timeout=5) == 0
+            switched()
+            os.write(master, b"nihao ")
+            until(master, b"SECOND")
+            os.write(master, b"\x1dX")
+            until(master, b"FULL")
+            upgrade()
+            time.sleep(3.5)
+            assert not image.samefile(executable)
+            os.write(master, b"Y")
+            until(master, b"BACK")
+            switched()
+            os.write(master, b"Z")
+            until(master, b"END")
+            assert proc.wait(timeout=4) == 17
+            with lock.open("r+b") as handle:
+                fcntl.lockf(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def exit_during_handover():
+    """The child exits during exec. Preserve its last bytes, exit code and tty."""
+    # Supply the v1 checkpoint just after the last slave closes. Waiting
+    # without reaping makes this race deterministic even on a busy builder.
+    resume = r"""
+import fcntl, json, os, pty, sys, termios, tty
+saved = termios.tcgetattr(0)
+tty.setraw(0)
+child, master = pty.fork()
+if not child:
+    os.write(1, b"FINAL")
+    os._exit(23)
+os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+record = os.memfd_create("test-tui", os.MFD_ALLOW_SEALING)
+screen = dict(text="", child_focus=False, drawing=[False, False], shifted=False)
+state = dict(pid=os.getpid(), child=child, master=master, focus=None, rows=24, cols=80,
+             screen=screen, active=False, mode=None, dark=None, wide=False, flags=saved[:4],
+             cc=[c if isinstance(c, int) else c[0] for c in saved[6]], line=0)
+os.write(record, json.dumps(state).encode())
+os.lseek(record, 0, os.SEEK_SET)
+fcntl.fcntl(record, fcntl.F_ADD_SEALS, fcntl.F_SEAL_SEAL | fcntl.F_SEAL_WRITE |
+            fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK)
+for fd in (record, master):
+    os.set_inheritable(fd, True)
+os.execl(sys.argv[1], sys.argv[1], "tui", "--resume-tui-v1", str(record), "--private")
+"""
+    master, slave = pty.openpty()
+    try:
+        original = termios.tcgetattr(slave)
+        dimensions(slave, 24, 80)
+        with subprocess.Popen([sys.executable, "-c", resume, APP], env=dict(os.environ, TERM="xterm"),
+                              stdin=slave, stdout=slave, stderr=slave) as proc:
+            try:
+                assert proc.wait(timeout=6) == 23, proc.returncode
+                assert termios.tcgetattr(slave) == original
+                until(master, b"FINAL")
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+    finally:
+        os.close(master)
+        os.close(slave)
 
 
 def shared():
@@ -482,7 +628,8 @@ if __name__ == "__main__":
         os.environ.update(HOME=tmp, XDG_RUNTIME_DIR=tmp, XDG_CONFIG_HOME=str(Path(tmp) / "config"),
                           XDG_CONFIG_DIRS=str(Path(tmp) / "system"), XDG_DATA_HOME=str(Path(tmp) / "data"))
         for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS", "IBUS_ADDRESS",
-                    "PRELUDE_SOCKET", "PRELUDE_TUI", "KONSOLE_VERSION", "KONSOLE_DBUS_SESSION", "KITTY_WINDOW_ID",
+                    "PRELUDE_SOCKET", "PRELUDE_TUI", "PRELUDE_TUI_TTY", "PRELUDE_HANDOVER_FROM",
+                    "PRELUDE_NO_RELOAD", "KONSOLE_VERSION", "KONSOLE_DBUS_SESSION", "KITTY_WINDOW_ID",
                     "SSH_CLIENT", "SSH_CONNECTION", "SSH_TTY", "TMUX", "TMUX_PANE", "ZELLIJ_PANE_ID"):
             os.environ.pop(key, None)
         standalone()
@@ -491,5 +638,7 @@ if __name__ == "__main__":
         themed()
         styled()
         remote()
+        handover()
+        exit_during_handover()
         shared()
         print("Terminal OK")

@@ -8,6 +8,7 @@
 #include <QLocale>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QProcess>
 #include <QSaveFile>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -45,7 +46,8 @@ static QStringList settingsFiles() {
     if (!QDir::isAbsolutePath(data)) data = QDir::homePath() + "/.local/share";
     data += "/prelude/";
     return {look, data + "desktop-v1.json", data + "phrases-v1.tsv",
-            data + "keyboard-style.v1", data + "personal-words-v1.tsv", data + "packages-v1.json"};
+            data + "keyboard-style.v1", data + "personal-words-v1.tsv", data + "packages-v1.json",
+            QFileInfo(look).dir().filePath("tui.json")};
 }
 
 Controller::Stamp Controller::stamp() const {
@@ -55,7 +57,8 @@ Controller::Stamp Controller::stamp() const {
         // A replaced file may keep its size, and its time within a tick.
         struct stat file {};
         if (::stat(QFile::encodeName(path).constData(), &file) != 0) file = {};
-        auto &bytes = path == paths.first() ? result.desktop : result.profile;
+        auto &bytes = path == paths.first() ? result.desktop :
+                      path == paths.last() ? result.terminal : result.profile;
         for (const qint64 part : {qint64(file.st_ino), qint64(file.st_size), qint64(file.st_mtim.tv_sec), qint64(file.st_mtim.tv_nsec)})
             bytes += QByteArray::number(part) + ' ';
     }
@@ -84,7 +87,13 @@ void Controller::sync() {
     const auto now = stamp();
     if (now == seen_) return;
     const bool profileChanged = now.profile != seen_.profile;
+    const bool terminalOnly = !profileChanged && now.desktop == seen_.desktop;
     seen_ = now;
+    if (terminalOnly) {
+        // No change to the candidate engine or the desktop test editor.
+        emit optionsChanged();
+        return;
+    }
     bool readable = false;
     auto latest = Preferences::load(&readable);
     const int privacy = prelude_option(nullptr, "private", -1);
@@ -161,6 +170,10 @@ QVariantMap Controller::options() const {
     for (auto it=current.constBegin();it!=current.constEnd();++it)
         if (!result.contains(it.key())) result.insert(it.key(),it.value());
     if (prefs_.wubi && !result.value("managed").toBool()) result["default"]=PRE_WUBI;
+    const auto terminal = Library::terminal();
+    result["tui.valid"] = !terminal.isEmpty();
+    for (auto it = terminal.constBegin(); it != terminal.constEnd(); ++it)
+        result["tui." + it.key()] = it.value();
     return result;
 }
 
@@ -269,11 +282,26 @@ bool Controller::save(const Preferences &prefs) {
     return true;
 }
 
+bool Controller::setTerminal(const QString &key, const QString &value) {
+    if (!Library::changeTerminal(key, value))
+        return reject("无法保存终端设置，请检查 tui.json");
+    sync();
+    return true;
+}
+
+bool Controller::openTerminal() {
+    // Use the CLI from this installation. Starting an emulator must not
+    // block Qt, and the new terminal should outlive the settings window.
+    return QProcess::startDetached(PRELUDE_GUI, {"tui", "open"}) ||
+           reject("无法启动终端");
+}
+
 bool Controller::setOption(const QString &key, int value) {
     const auto change = [&](auto apply) {
         return changeDesktop([&](Preferences &p) { apply(p); return true; }, key == "privateMode");
     };
     if (value == 0 || value == 1) {
+        if (key == "tui.enabled") return setTerminal("enabled", value ? "on" : "off");
         if (key == "privateMode") return change([=](auto &p) { p.privateMode = value; });
         if (key == "wubi") return change([=](auto &p) { p.wubi = value; });
         if (key == "vertical") return change([=](auto &p) { p.vertical = value; });

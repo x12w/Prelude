@@ -78,6 +78,10 @@ impl Settings {
         if doc["wubi"] == true && all.get("managed") != Some(&1) {
             all.insert("default".into(), Mode::Wubi as i32);
         }
+        all.insert(
+            "tui.enabled".into(),
+            super::tui::Profile::load().is_ok_and(|p| p.enabled).into(),
+        );
         Ok(all)
     }
 
@@ -105,6 +109,9 @@ impl Settings {
         }
         if let Some(key) = key.strip_prefix("desk.") {
             return self.change(|doc| assign(doc, key, value));
+        }
+        if key == "tui.enabled" && value <= 1 {
+            return super::tui::change("enabled", if value == 1 { "on" } else { "off" });
         }
         preferences::preference(&self.dir, key, value)?;
         // Either file keeps every client private. Only an explicit choice
@@ -235,7 +242,7 @@ fn parsed(doc: &Value) -> io::Result<Theme> {
     theme::parse_document(doc).ok_or_else(|| invalid("unreadable desktop.json"))
 }
 
-fn read(path: &Path) -> io::Result<Option<Value>> {
+pub(super) fn read(path: &Path) -> io::Result<Option<Value>> {
     match std::fs::metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         meta if meta.as_ref().is_ok_and(|m| m.len() > LIMIT as u64) => {
@@ -272,12 +279,12 @@ fn update(
 }
 
 /// Change one small document of the same directory, such as `tui.json`.
-pub fn edit(path: &Path, change: impl FnOnce(&mut Value)) -> io::Result<()> {
+pub(super) fn edit(
+    path: &Path,
+    change: impl FnOnce(&mut Value) -> io::Result<()>,
+) -> io::Result<()> {
     let load = || Ok(read(path)?.unwrap_or_else(|| json!({})));
-    update(path, load, |doc| {
-        change(doc);
-        Ok(())
-    })
+    update(path, load, change)
 }
 
 fn id(
@@ -398,7 +405,11 @@ mod tests {
         let out = settings.set("desk.theme", 3);
         assert!(out.is_err() && settings.values().unwrap()["desk.theme"] == 2);
         // The other program wrote meanwhile.
-        edit(&path, |doc| doc["vertical"] = json!(true)).unwrap();
+        edit(&path, |doc| {
+            doc["vertical"] = json!(true);
+            Ok(())
+        })
+        .unwrap();
         settings.set("desk.fontSize", 16).unwrap();
         let all = settings.values().unwrap();
         assert_eq!(
@@ -410,7 +421,11 @@ mod tests {
             (1, 16, 2)
         );
         settings.set("private", 1).unwrap();
-        edit(&path, |doc| doc["privateMode"] = json!(true)).unwrap();
+        edit(&path, |doc| {
+            doc["privateMode"] = json!(true);
+            Ok(())
+        })
+        .unwrap();
         settings.set("private", 0).unwrap();
         assert_eq!(settings.values().unwrap()["private"], 0);
         edit(&path, |doc| {
@@ -418,6 +433,7 @@ mod tests {
             doc["future"] = json!({"v": [1, true]});
             doc["rememberAccent"] = json!(true);
             doc["savedAccents"] = json!({"letter":"bamboo"});
+            Ok(())
         })
         .unwrap();
         let before = settings.values().unwrap();
